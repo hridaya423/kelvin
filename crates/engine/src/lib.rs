@@ -1,3 +1,4 @@
+pub mod calc;
 pub mod font;
 pub mod geom;
 pub mod gerber;
@@ -7,3 +8,4 @@ pub mod pcb;
 pub mod project;
 pub mod sch;
 pub mod sexpr;
+pub mod specctra;

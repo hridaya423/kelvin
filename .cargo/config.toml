@@ -1,0 +1,10 @@
+[build]
+target-dir = "D:/kelvin/target"
+
+[env]
+KELVIN_REF = "D:/kelvin/ref"
+KELVIN_ORACLE = "D:/kelvin/oracle"
+KICAD_CLI = "D:/KiCad/bin/kicad-cli.exe"
+
+[alias]
+xtask = "run -q -p xtask --"

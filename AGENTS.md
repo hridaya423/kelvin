@@ -1,0 +1,72 @@
+# Kelvin
+
+Kelvin is a working name. It is an agent-native PCB design tool in Rust: a full port of KiCad 10 with a new command core, a wgpu renderer, and a Rune UI. Licence: GPL-3.0-or-later.
+
+Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `progress.md` for the state. Read `docs/handoff.md` if you take over as orchestrator.
+
+## Layout
+
+| Path | Owns | May import |
+| --- | --- | --- |
+| `crates/engine` | S-expression layer, design model, geometry, fonts, project files, commands, checks | no GPU crate, no Rune |
+| `crates/render` | wgpu scene, pipelines, camera, PNG output | `kelvin-engine`, wgpu |
+| `crates/app` | Rune shell, canvas host, panels, theme | everything |
+| `crates/cli` | the `kelvin` binary: subcommands and MCP server | `kelvin-engine`, `kelvin-render` |
+| `xtask` | corpus harness and KiCad oracle | `kelvin-engine` |
+
+## This machine
+
+- Drive C is almost full. Write nothing large under `C:`. Builds, references, and oracle output go under `D:/kelvin`.
+- KiCad 10.0.8 source: `D:/kelvin/ref/kicad`. Rune source at the pinned rev: `D:/kelvin/ref/rune`.
+- `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe` (also in env var `KICAD_CLI`).
+- Each parallel stream sets its own build directory in every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-<stream>`. A shared build directory makes streams overwrite each other's binaries.
+- An engine-only stream builds with `-p kelvin-engine -p xtask`. `--workspace` compiles Rune and takes 15 minutes on a cold build.
+- Git on this machine converts line endings. `.gitattributes` forces LF. Keep it.
+
+## Porting rules
+
+- A port translates the named KiCad source file. It keeps KiCad's behaviour exactly, including rounding and ordering. It keeps KiCad's names for functions and fields where Rust allows, in snake_case, so that a later diff against upstream stays readable.
+- The first line of each ported file names its source: `// Port of KiCad 10.0.8 <path>.`
+- Do not invent behaviour. If KiCad's code is unclear, read more of it.
+- Do not link or call KiCad code. The only runtime contact with KiCad is `kicad-cli` inside `xtask`, as a test oracle.
+
+## Code rules
+
+- Coordinates are integers in KiCad internal units: 1 nm in board files, 100 nm in schematic and symbol files. Use `geom::V2`.
+- Items are plain structs with public fields. Variants are enums. No trait objects for model items, no `Rc<RefCell<_>>`, no global state.
+- Parse at the boundary into typed values. Internal code receives trusted types.
+- No comments, except the port line, licence text, and a note on behaviour that an external format forces. Names carry the meaning.
+- No abstraction with one implementation. No option that nothing sets. No code for a case that no file or test shows.
+- Errors: return `Result` with a typed error at file and command boundaries. Panic only on a broken internal invariant.
+- New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.
+- Keep a Rust file under 1,000 lines where the source allows a clean split.
+
+## Verification
+
+Four gates replace a broad unit-test suite. Add a unit test only for logic that no gate reaches, or to pin a bug.
+
+1. `cargo xtask roundtrip`: every corpus file that KiCad 10 wrote must re-save byte-identical. A file in an older format must equal what `kicad-cli ... upgrade` writes.
+2. `cargo xtask oracle <kind>`: engine output must equal `kicad-cli` output on the corpus.
+3. Fab output gets a second, independent comparison.
+4. UI and render changes: write a PNG with `--snap`, open it, and judge it by eye.
+
+The corpus is `D:/kelvin/ref/kicad/demos` and `D:/kelvin/ref/kicad/qa/data`.
+
+Report a gate result with its real numbers. If a gate fails, say so and list what fails.
+
+## Working as a delegate
+
+- Stay inside the paths your task names. If you must touch a shared file (`Cargo.toml`, `lib.rs`), make the smallest edit.
+- Commit your work on your branch often. Do not push. Do not merge into `dev`.
+- Keep `docs/progress/<stream>.md` current: what is done, what remains, the gate numbers. Another agent must be able to resume from that file alone.
+- Do not stop at the first working subset. Work until your gate passes or until every remaining item is written down with its reason.
+- Do not ask the user questions. The user is away. Decide, record the decision in your progress file, and continue.
+
+## Orchestrator failover
+
+The user set this rule on 2026-11-16:
+
+1. If the Claude Fable usage limit is near 95%, the orchestrator writes a detailed handoff to `docs/handoff.md` and starts a new T3 Code thread on Claude Opus 5.5 with effort `xhigh` to continue.
+2. If that thread sees the weekly limit near 95%, it copies the codebase to the user's MacBook Pro and starts a Claude Fable 5.2 thread with effort `high` there.
+
+No tool on this machine reports the usage percentage to an agent. Therefore `docs/handoff.md` stays current at all times, so that a takeover works at any moment. The MacBook Pro is not linked to T3 Code yet. A link request is pending and needs the user.

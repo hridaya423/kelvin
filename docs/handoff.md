@@ -96,6 +96,8 @@ The MacBook Pro is linked to T3 Code since 2026-11-17: environment id `16f09624-
 
 A thread on the Mac, "Kelvin: prepare MacBook as failover machine" (`mcp:launch:9e8447a9b5f1215c7b9e3a67bff7a57d6339d28d256ff374dbf8006ec99e3a44`, read it with `t3_thread_read` and `environmentId` set to the Mac's), clones the repository to `/Users/hridyaagrawal/honey/kelvin`, checks Rust and KiCad there, and clones the reference sources to `~/honey/kelvin-ref`. Read its report before you rely on the Mac.
 
+First finding from that thread (2026-11-17): Taildrop delivery and the clone work, but the Mac has only 5 GB of free disk. A Rune build needs several GB and KiCad needs about 7 GB, so the Mac cannot build the app or run the KiCad oracle until the user frees space. Engine-only work (`-p kelvin-engine -p xtask`, about 1 GB) may fit.
+
 To move the work:
 
 1. Merge what is finished into `dev` and bring `docs/handoff.md` and `progress.md` up to date. Commit.

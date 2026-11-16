@@ -1,6 +1,8 @@
 pub mod font;
 pub mod geom;
+pub mod gerber;
 pub mod kiid;
+pub mod libeval;
 pub mod pcb;
 pub mod project;
 pub mod sch;

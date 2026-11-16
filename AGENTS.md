@@ -70,4 +70,4 @@ The user set this rule on 2026-11-16:
 1. If the Claude Fable usage limit is near 95%, the orchestrator writes a detailed handoff to `docs/handoff.md` and starts a new T3 Code thread on Claude Opus 5.5 with effort `xhigh` to continue.
 2. If that thread sees the weekly limit near 95%, it copies the codebase to the user's MacBook Pro and starts a Claude Fable 5.2 thread with effort `high` there.
 
-No tool on this machine reports the usage percentage to an agent. Therefore `docs/handoff.md` stays current at all times, so that a takeover works at any moment. The MacBook Pro is not linked to T3 Code yet. A link request is pending and needs the user.
+No tool on this machine reports the usage percentage to an agent. Therefore `docs/handoff.md` stays current at all times, so that a takeover works at any moment. The MacBook Pro is linked to T3 Code; `docs/handoff.md` has the transfer procedure.

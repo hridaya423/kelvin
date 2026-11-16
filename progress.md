@@ -20,4 +20,4 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 - Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.
 - Phase 0 Task 0.3 (canvas at 1,000,000 primitives) is not measured yet. The canvas stream owns it.
-- The MacBook Pro is not linked, so the second failover step cannot run without the user.
+- The MacBook Pro is linked. A preparation thread is checking its toolchain; `docs/handoff.md` has the transfer procedure.

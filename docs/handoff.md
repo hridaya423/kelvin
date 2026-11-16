@@ -86,7 +86,22 @@ The user's rule is in `AGENTS.md`, section "Orchestrator failover". The main orc
 - Standby thread: `mcp:launch:1a0dba2f45491187422c255d73f652f6a59487a3cff15255b658821d057deb19`, titled "Kelvin: standby orchestrator (failover)".
 - Its watchdog: scheduled task `scheduled-task:c75aeb7f-ceb3-42de-a7ca-b027bfea55bf`, every 30 minutes. Disable it with `schedule_task` (`enabled: false`) when the project no longer needs a standby.
 
-The second step of the rule (move to the MacBook Pro when the weekly limit is near) cannot run without the user: the MacBook Pro is not linked to T3 Code. A link request is pending in the main thread.
+### Moving to the MacBook Pro
+
+The MacBook Pro is linked to T3 Code since 2026-11-17: environment id `16f09624-6259-42f6-9ef6-9975cbb3cab3`, full access, Tailscale name `hridyas-macbook-pro`. The Windows machine's Tailscale name is `mmhv`. Both are on the user's own tailnet.
+
+A thread on the Mac, "Kelvin: prepare MacBook as failover machine" (`mcp:launch:9e8447a9b5f1215c7b9e3a67bff7a57d6339d28d256ff374dbf8006ec99e3a44`, read it with `t3_thread_read` and `environmentId` set to the Mac's), clones the repository to `/Users/hridyaagrawal/honey/kelvin`, checks Rust and KiCad there, and clones the reference sources to `~/honey/kelvin-ref`. Read its report before you rely on the Mac.
+
+To move the work:
+
+1. Merge what is finished into `dev` and bring `docs/handoff.md` and `progress.md` up to date. Commit.
+2. In the main checkout: `git bundle create D:/kelvin/kelvin.bundle dev`.
+3. Send it: `tailscale file cp D:/kelvin/kelvin.bundle hridyas-macbook-pro:`. T3 Code attachments cannot cross machines, and a git host was not authorized, so Taildrop is the transfer path.
+4. Start a thread on the Mac with `t3_thread_launch`: `environmentId` set to the Mac's, the project that the preparation thread registered there (or `scratch: true`), model `claude-fable-5-2` with effort `high`. In its message: fetch the newest `kelvin.bundle` from Taildrop, `git fetch` it into `/Users/hridyaagrawal/honey/kelvin`, fast-forward `dev`, then read `AGENTS.md` and `docs/handoff.md` and continue as orchestrator.
+5. On the Mac, the machine paths in `.cargo/config.toml` (`D:/kelvin/...`, `D:/KiCad/...`) are wrong. The new orchestrator replaces them with the Mac's paths in one commit, and rewrites the "This machine" section of `AGENTS.md`.
+6. Unmerged stream branches stay on the Windows machine. Add them to the bundle (`git bundle create ... dev <branch>...`) if a stream has unmerged work worth keeping.
+
+No tool reports the usage percentage, so nobody can see "95%". Keep `dev` merged and the handoff current, and send a fresh bundle to the Mac after every wave, so that the Mac never is more than one wave behind if this machine stops.
 
 ## Machine notes
 

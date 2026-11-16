@@ -41,8 +41,12 @@ A stream starts when the streams it needs are merged.
 | libeval | Sonnet 5.5 high | `crates/engine/src/libeval/` | KiCad's libeval tests ported and passing | `3d2fc232` |
 | gerber | Sonnet 5.5 high | `crates/engine/src/gerber/`, `xtask/src/fab.rs` | all KiCad-exported Gerber and drill files parse; `cargo xtask fab-compare` works | `2eb44f48` |
 | parity | Sonnet 5.5 high | `docs/parity.md` | every KiCad 10 feature listed from source, with stream and oracle | `f27b18ab` |
+| calc | Sonnet 5.5 high | `crates/engine/src/calc/` | KiCad's calculator tests ported and passing | `379e9f92` |
+| specctra | Sonnet 5.5 high | `crates/engine/src/specctra/` | DSN files that KiCad wrote re-save byte-identical | `2392125d` |
 
 A full child thread id is `thread:delegated-task:command%3Amcp%3A98ad17e5-ba02-4e1f-a938-f1a1bcea2734%3Adelegate-task%3A<uuid>`, where the uuid starts with the suffix in the table. The complete uuids are in the T3 Code thread list under the titles "Kelvin: ...".
+
+After both pcb-io and sch-io are merged, start a small follow-up stream that moves the code they both ported (number formatting, title block, page info, text effects, stroke parameters, embedded files) into one shared module. The round-trip gates protect that refactor. The libeval and project-io streams also port unit parsing; fold that in.
 
 ### Wave 2 (not launched)
 

@@ -1,6 +1,9 @@
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
-use std::{env, fs};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
@@ -69,36 +72,73 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
 }
 
 /// Stores what KiCad reports for every corpus file, as the expected result for our checks.
+/// Each run works on a private copy of the project directory: two KiCad processes that open
+/// the same project wait on its lock file forever.
 fn oracle(kind: &str) -> ExitCode {
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let out_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(kind);
+    let out_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let (extension, subcommand) = if kind == "drc" { ("kicad_pcb", ["pcb", "drc"]) } else { ("kicad_sch", ["sch", "erc"]) };
-    let (mut stored, mut failed) = (0, 0);
-    for path in corpus(&[extension]) {
-        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
-        let out = out_root.join(relative).with_extension("json");
-        if out.exists() {
-            stored += 1;
-            continue;
+    let extension = if kind == "drc" { "kicad_pcb" } else { "kicad_sch" };
+    let pending = Mutex::new(corpus(&[extension]));
+    let (stored, failed) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    thread::scope(|scope| {
+        for worker in 0..8 {
+            let (pending, stored, failed, out_root, ref_root) = (&pending, &stored, &failed, &out_root, &ref_root);
+            scope.spawn(move || {
+                loop {
+                    let Some(path) = pending.lock().expect("no worker panics while it holds the lock").pop() else { return };
+                    let relative = path.strip_prefix(ref_root).expect("corpus files are under the reference root");
+                    let out = out_root.join(kind).join(relative).with_extension("json");
+                    if out.exists() || run_kicad_check(kind, &path, &out, &out_root.join(format!("work-{kind}-{worker}"))) {
+                        stored.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        failed.fetch_add(1, Ordering::Relaxed);
+                        println!("FAIL {}", path.display());
+                    }
+                }
+            });
         }
-        fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
-        let mut command = Command::new(&cli);
-        command.args(subcommand).args(["--format", "json", "--severity-all", "--output"]).arg(&out).arg(&path);
-        if kind == "drc" {
-            command.arg("--schematic-parity");
-        }
-        if run_quietly(&mut command) && out.exists() {
-            stored += 1;
-        } else {
-            failed += 1;
-            println!("FAIL {}", path.display());
-        }
-    }
-    println!("stored: {stored}, failed: {failed} under {}", out_root.display());
+    });
+    println!("stored: {}, failed: {} under {}", stored.into_inner(), failed.into_inner(), out_root.join(kind).display());
     ExitCode::SUCCESS
 }
 
-fn run_quietly(command: &mut Command) -> bool {
-    command.output().is_ok_and(|output| output.status.success() || output.status.code() == Some(5))
+fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
+    let project_dir = design.parent().expect("a file has a parent");
+    let _ = fs::remove_dir_all(work);
+    fs::create_dir_all(work).expect("create work directory");
+    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
+        let path = entry.path();
+        if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
+        }
+    }
+    fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut command = Command::new(cli);
+    command.args(if kind == "drc" { ["pcb", "drc"] } else { ["sch", "erc"] });
+    command.args(["--format", "json", "--severity-all", "--output"]).arg(out);
+    if kind == "drc" {
+        command.arg("--schematic-parity");
+    }
+    command.arg(work.join(design.file_name().expect("a design file has a name")));
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let finished = run_with_timeout(&mut command, Duration::from_secs(900));
+    let _ = fs::remove_dir_all(work);
+    finished && out.exists()
+}
+
+fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
+    let Ok(mut child) = command.spawn() else { return false };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
 }

@@ -21,6 +21,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe` (also in env var `KICAD_CLI`).
 - Each parallel stream sets its own build directory in every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-<stream>`. A shared build directory makes streams overwrite each other's binaries.
 - An engine-only stream builds with `-p kelvin-engine -p xtask`. `--workspace` compiles Rune and takes 15 minutes on a cold build.
+- Never run `kicad-cli` on a file inside `D:/kelvin/ref`. Copy the project directory to a private directory under `D:/kelvin` first, and run with a timeout. Two KiCad processes that open the same project wait on its lock file forever, and KiCad writes files next to the design.
 - Git on this machine converts line endings. `.gitattributes` forces LF. Keep it.
 
 ## Porting rules

@@ -1,0 +1,89 @@
+# Orchestrator handoff
+
+This file is always current. If you take over as orchestrator, read `AGENTS.md`, then this file, then `progress.md`, then `docs/plans/2026-11-16-agent-native-eda.md`.
+
+## The job
+
+The user wants a full port of KiCad 10 to Rust, with a command core that agents and the UI share, a wgpu canvas, and a Rune UI that is far better than KiCad's. The user's instructions on 2026-11-16:
+
+- Run overnight without stopping. Ask the user nothing.
+- Parallelize with as many Claude Opus 5.5 and Claude Sonnet 5.5 subagents as useful. Never use an unversioned model alias.
+- Excessive testing is not wanted. The oracle gates in `AGENTS.md` are the verification.
+- The name can come later. "Kelvin" is the working name the orchestrator chose (cold scale; the Kelvin connection is a precision measurement method in electronics). Alternates: Rime, Verglas.
+
+## How orchestration works
+
+1. Each stream is one `delegate_task` child in its own git worktree, branched from `dev`. Its brief names the paths it owns, the KiCad source to port, and its gate.
+2. When a child finishes, read its final report and its `docs/progress/<stream>.md`.
+3. Merge its branch into `dev` in the main checkout (`C:\Users\mukes\.t3\projects\kicadrust`): `git merge --no-ff <branch>`. Conflicts are expected only in `crates/engine/src/lib.rs`, the `Cargo.toml` files, and `xtask/src/main.rs`; keep both sides.
+4. Run the gates on `dev` after each merge: `cargo test -p kelvin-engine -p xtask`, then the xtask subcommands the stream added. Use `CARGO_TARGET_DIR=D:/kelvin/target-engine` for engine-only builds. Record the real numbers in `progress.md`.
+5. If a gate regressed or the child left work undone, start a follow-up child with the exact failing output. Fix small things yourself.
+6. Launch the next streams whose dependencies are now on `dev`. Update the tables below. Commit.
+
+Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, and `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5" | "claude-sonnet-5-5", "options": {"effort": ...}}`. Use Opus 5.5 at `xhigh` for the hardest ports and for design. Copy the brief style of the wave 1 briefs: read `AGENTS.md` first, stream name, build directory, owned paths, KiCad source list, gate, finish rules.
+
+## Roadmap
+
+A stream starts when the streams it needs are merged.
+
+### Wave 1 (launched 2026-11-16, 23:30)
+
+| Stream | Model | Owns | Gate | Child thread id suffix |
+| --- | --- | --- | --- | --- |
+| pcb-io | Opus 5.5 xhigh | `crates/engine/src/pcb/`, `xtask/src/pcb.rs` | `cargo xtask pcb-roundtrip` byte-identical | `8fe8bb5b` |
+| sch-io | Opus 5.5 xhigh | `crates/engine/src/sch/`, `xtask/src/sch.rs` | `cargo xtask sch-roundtrip` byte-identical | `685098c5` |
+| clipper | Opus 5.5 high | `crates/engine/src/geom/clipper/`, `tools/clipper-oracle` | zero mismatches against C++ Clipper2 | `c9857c3a` |
+| shapes | Opus 5.5 high | `crates/engine/src/geom/` except `clipper/` | KiCad's kimath tests ported and passing | `fc9272d0` |
+| canvas | Opus 5.5 xhigh | `crates/render/`, `crates/app/src/canvas/`, `crates/app/src/bin/canvas_spike.rs` | 1,000,000 primitives at 120 fps, PNG snapshots judged | `fc57e95b` |
+| project-io | Sonnet 5.5 high | `crates/engine/src/project/`, `xtask/src/project.rs` | `cargo xtask project-roundtrip` byte-identical | `d855d552` |
+| font | Sonnet 5.5 high | `crates/engine/src/font/` | stroke coordinates equal KiCad's SVG and Gerber export | `7d1e1b94` |
+| shell | Opus 5.5 xhigh | `crates/app/src/main.rs`, `crates/app/src/shell/`, `crates/app/src/theme/` | snapshots in `D:/kelvin/snaps/shell/` judged by eye | `7f103aed` |
+| libeval | Sonnet 5.5 high | `crates/engine/src/libeval/` | KiCad's libeval tests ported and passing | `3d2fc232` |
+| gerber | Sonnet 5.5 high | `crates/engine/src/gerber/`, `xtask/src/fab.rs` | all KiCad-exported Gerber and drill files parse; `cargo xtask fab-compare` works | `2eb44f48` |
+
+A full child thread id is `thread:delegated-task:command%3Amcp%3A98ad17e5-ba02-4e1f-a938-f1a1bcea2734%3Adelegate-task%3A<uuid>`, where the uuid starts with the suffix in the table. The complete uuids are in the T3 Code thread list under the titles "Kelvin: ...".
+
+### Wave 2 (not launched)
+
+| Stream | Needs | Scope |
+| --- | --- | --- |
+| polyset | clipper, shapes | The Clipper-dependent methods of `SHAPE_POLY_SET` that the shapes stream deferred |
+| engine-core | pcb-io, sch-io, project-io | `Engine`, `Transaction`, `Command`, undo and redo, diff. Mirror KiCad's `BOARD_COMMIT`: a diff is a list of added, removed, and modified items, and undo applies it in reverse. One command registry with name, documentation, argument schema, and default key. The orchestrator writes this itself; it is the product's central interface |
+| connectivity | pcb-io, shapes | Port `pcbnew/connectivity/` and the ratsnest |
+| sch-connectivity | sch-io | Port `eeschema/connection_graph.cpp`, net naming, and the netlist exporters in `eeschema/netlist_exporters/` |
+| pcb-scene | pcb-io, canvas, font, shapes | Board to render scene: port the drawing rules of `pcbnew/pcb_painter.cpp` |
+| sch-scene | sch-io, canvas, font | Schematic to render scene: port `eeschema/sch_painter.cpp` |
+| cli-mcp | engine-core | The `kelvin` binary: subcommands generated from the command registry, an MCP server on stdio, `render` and `query` |
+| app-wire | shell, canvas, engine-core, pcb-scene | Mount the canvas in the shell and fill the shell's view models from the engine |
+
+### Wave 3 (not launched)
+
+| Stream | Needs | Scope |
+| --- | --- | --- |
+| drc | connectivity, polyset, libeval, project-io | Port `pcbnew/drc/` (all test providers), `pcbexpr_evaluator`, `pcbexpr_functions`. Gate: equal to the JSON in `D:/kelvin/oracle/drc` |
+| erc | sch-connectivity | Port `eeschema/erc/`. Gate: equal to the JSON in `D:/kelvin/oracle/erc` |
+| fab | pcb-io, font, polyset, gerber | Port `common/plotters/`, `pcbnew/plot_board_layers.cpp`, `pcbnew/exporters/` (Gerber X2, Excellon, position, IPC-D-356, IPC-2581, ODB++, Specctra DSN and SES), BOM. Gate: `cargo xtask fab-compare` against KiCad's output |
+| pcb-edit | engine-core, connectivity | Board editing commands: select, move, rotate, flip, delete, properties, track and via placement without shove, footprints, text, graphics, dimensions |
+| sch-edit | engine-core, sch-connectivity | Schematic editing commands, annotation, update board from schematic |
+
+### Wave 4 (not launched)
+
+| Stream | Needs | Scope |
+| --- | --- | --- |
+| zones | polyset, connectivity, drc | Port `pcbnew/zone_filler.cpp`, thermal reliefs, island removal, teardrops. Gate: fills equal KiCad's stored fills |
+| router | shapes, connectivity, drc | Port `pcbnew/router/` (39,000 lines). Split it into three children: the world and node model, the shove and walk-around algorithms, and the tools for differential pairs and length tuning |
+| editors | pcb-edit, sch-edit | Symbol editor, footprint editor, library browser with search and previews |
+
+### Wave 5 (not launched)
+
+3D viewer, STEP export, SPICE through ngspice, importers (Eagle, Altium, EasyEDA), Gerber viewer UI, calculators, drawing-sheet editor, compatibility with KiCad's IPC API. Order by user value. Track each KiCad feature in `docs/parity.md`.
+
+## Failover
+
+The user's rule is in `AGENTS.md`, section "Orchestrator failover". The main orchestrator is the T3 Code thread `d0461580-7d09-4080-9f7f-b70468e01cfb` on Claude Fable 5.2. No tool reports the usage percentage, so a standby thread on Claude Opus 5.5 `xhigh` checks whether the main thread still reacts. The standby takes over only when a child has finished and the main thread has not reacted to it for 45 minutes, or when the main thread's last run ended with an error.
+
+The second step of the rule (move to the MacBook Pro when the weekly limit is near) cannot run without the user: the MacBook Pro is not linked to T3 Code. A link request is pending in the main thread.
+
+## Machine notes
+
+See `AGENTS.md`, section "This machine". Background at takeover time: KiCad's expected DRC and ERC results are generated by `cargo xtask oracle drc` and `cargo xtask oracle erc` into `D:/kelvin/oracle`. Re-run them if that directory is incomplete; finished files are skipped.

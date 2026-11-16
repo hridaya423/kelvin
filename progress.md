@@ -1,18 +1,23 @@
 # Progress
 
-Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-agent-native-eda.md)
+Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-agent-native-eda.md). Orchestration state and roadmap: [docs/handoff.md](docs/handoff.md). Each stream keeps its own file in `docs/progress/`.
 
-## Done
+## Done on `dev`
 
-- 2026-11-16: Master plan written. No code exists yet.
-- 2026-11-16: Rune checked at `dev` rev `eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90`. Its `Compositor` hook and `El::effect` slots allow a custom wgpu canvas inside the UI, and headless `--snap` runs through the same compositor. Evidence: Rune `crates/rune/src/compose.rs:34` and the "Compositor hook" section of `crates/rune/README.md`.
+- Workspace with crates `kelvin-engine`, `kelvin-render`, `kelvin-app`, `kelvin-cli`, and `xtask`. Licence GPL-3.0-or-later.
+- Rune pinned at rev `eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90` with its five patch entries. The app builds (16 minutes cold) and `kelvin-app --snap` writes a correct PNG headless.
+- `engine::sexpr`: parser with spans, token writer, and a port of KiCad's `Prettify`. Evidence: `cargo xtask roundtrip` reports byte-identical 767, legacy format 349, failed 3 over the 1,119 corpus design files.
+- `engine::kiid`: port of KiCad's identifier type.
+- `xtask`: `roundtrip`, `oracle drc`, `oracle erc`.
+- KiCad 10.0.8 installed at `D:/KiCad`. KiCad source at tag 10.0.8 in `D:/kelvin/ref/kicad`.
 
-## Next
+## Running
 
-- Phase 0, Task 0.1: create the Cargo workspace.
+- Wave 1: ten streams, listed in `docs/handoff.md`.
+- `cargo xtask oracle drc` and `oracle erc` are writing KiCad's expected results into `D:/kelvin/oracle`.
 
-## Open
+## Known gaps
 
-- `kicad-cli` is not installed on this machine. Task 0.4 installs KiCad 10 and needs the user's approval first.
-- The user has not picked a product name. "KiCad" is a trademark of the KiCad project, so `kicadrust` is a private working name only.
-- Nothing is committed. The plan and this file are untracked.
+- Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.
+- Phase 0 Task 0.3 (canvas at 1,000,000 primitives) is not measured yet. The canvas stream owns it.
+- The MacBook Pro is not linked, so the second failover step cannot run without the user.

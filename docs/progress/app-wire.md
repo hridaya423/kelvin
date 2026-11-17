@@ -20,7 +20,7 @@ Brief: `docs/briefs/app-wire.md`.
 | 8. Checks panel | ERC built (`shell/checks.rs`, "Electrical Rules Checker" command); DRC is not on `dev` |
 | 12. Ratsnest | KiCad's static ratsnest (`RATSNEST_VIEW_ITEM::ViewDraw`) from `ConnectivityData::build` on the connectivity thread; per-net and net-class colours not drawn |
 | 9. History: author and label, history query, scrubber | built (`shell/history.rs`) |
-| 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); end-to-end check to do |
+| 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); both halves checked, see Decisions |
 | 11. Status strip | built: live cursor, grid, zoom |
 
 ## Measurements
@@ -75,6 +75,9 @@ The small board meets the target except for GPU init: 81 ms of engine and scenes
 - Zoom-to-fit and cross-probe frame the box in the part of the canvas that the open panels leave free (`Canvas::framing` with `Insets`), as the accepted shell snapshots place the board between the panels.
 - An agent proposal that changes schematic items switches to the schematic view, because the ghost draws on the sheet canvas only. A proposal that changes only board items shows the card but no ghost: see Remains.
 - Net highlight replaces a net hover. `Scene::hit_test` is linear over all primitives, so a hover test on every pointer move of jetson is too slow for 8.33 ms; KiCad also has no net hover, only `highlightNet` on a key. Backquote highlights the net under the pointer and dims the rest; shift+backquote clears it.
+- A selection made on one canvas (click, window, palette travel) makes the other view cross-probe it when it shows next: the schematic view first shows a sheet that holds a selected symbol, then both views centre and zoom as `ZoomFitCrossProbeBBox` does. KiCad's other editor follows the selection at once; a view that is not shown has nothing to follow until it shows, and a view switch with an unchanged selection keeps the view where the user left it.
+- The checks list follows `SHEETLIST_ERC_ITEMS_PROVIDER::SetSeverities`: a stable sort puts errors before warnings. It is a Rune `virtual_rows` list, so a frame builds only the rows in the mounted window: jetson's ERC gives thousands of rows, and building all of them cost about 20 ms per frame.
+- Attach end to end: the app half (listener, one JSON line per call, the proposal flow, accept and reject as the agent's transaction) is the three tests in `shell/attach.rs`. The CLI half runs against a stand-in for the app (`D:/kelvin/app-wire/attach_e2e.py`): `kelvin mcp --attach PORT` sends the hello with `KELVIN_AGENT_NAME`, forwards `summary` and `item_move`, lists 16 tools without `open` and `render`, names the proposal in the edit tools' descriptions, and returns the user's rejection as a tool error. The live link of the two needs a window, which this session cannot open.
 - Grids are KiCad's default grid lists (`default_grid_size_list`) with KiCad's default index: 50 mil in the schematic, 0.5 mm on the board.
 - `render` MCP tool (`cli/src/render.rs`): `view` is `schematic` (one sheet by page number) or `board`; a region in mm and a zoom in pixels per mm; a PNG in KiCad's default colours. The board draws with every layer visible, F.Cu active and no ratsnest, framed on the board outline. An attached session (`kelvin mcp --attach`) does not offer it yet, because the app holds the design and the attach protocol carries JSON only.
 - Camera: zoom-to-fit and zoom-to-selection fly on `motion::SLOW`, as the brief says; keyboard zoom in and out flies on `MODERATE` because it repeats often.

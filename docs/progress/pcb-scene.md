@@ -361,6 +361,20 @@ Boards run: 30 of 30. Layers: 163 pass, 47 fail.
 <!-- gate:end -->
 
 
+## Gate totals
+
+At 5bec24b (dev merged, `Inputs::from_connectivity` in `pcb_snap`), 30 boards x 7 layers: **163 pass, 47 fail**. Copper and mask: 89 of 91 pass (`video` B.Cu: cause 1; `api_kitchen_sink` F.Cu: cause 6). By cause:
+
+| Cause | Layers | Which |
+| --- | --- | --- |
+| 1 and 4: Skia's quarter-pixel vertical coverage in the KiCad raster (IoU only; match >= 0.99, region <= 0.24 mm²) | 40 | the silkscreen, fab, and edge-cuts layers in the table above, and `video` B.Cu |
+| 2: KiCad SVG circle bug | 1 | `tinytapeout-demo` F.SilkS (region 0.558 mm²); also the 0.109 mm² region of `CM5_MINIMA_3` B.SilkS |
+| 3: features below the pixel pitch | 1 | `microwave` F.SilkS |
+| 5: KiCad re-renders outline text with a substitute font | 2 | `RoyalBlue54L-Feather` F.SilkS, B.SilkS |
+| 6: barcodes not drawn | 3 | `api_kitchen_sink` F.Cu, F.SilkS; `issue24525` Edge.Cuts |
+
+`padstacks` B.Cu (cause 7) passes since 5bec24b. The first run of `issue24525` F.Mask failed on an Edge screenshot; the second run passed.
+
 ## Causes of failing layers
 
 Every failing layer so far is a thin-line layer (silkscreen, fab, edge cuts). On each of them the tolerant match (a pixel counts when the other image has ink within 1 pixel) is 0.9994 or higher, and the largest differing region is 0.112 mm² or less. The IoU is below 0.97 because KiCad's raster has more ink: 3 to 6 % more pixels.

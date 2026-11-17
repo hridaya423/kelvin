@@ -52,7 +52,6 @@ pub enum PropValue {
     Length(i32),
     Angle(i32),
     Layer(LayerId),
-    Net(String),
     Flag(bool),
     Count(u32),
 }

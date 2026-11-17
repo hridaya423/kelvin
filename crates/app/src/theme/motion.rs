@@ -27,7 +27,3 @@ pub fn fade(enter: Spring, exit: f32) -> Transition {
 pub fn rise(enter: Spring, exit: f32, dy: f32) -> Transition {
     Transition::offset(0.0, dy).combined(Transition::opacity()).springs(pair(enter, exit))
 }
-
-pub fn grow(enter: Spring, exit: f32, scale: f32) -> Transition {
-    Transition::scale(scale).springs(pair(enter, exit))
-}

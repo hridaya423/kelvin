@@ -98,14 +98,6 @@ pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
         .child(icon(glyph, 16.0).color(if active { c.ink } else { c.ink_muted }))
 }
 
-pub fn header(c: &Colors, title: &str) -> El {
-    row().h(space::ROW_H).px(space::ROW_PAD).items_center().gap(8.0).child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
-}
-
 pub fn group_label(c: &Colors, title: &str) -> El {
     row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title.to_owned()).font(ty::MICRO).color(c.ink_muted))
-}
-
-pub fn divider(c: &Colors) -> El {
-    el().h(0.5).mx(space::ROW_PAD).my(4.0).fill(c.rule)
 }

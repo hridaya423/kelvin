@@ -22,14 +22,28 @@ fn value(s: &State, p: &Property, c: &Colors) -> El {
     };
     match &p.value {
         PropValue::Text(t) => text(t.clone()).font(ty::LABEL).color(c.ink).truncate().help_when_truncated(t.clone()),
-        PropValue::Net(n) => text(n.clone()).font(ty::MONO).color(c.ink).truncate(),
         PropValue::Length(nm) => {
             let (v, unit) = length(*nm, s.doc.cursor.units);
             figure(v, unit)
         }
         PropValue::Angle(deg) => text(format!("{deg}\u{b0}")).font(ty::FIGURE).color(c.ink),
         PropValue::Count(n) => text(n.to_string()).font(ty::FIGURE).color(c.ink),
-        PropValue::Flag(on) => text(if *on { "Yes" } else { "No" }).font(ty::LABEL).color(c.ink),
+        PropValue::Flag(on) => {
+            let name = p.name.clone();
+            rune_kit::Switch::new(*on)
+                .label(p.name.clone())
+                .hide_label()
+                .web()
+                .on_toggle(move |s: &mut State| {
+                    let props = s.doc.selection.iter_mut().flat_map(|sel| sel.groups.iter_mut()).flat_map(|g| g.props.iter_mut());
+                    for prop in props.filter(|prop| prop.name == name) {
+                        if let PropValue::Flag(v) = &mut prop.value {
+                            *v = !*v;
+                        }
+                    }
+                })
+                .build(&s.theme.kit)
+        }
         PropValue::Layer(id) => {
             let name = s.doc.layer(*id).map(|l| l.name.clone()).unwrap_or_default();
             row().gap(8.0)

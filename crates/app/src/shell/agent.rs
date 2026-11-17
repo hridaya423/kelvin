@@ -77,7 +77,7 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
         .key("proposal")
         .w(CARD_W)
         .padding(4.0)
-        .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, -6.0))
+        .transition(motion::rise(motion::SLOW, motion::SLOW_EXIT, -6.0))
         .role("dialog")
         .label(format!("Proposal from {}", p.author))
         .child(

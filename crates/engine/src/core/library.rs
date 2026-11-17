@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::library::search::{FootprintFilter, search as library_search};
 use crate::library::{LibraryError, LibraryKind, split_lib_id};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -77,4 +78,24 @@ pub fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         LibraryKind::Footprint => to_json(&libraries.footprint_library(nickname).map_err(refused)?.detail(name).map_err(refused)?),
     };
     Ok(json!({ "kind": kind.name(), "item": detail }))
+}
+
+pub const SEARCH_ARGS: &[ArgDef] = &[
+    ArgDef::new("kind", ArgKind::Text, "The kind of library item.").values(LibraryKind::NAMES).required(),
+    ArgDef::new("text", ArgKind::Text, "The words to search for. Every word must match; a word may be a wildcard (`10k*`), a `/regular expression/`, or a relation (`res<10k`).")
+        .default("\"\""),
+    ArgDef::new("limit", ArgKind::Integer, "The largest number of rows to return.").default("20"),
+    ArgDef::new("footprint_filter_for", ArgKind::Text, "A symbol as Nickname:Name. Footprint search then keeps only the footprints that its footprint filters and pin count allow.",),
+];
+
+pub fn search(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let kind = kind(args);
+    let libraries = engine.libraries();
+    let filter = match args.opt_text("footprint_filter_for") {
+        Some(lib_id) if kind == LibraryKind::Footprint => Some(FootprintFilter::for_symbol(libraries, lib_id).map_err(refused)?),
+        Some(_) => return Err(CommandError::argument("footprint_filter_for", "only a footprint search takes it".to_string())),
+        None => None,
+    };
+    let limit = args.int("limit").max(0) as usize;
+    Ok(to_json(&library_search(libraries, kind, args.text("text"), limit, filter.as_ref())))
 }

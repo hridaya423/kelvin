@@ -2,8 +2,12 @@
 
 pub mod footprint;
 pub mod manager;
+pub mod pattern;
+pub mod search;
 pub mod symbol;
 pub mod tables;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::path::PathBuf;

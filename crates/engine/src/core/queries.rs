@@ -117,6 +117,16 @@ pub static QUERIES: &[QueryDef] = &[
         args: library::ITEM_ARGS,
         run: library::item,
     },
+    QueryDef {
+        name: "library.search",
+        title: "Search libraries",
+        description: "Searches the symbol or footprint libraries that a chooser lists with KiCad's ranking: every word \
+                      must match, an exact name first, then the score (library id 16, name 8, keywords and library name \
+                      4, description 1, doubled when a match starts the text). A footprint search can keep only the \
+                      footprints that one symbol's footprint filters and pin count allow.",
+        args: library::SEARCH_ARGS,
+        run: library::search,
+    },
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

@@ -12,6 +12,7 @@ use crate::pcb::padstack::PadShape;
 use crate::pcb::parse_footprint;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 
+use super::pattern::SearchTerm;
 use super::tables::LibraryRow;
 use super::{FileStamp, LibraryError};
 
@@ -25,6 +26,8 @@ pub struct FootprintLibrary {
     pub dir: PathBuf,
     pub stamp: FileStamp,
     pub infos: Vec<FootprintInfo>,
+    /// The search terms of each entry of `infos`, in the same order.
+    pub terms: Vec<Vec<SearchTerm>>,
     pub errors: Vec<ItemError>,
 }
 
@@ -95,7 +98,8 @@ impl FootprintLibrary {
             }
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
-        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), stamp, infos, errors })
+        let terms = infos.iter().map(|info| search_terms(&row.nickname, info)).collect();
+        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), stamp, infos, terms, errors })
     }
 
     pub fn path_of(&self, name: &str) -> PathBuf {
@@ -146,6 +150,19 @@ impl FootprintLibrary {
             models_3d: footprint.models.iter().map(|model| model.filename.clone()).collect(),
         })
     }
+}
+
+/// `FOOTPRINT::GetSearchTerms`.
+fn search_terms(nickname: &str, info: &FootprintInfo) -> Vec<SearchTerm> {
+    let mut terms = vec![
+        SearchTerm::new(nickname, 4, false),
+        SearchTerm::new(&info.name, 8, true),
+        SearchTerm::new(&format!("{nickname}:{}", info.name), 16, true),
+    ];
+    terms.extend(info.keywords.split_whitespace().map(|word| SearchTerm::new(word, 4, false)));
+    terms.push(SearchTerm::new(&info.keywords, 1, false));
+    terms.push(SearchTerm::new(&info.description, 1, false));
+    terms
 }
 
 impl FootprintInfo {

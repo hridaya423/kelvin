@@ -165,3 +165,121 @@ pub fn add_common_settings(environment: &mut Environment, settings_dir: Option<&
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> TempDir {
+            let dir = std::env::temp_dir().join(format!("kelvin-library-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            TempDir(dir)
+        }
+
+        fn write(&self, name: &str, text: &str) -> PathBuf {
+            let path = self.0.join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn table(rows: &[(&str, &str, &str, &str)]) -> String {
+        let mut text = String::from("(sym_lib_table\n\t(version 7)\n");
+        for (name, library_type, uri, flags) in rows {
+            text.push_str(&format!("\t(lib (name \"{name}\") (type \"{library_type}\") (uri \"{uri}\") (options \"\") (descr \"{name} d\"){flags})\n"));
+        }
+        text.push_str(")\n");
+        text
+    }
+
+    fn nicknames(rows: &[LibraryRow]) -> Vec<(&str, &str, bool)> {
+        rows.iter().map(|row| (row.nickname.as_str(), row.uri.as_str(), row.hidden)).collect()
+    }
+
+    #[test]
+    fn a_project_row_replaces_the_global_row_and_keeps_its_place() {
+        let dir = TempDir::new("precedence");
+        let global = dir.write("global", &table(&[("A", "KiCad", "a.kicad_sym", ""), ("B", "KiCad", "global_b.kicad_sym", "")]));
+        let project = dir.write("project", &table(&[("C", "KiCad", "c.kicad_sym", ""), ("B", "KiCad", "project_b.kicad_sym", "")]));
+        let files = TableFiles { global: Some(global), project: Some(project.clone()) };
+        let (rows, problems) = merged_rows(LibraryKind::Symbol, &files, &Environment::new());
+        assert!(problems.is_empty());
+        assert_eq!(nicknames(&rows), [("A", "a.kicad_sym", false), ("B", "project_b.kicad_sym", false), ("C", "c.kicad_sym", false)]);
+        assert_eq!(rows[1].scope, LibraryScopeName::Project);
+        assert_eq!(rows[1].table, project);
+        assert_eq!(rows[0].scope, LibraryScopeName::Global);
+    }
+
+    #[test]
+    fn nested_tables_expand_in_place_with_disabled_and_hidden_rows() {
+        let dir = TempDir::new("nested");
+        dir.write("inner", &table(&[("X", "KiCad", "x.kicad_sym", ""), ("Y", "KiCad", "y.kicad_sym", " (disabled)")]));
+        dir.write("off", &table(&[("Z", "KiCad", "z.kicad_sym", "")]));
+        let global = dir.write(
+            "global",
+            &table(&[
+                ("First", "KiCad", "f.kicad_sym", ""),
+                ("Inner", "Table", "inner", " (hidden)"),
+                ("Off", "Table", "off", " (disabled)"),
+                ("Last", "KiCad", "l.kicad_sym", ""),
+            ]),
+        );
+        let files = TableFiles { global: Some(global), project: None };
+        let (rows, problems) = merged_rows(LibraryKind::Symbol, &files, &Environment::new());
+        assert!(problems.is_empty());
+        assert_eq!(nicknames(&rows), [("First", "f.kicad_sym", false), ("X", "x.kicad_sym", true), ("Y", "y.kicad_sym", true), ("Last", "l.kicad_sym", false)]);
+        assert!(rows[2].disabled);
+        assert_eq!(rows[1].path, dir.0.join("x.kicad_sym"));
+    }
+
+    #[test]
+    fn a_table_that_names_itself_is_reported_and_skipped() {
+        let dir = TempDir::new("loop");
+        let global = dir.write("global", &table(&[("Self", "Table", "global", ""), ("A", "KiCad", "a.kicad_sym", ""), ("Gone", "Table", "missing", "")]));
+        let files = TableFiles { global: Some(global), project: None };
+        let (rows, problems) = merged_rows(LibraryKind::Symbol, &files, &Environment::new());
+        assert_eq!(nicknames(&rows), [("A", "a.kicad_sym", false)]);
+        assert_eq!(problems.len(), 2);
+        assert!(problems[0].message.contains("already exists"));
+    }
+
+    #[test]
+    fn the_user_table_wins_over_the_stock_table_and_variables_expand() {
+        let dir = TempDir::new("stock");
+        std::fs::create_dir_all(dir.0.join("user")).unwrap();
+        std::fs::create_dir_all(dir.0.join("stock/template")).unwrap();
+        std::fs::write(dir.0.join("stock/template/sym-lib-table"), table(&[("Stock", "KiCad", "${SYMS}/s.kicad_sym", "")])).unwrap();
+        let mut environment = Environment::new();
+        let symbols = dir.0.join("symbols");
+        environment.set("SYMS", &symbols.to_string_lossy());
+        let user_dir = dir.0.join("user");
+        let stock_dir = dir.0.join("stock");
+        let files = TableFiles::find(LibraryKind::Symbol, Some(&user_dir), Some(&stock_dir), None);
+        let (rows, _) = merged_rows(LibraryKind::Symbol, &files, &environment);
+        assert_eq!(rows[0].path, symbols.join("s.kicad_sym"));
+        std::fs::write(user_dir.join("sym-lib-table"), table(&[("Mine", "KiCad", "m.kicad_sym", "")])).unwrap();
+        let files = TableFiles::find(LibraryKind::Symbol, Some(&user_dir), Some(&stock_dir), None);
+        let (rows, _) = merged_rows(LibraryKind::Symbol, &files, &environment);
+        assert_eq!(nicknames(&rows), [("Mine", "m.kicad_sym", false)]);
+    }
+
+    #[test]
+    fn common_settings_variables_fill_in_what_the_process_lacks() {
+        let dir = TempDir::new("common");
+        dir.write("kicad_common.json", "{\"environment\":{\"vars\":{\"KELVIN_TEST_ONLY_IN_FILE\":\"/from/file\",\"PATH\":\"/never\"}}}");
+        let mut environment = Environment::new();
+        add_common_settings(&mut environment, Some(&dir.0));
+        assert_eq!(environment.get("KELVIN_TEST_ONLY_IN_FILE"), Some("/from/file"));
+        assert_eq!(environment.get("PATH"), None);
+    }
+}

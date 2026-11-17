@@ -2,12 +2,14 @@
 
 use serde::Serialize;
 
+use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinShape, PinType, PowerKind, SymbolLib, str_num_cmp_ignore_case};
 use crate::sch::parse_symbol_lib;
 
+use super::pattern::SearchTerm;
 use super::tables::LibraryRow;
 use super::{FileStamp, LibraryError};
 
@@ -18,6 +20,8 @@ pub struct SymbolLibrary {
     pub stamp: FileStamp,
     pub lib: SymbolLib,
     pub infos: Vec<SymbolInfo>,
+    /// The search terms of each entry of `infos`, in the same order.
+    pub terms: Vec<Vec<SearchTerm>>,
 }
 
 /// What a chooser shows for one symbol. A derived symbol shows what it inherits.
@@ -93,9 +97,14 @@ impl SymbolLibrary {
             "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string()))?.symbol_lib(),
             other => return Err(LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: other.to_string() }),
         };
-        let mut infos: Vec<SymbolInfo> = lib.symbols.iter().map(|symbol| SymbolInfo::new(&lib, symbol)).collect();
-        infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
-        Ok(SymbolLibrary { nickname: row.nickname.clone(), stamp, lib, infos })
+        let mut entries: Vec<(SymbolInfo, Vec<SearchTerm>)> = lib
+            .symbols
+            .iter()
+            .map(|symbol| (SymbolInfo::new(&lib, symbol), search_terms(&row.nickname, &lib, symbol)))
+            .collect();
+        entries.sort_by(|a, b| str_num_cmp_ignore_case(&a.0.name, &b.0.name));
+        let (infos, terms) = entries.into_iter().unzip();
+        Ok(SymbolLibrary { nickname: row.nickname.clone(), stamp, lib, infos, terms })
     }
 
     pub fn symbol(&self, name: &str) -> Result<&LibSymbol, LibraryError> {
@@ -150,20 +159,61 @@ impl SymbolLibrary {
 impl SymbolInfo {
     pub fn new(lib: &SymbolLib, symbol: &LibSymbol) -> SymbolInfo {
         let flat = flatten(lib, symbol);
-        let derived_from = symbol.is_derived.then(|| symbol.parent_name.clone());
-        let pins = flat.items.iter().filter(|item| matches!(item, LibItem::Pin(_))).count();
         SymbolInfo {
             name: symbol.name.clone(),
-            description: flat.field(FieldId::Description).map(|field| field.text.text.clone()).unwrap_or_default(),
-            keywords: flat.keywords.clone(),
-            footprint_filters: flat.fp_filters.clone(),
-            derived_from,
+            description: shown_description(lib, symbol),
+            keywords: symbol.keywords.clone(),
+            footprint_filters: symbol.fp_filters.clone(),
+            derived_from: symbol.is_derived.then(|| symbol.parent_name.clone()),
             power: flat.power != PowerKind::Normal,
             units: flat.unit_count,
             body_styles: flat.body_style_count(),
-            pins,
+            pins: pin_count(&flat),
         }
     }
+}
+
+fn field_text(symbol: &LibSymbol, id: FieldId) -> String {
+    symbol.field(id).map(|field| field.text.text.clone()).unwrap_or_default()
+}
+
+/// `LIB_SYMBOL::cacheShownDescription`: the symbol's own description, else its root's.
+fn shown_description(lib: &SymbolLib, symbol: &LibSymbol) -> String {
+    let own = field_text(symbol, FieldId::Description);
+    if own.is_empty() && symbol.is_derived { field_text(lib.root(symbol), FieldId::Description) } else { own }
+}
+
+/// `LIB_SYMBOL::cachePinCount`: the pins of every unit in the first body style, a stacked pin counted once for each
+/// number it stands for.
+fn pin_count(flat: &LibSymbol) -> usize {
+    flat.items
+        .iter()
+        .filter_map(|item| match item {
+            LibItem::Pin(pin) if pin.body_style <= 1 => {
+                let (numbers, valid) = expand_stacked_pin_notation(&pin.number);
+                Some(if valid { numbers.len() } else { 1 })
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+/// `LIB_SYMBOL::cacheSearchTerms`, and the chooser's Description column, which counts as a term of weight 4.
+fn search_terms(nickname: &str, lib: &SymbolLib, symbol: &LibSymbol) -> Vec<SearchTerm> {
+    let mut terms = vec![
+        SearchTerm::new(nickname, 4, false),
+        SearchTerm::new(&symbol.name, 8, true),
+        SearchTerm::new(&format!("{nickname}:{}", symbol.name), 16, true),
+    ];
+    terms.extend(symbol.keywords.split_whitespace().map(|word| SearchTerm::new(word, 4, false)));
+    terms.push(SearchTerm::new(&symbol.keywords, 1, false));
+    terms.push(SearchTerm::new(&shown_description(lib, symbol), 1, false));
+    let footprint = field_text(symbol, FieldId::Footprint);
+    if !footprint.is_empty() {
+        terms.push(SearchTerm::new(&footprint, 1, false));
+    }
+    terms.push(SearchTerm::new(&field_text(symbol, FieldId::Description), 4, false));
+    terms
 }
 
 fn pin_info(pin: &Pin) -> PinInfo {

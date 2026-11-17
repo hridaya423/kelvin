@@ -44,6 +44,8 @@ Branch `t3/schematic-connectivity-netlists`. Build directory `D:/kelvin/target-s
 
 Before this commit (128ba62): kicadsexpr 197 equal, 42 different; Allegro 233 equal, 6 different. Every remaining difference is listed below with its cause.
 
+`cargo test -j 4 -p kelvin-engine -p xtask` (commit 42a707a): 198 passed, 0 failed, no warnings. It includes the six ported tests of `sch/connectivity/tests.rs`.
+
 `cargo xtask sch-roundtrip` (2026-11-17, after the edits to `sch/symbol.rs`, `sch/sch_read.rs` and `sch/lib_symbol.rs`): identical 689, different 0, error 0, rejected as newer than KiCad 10: 2. Not yet re-run after 128ba62; the later commits change load-time and netlist code only, which the roundtrip does not use.
 
 ## Open differences, with their causes

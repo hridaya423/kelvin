@@ -136,7 +136,11 @@ impl Design {
                 }
             }
         }
-        let connectivity = board.as_mut().map(|(_, board)| build_connectivity(board));
+        let connectivity = board.as_mut().map(|(_, board)| {
+            let mut data = build_connectivity(board);
+            data.algo.net_changes.clear();
+            data
+        });
         Design { dir, schematic, board, sheet_links, connectivity }
     }
 

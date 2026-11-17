@@ -707,33 +707,6 @@ fn no_connect_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     commit.add(doc, Item::Sch(SchItem::NoConnect(NoConnect { position, uuid: new_id(args) })))
 }
 
-/// `SCH_SHEET::AutoplaceFields`.
-pub(super) fn autoplace_sheet_fields(sheet: &mut Sheet) {
-    let pen = if sheet.border_width > 0 { sheet.border_width } else { crate::sch::common::default_line_width() };
-    let border_margin = ki_round(f64::from(pen) / 2.0) + 4;
-    let vertical = sheet.is_vertical_orientation();
-    let (position, size) = (sheet.position, sheet.size);
-    for field in &mut sheet.fields {
-        let text_size = field.text.size.x.max(field.text.size.y);
-        let (offset, v_align) = match field.id {
-            FieldId::SheetName => {
-                let margin = border_margin + ki_round(f64::from(text_size) * 0.5);
-                (if vertical { V2::new(-margin, size.y) } else { V2::new(0, -margin) }, crate::sch::common::VAlign::Bottom)
-            }
-            FieldId::SheetFilename => {
-                let margin = border_margin + ki_round(f64::from(text_size) * 0.4);
-                (if vertical { V2::new(size.x + margin, size.y) } else { V2::new(0, size.y + margin) }, crate::sch::common::VAlign::Top)
-            }
-            _ => continue,
-        };
-        field.text.pos = position + offset;
-        field.text.h_align = crate::sch::common::HAlign::Left;
-        field.text.v_align = v_align;
-        field.text.angle = if vertical { 90.0 } else { 0.0 };
-    }
-    sheet.fields_autoplaced = true;
-}
-
 /// The first page number above zero that no sheet path uses, as `DrawSheet` picks it.
 fn next_page_number(design: &Design) -> String {
     let used: std::collections::BTreeSet<i64> = design
@@ -793,7 +766,7 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     sheet.set_fields(fields);
-    autoplace_sheet_fields(&mut sheet);
+    crate::sch::transform::sheet_autoplace_fields(&mut sheet, &design.drawing);
     let page = next_page_number(design);
     let project_name = design.schematic().project_name.clone();
     for path in sheet_paths(design, doc) {

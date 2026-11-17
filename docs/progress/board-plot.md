@@ -7,8 +7,8 @@ Brief: `docs/briefs/board-plot.md`.
 
 On 2026-11-17 drive C had 0 bytes free, and file writes in the T3 worktree failed. The stream moved to a clone at
 `D:/kelvin/wt-board-plot`, made from the common git directory `C:/Users/mukes/.t3/projects/kicadrust/.git`, on the same branch.
-The worktree on drive C stops at commit `4e01a53`. All later commits are in the clone only. To bring them back when drive C has
-space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot-implementation` (a fast-forward).
+Drive C has space again since the restart at 16:27. After each commit the stream fast-forwards the T3 worktree on drive C:
+`git pull --ff-only D:/kelvin/wt-board-plot t3/board-plot-implementation`.
 
 ## Done
 
@@ -41,13 +41,43 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
   `D:/kelvin/oracle/board-plot/<board>/<case>`. Kelvin output goes to `D:/kelvin/board-plot/kelvin/<board>/<case>`.
   PDF files compare as `plot::pdf_text` dumps (plot-2's method), PS files without `%%CreationDate`.
 
+## Milestone 1 slice: Gerber
+
+The user set Milestone 1 ("usable editor") on 2026-11-17 at 17:05. From this stream it needs `kelvin pcb export gerbers`.
+The drill map is left to fab-export.
+
+- `pcb export gerber` (singular) is not a KiCad 10 command. `kicad/kicad_cli.cpp` registers only
+  `PCB_EXPORT_GERBERS_COMMAND`; `PCB_EXPORT_GERBER_COMMAND` exists only as its base class. Kelvin therefore has
+  `pcb export gerbers` only.
+- Gerber gate on the demos, run once on the merge of `origin/dev` (`3aef9df`), 19 demo boards (`D:/kelvin/tmp/bp-gbr.txt`):
+
+| Case | Equal | Different | Causes |
+| --- | --- | --- | --- |
+| gerbers-x2 | 387 | 7 | hinting (jetson User_Eco1/User_Eco2, 1-2 um in y; RoyalBlue54L-Feather F/B silk, under 1 um), font substitution (tinytapeout-demo F/B silk), DRC engine (vme-wren `.gbrjob`) |
+| gerbers-nox2 | 387 | 7 | the same |
+| gerbers-drill-origin | 55 | 0 | |
+| gerbers-kicad-ext | 44 | 0 | |
+| gerbers-subtract-mask | 55 | 2 | RoyalBlue54L-Feather silk (hinting) |
+| gerbers-common-edge | 7 | 1 | tinytapeout-demo F silk (font substitution) |
+
+  Demo total: 935 files equal, 17 different. 15 of 19 demo boards are equal in every Gerber case.
+- The same run on the 20 QA boards, Gerber X2 and no-X2: 18 boards equal, 362 files equal per case. issue4257 has F.Fab
+  different (project text variables). api_kitchen_sink panics in `ComputeBoundingBox` on a board barcode
+  (`footprint_bbox.rs`).
+- `fp-svg-compare` (7 installed libraries, 3 cases): 3525 files equal, 0 different.
+
 ## Remaining
 
-- Compile and gate the commits after `80003e8`: `ComputeBoundingBox`, `fp export svg`, and the polygon closing point.
-- `GenerateLayerPoly` (mask minimum width, clipped silk): KiCad wraps it in `DISABLE_ARC_RADIUS_CORRECTION`, a global switch
-  in kimath that `geom::geometry_utils::get_circle_to_poly_correction` does not have. No demo board reaches it.
-- Text boxes, tables, barcodes, hatched footprint shapes, the DNP cross-out of a footprint without a courtyard: `todo!` where
-  they occur. The QA boards show which ones the corpus reaches.
+- Board plot formats after the slice, each to its gate on the demos and the QA set: SVG, PDF, DXF, PS. Their last numbers are
+  the table at `80003e8` below; the closing-point, `ComputeBoundingBox`, text box and `GenerateLayerPoly` commits came later.
+- QA set: issue4257 (project text variables from the legacy `.pro`: `board_resolve` reads no project text variables and lacks
+  `FILENAME`, `FILEPATH`, `PROJECTNAME`, `VARIANT`), api_kitchen_sink (barcodes need zint, tables need
+  `PCB_TABLE::DrawBorders` and the cell text).
+- Footprint SVG: equal on the 7 libraries. Footprints with a position or orientation other than zero are `todo!`.
+- `GenerateLayerPoly` (mask minimum width, clipped silk) compiles, with `DisableArcRadiusCorrection`. No demo board reaches it,
+  so no gate checks it yet.
+- Text boxes: knockout and non-cardinal angles are `todo!`. Tables, barcodes, hatched shapes, the DNP cross-out of a
+  footprint without a courtyard: `todo!` where they occur.
 - The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project text
   variables yet (`project->ApplyTextVars`).
 - `--check-zones` is ignored: the zone filler is not ported, so the stored fills plot.
@@ -56,9 +86,9 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
   60-latin preference lists and falls back to sans-serif. That is a font-module fix.
 - vme-wren `.gbrjob`: `TrackToRegion` and `RegionToRegion` are 0.1 mm in KiCad from the custom rule `clearance_under_fpga`
   (`intersectsArea`) in `vme-wren.kicad_dru`. That needs the DRC engine (see Decisions).
-- QA boards, the option runs left, fab-compare, cargo test.
+- fab-compare (the second, independent Gerber comparison): script `D:/kelvin/tmp/fabcmp.sh`, not run yet.
 
-## Gate numbers
+## Gate numbers before the slice
 
 Full run at commit `80003e8` (before the closing-point, ComputeBoundingBox, text box and `fp export svg` commits), 19 demo
 boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):

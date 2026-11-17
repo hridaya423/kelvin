@@ -519,7 +519,7 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
         let delete = cmd::DeleteItems { header: header.clone(), item_ids: movable.iter().map(|(id, _)| ct::Kiid { value: id.to_string() }).collect() };
         let expected = ok(token, &cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items });
         session.send(tally, "DeleteItems of the ungrouped items", request(token, &delete), Some(expected));
-        let create = cmd::CreateItems { header: header.clone(), items: movable.iter().map(|(_, item)| item.clone()).collect() };
+        let create = cmd::CreateItems { header: header.clone(), items: movable.iter().map(|(_, item)| item.clone()).collect(), container: None };
         let expected = ok(token, &created(movable.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
         session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         let mut before: Vec<Vec<u8>> = all.iter().map(|(_, item)| item.encode_to_vec()).collect();
@@ -535,7 +535,7 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
     if let Some((id, existing)) = all.first() {
         let message = format!("an item with UUID {id} already exists");
         let expected = ok(token, &created(vec![(item_error(cmd::ItemStatusCode::IscExisting, &message), existing.clone())]));
-        let create = cmd::CreateItems { header: header.clone(), items: vec![existing.clone()] };
+        let create = cmd::CreateItems { header: header.clone(), items: vec![existing.clone()], container: None };
         session.send(tally, "CreateItems of an existing item", request(token, &create), Some(expected));
     }
     let ghost_id = Kiid::random();
@@ -546,21 +546,21 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
     let unknown = Any { type_url: "type.googleapis.com/kiapi.board.types.Nothing".to_string(), value: Vec::new() };
     let message = format!("Could not decode a valid type from {}", unknown.type_url);
     let expected = ok(token, &created(vec![(item_error(cmd::ItemStatusCode::IscInvalidType, &message), unknown.clone())]));
-    session.send(tally, "CreateItems of an unknown type", request(token, &cmd::CreateItems { header: header.clone(), items: vec![unknown] }), Some(expected));
+    session.send(tally, "CreateItems of an unknown type", request(token, &cmd::CreateItems { header: header.clone(), items: vec![unknown], container: None }), Some(expected));
     let pad = pack_any(&bt::Pad::default());
     let message = "Tried to create a pad in UNDEFINED, which is not a footprint";
     let expected = ok(token, &created(vec![(item_error(cmd::ItemStatusCode::IscInvalidType, message), pad.clone())]));
-    session.send(tally, "CreateItems of a pad on the board", request(token, &cmd::CreateItems { header: header.clone(), items: vec![pad] }), Some(expected));
+    session.send(tally, "CreateItems of a pad on the board", request(token, &cmd::CreateItems { header: header.clone(), items: vec![pad], container: None }), Some(expected));
     let broken = Any { type_url: "type.googleapis.com/kiapi.board.types.Track".to_string(), value: vec![0xff, 0xff] };
     let expected = error(token, ApiStatusCode::AsBadRequest, "could not unpack PCB_TRACK from request");
-    session.send(tally, "CreateItems of a broken track", request(token, &cmd::CreateItems { header: header.clone(), items: vec![broken] }), Some(expected));
+    session.send(tally, "CreateItems of a broken track", request(token, &cmd::CreateItems { header: header.clone(), items: vec![broken], container: None }), Some(expected));
     let expected = error(token, ApiStatusCode::AsBadRequest, "no valid items to delete were given");
     session.send(tally, "DeleteItems of nothing", request(token, &cmd::DeleteItems { header: header.clone(), item_ids: Vec::new() }), Some(expected));
     let lost = Kiid::random();
     let mut in_lost = header.clone().expect("set");
     in_lost.container = Some(ct::Kiid { value: lost.to_string() });
     let expected = error(token, ApiStatusCode::AsBadRequest, &format!("The requested container {lost} does not exist in this document"));
-    session.send(tally, "CreateItems in a missing container", request(token, &cmd::CreateItems { header: Some(in_lost), items: Vec::new() }), Some(expected));
+    session.send(tally, "CreateItems in a missing container", request(token, &cmd::CreateItems { header: Some(in_lost), items: Vec::new(), container: None }), Some(expected));
 }
 
 fn first_line_difference(a: &str, b: &str) -> String {

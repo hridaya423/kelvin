@@ -20,6 +20,14 @@ use super::layers::PlotBoard;
 use super::params::PlotParams;
 use super::pcbplot::add_gerber_x2_attribute;
 
+/// `new GERBER_PLOTTER()`, with the build version and the date that its `StartPlot` prints.
+pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
+    let mut plotter = GerberPlotter::default();
+    plotter.build_version = BUILD_VERSION.to_string();
+    plotter.creation_date = date.date_time();
+    plotter
+}
+
 /// `initializePlotter`.
 fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
     let page = &ctx.board.page;
@@ -63,12 +71,7 @@ pub fn start_plot_board(
         }
         PlotFormat::Post => AnyPlotter::Ps(PsPlotter::new()),
         PlotFormat::Pdf => AnyPlotter::Pdf(PdfPlotter::new()),
-        PlotFormat::Gerber => {
-            let mut gerber = GerberPlotter::default();
-            gerber.build_version = BUILD_VERSION.to_string();
-            gerber.creation_date = date.date_time();
-            AnyPlotter::Gerber(gerber)
-        }
+        PlotFormat::Gerber => AnyPlotter::Gerber(gerber_plotter(date)),
         PlotFormat::Svg => AnyPlotter::Svg(SvgPlotter::new()),
         PlotFormat::Hpgl => return None,
     };

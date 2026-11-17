@@ -9,19 +9,20 @@ use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::export::board_statistics_report::courtyard_cache;
 use crate::pcb::export::DateTime;
-use crate::pcb::footprint::{FieldId, Footprint, FP_SMD, FP_THROUGH_HOLE};
+use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
+use crate::pcb::text::FieldId;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
 use crate::pcb::text_polygons::shown_text;
 use crate::pcb::units::{mm_to_iu, IU_PER_MILS};
-use crate::plot::fmt::format_g;
-use crate::plot::gerber::GerberPlotter;
+use crate::plot::fmt::general;
 use crate::plot::gerber_metadata::{convert_not_allowed_chars_in_gerber, GbrApertureAttrib, GbrMetadata, GBR_NETINFO_CMP, GBR_NETINFO_PAD};
 use crate::plot::plotter::{base_plot_poly_chain, FillT, Plotter};
 
 use super::brditems::{AnyPlotter, BoardPlotter, BrdItemsPlotter};
 use super::pcbplot::add_gerber_x2_header;
+use super::start::gerber_plotter;
 
 const MOUNT_TYPE_STRINGS: [&str; 3] = ["Other", "SMD", "TH"];
 
@@ -62,7 +63,7 @@ impl<'a> PlacefileGerberWriter<'a> {
             })
             .map(|(index, _)| index)
             .collect();
-        let mut plotter = GerberPlotter::default();
+        let mut plotter = gerber_plotter(date);
         plotter.use_x2_format = true;
         plotter.use_net_attributes = true;
         add_gerber_x2_header(&mut plotter, board, self.board_path, false, date);
@@ -113,7 +114,7 @@ impl<'a> PlacefileGerberWriter<'a> {
             if let Some(courtyard) = courtyard_cache(footprint, if on_back { B_CRTYD } else { F_CRTYD }) {
                 metadata.set_aperture_attrib(GbrApertureAttrib::CmpCourtyard);
                 for outline in 0..courtyard.outline_count() {
-                    let poly = courtyard.outline(outline);
+                    let poly = courtyard.coutline(outline);
                     if poly.point_count() == 0 {
                         continue;
                     }
@@ -222,7 +223,7 @@ fn format_cmp_pnp_metadata(footprint: &str, value: &str, library_name: &str, mou
         text.push_str(&format!("%TO.CLbN,{library_name}*%\n"));
     }
     text.push_str(&format!("%TO.CMnt,{}*%\n", MOUNT_TYPE_STRINGS[mount_type]));
-    text.push_str(&format!("%TO.CRot,{}*%\n", format_g(orientation, 6)));
+    text.push_str(&format!("%TO.CRot,{}*%\n", general(orientation, 6)));
     text
 }
 

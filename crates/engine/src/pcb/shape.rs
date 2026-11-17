@@ -234,7 +234,7 @@ impl EdaShape {
         }
     }
 
-    fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
+    pub fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
         let radial = |p: V2| ((p.x.wrapping_sub(c.x)) as f64, (p.y.wrapping_sub(c.y)) as f64);
         let (start_x, start_y) = radial(self.start);

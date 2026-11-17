@@ -548,7 +548,7 @@ impl ShapeArc {
     }
 
     pub fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
-        let min_dist = clearance + self.width / 2;
+        let min_dist = clearance.wrapping_add(self.width / 2);
         let bbox = self.bbox(min_dist);
         if !bbox.contains(p) {
             return false;

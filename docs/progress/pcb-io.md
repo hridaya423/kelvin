@@ -49,6 +49,10 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
   - A reference image keeps its base64 text, as KiCad writes back the bytes it read. The reader checks only that the text is base64; KiCad also decodes the image with wxImage and rejects an image that does not decode.
   - A barcode keeps only the parameters that the file holds. `AssembleBarcode` builds the symbol polygons, which the file does not hold; it is not ported.
   - Images, barcodes and footprint variants are read in footprints too. Text boxes and tables in footprints are still errors: no corpus file has one, and a footprint text box needs `PCB_TEXTBOX::Rotate`, which turns a polygon back into a rectangle at a cardinal angle.
+- The 3 corpus files that `sexpr::parse` rejects (`cargo xtask roundtrip`):
+  - `RoyalBlue54L-Feather-Connector_FFC-FPC.pretty/CONN-SMD_5P-P0.50_HCTL_HC-FPC-05-09-5RLTAG.kicad_mod`: an extra `)` closes the footprint after pad 1, and pads 2 to 5 follow the root list. KiCad's reader stops at the end of the root list and ignores the rest, so it drops those pads. The port does the same, and its output equals `kicad-cli fp upgrade`.
+  - `qa/data/pcbnew/teardrop_offcenter_two_segment.kicad_pcb`: text after the root list (`</content>` and `</invoke>`). Ignored, as KiCad ignores it; the output equals the kicad-cli upgrade.
+  - `qa/data/pcbnew/plugins/fakeboard.kicad_pcb`: the text "A fake Board file for testing", not an S-expression. kicad-cli crashes on it; the port returns "Expecting '('". The gate counts it as rejected by both.
 - The gate compares a current-version file that differs from its source with the kicad-cli re-save too ("identical to the kicad-cli re-save only"). Many qa files are hand-edited at version 20260206, so the file itself is not what KiCad writes.
 
 ## Remaining
@@ -58,7 +62,6 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - Net propagation on load: kicad-cli's `LoadBoard` builds connectivity, and `RecalculateRatsnest` calls `PropagateNets`, which can change a track's or via's net. `issue25670` (a via moves from SIG to NET8) and `VCU118` (segments move from VCC1V2_FPGA to GND) differ for this reason. It belongs to the connectivity stream.
 - `FootprintSave` resets the orientation and flips a back-side footprint. Not ported yet.
 - `ROUNDRECT` with a radius above 0, for a rect rotated by a non-cardinal angle.
-- The 3 files that the raw S-expression parser rejects.
 
 ## Gate numbers
 

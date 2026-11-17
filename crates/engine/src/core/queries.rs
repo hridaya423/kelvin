@@ -106,7 +106,7 @@ fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
 }
 
 fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let design = &engine.design;
+    let design = engine.design();
     let documents: Vec<Value> = design
         .documents()
         .into_iter()
@@ -151,7 +151,7 @@ struct Listed {
 }
 
 fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let design = &engine.design;
+    let design = engine.design();
     let doc = design.document(args.text("document"))?;
     let all: Vec<Listed> = match doc {
         DocId::Screen(index) => {
@@ -212,7 +212,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
-    let design = &engine.design;
+    let design = engine.design();
     let (doc, slot) = design.find_one(id)?;
     let (kind, text) = match doc {
         DocId::Screen(screen) => {

@@ -124,7 +124,7 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
 fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {
     let engine = engine(session)?;
     let written = engine.save().map_err(|error| error.to_string())?;
-    let dir = engine.design.dir.clone();
+    let dir = engine.design().dir.clone();
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     output(json!({ "written": names }))

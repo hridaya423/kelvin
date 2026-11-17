@@ -165,7 +165,7 @@ struct Entry {
 /// One open project. Every change goes through `apply_batch`, `undo`, or `redo`.
 #[derive(Debug)]
 pub struct Engine {
-    pub design: Design,
+    design: Design,
     pub project: Option<Project>,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -235,6 +235,10 @@ impl Engine {
     pub fn load_errors(&self) -> Vec<String> {
         let sheets = self.design.schematic.iter().flat_map(|schematic| schematic.errors.iter());
         sheets.chain(&self.load_errors).cloned().collect()
+    }
+
+    pub fn design(&self) -> &Design {
+        &self.design
     }
 
     pub fn revision(&self) -> u64 {

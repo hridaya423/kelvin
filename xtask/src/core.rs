@@ -97,7 +97,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         };
         let docs: Vec<DocId> = files
             .iter()
-            .filter_map(|file| engine.design.documents().into_iter().find(|&doc| engine.design.file(doc) == file))
+            .filter_map(|file| engine.design().documents().into_iter().find(|&doc| engine.design().file(doc) == file))
             .collect();
         if docs.len() != files.len() {
             tally.failures.push(format!("{name}: the project does not hold all of {files:?}"));
@@ -143,7 +143,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
 /// The schematic files of the owner that a save writes as they are on disk.
 fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
     let Ok(engine) = Engine::open(owner) else { return Vec::new() };
-    let design = &engine.design;
+    let design = engine.design();
     let screens = design.documents().into_iter().filter(|doc| *doc != DocId::Board);
     screens
         .filter(|&doc| fs::read_to_string(design.file(doc)).is_ok_and(|source| source.replace("\r\n", "\n") == design.render(doc)))
@@ -154,7 +154,7 @@ fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
 /// The first line that changes when every list of the board is in reverse order, if one does: the writer sorts the
 /// items itself.
 fn board_order_difference(engine: &Engine) -> Option<String> {
-    let mut board = engine.design.pcb().clone();
+    let mut board = engine.design().pcb().clone();
     board.footprints.reverse();
     board.drawings.reverse();
     board.tracks.reverse();
@@ -163,12 +163,12 @@ fn board_order_difference(engine: &Engine) -> Option<String> {
     board.groups.reverse();
     board.generators.reverse();
     let reversed = pcb::write_board(&board);
-    let text = engine.design.render(DocId::Board);
+    let text = engine.design().render(DocId::Board);
     (reversed != text).then(|| first_difference(&[text], &[reversed]))
 }
 
 fn render_all(engine: &Engine) -> Vec<String> {
-    engine.design.documents().into_iter().map(|doc| engine.design.render(doc)).collect()
+    engine.design().documents().into_iter().map(|doc| engine.design().render(doc)).collect()
 }
 
 fn first_difference(a: &[String], b: &[String]) -> String {
@@ -184,7 +184,7 @@ fn first_difference(a: &[String], b: &[String]) -> String {
 fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, schematics: &mut Tally, boards: &mut Tally) {
     let original = render_all(engine);
     for &doc in docs {
-        let name = format!("{name} {}", engine.design.name(doc));
+        let name = format!("{name} {}", engine.design().name(doc));
         let tally = if doc == DocId::Board { &mut *boards } else { &mut *schematics };
         if !fuzz_document(engine, doc, rng, &name, tally) {
             return;
@@ -220,7 +220,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
         return true;
     }
     tally.files += 1;
-    let render = |engine: &Engine| vec![engine.design.render(doc)];
+    let render = |engine: &Engine| vec![engine.design().render(doc)];
     let mut applied = 0;
     for attempt in 0..ATTEMPTS {
         if applied >= STEPS {
@@ -307,12 +307,12 @@ fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'s
 /// The items of the document whose identifier names only them.
 fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
-    for other in engine.design.documents() {
-        for (_, id, _) in engine.design.entries(other) {
+    for other in engine.design().documents() {
+        for (_, id, _) in engine.design().entries(other) {
             *counts.entry(id).or_default() += 1;
         }
     }
-    engine.design.entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
+    engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
 fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
@@ -332,7 +332,7 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
             let (dx, dy) = ((rng.below(11) as i64 - 5) * step, (rng.below(11) as i64 - 5) * step);
             vec![call("item.move", json!({ "ids": some(rng), "dx": dx, "dy": dy }))]
         }
-        11..16 => vec![call("item.add", json!({ "document": engine.design.name(doc), "text": copy_text(engine, doc, pick(rng), rng)? }))],
+        11..16 => vec![call("item.add", json!({ "document": engine.design().name(doc), "text": copy_text(engine, doc, pick(rng), rng)? }))],
         16..19 => {
             let id = pick(rng);
             let text = engine.query("item", &json!({ "id": id.to_string() })).ok()?["text"].as_str()?.to_string();
@@ -373,10 +373,10 @@ fn copy_text(engine: &Engine, doc: DocId, id: Kiid, rng: &mut Rng) -> Option<Str
         }
     }
     out.push_str(rest);
-    let slot = engine.design.locate(doc, id)?;
-    if let Item::Sch(SchItem::Symbol(symbol)) = engine.design.get(doc, slot) {
+    let slot = engine.design().locate(doc, id)?;
+    if let Item::Sch(SchItem::Symbol(symbol)) = engine.design().get(doc, slot) {
         let name = symbol.sch_symbol_library_name();
-        let document = engine.design.render(doc);
+        let document = engine.design().render(doc);
         let tree = sexpr::parse(&document).ok()?;
         let library = tree.child("lib_symbols")?.children().find(|lib| lib.atom(0).is_some_and(|atom| atom.text() == name.as_str()))?;
         out = format!("(lib_symbols {})\n{out}", &document[library.span.clone()]);

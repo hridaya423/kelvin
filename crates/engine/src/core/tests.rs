@@ -46,7 +46,7 @@ fn engine(name: &str) -> Engine {
 }
 
 fn text(engine: &Engine) -> String {
-    engine.design.render(engine.design.documents()[0])
+    engine.design().render(engine.design().documents()[0])
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn a_footprint_moves_with_its_pads_and_fields_and_its_pad_is_not_an_item() {
     let mut engine = board("footprint");
     let before = text(&engine);
     engine.apply_batch(&[call("item.move", json!({ "ids": [FOOTPRINT], "dx": 1_000_000, "dy": -500_000 }))]).unwrap();
-    let footprint = &engine.design.pcb().footprints[0];
+    let footprint = &engine.design().pcb().footprints[0];
     assert_eq!((footprint.pos.x, footprint.pos.y), (11_000_000, 9_500_000));
     assert_eq!((footprint.pads[0].pos.x, footprint.pads[0].pos.y), (10_000_000, 9_500_000));
     assert_eq!(footprint.fields[0].text.base.pos.y, 7_500_000);
@@ -235,16 +235,16 @@ fn a_footprint_moves_with_its_pads_and_fields_and_its_pad_is_not_an_item() {
 #[test]
 fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
     let mut engine = board("nets");
-    let (before, nets) = (text(&engine), engine.design.pcb().nets.clone());
+    let (before, nets) = (text(&engine), engine.design().pcb().nets.clone());
     let segment = format!("(segment (start 0 0) (end 5 0) (width 0.25) (layer \"F.Cu\") (net \"N9\") (uuid \"{TRACK}\"))");
     let added = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": segment }))]).unwrap();
     assert_eq!(added.diff.added[0].kind, "segment");
-    assert_eq!(engine.design.pcb().nets, [nets.clone(), vec!["N9".to_string()]].concat());
+    assert_eq!(engine.design().pcb().nets, [nets.clone(), vec!["N9".to_string()]].concat());
     let shown = engine.query("item", &json!({ "id": TRACK })).unwrap();
     let indented: String = shown["text"].as_str().unwrap().lines().map(|line| format!("\t{line}\n")).collect();
     assert!(indented.contains("(net \"N9\")") && text(&engine).contains(&indented), "{indented}");
     engine.undo().unwrap();
-    assert_eq!((text(&engine), engine.design.pcb().nets.clone()), (before, nets));
+    assert_eq!((text(&engine), engine.design().pcb().nets.clone()), (before, nets));
     let refused = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": "(net 3 \"N3\")" }))]).unwrap_err();
     assert!(matches!(refused.error, CommandError::Text(_)));
 }

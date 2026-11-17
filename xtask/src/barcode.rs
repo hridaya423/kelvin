@@ -8,7 +8,9 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::out::quote;
 use kelvin_engine::pcb::parse_board;
 
-const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(300);
+const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(900);
+/// KiCad takes minutes to build the text polygon of a line of this many characters, so the cases that set one run without a text line.
+const LONG_TEXT: usize = 500;
 
 struct Case {
     name: String,
@@ -124,6 +126,9 @@ fn cases(filter: Option<&str>) -> Vec<Case> {
             for shape in strings(kind) {
                 for knockout in [false, true] {
                     for text_on in [true, false] {
+                        if text_on && shape.text.len() > LONG_TEXT {
+                            continue;
+                        }
                         let name = format!(
                             "{kind}-{}-{}-{}-{}",
                             ecc.unwrap_or("none"),

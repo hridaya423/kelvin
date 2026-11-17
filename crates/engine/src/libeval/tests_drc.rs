@@ -14,7 +14,7 @@ impl VarRef<()> for Var {
         self.0
     }
 
-    fn get_value(&self, _ctx: &mut Context<()>) -> Value {
+    fn get_value(&self, _ctx: &mut Context<'_, ()>) -> Value {
         Value::undefined()
     }
 }
@@ -66,7 +66,7 @@ impl Resolver<()> for Permissive {
 
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<()>> {
         let (_, arity) = *FUNCTIONS.iter().find(|(n, _)| *n == name.to_lowercase())?;
-        Some(Rc::new(move |ctx: &mut Context<()>, _| {
+        Some(Rc::new(move |ctx: &mut Context<'_, ()>, _| {
             for _ in 0..arity {
                 ctx.pop();
             }

@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod kiid;
 pub mod libeval;
 pub mod pcb;
+pub mod properties;
 pub mod project;
 pub mod router;
 pub mod sch;

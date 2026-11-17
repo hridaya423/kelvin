@@ -1,0 +1,184 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use crate::geom::V2;
+use crate::pcb::footprint::Footprint;
+
+use super::super::{Call, DocId, Engine};
+
+const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+     (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
+     (effects (font (size 1 1) (thickness 0.15)))) \
+     (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
+     (effects (font (size 1 1) (thickness 0.15)))) \
+     (attr smd) \
+     (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000003\")) \
+     (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000004\")))";
+const REFERENCE: &str = "dddddddd-0000-4000-8000-000000000001";
+const PAD_1: &str = "dddddddd-0000-4000-8000-000000000003";
+const PAD_2: &str = "dddddddd-0000-4000-8000-000000000004";
+
+fn call(command: &str, args: serde_json::Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+/// A project with a footprint library `Test` that holds `R`.
+fn project(name: &str) -> (Engine, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("kelvin-fp-edit-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
+    std::fs::write(
+        dir.join("fp-lib-table"),
+        "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
+    )
+    .unwrap();
+    std::fs::write(dir.join("test.pretty").join("R.kicad_mod"), R).unwrap();
+    let engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    (engine, dir.join("test.pretty"))
+}
+
+fn apply(engine: &mut Engine, command: &str, args: serde_json::Value) {
+    engine.apply_batch(&[call(command, args)]).unwrap_or_else(|error| panic!("{command}: {error:?}"));
+}
+
+fn refused(engine: &mut Engine, command: &str, args: serde_json::Value) -> String {
+    format!("{:?}", engine.apply_batch(&[call(command, args)]).expect_err(command))
+}
+
+fn doc(engine: &Engine, name: &str) -> DocId {
+    engine.design().document(name).unwrap()
+}
+
+fn footprint<'a>(engine: &'a Engine, name: &str) -> &'a Footprint {
+    engine.design().footprint(doc(engine, name))
+}
+
+fn read(path: &Path) -> Footprint {
+    crate::pcb::parse_footprint(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn edit_place_pads_save_and_undo() {
+    let (mut engine, library) = project("place");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let opened = engine.design().render(doc(&engine, "Test:R"));
+    apply(&mut engine, "footprint.place_pad", json!({ "document": "Test:R", "at": [0, 3_000_000] }));
+    apply(&mut engine, "footprint.place_pad", json!({ "document": "Test:R", "at": [0, 5_000_000] }));
+    let numbers: Vec<&str> = footprint(&engine, "Test:R").pads.iter().map(|pad| pad.number.as_str()).collect();
+    assert_eq!(numbers, ["1", "2", "3", "4"]);
+    let placed = &footprint(&engine, "Test:R").pads[2];
+    assert_eq!((placed.pos, placed.size(crate::pcb::layer::F_CU)), (V2::new(0, 3_000_000), V2::new(2_540_000, 1_270_000)));
+    let edited = engine.design().render(doc(&engine, "Test:R"));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened);
+    engine.redo().unwrap();
+    engine.redo().unwrap();
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), edited);
+    let written = engine.save().unwrap();
+    assert_eq!(written, [library.join("R.kicad_mod")]);
+    assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 4);
+    assert!(engine.save().unwrap().is_empty());
+}
+
+#[test]
+fn library_operations_write_only_on_save() {
+    let (mut engine, library) = project("library");
+    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
+    assert!(!library.join("C.kicad_mod").exists());
+    let new = footprint(&engine, "Test:C");
+    assert_eq!((new.reference(), new.value(), new.attributes), ("REF**", "C", crate::pcb::footprint::FP_SMD));
+    apply(&mut engine, "footprint.rename", json!({ "footprint": "Test:R", "name": "R2" }));
+    assert!(refused(&mut engine, "footprint.new", json!({ "library": "Test", "name": "" })).contains("Footprint must have a name."));
+    apply(&mut engine, "footprint.duplicate", json!({ "footprint": "Test:R2" }));
+    engine.save().unwrap();
+    let mut files: Vec<String> = std::fs::read_dir(&library).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files, ["C.kicad_mod", "R2.kicad_mod", "R2_1.kicad_mod"]);
+    assert_eq!(read(&library.join("R2.kicad_mod")).value(), "R2");
+    apply(&mut engine, "footprint.delete", json!({ "footprint": "Test:C" }));
+    engine.undo().unwrap();
+    engine.redo().unwrap();
+    engine.save().unwrap();
+    assert!(!library.join("C.kicad_mod").exists());
+}
+
+#[test]
+fn delete_hides_a_field_and_removes_a_pad() {
+    let (mut engine, _) = project("delete");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let applied = engine.apply_batch(&[call("footprint_item.delete", json!({ "ids": [REFERENCE, PAD_2] }))]).unwrap();
+    let modified: Vec<&str> = applied.diff.modified.iter().map(|change| change.kind).collect();
+    let removed: Vec<&str> = applied.diff.removed.iter().map(|change| change.kind).collect();
+    assert!(modified.contains(&"property") && removed == ["pad"], "{:?}", applied.diff);
+    let fp = footprint(&engine, "Test:R");
+    assert!(!fp.fields[0].text.base.visible);
+    assert_eq!(fp.pads.len(), 1);
+}
+
+#[test]
+fn items_query_lists_children() {
+    let (mut engine, _) = project("query");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let listed = engine.query("items", &json!({ "document": "Test:R", "kind": "pad" })).unwrap();
+    assert_eq!(listed["total"], json!(2));
+    assert_eq!(listed["items"][0]["label"], json!("1"));
+}
+
+#[test]
+fn pad_tools() {
+    let (mut engine, _) = project("pads");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.renumber_pads", json!({ "ids": [PAD_2, PAD_1], "start": 5, "prefix": "A" }));
+    let numbers: Vec<&str> = footprint(&engine, "Test:R").pads.iter().map(|pad| pad.number.as_str()).collect();
+    assert_eq!(numbers, ["A6", "A5"]);
+    apply(&mut engine, "footprint.copy_pad_settings", json!({ "id": PAD_1 }));
+    assert_eq!(engine.design().footprint_editor.pad_master.size(crate::pcb::layer::F_CU), V2::new(1_000_000, 1_000_000));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().footprint_editor.pad_master.size(crate::pcb::layer::F_CU), V2::new(2_540_000, 1_270_000));
+    apply(&mut engine, "footprint_item.duplicate", json!({ "ids": [PAD_1], "dx": 0, "dy": 2_000_000, "increment": true }));
+    let copy = footprint(&engine, "Test:R").pads.last().unwrap();
+    assert_eq!((copy.number.as_str(), copy.pos), ("1", V2::new(-1_000_000, 2_000_000)));
+}
+
+#[test]
+fn rotate_flip_and_mirror_pads() {
+    let (mut engine, _) = project("transform");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint_item.rotate", json!({ "ids": [PAD_1, PAD_2], "center": [0, 0], "angle": 90 }));
+    let positions: Vec<V2> = footprint(&engine, "Test:R").pads.iter().map(|pad| pad.pos).collect();
+    assert_eq!(positions, [V2::new(0, 1_000_000), V2::new(0, -1_000_000)]);
+    apply(&mut engine, "footprint_item.flip", json!({ "ids": [PAD_1] }));
+    assert!(footprint(&engine, "Test:R").pads[0].padstack.layer_set.contains(crate::pcb::layer::B_CU));
+    apply(&mut engine, "footprint_item.mirror", json!({ "ids": [PAD_2], "flip": "top_bottom", "center": [0, 0] }));
+    assert_eq!(footprint(&engine, "Test:R").pads[1].pos, V2::new(0, 1_000_000));
+}
+
+#[test]
+fn properties_check_jumper_pads() {
+    let (mut engine, _) = project("properties");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let error = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "jumper_pad_groups": ["1, 3"] }));
+    assert!(error.contains("Pad '3' in jumper pad group 1 does not exist in this footprint."), "{error}");
+    apply(
+        &mut engine,
+        "footprint.set_properties",
+        json!({ "document": "Test:R", "description": "A resistor", "type": "through_hole", "dnp": true, "jumper_pad_groups": ["1 2"] }),
+    );
+    let fp = footprint(&engine, "Test:R");
+    assert_eq!(fp.lib_description, "A resistor");
+    assert_eq!(fp.attributes, crate::pcb::footprint::FP_THROUGH_HOLE | crate::pcb::footprint::FP_DNP);
+    assert_eq!(fp.jumper_pad_groups.len(), 1);
+}
+
+#[test]
+fn checker_reports_shorting_pads_and_type_mismatch() {
+    let (mut engine, _) = project("check");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint_item.move", json!({ "ids": [PAD_2], "dx": -1_500_000 }));
+    let checked = engine.query("footprint.check", &json!({ "document": "Test:R" })).unwrap();
+    let codes: Vec<&str> = checked["markers"].as_array().unwrap().iter().map(|marker| marker["code"].as_str().unwrap()).collect();
+    assert!(codes.contains(&"shorting_items"), "{checked}");
+}

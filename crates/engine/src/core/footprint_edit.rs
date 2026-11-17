@@ -7,6 +7,8 @@ mod items;
 mod library;
 mod pads;
 mod properties;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 

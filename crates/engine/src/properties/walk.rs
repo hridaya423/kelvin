@@ -153,11 +153,11 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
     let board_cx = BoardCx {
         cx: Cx {
             nets: &nets,
+            legacy: Some(&legacy),
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             parent: &parent,
             net_classes,
-            legacy: Some(&legacy),
             copper_layer_count: board.copper_layer_count,
             ..Cx::default()
         },

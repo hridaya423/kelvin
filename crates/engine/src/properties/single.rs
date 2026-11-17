@@ -13,8 +13,8 @@ use super::walk::{generator_view, locked_by_group, member_tracks};
 #[derive(Debug, Default)]
 pub struct Surroundings {
     nets: Vec<String>,
-    net_classes: Vec<String>,
     legacy: Option<LegacySettings>,
+    net_classes: Vec<String>,
     has_board: bool,
     legacy_teardrops: bool,
     copper_layer_count: i32,
@@ -41,8 +41,8 @@ impl Surroundings {
             .unwrap_or_default();
         Surroundings {
             nets: board.nets.clone(),
-            net_classes,
             legacy: Some(board.legacy.clone()),
+            net_classes,
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             copper_layer_count: board.copper_layer_count,
@@ -61,11 +61,11 @@ impl Surroundings {
     pub fn cx(&self, owner: Owner) -> Cx<'_> {
         Cx {
             nets: &self.nets,
+            legacy: self.legacy.as_ref(),
             has_board: self.has_board,
             legacy_teardrops: self.legacy_teardrops,
             parent: &self.parent,
             net_classes: &self.net_classes,
-            legacy: self.legacy.as_ref(),
             copper_layer_count: self.copper_layer_count,
             in_locked_group: self.in_locked_group,
             generator: self.generator,

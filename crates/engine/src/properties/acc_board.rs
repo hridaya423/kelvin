@@ -639,7 +639,7 @@ fn pcb_via(name: &str) -> Option<Accessor> {
             },
         ),
         "Hole" => read_write(
-            |cx, i| Ok(Value::Int(cx.via_drill_value(via_of(i)))),
+            |cx, i| Ok(Value::Int(via_validators::drill_value(cx, via_of(i)))),
             |_, i, v| {
                 let drill = int(v);
                 via_mut(i).padstack.drill.size = V2 { x: drill, y: drill };

@@ -1,17 +1,21 @@
+use crate::geom::shape::Shape;
+use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::V2;
 use crate::router::pns_diff_pair::DpPrimitivePair;
 use crate::router::pns_diff_pair_placer::DiffPairPlacer;
 use crate::router::pns_item::{Item, ItemId, NetHandle, ARC_T, SEGMENT_T};
 use crate::router::pns_meander::MeanderSettings;
 use crate::router::pns_meander_placer_base::TuningStatus;
+use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::World;
 use crate::router::pns_placement_algo::Placer;
 use crate::router::pns_router::{Router, RouterMode};
 use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_sizes_settings::SizesSettings;
+use crate::router::pns_solid::Solid;
 use crate::settings::layer_ids::F_CU;
 
-use super::fixtures::{self, points, round_pad, segment, NET};
+use super::fixtures::{self, points, segment, NET};
 use super::mocks::{MockIface, MockRuleResolver};
 
 const P: NetHandle = NetHandle(1);
@@ -57,6 +61,16 @@ fn net_length(router: &Router<'_>, net: NetHandle) -> i64 {
         };
     }
     length.round() as i64
+}
+
+fn round_pad(center: (i32, i32), radius: i32, net: NetHandle) -> Solid {
+    let c = V2::new(center.0, center.1);
+    let mut s = Solid::default();
+    s.set_pos(c);
+    s.set_shape(Shape::Circle(ShapeCircle::new(c, radius)));
+    s.base.layers = PnsLayerRange::single(F_CU);
+    s.base.net = net;
+    s
 }
 
 fn pad_pair_iface(resolver: &MockRuleResolver) -> MockIface<'_> {

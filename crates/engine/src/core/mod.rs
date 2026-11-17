@@ -3,6 +3,7 @@ pub mod commands;
 pub mod commit;
 pub mod design;
 mod item_properties;
+pub mod listing;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
@@ -56,6 +57,22 @@ pub struct ItemChange {
     pub document: String,
     pub id: String,
     pub kind: &'static str,
+}
+
+/// Who made a change. The history and the proposal card show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Author {
+    Human,
+    Agent { name: String },
+}
+
+/// Calls that apply as one change and one undo entry, with the label that the history shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transaction {
+    pub label: String,
+    pub author: Author,
+    pub calls: Vec<Call>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -167,7 +184,8 @@ impl std::error::Error for SaveError {}
 
 #[derive(Debug)]
 struct Entry {
-    description: String,
+    label: String,
+    author: Author,
     pickers: Vec<Picker>,
 }
 
@@ -205,10 +223,10 @@ impl Engine {
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
             let files: Vec<(PathBuf, Kiid)> =
                 sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
-            let schematic = match (files.is_empty(), extension.as_str()) {
-                (true, _) => None,
-                (false, "kicad_sch") => Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?),
-                (false, _) => sch::load_top_level_sheets(&files, &project.name).map_err(|error| load_errors.push(error.to_string())).ok(),
+            let schematic = match (files.first(), extension.as_str()) {
+                (None, _) => None,
+                (Some((root, _)), "kicad_sch") => Some(load_fixed(root).map_err(OpenError::Schematic)?),
+                (Some((root, _)), _) => load_fixed(root).map_err(|error| load_errors.push(error.to_string())).ok(),
             };
             let board = match project.board_file.clone().map(load_board) {
                 Some(Ok(board)) => Some(board),
@@ -223,7 +241,7 @@ impl Engine {
         } else if !path.is_file() {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         } else if extension == "kicad_sch" {
-            (None, Some(sch::load_schematic(&path, "").map_err(OpenError::Schematic)?), None)
+            (None, Some(load_fixed(&path).map_err(OpenError::Schematic)?), None)
         } else if extension == "kicad_pcb" {
             (None, None, Some(load_board(path)?))
         } else {
@@ -266,26 +284,37 @@ impl Engine {
         &self.modified
     }
 
-    /// Runs the calls as one transaction and one undo entry. If a call fails, the design is as before.
+    /// Runs the calls as one transaction and one undo entry by a human, labelled with the command titles. If a call
+    /// fails, the design is as before.
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
-        let pickers = self.run(calls)?;
-        let description = describe(calls);
+        self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
+    }
+
+    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
+    pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
+        let pickers = self.run(&tx.calls)?;
         if pickers.is_empty() {
-            return Ok(Applied { revision: self.revision, description, diff: Diff::default() });
+            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
-        self.undo.push(Entry { description: description.clone(), pickers });
+        self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
-        Ok(Applied { revision: self.revision, description, diff })
+        Ok(Applied { revision: self.revision, description: tx.label, diff })
     }
 
     /// The diff that `apply_batch` would return. The design is unchanged afterwards.
     pub fn preview_batch(&mut self, calls: &[Call]) -> Result<Diff, BatchError> {
+        self.preview_batch_with(calls, |_, _| ()).map(|(diff, ())| diff)
+    }
+
+    /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
+    pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
         let pickers = self.run(calls)?;
         let diff = diff(&self.design, &pickers);
+        let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, pickers);
-        Ok(diff)
+        Ok((diff, seen))
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
@@ -336,8 +365,8 @@ impl Engine {
         let pickers = put_data_in_previous_state(&mut self.design, entry.pickers);
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
-        let description = format!("{verb} {}", entry.description);
-        let entry = Entry { description: entry.description, pickers };
+        let description = format!("{verb} {}", entry.label);
+        let entry = Entry { label: entry.label, author: entry.author, pickers };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff }
     }
@@ -346,6 +375,12 @@ impl Engine {
         self.revision += 1;
         self.modified.extend(pickers.iter().map(Picker::doc));
     }
+}
+
+/// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet
+/// instances, legacy power symbols, page numbers).
+fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
+    sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
 }
 
 /// Reads a board file. Bytes that are not UTF-8 become U+FFFD.
@@ -357,7 +392,7 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
     }
 }
 
-fn describe(calls: &[Call]) -> String {
+pub fn describe(calls: &[Call]) -> String {
     let titles: Vec<&str> = calls.iter().map(|call| find_command(&call.command).map_or(call.command.as_str(), |def| def.title)).collect();
     titles.join(", ")
 }

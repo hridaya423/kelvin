@@ -34,10 +34,10 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 07:30 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 07:37 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
 - Alive: plot, engine-core, connectivity, fab-export, router-placers, sch-connectivity (resumed at 05:28; last gate `netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2), sch-scene (resumed at 05:31), properties (resumed at 05:45), pcb-scene (its gate numbers are not written yet; resumed at 07:29 to finish the gate), router-tuning (resumed at 07:30).
-- Waiting for memory: a pcb-io follow-up for the KiCad 5 dimension format and the items that `docs/progress/pcb-io.md` lists as remaining.
+- pcb-io-2 (started at 07:37): the KiCad 5 dimension format, the items that `docs/progress/pcb-io.md` lists as remaining, and the board gate over the whole corpus. Brief: `docs/briefs/pcb-io-2.md`.
 
 ## Known gaps
 

@@ -9,6 +9,7 @@ pub mod enums;
 pub mod item;
 pub mod tables;
 pub mod value;
+pub mod walk;
 
 pub use core::{Class, Listed, Property};
 pub use item::{Cx, ItemMut, ItemRef, Kind};

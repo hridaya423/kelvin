@@ -107,7 +107,7 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
         }
     }
     if dnp {
-        plot_dnp(plotter, symbol, lib, ctx);
+        plot_dnp(plotter, symbol, Some(lib), ctx);
     }
     let bbox = symbol_bbox(symbol, Some(lib), plot.unit, ctx);
     if ctx.opts.pdf_property_popups {
@@ -131,15 +131,15 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
 
 /// The second plot of an overlapping symbol's fields and pins in `SCH_SCREEN::Plot`.
 pub fn plot_overlapping_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, ctx: &PlotContext) {
-    let Some(lib) = ctx.lib_symbol(symbol) else { return };
+    let lib = ctx.lib_symbol(symbol);
     plotter.set_current_line_width(super::effective_pen_width(0, ctx.render), None);
     let dnp = ctx.symbol_dnp(symbol);
     for field in &symbol.fields {
         plot_field(plotter, field, FieldOwner::Symbol(symbol), false, &symbol.transform, V2::ZERO, dnp, ctx);
     }
     let unit = ctx.symbol_unit(symbol);
-    for item in &lib.items {
-        if let LibItem::Pin(pin) = item
+    for item in lib.iter().flat_map(|lib| &lib.items) {
+        if let (LibItem::Pin(pin), Some(lib)) = (item, lib)
             && item_selected(item, unit, symbol.body_style)
         {
             plot_pin(plotter, &plot_pin_for(pin, Some(symbol)), lib, &symbol.transform, symbol.position, dnp, ctx);
@@ -150,11 +150,12 @@ pub fn plot_overlapping_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, ctx: 
     }
 }
 
-/// `SCH_SYMBOL::PlotDNP`: a cross over the body, widened toward the pin ends.
-fn plot_dnp(plotter: &mut dyn Plotter, symbol: &Symbol, lib: &LibSymbol, ctx: &PlotContext) {
+/// `SCH_SYMBOL::PlotDNP`: a cross over the body, widened toward the pin ends. A symbol without a library symbol has
+/// the dummy body.
+fn plot_dnp(plotter: &mut dyn Plotter, symbol: &Symbol, lib: Option<&LibSymbol>, ctx: &PlotContext) {
     let unit = ctx.symbol_unit(symbol);
-    let mut bbox = symbol_body_bbox(symbol, Some(lib), unit, false, ctx);
-    let pins = symbol_body_bbox(symbol, Some(lib), unit, true, ctx);
+    let mut bbox = symbol_body_bbox(symbol, lib, unit, false, ctx);
+    let pins = symbol_body_bbox(symbol, lib, unit, true, ctx);
     let mut margin_x = (bbox.x() - pins.x()).max(pins.end().x - bbox.end().x) as f64;
     let mut margin_y = (bbox.y() - pins.y()).max(pins.end().y - bbox.end().y) as f64;
     let stroke_width = (3.0 * (DEFAULT_LINE_WIDTH_MILS * MILS) as f64) as i32;

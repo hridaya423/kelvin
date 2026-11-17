@@ -148,7 +148,8 @@ fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> bool {
 }
 
 /// One ERC violation without uuids, which a legacy file does not store: sheet path, type, severity, description, and
-/// the description and position of each item.
+/// the description and position of each item. A violation of a type whose items KiCad picks by heap address keeps
+/// only the number of its items.
 type Violation = (String, String, String, String, Vec<(String, String, String)>);
 
 fn violations(report: &str) -> Vec<Violation> {
@@ -160,12 +161,12 @@ fn violations(report: &str) -> Vec<Violation> {
         .flatten()
         .flat_map(|sheet| {
             sheet["violations"].as_array().into_iter().flatten().map(move |v| {
-                let items = v["items"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|item| (text(&item["description"]), item["pos"]["x"].to_string(), item["pos"]["y"].to_string()))
-                    .collect();
+                let items = v["items"].as_array().into_iter().flatten();
+                let items = if crate::erc::POINTER_ORDER_TYPES.contains(&v["type"].as_str().unwrap_or_default()) {
+                    vec![(format!("{} items", items.count()), String::new(), String::new())]
+                } else {
+                    items.map(|item| (text(&item["description"]), item["pos"]["x"].to_string(), item["pos"]["y"].to_string())).collect()
+                };
                 (text(&sheet["path"]), text(&v["type"]), text(&v["severity"]), text(&v["description"]), items)
             })
         })

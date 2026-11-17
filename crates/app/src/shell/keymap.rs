@@ -51,6 +51,9 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    HighContrastToggle,
+    HighContrastCycle,
+    FlipBoard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -133,6 +136,9 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::Board, ""),
+    Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::Board, "h"),
+    Row(Action::FlipBoard, "pcbnew.Control.flipBoard", "", "View", Scope::Board, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

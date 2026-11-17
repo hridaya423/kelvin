@@ -13,7 +13,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
+use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -31,6 +31,7 @@ pub struct Pcb {
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
     ratsnest: LayerId,
+    edges: Vec<UnconnectedEdge>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
 }
@@ -69,11 +70,12 @@ impl Pcb {
         let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
+        let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let ratsnest = scene.add_layer(ratsnest_style(&builder));
-        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
+        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, edges: Vec::new(), extent }, scene)
     }
 
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
@@ -86,8 +88,15 @@ impl Pcb {
                 b.update_item(board, inputs, item);
             }
         });
-        for edge in connected.edges.iter().filter(|e| e.visible) {
-            draw_ratsnest_edge(scene, self.ratsnest, edge.source_pos, edge.target_pos);
+        self.edges = connected.edges;
+        self.draw_ratsnest(scene);
+    }
+
+    fn draw_ratsnest(&self, scene: &mut Scene) {
+        let flipped = self.builder.view().flipped;
+        let side = |p: V2| if flipped { V2::new(-p.x, p.y) } else { p };
+        for edge in self.edges.iter().filter(|e| e.visible) {
+            draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos));
         }
     }
 
@@ -122,6 +131,31 @@ impl Pcb {
             }
         });
         scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));
+    }
+
+    /// The layers panel's options: hidden objects, per-type opacity, and how inactive layers draw.
+    pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode) {
+        self.with(scene, |b, inputs| {
+            let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
+            b.set_visibility(board, inputs, visibility);
+            b.set_active_layer(board, inputs, b.view().active_layer, mode);
+            if b.view().opacity != opacity {
+                b.set_opacity(opacity);
+            }
+        });
+        scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));
+    }
+
+    /// `PCB_BASE_FRAME::SetDisplayOptions` with `m_FlipBoardView` changed: the scene and the ratsnest drawn mirrored.
+    pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {
+        let view = ViewOptions { flipped, ..self.builder.view().clone() };
+        let dim = scene.dim_normal;
+        self.with(scene, |b, inputs| b.set_view(board, inputs, view));
+        scene.dim_normal = dim;
+        let (lo, hi) = self.extent;
+        self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
+        self.ratsnest = scene.add_layer(ratsnest_style(&self.builder));
+        self.draw_ratsnest(scene);
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {

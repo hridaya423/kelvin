@@ -124,6 +124,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub appearance: layers_panel::Appearance,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -208,6 +209,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            appearance: layers_panel::Appearance::default(),
         }
     }
 }
@@ -245,6 +247,8 @@ impl State {
             self.pcb = Some(pcb);
             self.read_layer_alphas();
         }
+        self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
+        self.show_appearance();
         self.connecting = opened.connecting;
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
         self.opening = Opening::Ready;
@@ -419,8 +423,10 @@ impl State {
     /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.
     fn rebuild_board(&mut self) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
-        let visibility = Visibility { layers: visible_layers(&self.doc.layers), ..Visibility::all() };
-        let view = ViewOptions { visibility, active_layer: i32::from(self.doc.active_layer.0), palette: self.ui.layer_colors.board(), ..ViewOptions::default() };
+        let a = &self.appearance;
+        let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
+        let active_layer = i32::from(self.doc.active_layer.0);
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, opacity: a.opacities(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
@@ -591,7 +597,9 @@ impl State {
 
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
-        match engine.save() {
+        let saved = engine.save().map_err(|error| error.to_string());
+        let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
+        match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
             Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
@@ -716,6 +724,9 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::HighContrastToggle => self.toggle_high_contrast(),
+            Action::HighContrastCycle => self.cycle_high_contrast(),
+            Action::FlipBoard => self.flip_board(),
         }
     }
 
@@ -730,7 +741,8 @@ impl State {
         let cursor = match (self.ui.pointer, &self.opening) {
             (Some(p), Opening::Ready) => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
-                let (x, unit) = length((w[0] * unit_nm).round() as i64, units);
+                let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
+                let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
                 format!("X {x}  Y {}  {unit}", length((w[1] * unit_nm).round() as i64, units).0)
             }
             _ => String::new(),

@@ -1,0 +1,129 @@
+// Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (s_objectSettings, rebuildObjects).
+
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::layer_ids::*;
+use rune::{Color, Cursor, Drag, El, Phase, color, el, row, spacer};
+use rune_kit::glyphs;
+
+use super::super::chrome::{swap, weighted};
+use super::super::State;
+use super::appearance::{slider_opacity, slider_percent};
+use crate::theme::{motion, radius, space, text as ty};
+
+/// One row of the Objects tab: label, view layer, tooltip, whether a slider sets its opacity, and whether it has an
+/// eye. `None` is KiCad's spacer row.
+pub struct ObjectSetting {
+    pub label: &'static str,
+    pub id: i32,
+    pub tooltip: &'static str,
+    pub opacity: bool,
+    pub visibility: bool,
+}
+
+const fn rr(label: &'static str, id: i32, tooltip: &'static str, opacity: bool, visibility: bool) -> Option<ObjectSetting> {
+    Some(ObjectSetting { label, id, tooltip, opacity, visibility })
+}
+
+pub const OBJECT_SETTINGS: [Option<ObjectSetting>; 25] = [
+    rr("Tracks", LAYER_TRACKS, "Show tracks", true, true),
+    rr("Vias", LAYER_VIAS, "Show all vias", true, true),
+    rr("Pads", LAYER_PADS, "Show all pads", true, true),
+    rr("Zones", LAYER_ZONES, "Show copper zones", true, true),
+    rr("Filled Shapes", LAYER_FILLED_SHAPES, "Opacity of filled shapes", true, false),
+    rr("Images", LAYER_DRAW_BITMAPS, "Show user images", true, true),
+    None,
+    rr("Footprints Front", LAYER_FOOTPRINTS_FR, "Show footprints that are on board's front", false, true),
+    rr("Footprints Back", LAYER_FOOTPRINTS_BK, "Show footprints that are on board's back", false, true),
+    rr("Values", LAYER_FP_VALUES, "Show footprint values", false, true),
+    rr("References", LAYER_FP_REFERENCES, "Show footprint references", false, true),
+    rr("Footprint Text", LAYER_FP_TEXT, "Show all footprint text", false, true),
+    None,
+    None,
+    rr("Ratsnest", LAYER_RATSNEST, "Show unconnected nets as a ratsnest", false, true),
+    rr("DRC Warnings", LAYER_DRC_WARNING, "DRC violations with a Warning severity", false, true),
+    rr("DRC Errors", LAYER_DRC_ERROR, "DRC violations with an Error severity", false, true),
+    rr("DRC Exclusions", LAYER_DRC_EXCLUSION, "DRC violations which have been individually excluded", false, true),
+    rr("Anchors", LAYER_ANCHOR, "Show footprint and text origins as a cross", false, true),
+    rr("Points", LAYER_POINTS, "Show explicit snap points as crosses", false, true),
+    rr("Locked Item Shadow", LAYER_LOCKED_ITEM_SHADOW, "Show a shadow on locked items", false, true),
+    rr("Colliding Courtyards", LAYER_CONFLICTS_SHADOW, "Show colliding footprint courtyards", false, true),
+    rr("Board Area Shadow", LAYER_BOARD_OUTLINE_AREA, "Show board area shadow", false, true),
+    rr("Drawing Sheet", LAYER_DRAWINGSHEET, "Show drawing sheet borders and title block", false, true),
+    rr("Grid", LAYER_GRID, "Show the (x,y) grid dots", false, true),
+];
+
+/// KiCad's spacer between object groups: half the font's point size.
+pub const SPACER_H: f32 = 6.0;
+const SLIDER_W: f32 = 64.0;
+const SECTION_W: f32 = 22.0;
+
+fn to_rune(c: &Color4d) -> Color {
+    Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+}
+
+/// The theme colour of an object, or none where the theme defines none and KiCad leaves the swatch out.
+fn object_color(s: &State, id: i32) -> Option<Color> {
+    let c = s.pcb.as_ref()?.layer_color(id);
+    (c.r != 0.0 || c.g != 0.0 || c.b != 0.0 || c.a != 0.0).then(|| to_rune(&c))
+}
+
+fn slider(s: &State, id: i32, label: &str, opacity: f64) -> El {
+    let c = &s.theme.c;
+    let percent = slider_percent(opacity);
+    let fill = SLIDER_W * f32::from(percent) / 100.0;
+    el().key(format!("opacity{id}"))
+        .size(SLIDER_W, space::ROW_H)
+        .cursor(Cursor::Pointer)
+        .help(format!("Set opacity of {} \u{b7} {percent}%", label.to_lowercase()))
+        .on_drag(move |s: &mut State, d: &mut Drag, _| {
+            if d.phase == Phase::Up && d.cancelled() {
+                return;
+            }
+            let percent = ((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as u8;
+            if let Some(value) = s.appearance.opacity_mut(id) {
+                *value = slider_opacity(percent);
+            }
+            s.show_appearance();
+        })
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted).motion(motion::FAST))
+        .child(el().pin(Some(fill - 5.0), Some(space::ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink).motion(motion::FAST))
+}
+
+fn eye(s: &State, id: i32, label: &str, visible: bool) -> El {
+    let c = &s.theme.c;
+    el().key(format!("eye-object{id}"))
+        .size(24.0, 24.0)
+        .center()
+        .radius(radius::TIP)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .help(format!("Show or hide {}", label.to_lowercase()))
+        .on_press(move |s: &mut State| {
+            let visible = s.appearance.visible(id);
+            s.appearance.set_visible(id, !visible);
+            s.show_appearance();
+        })
+        .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }))
+}
+
+pub fn object_row(s: &State, o: &ObjectSetting) -> El {
+    let c = &s.theme.c;
+    let visible = !o.visibility || s.appearance.visible(o.id);
+    let ink = if visible { c.ink } else { c.ink_muted };
+    let swatch = object_color(s, o.id).map(|color| el().size(10.0, 10.0).radius(3.0).fill(color).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST));
+    let opacity = o.opacity.then(|| s.appearance.opacity(o.id)).flatten();
+    row().key(format!("object{}", o.id))
+        .h(space::ROW_H)
+        .pl(8.0)
+        .pr(2.0)
+        .gap(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .help(o.tooltip)
+        .child(el().w(SECTION_W).center().children(swatch))
+        .child(weighted(o.label, ty::LABEL, ty::LABEL_STRONG, false, ink))
+        .child(spacer())
+        .children(opacity.map(|value| slider(s, o.id, o.label, value)))
+        .child(if o.visibility { eye(s, o.id, o.label, visible) } else { el().size(24.0, 24.0) })
+}

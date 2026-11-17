@@ -118,8 +118,8 @@ pub static QUERIES: &[QueryDef] = &[
         name: "layers",
         title: "List layers",
         description: "Lists the board's enabled layers with id, name, user name, and whether each is copper and \
-                      visible, and the active layer, the opacities, and the high-contrast mode, from the project's \
-                      local settings.",
+                      visible, and the active layer, the opacities, the high-contrast mode, and the visible objects \
+                      (visible_items, as the .kicad_prl names them), from the project's local settings.",
         args: &[],
         run: listing::layers,
     },

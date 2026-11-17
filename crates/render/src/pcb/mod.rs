@@ -12,7 +12,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::settings::color4d::Color4d;
 
-pub use color::{HighContrastMode, ItemClass, Paint, Palette, RenderSettings};
+pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
@@ -29,6 +29,7 @@ pub struct ViewOptions {
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
     pub palette: Palette,
+    pub opacity: Opacities,
 }
 
 impl Default for ViewOptions {
@@ -40,6 +41,7 @@ impl Default for ViewOptions {
             high_contrast: HighContrastMode::Normal,
             flipped: false,
             palette: Palette::Kelvin,
+            opacity: Opacities::default(),
         }
     }
 }
@@ -150,6 +152,7 @@ impl BoardScene {
     fn settings_for(view: &ViewOptions) -> RenderSettings {
         let mut s = RenderSettings::new(view.palette);
         s.set_active_layer(view.active_layer, view.high_contrast);
+        s.opacity = view.opacity;
         s
     }
 
@@ -311,6 +314,13 @@ impl BoardScene {
     pub fn set_palette(&mut self, palette: Palette) {
         self.view.palette = palette;
         self.settings = BoardScene::settings_for(&self.view);
+        self.restyle();
+    }
+
+    /// The per-type opacities of `PCB_DISPLAY_OPTIONS`, which change only the layer colours.
+    pub fn set_opacity(&mut self, opacity: Opacities) {
+        self.view.opacity = opacity;
+        self.settings.opacity = opacity;
         self.restyle();
     }
 

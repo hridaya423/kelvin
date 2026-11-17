@@ -67,11 +67,11 @@ pub fn build_connectivity(board: &mut Board) -> ConnectivityData {
 
 const NON_ZONE_TYPES: [i32; 4] = [PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T];
 
-fn is_front_board_tech(layer: PcbLayerId) -> bool {
+pub(crate) fn is_front_board_tech(layer: PcbLayerId) -> bool {
     [F_SILKS, F_MASK, F_ADHES, F_PASTE].contains(&layer)
 }
 
-fn is_back_board_tech(layer: PcbLayerId) -> bool {
+pub(crate) fn is_back_board_tech(layer: PcbLayerId) -> bool {
     [B_SILKS, B_MASK, B_ADHES, B_PASTE].contains(&layer)
 }
 

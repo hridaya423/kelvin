@@ -60,6 +60,7 @@ pub mod track_geom;
 pub mod trigo;
 pub mod units;
 pub mod zone;
+pub mod zone_fill;
 
 use crate::sexpr::FormatMode;
 

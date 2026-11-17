@@ -51,8 +51,10 @@ masked, cross-reference table and trailer dropped. `Equal` needs the whole dump 
 contents, Type3 glyph procedures, images) equal in order, while annotation objects differ. All 23 `Streams` files differ only
 by the wire and label net menus (`Net = ...`, `Resolved netclass = ...`), which need connectivity.
 
-Remaining SVG `Different`: embedded PNG bytes (pixels not compared yet), outline fonts (CM5), a false overlap of U30 in jetson
-"USB Debug, PD".
+SVG at 5fd0877 (after the base64 fix): Equal 37, Pixels 2, Outline 7, Order 106, Different 0. `Pixels`: every element equal
+except embedded PNGs whose decoded pixels are equal (interf_u, v_i_sources). `Outline`: only outline-font glyph paths differ, by
+numbers only (all 7 in cm5; largest coordinate difference 0.0103 to 0.0135 mm). KiCad's `base64::encode` writes no `=` padding;
+Kelvin now does the same, which moved the jetson, tiny_tapeout and vme-fpga image pages from `Different` to `Order`.
 
 Netlist gate after the load-order change (at c4bb3df + visibility fix): `netlist-compare kicadsexpr` 227 equal, 12 different,
 2 KiCad failed (241). On `dev` it was 209 equal, 30 different. Remaining 12: 8 legacy Spice fields (`MigrateSimModels`, not

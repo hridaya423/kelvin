@@ -1,0 +1,277 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp and pcbnew/pcb_tablecell.cpp, with parsePCB_TABLE and parsePCB_TABLECELL from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TABLE* ) of pcb_io_kicad_sexpr.cpp.
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+
+use super::layer::{PcbLayerId, F_CU};
+use super::lexer::{Result, Tok};
+use super::out::{iu, Out};
+use super::parser::Parser;
+use super::shape::{LineStyle, Stroke};
+use super::textbox::TextBox;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableCell {
+    pub textbox: TextBox,
+    pub col_span: i32,
+    pub row_span: i32,
+}
+
+/// `PCB_TABLE`. The cells are in row order, and each cell is on the table's layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub col_count: i32,
+    pub col_widths: Vec<i32>,
+    pub row_heights: Vec<i32>,
+    pub cells: Vec<TableCell>,
+    pub stroke_external: bool,
+    pub stroke_header_separator: bool,
+    pub border_stroke: Stroke,
+    pub stroke_rows: bool,
+    pub stroke_columns: bool,
+    pub separators_stroke: Stroke,
+    pub layer: PcbLayerId,
+    pub locked: bool,
+    pub uuid: Kiid,
+}
+
+impl Table {
+    /// `GetRowCount`. KiCad divides by the column count; a count of 0 gives no rows here.
+    pub fn row_count(&self) -> usize {
+        usize::try_from(self.col_count).ok().filter(|&count| count > 0).map_or(0, |count| self.cells.len() / count)
+    }
+
+    fn columns(&self) -> usize {
+        usize::try_from(self.col_count).unwrap_or(0)
+    }
+
+    pub fn col_width(&self, col: usize) -> i32 {
+        self.col_widths.get(col).copied().unwrap_or(0)
+    }
+
+    pub fn row_height(&self, row: usize) -> i32 {
+        self.row_heights.get(row).copied().unwrap_or(0)
+    }
+
+    /// `PCB_TABLE::Compare`.
+    pub fn compare(&self, other: &Table) -> i32 {
+        let mut diff = (self.cells.len() as i32).wrapping_sub(other.cells.len() as i32);
+        if diff != 0 {
+            return diff;
+        }
+        diff = self.col_count.wrapping_sub(other.col_count);
+        if diff != 0 {
+            return diff;
+        }
+        for col in 0..self.columns() {
+            diff = self.col_width(col).wrapping_sub(other.col_width(col));
+            if diff != 0 {
+                return diff;
+            }
+        }
+        for row in 0..self.row_count() {
+            diff = self.row_height(row).wrapping_sub(other.row_height(row));
+            if diff != 0 {
+                return diff;
+            }
+        }
+        for index in 0..self.row_count() * self.columns() {
+            let (cell, other) = (&self.cells[index].textbox, &other.cells[index].textbox);
+            diff = cell.shape.compare(&other.shape);
+            if diff != 0 {
+                return diff;
+            }
+            diff = cell.text.compare(&other.text);
+            if diff != 0 {
+                return diff;
+            }
+        }
+        0
+    }
+}
+
+fn set_at(values: &mut Vec<i32>, index: usize, value: i32) {
+    if index < values.len() {
+        values[index] = value;
+    } else {
+        values.push(value);
+    }
+}
+
+impl Parser<'_> {
+    /// `parsePCB_TABLE` on a board: the current token is `table`.
+    pub fn parse_table(&mut self) -> Result<Table> {
+        let mut table = Table {
+            col_count: 0,
+            col_widths: Vec::new(),
+            row_heights: Vec::new(),
+            cells: Vec::new(),
+            stroke_external: true,
+            stroke_header_separator: true,
+            border_stroke: Stroke::new(-1, LineStyle::Default),
+            stroke_rows: true,
+            stroke_columns: true,
+            separators_stroke: Stroke::new(-1, LineStyle::Default),
+            layer: F_CU,
+            locked: false,
+            uuid: Kiid::random(),
+        };
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            match self.lx.text() {
+                "column_count" => {
+                    table.col_count = self.parse_int("column count")?;
+                    self.need_right()?;
+                }
+                "uuid" => table.uuid = self.parse_uuid()?,
+                "locked" => {
+                    table.locked = self.parse_bool()?;
+                    self.need_right()?;
+                }
+                "angle" => self.need_right()?,
+                "layer" => {
+                    table.layer = self.parse_board_item_layer()?;
+                    for cell in &mut table.cells {
+                        cell.textbox.layer = table.layer;
+                    }
+                    self.need_right()?;
+                }
+                "column_widths" => {
+                    let mut col = 0;
+                    while self.next()? != Tok::Right {
+                        let width = self.parse_board_units_cur()?;
+                        set_at(&mut table.col_widths, col, width);
+                        col += 1;
+                    }
+                }
+                "row_heights" => {
+                    let mut row = 0;
+                    while self.next()? != Tok::Right {
+                        let height = self.parse_board_units_cur()?;
+                        set_at(&mut table.row_heights, row, height);
+                        row += 1;
+                    }
+                }
+                "cells" => {
+                    while self.next()? != Tok::Right {
+                        if self.lx.cur_tok() != Tok::Left {
+                            return Err(self.lx.expecting("("));
+                        }
+                        self.next()?;
+                        if !self.is("table_cell") {
+                            return Err(self.lx.expecting("table_cell"));
+                        }
+                        let cell = self.parse_table_cell(table.layer)?;
+                        table.cells.push(cell);
+                    }
+                }
+                "border" => {
+                    while self.next()? != Tok::Right {
+                        if self.lx.cur_tok() != Tok::Left {
+                            return Err(self.lx.expecting("("));
+                        }
+                        self.next()?;
+                        match self.lx.text() {
+                            "external" => {
+                                table.stroke_external = self.parse_bool()?;
+                                self.need_right()?;
+                            }
+                            "header" => {
+                                table.stroke_header_separator = self.parse_bool()?;
+                                self.need_right()?;
+                            }
+                            "stroke" => {
+                                let mut stroke = Stroke::new(-1, LineStyle::Solid);
+                                self.parse_stroke(&mut stroke)?;
+                                table.border_stroke = stroke;
+                            }
+                            _ => return Err(self.lx.expecting("external, header or stroke")),
+                        }
+                    }
+                }
+                "separators" => {
+                    while self.next()? != Tok::Right {
+                        if self.lx.cur_tok() != Tok::Left {
+                            return Err(self.lx.expecting("("));
+                        }
+                        self.next()?;
+                        match self.lx.text() {
+                            "rows" => {
+                                table.stroke_rows = self.parse_bool()?;
+                                self.need_right()?;
+                            }
+                            "cols" => {
+                                table.stroke_columns = self.parse_bool()?;
+                                self.need_right()?;
+                            }
+                            "stroke" => {
+                                let mut stroke = Stroke::new(-1, LineStyle::Solid);
+                                self.parse_stroke(&mut stroke)?;
+                                table.separators_stroke = stroke;
+                            }
+                            _ => return Err(self.lx.expecting("rows, cols, or stroke")),
+                        }
+                    }
+                }
+                _ => return Err(self.lx.expecting("columns, layer, col_widths, row_heights, border, separators, header or cells")),
+            }
+        }
+        Ok(table)
+    }
+
+    /// `parsePCB_TABLECELL`, then `PCB_TABLE::AddCell`: the current token is `table_cell`.
+    fn parse_table_cell(&mut self, table_layer: PcbLayerId) -> Result<TableCell> {
+        let mut textbox = TextBox::default();
+        textbox.text.mirrored = table_layer.is_back();
+        textbox.shape.end = V2 { x: i32::MAX / 2, y: i32::MAX / 2 };
+        let mut span = (1, 1);
+        self.parse_text_box_content(&mut textbox, Some(&mut span))?;
+        textbox.layer = table_layer;
+        Ok(TableCell { textbox, col_span: span.0, row_span: span.1 })
+    }
+}
+
+impl Out<'_> {
+    /// `format( const PCB_TABLE* )`.
+    pub fn format_table(&mut self, table: &Table) {
+        self.print(&format!("(table (column_count {})", table.col_count));
+        self.format_uuid(&table.uuid);
+        if table.locked {
+            self.format_bool("locked", true);
+        }
+        self.format_layer(table.layer, false);
+        self.print("(border");
+        self.format_bool("external", table.stroke_external);
+        self.format_bool("header", table.stroke_header_separator);
+        if table.stroke_external || table.stroke_header_separator {
+            table.border_stroke.format(self);
+        }
+        self.print(")");
+        self.print("(separators");
+        self.format_bool("rows", table.stroke_rows);
+        self.format_bool("cols", table.stroke_columns);
+        if table.stroke_rows || table.stroke_columns {
+            table.separators_stroke.format(self);
+        }
+        self.print(")");
+        self.print("(column_widths");
+        for col in 0..table.columns() {
+            self.print(&format!(" {}", iu(table.col_width(col))));
+        }
+        self.print(")");
+        self.print("(row_heights");
+        for row in 0..table.row_count() {
+            self.print(&format!(" {}", iu(table.row_height(row))));
+        }
+        self.print(")");
+        self.print("(cells");
+        for cell in &table.cells {
+            self.format_text_box_item(&cell.textbox, None, Some((cell.col_span, cell.row_span)));
+        }
+        self.print(")");
+        self.print(")");
+    }
+}

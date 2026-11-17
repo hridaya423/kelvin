@@ -40,7 +40,7 @@ pub(super) const SHEET_CLEANUP_PINS: CommandDef = CommandDef {
     run: sheet_cleanup_pins,
 };
 
-fn sheet_of(commit: &Commit, id: Kiid) -> Result<(DocId, &Sheet), CommandError> {
+fn sheet_of<'a>(commit: &'a Commit, id: Kiid) -> Result<(DocId, &'a Sheet), CommandError> {
     let doc = commit.find(id)?;
     let found = match doc {
         DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),

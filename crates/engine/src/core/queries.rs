@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, calc, item_properties, listing, pcb_item, sch_item};
+use super::{CommandError, Engine, calc, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -91,6 +91,10 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item,
     },
+    sch_annotate::ANNOTATION_CHECK,
+    sch_grid::GRID_SNAP,
+    sch_fields::SYMBOL_FIELDS,
+    sch_find::SCHEMATIC_FIND,
     QueryDef {
         name: "item.properties",
         title: "Show properties",
@@ -252,6 +256,16 @@ pub static QUERIES: &[QueryDef] = &[
         args: calc::INPUTS,
         run: calc::galvanic_corrosion,
     },
+    super::pcb_select::SELECT_BOX,
+    super::pcb_select::SELECT_NET,
+    super::pcb_select::SELECT_SHEET,
+    super::pcb_snap::SNAP,
+    super::pcb_inspect::STATISTICS,
+    super::pcb_inspect::MEASURE,
+    super::pcb_expand::EXPAND_CONNECTION,
+    super::pcb_net_query::NETS,
+    super::pcb_net_query::NET_ITEMS,
+    super::pcb_net_query::RATSNEST,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

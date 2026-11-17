@@ -457,7 +457,7 @@ impl Out<'_> {
         self.print("(generated");
         self.format_uuid(&generator.uuid);
         self.print(&format!("(type tuning_pattern) (name {}) (layer {})", quote("Tuning Pattern"), quote(&generator.layer.name())));
-        if generator.locked {
+        if generator.locked || self.group_locked.contains(&generator.uuid) {
             self.format_bool("locked", true);
         }
         for (key, value) in generator.pattern.properties() {

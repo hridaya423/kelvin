@@ -17,7 +17,7 @@ use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
 
-fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
+pub(crate) fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
     let field_shown = |id: Option<FieldId>, name: &str| {
         footprint
             .fields

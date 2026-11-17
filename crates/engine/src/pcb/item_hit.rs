@@ -1,0 +1,386 @@
+// Port of KiCad 10.0.8 the HitTest methods for a point and for a box of common/eda_shape.cpp (hitTest),
+// common/eda_text.cpp (TextHitTest), pcbnew/pcb_text.cpp, pcbnew/pcb_textbox.cpp, pcbnew/pcb_table.cpp,
+// pcbnew/pcb_target.cpp, pcbnew/pcb_point.cpp, pcbnew/pcb_track.cpp, pcbnew/pad.cpp, pcbnew/zone.cpp and
+// pcbnew/footprint.cpp. A hatched fill hits on its outline only: the hatching lines are not ported.
+
+use crate::geom::V2;
+use crate::geom::box2::Box2I;
+use crate::geom::roundrect::RoundRect;
+use crate::geom::seg::Seg;
+use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_circle::ShapeCircle;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_rect::ShapeRect;
+use crate::geom::trigo::{get_rotated_around, test_segment_hit};
+use crate::geom::vector2d::V2D;
+
+use super::board::Board;
+use super::footprint::Footprint;
+use super::item::Drawing;
+use super::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, point_bbox, text_bbox, text_box};
+use super::item_polygons::{geom_angle, pad_effective_polygon};
+use super::pad::Pad;
+use super::point::Point;
+use super::polyline::LineChain;
+use super::shape::{EdaShape, ShapeType};
+use super::shape_geom::geom_chain;
+use super::text::Text;
+use super::text_polygons::{draw_rotation, knockout_text_margin};
+use super::track::BoardTrack;
+use super::units::mm_to_iu;
+use super::zone::Zone;
+
+/// A rectangle and whether a hit needs the item inside it (`aContained`), else touching it.
+#[derive(Debug, Clone, Copy)]
+pub struct Area {
+    pub rect: Box2I,
+    pub contained: bool,
+}
+
+fn poly_set(polygons: &[Vec<LineChain>]) -> ShapePolySet {
+    let mut set = ShapePolySet::new();
+    for polygon in polygons {
+        let Some((outline, holes)) = polygon.split_first() else { continue };
+        let index = set.add_outline(&geom_chain(outline));
+        for hole in holes {
+            set.add_hole(&geom_chain(hole), index);
+        }
+    }
+    set
+}
+
+fn round_rect_polygon(shape: &EdaShape, max_error: i32) -> ShapePolySet {
+    let rect = ShapeRect::new(shape.start.x, shape.start.y, shape.end.x - shape.start.x, shape.end.y - shape.start.y);
+    let mut poly = ShapePolySet::new();
+    RoundRect::new(rect, shape.corner_radius, false).transform_to_polygon(&mut poly, max_error);
+    poly
+}
+
+/// `EDA_SHAPE::hitTest( const VECTOR2I&, int )`.
+pub fn shape_hit_point(shape: &EdaShape, position: V2, accuracy: i32, max_error: i32) -> bool {
+    let mut max_dist = f64::from(accuracy);
+    if shape.width() > 0 {
+        max_dist += f64::from(shape.width()) / 2.0;
+    }
+    let max_int = max_dist as i32;
+    let filled = shape.is_solid_fill();
+    match shape.shape {
+        ShapeType::Circle => {
+            let radius = f64::from(shape.radius());
+            let dist = shape.start.distance(position);
+            if filled { dist <= radius + max_dist } else { (radius - dist).abs() <= max_dist }
+        }
+        ShapeType::Arc => {
+            if shape.start.distance(position) <= max_dist || shape.end.distance(position) <= max_dist {
+                return true;
+            }
+            let radius = f64::from(shape.radius());
+            let rel = V2D::from(position) - V2D::from(shape.arc_center);
+            let dist = rel.euclidean_norm();
+            if filled && dist > radius + max_dist || !filled && (radius - dist).abs() > max_dist {
+                return false;
+            }
+            let (start, end) = shape.calc_arc_angles();
+            let (start, end) = (start.normalized(), end.normalized());
+            let at = crate::pcb::trigo::EdaAngle::from_vector(rel.x, rel.y).normalized();
+            if end > start { at >= start && at <= end } else { at >= start || at <= end }
+        }
+        ShapeType::Bezier => {
+            let points = shape.bezier_points(max_error);
+            points.windows(2).any(|pair| test_segment_hit(position, pair[0], pair[1], max_int))
+        }
+        ShapeType::Segment => test_segment_hit(position, shape.start, shape.end, max_int),
+        ShapeType::Rectangle => {
+            if filled {
+                let mut poly = ShapePolySet::new();
+                poly.add_outline(&ShapeLineChain::from_points(&shape.rect_corners(), true));
+                poly.collide_point(position, max_int, None, None)
+            } else if shape.corner_radius > 0 {
+                round_rect_polygon(shape, max_error).collide_edge(position, None, max_int)
+            } else {
+                let c = shape.rect_corners();
+                (0..4).any(|i| test_segment_hit(position, c[i], c[(i + 1) % 4], max_int))
+            }
+        }
+        ShapeType::Poly => {
+            let Some(first) = shape.poly.first().and_then(|polygon| polygon.first()) else { return false };
+            if !filled {
+                return poly_set(&shape.poly).collide_edge(position, None, max_int);
+            }
+            if first.closed {
+                poly_set(&shape.poly).collide_point(position, max_int, None, None)
+            } else {
+                let mut copy = geom_chain(first);
+                copy.set_closed(true);
+                copy.collide_point(position, max_int, None, None)
+            }
+        }
+    }
+}
+
+fn outline_hits(rect: &Box2I, points: &[V2], closed: bool) -> bool {
+    let count = points.len();
+    (0..count).any(|ii| {
+        rect.contains(points[ii])
+            || (ii + 1 < count && rect.intersects_segment(points[ii], points[ii + 1]))
+            || (ii + 1 == count && closed && rect.intersects_segment(points[ii], points[0]))
+    })
+}
+
+/// `EDA_SHAPE::hitTest( const BOX2I&, bool, int )`.
+pub fn shape_hit_area(shape: &EdaShape, area: Area, accuracy: i32, max_error: i32) -> bool {
+    let mut arect = area.rect;
+    arect.normalize();
+    arect.inflate_by(accuracy);
+    let bbox = shape.bounding_box(max_error);
+    let half_width = shape.width() / 2;
+    if area.contained && shape.shape != ShapeType::Segment {
+        return arect.contains_box(&bbox);
+    }
+    match shape.shape {
+        ShapeType::Circle => arect.intersects(&bbox) && arect.intersects_circle_edge(shape.start, shape.radius(), shape.width()),
+        ShapeType::Arc => {
+            if !arect.intersects(&bbox) {
+                return false;
+            }
+            let centre = shape.arc_center;
+            let edge = arect.intersects_circle_edge(centre, shape.radius(), shape.width());
+            if shape.is_any_fill() {
+                arect.intersects_segment(centre, shape.start) || arect.intersects_segment(centre, shape.end) || edge
+            } else {
+                edge
+            }
+        }
+        ShapeType::Rectangle => {
+            arect.inflate_by(half_width);
+            if shape.corner_radius > 0 {
+                let poly = round_rect_polygon(shape, max_error);
+                let outline = poly.coutline(0);
+                outline_hits(&arect, outline.cpoints(), outline.is_closed())
+            } else {
+                let c = shape.rect_corners();
+                (0..4).any(|i| arect.intersects_segment(c[i], c[(i + 1) % 4]))
+            }
+        }
+        ShapeType::Segment if area.contained => arect.contains(shape.start) && area.rect.contains(shape.end),
+        ShapeType::Segment => {
+            arect.inflate_by(half_width);
+            arect.intersects_segment(shape.start, shape.end)
+        }
+        ShapeType::Poly => {
+            if !arect.intersects(&bbox) {
+                return false;
+            }
+            arect.inflate_by(half_width);
+            shape.poly.iter().filter_map(|polygon| polygon.first()).any(|outline| outline_hits(&arect, &outline.points, outline.closed))
+        }
+        ShapeType::Bezier => {
+            if !arect.intersects(&bbox) {
+                return false;
+            }
+            arect.inflate_by(half_width);
+            let points = shape.bezier_points(max_error);
+            points.windows(2).any(|pair| arect.contains(pair[0]) || arect.intersects_segment(pair[0], pair[1]))
+        }
+    }
+}
+
+/// `PCB_TEXT::TextHitTest( const VECTOR2I&, int )`.
+pub fn text_hit_point(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, accuracy: i32) -> bool {
+    let base = &text.base;
+    let mut accuracy = accuracy;
+    if text.knockout {
+        accuracy += knockout_text_margin(base.size, base.effective_pen_width());
+    }
+    let rect = text_box(board, footprint, text).inflated_by(accuracy);
+    let angle = draw_rotation(base, footprint.is_some());
+    rect.contains(get_rotated_around(position, base.pos, geom_angle(-angle)))
+}
+
+fn box_hit(rect: &Box2I, bbox: &Box2I, area: Area, accuracy: i32) -> bool {
+    let rect = rect.inflated_by(accuracy);
+    if area.contained { rect.contains_box(bbox) } else { rect.intersects(bbox) }
+}
+
+/// `PCB_TEXT::TextHitTest( const BOX2I&, bool, int )`.
+pub fn text_hit_area(board: &Board, footprint: Option<&Footprint>, text: &Text, area: Area, accuracy: i32) -> bool {
+    box_hit(&area.rect, &text_bbox(board, footprint, text), area, accuracy)
+}
+
+/// `HitTest` of a drawing for a point. `None` for a dimension, a barcode and a reference image, whose geometry is
+/// not ported.
+pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, position: V2, accuracy: i32) -> Option<bool> {
+    let max_error = board.design.max_error;
+    Some(match drawing {
+        Drawing::Shape(shape) => shape_hit_point(&shape.base, position, accuracy, max_error),
+        Drawing::Text(text) => text_hit_point(board, footprint, text, position, accuracy),
+        Drawing::TextBox(_) | Drawing::Table(_) => drawing_bbox(board, footprint, drawing)?.inflated_by(accuracy).contains(position),
+        Drawing::Target(target) => {
+            let radius = accuracy + target.size / 2;
+            (position.x - target.pos.x).abs() <= radius && (position.y - target.pos.y).abs() <= radius
+        }
+        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+    })
+}
+
+/// `HitTest` of a drawing for a box.
+pub fn drawing_hit_area(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, area: Area, accuracy: i32) -> Option<bool> {
+    let max_error = board.design.max_error;
+    Some(match drawing {
+        Drawing::Shape(shape) => shape_hit_area(&shape.base, area, accuracy, max_error),
+        Drawing::Text(text) => text_hit_area(board, footprint, text, area, accuracy),
+        Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Target(_) => box_hit(&area.rect, &drawing_bbox(board, footprint, drawing)?, area, accuracy),
+        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+    })
+}
+
+/// `PAD::HitTest( const VECTOR2I&, int )`.
+pub fn pad_hit_point(pad: &Pad, position: V2, accuracy: i32, max_error: i32) -> bool {
+    let radius = i64::from(pad.bounding_radius(max_error) + accuracy);
+    let delta = position - pad.pos;
+    if i64::from(delta.x).pow(2) + i64::from(delta.y).pow(2) > radius * radius {
+        return false;
+    }
+    pad.padstack
+        .unique_layers()
+        .into_iter()
+        .any(|layer| pad_effective_polygon(pad, layer, max_error, ErrorLoc::Inside).contains(position, -1, accuracy, false))
+}
+
+/// `PAD::HitTest( const BOX2I&, bool, int )`.
+pub fn pad_hit_area(pad: &Pad, area: Area, accuracy: i32, max_error: i32) -> bool {
+    let mut arect = area.rect;
+    arect.normalize();
+    arect.inflate_by(accuracy);
+    let bbox = pad_bbox(pad, max_error);
+    if area.contained {
+        return arect.contains_box(&bbox);
+    }
+    if !arect.intersects(&bbox) {
+        return false;
+    }
+    pad.padstack.unique_layers().into_iter().any(|layer| {
+        let poly = pad_effective_polygon(pad, layer, max_error, ErrorLoc::Inside);
+        let vertices: Vec<V2> = (0..poly.total_vertices()).map(|i| poly.cvertex_global(i).expect("a vertex below the count")).collect();
+        let count = vertices.len();
+        (0..count).any(|ii| arect.contains(vertices[ii]) || arect.intersects_segment(vertices[ii], vertices[(ii + 1) % count]))
+    })
+}
+
+/// `PCB_TRACK::HitTest`, `PCB_ARC::HitTest` and `PCB_VIA::HitTest` for a point.
+pub fn track_hit_point(track: &BoardTrack, position: V2, accuracy: i32) -> bool {
+    match track {
+        BoardTrack::Track(track) => track.hit_test(position, accuracy),
+        BoardTrack::Via(via) => via.hit_test(position, accuracy),
+    }
+}
+
+/// `PCB_TRACK::HitTest`, `PCB_ARC::HitTest` and `PCB_VIA::HitTest` for a box.
+pub fn track_hit_area(track: &BoardTrack, area: Area, accuracy: i32) -> bool {
+    let arect = area.rect.inflated_by(accuracy);
+    match track {
+        BoardTrack::Track(track) => match track.mid {
+            None if area.contained => arect.contains(track.start) && arect.contains(track.end),
+            None => arect.intersects_segment(track.start, track.end),
+            Some(mid) => {
+                let mut bbox = Box2I::by_center(track.start, crate::geom::vector2d::V2L::new(0, 0));
+                bbox.merge_point(mid);
+                bbox.merge_point(track.end);
+                bbox.inflate_by(track.width / 2);
+                if area.contained { arect.contains_box(&bbox) } else { arect.intersects(&bbox) }
+            }
+        },
+        BoardTrack::Via(via) => via.padstack.unique_layers().into_iter().any(|layer| {
+            let radius = via.width(layer) / 2;
+            if area.contained {
+                arect.contains_box(&Box2I::by_center(via.pos, crate::geom::vector2d::V2L::new(0, 0)).inflated_by(radius))
+            } else {
+                arect.intersects_circle(via.pos, radius)
+            }
+        }),
+    }
+}
+
+/// `ZONE::HitTest( const VECTOR2I&, int )`: a corner within twice the accuracy or an edge within it, with an
+/// accuracy of at least 0.1 mm.
+pub fn zone_hit_point(zone: &Zone, position: V2, accuracy: i32) -> bool {
+    let accuracy = accuracy.max(mm_to_iu(0.1));
+    let corner = Seg::square(accuracy * 2);
+    let edge = Seg::square(accuracy);
+    let near_corner = zone.outline.iter().flat_map(|chain| &chain.points).any(|&point| {
+        let delta = V2D::from(point - position);
+        delta.squared_euclidean_norm() as i64 <= corner
+    });
+    near_corner
+        || zone.outline.iter().any(|chain| {
+            let count = chain.points.len();
+            (0..count).any(|i| Seg::new(chain.points[i], chain.points[(i + 1) % count]).squared_distance(position) <= edge)
+        })
+}
+
+/// `ZONE::HitTest( const BOX2I&, bool, int )`. KiCad walks every vertex of every outline and hole as one ring.
+pub fn zone_hit_area(zone: &Zone, area: Area, accuracy: i32) -> bool {
+    let mut bbox = super::connectivity::items::zone_bbox(zone);
+    bbox.normalize();
+    let mut arect = area.rect;
+    arect.normalize();
+    arect.inflate_by(accuracy);
+    if area.contained {
+        return arect.contains_box(&bbox);
+    }
+    if !arect.intersects(&bbox) {
+        return false;
+    }
+    let vertices: Vec<V2> = zone.outline.iter().flat_map(|chain| chain.points.iter().copied()).collect();
+    let count = vertices.len();
+    (0..count).any(|ii| arect.contains(vertices[ii]) || arect.intersects_segment(vertices[ii], vertices[(ii + 1) % count]))
+}
+
+/// `PCB_POINT::HitTest( const VECTOR2I&, int )`: the bars of the X and the circle.
+pub fn point_hit_point(point: &Point, position: V2, accuracy: i32) -> bool {
+    let size = point.size / 2;
+    let at = Seg::new(position, position);
+    let bar1 = Seg::new(point.pos - V2::new(size, size), point.pos + V2::new(size, size));
+    let bar2 = Seg::new(point.pos - V2::new(size, -size), point.pos + V2::new(size, -size));
+    bar1.collide(&at, accuracy, None) || bar2.collide(&at, accuracy, None) || ShapeCircle::new(point.pos, size / 2).collide_seg(&at, accuracy, None, None)
+}
+
+/// `PCB_POINT::HitTest( const BOX2I&, bool, int )`.
+pub fn point_hit_area(point: &Point, area: Area, accuracy: i32) -> bool {
+    box_hit(&area.rect, &point_bbox(point), area, accuracy)
+}
+
+/// `FOOTPRINT::HitTest( const VECTOR2I&, int )`: the box without text.
+pub fn footprint_hit_point(board: &Board, footprint: &Footprint, position: V2, accuracy: i32) -> Option<bool> {
+    Some(footprint_bbox(board, footprint, false)?.inflated_by(accuracy).contains(position))
+}
+
+/// `FOOTPRINT::HitTest( const BOX2I&, bool, int )`.
+pub fn footprint_hit_area(board: &Board, footprint: &Footprint, area: Area, accuracy: i32) -> Option<bool> {
+    let arect = area.rect.inflated_by(accuracy);
+    let bbox = footprint_bbox(board, footprint, false)?;
+    if area.contained {
+        return Some(arect.contains_box(&bbox));
+    }
+    if !area.rect.intersects(&bbox) {
+        return Some(false);
+    }
+    if footprint.pads.is_empty() && footprint.zones.is_empty() && footprint.drawings.is_empty() {
+        return Some(footprint_bbox(board, footprint, true)?.intersects(&arect));
+    }
+    let touching = Area { rect: arect, contained: false };
+    let max_error = board.design.max_error;
+    if footprint.pads.iter().any(|pad| pad_hit_area(pad, touching, 0, max_error))
+        || footprint.zones.iter().any(|zone| zone_hit_area(zone, touching, 0))
+        || footprint.points.iter().any(|point| point_hit_area(point, touching, 0))
+    {
+        return Some(true);
+    }
+    for drawing in footprint.drawings.iter().filter(|drawing| !matches!(drawing, Drawing::Text(_))) {
+        if drawing_hit_area(board, Some(footprint), drawing, touching, 0)? {
+            return Some(true);
+        }
+    }
+    Some(false)
+}

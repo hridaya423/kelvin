@@ -102,6 +102,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }))
     });
     let mut client = RequestClient::dial(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
+    client.recv_max_size = 0;
     let (mut tally, mut boards, mut too_large, mut oracle_failed, mut unread) = (Tally::default(), 0, 0, Vec::new(), Vec::new());
     for path in super::corpus(&["kicad_pcb"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();

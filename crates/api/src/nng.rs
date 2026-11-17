@@ -47,7 +47,7 @@ impl RequestServer {
 
 fn serve_pipe<S: Read + Write>(mut stream: S, callback: &Mutex<Box<Callback>>) -> io::Result<()> {
     negotiate(&mut stream, NNG_PROTO_REP0, NNG_PROTO_REQ0)?;
-    while let Some(message) = read_message(&mut stream)? {
+    while let Some(message) = read_message(&mut stream, NNG_MAX_RECV_SIZE)? {
         let Some(split) = backtrace_len(&message) else { continue };
         let (header, body) = message.split_at(split);
         let reply = {
@@ -86,8 +86,8 @@ fn negotiate<S: Read + Write>(stream: &mut S, own: u16, peer: u16) -> io::Result
 }
 
 /// One message of the ipc transport: a type byte, a 64-bit big-endian length, the bytes. `None` at the end of the
-/// stream.
-fn read_message<S: Read>(stream: &mut S) -> io::Result<Option<Vec<u8>>> {
+/// stream. A `max_size` of 0 is no limit, as for `NNG_OPT_RECVMAXSZ`.
+fn read_message<S: Read>(stream: &mut S, max_size: u64) -> io::Result<Option<Vec<u8>>> {
     let mut head = [0u8; 9];
     match stream.read_exact(&mut head) {
         Ok(()) => {}
@@ -95,7 +95,7 @@ fn read_message<S: Read>(stream: &mut S) -> io::Result<Option<Vec<u8>>> {
         Err(error) => return Err(error),
     }
     let len = u64::from_be_bytes(head[1..].try_into().unwrap());
-    if head[0] != MESSAGE_TYPE || len > NNG_MAX_RECV_SIZE {
+    if head[0] != MESSAGE_TYPE || (max_size > 0 && len > max_size) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the message is malformed or too large"));
     }
     let mut message = vec![0u8; len as usize];
@@ -117,13 +117,14 @@ fn write_message<S: Write>(stream: &mut S, header: &[u8], body: &[u8]) -> io::Re
 pub struct RequestClient {
     stream: platform::Stream,
     next_id: u32,
+    pub recv_max_size: u64,
 }
 
 impl RequestClient {
     pub fn dial(path: &Path) -> io::Result<RequestClient> {
         let mut stream = platform::dial(path)?;
         negotiate(&mut stream, NNG_PROTO_REQ0, NNG_PROTO_REP0)?;
-        Ok(RequestClient { stream, next_id: 1 })
+        Ok(RequestClient { stream, next_id: 1, recv_max_size: NNG_MAX_RECV_SIZE })
     }
 
     pub fn request(&mut self, body: &[u8]) -> io::Result<Vec<u8>> {
@@ -131,7 +132,7 @@ impl RequestClient {
         self.next_id = (self.next_id + 1) & !REQUEST_ID_FLAG;
         write_message(&mut self.stream, &id.to_be_bytes(), body)?;
         loop {
-            let message = read_message(&mut self.stream)?.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+            let message = read_message(&mut self.stream, self.recv_max_size)?.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
             if message.len() >= 4 && message[..4] == id.to_be_bytes() {
                 return Ok(message[4..].to_vec());
             }

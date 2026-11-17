@@ -354,7 +354,7 @@ impl<'a> BrdItemsPlotter<'a> {
                     continue;
                 }
                 let width = via.padstack.copper_layer(F_CU).shape.size.x;
-                self.plot_one_drill_mark(DrillShape::Circle, via.pos, V2::new(via.drill_value_or_default(), 0), V2::new(width, 0), ANGLE_0, small_drill);
+                self.plot_one_drill_mark(DrillShape::Circle, via.pos, V2::new(via.drill_value(&board.legacy, board.net_name(via.net)), 0), V2::new(width, 0), ANGLE_0, small_drill);
             }
         }
         for footprint in &board.footprints {

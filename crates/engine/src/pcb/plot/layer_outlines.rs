@@ -209,7 +209,7 @@ pub fn plot_layer_outlines(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
         for track in &board.tracks {
             if let BoardTrack::Via(via) = track {
                 if via.board_layer_set(board).contains(layer) {
-                    out.p().circle(via.pos, via.drill_value_or_default(), FillT::NoFill, USE_DEFAULT_LINE_WIDTH);
+                    out.p().circle(via.pos, via.drill_value(&board.legacy, board.net_name(via.net)), FillT::NoFill, USE_DEFAULT_LINE_WIDTH);
                 }
             }
         }

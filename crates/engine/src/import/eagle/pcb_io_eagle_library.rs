@@ -22,13 +22,10 @@ fn cache_lib(path: &Path) -> PcbIoEagle {
     let Ok(bytes) = fs::read(path) else { return io };
     let Ok(doc) = parse_document(&String::from_utf8_lossy(&bytes)) else { return io };
     let drawing = doc.mapped_child("drawing");
-    io.xpath.push("eagle.drawing.layers", "");
     if io.load_layer_defs(drawing.and_then(|d| d.mapped_child("layers"))).is_err() {
         return io;
     }
     io.map_eagle_layers_to_kicad(true);
-    io.xpath.pop();
-    io.xpath.push("eagle.drawing.library", "");
     if let Some(library) = drawing.and_then(|d| d.mapped_child("library")) {
         let _ = io.load_library(library, None);
     }

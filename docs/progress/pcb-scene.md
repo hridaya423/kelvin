@@ -105,12 +105,13 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 2 of 30. Layers: 12 pass, 2 fail.
+Boards run: 3 of 30. Layers: 18 pass, 3 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
 | CM5_MINIMA_3 | 6 | 1 | 0.9347 | 0.112 | B.SilkS |
 | complex_hierarchy | 6 | 1 | 0.9638 | 0.000 | F.SilkS |
+| ecc83-pp | 6 | 1 | 0.9652 | 0.000 | F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -130,6 +131,13 @@ Boards run: 2 of 30. Layers: 12 pass, 2 fail.
 | complex_hierarchy | B.SilkS | pass | 1.0000 | 0.000 at (87.70, 51.60) | 0 / 0 |
 | complex_hierarchy | F.Fab | pass | 0.9760 | 0.000 at (87.70, 51.60) | 576774 / 588634 |
 | complex_hierarchy | Edge.Cuts | pass | 0.9897 | 0.000 at (87.70, 51.60) | 116447 / 117657 |
+| ecc83-pp | F.Cu | pass | 0.9970 | 0.000 at (121.08, 89.97) | 350704 / 349955 |
+| ecc83-pp | B.Cu | pass | 0.9989 | 0.000 at (121.08, 89.97) | 2583985 / 2584742 |
+| ecc83-pp | F.Mask | pass | 0.9970 | 0.000 at (121.08, 89.97) | 350704 / 349955 |
+| ecc83-pp | F.SilkS | pass | 0.9836 | 0.000 at (121.08, 89.97) | 144028 / 145898 |
+| ecc83-pp | B.SilkS | pass | 1.0000 | 0.000 at (121.08, 89.97) | 0 / 0 |
+| ecc83-pp | F.Fab | **fail** | 0.9652 | 0.000 at (121.08, 89.97) | 113468 / 116835 |
+| ecc83-pp | Edge.Cuts | pass | 0.9998 | 0.000 at (121.08, 89.97) | 43296 / 43303 |
 
 </details>
 

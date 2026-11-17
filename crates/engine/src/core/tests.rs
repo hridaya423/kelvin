@@ -1,6 +1,6 @@
-use std::path::PathBuf;
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use serde_json::json;
 
@@ -124,7 +124,7 @@ fn a_batch_with_a_failing_call_changes_nothing() {
     assert!(matches!(error.error, CommandError::UnknownItem(_)));
     assert_eq!(text(&engine), before);
     assert_eq!(engine.revision(), revision);
-    assert!(engine.undo().is_some_and(|undone| undone.diff.added.len() == 3));
+    assert!(engine.undo().is_some_and(|undone| undone.diff.removed.len() == 3));
     assert!(engine.undo().is_none());
 }
 

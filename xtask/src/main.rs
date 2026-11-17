@@ -10,6 +10,7 @@ use std::{env, fs, thread};
 use kelvin_engine::sexpr::{self, FormatMode};
 
 mod cli;
+mod core;
 mod drawing_sheet;
 mod project;
 mod fab;
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
+        ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         _ => {

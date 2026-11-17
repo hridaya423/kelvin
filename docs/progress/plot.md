@@ -171,3 +171,24 @@ top-level blocks, `run.py` plots with both tools and classifies, `reduce.py` run
   state it is drawn in (SVG group style; PS `setrgbcolor`, `setlinewidth`, dash; PDF `rg`, `RG`, `w`, `d`). `Order`: the
   same shapes in the same states in another order. `Style` (new): the same shapes, some in another state (a colour or
   width difference, or a reorder that changes the state an item inherits). `Different`: other shapes, as before.
+
+### Part 1 gate numbers
+
+`plot-compare <format> nosheet demos` (34 roots; SVG, PS, DXF count 152 pages, PDF counts 34 files), with the new
+classes. "Before": the base behaviour of `tree.rs` (0c7aedd) with the new `plot-compare`. "After": the fix (f1d6ed9),
+before the connection graph was added to the plot.
+
+| Format | | Equal | Pixels | Outline | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SVG | before | 40 | 2 | 7 | - | 5 | 98 | 0 |
+| SVG | after | 108 | 6 | 7 | - | 0 | 31 | 0 |
+| PS | before | 42 | - | - | - | 72 | 31 | 7 |
+| PS | after | 114 | - | - | - | 0 | 31 | 7 |
+| DXF | before | 42 | - | - | - | 72 | - | 38 |
+| DXF | after | 114 | - | - | - | 0 | - | 38 |
+| PDF | before | 0 | - | - | 23 | - | - | 11 |
+| PDF | after | 0 | - | - | 28 | - | - | 6 |
+
+With the old classes (no `Style`), "before" equals the plot stream's table (SVG `Order` 103 = 5 + 98). `Order` is 0 in
+every format after the fix. The 31 SVG and PS `Style` pages and the 38 DXF `Different` pages differ in the colour of
+bus junctions and bus labels (DXF picks the layer by colour); the 7 PS `Different` pages are the cm5 outline-font pages.

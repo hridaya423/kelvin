@@ -13,6 +13,7 @@ use crate::project::template::{Category, ProjectTemplate, TemplateFolders};
 use crate::project::tree::{self, in_git_repository};
 
 use super::CommandError;
+use super::project_pcm as pcm;
 use super::args::{ArgDef, ArgKind, Args};
 
 /// An operation of the project manager. It works on project folders and files, not on an open design, so it needs no
@@ -130,6 +131,65 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
         description: "Returns the lock file of a project or document file and who holds it, if a lock file exists.",
         args: &[ArgDef::new("file", ArgKind::Text, "The .kicad_pro, .kicad_sch or .kicad_pcb file.").required()],
         run: lock,
+    },
+    ProjectOpDef {
+        name: "pcm.repositories",
+        title: "Package repositories",
+        description: "Lists the repositories of the plugin and content manager (kicad.json, pcm.repositories) with their ids.",
+        args: &[],
+        run: pcm::repositories,
+    },
+    ProjectOpDef {
+        name: "pcm.packages",
+        title: "Repository packages",
+        description: "Reads a repository as KiCad's plugin and content manager does (the local cache when it is current) and                       lists its packages with their versions, compatibility with this KiCad, and state: available,                       unavailable, installed or update_available. With `search` it ranks them as KiCad's search box does.",
+        args: &[
+            ArgDef::new("repository", ArgKind::Text, "The repository id, name or URL.").required(),
+            ArgDef::new("search", ArgKind::Text, "Words to search for."),
+        ],
+        run: pcm::packages,
+    },
+    ProjectOpDef {
+        name: "pcm.installed",
+        title: "Installed packages",
+        description: "Lists the installed packages (installed_packages.json and the package folders of KICAD10_3RD_PARTY).",
+        args: &[],
+        run: pcm::installed,
+    },
+    ProjectOpDef {
+        name: "pcm.install",
+        title: "Install package",
+        description: "Downloads a package version from a repository, checks its SHA-256, extracts it into the package folders                       and records it. Without `version` it takes the newest compatible version. An installed package is                       updated: its files go, except those its keep_on_update patterns match.",
+        args: &[
+            ArgDef::new("repository", ArgKind::Text, "The repository id, name or URL.").required(),
+            ArgDef::new("package", ArgKind::Text, "The package identifier.").required(),
+            ArgDef::new("version", ArgKind::Text, "The version to install."),
+        ],
+        run: pcm::install,
+    },
+    ProjectOpDef {
+        name: "pcm.install_file",
+        title: "Install package from file",
+        description: "Installs a package archive whose metadata.json defines one version, as KiCad's Install from File does.",
+        args: &[ArgDef::new("archive", ArgKind::Text, "The package zip.").required()],
+        run: pcm::install_file,
+    },
+    ProjectOpDef {
+        name: "pcm.uninstall",
+        title: "Uninstall package",
+        description: "Removes an installed package's folders and its record.",
+        args: &[ArgDef::new("package", ArgKind::Text, "The package identifier.").required()],
+        run: pcm::uninstall,
+    },
+    ProjectOpDef {
+        name: "pcm.pin",
+        title: "Pin package",
+        description: "Pins or unpins an installed package; KiCad's update all leaves a pinned package as it is.",
+        args: &[
+            ArgDef::new("package", ArgKind::Text, "The package identifier.").required(),
+            ArgDef::new("pinned", ArgKind::Json, "true or false.").required(),
+        ],
+        run: pcm::pin,
     },
 ];
 

@@ -34,6 +34,7 @@ mod pcb_zone_create;
 pub mod pcb_item;
 pub mod pcb_transform;
 pub mod project;
+mod project_pcm;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;

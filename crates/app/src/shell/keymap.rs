@@ -1,3 +1,5 @@
+pub mod editor;
+
 use std::collections::HashMap;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;

@@ -8,6 +8,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const LABEL_W: f32 = 196.0;
 pub const INPUT_W: f32 = 116.0;
+const WIDE_W: f32 = 200.0;
 pub const UNIT_W: f32 = 72.0;
 const CONTROL_H: f32 = 24.0;
 
@@ -37,6 +38,8 @@ pub fn input(s: &State, form: &Form, field: usize) -> El {
         .w(INPUT_W)
         .h(CONTROL_H)
         .px(8.0)
+        .py(4.0)
+        .color(c.ink)
         .fill(c.well)
         .radius(radius::ROW)
         .border(alert_edge(form, field, c).0, alert_edge(form, field, c).1)
@@ -48,12 +51,11 @@ pub fn input(s: &State, form: &Form, field: usize) -> El {
 
 pub fn output(s: &State, form: &Form, field: usize) -> El {
     let c = &s.theme.c;
-    row().w(INPUT_W)
+    row().w(if form.panel.fields[field].wide { WIDE_W } else { INPUT_W })
         .h(CONTROL_H)
         .px(8.0)
         .items_center()
         .radius(radius::ROW)
-        .fill(c.ground.alpha(0.5))
         .border(if form.alerts[field] == Alert::None { 0.0 } else { 1.5 }, alert_edge(form, field, c).1)
         .child(text(form.text(field).to_owned()).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(form.text(field).to_owned()))
 }
@@ -227,7 +229,7 @@ pub fn rows(s: &State, calculator: &Calculator, form: &Form, list: &'static [Row
             Row::Choice(choice) => choice_row(s, calculator, form, *choice),
             Row::Check(choice) => check_row(s, form, *choice),
             Row::Pick { field, .. } => field_row(s, calculator, form, *field, None, true),
-            Row::Button { label, id } => button(s, label, *id),
+            Row::Button { label, id } => row().child(button(s, label, *id)),
             Row::Note(note) => {
                 let message = note(form);
                 if message.is_empty() { el() } else { text(message).font(ty::LABEL).color(c.warning).wrap().py(6.0) }

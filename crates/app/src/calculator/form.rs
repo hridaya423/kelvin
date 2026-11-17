@@ -27,16 +27,21 @@ pub struct FieldSpec {
     pub units: Units,
     pub suffix: &'static str,
     pub default: &'static str,
+    pub wide: bool,
     pub access: Access,
 }
 
 impl FieldSpec {
     pub const fn input(label: &'static str, tip: &'static str, units: Units, default: &'static str) -> FieldSpec {
-        FieldSpec { label, tip, units, suffix: "", default, access: Access::Input }
+        FieldSpec { label, tip, units, suffix: "", default, wide: false, access: Access::Input }
     }
 
     pub const fn output(label: &'static str, tip: &'static str, units: Units) -> FieldSpec {
-        FieldSpec { label, tip, units, suffix: "", default: "", access: Access::Output }
+        FieldSpec { label, tip, units, suffix: "", default: "", wide: false, access: Access::Output }
+    }
+
+    pub const fn wide(self) -> FieldSpec {
+        FieldSpec { wide: true, ..self }
     }
 
     pub const fn suffix(self, suffix: &'static str) -> FieldSpec {

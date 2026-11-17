@@ -143,7 +143,7 @@ fn nav_item(s: &State, index: usize, panel: &'static Panel, current: bool) -> El
 
 fn nav(s: &State, calculator: &Calculator) -> El {
     let c = &s.theme.c;
-    let mut column = col().key("calculator-nav").w(NAV_W).h_full().padding(space::EDGE).gap(2.0).fill(c.substrate).border_sides([0.0, 0.0, 0.5, 0.0], c.rule);
+    let mut column = col().key("calculator-nav").w(NAV_W).h_full().padding(space::EDGE).gap(2.0).fill(c.substrate).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).scroll(ScrollSpec { stick_bottom: false });
     column = column.child(row().h(space::CONTROL).px(space::ROW_PAD).items_center().child(text("Calculator Tools").font(ty::BODY_STRONG).color(c.ink)));
     let mut index = 0;
     for (group, pages) in panels::GROUPS {

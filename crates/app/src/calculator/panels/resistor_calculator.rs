@@ -24,11 +24,11 @@ const FIELDS: &[FieldSpec] = &[
     FieldSpec::input("Required resistance:", "", Units::Fixed, "").suffix("kOhm"),
     FieldSpec::input("Exclude value 1:", "", Units::Fixed, "").suffix("kOhm"),
     FieldSpec::input("Exclude value 2:", "", Units::Fixed, "").suffix("kOhm"),
-    FieldSpec::output("Simple solution:", "", Units::Fixed),
+    FieldSpec::output("Simple solution:", "", Units::Fixed).wide(),
     FieldSpec::output("Approximation:", "", Units::Fixed).suffix("%"),
-    FieldSpec::output("3R solution:", "", Units::Fixed),
+    FieldSpec::output("3R solution:", "", Units::Fixed).wide(),
     FieldSpec::output("Approximation:", "", Units::Fixed).suffix("%"),
-    FieldSpec::output("4R solution:", "", Units::Fixed),
+    FieldSpec::output("4R solution:", "", Units::Fixed).wide(),
     FieldSpec::output("Approximation:", "", Units::Fixed).suffix("%"),
 ];
 

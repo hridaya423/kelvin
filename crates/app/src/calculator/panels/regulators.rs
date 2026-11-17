@@ -65,7 +65,7 @@ const CHOICES: &[ChoiceSpec] = &[
     ChoiceSpec { label: "Solve for", tip: "", options: &["R1", "R2", "Vout"], default: 2 },
 ];
 
-const TOP: &[Row] = &[Row::Choice(TYPE), Row::Note(|form| FORMULAS[form.choices[TYPE]].to_owned())];
+const TOP: &[Row] = &[Row::Choice(TYPE), Row::Text(|form| FORMULAS[form.choices[TYPE]].to_owned())];
 
 fn round(value: f64, precision: f64) -> f64 {
     round_to(value, precision)

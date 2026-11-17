@@ -1,0 +1,320 @@
+// Port of KiCad 10.0.8 include/gbr_metadata.h, include/gbr_netlist_metadata.h and common/gbr_metadata.cpp (attribute formatting).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum GbrApertureAttrib {
+    #[default]
+    None,
+    EtchedCmp,
+    Conductor,
+    EdgeCut,
+    NonConductor,
+    ViaPad,
+    ComponentPad,
+    SmdPadSmDef,
+    SmdPadCuDef,
+    BgaPadSmDef,
+    BgaPadCuDef,
+    ConnectorPad,
+    WasherPad,
+    TestPoint,
+    FiducialGlbl,
+    FiducialLocal,
+    HeatsinkPad,
+    CastellatedPad,
+    CastellatedDrill,
+    PressfitDrill,
+    ViaDrill,
+    Backdrill,
+    CmpDrill,
+    CmpOblongDrill,
+    CmpPosition,
+    Pad1Pos,
+    PadOtherPos,
+    CmpBody,
+    CmpLead2Lead,
+    CmpFootprint,
+    CmpCourtyard,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GbrApertureMetadata {
+    pub apert_attribute: GbrApertureAttrib,
+    pub custom_attribute: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GbrDataField {
+    pub field: String,
+    pub use_utf8: bool,
+    pub escape_string: bool,
+}
+
+impl GbrDataField {
+    pub fn set_field(&mut self, field: &str, use_utf8: bool, escape_string: bool) {
+        self.field = field.to_string();
+        self.use_utf8 = use_utf8;
+        self.escape_string = escape_string;
+    }
+
+    pub fn clear(&mut self) {
+        *self = GbrDataField::default();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.field.is_empty()
+    }
+}
+
+pub const GBR_NETINFO_UNSPECIFIED: i32 = 0;
+pub const GBR_NETINFO_PAD: i32 = 1;
+pub const GBR_NETINFO_NET: i32 = 2;
+pub const GBR_NETINFO_CMP: i32 = 4;
+pub const GBR_NETINFO_ALL: i32 = GBR_NETINFO_PAD | GBR_NETINFO_NET | GBR_NETINFO_CMP;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GbrNetlistMetadata {
+    pub net_attrib_type: i32,
+    pub not_in_net: bool,
+    pub padname: GbrDataField,
+    pub pad_pin_function: GbrDataField,
+    pub cmpref: String,
+    pub netname: String,
+    pub extra_data: String,
+    pub try_keep_previous_attributes: bool,
+}
+
+impl GbrNetlistMetadata {
+    pub fn clear_attribute(&mut self, name: Option<&str>) {
+        let clear_all = |m: &mut GbrNetlistMetadata| {
+            m.padname.clear();
+            m.pad_pin_function.clear();
+            m.cmpref.clear();
+            m.netname.clear();
+        };
+        if self.net_attrib_type == GBR_NETINFO_UNSPECIFIED {
+            clear_all(self);
+            return;
+        }
+        match name {
+            None | Some("") | Some(".CN") => {
+                self.net_attrib_type = GBR_NETINFO_UNSPECIFIED;
+                clear_all(self);
+            }
+            Some(".C") => {
+                self.net_attrib_type &= !GBR_NETINFO_CMP;
+                self.cmpref.clear();
+            }
+            Some(".N") => {
+                self.net_attrib_type &= !GBR_NETINFO_NET;
+                self.netname.clear();
+            }
+            Some(".P") => {
+                self.net_attrib_type &= !GBR_NETINFO_PAD;
+                self.padname.clear();
+                self.pad_pin_function.clear();
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GbrMetadata {
+    pub aperture_metadata: GbrApertureMetadata,
+    pub netlist_metadata: GbrNetlistMetadata,
+    pub is_copper: bool,
+}
+
+impl GbrMetadata {
+    pub fn set_aperture_attrib(&mut self, attrib: GbrApertureAttrib) {
+        self.aperture_metadata.apert_attribute = attrib;
+    }
+
+    pub fn set_custom_aperture_attrib(&mut self, custom: &str) {
+        self.aperture_metadata.apert_attribute = GbrApertureAttrib::Other;
+        self.aperture_metadata.custom_attribute = custom.to_string();
+    }
+
+    pub fn set_net_attrib_type(&mut self, kind: i32) {
+        self.netlist_metadata.net_attrib_type = kind;
+    }
+
+    pub fn set_net_name(&mut self, name: &str) {
+        self.netlist_metadata.netname = name.to_string();
+    }
+
+    pub fn set_pad_name(&mut self, name: &str, use_utf8: bool, escape_string: bool) {
+        self.netlist_metadata.padname.set_field(name, use_utf8, escape_string);
+    }
+
+    pub fn set_pad_pin_function(&mut self, function: &str, use_utf8: bool, escape_string: bool) {
+        self.netlist_metadata.pad_pin_function.set_field(function, use_utf8, escape_string);
+    }
+
+    pub fn set_cmp_reference(&mut self, reference: &str) {
+        self.netlist_metadata.cmpref = reference.to_string();
+    }
+}
+
+impl GbrApertureMetadata {
+    /// `GBR_APERTURE_METADATA::FormatAttribute( aUseX1StructuredComment )`.
+    pub fn format(&self, use_x1_structured_comment: bool) -> String {
+        format_aperture_attribute(self.apert_attribute, use_x1_structured_comment, &self.custom_attribute)
+    }
+}
+
+/// `GBR_APERTURE_METADATA::FormatAttribute`.
+pub fn format_aperture_attribute(attribute: GbrApertureAttrib, use_x1_structured_comment: bool, custom_attribute: &str) -> String {
+    use GbrApertureAttrib::*;
+    let mut comment = "";
+    let attribute_string = match attribute {
+        None => String::new(),
+        EtchedCmp => "TA.AperFunction,EtchedComponent".into(),
+        Conductor => "TA.AperFunction,Conductor".into(),
+        EdgeCut => "TA.AperFunction,Profile".into(),
+        ViaPad => "TA.AperFunction,ViaPad".into(),
+        NonConductor => "TA.AperFunction,NonConductor".into(),
+        ComponentPad => "TA.AperFunction,ComponentPad".into(),
+        SmdPadSmDef => "TA.AperFunction,SMDPad,SMDef".into(),
+        SmdPadCuDef => "TA.AperFunction,SMDPad,CuDef".into(),
+        BgaPadSmDef => "TA.AperFunction,BGAPad,SMDef".into(),
+        BgaPadCuDef => "TA.AperFunction,BGAPad,CuDef".into(),
+        ConnectorPad => "TA.AperFunction,ConnectorPad".into(),
+        WasherPad => "TA.AperFunction,WasherPad".into(),
+        HeatsinkPad => "TA.AperFunction,HeatsinkPad".into(),
+        TestPoint => "TA.AperFunction,TestPad".into(),
+        FiducialGlbl => "TA.AperFunction,FiducialPad,Global".into(),
+        FiducialLocal => "TA.AperFunction,FiducialPad,Local".into(),
+        CastellatedPad => "TA.AperFunction,CastellatedPad".into(),
+        CastellatedDrill => "TA.AperFunction,CastellatedDrill".into(),
+        ViaDrill => "TA.AperFunction,ViaDrill".into(),
+        Backdrill => "TA.AperFunction,BackDrill".into(),
+        CmpDrill => "TA.AperFunction,ComponentDrill".into(),
+        PressfitDrill => "TA.AperFunction,ComponentDrill,PressFit".into(),
+        CmpOblongDrill => {
+            comment = "aperture for slot hole";
+            "TA.AperFunction,ComponentDrill".into()
+        }
+        CmpPosition => "TA.AperFunction,ComponentMain".into(),
+        Pad1Pos | PadOtherPos => "TA.AperFunction,ComponentPin".into(),
+        CmpBody => "TA.AperFunction,ComponentOutline,Body".into(),
+        CmpLead2Lead => "TA.AperFunction,ComponentOutline,Lead2Lead".into(),
+        CmpFootprint => "TA.AperFunction,ComponentOutline,Footprint".into(),
+        CmpCourtyard => "TA.AperFunction,ComponentOutline,Courtyard".into(),
+        Other => format!("TA.AperFunction,Other,{custom_attribute}"),
+    };
+    if attribute_string.is_empty() {
+        return String::new();
+    }
+    let mut full = String::new();
+    if !comment.is_empty() {
+        full = format!("G04 {comment}*\n");
+    }
+    if use_x1_structured_comment {
+        full.push_str(&format!("G04 #@! {attribute_string}*\n"));
+    } else {
+        full.push_str(&format!("%{attribute_string}*%\n"));
+    }
+    full
+}
+
+/// `ConvertNotAllowedCharsInGerber`. The string is read as wxString's UTF-16 units.
+pub fn convert_not_allowed_chars_in_gerber(text: &str, allow_utf8_chars: bool, quote_string: bool) -> String {
+    let mut units: Vec<u16> = Vec::new();
+    if quote_string {
+        units.push(u16::from(b'"'));
+    }
+    for code in text.encode_utf16() {
+        let mut convert = matches!(code, 0x5C | 0x25 | 0x2A | 0x2C) || (code == 0x22 && quote_string);
+        if !allow_utf8_chars && code > 0x7F {
+            convert = true;
+        }
+        if convert {
+            units.extend(format!("\\u{code:04X}").encode_utf16());
+        } else {
+            units.push(code);
+        }
+    }
+    if quote_string {
+        units.push(u16::from(b'"'));
+    }
+    String::from_utf16_lossy(&units)
+}
+
+impl GbrDataField {
+    /// `GBR_DATA_FIELD::GetGerberString`.
+    pub fn gerber_string(&self) -> String {
+        if self.field.is_empty() { String::new() } else { convert_not_allowed_chars_in_gerber(&self.field, self.use_utf8, self.escape_string) }
+    }
+}
+
+/// `FormatStringToGerber`: a quoted string is taken as already converted.
+pub fn format_string_to_gerber(text: &str) -> String {
+    if !text.is_empty() && !(text.starts_with('"') && text.ends_with('"')) {
+        convert_not_allowed_chars_in_gerber(text, false, false)
+    } else {
+        text.to_string()
+    }
+}
+
+/// `FormatNetAttribute`: `None` for an idle command; otherwise the text to print and whether the previous attributes
+/// must be cleared first. `last_net_attributes` is the object attribute dictionary.
+pub fn format_net_attribute(last_net_attributes: &mut String, data: &GbrNetlistMetadata, use_x1_structured_comment: bool) -> Option<(String, bool)> {
+    let (prepend, eol) = if use_x1_structured_comment { ("G04 #@! ", "*\n") } else { ("%", "*%\n") };
+    if data.net_attrib_type == GBR_NETINFO_UNSPECIFIED {
+        return Option::None;
+    }
+    let mut pad_attribute = String::new();
+    let mut net_attribute = String::new();
+    let mut cmp_attribute = String::new();
+    if data.net_attrib_type & GBR_NETINFO_PAD != 0 {
+        pad_attribute = format!("{prepend}TO.P,{},", format_string_to_gerber(&data.cmpref));
+        if data.padname.is_empty() {
+            pad_attribute.push_str(&format_string_to_gerber(""));
+        } else {
+            pad_attribute.push_str(&data.padname.gerber_string());
+            if !data.pad_pin_function.is_empty() {
+                pad_attribute.push(',');
+                pad_attribute.push_str(&data.pad_pin_function.gerber_string());
+            }
+        }
+        pad_attribute.push_str(eol);
+    }
+    if data.net_attrib_type & GBR_NETINFO_NET != 0 {
+        net_attribute = format!("{prepend}TO.N,");
+        if data.netname.is_empty() {
+            if !data.not_in_net {
+                net_attribute.push_str(&format_string_to_gerber("N/C"));
+            }
+        } else {
+            net_attribute.push_str(&format_string_to_gerber(&data.netname));
+        }
+        net_attribute.push_str(eol);
+    }
+    if data.net_attrib_type & GBR_NETINFO_CMP != 0 && data.net_attrib_type & GBR_NETINFO_PAD == 0 {
+        cmp_attribute = format!("{prepend}TO.C,{}{eol}", format_string_to_gerber(&data.cmpref));
+    }
+    let full = format!("{pad_attribute}{net_attribute}{cmp_attribute}");
+    if *last_net_attributes == full {
+        return Some((String::new(), false));
+    }
+    let mut short = String::new();
+    let mut clear_dict = false;
+    let parts = [("TO.P", &pad_attribute, true), ("TO.N", &net_attribute, true), ("TO.C", &cmp_attribute, pad_attribute.is_empty())];
+    for (key, attribute, may_clear_only) in parts {
+        if !last_net_attributes.contains(&format!("{key},")) {
+            short.push_str(attribute);
+        } else if attribute.is_empty() {
+            if !data.try_keep_previous_attributes {
+                clear_dict = true;
+            } else if may_clear_only {
+                short.insert_str(0, &format!("{prepend}{key}{eol}"));
+            }
+        } else if !last_net_attributes.contains(attribute.as_str()) {
+            short.push_str(attribute);
+        }
+    }
+    *last_net_attributes = full.clone();
+    Some((if clear_dict { full } else { short }, clear_dict))
+}

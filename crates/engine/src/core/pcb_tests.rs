@@ -547,3 +547,51 @@ fn add_text_takes_the_layer_defaults_and_cross_references() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn add_track_takes_the_start_net_and_width_and_splits() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("track", &format!("{}\n{}", footprint(&pad), track()));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let segment = |engine: &Engine, start: V2, end: V2| {
+        let pcb = engine.design().pcb();
+        pcb.tracks.iter().find_map(|track| match track {
+            BoardTrack::Track(track) if track.start == start && track.end == end => {
+                Some((pcb.net_name(track.net).to_string(), track.width))
+            }
+            _ => None,
+        })
+    };
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(5), 0], "end": [mm(5), mm(5)] })).unwrap();
+    let n1 = Some(("N1".to_string(), 250_000));
+    assert_eq!(segment(&engine, V2::new(mm(5), 0), V2::new(mm(5), mm(5))), n1);
+    assert_eq!(segment(&engine, V2::new(0, 0), V2::new(mm(5), 0)), n1);
+    assert_eq!(segment(&engine, V2::new(mm(5), 0), V2::new(mm(10), 0)), n1);
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(9), mm(10)], "end": [mm(9), mm(15)] })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(9), mm(10)), V2::new(mm(9), mm(15))), Some(("N2".to_string(), 200_000)));
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(9), mm(15)], "end": [mm(12), mm(15)], "width": 300_000 })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(9), mm(15)), V2::new(mm(12), mm(15))), Some(("N2".to_string(), 300_000)));
+    place(&mut engine, "board.add_track", json!({ "layer": "B.Cu", "start": [mm(30), mm(30)], "end": [mm(35), mm(30)] })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(30), mm(30)), V2::new(mm(35), mm(30))), Some((String::new(), 200_000)));
+    place(&mut engine, "board.add_track_arc", json!({ "layer": "F.Cu", "start": [0, 0], "mid": [-mm(1), mm(1)], "end": [0, mm(2)] })).unwrap();
+    let pcb = engine.design().pcb();
+    let arc = pcb.tracks.iter().find_map(|track| match track {
+        BoardTrack::Track(track) if track.mid.is_some() => Some(track.clone()),
+        _ => None,
+    });
+    assert_eq!(arc.map(|arc| (pcb.net_name(arc.net).to_string(), arc.width)), n1);
+    for (command, args) in [
+        ("board.add_track", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(1), 0] })),
+        ("board.add_track", json!({ "layer": "F.Cu", "start": [0, 0], "end": [0, 0] })),
+        ("board.add_track", json!({ "layer": "F.Cu", "start": [0, 0], "end": [mm(1), 0], "width": 0 })),
+        ("board.add_track_arc", json!({ "layer": "F.Cu", "start": [0, 0], "mid": [mm(1), 0], "end": [mm(2), 0] })),
+    ] {
+        assert!(place(&mut engine, command, args).is_err(), "{command} was not refused");
+    }
+    for _ in 0..5 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

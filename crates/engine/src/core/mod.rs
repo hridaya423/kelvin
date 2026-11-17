@@ -12,6 +12,7 @@ mod pcb_create;
 mod pcb_via;
 mod pcb_draw;
 mod pcb_text;
+mod pcb_track;
 pub mod pcb_item;
 pub mod pcb_transform;
 pub mod queries;

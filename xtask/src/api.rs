@@ -29,7 +29,7 @@ use prost::Message;
 use prost_types::Any;
 
 const BOARD_SIZE_LIMIT: u64 = 4_000_000;
-const FAILURES_SHOWN: usize = 40;
+const FAILURES_SHOWN: usize = 3;
 
 #[derive(Default)]
 struct Kind {
@@ -49,10 +49,10 @@ struct Tally {
 impl Tally {
     /// `testProtoFromKiCadObject`: the message of the item, unpacked into a new item and packed again, must give
     /// the same bytes, and the new item must equal the old one.
-    fn round_trip(&mut self, board: &str, kind: &'static str, first: Any, second: Option<(Any, bool)>) {
+    fn round_trip(&mut self, board: &str, kind: &'static str, first: Any, second: Option<(Any, Option<String>)>) {
         let entry = self.kinds.entry(kind).or_default();
         entry.items += 1;
-        let Some((second, object_equal)) = second else {
+        let Some((second, object_difference)) = second else {
             self.failures.push(format!("{board}: {kind}: deserialize failed"));
             return;
         };
@@ -61,10 +61,9 @@ impl Tally {
         } else {
             self.failures.push(format!("{board}: {kind}: round-tripped message differs{}", first_difference(&first, &second)));
         }
-        if object_equal {
-            entry.objects_equal += 1;
-        } else {
-            self.failures.push(format!("{board}: {kind}: round-tripped object differs"));
+        match object_difference {
+            None => entry.objects_equal += 1,
+            Some(difference) => self.failures.push(format!("{board}: {kind}: round-tripped object differs: {difference}")),
         }
     }
 
@@ -92,6 +91,18 @@ fn describe(response: &ApiResponse) -> String {
     let status = response.status.clone().unwrap_or_default();
     let size = response.message.as_ref().map_or(0, |m| m.value.len());
     format!("status {} {:?}, message {} bytes", status.status, status.error_message, size)
+}
+
+/// Where the Debug forms of two unequal values first differ, with some text around it.
+fn difference<T: PartialEq + std::fmt::Debug>(new: &T, old: &T) -> Option<String> {
+    if new == old {
+        return None;
+    }
+    let (new, old) = (format!("{new:?}"), format!("{old:?}"));
+    let at = new.bytes().zip(old.bytes()).position(|(x, y)| x != y).unwrap_or(new.len().min(old.len()));
+    let from = new.floor_char_boundary(at.saturating_sub(80));
+    let around = |text: &str| text[from..text.ceil_char_boundary((at + 60).min(text.len()))].to_string();
+    Some(format!("new {:?} | old {:?}", around(&new), around(&old)))
 }
 
 fn first_difference(a: &Any, b: &Any) -> String {
@@ -162,8 +173,16 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     }
     println!("responses: {}, equal: {}", tally.responses, tally.responses_equal);
     println!("failures: {}", tally.failures.len());
-    for failure in tally.failures.iter().take(FAILURES_SHOWN) {
-        println!("FAIL {failure}");
+    let mut groups: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for failure in &tally.failures {
+        let key = failure.splitn(3, ": ").nth(1).unwrap_or("").to_string();
+        groups.entry(key).or_default().push(failure);
+    }
+    for (key, failures) in &groups {
+        println!("{key}: {} failures", failures.len());
+        for failure in failures.iter().take(FAILURES_SHOWN) {
+            println!("  FAIL {failure}");
+        }
     }
     for line in oracle_failed.iter().chain(&unread) {
         println!("SKIP {line}");
@@ -199,7 +218,7 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
                 let first = pack_any(&pack_arc(&ctx, track));
                 let second = unpack_any::<bt::Arc>(&first).map(|msg| {
                     let arc = unpack_arc(&msg, &mut Nets(&mut nets));
-                    (pack_any(&pack_arc(&ctx, &arc)), &arc == track)
+                    (pack_any(&pack_arc(&ctx, &arc)), difference(&arc, track))
                 });
                 tally.round_trip(name, "arc", first, second);
             }
@@ -207,13 +226,13 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
                 let first = pack_any(&pack_track(&ctx, track));
                 let second = unpack_any::<bt::Track>(&first).map(|msg| {
                     let new = unpack_track(&msg, &mut Nets(&mut nets));
-                    (pack_any(&pack_track(&ctx, &new)), &new == track)
+                    (pack_any(&pack_track(&ctx, &new)), difference(&new, track))
                 });
                 tally.round_trip(name, "track", first, second);
             }
             BoardTrack::Via(via) => {
                 let first = pack_any(&pack_via(&ctx, via));
-                let second = unpack_any::<bt::Via>(&first).and_then(|msg| unpack_via(&msg, Via::new(), &mut Nets(&mut nets))).map(|new| (pack_any(&pack_via(&ctx, &new)), &new == via));
+                let second = unpack_any::<bt::Via>(&first).and_then(|msg| unpack_via(&msg, Via::new(), &mut Nets(&mut nets))).map(|new| (pack_any(&pack_via(&ctx, &new)), difference(&new, via)));
                 tally.round_trip(name, "via", first, second);
             }
         }
@@ -222,14 +241,14 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
         let first = pack_any(&pack_footprint(&ctx, footprint));
         let second = unpack_any::<bt::FootprintInstance>(&first)
             .and_then(|msg| unpack_footprint(&msg, board.copper_layer_count, &mut Nets(&mut nets)))
-            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), &new == footprint));
+            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, footprint)));
         tally.round_trip(name, "footprint", first, second);
     }
     for zone in &board.zones {
         let first = pack_any(&pack_zone(&ctx, zone, None));
         let second = unpack_any::<bt::Zone>(&first)
             .and_then(|msg| unpack_zone(&msg, Zone::new(), &mut Nets(&mut nets)))
-            .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), &new == zone));
+            .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), difference(&new, zone)));
         tally.round_trip(name, "zone", first, second);
     }
     for drawing in &board.drawings {
@@ -246,7 +265,7 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
             _ => "dimension",
         };
         let first = pack_drawing(&ctx, drawing, None);
-        let second = unpack_drawing(&first, None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), &new == drawing));
+        let second = unpack_drawing(&first, None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), difference(&new, drawing)));
         tally.round_trip(name, kind, first, second);
     }
 }

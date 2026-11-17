@@ -173,8 +173,19 @@ A new schematic or board item type needs an arm in `sch_item.rs` or `pcb_item.rs
 
 ## Gate numbers
 
-(in progress: the board run follows)
+At commit "core-fuzz: show the first line that depends on list order", in release, with `TMP` and `TEMP` on `D:` (drive C was full):
+
+- `cargo run --release -p xtask -- core-fuzz`: schematics: files 47, steps 2350, rejected batches 27, previews 254, failures 0; not fuzzed: 3 without items, 17 current-format files not saved identical. Boards: files 216, steps 10800, rejected batches 195, previews 1179, failures 0; not fuzzed: 3 without items, 79 not identical in pcb-roundtrip, 9 over 4,000,000 bytes. 35 minutes.
+- Board list order: 1 of 216 boards writes a different text when its lists are reversed (`qa/data/pcbnew/reverse_via.kicad_pcb`, line 1517: two items that tie in the writer's sort). So undo must restore the order inside the lists, and the pickers do.
+- `sch-roundtrip`: identical 689, different 0, error 0, rejected as newer than KiCad 10: 2. 36 demo projects load.
+- `pcb-roundtrip demos`: identical 309, re-save only 1, rejected 0, different 4, error 0. `pcb-roundtrip qa/data/pcbnew`: identical 239, re-save only 40, rejected 1, different 6, error 0. Both equal pcb-io's numbers, so the pcb edits change no output.
+- `pcb-roundtrip qa` (all of `qa/data`, more than pcb-io's gate covers): identical 258, re-save only 41, rejected 3, different 34, error 1. The 28 extra differences are boards under `qa/data/eeschema`, `qa/data/fuzz`, and `qa/data/libraries` that differ at the layer list (line 13); the error is a KiCad 5 dimension (`ZoneFill-4.0.7`). These belong to pcb-io. `teardrop_spike.kicad_pcb` was identical in one run and different (`priority 30000` against `30001`) in the next, so its result is not stable between runs.
+- `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask` (debug): all pass, no warnings. kelvin-engine 482 unit tests (11 of them in `core::tests`) and 12, 6, 3 in its integration tests; kelvin-cli 14 + 1 unit tests and the MCP e2e test (`tests/mcp.rs`: schematic and board changes, preview, a failing batch, undo, save of only the changed files, byte-identical after undo); xtask 2.
 
 ## Remaining
 
-(in progress)
+- Port KiCad's schematic cleanup after a delete or a move (wire merge, junctions: `SchematicCleanUp`) and the drag that moves connected wires and tracks. Neither is in the brief; each is a command of its own.
+- Regenerate a tuning pattern after a move, and `genRemove` for a delete of generators alone. Both need the router.
+- A group's position (bounding box of the members).
+- The 9 corpus boards over 4 MB are not fuzzed: each step renders the whole board, and the 85 MB boards take seconds per render. A per-item check of the diff would allow them.
+- pcb-io matters seen here, for that stream: the debug overflow in `pcb/shape.rs:239`, the layer list of the 28 `qa/data` boards, and the unstable teardrop priority.

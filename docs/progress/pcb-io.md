@@ -79,4 +79,8 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
   - `issue22475`, `issue14549`: only inside render caches.
   - `reverse_via`: the `std::set` order, fixed at 61d276f.
 - After 7ed986d, filtered runs: every file that was an error at 27743bc passes. `issue7567`, `incorrect_text_mirroring_drc`, `issue24442`, `topology_mismatch`, `keepout_no_clearance`, `group_and_image`, `group_and_image_formatted`, `reference_images_load_save`, `stonehenge`, `variant_test` are identical; `textbox-border`, `api_kitchen_sink`, `issue24525` equal the kicad-cli re-save.
+- At 19f5a87, full runs (`D:/kelvin/pcb-io/gate-demos.txt`, `gate-qa.txt`):
+  - `demos/`: 309 identical, 1 identical to the re-save only (`video`), 0 rejected by both, 4 different, 0 errors. The 4 are `complex_hierarchy` (teardrop order), and `jetson-agx-thor-baseboard`, `RoyalBlue54L-Feather`, `tinytapeout-demo` (render caches).
+  - `qa/data/pcbnew`: 239 identical, 40 identical to the re-save only, 1 rejected by both (`fakeboard`), 6 different, 0 errors. The 6 are `teardrop_spike` and `issue25580` (teardrop order), `issue25670` and `VCU118` (net propagation), and `issue22475` and `issue14549` (render caches).
+  - Release timing at 19f5a87: `jetson-agx-thor-baseboard` parse 1.05 s, write 2.38 s; `vme-wren` (demos copy) parse 0.74 s, write 2.02 s; `VCU118` parse 0.84 s, write 1.59 s.
 - Release timing, `jetson-agx-thor-baseboard.kicad_pcb` (84 MB): parse 1.2–2.3 s, write 5.8–8.6 s at da22e0e, varying with the machine's load. `vme-wren.kicad_pcb` (70 MB): parse 0.7–0.9 s, write 1.9–2.3 s.

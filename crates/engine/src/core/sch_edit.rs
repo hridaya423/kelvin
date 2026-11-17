@@ -165,7 +165,7 @@ impl<'a> Work<'a> {
         self.edited.iter().find(|item| item.uuid() == id).or_else(|| screen_item(self.screen(), id)).cloned()
     }
 
-    fn put(&mut self, item: SchItem) {
+    pub(super) fn put(&mut self, item: SchItem) {
         match self.edited.iter_mut().find(|edited| edited.uuid() == item.uuid()) {
             Some(edited) => *edited = item,
             None => self.edited.push(item),

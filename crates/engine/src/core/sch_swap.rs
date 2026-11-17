@@ -8,7 +8,7 @@ use crate::sch::common::EdaText;
 use crate::sch::field::FieldParent;
 use crate::sch::label::{Label, LabelKind, SpinStyle, set_spin_style, spin_style};
 use crate::sch::screen::SchItem;
-use crate::sch::transform::field_rotate;
+use crate::sch::transform::{field_rotate, symbol_set_orientation};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -135,8 +135,8 @@ fn swap_items(work: &mut Work, a_id: Kiid, b_id: Kiid) {
         (SchItem::TextBox(a), SchItem::TextBox(b)) => swap_justify(&mut a.text, &mut b.text),
         (SchItem::Symbol(a), SchItem::Symbol(b)) if a.lib_id == b.lib_id => {
             let (a_orient, b_orient) = (a.transform.orientation(), b.transform.orientation());
-            a.transform.set_orientation(b_orient);
-            b.transform.set_orientation(a_orient);
+            symbol_set_orientation(a, b_orient);
+            symbol_set_orientation(b, a_orient);
         }
         _ => {}
     }

@@ -90,9 +90,12 @@ pub struct SheetScene {
 
 pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
 
-/// The order in which scene layers are created: bottom first, overlay layers last.
+/// The order in which scene layers are created: bottom first, overlay layers last. A layer outside `SCH_LAYER_ORDER`
+/// keeps its layer number as its rendering order, which is deeper than every ordered layer: the net colour highlight
+/// draws under everything.
 fn draw_order() -> Vec<i32> {
-    let mut cached: Vec<i32> = SCH_LAYER_ORDER.iter().rev().copied().filter(|l| !OVERLAY_LAYERS.contains(l)).collect();
+    let mut cached = vec![LAYER_NET_COLOR_HIGHLIGHT];
+    cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| !OVERLAY_LAYERS.contains(l)));
     cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| OVERLAY_LAYERS.contains(l)));
     cached
 }

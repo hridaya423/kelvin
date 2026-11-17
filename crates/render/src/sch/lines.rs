@@ -16,9 +16,11 @@ use super::settings::{DANGLING_SYMBOL_SIZE, DEFAULT_NOCONNECT_SIZE, UNSELECTED_E
 use super::stroke::{stroke, StrokeShape};
 
 /// The values `draw( SCH_LINE )` reads from a line, so that a bus entry can draw through a temporary line.
+#[derive(Clone)]
 struct LineDraw {
     start: V2,
     end: V2,
+    layer: i32,
     color: Color4d,
     width: f64,
     style: LineStyle,
@@ -76,9 +78,14 @@ impl Painter<'_> {
         let line_layer = line_layer(line.layer);
         let pen = self.effective_pen_width(self.line_pen_width(line), false);
         let (start_dangling, end_dangling) = self.dangling.line_ends(line.uuid);
+        if layer == LAYER_OP_VOLTAGES {
+            self.draw_line_operating_point(out, item, line);
+            return;
+        }
         let draw = LineDraw {
             start: line.start,
             end: line.end,
+            layer: line_layer,
             color: self.render_color(&ColorKey::Line(self.line_color(line)), line_layer, state, shadows, false, false),
             width: self.line_width(pen, state, shadows),
             style: self.line_style(line),
@@ -92,7 +99,13 @@ impl Painter<'_> {
     fn draw_line_draw(&self, out: &mut Vec<Prim>, item: usize, line: &LineDraw, state: ItemState, layer: i32) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let drawing_dangling = layer == LAYER_DANGLING;
-        if layer == LAYER_NET_COLOR_HIGHLIGHT || layer == LAYER_OP_VOLTAGES {
+        let drawing_highlights = layer == LAYER_NET_COLOR_HIGHLIGHT;
+        let highlight_netclass_colors = self.settings.highlight_netclass_colors;
+        let wire_or_bus = matches!(line.layer, LAYER_WIRE | LAYER_BUS);
+        if layer == LAYER_OP_VOLTAGES {
+            return;
+        }
+        if drawing_highlights && (!highlight_netclass_colors || !wire_or_bus || self.settings.override_item_colors) {
             return;
         }
         if self.settings.is_printing && shadows {
@@ -101,6 +114,19 @@ impl Painter<'_> {
         if shadows && !(state.brightened || state.selected) {
             return;
         }
+        let mut owned = None;
+        if highlight_netclass_colors && matches!(layer, LAYER_WIRE | LAYER_BUS) {
+            owned = Some(LineDraw { color: self.settings.layer_color(layer), ..line.clone() });
+        }
+        if drawing_highlights {
+            if wire_or_bus && line.color == self.settings.layer_color(line.layer) {
+                return;
+            }
+            let thickness = f64::from(mils_to_iu(f64::from(self.settings.highlight_netclass_colors_thickness_mils)));
+            let color = line.color.with_alpha(line.color.a * self.settings.highlight_netclass_colors_alpha);
+            owned = Some(LineDraw { color, width: line.width + thickness, ..line.clone() });
+        }
+        let line = owned.as_ref().unwrap_or(line);
         if drawing_dangling || shadows {
             let selected_end = shadows && state.selected && !line.end_flags_set;
             for (point, dangling) in [(line.start, line.start_dangling), (line.end, line.end_dangling)] {
@@ -175,7 +201,11 @@ impl Painter<'_> {
         }
         let junction_layer = self.junction_layer(junction);
         let own = specified(color4d(junction.color), &self.conn.net(junction.uuid).color);
-        let color = self.render_color(&ColorKey::Line(own), junction_layer, state, shadows, false, false);
+        let color = if self.settings.highlight_netclass_colors && layer == junction_layer {
+            self.settings.layer_color(junction_layer)
+        } else {
+            self.render_color(&ColorKey::Line(own), junction_layer, state, shadows, false, false)
+        };
         let junction_size = self.junction_radius(junction) * 2 / 2;
         if junction_size > 1 {
             let pen = self.effective_pen_width(0, false);
@@ -212,7 +242,7 @@ impl Painter<'_> {
     pub fn draw_bus_entry(&self, out: &mut Vec<Prim>, item: usize, entry: &BusEntry, layer: i32) {
         let state = self.state(entry.uuid);
         let shadows = layer == LAYER_SELECTION_SHADOWS;
-        if (self.settings.is_printing && shadows) || layer == LAYER_NET_COLOR_HIGHLIGHT {
+        if self.settings.is_printing && shadows {
             return;
         }
         if shadows && !(state.brightened || state.selected) {
@@ -230,6 +260,7 @@ impl Painter<'_> {
         };
         let draw = LineDraw {
             start: entry.position,
+            layer: LAYER_WIRE,
             end: entry.position + entry.size,
             color: self.render_color(&ColorKey::Line(color), LAYER_WIRE, line_state, shadows, false, false),
             width: self.line_width(line_pen, line_state, shadows),

@@ -85,7 +85,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 pub fn load(dir: &Path) -> Result<BTreeMap<String, Entry>, String> {
     let mut names: Vec<PathBuf> = fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?.flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
     names.sort();
-    let mut entries = BTreeMap::new();
+    let mut loaded: Vec<(String, Entry)> = Vec::new();
     for path in names {
         let name = path.file_name().expect("a file has a name").to_string_lossy().into_owned();
         let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -98,13 +98,19 @@ pub fn load(dir: &Path) -> Result<BTreeMap<String, Entry>, String> {
             continue;
         }
         let (kind, image) = gerber::read_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let mut key = key_of(&name, &image);
-        let mut suffix = 1;
+        loaded.push((key_of(&name, &image), Entry { name, kind, image }));
+    }
+    let mut entries = BTreeMap::new();
+    let counts: BTreeMap<String, usize> = loaded.iter().fold(BTreeMap::new(), |mut counts, (key, _)| {
+        *counts.entry(key.clone()).or_default() += 1;
+        counts
+    });
+    for (key, entry) in loaded {
+        let mut key = if counts[&key] > 1 { format!("{key}|{}", name_tail(&entry.name)) } else { key };
         while entries.contains_key(&key) {
-            suffix += 1;
-            key = format!("{}#{suffix}", key_of(&name, &image));
+            key.push('#');
         }
-        entries.insert(key, Entry { name, kind, image });
+        entries.insert(key, entry);
     }
     Ok(entries)
 }
@@ -113,7 +119,7 @@ fn key_of(name: &str, image: &GerberImage) -> String {
     if let Some(function) = image.file_function.as_ref().or(image.drill_comment_function.as_ref()) {
         return format!("function:{}", function.identity());
     }
-    let tail = name.rfind('-').map_or(name, |index| &name[index + 1..]);
+    let tail = name_tail(name);
     format!("name:{}", tail.to_ascii_lowercase())
 }
 
@@ -318,4 +324,8 @@ fn describe(hole: &Hole) -> String {
         HoleShape::Slot { start, end, width } => format!("slot ({:.4},{:.4})-({:.4},{:.4}) w={:.4} mm, {plated}", mm(start.x), mm(start.y), mm(end.x), mm(end.y), mm(width)),
         HoleShape::Arc { start, end, center, width } => format!("arc ({:.4},{:.4})-({:.4},{:.4}) c=({:.4},{:.4}) w={:.4} mm, {plated}", mm(start.x), mm(start.y), mm(end.x), mm(end.y), mm(center.x), mm(center.y), mm(width)),
     }
+}
+
+fn name_tail(name: &str) -> &str {
+    name.rfind('-').map_or(name, |index| &name[index + 1..])
 }

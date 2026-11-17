@@ -326,7 +326,7 @@ pub fn color4d(color: Color) -> Color4d {
 
 /// `RENDER_SETTINGS::TransformCoordinate` with `m_Transform`.
 pub fn transform_coordinate(transform: &Transform, point: V2) -> V2 {
-    V2::new(transform.x1 * point.x + transform.x2 * point.y, transform.y1 * point.x + transform.y2 * point.y)
+    V2::new(transform.x1 * point.x + transform.y1 * point.y, transform.x2 * point.x + transform.y2 * point.y)
 }
 
 /// `SCH_ITEM::GetEffectivePenWidth` for a schematic item (not a library item).

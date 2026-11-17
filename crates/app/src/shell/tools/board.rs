@@ -404,8 +404,8 @@ impl Editor for BoardEditor {
         point(s, at, accuracy, mods)
     }
 
-    fn area(&self, s: &State, area: &Area) -> Vec<Kiid> {
-        area(s, area)
+    fn area(&self, s: &State, region: &Area) -> Vec<Kiid> {
+        area(s, region)
     }
 
     fn anchors(&self, s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {

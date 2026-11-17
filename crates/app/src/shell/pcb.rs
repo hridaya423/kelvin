@@ -51,7 +51,7 @@ pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Co
         .name("kelvin-connectivity".into())
         .spawn(move || {
             let started = Instant::now();
-            let mut connectivity = ConnectivityData::build(&mut board);
+            let connectivity = ConnectivityData::build(&mut board);
             let inputs = Inputs::from_connectivity(&board, &connectivity);
             let edges = connectivity.unconnected_edges();
             eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());

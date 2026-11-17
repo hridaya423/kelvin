@@ -106,7 +106,8 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     m.shown = movement;
     if by != V2::ZERO {
         let handles = m.handles.clone();
-        let scene = &mut s.canvases[editor(s).canvas()].scene;
+        let index = editor(s).canvas();
+        let scene = &mut s.canvases[index].scene;
         for h in handles {
             scene.translate(h, by);
         }
@@ -144,7 +145,8 @@ pub fn cancel(s: &mut State) {
 }
 
 fn restore(s: &mut State, m: &Move) {
-    let scene = &mut s.canvases[editor(s).canvas()].scene;
+    let index = editor(s).canvas();
+    let scene = &mut s.canvases[index].scene;
     for &h in &m.handles {
         scene.translate(h, -m.shown);
     }

@@ -271,8 +271,8 @@ impl Editor for SheetEditor {
         point(s, at, accuracy, mods)
     }
 
-    fn area(&self, s: &State, area: &Area) -> Vec<Kiid> {
-        area(s, area)
+    fn area(&self, s: &State, region: &Area) -> Vec<Kiid> {
+        area(s, region)
     }
 
     fn anchors(&self, _: &State, _: V2, _: V2, _: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {

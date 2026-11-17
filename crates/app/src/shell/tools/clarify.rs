@@ -55,7 +55,8 @@ fn point_at(s: &mut State, choice: Option<Choice>) {
     if handles.is_empty() {
         return;
     }
-    let scene = &mut s.canvases[super::editor(s).canvas()].scene;
+    let index = super::editor(s).canvas();
+    let scene = &mut s.canvases[index].scene;
     for h in handles {
         scene.set_emphasis(h, Emphasis::Highlight);
     }

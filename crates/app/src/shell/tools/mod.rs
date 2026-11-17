@@ -22,9 +22,9 @@ use super::keymap::Action;
 use super::{State, View};
 
 pub use board::{BoardEditor, engine_item};
-pub use filter::{BOARD_ROWS, Row, SHEET_ROWS};
+pub use filter::Row;
 pub use grid::Anchor;
-pub use select::{Area, Candidate, Modifiers, Picked};
+pub use select::{Area, Modifiers, Picked};
 pub use sheet::SheetEditor;
 
 /// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its

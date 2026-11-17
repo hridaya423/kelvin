@@ -25,12 +25,14 @@ pub mod report;
 pub mod rtree;
 pub mod run;
 pub mod silk_clearance;
+pub mod solder_mask;
 pub mod text_dims;
 pub mod text_mirroring;
 pub mod track_angle;
 pub mod track_segment_length;
 pub mod track_width;
 pub mod via_diameter;
+pub mod zone_connections;
 
 #[cfg(test)]
 mod tests;

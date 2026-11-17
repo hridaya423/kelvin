@@ -38,6 +38,7 @@ impl FieldSpec {
 
 pub struct ChoiceSpec {
     pub label: &'static str,
+    pub tip: &'static str,
     pub options: &'static [&'static str],
     pub default: usize,
 }
@@ -56,9 +57,12 @@ pub enum Row {
     Field(usize),
     Radio { field: usize, choice: usize, option: usize },
     Choice(usize),
+    Check(usize),
     Pick { field: usize, list: super::lists::List, title: &'static str },
     Button { label: &'static str, id: usize },
     Note(fn(&Form) -> String),
+    Text(fn(&Form) -> String),
+    Help(fn() -> String),
     Gap,
 }
 
@@ -88,7 +92,10 @@ pub struct Form {
     pub fields: Vec<Field>,
     pub choices: Vec<usize>,
     pub notes: Vec<String>,
-    pub master: usize,
+    pub suffixes: Vec<Option<String>>,
+    pub disabled: Vec<bool>,
+    pub memory: Vec<f64>,
+    pub master: Option<usize>,
 }
 
 impl Form {
@@ -98,7 +105,10 @@ impl Form {
             fields: panel.fields.iter().map(|f| Field { edit: TextEdit::new(f.default), unit: 0 }).collect(),
             choices: panel.choices.iter().map(|c| c.default).collect(),
             notes: Vec::new(),
-            master: 0,
+            suffixes: vec![None; panel.fields.len()],
+            disabled: vec![false; panel.fields.len()],
+            memory: Vec::new(),
+            master: None,
         }
     }
 
@@ -143,11 +153,12 @@ impl Form {
         self.notes.get(index).map_or("", String::as_str)
     }
 
-    pub fn unit_label(&self, field: usize) -> &'static str {
+    pub fn unit_label(&self, field: usize) -> String {
         let spec = &self.panel.fields[field];
-        match spec.units {
-            Units::Fixed => spec.suffix,
-            units => units.labels().get(self.fields[field].unit).copied().unwrap_or(""),
+        match (&self.suffixes[field], spec.units) {
+            (Some(suffix), _) => suffix.clone(),
+            (None, Units::Fixed) => spec.suffix.to_owned(),
+            (None, units) => units.labels().get(self.fields[field].unit).copied().unwrap_or("").to_owned(),
         }
     }
 

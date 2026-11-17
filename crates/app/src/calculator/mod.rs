@@ -1,5 +1,6 @@
 mod form;
 mod format;
+mod help;
 mod lists;
 mod panels;
 mod units;
@@ -40,7 +41,7 @@ pub fn calc(s: &mut State) -> &mut Calculator {
 /// `--calculator [page]` opens the calculator, on its own when no project is named.
 pub fn from_args(args: &[String]) -> (Option<Calculator>, Option<PathBuf>) {
     let flag = args.iter().position(|a| a == "--calculator");
-    let page = flag.and_then(|i| args.get(i + 1)).filter(|a| panels::PANELS.iter().any(|p| p.slug == a.as_str()));
+    let page = flag.and_then(|i| args.get(i + 1)).filter(|a| panels::all().any(|p| p.slug == a.as_str()));
     let mut rest = args.iter().enumerate().filter(|(i, _)| Some(*i) != flag && !(page.is_some() && Some(*i) == flag.map(|f| f + 1))).map(|(_, a)| PathBuf::from(a));
     let path = rest.next();
     let calculator = flag.map(|_| Calculator::new(page.map(String::as_str), path.is_none()));
@@ -51,12 +52,12 @@ impl Calculator {
     pub fn new(page: Option<&str>, standalone: bool) -> Calculator {
         let settings = PcbCalculatorSettings::default();
         let engine = Engine::empty();
-        let mut forms: Vec<Form> = panels::PANELS.iter().map(|panel| Form::new(panel)).collect();
+        let mut forms: Vec<Form> = panels::all().map(Form::new).collect();
         for form in &mut forms {
             (form.panel.load)(form, &settings);
             (form.panel.on)(form, &engine, Event::Init);
         }
-        let page = page.and_then(|slug| panels::PANELS.iter().position(|p| p.slug == slug)).unwrap_or(0);
+        let page = page.and_then(|slug| panels::all().position(|p| p.slug == slug)).unwrap_or(0);
         Calculator { page, forms, engine, menu: None, standalone }
     }
 

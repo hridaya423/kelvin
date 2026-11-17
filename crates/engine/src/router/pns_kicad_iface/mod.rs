@@ -31,6 +31,7 @@ use crate::pcb::padstack::{PadShape, PadstackMode, UnconnectedLayerMode as PcbUn
 use crate::pcb::shape::Shape as PcbShape;
 use crate::pcb::track::{BoardTrack, Track, Via as PcbVia, ViaType as PcbViaType};
 use crate::pcb::length_delay::length_delay_calculation::LengthDelayCalculation;
+use crate::pcb::length_delay::tuning_profiles::read_tuning_profiles;
 use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
 
 use super::pns_arc::Arc;
@@ -106,9 +107,6 @@ fn net_classes(project: &ProjectFile) -> Result<Vec<NetClass>, KicadIfaceError> 
     let mut classes: Vec<NetClass> = Vec::new();
 
     for nc in &settings.classes {
-        if nc.tuning_profile.as_deref().is_some_and(|p| !p.is_empty()) {
-            return Err(unsupported("netclass tuning profiles", Kiid::default()));
-        }
         classes.push(NetClass {
             name: nc.name.clone(),
             clearance: netclass_mm(nc.clearance),
@@ -355,12 +353,14 @@ impl<'b> KicadIface<'b> {
         }
 
         let max_error = drc.settings.max_error;
+        let mut length = LengthDelayCalculation::new(length::length_board(board, project));
+        length.synchronize_tuning_profile_properties(&read_tuning_profiles(project));
         Ok(KicadIface {
             board,
             resolver: PcbnewRuleResolver::new(drc, parents, DRC_EPSILON),
             max_clearance_value,
             start_layer: Cell::new(-1),
-            length: LengthDelayCalculation::new(length::length_board(board, project)),
+            length,
             tuning_items: length::tuning_board_items(board, None, max_error),
             project_net_classes: settings.classes.clone(),
             net_class_names,

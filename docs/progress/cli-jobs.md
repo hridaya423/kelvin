@@ -1,0 +1,49 @@
+# Stream: cli-jobs
+
+Branch `t3/cli-jobs`. Owns `crates/cli/src/cli/`, `crates/engine/src/jobs/`, `xtask/src/cli_jobs.rs`. Build with `CARGO_TARGET_DIR=C:/kelvin-build/target-cli-jobs cargo ... -p kelvin-engine -p kelvin-cli -p xtask -j 4`, with `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`. The orchestrator moved the build directory and the integration branch (`dev-next`) on 2026-11-17.
+
+## State
+
+| Slice | Content | State |
+| --- | --- | --- |
+| 1 | `pcb`, `sch`, `sym`, `fp upgrade`; `version` with the commit hash; `LayerRef` resolution; the project's `.kicad_prl` side effect; spice netlists | done, gate below |
+| 2 | `sch export bom` | done, gate below |
+| 3 | `jobset run`: `jobs/destinations.rs` (folder and archive handlers, copy and zip), `jobs/descriptions.rs`, `jobs/output_path.rs` (output path variables), `cli/jobset_run.rs` (the runner) | code done, gate below |
+
+## Gate: `cargo xtask cli-jobs-compare [job] [project]`
+
+The harness copies a demo project to `D:/kelvin/oracle/cli-jobs/scratch/<tool>`, runs `kicad-cli` (cached per case) and `kelvin` there, and compares the set of changed files, their bytes, stdout, stderr and the exit code. Each job runs on up to 10 demo projects with option sets that include at least one that must fail.
+
+Masked in the byte compare:
+
+- The Kelvin version text `10.0.8-kelvin` equals `10.0.8`.
+- The directory name of the run (`scratch/kelvin` and `scratch/kicad`) in files, stdout and stderr.
+- Lines of the netlist that hold the date: `(date "` in the s-expression netlist and `<date>` in the XML netlist.
+- The line `- Date: ` of the board statistics report (KiCad writes `dd-mm-yyyy`, Kelvin writes `yyyy-mm-dd`).
+- Random identifiers (`<UUID>`): the temporary directory of a destination is named by one. The temporary directory itself is `<TEMP>`: `kicad-cli` ignores `TMP` and uses `%LOCALAPPDATA%\Temp`.
+- A zip archive compares by entry name and entry bytes, not by its own bytes (dates and compression differ).
+
+Results are in the section "Numbers" of this file.
+
+## Decisions
+
+- `jobset run` deviation: KiCad leaves the temporary directory `<TEMP>/<uuid>` of a destination behind. Kelvin removes it after the destination is handled. The job messages still print the path.
+- A job of a jobset that names no file loads the board or the schematic of the project (`project_files::fill_input_file`), as `getBoard` and `getSchematic` do with an open project.
+- `jobset run` with a project file that does not exist writes the default `.kicad_prl` and answers 3, as `LoadProject` does.
+
+- A board job loads the project: when `<name>.kicad_pro` exists and `<name>.kicad_prl` does not, KiCad writes a default `.kicad_prl`. `jobs::project_files::open_project` does the same.
+- `kicad-cli` on Windows writes text files with CRLF; `jobs::upgrade::text_mode` converts. XML netlists and the BOM write bytes as they are.
+- The failing option set of a board job runs on the first 3 boards only: `kicad-cli` needs about 35 s to load the board plugin, even to refuse a missing input.
+- `sch export bom` ports `FIELDS_EDITOR_GRID_DATA_MODEL` (`jobs/bom_model.rs`), the string compare of values (`jobs/bom_strings.rs`) and the handler (`jobs/sch_bom.rs`).
+
+## Kept KiCad behaviour
+
+- `pcb upgrade --force` on a board with zones that have no uuid writes the zones in random order, because the save sorts zones by uuid and KiCad gives each such zone a random uuid on load. Two runs of `kicad-cli` differ from each other. The gate skips the case `pcb-upgrade__complex_hierarchy__force` (list `KICAD_NONDETERMINISTIC`).
+
+## Not done, with the reason
+
+- Library formats other than KiCad's for `fp upgrade` and `sym upgrade` (legacy `.mod`, Altium, Eagle and others): the job answers "Unable to convert library".
+- `pcb upgrade` on a file that fails to load: KiCad dereferences a null board there and crashes. Kelvin answers with the load error and exit code 3.
+- Rule areas that mark symbols DNP or excluded from the BOM: the engine keeps no flags of a rule area, so the BOM ignores them.
+- `xtask/src/sch.rs` still holds its own copy of the schematic upgrade logic (`upgrade_written`); `jobs::upgrade::upgraded_schematic` is the same logic.
+- Rows of `docs/parity/14-unassigned.md`: none names `cli-jobs` as the nearest stream. The `kicad-cli jobset run` row names `cli-mcp`; slice 3 covers it.

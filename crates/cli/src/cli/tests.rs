@@ -246,3 +246,54 @@ fn json_arguments_are_checked() {
     let missing = job_from_json(&words, &json!({})).expect_err("the input is required");
     assert_eq!(missing.message.as_deref(), Some("input: 1 argument(s) expected. 0 provided."));
 }
+
+fn jobset_project(name: &str, jobs: Value) -> (std::path::PathBuf, Vec<String>) {
+    let directory = std::env::temp_dir().join(format!("kelvin-jobset-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the test directory is created");
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").expect("the project is written");
+    let jobset = json!({
+        "jobs": jobs,
+        "meta": { "version": 1 },
+        "outputs": [{ "id": "dest", "type": "folder", "description": "", "only": [], "settings": { "output_path": "out/" } }]
+    });
+    std::fs::write(directory.join("demo.kicad_jobset"), jobset.to_string()).expect("the jobset is written");
+    let words = ["kicad-cli", "jobset", "run", "-f"].map(String::from).into_iter().chain([
+        directory.join("demo.kicad_jobset").to_string_lossy().into_owned(),
+        directory.join("demo.kicad_pro").to_string_lossy().into_owned(),
+    ]);
+    (directory, words.collect())
+}
+
+fn command_job(id: &str, command: &str) -> Value {
+    json!({ "id": id, "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } })
+}
+
+#[test]
+fn a_jobset_runs_its_jobs_and_fills_the_destination() {
+    let (directory, words) = jobset_project("pass", json!([command_job("say", "echo hello jobset")]));
+    let outcome = execute(&words);
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert!(outcome.stdout.contains("| Running job 1: Execute command"));
+    assert!(outcome.stdout.contains("hello jobset"));
+    assert!(outcome.stdout.contains("1 jobs succeeded, 0 job failed"));
+    assert!(directory.join("out/say.log").is_file());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_failed_job_fails_the_run_and_leaves_the_destination_empty() {
+    let (directory, words) = jobset_project("fail", json!([command_job("bad", "exit 3")]));
+    let outcome = execute(&words);
+    assert_eq!(outcome.code, 6);
+    assert!(outcome.stdout.contains("0 jobs succeeded, 1 job failed"));
+    assert!(!directory.join("out").exists());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_jobset_of_a_missing_project_is_refused() {
+    let outcome = execute(&["kicad-cli", "jobset", "run", "-f", "none.kicad_jobset", "no-such-project.kicad_pro"].map(String::from));
+    assert_eq!(outcome.code, 3);
+    let _ = std::fs::remove_file("no-such-project.kicad_prl");
+}

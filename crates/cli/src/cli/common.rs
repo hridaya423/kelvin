@@ -225,7 +225,11 @@ impl<'a> Args<'a> {
     pub fn boolean(&self, name: &str) -> Result<bool, Failure> {
         let (arg, state) = self.lookup(name);
         match (state.values.first(), &arg.kind) {
-            (Some(text), _) => text.parse().map_err(|_| Failure::new(ERR_ARGS, "bad any cast")),
+            (Some(_), _) => {
+                let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let clock = format!("{:02}:{:02}:{:02}", seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+                Err(Failure::new(-1, &format!("{clock}: Error: Unhandled exception class: class std::bad_any_cast  what: Bad any_cast")))
+            }
             (None, crate::cli::argparse::Kind::Bool(default)) => Ok(*default),
             _ => Ok(false),
         }

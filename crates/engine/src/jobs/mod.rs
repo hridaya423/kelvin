@@ -1,11 +1,18 @@
 // Port of KiCad 10.0.8 common/jobs/job_registry.* and the job classes under common/jobs/.
 
+mod bom_model;
+mod bom_strings;
+mod descriptions;
+pub mod destinations;
 pub mod jobset;
 pub mod layers;
 pub mod other;
+mod output_path;
+pub use output_path::{expand_env_substitutions, expand_path_variables, project_path_variables};
 pub mod params;
 pub mod pcb;
 pub mod project_files;
+pub mod sch_bom;
 pub mod upgrade;
 
 use serde_json::{Map, Value};

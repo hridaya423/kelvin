@@ -159,3 +159,42 @@ Boards run: 5 of 30. Layers: 29 pass, 6 fail.
 
 <!-- gate:end -->
 
+
+## Causes of failing layers
+
+Every failing layer so far is a thin-line layer (silkscreen, fab, edge cuts). On each of them the tolerant match (a pixel counts when the other image has ink within 1 pixel) is 0.9994 or higher, and the largest differing region is 0.112 mm² or less. The IoU is below 0.97 because KiCad's raster has more ink: 3 to 6 % more pixels.
+
+1. **Edge rasterization, not geometry.** `ecc83-pp_v2` Edge.Cuts (IoU 0.9371): the whole difference is one pixel row along the bottom edge of the outline. KiCad's SVG puts that edge at y = 132.7150 mm, which is row 1684.4 of the frame; our raster has the 0.1 mm stroke at rows 1682.4 to 1686.4 (coverage 0.6 and 0.4 at the two border rows). Edge draws the same stroke at rows 1682.5 to 1686.5 (both border rows at exactly 127, which the `< 128` threshold counts as ink), so KiCad gains a full row. The top edge agrees to the pixel. Skia's anti-aliasing samples 4 sub-scanlines per pixel, so it moves horizontal edges to the nearest quarter pixel. On a board whose coordinates sit on a regular grid, that offset has the same sign for many lines: on `ecc83-pp` F.Fab, 2,704 of the KiCad-only pixels lie above a shared pixel and 871 below (639 left, 512 right). A 0.1 to 0.15 mm stroke is 4 to 6 pixels wide at the 25 µm pitch, so one extra row costs 15 to 25 % of a horizontal line.
+2. **KiCad SVG plotter bug.** `CM5_MINIMA_3` B.SilkS, largest region 0.109 mm² at (94.90, 73.55) mm: a footprint circle with radius 0.06 mm and width 0.25 mm. `SVG_PLOTTER::Circle` (`common/plotters/SVG_plotter.cpp:454`) switches a circle whose diameter is less than its width to a filled circle of radius r + w/2 = 0.185 mm, but it has already written the group style (`fill:none`, stroke 0.25), so the SVG shows a ring from 0.06 to 0.31 mm. The board editor (`PCB_PAINTER`) and our painter draw the intended disc of radius 0.185 mm.
+
+The thresholds stay at IoU >= 0.97 and region <= 0.5 mm².
+
+## Kelvin palette
+
+- Zone fill: `ZONE_FILL_MIX = 0.28`, so a zone fill is 28 % of its copper colour over the ground. At 0.45 the F.Cu ground pours of StickHub and the stacked inner planes of vme-wren read as one salmon or olive slab; at 0.28 the pour reads as a tint and the tracks over it stay readable. The orchestrator checked pic_programmer and agreed.
+- Copper: all copper layers share lightness 0.72 and chroma 0.13 in OKLCH and differ only in hue (F.Cu 25, B.Cu 270, inner layers 65 to 340), so no copper layer is louder than another.
+- Pad labels: the pad number and net name follow KiCad's rule exactly. `PAD::ViewGetLOD` shows them when the smaller side of the pad box is at least 0.5 mm at view scale (`lodScaleForThreshold`, `itemLOD < m_scale`, 91 dpi), and `pad.rs::pad_lod` uses the same numbers. Their colour is `NETNAMES_LAYER_ID_START` (KiCad sets `LAYER_PAD_NETNAMES` from it in `LoadColors`). Kelvin had that colour at alpha 0.7, so labels blended into the light copper; it is now opaque (OKLCH 0.97, 0.006, 258). At whole-board zoom on pic_programmer the labels are 2 to 3 pixels high and still faint on L 0.72 copper; at working zoom (`pic_programmer-kelvin-zoom.png`) they read clearly.
+
+## Remaining
+
+- The thin-line layers that fail on IoU only (see Causes). A possible oracle fix: take Edge's screenshot at device scale 2 and average each 2x2 block to coverage before the threshold, which makes Skia's quantization one eighth of a pixel. It costs four times the screenshot memory.
+- Selection shadow: KiCad draws a selected item with a shadow (`LAYER_SELECT_OVERLAY` and the selection colours); the scene has `Emphasis::Highlight` only.
+- Per-item-type opacity (`layerAlphaInc` and `layerAlphaDec`, the opacity sliders): `RenderSettings::opacity` exists and `get_color` applies it, but `BoardScene` has no setter.
+- Net colours and the net colour mode (`netColorMode`): not ported.
+- Ratsnest drawing: owned by app-wire.
+- `ItemId` is an index into the `Board`; adding or removing items shifts indices.
+- `BoardScene::build` takes 2.5 to 3.2 s on jetson-agx-thor-baseboard (release). Per-item updates are cheap; a full rebuild (`set_view`) is not.
+
+## Parity rows
+
+The parity files are shared; this stream did not change their status cells.
+
+- `docs/parity/02-actions-pcb.md` Highlight Net, Toggle Last Net Highlight, Clear Net Highlighting, Toggle Net Highlight, Highlight Net (selection), `highlightItem`: the scene supports them with `set_emphasis` and `scene.dim_normal`; the actions and the net-to-item map belong to the app.
+- Sketch Tracks, Sketch Pads, Sketch Vias, Sketch Graphic Items, Sketch Text Items: ported as `DisplayOptions` `track_fill`, `pad_fill`, `via_fill`, `graphics_fill`, `text_fill` (rebuild with `set_view`).
+- Show Pad Numbers: ported (`DisplayOptions::pad_numbers`).
+- Draw Zone Fills, Draw Zone Outlines, Draw Zone Fill Fracture Borders, Draw Zone Fill Triangulation, Toggle Zone Display: ported as `ZoneDisplayMode` (`ShowFilled`, `ShowZoneOutline`, `ShowFractureBorders`, `ShowTriangulation`).
+- Flip Board View: ported (`ViewOptions::flipped`).
+- `docs/parity/04-actions-common.md` Inactive Layer View Mode (2-state and 3-state): ported (`HighContrastMode` Normal, Dimmed, Hidden; `set_active_layer`).
+- Increase and Decrease Layer Opacity: not done (see Remaining).
+- Net Color Mode: not done.
+- Show Ratsnest, Curved Ratsnest Lines, Ratsnest Mode, Hide and Show Net in Ratsnest: app-wire owns the ratsnest drawing.

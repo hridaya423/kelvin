@@ -276,3 +276,39 @@ fn diff_pair_through_via_spans_full_stack() {
     router.stop_routing();
     assert_eq!(vias_checked, 2);
 }
+
+#[test]
+fn tuning_profiles_are_read_from_the_project_and_accepted_by_the_adapter() {
+    let project = ProjectFile::parse(
+        r#"{
+            "net_settings": {"classes": [{"name": "Default", "tuning_profile": "Stripline"}]},
+            "tuning_profiles": {"tuning_profiles_impedance_geometric": [
+                {"profile_name": "Stripline", "type": 1, "target_impedance": 90.0, "enable_time_domain_tuning": true,
+                 "via_prop_delay": 7, "layer_entries": [
+                    {"signal_layer": "F.Cu", "top_reference_layer": "B.Cu", "bottom_reference_layer": "B.Cu",
+                     "width": 100000, "diff_pair_gap": 150000, "delay": 6000}, 3],
+                 "via_overrides": [{"signal_layer_from": "F.Cu", "signal_layer_to": "B.Cu", "via_layer_from": "F.Cu",
+                     "via_layer_to": "B.Cu", "delay": 9}, {"delay": 1}]},
+                {"type": 0}
+            ]}
+        }"#,
+    )
+    .unwrap();
+
+    let profiles = crate::pcb::length_delay::tuning_profiles::read_tuning_profiles(&project);
+    assert_eq!(profiles.len(), 1);
+    let profile = &profiles[0];
+    assert_eq!(profile.profile_name, "Stripline");
+    assert_eq!(profile.type_, crate::pcb::length_delay::tuning_profiles::ProfileType::Differential);
+    assert_eq!((profile.target_impedance, profile.enable_time_domain_tuning, profile.via_propagation_delay), (90.0, true, 7));
+    assert_eq!(profile.track_propagation_entries.len(), 1);
+    let entry = profile.track_propagation_entries[0];
+    assert_eq!((entry.signal_layer, entry.bottom_reference_layer, entry.width, entry.diff_pair_gap, entry.delay), (F_CU, B_CU, 100000, 150000, 6000));
+    assert!(entry.enable_time_domain_tuning);
+    assert_eq!(profile.track_propagation_entries_map.get(&F_CU), Some(&entry));
+    assert_eq!(profile.via_overrides.len(), 1);
+    assert_eq!(profile.via_overrides[0].delay, 9);
+
+    let board = Board::default();
+    assert!(KicadIface::new(&board, &project).is_ok());
+}

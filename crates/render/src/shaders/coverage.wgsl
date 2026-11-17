@@ -1,0 +1,518 @@
+struct View {
+    center: vec2<i32>,
+    anchor: vec2<f32>,
+    size: vec2<f32>,
+    scale: f32,
+    dim_normal: u32,
+};
+
+struct Prim {
+    p0: vec2<i32>,
+    p1: vec2<i32>,
+    p2: vec2<i32>,
+    i0: i32,
+    i1: i32,
+    f0: f32,
+    f1: f32,
+    kind: u32,
+    shape: u32,
+};
+
+struct Tri {
+    v0: vec2<i32>,
+    v1: vec2<i32>,
+    v2: vec2<i32>,
+    edges: u32,
+    shape: u32,
+};
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<storage, read> emphasis: array<u32>;
+@group(1) @binding(0) var<storage, read> prims: array<Prim>;
+@group(1) @binding(1) var<storage, read> tris: array<Tri>;
+
+const KIND_SEGMENT: u32 = 1u;
+const KIND_EDGE: u32 = 2u;
+const KIND_ARC: u32 = 3u;
+const KIND_DISC: u32 = 4u;
+const KIND_RECT: u32 = 5u;
+const AXIS_ALIGNED: u32 = 4096u;
+const ARC_WIDE: u32 = 8192u;
+const EXACT_PX: f32 = 131072.0;
+const DIM: f32 = 0.28;
+const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
+
+fn rel(p: vec2<i32>) -> vec2<f32> {
+    let high = (p >> vec2<u32>(16u)) - (view.center >> vec2<u32>(16u));
+    let low = (p & vec2<i32>(65535)) - (view.center & vec2<i32>(65535));
+    return vec2<f32>(high) * 65536.0 + vec2<f32>(low);
+}
+
+fn fits(p: vec2<i32>) -> bool {
+    let d = p - view.center;
+    let o = (p ^ view.center) & (p ^ d);
+    return (o.x | o.y) >= 0;
+}
+
+fn mul_wide_u(a: u32, b: u32) -> vec2<u32> {
+    let al = a & 65535u;
+    let ah = a >> 16u;
+    let bl = b & 65535u;
+    let bh = b >> 16u;
+    let ll = al * bl;
+    let lh = al * bh;
+    let hl = ah * bl;
+    let mid = lh + hl;
+    let mid_carry = select(0u, 65536u, mid < lh);
+    let lo = ll + (mid << 16u);
+    let lo_carry = select(0u, 1u, lo < ll);
+    return vec2<u32>(lo, ah * bh + (mid >> 16u) + mid_carry + lo_carry);
+}
+
+fn neg64(v: vec2<u32>) -> vec2<u32> {
+    let lo = ~v.x + 1u;
+    return vec2<u32>(lo, ~v.y + select(0u, 1u, lo == 0u));
+}
+
+fn add64(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+    let lo = a.x + b.x;
+    return vec2<u32>(lo, a.y + b.y + select(0u, 1u, lo < a.x));
+}
+
+fn mul_wide(a: i32, b: i32) -> vec2<u32> {
+    let m = mul_wide_u(u32(abs(a)), u32(abs(b)));
+    return select(m, neg64(m), (a < 0) != (b < 0));
+}
+
+fn to_f32(v: vec2<u32>) -> f32 {
+    let negative = (v.y >> 31u) != 0u;
+    let m = select(v, neg64(v), negative);
+    let f = f32(m.y) * 4294967296.0 + f32(m.x);
+    return select(f, -f, negative);
+}
+
+fn cross_exact(a: vec2<i32>, b: vec2<i32>) -> f32 {
+    return to_f32(add64(mul_wide(a.x, b.y), neg64(mul_wide(a.y, b.x))));
+}
+
+fn square_exact(a: vec2<i32>, r: i32) -> f32 {
+    return to_f32(add64(add64(mul_wide(a.x, a.x), mul_wide(a.y, a.y)), neg64(mul_wide(r, r))));
+}
+
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return a.x * b.y - a.y * b.x;
+}
+
+fn max_abs(a: vec2<f32>) -> f32 {
+    return max(abs(a.x), abs(a.y));
+}
+
+fn line_offset(a: vec2<i32>, d: vec2<i32>, len: f32, far: bool) -> f32 {
+    if far && fits(a) {
+        return cross_exact(d, a - view.center) / len;
+    }
+    return cross2(vec2<f32>(d), rel(a)) / len;
+}
+
+fn clip_of(q: vec2<f32>) -> vec4<f32> {
+    let p = (q + view.anchor) / view.size;
+    return vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+}
+
+fn tone(shape: u32) -> vec2<f32> {
+    let e = (emphasis[shape >> 2u] >> ((shape & 3u) * 8u)) & 255u;
+    if e == 1u {
+        return vec2<f32>(1.0, 1.0);
+    }
+    if e == 2u || view.dim_normal != 0u {
+        return vec2<f32>(DIM, 0.0);
+    }
+    return vec2<f32>(1.0, 0.0);
+}
+
+fn screen_lo() -> vec2<f32> {
+    return -view.anchor - vec2<f32>(2.0);
+}
+
+fn screen_hi() -> vec2<f32> {
+    return view.size - view.anchor + vec2<f32>(2.0);
+}
+
+fn box_corner(lo: vec2<f32>, hi: vec2<f32>, corner: vec2<f32>) -> vec4<f32> {
+    let a = max(lo, screen_lo());
+    let b = min(hi, screen_hi());
+    if any(a >= b) {
+        return CULLED;
+    }
+    return clip_of(mix(a, b, corner));
+}
+
+struct PrimOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) kind: u32,
+    @location(1) @interpolate(flat) tone: vec2<f32>,
+    @location(2) @interpolate(flat) a: vec4<f32>,
+    @location(3) @interpolate(flat) b: vec4<f32>,
+    @location(4) @interpolate(flat) c: vec4<f32>,
+    @location(5) @interpolate(flat) d: vec4<f32>,
+};
+
+fn culled() -> PrimOut {
+    var out: PrimOut;
+    out.pos = CULLED;
+    out.kind = 0u;
+    out.tone = vec2<f32>(0.0);
+    out.a = vec4<f32>(0.0);
+    out.b = vec4<f32>(0.0);
+    out.c = vec4<f32>(0.0);
+    out.d = vec4<f32>(0.0);
+    return out;
+}
+
+fn thin(half_px: f32) -> vec2<f32> {
+    return vec2<f32>(max(half_px, 0.5), min(half_px * 2.0, 1.0));
+}
+
+fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
+    let s = view.scale;
+    let a = rel(p.p0) * s;
+    let b = rel(p.p1) * s;
+    let d = p.p1 - p.p0;
+    let df = vec2<f32>(d);
+    let len = length(df);
+    var dir = vec2<f32>(1.0, 0.0);
+    if len > 0.0 {
+        dir = df / len;
+    }
+    let n = vec2<f32>(-dir.y, dir.x);
+    let reach = max(max_abs(a), max_abs(b));
+    var t = dot(a, n);
+    if len > 0.0 {
+        let near = select(p.p1, p.p0, max_abs(a) <= max_abs(b));
+        t = line_offset(near, d, len, reach > EXACT_PX) * s;
+    }
+    let va = dot(a, dir);
+    let vb = dot(b, dir);
+    let radius = length(view.size) + length(view.anchor) + 4.0;
+    var half = vec2<f32>(0.0, 1.0);
+    var v0 = max(va, -radius);
+    var v1 = min(vb, radius);
+    let slack = reach * 4.8e-7;
+    var w = vec2<f32>(-1.0, 1.0 + slack);
+    if (p.kind & 255u) == KIND_SEGMENT {
+        half = thin(f32(p.i0) * 0.5 * s);
+        v0 = max(va - half.x - 1.0, -radius);
+        v1 = min(vb + half.x + 1.0, radius);
+        w = vec2<f32>(-half.x - 1.0, half.x + 1.0);
+    }
+    if v0 >= v1 || abs(t) > radius + half.x + 2.0 {
+        (*out).pos = CULLED;
+        return;
+    }
+    let along = mix(v0, v1, corner.x);
+    let across = mix(w.x, w.y, corner.y);
+    (*out).pos = clip_of(along * dir + (t + across) * n);
+    (*out).a = vec4<f32>(dir, t, half.x);
+    (*out).b = vec4<f32>(va, vb, half.y, slack);
+}
+
+fn arc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
+    let s = view.scale;
+    let o = rel(p.p2) * s;
+    let r = f32(p.i1) * s;
+    let half = thin(f32(p.i0) * 0.5 * s);
+    let far = max_abs(o) > EXACT_PX && fits(p.p2);
+    let e = view.center - p.p2;
+    let sv = vec2<f32>(p.p0 - p.p2) * s;
+    let ev = vec2<f32>(p.p1 - p.p2) * s;
+    var k = dot(o, o) - r * r;
+    var cs0 = cross2(sv, -o);
+    var ce0 = cross2(-o, ev);
+    if far {
+        k = square_exact(e, p.i1) * s * s;
+        cs0 = cross_exact(p.p0 - p.p2, e) * s * s;
+        ce0 = cross_exact(e, p.p1 - p.p2) * s * s;
+    }
+    let cap_s = rel(p.p0) * s;
+    let cap_e = rel(p.p1) * s;
+    let wide = (p.kind & ARC_WIDE) != 0u;
+    var lo = min(cap_s, cap_e);
+    var hi = max(cap_s, cap_e);
+    var axes = array<vec2<f32>, 4>(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(-1.0, 0.0), vec2<f32>(0.0, -1.0));
+    for (var i = 0; i < 4; i++) {
+        let u = axes[i];
+        let a = cross2(sv, u) >= 0.0;
+        let b = cross2(u, ev) >= 0.0;
+        if select(a && b, a || b, wide) {
+            lo = min(lo, o + u * r);
+            hi = max(hi, o + u * r);
+        }
+    }
+    let pad = vec2<f32>(half.x + 1.5 + max_abs(o) * 4.8e-7);
+    (*out).pos = box_corner(lo - pad, hi + pad, corner);
+    (*out).a = vec4<f32>(o, r, k);
+    (*out).b = vec4<f32>(sv, ev);
+    (*out).c = vec4<f32>(cs0, ce0, half.x, half.y);
+    (*out).d = vec4<f32>(cap_s, cap_e);
+}
+
+fn disc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
+    let s = view.scale;
+    let o = rel(p.p0) * s;
+    let outer = f32(p.i0) * s;
+    let inner = f32(p.i1) * s;
+    let far = max_abs(o) > EXACT_PX && fits(p.p0);
+    let e = view.center - p.p0;
+    let r = max(outer, 0.5);
+    var ko = dot(o, o) - r * r;
+    var ki = dot(o, o) - inner * inner;
+    if far {
+        ko = square_exact(e, p.i0) * s * s;
+        ki = square_exact(e, p.i1) * s * s;
+    }
+    let pad = vec2<f32>(r + 1.5 + max_abs(o) * 4.8e-7);
+    (*out).pos = box_corner(o - pad, o + pad, corner);
+    (*out).a = vec4<f32>(o, r, ko);
+    (*out).b = vec4<f32>(inner, ki, min(outer * outer * 4.0, 1.0), 0.0);
+}
+
+fn rect_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
+    let s = view.scale;
+    let o = rel(p.p0) * s;
+    let rot = vec2<f32>(p.f0, p.f1);
+    let h = vec2<f32>(p.p1) * s;
+    let he = max(h, vec2<f32>(0.5));
+    let fade = min(h.x * 2.0, 1.0) * min(h.y * 2.0, 1.0);
+    let aligned = (p.kind & AXIS_ALIGNED) != 0u;
+    var g = vec2<f32>(dot(o, rot), cross2(rot, o));
+    var lo_edge = g - he;
+    var hi_edge = g + he;
+    if aligned && max_abs(o) > EXACT_PX && fits(p.p0) {
+        let c = vec2<i32>(i32(round(rot.x)), i32(round(rot.y)));
+        let x = p.p0 - view.center;
+        let gi = vec2<i32>(c.x * x.x + c.y * x.y, c.x * x.y - c.y * x.x);
+        g = vec2<f32>(gi) * s;
+        lo_edge = vec2<f32>(gi - p.p1) * s;
+        hi_edge = vec2<f32>(gi + p.p1) * s;
+    }
+    let reach = max_abs(o) + max(h.x, h.y);
+    let pad = he + vec2<f32>(1.5 + reach * 4.8e-7);
+    if aligned {
+        let ext = abs(vec2<f32>(rot.x * pad.x, rot.y * pad.x)) + abs(vec2<f32>(rot.y * pad.y, rot.x * pad.y));
+        (*out).pos = box_corner(o - ext, o + ext, corner);
+    } else {
+        let local = mix(-pad, pad, corner);
+        let q = o + vec2<f32>(local.x * rot.x - local.y * rot.y, local.x * rot.y + local.y * rot.x);
+        let ext = abs(vec2<f32>(rot.x * pad.x, rot.y * pad.x)) + abs(vec2<f32>(rot.y * pad.y, rot.x * pad.y));
+        if any(o + ext < screen_lo()) || any(o - ext > screen_hi()) {
+            (*out).pos = CULLED;
+        } else {
+            (*out).pos = clip_of(q);
+        }
+    }
+    (*out).a = vec4<f32>(lo_edge, hi_edge);
+    (*out).b = vec4<f32>(g, f32(p.i0) * s, f32(p.i1) * s);
+    (*out).c = vec4<f32>(rot, fade, 0.0);
+}
+
+fn off_screen(p: Prim, kind: u32) -> bool {
+    let s = view.scale;
+    var center = rel(p.p0) * s;
+    var extent = vec2<f32>(length(vec2<f32>(p.p1)) * s);
+    switch kind {
+        case 1u, 2u: {
+            let b = rel(p.p1) * s;
+            extent = abs(b - center) * 0.5 + f32(p.i0) * 0.5 * s;
+            center = (center + b) * 0.5;
+        }
+        case 3u: {
+            center = rel(p.p2) * s;
+            extent = vec2<f32>((f32(p.i1) + f32(p.i0) * 0.5) * s);
+        }
+        case 4u: {
+            extent = vec2<f32>(f32(p.i0) * s);
+        }
+        default: {}
+    }
+    let pad = extent + 4.0 + (max_abs(center) + max(extent.x, extent.y)) * 4.8e-7;
+    return any(center + pad < screen_lo()) || any(center - pad > screen_hi());
+}
+
+@vertex
+fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
+    let p = prims[ii];
+    let kind = p.kind & 255u;
+    if kind == 0u || off_screen(p, kind) {
+        return culled();
+    }
+    var out = culled();
+    let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u));
+    switch kind {
+        case 1u, 2u: { segment_vertex(p, corner, &out); }
+        case 3u: { arc_vertex(p, corner, &out); }
+        case 4u: { disc_vertex(p, corner, &out); }
+        default: { rect_vertex(p, corner, &out); }
+    }
+    out.kind = p.kind;
+    out.tone = tone(p.shape);
+    return out;
+}
+
+fn segment_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
+    let dir = i.a.xy;
+    let n = vec2<f32>(-dir.y, dir.x);
+    let v = dot(d, dir);
+    let w = dot(d, n) - i.a.z;
+    if (i.kind & 255u) == KIND_EDGE {
+        if v < i.b.x || v > i.b.y || w > i.b.w {
+            return 0.0;
+        }
+        return clamp(0.5 + w, 0.0, 1.0);
+    }
+    let along = clamp(v, i.b.x, i.b.y);
+    let dist = length(vec2<f32>(v - along, w)) - i.a.w;
+    return clamp(0.5 - dist, 0.0, 1.0) * i.b.z;
+}
+
+fn arc_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
+    let o = i.a.xy;
+    let r = i.a.z;
+    let k = i.a.w;
+    let p = d - o;
+    let radial = (k - 2.0 * dot(o, d) + dot(d, d)) / max(length(p) + r, 1e-6);
+    let cs = i.c.x + cross2(i.b.xy, d);
+    let ce = i.c.y + cross2(d, i.b.zw);
+    let wide = (i.kind & ARC_WIDE) != 0u;
+    let inside = select(cs >= 0.0 && ce >= 0.0, cs >= 0.0 || ce >= 0.0, wide);
+    let half = i.c.z;
+    var dist = min(length(d - i.d.xy), length(d - i.d.zw)) - half;
+    if inside {
+        dist = min(dist, abs(radial) - half);
+    }
+    return clamp(0.5 - dist, 0.0, 1.0) * i.c.w;
+}
+
+fn disc_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
+    let o = i.a.xy;
+    let q = dot(d, d) - 2.0 * dot(o, d);
+    let l = length(d - o);
+    let outer = (i.a.w + q) / max(l + i.a.z, 1e-6);
+    var c = clamp(0.5 - outer, 0.0, 1.0);
+    if i.b.x > 0.0 {
+        let inner = (i.b.y + q) / max(l + i.b.x, 1e-6);
+        c = min(c, clamp(0.5 + inner, 0.0, 1.0));
+    }
+    return c * i.b.z;
+}
+
+fn rect_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
+    let rot = i.c.xy;
+    let ld = vec2<f32>(dot(d, rot), cross2(rot, d));
+    let u = max(ld - i.a.zw, i.a.xy - ld);
+    let side = ld - i.b.xy;
+    var bit = 1u;
+    if side.x >= 0.0 {
+        bit = bit << 1u;
+    }
+    if side.y >= 0.0 {
+        bit = bit << 2u;
+    }
+    let chamfer = i.b.w;
+    var dist: f32;
+    if ((i.kind >> 8u) & bit) != 0u && chamfer > 0.0 {
+        dist = max(max(u.x, u.y), (u.x + u.y + chamfer) * 0.70710678);
+    } else {
+        let r = i.b.z;
+        dist = length(max(u + r, vec2<f32>(0.0))) + min(max(u.x + r, u.y + r), 0.0) - r;
+    }
+    return clamp(0.5 - dist, 0.0, 1.0) * i.c.z;
+}
+
+fn emit(c: f32, tone: vec2<f32>) -> vec4<f32> {
+    let cov = c * tone.x;
+    let lit = c * tone.y;
+    return vec4<f32>(cov, lit, cov, lit);
+}
+
+@fragment
+fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    let d = i.pos.xy - view.anchor;
+    var c = 0.0;
+    switch i.kind & 255u {
+        case 1u, 2u: { c = segment_coverage(i, d); }
+        case 3u: { c = arc_coverage(i, d); }
+        case 4u: { c = disc_coverage(i, d); }
+        default: { c = rect_coverage(i, d); }
+    }
+    if c <= 0.0 {
+        discard;
+    }
+    return emit(c, i.tone);
+}
+
+struct TriOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) edges: u32,
+    @location(1) @interpolate(flat) tone: vec2<f32>,
+    @location(2) @interpolate(flat) e0: vec4<f32>,
+    @location(3) @interpolate(flat) e1: vec4<f32>,
+    @location(4) @interpolate(flat) e2: vec4<f32>,
+};
+
+fn edge_line(a: vec2<i32>, b: vec2<i32>, far: bool, sign: f32) -> vec4<f32> {
+    let d = b - a;
+    let df = vec2<f32>(d);
+    let len = max(length(df), 1e-6);
+    let n = vec2<f32>(-df.y, df.x) / len * sign;
+    return vec4<f32>(n, line_offset(a, d, len, far) * view.scale * sign, 0.0);
+}
+
+@vertex
+fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
+    var out: TriOut;
+    let t = tris[vi / 3u];
+    let s = view.scale;
+    let q0 = rel(t.v0) * s;
+    let q1 = rel(t.v1) * s;
+    let q2 = rel(t.v2) * s;
+    let area = cross2(q1 - q0, q2 - q0);
+    out.edges = t.edges;
+    out.tone = tone(t.shape);
+    if area == 0.0 {
+        out.pos = CULLED;
+        return out;
+    }
+    let sign = select(-1.0, 1.0, area > 0.0);
+    let far = max(max_abs(q0), max(max_abs(q1), max_abs(q2))) > EXACT_PX;
+    if t.edges != 0u {
+        out.e0 = edge_line(t.v0, t.v1, far, sign);
+        out.e1 = edge_line(t.v1, t.v2, far, sign);
+        out.e2 = edge_line(t.v2, t.v0, far, sign);
+    }
+    let corner = vi % 3u;
+    out.pos = clip_of(select(select(q2, q1, corner == 1u), q0, corner == 0u));
+    return out;
+}
+
+fn edge_coverage(e: vec4<f32>, d: vec2<f32>) -> f32 {
+    return clamp(0.5 + dot(d, e.xy) - e.z, 0.0, 1.0);
+}
+
+@fragment
+fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    let d = i.pos.xy - view.anchor;
+    var c = 1.0;
+    if (i.edges & 1u) != 0u {
+        c = min(c, edge_coverage(i.e0, d));
+    }
+    if (i.edges & 2u) != 0u {
+        c = min(c, edge_coverage(i.e1, d));
+    }
+    if (i.edges & 4u) != 0u {
+        c = min(c, edge_coverage(i.e2, d));
+    }
+    if c <= 0.0 {
+        discard;
+    }
+    return emit(c, i.tone);
+}

@@ -8,8 +8,14 @@ license.workspace = true
 name = "kelvin-app"
 path = "src/main.rs"
 
+[[bin]]
+name = "canvas_spike"
+path = "src/bin/canvas_spike.rs"
+
 [dependencies]
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
-rune.workspace = true
+rune = { workspace = true, features = ["tooling"] }
 rune-kit.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true

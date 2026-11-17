@@ -1,0 +1,127 @@
+use std::time::Instant;
+
+use kelvin_render::{CompositeTarget, Renderer};
+use rune::compose::{Compositor, DeviceKey, Frame};
+use rune::render::{Instance, KIND_EFFECT};
+
+use super::timer::Timer;
+use super::{CANVAS_MARK, Canvas};
+
+#[derive(Default)]
+struct FrameStats {
+    scene_gpu_ms: Vec<f32>,
+    ui_gpu_ms: Vec<f32>,
+    encode_cpu_ms: Vec<f32>,
+}
+
+pub struct CanvasCompositor<S> {
+    access: fn(&mut S) -> &mut Canvas,
+    gpu: Option<Gpu>,
+    moving: bool,
+    stats: FrameStats,
+}
+
+struct Gpu {
+    key: DeviceKey,
+    renderer: Renderer,
+    timer: Option<Timer>,
+}
+
+impl<S: 'static> CanvasCompositor<S> {
+    pub fn new(access: fn(&mut S) -> &mut Canvas) -> CanvasCompositor<S> {
+        CanvasCompositor { access, gpu: None, moving: false, stats: FrameStats::default() }
+    }
+}
+
+fn slot_rect(instances: &[Instance]) -> Option<[f32; 4]> {
+    instances
+        .iter()
+        .find(|i| i.params[1] == KIND_EFFECT && ((i.border[0] as u32 & 0xFFFF) | ((i.border[1] as u32 & 0xFFFF) << 16)) == CANVAS_MARK)
+        .map(|i| i.rect)
+}
+
+fn summarize(name: &str, samples: &[f32]) -> String {
+    if samples.is_empty() {
+        return format!("{name}: no samples");
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let at = |q: f32| sorted[((sorted.len() - 1) as f32 * q).round() as usize];
+    let mean = sorted.iter().sum::<f32>() / sorted.len() as f32;
+    format!("{name}: n={} mean={mean:.3} p50={:.3} p95={:.3} max={:.3} ms", sorted.len(), at(0.5), at(0.95), at(1.0))
+}
+
+impl<S: 'static> Compositor<S> for CanvasCompositor<S> {
+    fn features(&self) -> wgpu::Features {
+        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+    }
+
+    fn animating(&self) -> bool {
+        self.moving
+    }
+
+    fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
+        let s = &self.stats;
+        Some(format!(
+            "canvas: {}\ncanvas: {}\ncanvas: {}",
+            summarize("scene gpu", &s.scene_gpu_ms),
+            summarize("ui+composite gpu", &s.ui_gpu_ms),
+            summarize("canvas encode cpu", &s.encode_cpu_ms)
+        ))
+    }
+
+    fn render(&mut self, f: &mut Frame<'_, S>) {
+        let started = Instant::now();
+        let key = f.device_key();
+        if self.gpu.as_ref().is_none_or(|g| g.key != key) {
+            self.gpu = Some(Gpu { key, renderer: Renderer::new(f.device), timer: Timer::new(f.device, f.queue) });
+        }
+        let _ = f.device.poll(wgpu::PollType::Poll);
+        let gpu = self.gpu.as_mut().expect("made above");
+        let reading = gpu.timer.as_mut().and_then(|t| t.begin(f.encoder));
+        let (device, queue) = (f.device, f.queue);
+        let scale = f64::from(f.rt.env.scale);
+        let clock = f.rt.t;
+        let slot = slot_rect(&f.rt.instances);
+        let canvas = (self.access)(&mut f.rt.state);
+        if let Some([scene, ui]) = reading {
+            self.stats.scene_gpu_ms.push(scene);
+            self.stats.ui_gpu_ms.push(ui);
+            canvas.timing.scene_gpu_ms = scene;
+            canvas.timing.ui_gpu_ms = ui;
+            canvas.timing.readings += 1;
+        }
+        self.moving = canvas.coast(clock);
+        if let Some(t) = &gpu.timer {
+            t.stamp(f.encoder, 0);
+        }
+        if let Some(rect) = slot {
+            let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+            canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
+            gpu.renderer.sync(device, queue, &mut canvas.scene);
+            gpu.renderer.render_layers(device, queue, f.encoder, &canvas.scene, &canvas.camera(scale), size);
+        }
+        if let Some(t) = &gpu.timer {
+            t.stamp(f.encoder, 1);
+        }
+        let encode_ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.stats.encode_cpu_ms.push(encode_ms);
+        canvas.timing.encode_cpu_ms = encode_ms;
+        let clear = f.rt.clear_color();
+        f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
+        let renderer = &mut gpu.renderer;
+        f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
+            if site.mark != CANVAS_MARK {
+                return;
+            }
+            let r = site.instance.rect;
+            let rect = [r[0].round() - site.origin[0], r[1].round() - site.origin[1], r[2].round().max(1.0), r[3].round().max(1.0)];
+            let target = CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size };
+            renderer.composite(device, queue, pass, target, rect);
+        });
+        if let Some(t) = &mut gpu.timer {
+            t.stamp(f.encoder, 2);
+            t.end();
+        }
+    }
+}

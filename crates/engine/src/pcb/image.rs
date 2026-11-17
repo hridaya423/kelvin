@@ -21,13 +21,15 @@ pub struct ReferenceImage {
     pub locked: bool,
     pub data: String,
     pub uuid: Kiid,
+    /// `REFERENCE_IMAGE::m_transformOriginOffset`: the editor keeps it; no file stores it.
+    pub transform_origin_offset: V2,
 }
 
 impl Parser<'_> {
     /// `parsePCB_REFERENCE_IMAGE`: the current token is `image`.
     pub fn parse_reference_image(&mut self) -> Result<ReferenceImage> {
         let mut image =
-            ReferenceImage { pos: V2::default(), layer: F_CU, scale: 1.0, locked: false, data: String::new(), uuid: Kiid::random() };
+            ReferenceImage { pos: V2::default(), layer: F_CU, scale: 1.0, locked: false, data: String::new(), uuid: Kiid::random(), transform_origin_offset: V2::default() };
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
@@ -90,7 +92,7 @@ impl Out<'_> {
         if image.scale != 1.0 {
             self.print(&format!("(scale {})", format_g(image.scale, 6)));
         }
-        if image.locked {
+        if image.locked || self.group_locked.contains(&image.uuid) {
             self.format_bool("locked", true);
         }
         self.print("(data");

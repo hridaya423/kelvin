@@ -132,6 +132,9 @@ pub struct Padstack {
     pub solder_mask_margin: Option<i32>,
     pub solder_paste_margin: Option<i32>,
     pub solder_paste_margin_ratio: Option<f64>,
+    pub back_solder_mask_margin: Option<i32>,
+    pub back_solder_paste_margin: Option<i32>,
+    pub back_solder_paste_margin_ratio: Option<f64>,
     pub drill: DrillProps,
     pub secondary_drill: DrillProps,
     pub tertiary_drill: DrillProps,
@@ -170,6 +173,9 @@ impl Padstack {
             solder_mask_margin: None,
             solder_paste_margin: None,
             solder_paste_margin_ratio: None,
+            back_solder_mask_margin: None,
+            back_solder_paste_margin: None,
+            back_solder_paste_margin_ratio: None,
             drill: DrillProps { shape: DrillShape::Circle, start: F_CU, end: B_CU, ..undefined_drill },
             secondary_drill: undefined_drill,
             tertiary_drill: undefined_drill,
@@ -245,9 +251,28 @@ impl Padstack {
         }
     }
 
+    /// `PADSTACK::SetSize`.
+    pub fn set_size(&mut self, size: V2, layer: PcbLayerId) {
+        self.copper_layer_mut(layer).shape.size = V2 { x: size.x.max(0), y: size.y.max(0) };
+    }
+
+    /// `PADSTACK::ThermalSpokeAngle`.
     pub fn thermal_spoke_angle(&self, layer: PcbLayerId) -> EdaAngle {
         let props = self.copper_layer(layer);
-        props.thermal_spoke_angle.unwrap_or_else(|| default_spoke_angle(&props.shape))
+        props.thermal_spoke_angle.unwrap_or_else(|| default_thermal_spoke_angle_for_shape(props.shape.shape))
+    }
+
+    /// `PADSTACK::SetThermalSpokeAngle`.
+    pub fn set_thermal_spoke_angle(&mut self, angle: EdaAngle, layer: PcbLayerId) {
+        self.copper_layer_mut(layer).thermal_spoke_angle = Some(angle);
+    }
+}
+
+/// `PADSTACK::DefaultThermalSpokeAngleForShape`.
+pub fn default_thermal_spoke_angle_for_shape(shape: PadShape) -> EdaAngle {
+    match shape {
+        PadShape::Oval | PadShape::Rectangle | PadShape::RoundRect | PadShape::ChamferedRect => ANGLE_90,
+        _ => ANGLE_45,
     }
 }
 

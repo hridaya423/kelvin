@@ -52,6 +52,9 @@ pub struct EdaText {
     pub multiline: bool,
     pub keep_upright: bool,
     pub visible: bool,
+    /// `EDA_TEXT::m_attributes.m_Color` and `m_hyperlink`: the board file stores neither.
+    pub color: crate::sch::common::Color,
+    pub hyperlink: String,
     pub render_cache: Option<RenderCache>,
 }
 
@@ -74,6 +77,8 @@ impl Default for EdaText {
             multiline: true,
             keep_upright: false,
             visible: true,
+            color: crate::sch::common::Color::UNSPECIFIED,
+            hyperlink: String::new(),
             render_cache: None,
         }
     }
@@ -522,7 +527,7 @@ impl Out<'_> {
         if !field {
             let kind = if frame.is_some() { "user" } else { "" };
             self.print(&format!("({prefix}_text {kind} {}", quote(&text.base.text)));
-            if text.locked {
+            if text.locked || self.group_locked.contains(&text.uuid) {
                 self.format_bool("locked", true);
             }
         }

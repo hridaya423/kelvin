@@ -17,7 +17,7 @@ pub static EDA_SHAPE: Class = Class {
         Property { name: "End Y", group: "Shape Properties", kind: K::Int, display: Display::Coord, coord: CoordType::AbsY, avail: Some(is_not_polygon_or_circle), ..D },
         Property { name: "Width", group: "Shape Properties", kind: K::Int, display: Display::Size, avail: Some(is_rectangle), ..D },
         Property { name: "Height", group: "Shape Properties", kind: K::Int, display: Display::Size, avail: Some(is_rectangle), ..D },
-        Property { name: "Corner Radius", group: "Shape Properties", kind: K::Int, display: Display::Size, avail: Some(is_rectangle), ..D },
+        Property { name: "Corner Radius", group: "Shape Properties", kind: K::Int, display: Display::Size, avail: Some(is_rectangle), validator: Some(Validator::Item(crate::properties::acc_shape::corner_radius_validator)), ..D },
         Property { name: "Line Width", group: "Shape Properties", kind: K::Int, display: Display::Size, ..D },
         Property { name: "Line Style", group: "Shape Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::LINE_STYLE)), ..D },
         Property { name: "Line Color", group: "Shape Properties", kind: K::Color, hidden: HIDE_RULES_EDITOR, ..D },

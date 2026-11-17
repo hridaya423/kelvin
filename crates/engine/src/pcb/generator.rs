@@ -13,11 +13,11 @@ use super::polyline::LineChain;
 use super::sort::stable_sort_by_less;
 use super::units::{format_g, ki_round, mm_to_iu, IU_PER_MM};
 
-const LENGTH_UNCONSTRAINED: i64 = 1_000_000 * 1_000_000;
-const DEFAULT_LENGTH_TOLERANCE: i64 = 100_000;
-const DELAY_UNCONSTRAINED: i64 = 1_000_000 * 1_000_000;
-const DEFAULT_DELAY_TOLERANCE: i64 = 100_000;
-const SKEW_UNCONSTRAINED: i32 = i32::MAX;
+pub const LENGTH_UNCONSTRAINED: i64 = 1_000_000 * 1_000_000;
+pub const DEFAULT_LENGTH_TOLERANCE: i64 = 100_000;
+pub const DELAY_UNCONSTRAINED: i64 = 1_000_000 * 1_000_000;
+pub const DEFAULT_DELAY_TOLERANCE: i64 = 100_000;
+pub const SKEW_UNCONSTRAINED: i32 = i32::MAX;
 
 /// A generated object. KiCad 10 registers one generator type, the tuning pattern.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +26,7 @@ pub struct Generator {
     pub locked: bool,
     pub layer: PcbLayerId,
     pub members: Vec<Kiid>,
+    pub update_order: i32,
     pub pattern: TuningPattern,
 }
 
@@ -75,6 +76,7 @@ pub struct TuningPattern {
     pub target_length: MinOptMax<i64>,
     pub target_delay: MinOptMax<i64>,
     pub target_skew: MinOptMax<i32>,
+    pub target_skew_delay: MinOptMax<i32>,
     pub track_width: i32,
     pub diff_pair_gap: i32,
     pub tuning_length: i64,
@@ -85,7 +87,7 @@ pub struct TuningPattern {
 }
 
 /// `MEANDER_SETTINGS::SetTargetLength` and its delay twin: a constrained value gets the default tolerance.
-fn target(opt: i64, unconstrained: i64, tolerance: i64) -> MinOptMax<i64> {
+pub fn target(opt: i64, unconstrained: i64, tolerance: i64) -> MinOptMax<i64> {
     if opt == unconstrained {
         MinOptMax { min: 0, opt, max: opt }
     } else {
@@ -94,7 +96,7 @@ fn target(opt: i64, unconstrained: i64, tolerance: i64) -> MinOptMax<i64> {
 }
 
 /// `MEANDER_SETTINGS::SetTargetSkew`. The tolerance is the length tolerance, as in KiCad.
-fn skew_target(opt: i32) -> MinOptMax<i32> {
+pub fn skew_target(opt: i32) -> MinOptMax<i32> {
     if opt == SKEW_UNCONSTRAINED {
         MinOptMax { min: 0, opt, max: opt }
     } else {
@@ -121,6 +123,7 @@ impl Default for TuningPattern {
             target_length: target(LENGTH_UNCONSTRAINED, LENGTH_UNCONSTRAINED, DEFAULT_LENGTH_TOLERANCE),
             target_delay: target(DELAY_UNCONSTRAINED, DELAY_UNCONSTRAINED, DEFAULT_DELAY_TOLERANCE),
             target_skew: skew_target(0),
+            target_skew_delay: skew_target(0),
             track_width: 0,
             diff_pair_gap: 0,
             tuning_length: 0,
@@ -388,7 +391,7 @@ impl Parser<'_> {
             return Err(self.lx.error(format!("Cannot create generated object of type '{generator_type}'")));
         }
         let pattern = TuningPattern::from_properties(&Properties(props));
-        Ok(Some(Generator { uuid, locked, layer, members, pattern }))
+        Ok(Some(Generator { uuid, locked, layer, members, update_order: 0, pattern }))
     }
 
     fn need_symbol(&mut self) -> Result<()> {
@@ -454,7 +457,7 @@ impl Out<'_> {
         self.print("(generated");
         self.format_uuid(&generator.uuid);
         self.print(&format!("(type tuning_pattern) (name {}) (layer {})", quote("Tuning Pattern"), quote(&generator.layer.name())));
-        if generator.locked {
+        if generator.locked || self.group_locked.contains(&generator.uuid) {
             self.format_bool("locked", true);
         }
         for (key, value) in generator.pattern.properties() {

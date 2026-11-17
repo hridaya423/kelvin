@@ -17,8 +17,8 @@ pub const SYM_ORIENT_270: i32 = 6;
 pub const SYM_MIRROR_X: i32 = 0x100;
 pub const SYM_MIRROR_Y: i32 = 0x200;
 const SYM_NORMAL: i32 = 0;
-const SYM_ROTATE_CLOCKWISE: i32 = 1;
-const SYM_ROTATE_COUNTERCLOCKWISE: i32 = 2;
+pub const SYM_ROTATE_CLOCKWISE: i32 = 1;
+pub const SYM_ROTATE_COUNTERCLOCKWISE: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transform {
@@ -160,6 +160,8 @@ pub struct Symbol {
     pub pins: Vec<SymbolPin>,
     pub instances: Vec<SymbolInstance>,
     pub prefix: String,
+    /// `SYMBOL::m_pinNameOffset`: no file stores it for a placed symbol.
+    pub pin_name_offset: i32,
 }
 
 impl Symbol {
@@ -182,6 +184,7 @@ impl Symbol {
             pins: Vec::new(),
             instances: Vec::new(),
             prefix: "U".to_string(),
+            pin_name_offset: 0,
         }
     }
 

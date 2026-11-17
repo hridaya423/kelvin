@@ -199,7 +199,7 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &m
     }
 }
 
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn project_candidates(path: &Path) -> Vec<PathBuf> {
 }
 
 /// `SCH_EDIT_FRAME::OpenProjectFiles`: every top-level sheet that the project file lists, with the identifier it gives.
-fn editor_project(pro: &Path) -> Option<sch::Schematic> {
+pub(crate) fn editor_project(pro: &Path) -> Option<sch::Schematic> {
     let dir = pro.parent()?;
     let name = stem(pro);
     let sheets = sch::project_top_level_sheets(&fs::read_to_string(pro).ok()?, dir, &name);
@@ -258,7 +258,7 @@ fn editor_project(pro: &Path) -> Option<sch::Schematic> {
 /// What `kicad-cli sch upgrade` writes. `EESCHEMA_HELPERS::LoadSchematic` loads the file's project: every top-level
 /// sheet when the project lists several and the file is one of them, else the file alone. The saved screen is a
 /// second, fresh load of the file, which is in no sheet path, so it has no ordinal path and writes no embedded data.
-fn upgrade_written(path: &Path, source: &str) -> Result<String, String> {
+pub(crate) fn upgrade_written(path: &Path, source: &str) -> Result<String, String> {
     let pro = path.with_extension("kicad_pro");
     let dir = path.parent().ok_or("a file has a directory")?;
     let alone = vec![(path.to_path_buf(), Kiid::NIL)];
@@ -463,7 +463,7 @@ fn compare(written: &str, expected: &str) -> Outcome {
 }
 
 /// The cached output of `kicad-cli <kind> upgrade` for a corpus file, made in a copy under `KELVIN_ORACLE/upgrade`.
-fn ref_root() -> PathBuf {
+pub(crate) fn ref_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
 }
 
@@ -533,7 +533,7 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
     Ok(text.replace("\r\n", "\n"))
 }
 
-fn make_writable(path: &Path) -> Result<(), String> {
+pub(crate) fn make_writable(path: &Path) -> Result<(), String> {
     let mut permissions = fs::metadata(path).map_err(|e| e.to_string())?.permissions();
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);

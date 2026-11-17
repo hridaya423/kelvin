@@ -98,11 +98,22 @@ fn registry_rows_are_well_formed_and_name_real_kicad_actions() {
         }
         assert!(names.insert(def.name), "{} twice", def.name);
     }
-    for def in QUERIES {
+    for def in QUERIES.iter().chain(VCS_QUERIES) {
         assert!(def.description.ends_with('.'), "{}", def.name);
         assert!(names.insert(def.name), "{} twice", def.name);
     }
-    let all_args = COMMANDS.iter().flat_map(|def| def.args).chain(QUERIES.iter().flat_map(|def| def.args));
+    for def in VCS_COMMANDS {
+        let (noun, verb) = def.name.split_once('.').unwrap_or_else(|| panic!("{} is not noun.verb", def.name));
+        assert!(noun == "vcs" && !verb.is_empty() && !verb.contains('.'), "{}", def.name);
+        assert!(def.description.ends_with('.'), "{}", def.name);
+        assert!(names.insert(def.name), "{} twice", def.name);
+    }
+    let all_args = COMMANDS
+        .iter()
+        .flat_map(|def| def.args)
+        .chain(QUERIES.iter().flat_map(|def| def.args))
+        .chain(VCS_QUERIES.iter().flat_map(|def| def.args))
+        .chain(VCS_COMMANDS.iter().flat_map(|def| def.args));
     for arg in all_args.filter(|arg| arg.default.is_some()) {
         assert!(Args::parse(std::slice::from_ref(arg), &json!({})).is_ok(), "the default of {} does not parse", arg.name);
     }
@@ -269,4 +280,41 @@ fn queries_list_and_show_items() {
     let summary = engine.query("summary", &json!({})).unwrap();
     assert_eq!(summary["documents"][0]["counts"]["wire"], 2);
     assert_eq!(summary["documents"][0]["modified"], true);
+}
+
+fn property<'a>(listed: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == name).unwrap_or_else(|| panic!("no property {name}"))
+}
+
+#[test]
+fn item_set_changes_one_property_through_a_commit_and_undo_restores_the_bytes() {
+    let mut engine = engine("set");
+    let before = text(&engine);
+    let listed = engine.query("item.properties", &json!({ "id": LABEL })).unwrap();
+    assert_eq!(listed["kind"], "label");
+    let text_property = property(&listed, "Text");
+    assert_eq!((text_property["value"].as_str(), text_property["writable"].as_bool()), (Some("N1"), Some(true)));
+    let size = property(&listed, "Text Size");
+    assert_eq!((size["unit"].as_str(), size["value"].as_i64()), (Some("nm"), Some(1_270_000)));
+    engine.apply_batch(&[call("item.set", json!({ "id": LABEL, "property": "Text", "value": "N2" }))]).unwrap();
+    assert!(text(&engine).contains("(label \"N2\"") && !text(&engine).contains("(label \"N1\""));
+    engine.apply_batch(&[call("item.set", json!({ "id": LABEL, "property": "Text Size", "value": 2_540_000 }))]).unwrap();
+    assert!(text(&engine).contains("(size 2.54 2.54)"));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(text(&engine), before);
+    engine.redo().unwrap();
+    assert!(text(&engine).contains("(label \"N2\""));
+}
+
+#[test]
+fn item_set_names_why_a_value_is_not_set() {
+    let mut engine = engine("set-refused");
+    let before = text(&engine);
+    let mut refuse = |args: serde_json::Value| engine.apply_batch(&[call("item.set", args)]).unwrap_err().error;
+    assert!(matches!(refuse(json!({ "id": LABEL, "property": "No Such Thing", "value": 1 })), CommandError::UnknownProperty(_)));
+    assert!(matches!(refuse(json!({ "id": LABEL, "property": "Text Size", "value": 2_540_050 })), CommandError::Argument { .. }));
+    assert!(matches!(refuse(json!({ "id": LABEL, "property": "Text", "value": 5 })), CommandError::Argument { .. }));
+    assert!(matches!(refuse(json!({ "id": "bbbbbbbb-0000-4000-8000-000000000000", "property": "Text", "value": "x" })), CommandError::UnknownItem(_)));
+    assert_eq!(text(&engine), before);
 }

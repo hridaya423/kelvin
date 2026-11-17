@@ -298,6 +298,7 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
 fn run_job(job: &Job, out: &mut Outcome) -> i32 {
     if let Some(result) = kelvin_engine::pcb::export::jobs::run(job)
         .or_else(|| kelvin_engine::pcb::drc::job::run(job))
+        .or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job))
         .or_else(|| kelvin_engine::jobs::upgrade::run(job))
         .or_else(|| kelvin_engine::jobs::sch_bom::run(job))
     {

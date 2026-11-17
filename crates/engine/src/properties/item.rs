@@ -4,6 +4,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::generator::Generator;
 use crate::pcb::group::Group as PcbGroup;
 use crate::pcb::image::ReferenceImage;
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::pcb::pad::Pad;
 use crate::pcb::point::Point;
 use crate::pcb::shape::Shape as PcbShape;
@@ -20,7 +21,10 @@ use crate::sch::shape::Shape as SchShape;
 use crate::sch::sheet::{Sheet, SheetPin};
 use crate::sch::symbol::{Symbol, SymbolPin};
 use crate::sch::text::{Text as SchText, TextBox as SchTextBox};
+use crate::sch::common::KiidPath;
 use crate::sch::field::Field as SchField;
+
+use super::symbol_view::{Owner, SymbolView};
 
 /// The concrete item kinds that carry a property table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -74,11 +78,28 @@ pub enum Kind {
     LibSymbol,
 }
 
+/// The first member track of a generator and the first member that has a net.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GeneratorView {
+    pub track: Option<MemberTrack>,
+    pub net: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MemberTrack {
+    pub layer: crate::pcb::layer::PcbLayerId,
+    pub width: i32,
+    pub has_solder_mask: bool,
+    pub solder_mask_margin: Option<i32>,
+}
+
 /// Where an item sits, for the properties whose availability asks `GetBoard()` or `GetParentFootprint()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cx<'a> {
     /// The net names of the board, indexed by net code.
     pub nets: &'a [String],
+    /// The legacy setup values of the board, which give a via without a drill its drill (`PCB_VIA::GetDrillValue`).
+    pub legacy: Option<&'a LegacySettings>,
     /// `item->GetBoard() != nullptr`.
     pub has_board: bool,
     /// `BOARD::IsFootprintHolder`: the footprint editor's board.
@@ -99,6 +120,27 @@ pub struct Cx<'a> {
     pub parent_multi_unit: bool,
     /// `GetParentSymbol()->IsMultiBodyStyle()`.
     pub parent_multi_body_style: bool,
+    /// `GetParentAsString`: the reference of the parent footprint, else the identifier of the board.
+    pub parent: &'a str,
+    /// The effective net class name of each net, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`). Empty without a project.
+    pub net_classes: &'a [String],
+    /// `BoardCopperLayerCount`.
+    pub copper_layer_count: i32,
+    /// `GetParentGroup()->IsLocked()`.
+    pub in_locked_group: bool,
+    /// The width of the column and the height of the row of a table cell, which the parent table holds.
+    pub cell_column_width: i32,
+    pub cell_row_height: i32,
+    /// What a generator reads from its member items.
+    pub generator: GeneratorView,
+    /// `GetParentSymbol()`: the symbol that owns the item.
+    pub symbol: Option<&'a SymbolView>,
+    /// `SCH_SYMBOL::GetLibSymbolRef()`: the cached library symbol of a placed symbol.
+    pub part: Option<&'a LibSymbol>,
+    /// `SCHEMATIC::CurrentSheet().Path()`.
+    pub sheet_path: Option<&'a KiidPath>,
+    /// The symbol, sheet, or label that owns a field.
+    pub owner: Owner,
 }
 
 macro_rules! items {

@@ -1,0 +1,204 @@
+// Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp (Remove, DeleteItems) as a command.
+
+use std::collections::BTreeSet;
+
+use crate::geom::V2;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::kiid::Kiid;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::Drawing;
+use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::zone::{Zone, ZoneFill};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, DocId, Item};
+use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
+use super::pcb_item::{BoardItem, BoardRef};
+use super::CommandError;
+
+pub(super) const DELETE: CommandDef = CommandDef {
+    name: "board_item.delete",
+    title: "Delete board items",
+    description: "Deletes board items as KiCad's Delete in the board editor does. An item inside a group that is not \
+                  named stands for its top group, and a footprint's own item goes with a named footprint. A locked \
+                  item, or a group that holds one, makes KiCad delete nothing, so the command is refused; so is a pad, \
+                  which KiCad promotes to its footprint without deleting. A footprint field is hidden, not deleted; a \
+                  table cell is emptied; a group or a tuning pattern goes with all its members. With one zone and a \
+                  cursor inside one of its cutouts, the cutout is filled in and the zone unfilled instead. Delete Full \
+                  Track is board.expand_connection followed by this command.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The board items.").required(),
+        ArgDef::new("cursor", ArgKind::Point, "The cursor, [x, y] in nanometres; it matters for one zone only."),
+    ],
+    kicad_actions: &["common.Interactive.delete", "pcbnew.InteractiveEdit.deleteFull"],
+    run: delete,
+};
+
+/// What `DeleteItems` does with one item of the selection.
+enum Deletion {
+    HideField(Kiid),
+    RemoveChild(Kiid),
+    ClearCell(Kiid),
+    Remove,
+}
+
+fn footprint_of(design: &Design, id: Kiid) -> Option<&Footprint> {
+    design.pcb().footprints.iter().find(|footprint| {
+        footprint.uuid != id
+            && (footprint.fields.iter().any(|field| field.text.uuid == id)
+                || footprint.pads.iter().any(|pad| pad.uuid == id)
+                || footprint.drawings.iter().any(|drawing| drawing.uuid() == id)
+                || footprint.zones.iter().any(|zone| zone.uuid == id)
+                || footprint.points.iter().any(|point| point.uuid == id)
+                || footprint.groups.iter().any(|group| group.uuid == id))
+    })
+}
+
+fn table_of(design: &Design, id: Kiid) -> Option<Kiid> {
+    design.pcb().drawings.iter().find_map(|drawing| match drawing {
+        Drawing::Table(table) if table.cells.iter().any(|cell| cell.textbox.uuid == id) => Some(table.uuid),
+        _ => None,
+    })
+}
+
+/// A footprint child and, for a group, its members at any depth, as `RunOnChildren( RECURSE )` removes them.
+fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
+    let mut gone = BTreeSet::from([id]);
+    let mut pending = vec![id];
+    while let Some(next) = pending.pop() {
+        if let Some(group) = footprint.groups.iter().find(|group| group.uuid == next) {
+            for &member in &group.members {
+                if gone.insert(member) {
+                    pending.push(member);
+                }
+            }
+        }
+    }
+    gone
+}
+
+fn remove_children(footprint: &mut Footprint, gone: &BTreeSet<Kiid>) {
+    footprint.drawings.retain(|drawing| !gone.contains(&drawing.uuid()));
+    footprint.zones.retain(|zone| !gone.contains(&zone.uuid));
+    footprint.points.retain(|point| !gone.contains(&point.uuid));
+    footprint.groups.retain(|group| !gone.contains(&group.uuid));
+    footprint.fields.retain(|field| !gone.contains(&field.text.uuid));
+    footprint.pads.retain(|pad| !gone.contains(&pad.uuid));
+    for group in &mut footprint.groups {
+        group.members.retain(|member| !gone.contains(member));
+    }
+}
+
+fn modify_footprint(commit: &mut Commit, footprint: Kiid, change: impl FnOnce(&mut Footprint)) -> Result<(), CommandError> {
+    commit.modify(DocId::Board, footprint, |item| match item {
+        Item::Board(BoardItem::Footprint(footprint)) => change(footprint),
+        _ => unreachable!("a footprint id names a footprint"),
+    })
+}
+
+/// `ZONE::HitTestCutout`: the first hole of the zone that holds the point. The file's first outline is the zone's
+/// outline and the others are its holes, as `ZONE::AddPolygon` reads them.
+fn hit_cutout(zone: &Zone, point: V2) -> Option<usize> {
+    (1..zone.outline.len()).find(|&hole| ShapeLineChain::from_points(&zone.outline[hole].points, true).point_inside(point, 0, false))
+}
+
+/// `ZONE::RemoveCutout` with `UnFill`: the hole is added back to the outline with a boolean union.
+fn remove_cutout(zone: &mut Zone, hole: usize) {
+    let chain = |line: &LineChain| ShapeLineChain::from_points(&line.points, true);
+    let mut poly = ShapePolySet::new();
+    poly.add_polygon(&zone.outline.iter().map(chain).collect::<Vec<_>>());
+    poly.boolean_add(&ShapePolySet::from_outline(&chain(&zone.outline[hole])));
+    zone.outline = poly
+        .cpolygons()
+        .iter()
+        .flatten()
+        .map(|contour| {
+            let points = contour.cpoints().to_vec();
+            let mut line = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
+            line.set_closed(true);
+            line
+        })
+        .collect();
+    for fill in zone.fills.values_mut() {
+        *fill = ZoneFill::default();
+    }
+    zone.is_filled = false;
+}
+
+/// `EDIT_TOOL::Remove` after its two selection requests, then `DeleteItems`.
+fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let selection = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
+    refuse_locked(commit, &selection, "deletes")?;
+    let design = commit.design();
+    if let Some(&pad) = selection.iter().find(|&&id| footprint_of(design, id).is_some_and(|footprint| footprint.pads.iter().any(|pad| pad.uuid == id))) {
+        return Err(CommandError::Refused(format!("{pad} is a pad; KiCad promotes it to its footprint and deletes nothing")));
+    }
+    let items = top_items(design);
+    let only_generators = selection.iter().all(|id| matches!(items.get(id), Some(BoardRef::Generator(_))));
+    if only_generators {
+        return Err(CommandError::Refused("deleting only tuning patterns restores their tracks through the router (genRemove), which is not ported".to_string()));
+    }
+    let single_zone = match (selection.as_slice(), args.opt_point("cursor")) {
+        ([id], Some([x, y])) => match items.get(id) {
+            Some(BoardRef::Zone(zone)) => {
+                let point = V2::new(i32::try_from(x).unwrap_or(i32::MAX), i32::try_from(y).unwrap_or(i32::MAX));
+                hit_cutout(zone, point).map(|hole| (*id, hole))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some((zone, hole)) = single_zone {
+        return commit.modify(DocId::Board, zone, |item| {
+            if let Item::Board(BoardItem::Zone(zone)) = item {
+                remove_cutout(zone, hole);
+            }
+        });
+    }
+    let plan: Vec<(Kiid, Deletion)> = selection
+        .iter()
+        .map(|&id| {
+            let deletion = match footprint_of(design, id) {
+                Some(footprint) if footprint.fields.iter().any(|field| field.text.uuid == id) => Deletion::HideField(footprint.uuid),
+                Some(footprint) => Deletion::RemoveChild(footprint.uuid),
+                None => match table_of(design, id) {
+                    Some(table) => Deletion::ClearCell(table),
+                    None => Deletion::Remove,
+                },
+            };
+            (id, deletion)
+        })
+        .collect();
+    for (id, deletion) in plan {
+        match deletion {
+            Deletion::HideField(footprint) => modify_footprint(commit, footprint, |footprint| {
+                for field in footprint.fields.iter_mut().filter(|field| field.text.uuid == id) {
+                    field.text.base.visible = false;
+                }
+            })?,
+            Deletion::RemoveChild(footprint) => modify_footprint(commit, footprint, |footprint| {
+                let gone = child_and_members(footprint, id);
+                remove_children(footprint, &gone);
+            })?,
+            Deletion::ClearCell(table) => commit.modify(DocId::Board, table, |item| {
+                if let Item::Board(BoardItem::Drawing(Drawing::Table(table))) = item {
+                    for cell in table.cells.iter_mut().filter(|cell| cell.textbox.uuid == id) {
+                        cell.textbox.text.text.clear();
+                        cell.textbox.text.render_cache = None;
+                    }
+                }
+            })?,
+            Deletion::Remove => {
+                for (doc, member) in commit.expand_groups(&[id])? {
+                    if commit.design().locate(doc, member).is_some() {
+                        commit.remove(doc, member)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

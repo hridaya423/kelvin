@@ -14,14 +14,18 @@ pub mod drc;
 pub mod embedded;
 pub mod expr;
 pub mod export;
+pub mod fix_board_shape;
 pub mod footprint;
 pub mod footprint_flip;
 pub mod footprint_query;
+pub mod footprint_save;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;
 pub mod image;
 pub mod item;
+pub mod item_bbox;
+pub mod item_hit;
 pub mod item_polygons;
 pub mod layer;
 pub mod legacy_settings;
@@ -34,6 +38,7 @@ pub mod overbar;
 pub mod pad;
 pub mod pad_geom;
 pub mod padstack;
+pub mod padstack_backdrill;
 pub mod page;
 pub mod parser;
 pub mod plot;
@@ -54,6 +59,7 @@ pub mod track_geom;
 pub mod trigo;
 pub mod units;
 pub mod zone;
+pub mod zone_fill;
 
 use crate::sexpr::FormatMode;
 
@@ -121,6 +127,7 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
+    out.legacy = Some(&board.legacy);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

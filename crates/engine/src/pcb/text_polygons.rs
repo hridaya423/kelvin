@@ -17,7 +17,7 @@ use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
 
-fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
+pub(crate) fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
     let field_shown = |id: Option<FieldId>, name: &str| {
         footprint
             .fields
@@ -203,6 +203,39 @@ fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clear
 /// `GetKnockoutTextMargin`.
 pub fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
     ki_round(thickness as f64 / 2.0).max(ki_round(size.y as f64 / 9.0))
+}
+
+/// `PCB_TEXT::TransformTextToPolySet`, with `knockout` standing for `IsKnockout()`.
+#[allow(clippy::too_many_arguments)]
+pub fn text_to_poly_set(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    text: &Text,
+    knockout: bool,
+    buffer: &mut ShapePolySet,
+    mut clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) {
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    let mut shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
+    shape.simplify();
+    if knockout {
+        let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
+        let mut hull = ShapePolySet::new();
+        build_bounding_hull(&mut hull, &shape, margin + clearance, rotation, text.base.pos);
+        hull.boolean_subtract(&shape);
+        buffer.append_set(&hull);
+    } else {
+        if clearance > 0 || error_loc == ErrorLoc::Outside {
+            if error_loc == ErrorLoc::Outside {
+                clearance += max_error;
+            }
+            shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+        }
+        buffer.append_set(&shape);
+    }
 }
 
 /// `PCB_TEXT::TransformShapeToPolygon`: the rotated bounding box of the rendered text.

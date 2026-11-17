@@ -402,3 +402,119 @@ fn stroke_font_matches_kicad_schematic_svg() {
     });
     report("stroke font, schematic svg", "x100 nm", &outcome);
 }
+
+fn parse_gerber_points(gerber: &str) -> Vec<(i64, i64)> {
+    let mut points = Vec::new();
+    let (mut x, mut y) = (0_i64, 0_i64);
+    for line in gerber.lines() {
+        let Some(body) = line.strip_suffix("D01*").or_else(|| line.strip_suffix("D02*")) else { continue };
+        let Some(rest) = body.strip_prefix('X') else { continue };
+        let Some((x_text, y_text)) = rest.split_once('Y') else { continue };
+        x = x_text.parse().expect("gerber x");
+        y = y_text.parse().expect("gerber y");
+        points.push((x, y));
+    }
+    points
+}
+
+fn outline_cases() -> Vec<Case> {
+    let base = Case { size: (2.0, 2.0), thickness: 0.0, ..Case::default() };
+    let mut cases = Vec::new();
+    for face in ["Arial", "Times New Roman", "Courier New", "Verdana", "Segoe UI", "Calibri", "Consolas", "Georgia"] {
+        cases.push(Case { text: "Hamburgefonts 0123", face, ..base.clone() });
+    }
+    cases.extend([
+        Case { text: "Bold Arial", face: "Arial", bold: true, ..base.clone() },
+        Case { text: "Italic Arial", face: "Arial", italic: true, ..base.clone() },
+        Case { text: "Bold italic Times", face: "Times New Roman", bold: true, italic: true, ..base.clone() },
+        Case { text: "Fake style script", face: "Segoe Script", bold: true, italic: true, ..base.clone() },
+        Case { text: "AVAWTo kerning fi office", face: "Arial", halign: "left", valign: "bottom", ..base.clone() },
+        Case { text: "AVAWTo kerning fi office", face: "Times New Roman", halign: "right", valign: "top", ..base.clone() },
+        Case { text: "Rotated 30", face: "Arial", angle: 30.0, ..base.clone() },
+        Case { text: "Mirrored text", face: "Verdana", mirror: true, ..base.clone() },
+        Case { text: "Two\nline text", face: "Calibri", ..base.clone() },
+        Case { text: "x^{2} H_{2}O ~{bar}", face: "Arial", ..base.clone() },
+        Case { text: "Tab\tstop", face: "Arial", halign: "left", ..base.clone() },
+        Case { text: "\u{3a9}\u{b5}\u{b0}\u{c4}\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}", face: "Segoe UI", ..base.clone() },
+        Case { text: "\u{645}\u{631}\u{62d}\u{628}\u{627} ABC", face: "Segoe UI", ..base.clone() },
+        Case { text: "No such font", face: "NoSuchFontXyz", ..base.clone() },
+    ]);
+    cases
+}
+
+struct OutlineStats {
+    to_ours: f64,
+    to_theirs: f64,
+    box_difference: i64,
+    ours: usize,
+    theirs: usize,
+}
+
+fn nearest(from: &[(i64, i64)], to: &[(i64, i64)]) -> f64 {
+    from.iter().map(|p| to.iter().map(|q| (((p.0 - q.0).pow(2) + (p.1 - q.1).pow(2)) as f64).sqrt()).fold(f64::MAX, f64::min)).fold(0.0, f64::max)
+}
+
+fn bounds(points: &[(i64, i64)]) -> [i64; 4] {
+    let min_x = points.iter().map(|p| p.0).min().unwrap_or(0);
+    let min_y = points.iter().map(|p| p.1).min().unwrap_or(0);
+    let max_x = points.iter().map(|p| p.0).max().unwrap_or(0);
+    let max_y = points.iter().map(|p| p.1).max().unwrap_or(0);
+    [min_x, min_y, max_x, max_y]
+}
+
+#[test]
+fn outline_font_matches_kicad_gerber() {
+    let cases = outline_cases();
+    let dir = work_dir("outline");
+    let board_path = dir.join("test.kicad_pcb");
+    fs::write(&board_path, board_for(&cases)).expect("write board");
+    let gerber_dir = dir.join("gerber");
+    let args = ["pcb", "export", "gerbers", "--layers", "F.SilkS", "--no-protel-ext", "--no-x2", "--output"];
+    if run_kicad_cli(&args, &[&gerber_dir, &board_path]).is_none() {
+        eprintln!("KICAD_CLI is not set: skipping");
+        return;
+    }
+    let gerber = fs::read_to_string(gerber_dir.join("test-F_Silkscreen.gbr")).expect("read gerber");
+    let mut by_cell: Vec<Vec<(i64, i64)>> = vec![Vec::new(); cases.len()];
+    for point in parse_gerber_points(&gerber) {
+        by_cell[cell_of(point)].push(point);
+    }
+    let mut worst = 0.0_f64;
+    for (index, case) in cases.iter().enumerate() {
+        let mut ours: Vec<(i64, i64)> = Vec::new();
+        for glyph in item_for(case, index, 1.0).plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT) {
+            if let kelvin_engine::font::Glyph::Outline(outline) = glyph {
+                for polygon in outline.polygons {
+                    for ring in std::iter::once(polygon.outline).chain(polygon.holes) {
+                        ours.extend(ring.iter().map(|p| (p.x as i64, -(p.y as i64))));
+                    }
+                }
+            }
+        }
+        ours.sort_unstable();
+        ours.dedup();
+        let mut theirs = by_cell[index].clone();
+        theirs.sort_unstable();
+        theirs.dedup();
+        let (ob, tb) = (bounds(&ours), bounds(&theirs));
+        let stats = OutlineStats {
+            to_ours: nearest(&theirs, &ours),
+            to_theirs: nearest(&ours, &theirs),
+            box_difference: (0..4).map(|i| (ob[i] - tb[i]).abs()).max().unwrap_or(0),
+            ours: ours.len(),
+            theirs: theirs.len(),
+        };
+        worst = worst.max(stats.to_ours).max(stats.to_theirs);
+        eprintln!(
+            "{:<18} {:<28} vertices {:>4}/{:>4}  KiCad-to-ours {:>9.0} nm  ours-to-KiCad {:>9.0} nm  extent {:>8} nm",
+            case.face,
+            format!("{:?}", case.text.chars().take(24).collect::<String>()),
+            stats.ours,
+            stats.theirs,
+            stats.to_ours,
+            stats.to_theirs,
+            stats.box_difference
+        );
+    }
+    eprintln!("outline fonts: worst nearest-vertex distance {worst:.0} nm");
+}

@@ -8,6 +8,7 @@ pub mod common;
 pub mod connectivity;
 pub mod eeschema_helpers;
 pub mod embedded;
+pub mod erc;
 pub mod field;
 pub mod format;
 pub mod hierarchy;

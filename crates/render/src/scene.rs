@@ -52,6 +52,8 @@ impl std::ops::BitOr for Corners {
 pub enum Shape {
     Segment { a: V2, b: V2, width: i32 },
     Arc { center: V2, radius: i32, start: V2, end: V2, width: i32 },
+    Hairline { a: V2, b: V2 },
+    HairlineArc { center: V2, radius: i32, start: V2, end: V2 },
     Circle { center: V2, radius: i32 },
     Ring { center: V2, radius: i32, width: i32 },
     Rect { center: V2, size: V2, rotation: f64 },
@@ -83,6 +85,7 @@ pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
     pub(crate) layers: Vec<Layer>,
+    order: Vec<u32>,
     slots: Vec<Slot>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
@@ -111,6 +114,7 @@ impl Scene {
             background,
             dim_normal: false,
             layers: Vec::new(),
+            order: Vec::new(),
             slots: Vec::new(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
@@ -122,6 +126,24 @@ impl Scene {
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
         self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true });
         LayerId(self.layers.len() as u32 - 1)
+    }
+
+    /// Bottom to top. Layers left out of the list draw after it, in creation order.
+    pub fn set_layer_order(&mut self, order: &[LayerId]) {
+        self.order = order.iter().map(|l| l.0).collect();
+    }
+
+    pub(crate) fn draw_order(&self) -> Vec<usize> {
+        let mut listed = vec![false; self.layers.len()];
+        let mut out: Vec<usize> = Vec::with_capacity(self.layers.len());
+        for &l in &self.order {
+            if let Some(seen) = listed.get_mut(l as usize).filter(|s| !**s) {
+                *seen = true;
+                out.push(l as usize);
+            }
+        }
+        out.extend((0..self.layers.len()).filter(|&i| !listed[i]));
+        out
     }
 
     pub fn layer_count(&self) -> usize {

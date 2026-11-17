@@ -16,5 +16,6 @@ pub mod router;
 pub mod sch;
 pub mod settings;
 pub mod sexpr;
+pub mod sim;
 pub mod specctra;
 pub mod text_eval;

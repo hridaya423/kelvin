@@ -1,0 +1,193 @@
+use std::collections::HashSet;
+use std::time::Instant;
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
+use kelvin_engine::settings::layer_ids::*;
+use kelvin_render::pcb::paint::board_outline_loops;
+use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, ZoneDisplayMode};
+use kelvin_render::{render_png, Camera, LayerStyle};
+
+const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
+[--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
+[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM]";
+
+fn layer(name: &str) -> PcbLayerId {
+    PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() < 2 {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
+    }
+    let (input, output) = (&args[0], &args[1]);
+    let mut size = (1600u32, 1200u32);
+    let mut scale = 1u32;
+    let mut view = ViewOptions::default();
+    let mut box_mm: Option<[f64; 4]> = None;
+    let mut margin = 24.0;
+    let mut plot = false;
+    let mut mono = false;
+    let mut holes = false;
+    let mut pitch_um: Option<f64> = None;
+    let mut i = 2;
+    while i < args.len() {
+        let value = args.get(i + 1).cloned().unwrap_or_default();
+        match args[i].as_str() {
+            "--size" => {
+                let (w, h) = value.split_once('x').expect("--size WxH");
+                size = (w.parse().expect("width"), h.parse().expect("height"));
+            }
+            "--scale" => scale = value.parse().expect("--scale N"),
+            "--palette" => {
+                view.palette = match value.as_str() {
+                    "kicad" => Palette::KiCad,
+                    "classic" => Palette::KiCadClassic,
+                    _ => Palette::Kelvin,
+                }
+            }
+            "--layers" => view.visibility.layers = Lset::of(&value.split(',').map(layer).collect::<Vec<_>>()),
+            "--hide-elements" => view.visibility.hidden_elements.extend(value.split(',').map(|v| v.parse::<i32>().expect("element id"))),
+            "--active" => view.active_layer = layer(&value).0,
+            "--contrast" => {
+                view.high_contrast = match value.as_str() {
+                    "dimmed" => HighContrastMode::Dimmed,
+                    "hidden" => HighContrastMode::Hidden,
+                    _ => HighContrastMode::Normal,
+                }
+            }
+            "--zones" => {
+                view.display.zone_display = match value.as_str() {
+                    "outline" => ZoneDisplayMode::ShowZoneOutline,
+                    "fracture" => ZoneDisplayMode::ShowFractureBorders,
+                    _ => ZoneDisplayMode::ShowFilled,
+                }
+            }
+            "--view" => {
+                let v: Vec<f64> = value.split(',').map(|s| s.parse().expect("--view number")).collect();
+                box_mm = Some([v[0], v[1], v[2], v[3]]);
+            }
+            "--margin" => margin = value.parse().expect("--margin PX"),
+            "--pitch" => pitch_um = Some(value.parse().expect("--pitch UM")),
+            "--flip" => {
+                view.flipped = true;
+                i -= 1;
+            }
+            "--plot" => {
+                plot = true;
+                i -= 1;
+            }
+            "--mono" => {
+                mono = true;
+                i -= 1;
+            }
+            "--holes" => {
+                holes = true;
+                i -= 1;
+            }
+            other => panic!("unknown option {other}\n{USAGE}"),
+        }
+        i += 2;
+    }
+    if plot {
+        view.visibility.hidden_elements.extend(plot_hidden_elements());
+        if !holes {
+            view.visibility.hidden_elements.extend(HOLE_LAYERS);
+        }
+        view.display.net_names = 0;
+        view.display.pad_numbers = false;
+        view.display.pad_clearance = false;
+        view.display.printing = true;
+    }
+    let size = (size.0 * scale, size.1 * scale);
+    let t0 = Instant::now();
+    let text = std::fs::read_to_string(input).expect("read board");
+    let mut board = kelvin_engine::pcb::parse_board(&text).expect("parse board");
+    let t_parse = t0.elapsed();
+    let connectivity = kelvin_engine::pcb::connectivity::build_connectivity(&mut board);
+    let inputs = Inputs::from_connectivity(&board, &connectivity);
+    let flip = |p: V2| if view.flipped { V2::new(-p.x, p.y) } else { p };
+    let (lo, hi) = match box_mm {
+        Some([x0, y0, x1, y1]) => {
+            let mm = |v: f64| (v * 1e6).round() as i32;
+            let (a, b) = (flip(V2::new(mm(x0), mm(y0))), flip(V2::new(mm(x1), mm(y1))));
+            (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)))
+        }
+        None => {
+            let pts: Vec<V2> = board_outline_loops(&board, board.design.max_error).into_iter().flatten().map(flip).collect();
+            if pts.is_empty() {
+                let probe = BoardScene::build(&board, &inputs, view.clone(), 1e-5);
+                probe.bounds().expect("board has items")
+            } else {
+                let lo = pts.iter().fold(V2::new(i32::MAX, i32::MAX), |m, p| V2::new(m.x.min(p.x), m.y.min(p.y)));
+                let hi = pts.iter().fold(V2::new(i32::MIN, i32::MIN), |m, p| V2::new(m.x.max(p.x), m.y.max(p.y)));
+                (lo, hi)
+            }
+        }
+    };
+    let (lo, hi, size, margin) = match pitch_um {
+        None => (lo, hi, size, margin * f64::from(scale)),
+        Some(um) => {
+            let span = f64::from((hi.x - lo.x).max(hi.y - lo.y));
+            let pitch = (um * 1e3).max((span / 6000.0).ceil());
+            let pad = (margin * pitch).round() as i32;
+            let cells = |d: i32| (f64::from(d + 2 * pad) / pitch).ceil();
+            let (w, h) = (cells(hi.x - lo.x), cells(hi.y - lo.y));
+            let lo = lo - V2::new(pad, pad);
+            let hi = lo + V2::new((w * pitch) as i32, (h * pitch) as i32);
+            (lo, hi, (w as u32, h as u32), 0.0)
+        }
+    };
+    let camera = Camera::fit(lo, hi, size, margin);
+    let t1 = Instant::now();
+    let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
+    if mono {
+        for (_, _, id) in scene.layers().collect::<Vec<_>>() {
+            let visible = scene.scene.layer_style(id).visible;
+            scene.scene.set_layer_style(id, LayerStyle { color: [1.0; 3], opacity: 1.0, visible });
+        }
+        scene.scene.background = [0.0; 3];
+    }
+    let t_build = t1.elapsed();
+    let t2 = Instant::now();
+    let png = render_png(&scene.scene, &camera, size);
+    let t_render = t2.elapsed();
+    std::fs::write(output, png).expect("write png");
+    eprintln!(
+        "{output}: {}x{} view ({:.6},{:.6})-({:.6},{:.6}) mm, parse {:.0} ms, build {:.0} ms, render {:.0} ms, {} layers, {} primitives",
+        size.0,
+        size.1,
+        f64::from(lo.x) / 1e6,
+        f64::from(lo.y) / 1e6,
+        f64::from(hi.x) / 1e6,
+        f64::from(hi.y) / 1e6,
+        t_parse.as_secs_f64() * 1e3,
+        t_build.as_secs_f64() * 1e3,
+        t_render.as_secs_f64() * 1e3,
+        scene.scene.layer_count(),
+        scene.scene.primitive_count()
+    );
+}
+
+/// The editor-only elements that a KiCad plot does not draw.
+fn plot_hidden_elements() -> HashSet<i32> {
+    HashSet::from([
+        LAYER_ANCHOR,
+        LAYER_LOCKED_ITEM_SHADOW,
+        LAYER_PAD_NETNAMES,
+        LAYER_VIA_NETNAMES,
+        LAYER_PAD_FR_NETNAMES,
+        LAYER_PAD_BK_NETNAMES,
+        LAYER_BOARD_OUTLINE_AREA,
+        LAYER_RATSNEST,
+        LAYER_DRAWINGSHEET,
+        LAYER_POINTS,
+        LAYER_NON_PLATEDHOLES,
+        LAYER_PAD_HOLEWALLS,
+        LAYER_VIA_HOLEWALLS,
+    ])
+}
+
+const HOLE_LAYERS: [i32; 2] = [LAYER_PAD_PLATEDHOLES, LAYER_VIA_HOLES];

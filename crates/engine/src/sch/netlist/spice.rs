@@ -1,0 +1,491 @@
+// Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_spice.cpp.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::PathBuf;
+
+use crate::font::markup;
+use crate::sch::common::unescape_string;
+use crate::sch::field::FieldId;
+use crate::sch::label::{LabelKind, LabelShape};
+use crate::sch::lib_symbol::{LibItem, LibSymbol};
+use crate::sch::screen::SchItem;
+use crate::sim::generator::{SpiceGenerator, SpiceItem};
+use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
+use crate::sim::migrate::tokenize;
+use crate::sim::model::{Kind, SIM_NODES_FORMAT_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value};
+use crate::sim::raw_spice::LIB_PARAM;
+use crate::sim::xspice_parser::{Rule as XspiceRule, parse_node_sequence};
+use crate::sim::{Reporter, Severity, SimError};
+
+use super::Netlist;
+use super::base::SymbolRef;
+
+pub const OPTION_SIM_COMMAND: u32 = 0x0400;
+
+const DIRECTIVES: [&str; 38] = [
+    ".AC", ".CONTROL", ".CSPARAM", ".DISTO", ".DC", ".ELSE", ".ELSEIF", ".END", ".ENDC", ".ENDIF", ".ENDS", ".FOUR", ".FUNC",
+    ".GLOBAL", ".IC", ".IF", ".INCLUDE", ".LIB", ".MEAS", ".MODEL", ".NODESET", ".NOISE", ".OP", ".OPTIONS", ".PARAM", ".PLOT",
+    ".PRINT", ".PROBE", ".PZ", ".SAVE", ".SENS", ".SP", ".SUBCKT", ".TEMP", ".TF", ".TITLE", ".TRAN", ".WIDTH",
+];
+
+const SIM_COMMANDS: [&str; 9] = [".AC", ".DC", ".TRAN", ".OP", ".DISTO", ".NOISE", ".PZ", ".SENS", ".TF"];
+
+fn is_directive(line: &str, directive: &str) -> bool {
+    line == directive || line.starts_with(&format!("{directive} "))
+}
+
+/// `NETLIST_EXPORTER_SPICE_MODEL::PORT_INFO`.
+struct PortInfo {
+    name: String,
+    shape: LabelShape,
+}
+
+/// `NETLIST_EXPORTER_SPICE` and, with ports, `NETLIST_EXPORTER_SPICE_MODEL`.
+pub struct SpiceExporter<'n, 'a> {
+    n: &'n Netlist<'a>,
+    lib_mgr: SimLibMgr,
+    items: Vec<(SpiceItem, SimModel)>,
+    directives: Vec<String>,
+    raw_includes: BTreeSet<String>,
+    model_names: HashSet<String>,
+    ports: Option<BTreeMap<String, PortInfo>>,
+    pub reporter: Reporter,
+}
+
+/// `PATHS::GetUserCachePath()`.
+fn user_cache_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("KICAD_CACHE_HOME") {
+        return PathBuf::from(dir);
+    }
+    if cfg!(windows) {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("KiCad").join("10.0")
+    } else {
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
+        base.join("kicad").join("10.0")
+    }
+}
+
+/// `NETLIST_EXPORTER_SPICE::ConvertToSpiceMarkup`.
+pub fn convert_to_spice_markup(net_name: &str) -> String {
+    fn convert(node: &markup::Node, out: &mut String) {
+        if !node.is_root() {
+            if node.kind == markup::NodeKind::Overbar {
+                out.push('~');
+            }
+            if node.has_content() {
+                out.push_str(node.text());
+            }
+        }
+        for child in &node.children {
+            convert(child, out);
+        }
+    }
+    let mut name = String::new();
+    convert(&markup::parse(net_name), &mut name);
+    let mut name: String = name.chars().map(|c| if "%(),[]<>~ ".contains(c) { '_' } else { c }).collect();
+    if name.ends_with("/0") && !name.ends_with("//0") {
+        name = "0".to_string();
+    }
+    if name.eq_ignore_ascii_case("/gnd") {
+        name = name[1..].to_string();
+    }
+    if name.starts_with("//") {
+        name = name.replacen("//", "/root/", 1);
+    }
+    name
+}
+
+impl<'n, 'a> SpiceExporter<'n, 'a> {
+    pub fn new(n: &'n Netlist<'a>, model: bool) -> SpiceExporter<'n, 'a> {
+        let loaded = n.loaded;
+        let project_dir = loaded.project.as_ref().map(|_| loaded.project_dir.clone());
+        let text_variables = loaded.project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
+        let environment = sim_environment(&text_variables, project_dir.as_deref());
+        SpiceExporter {
+            n,
+            lib_mgr: SimLibMgr::new(project_dir, environment),
+            items: Vec::new(),
+            directives: Vec::new(),
+            raw_includes: BTreeSet::new(),
+            model_names: HashSet::new(),
+            ports: model.then(BTreeMap::new),
+            reporter: Reporter::default(),
+        }
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::BuildSheetList`: the hierarchy without the sheets excluded from simulation.
+    fn sheet_list(&self) -> Vec<usize> {
+        self.n.hierarchy().filter(|&sheet| !self.n.design.excluded_from_sim(sheet)).collect()
+    }
+
+    /// `SCH_SCREEN::Items()` with each item's index.
+    fn screen_items(&self, screen: usize) -> Vec<(usize, &'a SchItem)> {
+        let items = &self.n.design.screen(screen).items;
+        self.n.item_orders[screen].iter().map(|&index| (index, &items[index])).collect()
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`.
+    pub fn write_netlist(&mut self, options: u32) -> String {
+        self.read_schematic_and_libraries();
+        let mut out = String::new();
+        self.write_head(&mut out);
+        self.write_includes(&mut out);
+        for (item, model) in &self.items {
+            if model.is_enabled() {
+                out.push_str(&SpiceGenerator::new(model).model_line(item));
+            }
+        }
+        if !self.items.is_empty() {
+            self.write_directives(&mut out, options);
+        }
+        for (item, model) in &self.items {
+            if model.is_enabled() {
+                out.push_str(&SpiceGenerator::new(model).item_line(item));
+            }
+        }
+        match self.ports {
+            Some(_) => out.push_str("\n.ends\n"),
+            None => out.push_str(".end\n"),
+        }
+        out
+    }
+
+    fn write_head(&self, out: &mut String) {
+        let Some(ports) = &self.ports else {
+            out.push_str(".title KiCad schematic\n");
+            return;
+        };
+        out.push_str(&format!("*\n\n.subckt {}\n", self.n.loaded.schematic.project_name));
+        for port in ports.values() {
+            let dir = match port.shape {
+                LabelShape::Input => "input",
+                LabelShape::Output => "output",
+                LabelShape::Bidi => "inout",
+                LabelShape::TriState => "tristate",
+                LabelShape::Unspecified => "passive",
+                _ => "",
+            };
+            out.push_str(&format!("+       {} ; {dir}\n", port.name));
+        }
+        out.push_str("\n\n");
+    }
+
+    /// `NETLIST_EXPORTER_SPICE_MODEL::readPorts`.
+    fn read_ports(&mut self) {
+        let Some(mut ports) = self.ports.take() else { return };
+        let d = self.n.design;
+        let graph = &self.n.graph;
+        for sheet in self.sheet_list() {
+            let screen = d.sheets[sheet].screen;
+            for (index, item) in self.screen_items(screen) {
+                let SchItem::Label(label) = item else { continue };
+                if label.kind != LabelKind::Hierarchical {
+                    continue;
+                }
+                let Some(id) = graph.table.first[screen][index] else { continue };
+                let Some(conn) = graph.connection(id, sheet) else { continue };
+                let name = graph.conns.name(conn, false).to_string();
+                let text = d.field_shown_text(&unescape_string(&label.text.text), sheet);
+                ports.entry(name).or_insert(PortInfo { name: text, shape: label.shape });
+            }
+        }
+        self.ports = Some(ports);
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::ReadSchematicAndLibraries`.
+    fn read_schematic_and_libraries(&mut self) {
+        self.read_ports();
+        self.read_directives();
+        let mut ref_names = HashSet::new();
+        let mut nc_counter = 1;
+        let mut references_found = HashSet::new();
+        for sheet in self.sheet_list() {
+            for s in self.n.sheet_symbols(sheet) {
+                let Some(lib) = self.n.find_next_symbol(&mut references_found, s, sheet) else { continue };
+                if s.2.excluded_from_sim {
+                    continue;
+                }
+                if let Err(error) = self.read_item(s, lib, sheet, &mut ref_names, &mut nc_counter) {
+                    self.reporter.report(&error.0, Severity::Error);
+                }
+            }
+        }
+    }
+
+    fn read_item(&mut self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize, ref_names: &mut HashSet<String>, nc_counter: &mut i32) -> Result<(), SimError> {
+        let d = self.n.design;
+        let (screen, _, symbol) = s;
+        let pins = self.n.create_pin_list(s, sheet);
+        let reference = self.n.reference(s, sheet);
+        let mut item = SpiceItem::default();
+        for field in symbol.ordered_fields() {
+            let text = if field.id == FieldId::Reference {
+                reference.clone()
+            } else {
+                d.symbol_text(screen, symbol, &unescape_string(&field.text.text), sheet, 0)
+            };
+            item.fields.push(SimField::new(&field.display_name(), &text));
+        }
+        item.ref_name = reference.clone();
+        ref_names.insert(item.ref_name.clone());
+
+        let merged_sim_pins = self.collect_merged_sim_pins(s, lib, sheet);
+        let mut fields = Vec::new();
+        for field in symbol.ordered_fields() {
+            let name = field.display_name();
+            if field.id == FieldId::Reference {
+                fields.push(SimField::new(&name, &reference));
+            } else if field.id == FieldId::Value || name.starts_with("Sim.") {
+                let text = if !merged_sim_pins.is_empty() && name == SIM_PINS_FIELD {
+                    merged_sim_pins.clone()
+                } else {
+                    d.symbol_text(screen, symbol, &unescape_string(&field.text.text), sheet, 0)
+                };
+                fields.push(SimField::new(&name, &text));
+            }
+        }
+        let current_sheet = 0;
+        let unit = d.unit_selection(symbol, current_sheet);
+        let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
+            Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
+            _ => 0,
+        };
+        let unit_pin_numbers = symbol
+            .pins
+            .iter()
+            .filter(|pin| {
+                let pin_unit = lib_pin_unit(pin);
+                !(unit != 0 && pin_unit != 0 && pin_unit != unit)
+            })
+            .map(|pin| pin.number.clone())
+            .collect();
+        let lib_pin_numbers = lib
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                LibItem::Pin(pin) => Some(pin.number.clone()),
+                _ => None,
+            })
+            .collect();
+        let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
+        let resolve = |text: &str, depth: i32| d.symbol_text(screen, symbol, &unescape_string(text), current_sheet, depth);
+        let lib_model = self.lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut self.reporter)?;
+        item.base_model_name = lib_model.name;
+        let model = lib_model.model;
+        let generator = SpiceGenerator::new(&model);
+        let model_name = generator.model_name(&item);
+        item.model_name = if model.requires_spice_model_line(&item.base_model_name) { self.generate_name(&model_name) } else { model_name };
+        match model.kind {
+            Kind::RawSpice => {
+                let path = model.get_param(LIB_PARAM).value.clone();
+                if !path.is_empty() {
+                    self.raw_includes.insert(path);
+                }
+            }
+            Kind::Ibis(_) => {
+                let cache = user_cache_path().join("ibis").join(format!("{reference}.cache"));
+                self.raw_includes.insert(cache.to_string_lossy().into_owned());
+            }
+            _ => {}
+        }
+        for pin in &pins {
+            item.pin_numbers.push(pin.num.clone());
+        }
+        for pin in &pins {
+            let net_name = self.generate_item_pin_net_name(&pin.net_name, nc_counter);
+            item.pin_net_names.push(net_name);
+        }
+        read_node_pattern(&mut item)?;
+        self.items.push((item, model));
+        Ok(())
+    }
+
+    /// `NAME_GENERATOR::Generate`.
+    fn generate_name(&mut self, proposed: &str) -> String {
+        let mut name = proposed.to_string();
+        let mut ii = 1;
+        while !self.model_names.insert(name.clone()) {
+            name = format!("{proposed}#{ii}");
+            ii += 1;
+        }
+        name
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::collectMergedSimPins`: the `Sim.Pins` of every unit of a multi-unit symbol.
+    fn collect_merged_sim_pins(&self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize) -> String {
+        if lib.unit_count <= 1 {
+            return String::new();
+        }
+        let d = self.n.design;
+        let reference = self.n.reference(s, sheet);
+        let mut pin_list: Vec<(String, String)> = Vec::new();
+        let mut pin_numbers = HashSet::new();
+        let mut parse_pins = |pins: &str| {
+            for token in tokenize(pins, " \t\r\n", false) {
+                let Some((pin_number, model_pin)) = token.split_once('=') else { continue };
+                if pin_numbers.insert(pin_number.to_string()) {
+                    pin_list.push((pin_number.to_string(), model_pin.to_string()));
+                }
+            }
+        };
+        let pins_text = |other: SymbolRef<'a>, sheet: usize| {
+            let symbol = other.2;
+            symbol.field_by_name(SIM_PINS_FIELD).map(|index| d.symbol_text(other.0, symbol, &unescape_string(&symbol.fields[index].text.text), sheet, 0))
+        };
+        if let Some(text) = pins_text(s, sheet) {
+            parse_pins(&text);
+        }
+        for other_sheet in self.n.hierarchy() {
+            for other in self.n.sheet_symbols(other_sheet) {
+                if (other.0, other.1) == (s.0, s.1) || self.n.reference(other, other_sheet) != reference {
+                    continue;
+                }
+                if let Some(text) = pins_text(other, other_sheet) {
+                    parse_pins(&text);
+                }
+            }
+        }
+        pin_list.iter().map(|(number, model_pin)| format!("{number}={model_pin}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::GenerateItemPinNetName` and its `NETLIST_EXPORTER_SPICE_MODEL` override.
+    fn generate_item_pin_net_name(&self, net_name: &str, nc_counter: &mut i32) -> String {
+        let net_name = match self.ports.as_ref().and_then(|ports| ports.get(net_name)) {
+            Some(port) => port.name.as_str(),
+            None => net_name,
+        };
+        let name = convert_to_spice_markup(&unescape_string(net_name));
+        if name.is_empty() {
+            let name = format!("NC-{nc_counter}");
+            *nc_counter += 1;
+            return name;
+        }
+        name
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::ReadDirectives`: the texts that hold a SPICE directive or a coupling line.
+    fn read_directives(&mut self) {
+        let d = self.n.design;
+        self.directives.clear();
+        for sheet in self.sheet_list() {
+            let screen = d.sheets[sheet].screen;
+            for (_, item) in self.screen_items(screen) {
+                let text = match item {
+                    SchItem::Text(text) if !text.excluded_from_sim => d.field_shown_text(&unescape_string(&text.text.text), sheet),
+                    SchItem::TextBox(text_box) if !text_box.excluded_from_sim => text_box_shown_text(d, text_box, sheet),
+                    _ => continue,
+                };
+                let text = text.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{");
+                if holds_directive(&text) {
+                    self.directives.push(text);
+                }
+            }
+        }
+    }
+
+    fn write_includes(&self, out: &mut String) {
+        let paths = self
+            .lib_mgr
+            .libraries
+            .iter()
+            .filter(|(_, library)| library.kind == crate::sim::library::LibraryKind::Spice)
+            .map(|(path, _)| path)
+            .chain(self.raw_includes.iter());
+        for path in paths {
+            let expanded = self.lib_mgr.expand(path).replace('\\', "/");
+            out.push_str(&format!(".include \"{expanded}\"\n"));
+        }
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::WriteDirectives` without the save options, which no export job sets.
+    fn write_directives(&self, out: &mut String, options: u32) {
+        for directive in &self.directives {
+            let sim_command = directive.starts_with('.') && {
+                let candidate = directive.to_uppercase();
+                SIM_COMMANDS.iter().any(|command| is_directive(&candidate, command))
+            };
+            if !sim_command || options & OPTION_SIM_COMMAND != 0 {
+                out.push_str(directive);
+                out.push('\n');
+            }
+        }
+    }
+}
+
+fn holds_directive(text: &str) -> bool {
+    for line in tokenize(text, "\r\n", false) {
+        let line = line.to_uppercase();
+        if line.starts_with('.') {
+            if DIRECTIVES.iter().any(|directive| is_directive(&line, directive)) {
+                return true;
+            }
+        } else if line.starts_with('K') {
+            let tokens = tokenize(&line, " \t", false);
+            if tokens.len() > 3 && tokens[0].starts_with('K') && tokens[1].starts_with('L') && tokens[2].starts_with('L') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `SCH_TEXTBOX::GetShownText( nullptr, aPath, false )`: the text, broken into lines that fit the box.
+fn text_box_shown_text(d: &crate::sch::connectivity::design::Design, text_box: &crate::sch::text::TextBox, sheet: usize) -> String {
+    let t = &text_box.text;
+    let text = d.field_shown_text(&unescape_string(&t.text), sheet);
+    let size = text_box.end - text_box.start;
+    let [left, top, right, bottom] = text_box.margins;
+    let vertical = (t.angle - 90.0).abs() < f64::EPSILON || (t.angle - 270.0).abs() < f64::EPSILON;
+    let column_width = if vertical { size.y.abs() - (top + bottom) } else { size.x.abs() - (left + right) };
+    let mut pen_width = t.thickness;
+    if pen_width <= 1 {
+        pen_width = if t.bold { crate::font::text::pen_size_for_bold(t.size.x) } else { crate::font::text::pen_size_for_normal(t.size.x) };
+    }
+    let pen_width = crate::font::text::clamp_text_pen_size(pen_width, t.size);
+    let font = crate::font::get_font(&t.font, t.bold, t.italic, &[]);
+    font.linebreak_text(&text, column_width, t.size, pen_width, t.bold, t.italic)
+}
+
+/// `NETLIST_EXPORTER_SPICE::getNodePattern` and `readNodePattern`: the `Sim.NodesFormat` field places each net
+/// name in a pattern.
+fn read_node_pattern(item: &mut SpiceItem) -> Result<(), SimError> {
+    let input = get_field_value(Some(&item.fields), SIM_NODES_FORMAT_FIELD, Some(&|text: &str, _| unescape_string(text)), 0);
+    if input.is_empty() {
+        return Ok(());
+    }
+    let root = parse_node_sequence(&input)
+        .map_err(|e| SimError(format!("Error in parsing model '{}', error: '{}'", item.ref_name, e.what())))?;
+    let mut modifiers: Vec<String> = Vec::new();
+    let mut single = String::new();
+    for node in &root {
+        let text = node.text(&input);
+        if node.is(XspiceRule::SquareBracketC) {
+            if let Some(last) = modifiers.last_mut() {
+                last.push_str(text);
+            }
+        } else {
+            single.push_str(text);
+        }
+        if node.is(XspiceRule::NodeName) {
+            modifiers.push(std::mem::take(&mut single));
+        }
+    }
+    if modifiers.is_empty() {
+        return Ok(());
+    }
+    if modifiers.len() != item.pin_net_names.len() {
+        return Err(SimError(format!(
+            "Error in parsing model '{}', wrong number of nodes '?' in Sim.NodesFormat compared to connections",
+            item.ref_name
+        )));
+    }
+    for (pattern, net_name) in modifiers.iter_mut().zip(item.pin_net_names.iter_mut()) {
+        if let Some(at) = pattern.find('?') {
+            pattern.replace_range(at..at + 1, &format!(" {net_name} "));
+        }
+        *net_name = pattern.clone();
+    }
+    Ok(())
+}

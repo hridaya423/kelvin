@@ -1,11 +1,11 @@
 mod agent;
 mod attach;
 mod checks;
-mod chrome;
+pub(crate) mod chrome;
 mod hierarchy;
 mod history;
 mod hud;
-mod icons;
+pub(crate) mod icons;
 mod inspector;
 mod keymap;
 mod layers_panel;
@@ -74,6 +74,7 @@ pub enum List {
     Checks,
     Sheets,
     Palette,
+    Setup,
 }
 
 pub struct Ui {
@@ -124,6 +125,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub setup: Option<crate::setup::Dialog>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -208,6 +210,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            setup: None,
         }
     }
 }
@@ -383,7 +386,7 @@ impl State {
 
     /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
     /// change touched it.
-    fn refresh(&mut self, board_changed: bool) {
+    pub(crate) fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
         }
@@ -472,7 +475,7 @@ impl State {
         }
     }
 
-    fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+    pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
         let title = title.into();
@@ -716,6 +719,8 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
+            Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
         }
     }
 
@@ -759,7 +764,7 @@ pub fn frame_drawn(s: &mut State) {
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
-    if s.ui.palette_open && a != Action::Palette {
+    if s.ui.palette_open && a != Action::Palette || s.setup.is_some() {
         return false;
     }
     tx.instant();
@@ -882,6 +887,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn select_first_component(s: &mut State) {
@@ -939,4 +945,24 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">zoom");
     }),
+    ("board-setup", |s| s.run(Action::BoardSetup)),
+    ("board-setup-constraints", |s| setup_page(s, Action::BoardSetup, 1)),
+    ("board-setup-sizes", |s| setup_page(s, Action::BoardSetup, 2)),
+    ("board-setup-netclasses", |s| setup_page(s, Action::BoardSetup, 3)),
+    ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, 4)),
+    ("board-setup-error", crate::setup::scene_error),
+    ("board-setup-import", crate::setup::scene_import),
+    ("schematic-setup", |s| s.run(Action::SchematicSetup)),
+    ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, 1)),
+    ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, 2)),
 ];
+
+fn setup_page(s: &mut State, action: Action, page: usize) {
+    if action == Action::SchematicSetup {
+        s.set_view(View::Schematic);
+    }
+    s.run(action);
+    if let Some(d) = s.setup.as_mut() {
+        d.current = page;
+    }
+}

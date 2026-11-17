@@ -38,7 +38,12 @@ fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f
         return under * (1.0 - p.a * k) + p.rgb * k;
     }
     let lit = min(cover.y / cover.x, 1.0);
-    return mix(under, mix(tone.color.rgb, tone.bright.rgb, lit), cover.x * tone.color.a);
+    let colour = mix(tone.color.rgb, tone.bright.rgb, lit);
+    let k = min(cover.x, 1.0) * tone.color.a;
+    if tone.paint.w != 0 {
+        return abs(colour * k - under);
+    }
+    return mix(under, colour, cover.x * tone.color.a);
 }
 
 @fragment

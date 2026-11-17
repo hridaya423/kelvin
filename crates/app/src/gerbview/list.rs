@@ -142,13 +142,20 @@ pub fn before_by_z_order(a: Option<&FileFunction>, b: Option<&FileFunction>) -> 
 }
 
 /// `GetDisplayName( aIdx, false, true )`: the layer number and the file name with its X2 function.
-pub fn display_name(slot: usize, file_name: &str, function: Option<&FileFunction>) -> String {
+pub fn display_name(slot: usize, file_name: &str, function: Option<&FileFunction>, name_only: bool) -> String {
+    const MAX_LEN: usize = 30;
+    let chars: Vec<char> = file_name.chars().collect();
+    let file_name = if chars.len() > MAX_LEN {
+        format!("{}...{}", chars[..2].iter().collect::<String>(), chars[chars.len() - (MAX_LEN - 5)..].iter().collect::<String>())
+    } else {
+        file_name.to_owned()
+    };
     let name = match function {
         Some(f) if f.is_drill_file() => format!("{file_name} ({},{},{},{})", f.file_type(), f.drill_layer_pair(), f.lp_type(), f.route_type()),
         Some(f) => format!("{file_name} ({}, {})", f.file_type(), f.layer_id()),
-        None => file_name.to_owned(),
+        None => file_name,
     };
-    format!("{} {name}", slot + 1)
+    if name_only { name } else { format!("{} {name}", slot + 1) }
 }
 
 /// `SortImagesByFunction`: MSVC's `std::sort` over every slot, with the empty slots after the images.
@@ -201,9 +208,10 @@ mod tests {
     #[test]
     fn display_names_follow_getdisplayname() {
         let copper = function(&["Copper", "L1", "Top"]);
-        assert_eq!(display_name(0, "b-F_Cu.gbr", Some(&copper)), "1 b-F_Cu.gbr (Copper, L1)");
+        assert_eq!(display_name(0, "b-F_Cu.gbr", Some(&copper), false), "1 b-F_Cu.gbr (Copper, L1)");
         let drill = function(&["Plated", "1", "2", "PTH", "Drill"]);
-        assert_eq!(display_name(2, "b-PTH.gbr", Some(&drill)), "3 b-PTH.gbr (Plated,1,2,PTH,Drill)");
-        assert_eq!(display_name(4, "b.drl", None), "5 b.drl");
+        assert_eq!(display_name(2, "b-PTH.gbr", Some(&drill), false), "3 b-PTH.gbr (Plated,1,2,PTH,Drill)");
+        assert_eq!(display_name(4, "b.drl", None, false), "5 b.drl");
+        assert_eq!(display_name(4, "pic_programmer-User_Comments.gbr", None, true), "pi...ammer-User_Comments.gbr");
     }
 }

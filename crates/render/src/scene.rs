@@ -108,6 +108,7 @@ pub(crate) struct Layer {
     pub(crate) images: Vec<PlacedImage>,
     pub(crate) images_dirty: bool,
     pub(crate) knockout: Option<Knockout>,
+    pub(crate) diff: bool,
 }
 
 #[derive(Clone)]
@@ -133,7 +134,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false });
         LayerId(self.layers.len() as u32 - 1)
     }
 
@@ -142,6 +143,11 @@ impl Scene {
     /// layers under the group as they are.
     pub fn set_layer_knockout(&mut self, layer: LayerId, knockout: Option<Knockout>) {
         self.layers[layer.0 as usize].knockout = knockout;
+    }
+
+    /// A difference layer composes as the absolute difference of its colour and the picture under it.
+    pub fn set_layer_diff(&mut self, layer: LayerId, diff: bool) {
+        self.layers[layer.0 as usize].diff = diff;
     }
 
     /// Bottom to top. Layers left out of the list draw after it, in creation order.

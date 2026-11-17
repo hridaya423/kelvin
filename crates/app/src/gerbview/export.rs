@@ -1,0 +1,216 @@
+// Port of KiCad 10.0.8 gerbview/tools/gerbview_control.cpp (ExportToPcbnew), gerbview/dialogs/dialog_map_gerber_layers_to_pcb.cpp and gerbview/dialogs/dialog_select_one_pcb_layer.cpp.
+
+use kelvin_engine::gerber::{self, ExportLayer, UNDEFINED_LAYER, UNSELECTED_LAYER};
+use kelvin_engine::pcb::layer::{B_CU, F_CU, F_FAB, F_MASK, PcbLayerId, copper_stack};
+use rune::{Color, Cursor, El, ScrollSpec, col, row, spacer, text};
+use rune_kit::glyphs;
+
+use super::super::chrome::{face, icon_button, surface};
+use super::super::{State, icons};
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const NAMELESS_PROJECT: &str = "noname";
+const MAX_COPPER: i32 = 32;
+
+pub struct Export {
+    pub mapping: Vec<i32>,
+    pub picking: Option<usize>,
+    pub known: Option<(Vec<i32>, usize)>,
+}
+
+fn label(layer: i32) -> String {
+    match layer {
+        UNSELECTED_LAYER => "Do not export".into(),
+        UNDEFINED_LAYER => "Hole data".into(),
+        _ => PcbLayerId(layer).name(),
+    }
+}
+
+/// The choices of `SELECT_LAYER_DIALOG`: the copper layers, the technical and user layers, hole data, do not export.
+fn choices(copper: i32) -> Vec<i32> {
+    let mut list: Vec<i32> = copper_stack(copper).into_iter().map(|l| l.0).collect();
+    list.extend((F_MASK.0..=F_FAB.0).step_by(2));
+    list.push(UNDEFINED_LAYER);
+    list.push(UNSELECTED_LAYER);
+    list
+}
+
+fn normalized(copper: i32) -> i32 {
+    (copper + (copper & 1)).clamp(2, MAX_COPPER)
+}
+
+fn copper_ordinal(layer: i32) -> i32 {
+    match PcbLayerId(layer) {
+        F_CU => 0,
+        B_CU => MAX_COPPER - 1,
+        _ => (layer - B_CU.0) / 2,
+    }
+}
+
+impl State {
+    fn active_count(&self) -> usize {
+        self.gerbview.slots.iter().take_while(|f| f.is_some()).count()
+    }
+
+    pub(super) fn open_export(&mut self) {
+        if self.gerbview.loaded() == 0 {
+            self.toast("Export to PCB Editor", "None of the Gerber layers contain any data", false);
+            return;
+        }
+        let count = self.active_count();
+        let g = &self.gerbview;
+        let named: Vec<(&str, &gerber::GerberImage)> = g.slots[..count].iter().flatten().map(|&f| (g.files[f].name.as_str(), &g.files[f].image)).collect();
+        let (mapping, known) = gerber::find_known_gerbers_loaded(&named);
+        self.gerbview.export_copper = normalized(self.gerbview.export_copper);
+        self.gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; count], picking: None, known: (known > 0).then_some((mapping, known)) });
+    }
+
+    pub(super) fn assign_known(&mut self) {
+        let Some(export) = self.gerbview.export.as_mut() else { return };
+        let Some((mapping, _)) = export.known.take() else { return };
+        self.gerbview.export_copper = gerber::export_copper_layer_count(&mapping).min(MAX_COPPER);
+        export.mapping = mapping;
+    }
+
+    fn output_path(&self) -> std::path::PathBuf {
+        self.gerbview.mru.join(format!("{NAMELESS_PROJECT}.kicad_pcb"))
+    }
+
+    fn run_export(&mut self) {
+        let Some(export) = self.gerbview.export.as_ref() else { return };
+        let copper = normalized(self.gerbview.export_copper);
+        let inner_max = export.mapping.iter().copied().filter(|&l| PcbLayerId(l).is_copper() && l != F_CU.0 && l != B_CU.0).max().unwrap_or(0);
+        if copper_ordinal(inner_max) > copper - 2 {
+            self.toast("Export to PCB Editor", "Exported board does not have enough copper layers to handle selected inner layers", false);
+            return;
+        }
+        let g = &self.gerbview;
+        let layers: Vec<ExportLayer> = g.slots[..export.mapping.len()]
+            .iter()
+            .zip(&export.mapping)
+            .filter_map(|(file, &pcb_layer)| file.map(|f| ExportLayer { image: &g.files[f].image, excellon: g.files[f].excellon, pcb_layer }))
+            .collect();
+        let path = self.output_path();
+        let text = gerber::export_pcb(&layers, copper);
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.gerbview.export = None;
+                self.toast("Exported to PCB Editor", path.display().to_string(), false);
+            }
+            Err(_) => self.toast("Export to PCB Editor", format!("Failed to create file '{}'.", path.display()), false),
+        }
+    }
+}
+
+fn button(c: &Colors, key: &str, label: &str, primary: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (c.ink.alpha(0.06), c.ink) };
+    row().key(key.to_owned())
+        .h(space::ROW_H)
+        .px(12.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(fill)
+        .hover(if primary { Color::WHITE.alpha(0.12) } else { c.hover })
+        .press(if primary { Color::BLACK.alpha(0.08) } else { c.active })
+        .cursor(Cursor::Pointer)
+        .on_press(on_press)
+        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(ink))
+}
+
+fn layer_row(s: &State, index: usize, layer: i32) -> El {
+    let c = &s.theme.c;
+    let name = s.gerbview.name(index);
+    let exported = layer != UNSELECTED_LAYER;
+    row().key(format!("gerber-export-row{index}"))
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .help(format!("Select Layer: \"{name}\""))
+        .on_press(move |s: &mut State| {
+            if let Some(export) = s.gerbview.export.as_mut() {
+                export.picking = Some(index);
+            }
+        })
+        .child(text(name.clone()).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink())
+        .child(spacer())
+        .child(text(label(layer)).font(ty::LABEL_STRONG).color(if exported { c.accent } else { c.ink_muted }))
+}
+
+fn choice_row(s: &State, index: usize, layer: i32, current: bool) -> El {
+    let c = &s.theme.c;
+    row().key(format!("gerber-export-choice{layer}"))
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if current { c.accent_wash } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State| {
+            if let Some(export) = s.gerbview.export.as_mut() {
+                export.mapping[index] = layer;
+                export.picking = None;
+            }
+        })
+        .child(text(label(layer)).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+}
+
+fn copper_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let copper = s.gerbview.export_copper;
+    let step = |key: &str, glyph, delta: i32| {
+        icon_button(c, key.into(), glyph, 24.0, false).on_press(move |s: &mut State| s.gerbview.export_copper = normalized(s.gerbview.export_copper + delta))
+    };
+    row().h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(4.0)
+        .items_center()
+        .child(text("Copper layers").font(ty::LABEL).color(c.ink_muted))
+        .child(spacer())
+        .child(step("gerber-export-fewer", &icons::PANEL_HIDE, -2))
+        .child(text(copper.to_string()).font(ty::FIGURE).color(c.ink).w(28.0).center())
+        .child(step("gerber-export-more", &icons::PLUS, 2))
+}
+
+pub fn panel(s: &State, room: f32) -> Option<El> {
+    let export = s.gerbview.export.as_ref()?;
+    let c = &s.theme.c;
+    let close = icon_button(c, "gerber-export-close".into(), &glyphs::CLOSE, space::ROW_H, false).help("Cancel").on_press(|s: &mut State| s.gerbview.export = None);
+    let title = row().h(space::CONTROL).pl(12.0).pr(4.0).items_center().child(text("Export to PCB Editor").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(close);
+    let rows: Vec<El> = match export.picking {
+        Some(index) => choices(s.gerbview.export_copper).into_iter().map(|layer| choice_row(s, index, layer, export.mapping[index] == layer)).collect(),
+        None => export.mapping.iter().enumerate().map(|(i, &layer)| layer_row(s, i, layer)).collect(),
+    };
+    let fixed = space::CONTROL * 2.0 + space::ROW_H * 4.0;
+    let list = col().px(4.0).children(rows).max_h((room - fixed).max(space::ROW_H * 3.0)).scroll(ScrollSpec { stick_bottom: false });
+    let question = export.known.as_ref().map(|(_, known)| {
+        col().mx(8.0).p(8.0).gap(8.0).radius(radius::ROW).fill(c.accent_wash).child(text(format!("Gerbers with known layers: {known}")).font(ty::LABEL_STRONG).color(c.ink)).child(
+            row().gap(8.0).items_center().child(text("Assign to matching PCB layers?").font(ty::LABEL).color(c.ink_muted)).child(spacer()).child(button(c, "gerber-export-assign", "Assign", true, |s: &mut State| s.assign_known())),
+        )
+    });
+    let file = s.output_path();
+    let replace = file.exists();
+    let file_name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let footer = row().px(8.0).pt(4.0).pb(8.0).gap(8.0).items_center()
+        .child(text(file.display().to_string()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(file.display().to_string()).min_w(0.0).shrink())
+        .child(spacer())
+        .child(button(c, "gerber-export-reset", "Reset", false, |s: &mut State| {
+            if let Some(export) = s.gerbview.export.as_mut() {
+                export.mapping.iter_mut().for_each(|l| *l = UNSELECTED_LAYER);
+                export.picking = None;
+            }
+        }))
+        .child(button(c, "gerber-export-run", if replace { "Replace" } else { "Export" }, true, |s: &mut State| s.run_export()).help(if replace { format!("{file_name} exists. Export replaces it.") } else { format!("Write {file_name}") }));
+    Some(
+        surface(c)
+            .key("gerber-export")
+            .w(super::inspect::WIDTH)
+            .clip_rounded(radius::PANEL)
+            .motion(motion::MODERATE)
+            .child(face(col(), "gerber-export-face").gap(4.0).child(title).children(question).child(copper_row(s)).child(list).child(footer)),
+    )
+}

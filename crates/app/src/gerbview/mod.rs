@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 gerbview/gerbview_frame.cpp (the layer list, the active layer, RemapLayers), gerbview/tools/gerbview_control.cpp (HighlightControl, LayerNext, MoveLayerUp, ClearLayer) and gerbview/tools/gerbview_selection_tool.cpp (selectable).
 
+mod export;
+mod inspect;
 mod list;
 mod load;
 mod measure;
@@ -25,10 +27,12 @@ use crate::theme::LayerPalette;
 
 pub use load::Kind;
 pub use measure::Measure;
+pub use inspect::right;
 pub use panel::{WIDTH, collapsed, stage, view as panel};
 
 pub const GERBER_DRAWLAYERS_COUNT: usize = 128;
 const HIT_SLOP_POINTS: f64 = 4.0;
+const OPACITY_MODE_ALPHA: f32 = 0.6;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Highlight {
@@ -45,8 +49,14 @@ pub struct Gerbview {
     pub drawn: Option<Gerbers>,
     pub highlight: Highlight,
     pub ghost: bool,
+    pub xor: bool,
+    pub force_opacity: bool,
     pub selected: Option<(usize, usize)>,
     pub measure: Option<Measure>,
+    pub dcodes_open: bool,
+    pub export: Option<export::Export>,
+    pub export_copper: i32,
+    pub mru: PathBuf,
     ruler: Option<measure::Ruler>,
     loading: Option<Receiver<Vec<load::Step>>>,
     dialog: Option<Kind>,
@@ -62,8 +72,14 @@ impl Default for Gerbview {
             drawn: None,
             highlight: Highlight { dcode: -1, ..Highlight::default() },
             ghost: false,
+            xor: false,
+            force_opacity: false,
             selected: None,
             measure: None,
+            dcodes_open: false,
+            export: None,
+            export_copper: 2,
+            mru: PathBuf::new(),
             ruler: None,
             loading: None,
             dialog: None,
@@ -116,6 +132,12 @@ fn bright(h: &Highlight, image: &GerberImage, item: &DrawItem) -> bool {
 }
 
 impl Gerbview {
+    fn remember_directory(&mut self, paths: &[PathBuf]) {
+        if let Some(parent) = paths.first().and_then(|p| p.parent()) {
+            self.mru = parent.to_path_buf();
+        }
+    }
+
     pub fn loaded(&self) -> usize {
         self.slots.iter().flatten().count()
     }
@@ -129,9 +151,13 @@ impl Gerbview {
     }
 
     pub fn name(&self, slot: usize) -> String {
+        self.display_name(slot, false)
+    }
+
+    pub(super) fn display_name(&self, slot: usize, name_only: bool) -> String {
         self.file_at(slot).map_or_else(|| format!("Graphic layer {}", slot + 1), |f| {
             let file_name = std::path::Path::new(&f.name).file_name().map_or_else(|| f.name.clone(), |n| n.to_string_lossy().into_owned());
-            list::display_name(slot, &file_name, f.image.file_function.as_ref())
+            list::display_name(slot, &file_name, f.image.file_function.as_ref(), name_only)
         })
     }
 
@@ -223,6 +249,24 @@ impl Gerbview {
         order
     }
 
+    /// `UpdateXORLayers`: in XOR mode every image but the last visible one composes as a difference; the active
+    /// image counts as last only when it is the only visible one.
+    fn diff_layers(&self) -> Vec<bool> {
+        let mut diff = vec![self.xor; self.files.len()];
+        let mut last = None;
+        for (slot, file) in self.slots.iter().enumerate() {
+            if let Some(f) = file.filter(|&f| self.files[f].visible) {
+                if last.is_none() || slot != self.active {
+                    last = Some(f);
+                }
+            }
+        }
+        if let Some(f) = last {
+            diff[f] = false;
+        }
+        diff
+    }
+
     fn selectable(&self, file: usize, item: usize) -> bool {
         let f = &self.files[file];
         f.visible && (self.ghost || !f.image.items[item].clear)
@@ -234,6 +278,7 @@ impl State {
     /// once the window can be woken.
     pub fn queue_gerbers(&mut self, paths: Vec<PathBuf>) {
         self.ui.view = View::Gerber;
+        self.gerbview.remember_directory(&paths);
         if rune::is_headless() {
             let steps = load::open_files(&paths, self.gerbview.room());
             self.install_gerbers(steps, true);
@@ -254,7 +299,9 @@ impl State {
     pub fn gerbview_takes(&mut self, a: Action) -> bool {
         match a {
             Action::ClearSelection => {
-                if !self.cancel_measure() {
+                if self.gerbview.export.is_some() {
+                    self.gerbview.export = None;
+                } else if !self.cancel_measure() {
                     self.gerbview.selected = None;
                     self.show_gerbers();
                 }
@@ -266,6 +313,7 @@ impl State {
     }
 
     fn open_gerber_list(&mut self, paths: Vec<PathBuf>, kind: Kind) {
+        self.gerbview.remember_directory(&paths);
         let room = self.gerbview.room();
         self.spawn_gerbers(move || load::open_list(&paths, kind, room));
     }
@@ -352,7 +400,9 @@ impl State {
         let ghost = g.ghost.then(|| to_rgb(&theme()[&LAYER_NEGATIVE_OBJECTS]));
         let scene: &mut Scene = &mut self.canvases[GERBER].scene;
         scene.background = background(self.ui.layer_colors);
-        drawn.show(scene, &Look { colors: &colors, opacity: 1.0, visible: &visible, order: &order, ghost });
+        let diff = g.diff_layers();
+        let opacity = if g.force_opacity { OPACITY_MODE_ALPHA } else { 1.0 };
+        drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost });
         let selected = g.selected;
         drawn.emphasize(scene, |file, item| selected == Some((file, item)) || bright(&g.highlight, &g.files[file].image, &g.files[file].image.items[item]));
     }
@@ -468,7 +518,19 @@ impl State {
                 self.gerbview.ghost = !self.gerbview.ghost;
                 self.show_gerbers();
             }
+            Action::GerbForceOpacity => {
+                self.gerbview.force_opacity = !self.gerbview.force_opacity;
+                self.gerbview.xor &= !self.gerbview.force_opacity;
+                self.show_gerbers();
+            }
+            Action::GerbXor => {
+                self.gerbview.xor = !self.gerbview.xor;
+                self.gerbview.force_opacity &= !self.gerbview.xor;
+                self.show_gerbers();
+            }
             Action::GerbMeasure => self.toggle_measure(),
+            Action::GerbShowDCodes => self.gerbview.dcodes_open = !self.gerbview.dcodes_open,
+            Action::GerbExportToPcbnew => self.open_export(),
             Action::GerbHighlightClear | Action::GerbHighlightNet | Action::GerbHighlightComponent | Action::GerbHighlightAttribute | Action::GerbHighlightDCode => self.highlight_from_selection(a),
             _ => {}
         }
@@ -491,6 +553,7 @@ impl State {
     }
 
     pub fn drop_gerbers(&mut self, paths: &[PathBuf]) {
+        self.gerbview.remember_directory(paths);
         let room = self.gerbview.room();
         let paths = paths.to_vec();
         self.spawn_gerbers(move || load::open_files(&paths, room));
@@ -536,4 +599,11 @@ pub fn measure_across(s: &mut State) {
     s.run(Action::GerbMeasure);
     s.measure_click(V2::new(lo.x + (hi.x - lo.x) / 5, lo.y + (hi.y - lo.y) / 4));
     s.measure_click(V2::new(hi.x - (hi.x - lo.x) / 5, hi.y - (hi.y - lo.y) / 3));
+}
+
+pub fn pick_first_export_layer(s: &mut State) {
+    s.assign_known();
+    if let Some(export) = s.gerbview.export.as_mut() {
+        export.picking = Some(0);
+    }
 }

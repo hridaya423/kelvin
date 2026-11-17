@@ -72,6 +72,10 @@ pub enum Action {
     GerbSortX2,
     GerbSortExtension,
     GerbMeasure,
+    GerbShowDCodes,
+    GerbExportToPcbnew,
+    GerbForceOpacity,
+    GerbXor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -176,6 +180,10 @@ const ROWS: &[Row] = &[
     Row(Action::GerbSortX2, "kelvin.Gerber.sortX2", "Sort Layers if X2 Mode", "Layers", Scope::Gerber, ""),
     Row(Action::GerbSortExtension, "kelvin.Gerber.sortExtension", "Sort Layers by File Extension", "Layers", Scope::Gerber, ""),
     Row(Action::GerbMeasure, "common.Interactive.measureTool", "", "Inspect", Scope::Gerber, "mod+shift+m"),
+    Row(Action::GerbShowDCodes, "gerbview.Inspection.showDCodes", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbExportToPcbnew, "gerbview.Control.exportToPcbnew", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbForceOpacity, "gerbview.Control.toggleForceOpacityMode", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbXor, "gerbview.Control.toggleXORMode", "", "View", Scope::Gerber, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

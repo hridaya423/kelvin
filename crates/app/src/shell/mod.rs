@@ -891,7 +891,7 @@ fn right(s: &State, room: f32) -> El {
     let mut room = room - toasts::LANE;
     let mut column = col().key("right").gap(8.0).items_end();
     if s.ui.view == View::Gerber {
-        return column;
+        return gerbview::right(s, room, column);
     }
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
@@ -1001,6 +1001,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-moved", |s| s.run(Action::GerbMoveUp)),
     ("gerber-collapsed", |s| s.ui.layers_open = false),
     ("gerber-measure", gerbview::measure_across),
+    ("gerber-export", |s| s.run(Action::GerbExportToPcbnew)),
+    ("gerber-export-pick", |s| {
+        s.run(Action::GerbExportToPcbnew);
+        gerbview::pick_first_export_layer(s);
+    }),
+    ("gerber-dcodes", |s| {
+        gerbview::select_middle_item(s);
+        s.run(Action::GerbShowDCodes);
+    }),
+    ("gerber-xor", |s| s.run(Action::GerbXor)),
+    ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
     ("gerber-palette", |s| {
         s.ui.palette_open = true;

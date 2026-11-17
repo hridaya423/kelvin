@@ -28,7 +28,7 @@ pub use layer_map::{export_copper_layer_count, find_known_gerbers_loaded};
 pub use macros::{Macro, MacroPart, Part};
 pub use math::{IU_PER_MM, NM_PER_IU};
 pub use raster::{BandIndex, Bitmap, Bounds, Geo, Scene, Viewport};
-pub use x2::{Attribute, FileFunction, NetAttributes};
+pub use x2::{Attribute, FileFunction, NET_COMPONENT, NET_NET, NET_PAD, NetAttributes};
 
 #[derive(Debug)]
 pub enum GerberError {

@@ -369,7 +369,7 @@ impl Renderer {
                 let mode = knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
                 let group = |index: Option<&usize>| index.and_then(|&j| scene.layers[j].knockout).map(|k| k.group);
                 let last = knockout.is_some() && group(visible.get(k + 1)) != knockout.map(|k| k.group);
-                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], paint: [paint, mode, i32::from(last), 0] }
+                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], paint: [paint, mode, i32::from(last), i32::from(scene.layers[i].diff)] }
             })
             .collect();
         if self.tones.write(device, queue, &tones, None) {

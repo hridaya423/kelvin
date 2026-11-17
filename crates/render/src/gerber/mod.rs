@@ -30,6 +30,7 @@ pub struct Look<'a> {
     pub colors: &'a [Rgb],
     pub opacity: f32,
     pub visible: &'a [bool],
+    pub diff: &'a [bool],
     pub order: &'a [usize],
     pub ghost: Option<Rgb>,
 }
@@ -88,6 +89,7 @@ impl Gerbers {
                 };
                 scene.set_layer_style(run.layer, LayerStyle { color, opacity: look.opacity, visible: look.visible[number] });
                 scene.set_layer_knockout(run.layer, knockout.then_some(Knockout { group: number as u32, clear: run.clear }));
+                scene.set_layer_diff(run.layer, look.diff[number]);
                 order.push(run.layer);
             }
         }

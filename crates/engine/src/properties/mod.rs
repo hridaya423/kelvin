@@ -5,6 +5,7 @@ pub mod acc_eda;
 pub mod acc_padstack;
 pub mod acc_pcb;
 pub mod acc_sch;
+pub mod acc_shape;
 pub mod access;
 pub mod core;
 pub mod enums;

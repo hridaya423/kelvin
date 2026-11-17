@@ -298,6 +298,15 @@ fn connection_from(value: i32) -> ZoneConnection {
 
 fn zone(name: &str) -> Option<Accessor> {
     match name {
+        "Position X" | "Position Y" | "Layer" => super::acc_board::board_item(name).map(|a| if name == "Layer" { a } else { Accessor { set: None, incomplete: "", ..a } }),
+        "Smoothing Effort" => read_write(|_, i| Ok(Value::Int(zone_of(i).hatch_smoothing_level)), |_, i, v| {
+            zone_mut(i).hatch_smoothing_level = int(v);
+            Ok(())
+        }),
+        "Smoothing Amount" => read_write(|_, i| Ok(Value::Double(zone_of(i).hatch_smoothing_value)), |_, i, v| {
+            zone_mut(i).hatch_smoothing_value = double(v);
+            Ok(())
+        }),
         "Priority" => read_write(|_, i| Ok(Value::Uint(zone_of(i).priority)), |_, i, v| {
             zone_mut(i).priority = uint(v);
             Ok(())
@@ -399,9 +408,6 @@ fn zone(name: &str) -> Option<Accessor> {
             zone_mut(i).thermal_spoke_width = int(v);
             Ok(())
         }),
-        "Smoothing Effort" | "Smoothing Amount" => {
-            partial_read_only(|_, _| unported("the corner smoothing of zones: the model keeps a smoothing kind and radius"), "corner smoothing of zones")
-        }
         _ => None,
     }
 }
@@ -482,6 +488,10 @@ fn barcode_mut<'a>(item: &'a mut ItemMut) -> &'a mut Barcode {
 
 fn barcode(name: &str) -> Option<Accessor> {
     match name {
+        "Knockout" => read_write(|_, i| Ok(Value::Bool(barcode_of(i).knockout)), |_, i, v| {
+            barcode_mut(i).knockout = boolean(v);
+            Ok(())
+        }),
         "Text" => read_write(|_, i| Ok(Value::Str(barcode_of(i).text.clone())), |_, i, v| {
             barcode_mut(i).text = string(v);
             Ok(())

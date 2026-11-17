@@ -4,6 +4,7 @@ use crate::geom::V2;
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, Footprint};
 use crate::pcb::layer::{F_CU, Lset, PcbLayerId};
 use crate::pcb::padstack::Teardrop;
+use crate::pcb::units::mm_to_iu;
 use crate::pcb::track::Via;
 use crate::pcb::trigo::{EdaAngle, calc_arc_center};
 
@@ -19,6 +20,7 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
         "BOARD_CONNECTED_ITEM" => board_connected_item(name),
         "PCB_TEXT" => pcb_text(name),
         "PCB_TEXTBOX" if name == "Knockout" => pcb_text(name),
+        "PCB_FIELD" => pcb_field(name),
         "PCB_SHAPE" => pcb_shape(name),
         "PCB_TRACK" => pcb_track(name),
         "PCB_VIA" => pcb_via(name),
@@ -222,7 +224,7 @@ fn set_locked(item: &mut ItemMut, flag: bool) {
 
 const GROUP_POSITION: &str = "PCB_GROUP::GetPosition, SetPosition and SetLocked act on the member items, which are items of the board and not of the group (pcb-edit)";
 
-fn board_item(name: &str) -> Option<Accessor> {
+pub(super) fn board_item(name: &str) -> Option<Accessor> {
     match name {
         "Parent" => read_only(|cx, _| Ok(Value::Str(cx.parent.to_string()))),
         "Position X" => partial(
@@ -367,30 +369,39 @@ fn board_connected_item(name: &str) -> Option<Accessor> {
     }
 }
 
+fn pcb_field(name: &str) -> Option<Accessor> {
+    match name {
+        "Name" => read_only(|_, i| match i {
+            ItemRef::PcbField(f) => Ok(Value::Str(f.name())),
+            _ => wrong_item(),
+        }),
+        _ => None,
+    }
+}
+
 fn pcb_text(name: &str) -> Option<Accessor> {
     match name {
-        "Knockout" => partial(
+        "Knockout" => read_write(
             |_, i| match i {
                 ItemRef::PcbText(t) => Ok(Value::Bool(t.knockout)),
                 ItemRef::PcbTextBox(t) => Ok(Value::Bool(t.knockout)),
+                ItemRef::PcbTableCell(c) => Ok(Value::Bool(c.textbox.knockout)),
                 ItemRef::PcbField(f) => Ok(Value::Bool(f.text.knockout)),
                 ItemRef::Dimension(d) => Ok(Value::Bool(d.text.knockout)),
-                ItemRef::Barcode(b) => Ok(Value::Bool(b.knockout)),
-                _ => unported("knockout for this item kind"),
+                _ => wrong_item(),
             },
             |_, i, v| {
                 let flag = boolean(v);
                 match i {
                     ItemMut::PcbText(t) => t.knockout = flag,
                     ItemMut::PcbTextBox(t) => t.knockout = flag,
+                    ItemMut::PcbTableCell(c) => c.textbox.knockout = flag,
                     ItemMut::PcbField(f) => f.text.knockout = flag,
                     ItemMut::Dimension(d) => d.text.knockout = flag,
-                    ItemMut::Barcode(b) => b.knockout = flag,
-                    _ => {}
+                    _ => wrong_item(),
                 }
                 Ok(())
             },
-            "knockout for item kinds that the model gives none",
         ),
         "Keep Upright" => read_write(
             |_, i| match crate::properties::access::text_ref(i) {
@@ -406,6 +417,16 @@ fn pcb_text(name: &str) -> Option<Accessor> {
         ),
         _ => None,
     }
+}
+
+/// `PCB_SHAPE::SetIsProxyItem` without the entered pad.
+fn set_is_proxy_item(shape: &mut crate::pcb::shape::EdaShape, proxy: bool) {
+    if proxy && !shape.proxy_item {
+        shape.stroke.width = if shape.shape == crate::pcb::shape::ShapeType::Segment { mm_to_iu(0.5) } else { 1 };
+    } else if shape.proxy_item && !proxy {
+        shape.stroke.width = mm_to_iu(crate::pcb::shape::DEFAULT_LINE_WIDTH_MM);
+    }
+    shape.proxy_item = proxy;
 }
 
 fn pcb_shape(name: &str) -> Option<Accessor> {
@@ -435,9 +456,18 @@ fn pcb_shape(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Number Box" | "Thermal Spoke Template" => {
-            partial_read_only(|_, _| Ok(Value::Bool(false)), "the proxy flag of pad primitives (the pad model keeps it on Primitive, not on board shapes)")
-        }
+        "Number Box" | "Thermal Spoke Template" => partial(
+            |_, i| match i {
+                ItemRef::PcbShape(s) => Ok(Value::Bool(s.base.proxy_item)),
+                _ => wrong_item(),
+            },
+            |_, i, v| {
+                let ItemMut::PcbShape(s) = i else { wrong_item() };
+                set_is_proxy_item(&mut s.base, boolean(v));
+                Ok(())
+            },
+            "the thermal spoke width of the pad that the footprint editor has entered (PCB_SHAPE::SetIsProxyItem looks the pad up through the editor)",
+        ),
         _ => None,
     }
 }

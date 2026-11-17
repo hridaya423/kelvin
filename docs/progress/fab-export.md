@@ -52,8 +52,11 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   dimensions and images give no key (KiCad hashes dimensions and images as 0; barcodes and tables in footprints
   appear in no gate board).
 - GenCAD `PAD::Compare` keeps KiCad's layer-set bug (`return Seq() < Seq()`, a `bool`) and sorts with MSVC
-  `std::sort` (`geom::stl_sort`). `PAD::FlashLayer` for pads that remove unconnected layers needs
-  `CONNECTIVITY_DATA`; Kelvin treats those layers as flashed (it only feeds the shape key).
+  `std::sort` (`geom::stl_sort`). `PAD::FlashLayer` is `dev`'s `ConnectivityData::flash_layer`. The job builds the
+  connectivity before it flips the bottom footprints, as KiCad does: `FOOTPRINT::Flip` does not update it.
+- `Pad::transform_shape_to_polygon` (`pcb/pad_geom.rs`) has a last parameter `board_max_error`. KiCad's custom pad
+  merges its primitives with `GetBoard()->GetDesignSettings().m_MaxError`, not with the `aMaxError` argument; the
+  statistics report passes `ARC_LOW_DEF` as `aMaxError`, so the two differ there.
 - GenCAD `$DEVICES`: KiCad walks `std::map<FOOTPRINT*, int>`, so the footprint that gives `PART` and `PACKAGE`
   for a shape is the one with the lowest heap address. Two kicad-cli runs on `interf_u` gave different `PART`
   lines. Kelvin takes the first footprint in file order; the gate masks the `PART` and `PACKAGE` lines of GenCAD
@@ -71,12 +74,22 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 - Position files, ASCII and CSV: `export/place_file_exporter.rs` and `JobExportPos` in `export/jobs.rs`.
 - IPC-D-356: `export/export_d356.rs` and `JobExportIpcD356`.
 - Board statistics, report and JSON: `export/board_statistics_report.rs` and `JobExportStats`.
-- Board outline: `pcb/board_outline.rs` (`ConvertOutlineToPolygon`, `BuildBoardPolygonOutlines` without the
-  inferred bounding-box outline). Item polygons: `pcb/item_polygons.rs` (shapes, pads, custom pads) and
-  `pcb/text_polygons.rs` (text bounding hulls).
+- Board outline: `pcb/board_outline.rs` (`ConvertOutlineToPolygon`, `BuildBoardPolygonOutlines` with the inferred
+  bounding-box outline). Text polygons: `pcb/text_polygons.rs` (text bounding hulls). Pads, shapes and tracks use
+  `dev`'s `pad_geom.rs`, `shape_geom.rs` and `track_geom.rs`; the copy in `pcb/item_polygons.rs` is deleted.
 - GenCAD: `export/export_gencad_writer.rs` (all sections, `fmt::format` double text), `export/pad_compare.rs`
-  (`PAD::Compare`, `PADSTACK::Compare`, `PAD::FlashLayer`), `pcb/footprint_flip.rs` (`FOOTPRINT::Flip` top to
-  bottom for fields, pads, padstacks, shapes, text and text boxes), `pcb/board_bbox.rs`, `JobExportGencad`.
+  (`PAD::Compare`, `PADSTACK::Compare`), `pcb/footprint_flip.rs` (`FOOTPRINT::Flip` top to bottom for fields, pads,
+  padstacks, shapes, text and text boxes), `pcb/board_bbox.rs`, `JobExportGencad`.
+
+## Kept after the `dev` merge, for the cleanup stream
+
+- `pcb/board_bbox.rs`: `BOARD::ComputeBoundingBox` (edges only, and physical layers with every layer visible),
+  `PCB_TEXT::GetBoundingBox` and `ZONE::GetBoundingBox`. `dev` has none of these. Shapes, tracks and vias in it call
+  `dev`'s `EdaShape::bounding_box`, `Track::bounding_box` and `Via::bounding_box`. When `dev` gets item boxes for
+  text, zones and footprints (`FOOTPRINT::GetBoundingBox`), move `text_bbox` and `zone_bbox` there.
+- `pcb/footprint_flip.rs`: `FOOTPRINT::Flip` with `PAD::Flip`, `PADSTACK::FlipLayers`, `PCB_SHAPE::Flip`,
+  `PCB_TEXT::Flip` and `PCB_TEXTBOX::Flip`, top to bottom only. `dev` has no flip. The editor's flip command needs
+  the same code; move it next to the items when that command is ported, and add the bottom-to-top direction then.
 - Board helpers added: `pcb/board_stackup.rs` (default stackup, layer distance), `pcb/footprint_query.rs`
   (reference, value, variant DNP/BOM/pos flags, variant field values). `Via::drill_value` and `Via::layer_pair`
   are public.
@@ -97,8 +110,18 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 
 ## Remaining
 
-- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): needs `BRDITEMS_PLOTTER::PlotShape` for the board
-  edge (Gerber arcs) and `GetFpPadsLocalBbox` (footprint flip and pad bounding boxes). That is plot-stream code.
+- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): the `board-plot` stream ports it. What it can take from
+  this stream:
+  - `export/jobs.rs`: `run` sends `PosFormat::Gerber` to no handler (the `job.format != PosFormat::Gerber` guard).
+    `job_export_pos` already resolves the output path, the `.gbr` extension and the front/back file names
+    (`PlaceFileExporter::decorate_filename`); the X3 branch calls `PLACEFILE_GERBER_WRITER::CreatePlaceFile` once
+    per side with `m_GerberBoardEdge`, `m_ExcludeDNP` and `m_ExcludeFootprintsWithTh`.
+  - Footprint filters: `place_file_exporter::has_through_hole_pads`, and in `pcb/footprint_query.rs`
+    `Footprint::side`, `is_flipped`, `dnp_for_variant`, `excluded_from_pos_files_for_variant` and
+    `field_value_for_variant` (the X3 `TO.CVal` value).
+  - `GetFpPadsLocalBbox` copies the footprint, flips it when it is flipped and rotates it to 0: `pcb/footprint_flip.rs`
+    has the flip. Pad boxes come from `dev`'s `pad_geom.rs`.
+  - The board edge needs `BRDITEMS_PLOTTER::PlotShape`, which is plot code.
 - Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library), dimension
   lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
   text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
@@ -107,8 +130,7 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   outline, so KiCad infers one from `ComputeBoundingBox( false, true )`, which includes `FOOTPRINT::GetBoundingBox(
   true )`: pad boxes from effective shapes and holes, visible field and text boxes, and the `LAYER_FP_*` element
   visibility of the project local settings. Not ported; Kelvin writes no outline for such a board.
-- IPC-2581, ODB++: not started. The board outline, item polygons and text polygons exist. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
-  (`pad_geom.rs`, `shape_geom.rs`, `track_geom.rs`); reuse them after that branch merges, do not copy them.
+- IPC-2581, ODB++: not started. The board outline and text polygons exist; pads, shapes and tracks come from `dev`.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
   with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →

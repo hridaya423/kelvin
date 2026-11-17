@@ -197,7 +197,8 @@ fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     var half = vec2<f32>(0.0, 1.0);
     var v0 = max(va, -radius);
     var v1 = min(vb, radius);
-    var w = vec2<f32>(-1.0 - reach * 4.8e-7, 1.0 + reach * 4.8e-7);
+    let slack = reach * 4.8e-7;
+    var w = vec2<f32>(-1.0, 1.0 + slack);
     if (p.kind & 255u) == KIND_SEGMENT {
         half = thin(f32(p.i0) * 0.5 * s);
         v0 = max(va - half.x - 1.0, -radius);
@@ -212,7 +213,7 @@ fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let across = mix(w.x, w.y, corner.y);
     (*out).pos = clip_of(along * dir + (t + across) * n);
     (*out).a = vec4<f32>(dir, t, half.x);
-    (*out).b = vec4<f32>(va, vb, half.y, 0.0);
+    (*out).b = vec4<f32>(va, vb, half.y, slack);
 }
 
 fn arc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
@@ -340,7 +341,7 @@ fn segment_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
     let v = dot(d, dir);
     let w = dot(d, n) - i.a.z;
     if (i.kind & 255u) == KIND_EDGE {
-        if v < i.b.x || v > i.b.y {
+        if v < i.b.x || v > i.b.y || w > i.b.w {
             return 0.0;
         }
         return clamp(0.5 + w, 0.0, 1.0);

@@ -53,6 +53,14 @@ fn shapes(scene: &mut Scene, origin: V2, unit: i32) {
         outline: vec![at(0, 200), at(40, 200), at(40, 210), at(20, 210), at(20, 220), at(40, 220), at(40, 230), at(0, 230), at(0, 220), at(10, 220), at(10, 210), at(0, 210)],
         holes: vec![],
     });
+    let star: Vec<V2> = (0..10)
+        .map(|k| {
+            let angle = std::f64::consts::PI * f64::from(k) / 5.0;
+            let r = if k % 2 == 0 { 20.0 } else { 8.0 };
+            at(250 + (r * angle.sin()) as i32, 215 - (r * angle.cos()) as i32)
+        })
+        .collect();
+    scene.insert(silk, &Shape::Polygon { outline: star, holes: vec![] });
 }
 
 fn main() {
@@ -60,11 +68,12 @@ fn main() {
     std::fs::create_dir_all(&out).expect("snapshot directory");
     let mut scene = Scene::new([0.07, 0.08, 0.10]);
     shapes(&mut scene, V2::new(0, 0), MM);
-    let fit = Camera::fit(V2::new(-25 * MM, -45 * MM), V2::new(325 * MM, 235 * MM), (800, 640), 16.0);
+    let tenth = MM / 10;
+    let fit = Camera::fit(V2::new(-25 * tenth, -45 * tenth), V2::new(325 * tenth, 235 * tenth), (800, 640), 16.0);
     std::fs::write(out.join("gallery-1x.png"), render_png(&scene, &fit, (800, 640))).unwrap();
     let double = Camera { pixels_per_nm: fit.pixels_per_nm * 2.0, ..fit };
     std::fs::write(out.join("gallery-2x.png"), render_png(&scene, &double, (1600, 1280))).unwrap();
-    let close = Camera { center: [170.0 * 1e5 * 10.0, 0.0], pixels_per_nm: fit.pixels_per_nm * 12.0 };
+    let close = Camera { center: [f64::from(170 * tenth), 0.0], pixels_per_nm: fit.pixels_per_nm * 8.0 };
     std::fs::write(out.join("gallery-close.png"), render_png(&scene, &close, (800, 640))).unwrap();
 
     let far = V2::new(1_900_000_000, -1_900_000_000);

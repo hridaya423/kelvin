@@ -123,7 +123,7 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
         rings.push(ring);
     }
     let directed: HashSet<(V2, V2)> = rings.iter().flat_map(|r| ring_edges(r)).collect();
-    let slit = |a: V2, b: V2| directed.contains(&(b, a));
+    let slit = |a: V2, b: V2| directed.contains(&(a, b)) && directed.contains(&(b, a));
 
     let mut points: Vec<[f64; 2]> = Vec::new();
     let mut starts: Vec<u32> = Vec::new();
@@ -154,7 +154,7 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
         for k in 0..3 {
             let (i, j) = (t[k], t[(k + 1) % 3]);
             let (a, b) = (flat[i as usize], flat[j as usize]);
-            if on_ring(i, j) && !slit(a, b) && !slit(b, a) {
+            if on_ring(i, j) && !slit(a, b) {
                 edges |= 1 << k;
             }
         }
@@ -204,4 +204,33 @@ fn collinear_between(a: V2, b: V2, c: V2) -> bool {
 
 fn signed_area(ring: &[V2]) -> i128 {
     ring_edges(ring).map(|(a, b)| i128::from(a.x) * i128::from(b.y) - i128::from(b.x) * i128::from(a.y)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded(outline: Vec<V2>) -> (Vec<GpuPrim>, Vec<GpuTri>) {
+        let (mut prims, mut tris) = (Vec::new(), Vec::new());
+        encode(&Shape::Polygon { outline, holes: vec![] }, 0, &mut prims, &mut tris);
+        (prims, tris)
+    }
+
+    #[test]
+    fn outline_edges_of_a_square_are_boundary_edges() {
+        let (prims, tris) = encoded(vec![V2::new(0, 0), V2::new(10, 0), V2::new(10, 10), V2::new(0, 10)]);
+        assert_eq!(prims.len(), 4);
+        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 4);
+    }
+
+    #[test]
+    fn a_fractured_slit_is_neither_band_nor_boundary() {
+        let outline = vec![
+            V2::new(0, 0), V2::new(30, 0), V2::new(30, 30), V2::new(0, 30), V2::new(0, 15), V2::new(10, 15),
+            V2::new(10, 20), V2::new(20, 20), V2::new(20, 10), V2::new(10, 10), V2::new(10, 15), V2::new(0, 15),
+        ];
+        let (prims, tris) = encoded(outline);
+        assert_eq!(prims.len(), 10);
+        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 10);
+    }
 }

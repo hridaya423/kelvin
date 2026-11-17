@@ -32,6 +32,7 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("ZONE", "Layer"),
     ("SCH_BUS_ENTRY_BASE", "Line Width"),
     ("SCH_LABEL_BASE", "Shape"),
+    ("PCB_TUNING_PATTERN", "Net"),
 ];
 
 /// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.

@@ -1,13 +1,16 @@
 // Port of KiCad 10.0.8 the creation of new items in eeschema/tools/sch_drawing_tools.cpp (PlaceSymbol, TwoClickPlace,
-// DrawSheet, createNewLabel, createNewSheetPin), the SCH_SYMBOL constructor from a library symbol with UpdateFields and
-// SetRef (eeschema/sch_symbol.cpp), LIB_SYMBOL::Flatten (eeschema/lib_symbol.cpp), SCH_EDIT_FRAME::InitSheet
+// DrawSheet, createNewLabel, createNewSheetPin) and eeschema/tools/sch_line_wire_bus_tool.cpp (startSegments with
+// SCH_SCREEN::GetLine), the SCH_SYMBOL constructor from a library symbol with UpdateFields and SetRef
+// (eeschema/sch_symbol.cpp), LIB_SYMBOL::Flatten (eeschema/lib_symbol.cpp), SCH_EDIT_FRAME::InitSheet
 // (eeschema/sheet.cpp) and SCH_SHEET::AutoplaceFields (eeschema/sch_sheet.cpp).
 
 use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
+use crate::geom::trigo::test_segment_hit;
 use crate::kiid::Kiid;
-use crate::sch::common::{KiidPath, LibId};
+use crate::sch::bounding_box::line_pen_width;
+use crate::sch::common::{KiidPath, LibId, LineStyle, Stroke};
 use crate::sch::connectivity::design::ref_des_prefix;
 use crate::sch::connectivity::items::is_point_on_segment;
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
@@ -26,8 +29,8 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::{CommandError, sch_wire};
 
-const DOCUMENT: ArgDef = ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.");
-const NEW_ID: ArgDef = ArgDef::new("id", ArgKind::Id, "The uuid of the new item; a new one is made when it is left out.");
+pub(super) const DOCUMENT: ArgDef = ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.");
+pub(super) const NEW_ID: ArgDef = ArgDef::new("id", ArgKind::Id, "The uuid of the new item; a new one is made when it is left out.");
 
 pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
     name: "symbol.place",
@@ -80,6 +83,18 @@ pub(super) const BUS_ADD: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.drawBuses"],
     run: bus_add,
+};
+
+pub(super) const LINE_ADD: CommandDef = CommandDef {
+    name: "line.add",
+    title: "Add graphic lines",
+    description: "Draws graphic lines, which no net reads, through the points, with the same cleanup as wire.add.",
+    args: &[
+        DOCUMENT.required(),
+        ArgDef::new("points", ArgKind::Points, "The corners in nanometres, multiples of 100.").required(),
+    ],
+    kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.drawLines"],
+    run: line_add,
 };
 
 pub(super) const WIRE_CONNECT: CommandDef = CommandDef {
@@ -301,7 +316,7 @@ fn optional_document(design: &Design, args: &Args) -> Result<Option<DocId>, Comm
     args.opt_text("document").map(|name| screen_document(design, name)).transpose()
 }
 
-fn new_id(args: &Args) -> Kiid {
+pub(super) fn new_id(args: &Args) -> Kiid {
     args.opt_id("id").unwrap_or_else(Kiid::random)
 }
 
@@ -547,15 +562,33 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
     Ok(())
 }
 
-fn polyline(layer: LineLayer, points: &[V2]) -> Vec<Line> {
-    let stroke = crate::sch::common::Stroke::new(0, crate::sch::common::LineStyle::Default);
-    points.windows(2).map(|pair| Line { layer, start: pair[0], end: pair[1], stroke: stroke.clone(), uuid: Kiid::random() }).collect()
+/// `startSegments`: a line that starts on a line of its layer is a duplicate of the first such line that
+/// `SCH_SCREEN::GetLine` finds, so it takes that line's stroke; the segments after it duplicate the one before.
+fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
+    let start = points[0];
+    let stroke = design
+        .screen(doc)
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Line(line)
+                if line.layer == layer
+                    && (start == line.start
+                        || start == line.end
+                        || test_segment_hit(start, line.start, line.end, 1 + line_pen_width(line, &design.drawing) / 2)) =>
+            {
+                Some(line.stroke)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| Stroke::new(0, LineStyle::Default));
+    points.windows(2).map(|pair| Line { layer, start: pair[0], end: pair[1], stroke, uuid: Kiid::random() }).collect()
 }
 
 fn draw_lines(commit: &mut Commit, args: &Args, layer: LineLayer) -> Result<(), CommandError> {
     let doc = screen_document(commit.design(), args.text("document"))?;
     let points: Vec<V2> = args.points("points").iter().map(|&point| point_iu("points", point)).collect::<Result<_, _>>()?;
-    let lines = sch_wire::simplify_wire_list(polyline(layer, &points));
+    let lines = sch_wire::simplify_wire_list(polyline(commit.design(), doc, layer, &points));
     if lines.is_empty() {
         return Err(CommandError::argument("points", "the points make no segment of non-zero length".to_string()));
     }
@@ -569,6 +602,10 @@ fn wire_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn bus_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     draw_lines(commit, args, LineLayer::Bus)
+}
+
+fn line_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    draw_lines(commit, args, LineLayer::Notes)
 }
 
 /// True when a straight run from `a` to `b` touches a connection point or a wire other than at `a` and `b`.
@@ -609,7 +646,8 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             "every straight or L-shaped route touches another connection point; give the corners to wire.add".to_string(),
         ));
     };
-    sch_wire::finish_segments(commit, doc, polyline(LineLayer::Wire, &points))?;
+    let lines = polyline(design, doc, LineLayer::Wire, &points);
+    sch_wire::finish_segments(commit, doc, lines)?;
     Ok(())
 }
 

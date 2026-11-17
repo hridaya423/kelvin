@@ -168,7 +168,7 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 
 /// `SCHEMATIC::ConvertRefsToKIIDs`: `${REF:FIELD}` becomes `${/sheet/path/symbol:FIELD}`, from the first symbol of the
 /// hierarchy whose reference with its unit is `REF`. Escaped expressions stay as they are.
-fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
+pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let len = chars.len();
     let mut out = String::new();

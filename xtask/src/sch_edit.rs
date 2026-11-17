@@ -264,7 +264,36 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(17) {
+    let calls = match below(19) {
+        18 if below(2) == 0 => {
+            let h_justify = ["left", "center", "right"][below(3)];
+            let v_justify = ["top", "center", "bottom"][below(3)];
+            let text = format!("FUZZ{}", below(4));
+            let (vertical, bold) = (below(2) == 0, below(2) == 0);
+            vec![call(
+                "text.add",
+                json!({ "document": document, "text": text, "at": point(below), "h_justify": h_justify, "v_justify": v_justify,
+                        "vertical": vertical, "bold": bold }),
+            )]
+        }
+        18 => {
+            let (kind, count) = [("rectangle", 2), ("circle", 2), ("arc", 3), ("bezier", 4)][below(4)];
+            let mut points = Vec::new();
+            for _ in 0..count {
+                points.push(point(below));
+            }
+            let fill = ["none", "outline", "background"][below(3)];
+            vec![call("shape.add", json!({ "document": document, "kind": kind, "points": points, "fill": fill }))]
+        }
+        17 if below(2) == 0 => {
+            let start = point(below);
+            let end = point(below);
+            vec![call("line.add", json!({ "document": document, "points": [start, end] }))]
+        }
+        17 => {
+            let direction = ["down_right", "up_right", "down_left", "up_left"][below(4)];
+            vec![call("bus_entry.add", json!({ "document": document, "at": point(below), "direction": direction }))]
+        }
         16 => {
             let dx = (below(5) as i64 - 2) * GRID_NM;
             let dy = (below(5) as i64 - 2) * GRID_NM;

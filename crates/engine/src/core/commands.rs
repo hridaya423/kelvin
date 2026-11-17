@@ -6,7 +6,10 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_edit, sch_item, sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol};
+use super::{
+    CommandError, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_item, sch_label, sch_properties, sch_repeat,
+    sch_sheet, sch_swap, sch_symbol,
+};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -72,12 +75,16 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_create::SYMBOL_PLACE,
     sch_create::WIRE_ADD,
     sch_create::BUS_ADD,
+    sch_create::LINE_ADD,
     sch_create::WIRE_CONNECT,
     sch_create::LABEL_ADD,
     sch_create::JUNCTION_ADD,
     sch_create::NO_CONNECT_ADD,
     sch_create::SHEET_ADD,
     sch_create::SHEET_PIN_ADD,
+    sch_draw::BUS_ENTRY_ADD,
+    sch_draw::TEXT_ADD,
+    sch_draw::SHAPE_ADD,
     sch_annotate::ANNOTATE,
     sch_annotate::ANNOTATION_CLEAR,
     sch_edit::ITEM_ROTATE,

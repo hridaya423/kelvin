@@ -104,9 +104,10 @@ fn main() {
     let size = (size.0 * scale, size.1 * scale);
     let t0 = Instant::now();
     let text = std::fs::read_to_string(input).expect("read board");
-    let board = kelvin_engine::pcb::parse_board(&text).expect("parse board");
+    let mut board = kelvin_engine::pcb::parse_board(&text).expect("parse board");
     let t_parse = t0.elapsed();
-    let inputs = Inputs::default();
+    let connectivity = kelvin_engine::pcb::connectivity::build_connectivity(&mut board);
+    let inputs = Inputs::from_connectivity(&board, &connectivity);
     let flip = |p: V2| if view.flipped { V2::new(-p.x, p.y) } else { p };
     let (lo, hi) = match box_mm {
         Some([x0, y0, x1, y1]) => {

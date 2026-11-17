@@ -14,8 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::board_connected_item::ItemRef;
+use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
+use kelvin_engine::pcb::track::BoardTrack;
 
 use super::color::{HighContrastMode, ItemClass, Paint};
 use super::layers::{is_pcb_layer, Visibility};
@@ -91,6 +94,32 @@ pub struct Inputs {
     pub clearance: HashMap<(Kiid, PcbLayerId), i32>,
     /// `GetDisplayNetname` by net code; codes not listed use the file's net name.
     pub net_names: HashMap<i32, String>,
+}
+
+impl Inputs {
+    /// The copper layers on which a pad or via does not flash (`FlashLayer` false), from the board's connectivity.
+    pub fn from_connectivity(board: &Board, connectivity: &ConnectivityData) -> Inputs {
+        let mut unconnected = HashSet::new();
+        let copper = Lset::all_cu().cu_stack();
+        let mut check = |item: ItemRef, uuid: Kiid| {
+            for &layer in &copper {
+                if !connectivity.flash_layer(board, item, layer) {
+                    unconnected.insert((uuid, layer));
+                }
+            }
+        };
+        for (t, track) in board.tracks.iter().enumerate() {
+            if let BoardTrack::Via(via) = track {
+                check(ItemRef::Track(t as u32), via.uuid);
+            }
+        }
+        for (f, fp) in board.footprints.iter().enumerate() {
+            for (p, pad) in fp.pads.iter().enumerate() {
+                check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+            }
+        }
+        Inputs { unconnected, ..Inputs::default() }
+    }
 }
 
 /// Everything the painter reads besides the board.

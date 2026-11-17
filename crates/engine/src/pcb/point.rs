@@ -14,6 +14,7 @@ pub struct Point {
     pub pos: V2,
     pub size: i32,
     pub layer: PcbLayerId,
+    pub locked: bool,
     pub uuid: Kiid,
 }
 
@@ -25,7 +26,7 @@ pub fn cmp_points(a: &&Point, b: &&Point) -> bool {
 impl Parser<'_> {
     /// `parsePCB_POINT`: the current token is `point`. The position is kept as written, also in a footprint.
     pub fn parse_point(&mut self) -> Result<Point> {
-        let mut point = Point { pos: V2::default(), size: mm_to_iu(1.0), layer: F_CU, uuid: Kiid::random() };
+        let mut point = Point { pos: V2::default(), size: mm_to_iu(1.0), layer: F_CU, locked: false, uuid: Kiid::random() };
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;

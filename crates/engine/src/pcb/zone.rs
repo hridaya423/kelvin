@@ -169,7 +169,7 @@ impl Zone {
     }
 
     /// `ZONE::SetLayerSet`: a new set drops the islands and the layer properties of other layers.
-    fn set_layer_set(&mut self, layers: Lset) {
+    pub fn set_layer_set(&mut self, layers: Lset) {
         if !layers.any() {
             return;
         }

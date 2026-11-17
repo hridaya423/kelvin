@@ -21,6 +21,7 @@ const BOARD_SIZE_LIMIT: u64 = 4_000_000;
 struct Tally {
     files: usize,
     steps: usize,
+    set_steps: usize,
     rejected: usize,
     previews: usize,
     empty: usize,
@@ -117,9 +118,10 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
-            "{kind}: files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
+            "{kind}: files: {}, steps: {} ({} of them item.set), rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
             tally.files,
             tally.steps,
+            tally.set_steps,
             tally.rejected,
             tally.previews,
             tally.failures.len(),
@@ -270,6 +272,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                 }
                 applied += 1;
                 tally.steps += 1;
+                tally.set_steps += calls.iter().filter(|call| call.command == "item.set").count();
             }
             Err(_) => {
                 tally.rejected += 1;

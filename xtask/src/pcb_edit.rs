@@ -428,8 +428,7 @@ fn parity_owners() -> std::collections::BTreeMap<String, String> {
             .filter_map(|line| {
                 let cells: Vec<&str> = line.split('|').map(str::trim).collect();
                 let name = cells.get(1..)?.iter().find_map(|cell| cell.split('`').nth(1).filter(|n| n.starts_with("pcbnew.")))?;
-                let name = name.split(';').next()?.to_string();
-                Some((name, cells.get(column)?.to_string()))
+                Some((name.to_string(), cells.get(column)?.to_string()))
             })
             .collect()
     };

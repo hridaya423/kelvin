@@ -1,0 +1,130 @@
+// Port of KiCad 10.0.8 common/api/api_server.cpp (KICAD_API_SERVER::handleApiEvent) and common/api/api_handler.cpp
+// (API_HANDLER::Handle, with registerHandler and tryUnpack of include/api/api_handler.h).
+
+use kelvin_engine::core::Engine;
+use kelvin_engine::kiid::Kiid;
+use prost::Message;
+
+use crate::common::CommonHandler;
+use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
+use crate::pcb::PcbHandler;
+use crate::sch::SchHandler;
+use crate::utils::{pack_any, unpack_any};
+
+/// A handler's answer: the response envelope, or the status of a failure. `AS_UNHANDLED` sends the server to the
+/// next handler.
+pub type ApiResult = Result<ApiResponse, ApiResponseStatus>;
+
+pub fn status(code: ApiStatusCode, message: impl Into<String>) -> ApiResponseStatus {
+    ApiResponseStatus { status: code as i32, error_message: message.into() }
+}
+
+pub fn unhandled() -> ApiResponseStatus {
+    status(ApiStatusCode::AsUnhandled, "")
+}
+
+pub fn bad_request(message: impl Into<String>) -> ApiResponseStatus {
+    status(ApiStatusCode::AsBadRequest, message)
+}
+
+/// The handler that `registerHandler` wraps around a handler function: the request unpacks into its type, or the
+/// envelope reports `AS_BAD_REQUEST`; the function's response is packed with `AS_OK`.
+pub fn run<Req, Resp>(request: &ApiRequest, handler: impl FnOnce(&str, Req) -> Result<Resp, ApiResponseStatus>) -> ApiResult
+where
+    Req: prost::Name + Default,
+    Resp: prost::Name,
+{
+    let message = request.message.clone().unwrap_or_default();
+    let Some(unpacked) = unpack_any::<Req>(&message) else {
+        let message = format!("could not unpack message of type {} from request", Req::full_name());
+        return Ok(ApiResponse { status: Some(bad_request(message)), ..Default::default() });
+    };
+    let client = request.header.as_ref().map_or("", |header| header.client_name.as_str());
+    let response = handler(client, unpacked)?;
+    Ok(ApiResponse { status: Some(status(ApiStatusCode::AsOk, "")), message: Some(pack_any(&response)), ..Default::default() })
+}
+
+/// One open project and the handlers that its editors register.
+pub struct ApiServer {
+    token: String,
+    pub engine: Engine,
+    common: CommonHandler,
+    pcb: Option<PcbHandler>,
+    sch: Option<SchHandler>,
+}
+
+impl ApiServer {
+    /// The server for `engine`: the common handler, and a board and a schematic handler for the documents it holds.
+    pub fn new(engine: Engine) -> ApiServer {
+        let pcb = engine.design().board.is_some().then(PcbHandler::new);
+        let sch = engine.design().schematic.is_some().then(SchHandler::new);
+        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch }
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// `KICAD_API_SERVER::handleApiEvent`: the serialized response to a serialized request. KiCad goes on after it
+    /// answers a request that does not parse, and answers again; this port stops after the first answer.
+    pub fn handle(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let header = Some(ApiResponseHeader { kicad_token: self.token.clone() });
+        let Ok(request) = ApiRequest::decode(bytes) else {
+            let response = ApiResponse { header, status: Some(bad_request("request could not be parsed")), message: None };
+            return response.encode_to_vec();
+        };
+        let token = request.header.as_ref().map_or("", |header| header.kicad_token.as_str());
+        if !token.is_empty() && token != self.token {
+            let message = "the provided kicad_token did not match this KiCad instance's token";
+            let response = ApiResponse { header, status: Some(status(ApiStatusCode::AsTokenMismatch, message)), message: None };
+            return response.encode_to_vec();
+        }
+        let result = self.dispatch(&request);
+        let response = match result {
+            Ok(mut response) => {
+                response.header = header;
+                response
+            }
+            Err(mut error) => {
+                if error.status == ApiStatusCode::AsUnhandled as i32 {
+                    let url = request.message.as_ref().map_or("", |message| message.type_url.as_str());
+                    let type_name = url.rsplit_once('/').map_or("<unparseable Any>", |(_, name)| name);
+                    error.error_message = format!("no handler available for request of type {type_name}");
+                }
+                ApiResponse { header, status: Some(error), message: None }
+            }
+        };
+        response.encode_to_vec()
+    }
+
+    /// The handler loop of `handleApiEvent`, with the checks of `API_HANDLER::Handle` that every handler makes first.
+    fn dispatch(&mut self, request: &ApiRequest) -> ApiResult {
+        let Some(message) = &request.message else {
+            return Err(bad_request("request has no inner message"));
+        };
+        let Some((_, type_name)) = message.type_url.rsplit_once('/') else {
+            return Err(bad_request("could not parse inner message type"));
+        };
+        let type_name = type_name.to_string();
+        let mut result = self.common.handle(&type_name, request, &mut self.engine);
+        if is_unhandled(&result)
+            && let Some(pcb) = &mut self.pcb
+        {
+            result = pcb.handle(&type_name, request, &mut self.engine);
+        }
+        if is_unhandled(&result)
+            && let Some(sch) = &mut self.sch
+        {
+            result = sch.handle(&type_name, request, &mut self.engine);
+        }
+        result.unwrap_or_else(|| Err(unhandled()))
+    }
+}
+
+fn is_unhandled(result: &Option<ApiResult>) -> bool {
+    match result {
+        None => true,
+        Some(Err(error)) => error.status == ApiStatusCode::AsUnhandled as i32,
+        Some(Ok(_)) => false,
+    }
+}

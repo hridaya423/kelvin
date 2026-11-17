@@ -1,6 +1,10 @@
 pub mod board;
+pub mod common;
 pub mod enums;
 pub mod nng;
+pub mod pcb;
+pub mod sch;
+pub mod server;
 pub mod utils;
 
 #[allow(clippy::all, clippy::pedantic)]

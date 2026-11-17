@@ -9,7 +9,6 @@ use kelvin_engine::pcb::text::EdaText;
 use kelvin_engine::pcb::trigo::EdaAngle;
 use kelvin_engine::pcb::units::ki_round;
 
-use prost::Message;
 
 use crate::enums::{h_align_from_proto, h_align_to_proto, line_style_from_proto, line_style_to_proto, v_align_from_proto, v_align_to_proto};
 use crate::kiapi::common::types as ct;

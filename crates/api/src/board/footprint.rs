@@ -153,7 +153,7 @@ fn unpack_vector3(v: Option<&ct::Vector3D>) -> [f64; 3] {
 
 /// `PackSheetPath` of the `KIID_PATH` that the model keeps as its text.
 fn pack_sheet_path(path: &str) -> ct::SheetPath {
-    ct::SheetPath { path: path.split('/').filter(|entry| !entry.is_empty()).map(|entry| ct::Kiid { value: entry.to_string() }).collect() }
+    ct::SheetPath { path_human_readable: String::new(), path: path.split('/').filter(|entry| !entry.is_empty()).map(|entry| ct::Kiid { value: entry.to_string() }).collect() }
 }
 
 fn unpack_sheet_path(path: &ct::SheetPath) -> String {

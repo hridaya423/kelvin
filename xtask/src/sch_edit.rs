@@ -421,7 +421,14 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
         }
         8 => vec![call("wire.connect", json!({ "document": document, "from": point(below), "to": point(below) }))],
         _ if below(2) == 0 => vec![call("schematic.annotate", json!({ "scope": "sheet", "document": document, "reset": below(2) == 0 }))],
-        _ => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
+        _ if below(2) == 0 => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
+        _ => {
+            let first = ["R1", "R?", "C2", "U1", "#PWR01"][below(5)];
+            vec![call(
+                "annotation.increment",
+                json!({ "first": first, "increment": 1 + below(3), "all_sheets": below(2) == 0, "document": document }),
+            )]
+        }
     };
     Some(calls)
 }

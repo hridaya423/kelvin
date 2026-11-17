@@ -119,6 +119,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_drag::WIRE_BREAK,
     super::sch_drag::WIRE_SLICE,
     super::sch_symbol::SYMBOL_PLACE_UNIT,
+    super::sch_annotate::ANNOTATION_INCREMENT,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

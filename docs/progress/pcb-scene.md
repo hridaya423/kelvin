@@ -104,5 +104,26 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 ## Results
 
 <!-- gate:start -->
+
+Boards run: 1 of 30. Layers: 6 pass, 1 fail.
+
+| Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
+| --- | --- | --- | --- | --- | --- |
+| CM5_MINIMA_3 | 6 | 1 | 0.9347 | 0.112 | B.SilkS |
+
+<details><summary>Per layer</summary>
+
+| Board | Layer | Result | IoU | Largest region (mm²) at (x, y) mm | Inked px ours / KiCad |
+| --- | --- | --- | --- | --- | --- |
+| CM5_MINIMA_3 | F.Cu | pass | 0.9968 | 0.000 at (74.85, 20.05) | 3615772 / 3622366 |
+| CM5_MINIMA_3 | B.Cu | pass | 0.9979 | 0.000 at (74.85, 20.05) | 3835544 / 3839334 |
+| CM5_MINIMA_3 | F.Mask | pass | 0.9958 | 0.000 at (74.85, 20.05) | 798733 / 800121 |
+| CM5_MINIMA_3 | F.SilkS | pass | 0.9869 | 0.112 at (100.30, 65.65) | 560274 / 565029 |
+| CM5_MINIMA_3 | B.SilkS | **fail** | 0.9347 | 0.109 at (94.90, 73.55) | 169500 / 181015 |
+| CM5_MINIMA_3 | F.Fab | pass | 0.9748 | 0.000 at (74.85, 20.05) | 142371 / 145615 |
+| CM5_MINIMA_3 | Edge.Cuts | pass | 0.9814 | 0.000 at (74.85, 20.05) | 22146 / 22168 |
+
+</details>
+
 <!-- gate:end -->
 

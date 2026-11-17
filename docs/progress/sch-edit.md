@@ -4,14 +4,14 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 
 ## Slice 1 (2026-11-17)
 
-The user's plan from 17:05 on 2026-11-17 integrates the work in slices. Slice 1 is every schematic command that is committed and tested, on `dev` merged at 1ebb862. No command is half written: every command in `COMMANDS` is complete and in the fuzz.
+The user's plan from 17:05 on 2026-11-17 integrates the work in slices. Slice 1 is every schematic command that is committed and tested, on `dev` merged at 1ebb862 and `dev-next` (a4b7c0d, with the properties-2 slice) merged at cb002d5. No command is half written: every command in `COMMANDS` is complete and in the fuzz.
 
-The engine has 34 commands that edit a schematic: 4 generic commands of engine-core and 30 of this stream. The command table below gives each with its KiCad actions. In the user's terms:
+The engine has 35 commands that edit a schematic: 5 generic commands (4 of engine-core, and `item.set` of properties-2) and 30 of this stream. No command of this stream is a second property-table path: `item.set` is the one path for the properties panel. The commands of this stream port KiCad actions and dialogs that are not the panel: `field.set` (the field dialog of `editReference`, `editValue`, `editFootprint`), `item.set_attribute` (the toggles `setDNP` and the exclusions, over all units), `symbol.set_fields` (the symbol fields table), `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`. The command table below gives each with its KiCad actions. In the user's terms:
 
 - Select: selection is the app's state. `item.*` commands take the ids of the selection.
 - Move: `item.move`. Drag is not ported (see "Remaining for an interactive editor").
 - Delete: `item.delete`, with KiCad's junction deletion and wire merge.
-- Properties: `field.set`, `item.set_attribute`, `symbol.set_fields`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `item.replace`.
+- Properties: `item.set` and the query `item.properties` (properties-2), `field.set`, `item.set_attribute`, `symbol.set_fields`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `item.replace`.
 - Symbols and power symbols: `symbol.place` (a power symbol is a library symbol with the power flag; it is always annotated).
 - Wires and buses: `wire.add`, `bus.add`, `line.add`, `wire.connect`, `junction.add`, `no_connect.add`, `bus_entry.add`.
 - Labels: `label.add` (local, global, hierarchical, net class flag), `label.convert`.
@@ -97,7 +97,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 
 ## Command table
 
-Counts on 2026-11-17: 34 commands edit a schematic (4 generic commands of engine-core, 30 of this stream). They bind 50 of the 226 actions of `docs/parity/03-actions-sch.md`: 28 of the 47 sch-edit rows and 22 of the 97 unassigned rows. 176 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
+Counts on 2026-11-17, after the `dev-next` merge: 35 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 30 of this stream). They bind 51 of the 226 actions of `docs/parity/03-actions-sch.md`: 29 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 22 of the 97 unassigned rows. 175 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -105,6 +105,7 @@ Counts on 2026-11-17: 34 commands edit a schematic (4 generic commands of engine
 | `item.delete` | core/commands.rs, schematic arm in core/sch_delete.rs | `common.Interactive.delete` (`SCH_EDIT_TOOL::DoDelete` with `DeleteJunction`) |
 | `item.move` | core/commands.rs (engine-core) | `eeschema.InteractiveMove.move` (generic offset; no drag, no cleanup of moved wires beyond the push hook) |
 | `item.replace` | core/commands.rs (engine-core) | none |
+| `item.set` | core/commands.rs, core/item_properties.rs (properties-2) | `eeschema.InteractiveEdit.properties` (the properties panel) |
 | `symbol.place` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeSymbol`, `placePowerSymbol` |
 | `wire.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawWires` |
 | `bus.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawBuses` |
@@ -138,7 +139,7 @@ Counts on 2026-11-17: 34 commands edit a schematic (4 generic commands of engine
 
 The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, and `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
-The 19 actions of the sch-edit rows without a command, with the reason:
+The 18 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
@@ -146,7 +147,7 @@ The 19 actions of the sch-edit rows without a command, with the reason:
 | `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. A query of the items of a connection is not written yet. |
 | `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
-| `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
+| `eeschema.InteractiveEdit.symbolProperties` | A dialog (app-tools). `item.set` binds `properties`. `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
 | `eeschema.EditorControl.incrementAnnotations` | Not ported yet. |
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
 | `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
@@ -259,6 +260,7 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 - The oracle's baseline writes every sheet file before it compares. `demos/multichannel` (KiCad 9 files) failed after any edit: in memory, a library symbol's field `Field42` comes first in the libpart; after Kelvin's save (which `kicad-cli sch upgrade` writes the same), a load puts it after the mandatory fields. The order comes from the upgrade, not from an edit, so such a project is not accepted.
 - `item.add` of a sheet copy (core-fuzz's `copy_text`) left the new sheet path without symbol instances, which KiCad's paste would add. A load then copies the first instance in file order (`CheckForMissingSymbolInstances`), and the writer sorts instances by path, so the in-memory netlist and the reload picked other references (first run: `ERC_dynamic_power_symbol_test` R201 against R301, `issue24409` R7 against R9; chunk 1 of the 2,000: 3-61 on `issue23403`, C2 against C3, after a sheet copy of the shared `shared1` into the second top-level sheet). Since 2026-11-17, `item.add` and `sheet.add` run `SCH_SHEET_PATH::AddNewSymbolInstances` for each new sheet, as `SCH_EDIT_FRAME::ChangeSheetFile` does when a new sheet uses a loaded file: an instance whose path ends with the new sheet's relative path, else the first instance (in memory order, with its own project name), else the reference field and unit. KiCad's paste instead clears the pasted references and annotates them (`updatePastedSheet`, `updatePastedSymbol`); that port is not written, so `item.add` keeps the references as the sheet dialog would. Both paths add the instances for every sheet path of the parent document, where the dialog adds them for the current sheet only.
 - `schematic.find` and `schematic.replace_all` port the plain, whole-word, and wildcard modes. The regular-expression modes, net-name search, item metadata, and the selection scope are not ported. `nextMatch` sorts candidates by position, then by `m_Uuid`. A field or a pin gets a new `m_Uuid` at each load, because the file holds none, so KiCad's order at one position changes from session to session. Kelvin breaks that tie by the owner's uuid, then by the field or pin order. `ReplaceAll` skips the sheet file name field and the intersheet references field: `SCH_FIELD::Replace` refuses both. The current sheet path of a document is its first sheet path, as for `field.set`.
+- The `dev-next` merge (cb002d5): `random_calls` in `xtask/src/core.rs` rolls 24 generic calls (with `item.set` of properties-2) and, on a schematic, 12 more that go to `fuzz_calls`, so a third of the schematic calls stay this stream's, as before. `ArgKind::Json` of properties-2 and this stream's argument kinds are both kept.
 - Process note: one append to `xtask/src/sch_edit.rs` (`fuzz_calls`) went through a shell heredoc, against the rule for this stream. Its text has no backslash, and the compiled file is as intended. The `pub(crate)` edits in `xtask/src/sch.rs` and `core.rs`, the arm in `main.rs`, and one `mut` in `eeschema_helpers.rs` went through `sed`; their diffs were read and hold no backslash. Rust edits from 2026-11-17 on use the Edit and Write tools only.
 
 ## Surprises

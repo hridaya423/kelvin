@@ -187,3 +187,20 @@ fn fillet_tracks_rounds_a_free_corner_only() {
     let tee = engine.apply_batch(&[call("board_item.fillet_tracks", json!({ "ids": ids, "radius": 1_000_000 }))]);
     assert!(tee.is_err());
 }
+
+#[test]
+fn simplify_polygons_drops_a_point_near_the_line_in_a_polygon_and_a_zone() {
+    let pts = "(pts (xy 0 0) (xy 5 0.001) (xy 10 0) (xy 10 10) (xy 0 10))";
+    let text = format!(
+        "(gr_poly {pts} (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\")) \
+         (zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) \
+         (min_thickness 0.25) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon {pts}))",
+        line_id(1),
+        line_id(2)
+    );
+    let mut engine = board("simplify", &text);
+    engine.apply_batch(&[call("board_item.simplify_polygons", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let simple = vec![V2::new(0, 0), V2::new(10_000_000, 0), V2::new(10_000_000, 10_000_000), V2::new(0, 10_000_000)];
+    assert_eq!(polygons(&engine), vec![simple.clone()]);
+    assert_eq!(engine.design().pcb().zones[0].outline[0].points, simple);
+}

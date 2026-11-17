@@ -1,9 +1,12 @@
-// Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp (HealShapes) as a command.
+// Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp (HealShapes, SimplifyPolygons) as commands.
 
+use crate::geom::shape_line_chain::simplify_points;
 use crate::kiid::Kiid;
 use crate::pcb::fix_board_shape::connect_board_shapes;
 use crate::pcb::item::Drawing;
+use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::{EdaShape, ShapeType};
+use crate::pcb::zone::{TeardropType, Zone};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -66,10 +69,7 @@ fn set_shape(commit: &mut Commit, owner: Kiid, id: Kiid, base: EdaShape) -> Resu
 /// `EDIT_TOOL::HealShapes` after the tolerance dialog's OK. The selection filter keeps segments, arcs and beziers;
 /// the ids keep their order, which stands for both the selection order and KiCad's pointer order.
 fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let tolerance = i32::try_from(args.int("tolerance"))
-        .ok()
-        .filter(|&tolerance| tolerance > 0)
-        .ok_or_else(|| CommandError::argument("tolerance", "KiCad heals with a positive tolerance only".to_string()))?;
+    let tolerance = positive_tolerance(args)?;
     let mut found: Vec<(Kiid, Kiid, EdaShape)> = Vec::new();
     for &id in args.ids("ids") {
         if found.iter().any(|(_, seen, _)| *seen == id) {
@@ -90,6 +90,90 @@ fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     connect_board_shapes(&mut shapes, tolerance);
     for ((owner, id, _), shape) in found.into_iter().zip(shapes) {
         set_shape(commit, owner, id, shape)?;
+    }
+    Ok(())
+}
+
+pub(super) const SIMPLIFY_POLYGONS: CommandDef = CommandDef {
+    name: "board_item.simplify_polygons",
+    title: "Simplify polygons",
+    description: "Removes the points of graphic polygons and zone outlines that lie within the tolerance of the line                   that skips them, as KiCad's Simplify Polygons does. Arc points stay. A polygon or zone of a                   footprint changes in its footprint. Teardrop zones and other items among the ids are left out. A                   locked item makes KiCad do nothing, so it is refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The graphic polygons and zones, on the board or in footprints.").required(),
+        ArgDef::new("tolerance", ArgKind::Integer, "The largest distance of a removed point from the new line, in nanometres.")
+            .default("3000000"),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.simplifyPolygons"],
+    run: simplify_polygons,
+};
+
+fn positive_tolerance(args: &Args) -> Result<i32, CommandError> {
+    i32::try_from(args.int("tolerance"))
+        .ok()
+        .filter(|&tolerance| tolerance > 0)
+        .ok_or_else(|| CommandError::argument("tolerance", "KiCad does nothing unless the tolerance is positive".to_string()))
+}
+
+/// `SHAPE_LINE_CHAIN::Simplify( int aTolerance )`.
+fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
+    if chain.point_count() >= 3 {
+        (chain.points, chain.shapes) = simplify_points(&chain.points, &chain.shapes, chain.closed, tolerance);
+    }
+}
+
+/// A zone that is not a teardrop, by the top-level item that holds it: itself, or its footprint.
+fn find_zone(design: &Design, id: Kiid) -> Option<Kiid> {
+    let board = design.pcb();
+    let wanted = |zone: &Zone| zone.uuid == id && zone.teardrop_type == TeardropType::None;
+    if board.zones.iter().any(wanted) {
+        return Some(id);
+    }
+    board.footprints.iter().find(|footprint| footprint.zones.iter().any(wanted)).map(|footprint| footprint.uuid)
+}
+
+fn simplify_zone(commit: &mut Commit, owner: Kiid, id: Kiid, tolerance: i32) -> Result<(), CommandError> {
+    commit.modify(DocId::Board, owner, |item| {
+        let zones = match item {
+            Item::Board(BoardItem::Zone(zone)) => std::slice::from_mut(zone),
+            Item::Board(BoardItem::Footprint(footprint)) => &mut footprint.zones[..],
+            _ => unreachable!("a zone is a board zone or a footprint's zone"),
+        };
+        for zone in zones.iter_mut().filter(|zone| zone.uuid == id) {
+            zone.outline.iter_mut().for_each(|chain| simplify_chain(chain, tolerance));
+        }
+    })
+}
+
+/// `EDIT_TOOL::SimplifyPolygons` after the tolerance dialog's OK. `SimplifyOutlines` simplifies every chain of the
+/// polygon; `HatchBorder` draws the zone's border hatch, which the file does not hold.
+fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let tolerance = positive_tolerance(args)?;
+    let mut found: Vec<(Kiid, Kiid, Option<EdaShape>)> = Vec::new();
+    for &id in args.ids("ids") {
+        if found.iter().any(|(_, seen, _)| *seen == id) {
+            continue;
+        }
+        if let Some((owner, shape)) = find_shape(commit.design(), id)
+            && shape.shape == ShapeType::Poly
+        {
+            found.push((owner, id, Some(shape.clone())));
+        } else if let Some(owner) = find_zone(commit.design(), id) {
+            found.push((owner, id, None));
+        }
+    }
+    if found.is_empty() {
+        return Err(CommandError::argument("ids", "no graphic polygon or zone among the ids".to_string()));
+    }
+    let ids: Vec<Kiid> = found.iter().map(|(_, id, _)| *id).collect();
+    refuse_locked(commit, &ids, "simplifies")?;
+    for (owner, id, shape) in found {
+        match shape {
+            Some(mut shape) => {
+                shape.poly.iter_mut().flatten().for_each(|chain| simplify_chain(chain, tolerance));
+                set_shape(commit, owner, id, shape)?;
+            }
+            None => simplify_zone(commit, owner, id, tolerance)?,
+        }
     }
     Ok(())
 }

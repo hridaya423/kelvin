@@ -83,6 +83,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit_attributes::CHANGE_TRACK_WIDTH,
     pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
     pcb_shape_edit::HEAL_SHAPES,
+    pcb_shape_edit::SIMPLIFY_POLYGONS,
     pcb_modify_lines::FILLET_LINES,
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,

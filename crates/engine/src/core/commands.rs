@@ -109,6 +109,7 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
         }
+        DocId::DrawingSheet => Err(CommandError::Refused("a drawing sheet has no item text; the ds_item commands change it".to_string())),
     }
 }
 

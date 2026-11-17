@@ -194,9 +194,9 @@ fn millimetres(name: &str, value: &Value) -> Result<f64, CommandError> {
 }
 
 fn optional_millimetres(args: &Args, name: &str) -> Result<Option<f64>, CommandError> {
-    match args.json(name) {
-        Value::Null => Ok(None),
-        value => millimetres(name, value).map(Some),
+    match args.opt_json(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => millimetres(name, value).map(Some),
     }
 }
 
@@ -334,14 +334,14 @@ fn preview_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         Some(name) => Some(PageSizeType::from_name(name).ok_or_else(|| CommandError::argument("page", format!("{name:?} is not a page type")))?),
         None => None,
     };
-    let portrait = match args.json("portrait") {
-        Value::Null => None,
-        value => Some(value.as_bool().ok_or_else(|| CommandError::argument("portrait", "expected true or false".to_string()))?),
+    let portrait = match args.opt_json("portrait") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_bool().ok_or_else(|| CommandError::argument("portrait", "expected true or false".to_string()))?),
     };
     let (width, height) = (optional_millimetres(args, "width_mm")?, optional_millimetres(args, "height_mm")?);
-    let comments = match args.json("comments") {
-        Value::Null => Vec::new(),
-        Value::Object(object) => {
+    let comments = match args.opt_json("comments") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Object(object)) => {
             let mut comments = Vec::new();
             for (key, text) in object {
                 let number = key.parse::<usize>().ok().filter(|number| (1..=9).contains(number));
@@ -351,7 +351,7 @@ fn preview_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             comments
         }
-        _ => return Err(CommandError::argument("comments", "expected an object".to_string())),
+        Some(_) => return Err(CommandError::argument("comments", "expected an object".to_string())),
     };
     commit.edit_drawing_sheet(|state| {
         let mut page = state.page;

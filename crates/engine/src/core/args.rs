@@ -129,6 +129,14 @@ impl Args {
         }
     }
 
+    pub fn opt_json(&self, name: &str) -> Option<&Value> {
+        match self.get(name) {
+            Some(ArgValue::Json(value)) => Some(value),
+            None => None,
+            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
     pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
         match self.get(name) {
             Some(ArgValue::Box(value)) => Some(*value),

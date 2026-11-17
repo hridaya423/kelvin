@@ -21,6 +21,11 @@ fn engine(name: &str) -> Engine {
     Engine::open(&scratch(name, DEFAULT_DRAWING_SHEET)).unwrap()
 }
 
+/// The page of A4 is 11693 mils, 297.0022 mm, so a point from a right or bottom corner is off the round value by that much.
+fn assert_near(found: (f64, f64), expected: (f64, f64)) {
+    assert!((found.0 - expected.0).abs() < 0.01 && (found.1 - expected.1).abs() < 0.01, "{found:?} is not near {expected:?}");
+}
+
 fn rendered(engine: &Engine) -> String {
     engine.design().render(DocId::DrawingSheet)
 }
@@ -42,8 +47,8 @@ fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
     let state = &engine.design().drawing_sheet().state;
     let item = &state.sheet.items[count];
     assert!(matches!(item.kind, DsItemKind::Segment));
-    assert_eq!((item.pos.pos.x, item.pos.pos.y), (297.0 - 10.0 - 50.0, 210.0 - 10.0 - 60.0));
-    assert_eq!((item.end.pos.x, item.end.pos.y), (297.0 - 10.0 - 80.0, 210.0 - 10.0 - 60.0));
+    assert_near((item.pos.pos.x, item.pos.pos.y), (297.0 - 10.0 - 50.0, 210.0 - 10.0 - 60.0));
+    assert_near((item.end.pos.x, item.end.pos.y), (297.0 - 10.0 - 80.0, 210.0 - 10.0 - 60.0));
     engine.undo().unwrap();
     assert_eq!(rendered(&engine), before);
     engine.redo().unwrap();
@@ -54,7 +59,8 @@ fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
 fn a_move_by_zero_and_a_set_to_the_same_value_record_nothing() {
     let mut engine = engine("noop");
     apply(&mut engine, "ds_item.move", json!({ "indexes": [3], "dx": 0, "dy": 0 }));
-    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "info", "value": engine_info(&engine, 3) }));
+    let info = engine_info(&engine, 3);
+    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "info", "value": info }));
     assert!(!engine.can_undo());
     assert!(engine.modified().is_empty());
 }
@@ -70,7 +76,7 @@ fn a_move_keeps_each_anchor() {
     apply(&mut engine, "ds_item.move", json!({ "indexes": [0], "dx": 3.0, "dy": -2.0 }));
     let after = &engine.design().drawing_sheet().state.sheet.items[0];
     assert_eq!(after.pos.anchor, before.pos.anchor);
-    assert_eq!((after.pos.pos.x, after.pos.pos.y), (before.pos.pos.x - 3.0, before.pos.pos.y + 2.0));
+    assert_near((after.pos.pos.x, after.pos.pos.y), (before.pos.pos.x - 3.0, before.pos.pos.y + 2.0));
 }
 
 #[test]
@@ -138,7 +144,8 @@ fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes()
         let Some(text) = corpus(relative) else { continue };
         let mut engine = Engine::open(&scratch("corpus", &text)).unwrap();
         let expected = DrawingSheet::parse(&text).unwrap().write();
-        apply(&mut engine, "ds_settings.set", json!({ "property": "left_margin", "value": engine.design().drawing_sheet().state.sheet.left_margin }));
+        let margin = engine.design().drawing_sheet().state.sheet.left_margin;
+        apply(&mut engine, "ds_settings.set", json!({ "property": "left_margin", "value": margin }));
         assert!(engine.save().unwrap().is_empty(), "{relative}");
         assert_eq!(rendered(&engine), expected, "{relative}");
     }

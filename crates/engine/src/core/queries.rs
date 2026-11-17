@@ -273,6 +273,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = crate::sch::write_item(item, &schematic.save_context(screen));
             (sch_item::kind(item), text, sch_item::label(item, ordinal_path), sch_item::position(item))
         }
+        DocId::DrawingSheet => unreachable!("find_one gives no drawing sheet item"),
         DocId::Board => {
             let (_, item) = design.board_items().find(|(at, _)| *at == slot).expect("find_one gives a slot of the board");
             let text = pcb_item::write_item(design.pcb(), item);

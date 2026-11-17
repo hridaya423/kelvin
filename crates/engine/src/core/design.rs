@@ -192,7 +192,7 @@ impl Design {
                 crate::sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index))
             }
             DocId::Board => crate::pcb::write_board(self.pcb()),
-            DocId::DrawingSheet => self.drawing_sheet().sheet.write(),
+            DocId::DrawingSheet => self.drawing_sheet().state.sheet.write(),
         }
     }
 
@@ -289,6 +289,7 @@ impl Design {
         self.documents().into_iter().find_map(|doc| match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
             DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
+            DocId::DrawingSheet => None,
         })
     }
 

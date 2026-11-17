@@ -2,6 +2,8 @@
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
 pub mod sg;
+#[cfg(test)]
+mod tests;
 
 use serde_json::{json, Value};
 

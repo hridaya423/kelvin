@@ -2,19 +2,34 @@
 
 pub mod barcode;
 pub mod board;
+pub mod board_bbox;
 pub mod board_connected_item;
+pub mod board_outline;
+pub mod board_stackup;
+pub mod component_class;
 pub mod connectivity;
+pub mod design_settings;
 pub mod dimension;
+pub mod drc;
 pub mod embedded;
+pub mod expr;
+pub mod export;
 pub mod footprint;
+pub mod footprint_flip;
+pub mod footprint_query;
 pub mod footprint_save;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;
 pub mod image;
 pub mod item;
+pub mod item_polygons;
 pub mod layer;
+pub mod legacy_settings;
+pub mod length_delay;
 pub mod lexer;
+pub mod net_settings;
+pub mod netclass;
 pub mod out;
 pub mod overbar;
 pub mod pad;
@@ -33,6 +48,7 @@ pub mod sort;
 pub mod table;
 pub mod target;
 pub mod text;
+pub mod text_polygons;
 pub mod textbox;
 pub mod track;
 pub mod track_geom;
@@ -106,7 +122,7 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
-    out.net_classes = Some(&board.net_classes);
+    out.legacy = Some(&board.legacy);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

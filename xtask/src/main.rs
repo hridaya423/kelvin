@@ -12,13 +12,22 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod cli;
 mod core;
 mod drawing_sheet;
+mod erc;
+mod legacy_lib;
 mod project;
 mod fab;
+mod fab_export;
+mod plot;
 mod netlist;
 mod sch;
+mod sch_scene;
 mod settings;
 mod pcb;
+mod properties;
+mod properties_sweep;
+mod pcb_scene;
 mod connectivity;
+mod drc;
 mod pns;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -33,16 +42,28 @@ fn main() -> ExitCode {
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),
         ["cli-parity"] => cli::parity(),
+        ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
+        ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
+        ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
+        ["properties-check"] => properties::check(),
+        ["properties-dump"] => properties::dump(),
+        ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
+        ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
+        ["erc-compare", rest @ ..] => erc::compare(rest),
+        ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
+        ["erc-proof", rest @ ..] => erc::proof(rest),
+        ["legacy-lib-compare", filter @ ..] => legacy_lib::compare(filter.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
+        ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pns-regressions"] => pns::regressions(),

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
-use super::board::NetClassDrills;
+use super::legacy_settings::LegacySettings;
 use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
 use super::layer::*;
 use super::lexer::{Result, Tok};
@@ -168,7 +168,7 @@ fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<Pc
 }
 
 /// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
-fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
+pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     if a == b {
         return false;
     }
@@ -246,15 +246,15 @@ impl Via {
     }
 
     /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
-    fn drill_value(&self, net_classes: &NetClassDrills, net_name: &str) -> i32 {
+    pub fn drill_value(&self, legacy: &LegacySettings, net_name: &str) -> i32 {
         match self.padstack.drill.size.x {
-            UNDEFINED_DRILL_DIAMETER => net_classes.via_drill(net_name, self.via_type == ViaType::Micro),
+            UNDEFINED_DRILL_DIAMETER => legacy.via_drill(net_name, self.via_type == ViaType::Micro),
             drill => drill,
         }
     }
 
     /// `PCB_VIA::LayerPair`.
-    fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
+    pub fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
         if self.via_type == ViaType::Through {
             return (F_CU, B_CU);
         }
@@ -566,9 +566,9 @@ impl Out<'_> {
             ViaType::Micro => self.print(" micro "),
         }
         self.print(&format!("(at {}) (size {})", xy(via.pos), iu(ps.copper_layer(F_CU).shape.size.x)));
-        let drill = match self.net_classes {
-            Some(net_classes) => via.drill_value(net_classes, self.net_name(via.net)),
-            None => via.drill_value(&NetClassDrills::default(), ""),
+        let drill = match self.legacy {
+            Some(legacy) => via.drill_value(legacy, self.net_name(via.net)),
+            None => via.drill_value(&LegacySettings::default(), ""),
         };
         self.print(&format!("(drill {})", iu(drill)));
         for (key, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {

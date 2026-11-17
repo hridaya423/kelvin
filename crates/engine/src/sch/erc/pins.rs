@@ -1,0 +1,174 @@
+// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestPinToPin) with ERC_SCH_PIN_CONTEXT of
+// eeschema/erc/erc_sch_pin_context.cpp.
+
+use std::cmp::Ordering;
+
+use crate::sch::connectivity::items::{ItemId, ItemType};
+use crate::sch::lib_symbol::{PinType, str_num_cmp};
+use crate::sch::std_sort;
+
+use super::Erc;
+use super::describe::pin_type_text;
+use super::item::{ErcCode, ErcItem};
+use super::settings::{ErcSettings, PinError};
+
+fn driving(kind: PinType, power_net: bool) -> bool {
+    if power_net {
+        kind == PinType::PowerOut
+    } else {
+        matches!(kind, PinType::Output | PinType::PowerOut | PinType::Passive | PinType::TriState | PinType::Bidi)
+    }
+}
+
+/// An `ERC_SCH_PIN_CONTEXT`: a pin item on a sheet.
+#[derive(Clone, Copy)]
+struct PinContext {
+    pin: ItemId,
+    sheet: usize,
+}
+
+impl Erc<'_, '_> {
+    /// `ERC_TESTER::TestPinToPin`.
+    pub(super) fn test_pin_to_pin(&mut self) {
+        let graph = &self.netlist.graph;
+        let design = self.netlist.design;
+        let mut markers = Vec::new();
+        for (_, subgraphs) in graph.net_map.iter() {
+            let mut pins: Vec<PinContext> = Vec::new();
+            let mut has_noconnect = false;
+            for &sg in subgraphs {
+                let subgraph = &graph.subgraphs[sg];
+                if subgraph.no_connect.is_some() {
+                    has_noconnect = true;
+                }
+                for &id in &subgraph.items {
+                    if graph.table.items[id].ty == ItemType::Pin {
+                        pins.push(PinContext { pin: id, sheet: subgraph.sheet });
+                    }
+                }
+            }
+            let reference = |context: &PinContext| {
+                let item = &graph.table.items[context.pin];
+                design.symbol_ref(item.screen, design.symbol(item.screen, item.index), context.sheet, false)
+            };
+            let number = |context: &PinContext| graph.table.items[context.pin].pin.as_ref().expect("a pin item has pin data").number.clone();
+            let keys: Vec<(String, String)> = pins.iter().map(|p| (reference(p), number(p))).collect();
+            let mut order: Vec<usize> = (0..pins.len()).collect();
+            std_sort::sort_by(&mut order, |&a, &b| {
+                let ordering = str_num_cmp(&keys[a].0, &keys[b].0).then_with(|| str_num_cmp(&keys[a].1, &keys[b].1));
+                ordering == Ordering::Less
+            });
+            let pins: Vec<PinContext> = order.into_iter().map(|i| pins[i]).collect();
+            let data = |context: &PinContext| graph.table.items[context.pin].pin.as_ref().expect("a pin item has pin data");
+            let kind = |context: &PinContext| data(context).electrical;
+
+            let mut needs_driver: Option<usize> = None;
+            let mut needs_driver_type = PinType::Unspecified;
+            let mut has_driver = false;
+            let mut power_in_pins_needing_drivers = Vec::new();
+            let power_net = pins.iter().any(|p| kind(p) == PinType::PowerIn);
+            let mut mismatches: Vec<(usize, usize, PinError)> = Vec::new();
+            let mut mismatch_counts: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+
+            for ref_index in 0..pins.len() {
+                let ref_pin = &pins[ref_index];
+                let ref_type = kind(ref_pin);
+                if matches!(ref_type, PinType::Input | PinType::PowerIn) {
+                    if ref_type == PinType::PowerIn {
+                        power_in_pins_needing_drivers.push(ref_index);
+                    }
+                    let upgrade = match needs_driver {
+                        None => true,
+                        Some(current) => {
+                            (!data(&pins[current]).visible && data(ref_pin).visible)
+                                || (power_net != (needs_driver_type == PinType::PowerIn) && power_net == (ref_type == PinType::PowerIn))
+                        }
+                    };
+                    if upgrade {
+                        needs_driver = Some(ref_index);
+                        needs_driver_type = ref_type;
+                    }
+                }
+                has_driver |= driving(ref_type, power_net);
+                for test_index in ref_index + 1..pins.len() {
+                    let test_pin = &pins[test_index];
+                    if graph.is_stacked(ref_pin.pin, test_pin.pin) && ref_pin.sheet == test_pin.sheet {
+                        continue;
+                    }
+                    let test_type = kind(test_pin);
+                    has_driver |= driving(test_type, power_net);
+                    let erc = self.settings.pin_map_value(ref_type, test_type);
+                    if erc != PinError::Ok && self.settings.is_test_enabled(ErcCode::PinToPinWarning) {
+                        mismatches.push((ref_index, test_index, erc));
+                        mismatch_counts.insert(ref_index, ErcSettings::pin_type_weight(ref_type));
+                        mismatch_counts.insert(test_index, ErcSettings::pin_type_weight(test_type));
+                    }
+                }
+            }
+
+            let mut descending: Vec<(usize, usize)> = mismatch_counts.into_iter().map(|(index, count)| (count, index)).collect();
+            descending.sort_by_key(|&(count, _)| std::cmp::Reverse(count));
+            for (_, pin_index) in descending {
+                if mismatches.is_empty() {
+                    break;
+                }
+                let pin = &pins[pin_index];
+                let position = graph.table.items[pin.pin].start;
+                let mut nearest: Option<(usize, PinError)> = None;
+                let mut smallest = f64::INFINITY;
+                mismatches.retain(|&(a, b, erc)| {
+                    let other = if a == pin_index {
+                        b
+                    } else if b == pin_index {
+                        a
+                    } else {
+                        return true;
+                    };
+                    if pin.sheet != pins[other].sheet {
+                        if smallest.is_infinite() {
+                            nearest = Some((other, erc));
+                        }
+                    } else {
+                        let other_position = graph.table.items[pins[other].pin].start;
+                        let distance = f64::hypot(f64::from(other_position.x - position.x), f64::from(other_position.y - position.y));
+                        if smallest.is_infinite() || distance < smallest {
+                            smallest = distance;
+                            nearest = Some((other, erc));
+                        }
+                    }
+                    false
+                });
+                if let Some((other, erc)) = nearest {
+                    let other = &pins[other];
+                    let code = if erc == PinError::Warning { ErcCode::PinToPinWarning } else { ErcCode::PinToPinError };
+                    let message = format!("Pins of type {} and {} are connected", pin_type_text(kind(pin)), pin_type_text(kind(other)));
+                    let item = ErcItem::new(code)
+                        .items(Some(graph.item_ref(pin.pin)), Some(graph.item_ref(other.pin)))
+                        .sheet_specific(pin.sheet)
+                        .sheets(pin.sheet, Some(other.sheet))
+                        .message(message);
+                    markers.push((item, position, design.sheets[pin.sheet].screen));
+                }
+            }
+
+            if let Some(needs) = needs_driver
+                && !has_driver
+                && !has_noconnect
+            {
+                let code = if power_net { ErcCode::PowerpinNotDriven } else { ErcCode::PinNotDriven };
+                if self.settings.is_test_enabled(code) {
+                    let mark = match power_in_pins_needing_drivers.first() {
+                        Some(&first) if power_net => first,
+                        _ => needs,
+                    };
+                    let context = &pins[mark];
+                    let item = ErcItem::new(code).item(graph.item_ref(context.pin)).sheet_specific(context.sheet).sheets(context.sheet, None);
+                    markers.push((item, graph.table.items[context.pin].start, design.sheets[context.sheet].screen));
+                }
+            }
+        }
+        for (item, position, screen) in markers {
+            self.add_marker(item, position, screen);
+        }
+    }
+}

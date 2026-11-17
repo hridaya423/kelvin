@@ -28,6 +28,24 @@ State on `dev` since the router-placers merge (2026-11-17):
 
 - The router's board adapter holds a small port of `drc_engine.cpp` for a board without custom rules: `crates/engine/src/router/pns_kicad_iface/drc_engine.rs` (`DesignSettings`, `NetClass`, implicit rules, `eval_rules`, `match_dp_suffix`, `query_worst_constraint`) and `net_settings.rs` (`get_effective_net_class`, wildcard patterns only). Read them before you write step 1 and step 3, and take what is correct. Write the full engine in `crates/engine/src/pcb/drc/` and the settings in `crates/engine/src/pcb/`; do not extend the router's copy and do not edit files under `crates/engine/src/router/` (the router-tuning stream works there now). The router-board stream later makes the adapter call your engine and deletes the copy; give it the interface it needs (`eval_rules` for one or two items by constraint type, the worst constraint, the biggest clearance) in your progress file.
 
+State on `dev` since the properties and router-tuning merges (2026-11-17):
+
+- `crates/engine/src/properties/` is on `dev` (`docs/progress/properties.md`). 216 getters or setters are not finished (`properties::incomplete()`); the stream `properties-2` finishes them. If a rule expression needs one of them, list the property in your progress file; do not port it in `drc`.
+- `crates/engine/src/pcb/length_delay/` is on `dev` (the length and delay calculation with tuning profiles); `matched_length` of part 3 uses it.
+
+State on `dev` since the drc-engine merge (2026-11-17, part 1 finished: `drc-compare` 300 boards equal, 0 different; all 300 boards take 381 s in release):
+
+- Run DRC: `DrcBoard::load(path)`, then `rebuild_connectivity()`, `expr_board()`, and `engine(&expr)`. `run::run_tests(&engine, &expr, &state, RunOptions)` returns the markers in report order. `job::run(&Job)` is the whole `kicad-cli pcb drc`.
+- A provider is `pub fn run(&mut DrcRun) -> bool` in its own file, put into its existing slot of `registry::PROVIDERS`; `cargo xtask drc-compare` then covers its codes. It gets the rules (`engine.eval_rules`, `eval_hole_proxy_rules`, `query_worst_constraint`), the markers (`run.item(...)`, `report_violation` with the error limits), the messages (the `format_msg` family), `for_each_geometry_item`, the caches (`caches.copper_item_tree`, `copper_zone_tree`, `max_clearance`), `DrcRtree`, the geometry on `ExprBoard`, and `describe::{item_position, item_description}`.
+- Read `docs/progress/drc-engine.md` first: it has the oracle type table (53 types with counts and boards), the tie rule for `unconnected_items`, the decisions, and the run history.
+- Build directories (they replace the ones named in parts 2 and 3): `drc-clearance` uses `D:/kelvin/target-drc-engine`; `drc-misc` uses `D:/kelvin/target-erc`.
+- For `drc-misc`: the footprint property "Component Class" reads only the classes stored in the file, not the ones that rules assign (`component_classes_drc.kicad_dru` needs them); `CheckNetTies` is not ported (it needs hit tests); the track-on-post-machined-layer check ignores counterbore and countersink depth (`pad_geom.rs`, `track_geom.rs`; the stackup distances are not ported); `schematic_parity` reads the schematic through `engine::sch::netlist` (on `dev`), and the `sync` stream (`docs/briefs/sync.md`) will call your provider for its `sync.status` query, so give it one public function that returns the differences as data.
+- For both: the `zones` stream runs at the same time and owns the zone fill; `zone_connections` and `sliver_checker` are empty slots that need filled zones. Check the boards with the fills stored in the file, as the oracle did (no refill was asked for).
+- Speed: `demos/vme-wren` takes 68.5 s because connectivity is built twice and triangulates the zone fills on one thread. Do not change connectivity code; list what you measure.
+
+Machine state since the Windows restart at 16:27 on 2026-11-17: memory is no longer the tight resource (commit limit 79.7 GB, about 55 GB free with ten streams); **drive D is**: about 20 GB free. Therefore your build directory is not a new one. Use the directory that this block names; it holds the cache of a finished stream. Delete your own scratch output under `D:/kelvin/oracle/<stream>/` when a gate no longer needs it. Never use `cargo clean` on a directory that is not yours.
+
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Part 1: stream `drc-engine`

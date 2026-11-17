@@ -9,3 +9,5 @@ publish = false
 kelvin-engine.workspace = true
 kelvin-cli = { path = "../crates/cli" }
 serde_json.workspace = true
+miniz_oxide = "0.8"
+png = "0.18"

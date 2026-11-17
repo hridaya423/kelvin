@@ -42,6 +42,24 @@ State on `dev` since the router-placers merge (2026-11-17). It changes your scop
 - The geometry of a new track has no KiCad 10 oracle: `kicad-cli` has no router command. Your `route-oracle` gate (KiCad's DRC on the routed board) is therefore the gate that counts. If you find a cheap way to record fresh KiCad 10 logs (a build of `qa/tools/pns` is not available on this machine), write it down; do not build KiCad.
 - Remaining from this brief without change: steps 2 to 6, and both command levels.
 
+State on `dev` since the router-tuning merge (2026-11-17):
+
+- The diff-pair placer and the three meander placers are in the router (`pns_diff_pair_placer.rs`, `pns_meander_placer.rs`, `pns_meander_skew_placer.rs`, `pns_dp_meander_placer.rs`); `Router::start_routing` builds them by mode. The length and delay calculation is `crates/engine/src/pcb/length_delay/`; the adapter's length side is `pns_kicad_iface/length.rs`. `docs/progress/router-tuning.md` has the API and the kept KiCad behaviour.
+- Left for you by that stream: composite netclasses in `pns_kicad_iface/net_settings.rs` (then remove the field-copy step in the test loader `load_issue23550`); a via that the router places has no length record, because `KicadIface::add_item` does not change the board yet; the adapter builds its tuning items without connectivity, so a caller that wants a whole-board length passes the connectivity; delay is tested on hand-made data only, because no fixture has a time-domain tuning profile (make one board with such a profile in KiCad's file format by hand and compare with `kicad-cli pcb drc` length results if a rule can show it).
+- Lifted adapter rejections: netclass tuning profiles are read; the members of a generator are locked at sync.
+
+State on `dev` since the drc-engine merge (2026-11-17):
+
+- Run DRC: `DrcBoard::load(path)`, then `rebuild_connectivity()`, `expr_board()`, and `engine(&expr)`. `run::run_tests(&engine, &expr, &state, RunOptions)` returns the markers in report order. `job::run(&Job)` is the whole `kicad-cli pcb drc`.
+- A provider is `pub fn run(&mut DrcRun) -> bool` in its own file, put into its existing slot of `registry::PROVIDERS`; `cargo xtask drc-compare` then covers its codes. It gets the rules (`engine.eval_rules`, `eval_hole_proxy_rules`, `query_worst_constraint`), the markers (`run.item(...)`, `report_violation` with the error limits), the messages (the `format_msg` family), `for_each_geometry_item`, the caches (`caches.copper_item_tree`, `copper_zone_tree`, `max_clearance`), `DrcRtree`, the geometry on `ExprBoard`, and `describe::{item_position, item_description}`.
+- Read `docs/progress/drc-engine.md` first: it has the oracle type table (53 types with counts and boards), the tie rule for `unconnected_items`, the decisions, and the run history.
+- Replace the adapter's small copy (`pns_kicad_iface/drc_engine.rs`, `net_settings.rs`) with the real engine. Build the `ExprBoard` and the engine once per board state. After an edit, call `engine.clear_clearance_cache()` and `ExprBoard::increment_time_stamp()`. Rebuild the `ExprBoard` when items move, because its shape caches hold the old geometry. Query clearance with `engine.eval_rules(board, DrcConstraintType::Clearance, Some(a), Some(b), layer)`. For collisions, insert the edited items into a `DrcRtree` and call `query_colliding` with `caches.max_clearance`.
+- The pcb-edit stream is not merged yet (branch `t3/pcb-edit-commands`; it adds the board edit commands in `crates/engine/src/core/`). Read its progress file on that branch (`git show t3/pcb-edit-commands:docs/progress/pcb-edit.md`) before you add router commands, so that your commands follow its argument conventions; do not copy its code.
+- Build directory (it replaces the one named above): `D:/kelvin/target-router-tuning`.
+
+Machine state since the Windows restart at 16:27 on 2026-11-17: memory is no longer the tight resource (commit limit 79.7 GB, about 55 GB free with ten streams); **drive D is**: about 20 GB free. Therefore your build directory is not a new one. Use the directory that this block names; it holds the cache of a finished stream. Delete your own scratch output under `D:/kelvin/oracle/<stream>/` when a gate no longer needs it. Never use `cargo clean` on a directory that is not yours.
+
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

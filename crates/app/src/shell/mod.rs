@@ -616,12 +616,12 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         )
 }
 
-fn left(s: &State) -> Option<El> {
+fn left(s: &State, room: f32) -> Option<El> {
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
     match (s.ui.view, &s.sheets) {
-        (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s) } else { layers_panel::collapsed(s) }),
+        (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
         (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
         _ => None,
     }
@@ -658,7 +658,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
-            .children(left(s).map(|l| l.pin(Some(e), Some(below_top), None, None)))
+            .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
             .child(right(s).pin(None, Some(below_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }

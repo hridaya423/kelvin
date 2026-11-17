@@ -130,9 +130,16 @@ fn svg_image_pixels(text: &str) -> String {
     out
 }
 
-/// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
-/// width, so a different item order with the same content gives the same elements.
+/// The drawing elements of an SVG without their style groups, sorted. The groups follow the order in which items set
+/// colour and width, so a different item order with the same content gives the same elements.
 fn svg_elements(text: &str) -> Vec<String> {
+    let mut elements = svg_element_list(text);
+    elements.sort();
+    elements
+}
+
+/// The drawing elements of an SVG without their style groups, in file order.
+pub fn svg_element_list(text: &str) -> Vec<String> {
     let mut elements = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {
@@ -146,7 +153,6 @@ fn svg_elements(text: &str) -> Vec<String> {
             elements.push(tag);
         }
     }
-    elements.sort();
     elements
 }
 

@@ -131,3 +131,22 @@ DXF nosheet (demos). Kelvin output goes to `D:/kelvin/plot-out/<variant>/<format
 - Library pins are always dangling, so a symbol's bounding box includes a 15 mil circle at each pin end; this decides which
   symbols `SCH_SCREEN::Plot` plots twice.
 - MSVC evaluates function arguments right to left: in the DXF BLOCKS section, ENDBLK gets the handle before BLOCK's.
+
+# Stream `plot-2`
+
+Branch `t3/plot-item-order`. Build directory `D:/kelvin/target-plot-2`. Build `-p kelvin-engine -p kelvin-cli -p xtask -j 4`.
+Reduction scripts (Python, outside the repo): `D:/kelvin/oracle/plot-2/tools/` (`sexp.py` splits a `.kicad_sch` into
+top-level blocks, `run.py` plots with both tools and classifies, `reduce.py` runs ddmin over the items of a child sheet).
+
+## Part 1: the item order
+
+- Tool: `cargo xtask plot-order <root.kicad_sch> <kicad page.svg>` prints, per item type, Kelvin's plot order beside
+  KiCad's (read back from the SVG: the first element of the item's foreground pass that occurs once in KiCad's file) and
+  the first index where they differ. `sch::plot::plot_order` exposes the collection and sort of `SCH_SCREEN::Plot`.
+- Measured: `slow_gpio` as a one-sheet project plots `Equal`. As the child of a root that holds only its sheet (root UUID
+  and sheet UUID kept, so the symbol instances resolve), it plots `Order`. So the difference needs the instance data.
+- Checked by reading: `SCH_SCREEN::Plot` uses `std::sort`, not a stable sort; the port already runs a port of MSVC's
+  `std::sort` (`geom/stl_sort.rs`), which matches MSVC 14.44 `_Sort_unchecked`, `_Partition_by_median_guess_unchecked`,
+  `_Insertion_sort_unchecked` and the heap functions. `thirdparty/rtree` Insert, split, `PickBranch`, the spherical volume
+  in `double`, `RemoveRect` with its re-insert stack, and the iterator match the port. `SCH_SYMBOL_T` is 70 in KiCad 10.0.8,
+  Kelvin uses 80 (a constant shift of the type axis: it cannot change the tree).

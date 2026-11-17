@@ -426,49 +426,66 @@ fn plot_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &
     }
 }
 
-/// `SCH_SCREEN::Plot`.
-pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
+/// The screen item indices in the order that `SCH_SCREEN::Plot` plots them.
+pub struct PlotOrder {
+    pub bitmaps: Vec<usize>,
+    /// Plotted twice: the background pass, then the foreground pass.
+    pub other: Vec<usize>,
+    /// The symbols that overlap another symbol, plotted again on top.
+    pub overlapping: Vec<usize>,
+    pub junctions: Vec<usize>,
+}
+
+/// The collection and sort of `SCH_SCREEN::Plot`.
+pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
     let screen = ctx.screen();
     let tree = tree::ScreenTree::at_plot(ctx);
-    let mut junctions = Vec::new();
-    let mut bitmaps = Vec::new();
-    let mut other: Vec<&SchItem> = Vec::new();
-    let mut overlapping = Vec::new();
+    let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
     for index in tree.items() {
         let item = &screen.items[index];
         match item {
-            SchItem::Junction(_) => junctions.push(item),
-            SchItem::Bitmap(_) => bitmaps.push(item),
-            _ => other.push(item),
+            SchItem::Junction(_) => order.junctions.push(index),
+            SchItem::Bitmap(_) => order.bitmaps.push(index),
+            _ => order.other.push(index),
         }
         if let SchItem::Symbol(symbol) = item {
             let bbox = bbox::item_bbox(&SchItem::Symbol(tree::plotted_symbol(symbol, ctx)), true, ctx);
             if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
-                overlapping.push(symbol);
+                order.overlapping.push(index);
             }
         }
     }
-    crate::geom::stl_sort::sort_by(&mut other, |a, b| {
-        let (a, b) = (plot_sort_key(a), plot_sort_key(b));
+    crate::geom::stl_sort::sort_by(&mut order.other, |&a, &b| {
+        let (a, b) = (plot_sort_key(&screen.items[a]), plot_sort_key(&screen.items[b]));
         if a.0 == b.0 { a.1 > b.1 } else { a.0 > b.0 }
     });
-    for item in &bitmaps {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, true, ctx);
+    order
+}
+
+/// One item as `SCH_SCREEN::Plot` plots it in one pass: the line width, then the item.
+pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &PlotContext) {
+    plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
+    plot_item(plotter, item, background, ctx);
+}
+
+/// `SCH_SCREEN::Plot`.
+pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
+    let items = &ctx.screen().items;
+    let order = plot_order(ctx);
+    for &index in &order.bitmaps {
+        plot_screen_item(plotter, &items[index], true, ctx);
     }
-    for item in &other {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, true, ctx);
+    for &index in &order.other {
+        plot_screen_item(plotter, &items[index], true, ctx);
     }
-    for item in &other {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, false, ctx);
+    for &index in &order.other {
+        plot_screen_item(plotter, &items[index], false, ctx);
     }
-    for symbol in overlapping {
+    for &index in &order.overlapping {
+        let SchItem::Symbol(symbol) = &items[index] else { unreachable!("an overlapping item is a symbol") };
         symbol::plot_overlapping_symbol(plotter, symbol, ctx);
     }
-    for item in &junctions {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, false, ctx);
+    for &index in &order.junctions {
+        plot_screen_item(plotter, &items[index], false, ctx);
     }
 }

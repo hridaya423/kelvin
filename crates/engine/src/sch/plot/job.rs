@@ -30,8 +30,8 @@ use crate::settings::settings_manager::SettingsManager;
 
 use super::resolve::FieldOwner;
 use super::{
-    Connectivity, EeschemaDrawingDefaults, NetClassStyle, PageSizeSelect, PlotContext, ProjectInfo, SchPlotOpts, SchRenderSettings,
-    SchematicSettings, plot_screen,
+    Connectivity, EeschemaDrawingDefaults, NetClassStyle, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
+    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_item,
 };
 
 const KICAD_VERSION: &str = "10.0.8";
@@ -369,9 +369,8 @@ impl SchPlotSession {
         plotter.end_plot();
     }
 
-    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
-    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
-        let ctx = self.context(sheet_index);
+    /// The plotter of `plotOneSheetSVG` after `StartPlot`.
+    fn svg_plotter(&self, ctx: &PlotContext, file: &Path) -> SvgPlotter {
         let actual_page = screen_page(ctx.screen());
         let (plot_page, scale) = self.plot_page(&actual_page);
         let mut plotter = SvgPlotter::new();
@@ -384,8 +383,35 @@ impl SchPlotSession {
         let clock = Clock::utc_now();
         plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot(&ctx.sheet().page_number);
-        self.plot_sheet_content(&mut plotter, &ctx, &actual_page);
+        plotter
+    }
+
+    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
+    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
+        let ctx = self.context(sheet_index);
+        let mut plotter = self.svg_plotter(&ctx, file);
+        self.plot_sheet_content(&mut plotter, &ctx, &screen_page(ctx.screen()));
         std::mem::take(&mut plotter.base.out)
+    }
+
+    /// The plot order of a sheet, and the SVG that each screen item writes in the background and in the foreground
+    /// pass of `SCH_SCREEN::Plot`, by item index.
+    pub fn svg_item_passes(&self, sheet_index: usize) -> (PlotOrder, Vec<[String; 2]>) {
+        let ctx = self.context(sheet_index);
+        let mut plotter = self.svg_plotter(&ctx, Path::new(""));
+        let passes = ctx
+            .screen()
+            .items
+            .iter()
+            .map(|item| {
+                [true, false].map(|background| {
+                    let start = plotter.base.out.len();
+                    plot_screen_item(&mut plotter, item, background, &ctx);
+                    String::from_utf8_lossy(&plotter.base.out[start..]).into_owned()
+                })
+            })
+            .collect();
+        (plot_order(&ctx), passes)
     }
 
     /// `SCH_PLOTTER::plotOneSheetPS`, returning the file contents. The plotter gets the schematic's page; the

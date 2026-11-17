@@ -223,7 +223,7 @@ impl PdfPlotter {
         self.out(&s);
         self.close_pdf_object();
         self.page_stream_handle = -1;
-        let action_handle = self.emit_go_to_page(page_handle);
+        let mut action_handle = self.emit_go_to_page(page_handle);
         let mut parent_node = 0;
         if !self.parent_page_name.is_empty() {
             let mut nodes = vec![0];
@@ -244,8 +244,8 @@ impl PdfPlotter {
                 let top_right = self.iu_to_pdf_user_space(bbox.end());
                 let bottom_left = V2::new(clamp_to_i32(bottom_left.x), clamp_to_i32(bottom_left.y));
                 let top_right = V2::new(clamp_to_i32(top_right.x), clamp_to_i32(top_right.y));
-                let action = self.emit_go_to_rect(page_handle, bottom_left, top_right);
-                self.add_outline_node(group_node, action, &reference);
+                action_handle = self.emit_go_to_rect(page_handle, bottom_left, top_right);
+                self.add_outline_node(group_node, action_handle, &reference);
             }
             let mut children = std::mem::take(&mut self.outline_nodes[group_node].children);
             let nodes = &self.outline_nodes;

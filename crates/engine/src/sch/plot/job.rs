@@ -2,7 +2,7 @@
 // plotOneSheetSVG, createPSFiles, plotOneSheetPS, createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
 // InitRenderSettings).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -18,18 +18,22 @@ use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::font::strings::{ExpandFlags, expand_text_vars};
+use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::eeschema_helpers::load_schematic;
+use crate::sch::label::LabelKind;
 use crate::sch::common::KiidPath;
 use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num};
-use crate::sch::screen::Screen;
+use crate::sch::screen::{SchItem, Screen};
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
 use crate::settings::layer_ids::*;
 use crate::settings::settings_manager::SettingsManager;
 
 use super::nets::{default_net_class_style, plot_connectivity};
-use super::resolve::FieldOwner;
+use super::label::label_shown_text;
+use super::resolve::{FieldOwner, project_var};
 use super::{
     Connectivity, EeschemaDrawingDefaults, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
     SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_item,
@@ -59,6 +63,10 @@ impl fmt::Display for SchPlotError {
 pub struct SchPlotSession {
     pub schematic: Schematic,
     pub project: ProjectInfo,
+    /// The variables that `ExpandEnvVarSubstitutions` reads.
+    pub environment: Environment,
+    /// `SCHEMATIC::GetPageRefsMap`: the virtual page numbers on which each global label's shown text occurs.
+    pub page_refs: BTreeMap<String, BTreeSet<usize>>,
     pub settings: SchematicSettings,
     pub render: SchRenderSettings,
     pub connectivity: Connectivity,
@@ -114,6 +122,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
     let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
     session.connectivity = connectivity;
+    session.page_refs = session.recompute_intersheet_refs();
     Ok(session)
 }
 
@@ -217,6 +226,8 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         schematic,
         sheet_list,
         project: project_info,
+        environment: project.map_or_else(Environment::from_process, |project| project.environment),
+        page_refs: BTreeMap::new(),
         settings,
         render,
         connectivity: Connectivity { default_net_class, items: HashMap::new() },
@@ -294,10 +305,38 @@ impl SchPlotSession {
             settings: &self.settings,
             render: &self.render,
             connectivity: &self.connectivity,
+            page_refs: &self.page_refs,
             opts: &self.opts,
             project: &self.project,
             sheet_list: &self.sheet_list,
         }
+    }
+
+    /// `SCHEMATIC::RecomputeIntersheetRefs`, the page references map.
+    fn recompute_intersheet_refs(&self) -> BTreeMap<String, BTreeSet<usize>> {
+        let mut page_refs: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        for sheet in 0..self.schematic.hierarchy.len() {
+            let ctx = self.context(sheet);
+            for item in &ctx.screen().items {
+                if let SchItem::Label(label) = item
+                    && label.kind == LabelKind::Global
+                {
+                    page_refs.entry(label_shown_text(label, &ctx)).or_default().insert(ctx.sheet().virtual_page_number);
+                }
+            }
+        }
+        page_refs
+    }
+
+    /// `ResolveUriByEnvVars` with the schematic's project.
+    fn uri_resolver(&self) -> Box<dyn Fn(&str) -> String> {
+        let project = self.project.clone();
+        let environment = self.environment.clone();
+        Box::new(move |uri| {
+            let resolver = |token: &mut String| project_var(&project, token);
+            let uri = expand_text_vars(uri, Some(&resolver), ExpandFlags { for_uri: true, ..ExpandFlags::default() }, 0);
+            environment.expand(&uri, false)
+        })
     }
 
     pub fn plot_sheets(&self) -> Vec<usize> {
@@ -488,6 +527,7 @@ impl SchPlotSession {
         let root_screen = &self.schematic.screens[self.schematic.top_levels[0].screen].screen;
         plotter.base.title = self.context(0).expand_project_text(&root_screen.title_block.title);
         plotter.creation_date = pdf_date(unix_seconds());
+        plotter.resolve_uri = self.uri_resolver();
         for (i, index) in self.plot_sheets().into_iter().enumerate() {
             let ctx = self.context(index);
             let len = ctx.sheet().path.0.len();

@@ -14,7 +14,7 @@ pub(crate) mod sheet;
 mod symbol;
 mod text;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::sch::{bbox, tree};
 
@@ -325,6 +325,7 @@ pub struct PlotContext<'a> {
     pub settings: &'a SchematicSettings,
     pub render: &'a SchRenderSettings,
     pub connectivity: &'a Connectivity,
+    pub page_refs: &'a BTreeMap<String, BTreeSet<usize>>,
     pub opts: &'a SchPlotOpts,
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],

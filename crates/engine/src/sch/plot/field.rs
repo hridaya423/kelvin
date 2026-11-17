@@ -155,4 +155,12 @@ pub fn plot_field_text(
     attributes.angle = Angle::from_degrees(orient.as_degrees());
     attributes.multiline = false;
     plotter.plot_text(text_pos, &color, text, &attributes, Some(font), &ctx.settings.font_metrics, None);
+    if field.id == FieldId::IntersheetRefs
+        && let FieldOwner::Label(label) = owner
+    {
+        let hrefs: Vec<String> = ctx.intersheet_ref_pages(label).iter().map(|page| format!("#{page}")).collect();
+        let mut bbox = field_bounding_box(field, text, owner, ctx);
+        bbox.move_by(super::label::schematic_text_offset(label, ctx));
+        plotter.hyperlink_menu(bbox, &hrefs);
+    }
 }

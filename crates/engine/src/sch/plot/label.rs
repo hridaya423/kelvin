@@ -88,9 +88,14 @@ fn rotate_for_spin(point: V2, spin: SpinStyle) -> V2 {
 
 /// `SCH_LABEL_BASE::GetShownText`.
 pub fn label_shown_text(label: &Label, ctx: &PlotContext) -> String {
+    label_shown_text_at(label, ctx, 0)
+}
+
+/// `SCH_LABEL_BASE::GetShownText` at recursion depth `depth`.
+pub fn label_shown_text_at(label: &Label, ctx: &PlotContext, depth: i32) -> String {
     let mut text = crate::font::strings::unescape_string(&label.text.text);
     if text.contains("${") || text.contains("@{") {
-        let resolver = |token: &mut String| -> bool { ctx.resolve_label_token(label, token, 1) };
+        let resolver = |token: &mut String| -> bool { ctx.resolve_label_token(label, token, depth + 1) };
         text = ctx.resolve_text(&text, &resolver, 0);
     }
     crate::font::strings::restore_escaped_markers(&text)

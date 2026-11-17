@@ -129,12 +129,15 @@ impl PlotContext<'_> {
         self.schematic.screens[parent.screen].screen.sheets().find(|sheet| sheet.uuid == uuid)
     }
 
-    /// `SCH_SHEET_PATH::PathHumanReadable( false )` of the current path.
+    /// `SCH_SHEET_PATH::PathHumanReadable()` of the current path: the short root name `/`, then the sheet names. With
+    /// several top-level sheets the path names its top-level sheet too.
     pub fn path_human_readable(&self) -> String {
         let len = self.sheet().path.0.len();
-        let top = self.prefix_entry(1).map(|entry| entry.screen).unwrap_or(self.sheet().screen);
-        let stem = self.schematic.screens[top].file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut s = format!("{stem}/");
+        let mut s = String::from("/");
+        if self.schematic.top_levels.len() > 1 && len > 0 {
+            s.push_str(&self.sheet_name(1));
+            s.push('/');
+        }
         for i in 2..=len {
             if let Some(sheet) = self.prefix_sheet(i) {
                 s.push_str(&unescape_string(sheet.name()));

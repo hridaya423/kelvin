@@ -13,7 +13,7 @@ use super::super::State;
 use super::super::chrome::surface;
 use super::super::model::Units;
 use super::grid::{self, Anchor, Snapper};
-use super::{canvas, screen, world};
+use super::{screen, world};
 use crate::theme::text as ty;
 
 const MAX_TICK_DENSITY: f64 = 10.0;
@@ -165,7 +165,7 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     let color = c.accent;
     let (o, e) = (screen(s, origin), screen(s, end));
     let mut shape = Shape::new().line(o, e, 1.0, LineCap::Butt, color);
-    let pixels_per_iu = canvas(s).points_per_nm;
+    let pixels_per_iu = super::canvas(s).points_per_nm;
     let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
     let length = dx.hypot(dy);
     let mut labels = Vec::new();
@@ -175,7 +175,7 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
         let (space, major, mid) = tick_format(pixels_per_iu, units);
         let ticks = (length / space).ceil() as i64;
         let minor = MINOR_TICK as f32;
-        let viewport = canvas(s).viewport();
+        let viewport = super::canvas(s).viewport();
         for i in 0..ticks {
             let distance = (space * i as f64 * pixels_per_iu) as f32;
             let p = [o[0] + along[0] * distance, o[1] + along[1] * distance];

@@ -65,6 +65,11 @@ impl ApiServer {
         &self.token
     }
 
+    /// The identifier that the board handler gave the open board, the `parent` of its top-level items.
+    pub fn board_uuid(&self) -> Option<Kiid> {
+        self.pcb.as_ref().map(|pcb| pcb.board_uuid)
+    }
+
     /// `KICAD_API_SERVER::handleApiEvent`: the serialized response to a serialized request. KiCad goes on after it
     /// answers a request that does not parse, and answers again; this port stops after the first answer.
     pub fn handle(&mut self, bytes: &[u8]) -> Vec<u8> {

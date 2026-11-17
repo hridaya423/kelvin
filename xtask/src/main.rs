@@ -29,6 +29,7 @@ mod pcb_scene;
 mod connectivity;
 mod drc;
 mod pns;
+mod api;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pns-regressions"] => pns::regressions(),
+        ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

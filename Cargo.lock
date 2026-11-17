@@ -1496,6 +1496,7 @@ dependencies = [
 name = "kelvin-cli"
 version = "0.0.0"
 dependencies = [
+ "kelvin-api",
  "kelvin-engine",
  "serde",
  "serde_json",
@@ -4589,10 +4590,13 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "kelvin-api",
  "kelvin-cli",
  "kelvin-engine",
  "miniz_oxide 0.8.9",
  "png 0.18.1",
+ "prost",
+ "prost-types",
  "serde_json",
 ]
 

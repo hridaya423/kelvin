@@ -29,7 +29,7 @@ Run 1 (b7f9072, before the tie rule): boards equal 250, different 50, no oracle 
 
 Run 2 (f3f29a9): boards equal 299, different 1, no oracle 6, errors 1; 371 unconnected-items ties (connectivity-compare reports 352 + 19 = 371). Every type count equal on both sides. The difference: `qa/data/pcbnew/issue25580`, a teardrop zone without a stored uuid, which KiCad and the port each give a random uuid at load. The gate now leaves out a uuid that the board file does not store, as it did for the board itself (bbc325a).
 
-Run 3 (bbc325a), output `D:/kelvin/tmp/drc-compare-3.txt`: **boards equal 300, different 0**, no oracle 6, errors 1; 371 unconnected-items ties.
+Run 3 (bbc325a), output not kept: **boards equal 300, different 0**, no oracle 6, errors 1; 371 unconnected-items ties.
 
 | Type | Ours | KiCad |
 | --- | --- | --- |

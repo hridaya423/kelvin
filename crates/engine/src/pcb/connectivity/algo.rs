@@ -11,7 +11,6 @@ use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::item::{Drawing, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
 use crate::pcb::layer::*;
 use crate::pcb::pad::ZoneLayerOverride;
-use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
@@ -41,16 +40,9 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
 }
 
-/// A zone's fill on one layer as a kimath polygon set, triangulated as `ZONE::CacheTriangulation` does.
-pub fn zone_fill_poly_set(zone: &Zone, layer: PcbLayerId) -> ShapePolySet {
-    let mut poly = ShapePolySet::new();
-    if let Some(fill) = zone.fills.get(&layer) {
-        for outline in &fill.outlines {
-            let mut chain = geom_chain(outline);
-            chain.set_closed(true);
-            poly.add_outline(&chain);
-        }
-    }
+/// A zone's fill on one layer, triangulated as `BOARD::CacheTriangulation` leaves it before `CONNECTIVITY_DATA::Build`.
+fn zone_fill_poly_set(zone: &Zone, layer: PcbLayerId) -> ShapePolySet {
+    let mut poly = zone.fill_poly_set(layer);
     poly.cache_triangulation(true, false);
     poly
 }

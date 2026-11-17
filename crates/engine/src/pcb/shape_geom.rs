@@ -1,12 +1,17 @@
-// Port of KiCad 10.0.8 common/eda_shape.cpp (makeEffectiveShapes, getBoundingBox, computeArcBBox, GetRadius, getCenter, GetRectCorners) and pcbnew/pcb_shape.cpp (GetConnectionPoints, GetEffectiveShape, GetWidth).
+// Port of KiCad 10.0.8 common/eda_shape.cpp (makeEffectiveShapes, TransformShapeToPolygon, getBoundingBox, computeArcBBox, GetRadius, getCenter, GetRectCorners) and pcbnew/pcb_shape.cpp (GetConnectionPoints, GetEffectiveShape, GetWidth).
 
 use std::collections::BTreeSet;
 
 use crate::font::bezier;
 use crate::geom::box2::Box2I;
+use crate::geom::convert_basic_shapes_to_polygon::{
+    transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon, transform_ring_to_polygon,
+    transform_round_chamfered_rect_to_polygon,
+};
+use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
 use crate::geom::roundrect::RoundRect;
-use crate::geom::shape::Shape as GeomShape;
+use crate::geom::shape::{ErrorLoc, Shape as GeomShape};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_compound::ShapeCompound;
@@ -240,6 +245,108 @@ impl EdaShape {
             }
         }
         shapes
+    }
+
+    /// `EDA_SHAPE::TransformShapeToPolygon` without the hatching, as `PCB_SHAPE::TransformShapeToPolygon` calls it.
+    pub fn transform_shape_to_polygon(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool) {
+        let solid_fill = self.is_solid_fill() || self.is_hatched_fill() || proxy;
+        let width = self.width() + 2 * clearance;
+        match self.shape {
+            ShapeType::Circle => {
+                let r = self.radius();
+                if solid_fill {
+                    transform_circle_to_polygon(buffer, self.shape_center(error), r + width / 2, error, error_loc);
+                } else {
+                    transform_ring_to_polygon(buffer, self.shape_center(error), r, width, error, error_loc);
+                }
+            }
+            ShapeType::Rectangle if self.corner_radius > 0 => {
+                let (w, h) = (self.end.x - self.start.x, self.end.y - self.start.y);
+                if solid_fill {
+                    let position = self.bounding_box(error).centre();
+                    transform_round_chamfered_rect_to_polygon(
+                        buffer,
+                        position,
+                        V2::new(w.abs(), h.abs()),
+                        GeomAngle::degrees(0.0),
+                        self.corner_radius,
+                        0.0,
+                        0,
+                        width / 2,
+                        error,
+                        error_loc,
+                    );
+                } else {
+                    let rr = RoundRect::new(ShapeRect::from_pos_size(self.start, w, h), self.corner_radius, false);
+                    let mut poly = ShapePolySet::new();
+                    rr.transform_to_polygon(&mut poly, error);
+                    let mut outline = poly.coutline(0).clone();
+                    outline.set_closed(true);
+                    let mut arcs_handled = BTreeSet::new();
+                    for ii in 0..outline.segment_count() {
+                        if outline.is_arc_segment(ii as usize) {
+                            let arc_index = outline.arc_index(ii as usize) as usize;
+                            if arcs_handled.insert(arc_index) {
+                                let arc = outline.arc(arc_index);
+                                transform_arc_to_polygon(buffer, arc.p0(), arc.arc_mid(), arc.p1(), width, error, error_loc);
+                            }
+                        } else {
+                            let seg = outline.csegment(ii);
+                            transform_oval_to_polygon(buffer, seg.a, seg.b, width, error, error_loc, 0);
+                        }
+                    }
+                }
+            }
+            ShapeType::Rectangle => {
+                let pts = self.rect_corners();
+                if solid_fill {
+                    buffer.new_outline();
+                    for pt in pts {
+                        buffer.append(pt, -1, -1);
+                    }
+                }
+                if width > 0 || !solid_fill {
+                    for i in 0..4 {
+                        transform_oval_to_polygon(buffer, pts[i], pts[(i + 1) % 4], width, error, error_loc, 0);
+                    }
+                }
+            }
+            ShapeType::Arc => transform_arc_to_polygon(buffer, self.start, self.arc_mid(), self.end, width, error, error_loc),
+            ShapeType::Segment => transform_oval_to_polygon(buffer, self.start, self.end, width, error, error_loc, 0),
+            ShapeType::Poly => {
+                if !self.is_poly_shape_valid() {
+                    return;
+                }
+                for outline in self.poly.iter().filter_map(|p| p.first()) {
+                    if solid_fill {
+                        let mut tmp = ShapePolySet::new();
+                        tmp.new_outline();
+                        for &pt in &outline.points {
+                            tmp.append(pt, -1, -1);
+                        }
+                        if width > 0 {
+                            let mut inflate = width / 2;
+                            if error_loc == ErrorLoc::Outside {
+                                inflate += error;
+                            }
+                            tmp.inflate(inflate, CornerStrategy::RoundAllCorners, error, false);
+                        }
+                        buffer.append_set(&tmp);
+                    } else {
+                        let chain = geom_chain(outline);
+                        for jj in 0..chain.segment_count() {
+                            let seg = chain.csegment(jj);
+                            transform_oval_to_polygon(buffer, seg.a, seg.b, width, error, error_loc, 0);
+                        }
+                    }
+                }
+            }
+            ShapeType::Bezier => {
+                for pair in self.bezier_points(error).windows(2) {
+                    transform_oval_to_polygon(buffer, pair[0], pair[1], width, error, error_loc, 0);
+                }
+            }
+        }
     }
 
     fn arc_angles(&self) -> (EdaAngle, EdaAngle) {

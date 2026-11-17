@@ -1,9 +1,12 @@
-// Port of KiCad 10.0.8 pcbnew/board_connected_item.cpp (GetNetCode, SetNetCode) and pcbnew/netinfo_list.cpp (FindNet, the orphaned net), for the items that connectivity holds.
+// Port of KiCad 10.0.8 pcbnew/board_connected_item.cpp (GetNetCode, SetNetCode), pcbnew/netinfo_list.cpp (FindNet, the orphaned net) and pcbnew/zone.cpp (HitTestFilledArea), for the items that connectivity holds.
 
+use crate::geom::shape::ShapeRef;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::board::Board;
+use super::shape_geom::geom_chain;
 use super::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use super::layer::{Lset, PcbLayerId};
 use super::pad::Pad;
@@ -179,5 +182,36 @@ impl Board {
             ItemRef::Pad { footprint, .. } => Some(footprint as usize),
             _ => None,
         }
+    }
+
+    /// `HitTest( aPosition, aAccuracy )` of an item that is not a zone. A copper shape tests its effective shape.
+    pub fn item_hit_test(&self, item: ItemRef, position: V2, accuracy: i32) -> bool {
+        match self.item(item) {
+            Item::Pad(pad) => pad.hit_test(position, accuracy, self.design.max_error),
+            Item::Track(track) => track.hit_test(position, accuracy),
+            Item::Via(via) => via.hit_test(position, accuracy),
+            Item::Shape(shape) => {
+                ShapeRef::Compound(&shape.effective_shape(self.design.max_error)).collide_point(position, accuracy, None, None)
+            }
+            Item::Zone(_) => panic!("a zone hit test names its layer"),
+        }
+    }
+}
+
+impl Zone {
+    /// `ZONE::GetFilledPolysList( aLayer )`: each filled polygon of the file is one outline.
+    pub fn fill_poly_set(&self, layer: PcbLayerId) -> ShapePolySet {
+        let mut poly = ShapePolySet::new();
+        for outline in self.fills.get(&layer).into_iter().flat_map(|f| f.outlines.iter()) {
+            let mut chain = geom_chain(outline);
+            chain.set_closed(true);
+            poly.add_outline(&chain);
+        }
+        poly
+    }
+
+    /// `ZONE::HitTestFilledArea` for a zone that is not a rule area.
+    pub fn hit_test_filled_area(&self, layer: PcbLayerId, position: V2, accuracy: i32) -> bool {
+        self.fills.contains_key(&layer) && self.fill_poly_set(layer).contains(position, -1, accuracy, false)
     }
 }

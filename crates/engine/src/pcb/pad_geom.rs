@@ -1,9 +1,13 @@
-// Port of KiCad 10.0.8 pcbnew/pad.cpp (BuildEffectiveShapes, buildEffectiveShape, GetEffectiveShape, GetEffectiveHoleShape, GetBoundingBox, ShapePos, IsOnCopperLayer, IsBackdrilledOrPostMachined, IsFreePad), pcbnew/pad.h (ConditionallyFlashed, IsOnLayer) and pcbnew/padstack.cpp (EffectiveLayerFor, RoundRectRadius, ForEachUniqueLayer).
+// Port of KiCad 10.0.8 pcbnew/pad.cpp (BuildEffectiveShapes, buildEffectiveShape, GetEffectiveShape, GetEffectiveHoleShape, TransformShapeToPolygon, MergePrimitivesAsPolygon, GetBoundingRadius, HitTest, GetBoundingBox, ShapePos, IsOnCopperLayer, IsBackdrilledOrPostMachined, IsFreePad), pcbnew/pad.h (ConditionallyFlashed, IsOnLayer) and pcbnew/padstack.cpp (EffectiveLayerFor, RoundRectRadius, ForEachUniqueLayer).
 
 use std::collections::BTreeMap;
 
 use crate::geom::box2::Box2I;
-use crate::geom::convert_basic_shapes_to_polygon::transform_round_chamfered_rect_to_polygon;
+use crate::geom::convert_basic_shapes_to_polygon::{
+    transform_circle_to_polygon, transform_circle_to_polygon_min_segs, transform_oval_to_polygon,
+    transform_round_chamfered_rect_to_polygon, transform_trapezoid_to_polygon,
+};
+use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape as GeomShape};
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_compound::ShapeCompound;
@@ -14,7 +18,7 @@ use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::trigo::rotate_point;
 use crate::geom::util::ki_round;
-use crate::geom::V2;
+use crate::geom::{V2, V2L};
 
 use super::board::Board;
 use super::layer::*;
@@ -161,6 +165,13 @@ impl Pad {
             bbox.merge(&shape.bbox(0));
             layers.insert(layer, shape);
         }
+        let hole = self.effective_hole_shape();
+        bbox.merge(&hole.bbox(0));
+        PadShapes { layers, hole, bbox }
+    }
+
+    /// `PAD::GetEffectiveHoleShape`.
+    pub fn effective_hole_shape(&self) -> ShapeSegment {
         let drill = &self.padstack.drill;
         let half_size = drill.size / 2.0;
         let (half_width, mut half_len) = if drill.shape == DrillShape::Circle {
@@ -170,9 +181,132 @@ impl Pad {
             (w, V2::new(half_size.x - w, half_size.y - w))
         };
         rotate_point(&mut half_len, geom_angle(self.padstack.orientation));
-        let hole = ShapeSegment::new(self.pos - half_len, self.pos + half_len, half_width * 2);
-        bbox.merge(&hole.bbox(0));
-        PadShapes { layers, hole, bbox }
+        ShapeSegment::new(self.pos - half_len, self.pos + half_len, half_width * 2)
+    }
+
+    /// `PAD::TransformShapeToPolygon`.
+    pub fn transform_shape_to_polygon(
+        &self,
+        buffer: &mut ShapePolySet,
+        layer: PcbLayerId,
+        mut clearance: i32,
+        max_error: i32,
+        error_loc: ErrorLoc,
+    ) {
+        const PAD_MIN_SEG_PER_CIRCLE_COUNT: i32 = 16;
+        let props = &self.padstack.copper_layer(layer).shape;
+        let (dx, dy) = (props.size.x / 2, props.size.y / 2);
+        let pos = self.shape_pos(layer);
+        let orientation = geom_angle(self.padstack.orientation);
+        match props.shape {
+            PadShape::Circle | PadShape::Oval => {
+                if dx == dy || props.shape == PadShape::Circle {
+                    transform_circle_to_polygon_min_segs(buffer, pos, dx + clearance, max_error, error_loc, PAD_MIN_SEG_PER_CIRCLE_COUNT);
+                } else {
+                    let half_width = dx.min(dy);
+                    let mut delta = V2::new(dx - half_width, dy - half_width);
+                    rotate_point(&mut delta, orientation);
+                    let width = (half_width + clearance) * 2;
+                    transform_oval_to_polygon(buffer, pos - delta, pos + delta, width, max_error, error_loc, PAD_MIN_SEG_PER_CIRCLE_COUNT);
+                }
+            }
+            PadShape::Trapezoid | PadShape::Rectangle => {
+                let (ddx, ddy) = if props.shape == PadShape::Trapezoid {
+                    (props.trapezoid_delta_size.x / 2, props.trapezoid_delta_size.y / 2)
+                } else {
+                    (0, 0)
+                };
+                let mut outline = ShapePolySet::new();
+                transform_trapezoid_to_polygon(&mut outline, pos, props.size, orientation, ddx, ddy, clearance, max_error, error_loc);
+                buffer.append_set(&outline);
+            }
+            PadShape::ChamferedRect | PadShape::RoundRect => {
+                let do_chamfer = props.shape == PadShape::ChamferedRect;
+                let mut outline = ShapePolySet::new();
+                transform_round_chamfered_rect_to_polygon(
+                    &mut outline,
+                    pos,
+                    props.size,
+                    orientation,
+                    self.padstack.round_rect_radius(layer),
+                    if do_chamfer { props.chamfered_rect_ratio } else { 0.0 },
+                    if do_chamfer { props.chamfered_rect_positions } else { 0 },
+                    clearance,
+                    max_error,
+                    error_loc,
+                );
+                buffer.append_set(&outline);
+            }
+            PadShape::Custom => {
+                let mut outline = self.merge_primitives_as_polygon(layer, max_error, error_loc);
+                outline.rotate(orientation, V2::default());
+                outline.move_by(pos);
+                if clearance > 0 || error_loc == ErrorLoc::Outside {
+                    if error_loc == ErrorLoc::Outside {
+                        clearance += max_error;
+                    }
+                    outline.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+                    outline.fracture(true);
+                } else if clearance < 0 {
+                    outline.inflate(clearance, CornerStrategy::AllowAcuteCorners, max_error, false);
+                    outline.fracture(true);
+                }
+                buffer.append_set(&outline);
+            }
+        }
+    }
+
+    /// `PAD::MergePrimitivesAsPolygon`: the anchor shape and the primitives at the origin, unrotated.
+    fn merge_primitives_as_polygon(&self, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+        let copper = self.padstack.copper_layer(layer);
+        let pad_size = copper.shape.size;
+        let mut merged = ShapePolySet::new();
+        if copper.shape.anchor_shape == PadShape::Rectangle {
+            merged.add_outline(&ShapeRect::new(-pad_size.x / 2, -pad_size.y / 2, pad_size.x, pad_size.y).outline());
+        } else {
+            transform_circle_to_polygon(&mut merged, V2::default(), pad_size.x / 2, max_error, error_loc);
+        }
+        let mut polyset = ShapePolySet::new();
+        for primitive in copper.custom_shapes.iter().filter(|p| !p.proxy) {
+            primitive.shape.base.transform_shape_to_polygon(&mut polyset, 0, max_error, error_loc, false);
+        }
+        polyset.simplify();
+        if polyset.outline_count() > 0 {
+            merged.boolean_add(&polyset);
+            merged.fracture(true);
+        }
+        merged
+    }
+
+    /// `PAD::GetBoundingRadius`: the farthest `ERROR_OUTSIDE` polygon vertex, or half the drill.
+    pub fn bounding_radius(&self, max_error: i32) -> i32 {
+        let mut radius = 0;
+        for layer in self.padstack.unique_layers() {
+            let mut poly = ShapePolySet::new();
+            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Outside);
+            for cnt in 0..poly.outline_count() {
+                for &pt in poly.coutline(cnt).cpoints() {
+                    radius = radius.max((pt - self.pos).euclidean_norm());
+                }
+            }
+        }
+        let drill = self.padstack.drill.size;
+        radius.max(ki_round(drill.x as f64 / 2.0)).max(ki_round(drill.y as f64 / 2.0))
+    }
+
+    /// `PAD::HitTest( aPosition, aAccuracy )`.
+    pub fn hit_test(&self, position: V2, accuracy: i32, max_error: i32) -> bool {
+        let delta = V2L::from(position - self.pos);
+        let bounding_radius = (self.bounding_radius(max_error) + accuracy) as i64;
+        if delta.squared_euclidean_norm() > bounding_radius * bounding_radius {
+            return false;
+        }
+        let contains = self.padstack.unique_layers().into_iter().any(|layer| {
+            let mut poly = ShapePolySet::new();
+            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
+            poly.contains(position, -1, accuracy, false)
+        });
+        contains || self.effective_hole_shape().collide_point(position, accuracy, None, None)
     }
 
     /// `PAD::buildEffectiveShape`.

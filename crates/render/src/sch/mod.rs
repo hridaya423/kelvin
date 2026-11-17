@@ -13,9 +13,11 @@ mod painter;
 mod pins;
 mod settings;
 mod shapes;
+mod sheets;
 mod stroke;
 mod symbols;
 mod text;
+mod textboxes;
 
 pub use build::{build_sheet_scene, ItemHandles, SheetScene, SCH_LAYER_ORDER};
 pub use context::SheetContext;

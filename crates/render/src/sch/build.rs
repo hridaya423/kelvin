@@ -18,6 +18,9 @@ use super::inputs::Connectivity;
 use super::painter::Painter;
 use super::settings::{SchRenderSettings, SchematicSettings};
 use super::shapes::shape_view_layers;
+use super::sheets::SHEET_LAYERS;
+use super::textboxes::{text_box_view_layers, TABLE_LAYERS};
+use super::context::Owner;
 use super::symbols::SYMBOL_LAYERS;
 
 /// `SCH_LAYER_ORDER`: the first layer draws on top.
@@ -165,6 +168,9 @@ impl Painter<'_> {
             SchItem::Label(_) => vec![LAYER_DANGLING, LAYER_DEVICE, LAYER_NETCLASS_REFS, LAYER_FIELDS, LAYER_SELECTION_SHADOWS],
             SchItem::Shape(shape) => shape_view_layers(shape, LAYER_NOTES),
             SchItem::RuleArea(_) => vec![LAYER_RULE_AREAS, LAYER_NOTES_BACKGROUND, LAYER_SELECTION_SHADOWS],
+            SchItem::Sheet(_) => SHEET_LAYERS.to_vec(),
+            SchItem::TextBox(text_box) => text_box_view_layers(text_box, LAYER_NOTES),
+            SchItem::Table(_) => TABLE_LAYERS.to_vec(),
             _ => Vec::new(),
         }
     }
@@ -178,6 +184,9 @@ impl Painter<'_> {
             SchItem::Text(text) => self.draw_text(out, index, text, layer),
             SchItem::Label(label) => self.draw_label(out, index, label, layer),
             SchItem::Shape(shape) => self.draw_shape(out, index, shape, shape.uuid, LAYER_NOTES, layer, false),
+            SchItem::Sheet(sheet) => self.draw_sheet(out, index, sheet, layer),
+            SchItem::TextBox(text_box) => self.draw_text_box(out, index, text_box, Owner::Page, LAYER_NOTES, layer, false, false),
+            SchItem::Table(table) => self.draw_table(out, index, table, layer),
             SchItem::RuleArea(area) => self.draw_shape(out, index, &area.polyline, item.uuid(), LAYER_RULE_AREAS, layer, false),
             _ => {}
         }

@@ -526,7 +526,7 @@ impl Painter<'_> {
     }
 
     /// `draw( SCH_HIERLABEL )` for a sheet pin, which its sheet draws.
-    pub fn draw_sheet_pin(&self, out: &mut Vec<Prim>, item: usize, pin: &SheetPin, layer: i32) {
+    pub fn draw_sheet_pin(&self, out: &mut Vec<Prim>, item: usize, pin: &SheetPin, layer: i32, dimmed: bool) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         if self.settings.is_printing && shadows {
             return;
@@ -539,7 +539,7 @@ impl Painter<'_> {
             return;
         }
         let key = ColorKey::Label { text: color4d(pin.text.color), net: self.conn.net(pin.uuid).color.clone() };
-        let color = self.render_color(&key, LAYER_HIERLABEL, state, shadows, false, true);
+        let color = self.render_color(&key, LAYER_HIERLABEL, state, shadows, dimmed, true);
         if layer == LAYER_DANGLING {
             if self.dangling.is_label_dangling(pin.uuid) {
                 let width = mils_to_iu(f64::from(DANGLING_SYMBOL_SIZE / 2));
@@ -568,7 +568,7 @@ impl Painter<'_> {
             text: &pin.text,
             shown: self.sheet.text_shown(&pin.text.text, Owner::Page),
             uuid: pin.uuid,
-            dimmed: false,
+            dimmed,
             offset: self.schematic_text_offset(TextKind::SheetPin, &pin.text, pin.shape),
         };
         self.draw_sch_text(out, item, layer, &t);

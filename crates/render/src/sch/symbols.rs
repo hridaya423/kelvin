@@ -25,6 +25,7 @@ use super::painter::Painter;
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
 use super::shapes::{mirror_shape, move_shape, rotate_shape_ccw, shape_bounding_box, shape_view_layers};
 use super::text::{is_fields_layer, text_box, text_item, FieldOwner, TextDraw, TextKind};
+use super::textboxes::text_box_view_layers;
 
 /// `SYMBOL::ViewGetLayers` for a schematic symbol.
 pub const SYMBOL_LAYERS: [i32; 10] = [
@@ -82,10 +83,7 @@ impl Placed {
         match self {
             Placed::Shape(s) => shape_view_layers(s, LAYER_DEVICE),
             Placed::Text(t) => vec![if t.private { LAYER_PRIVATE_NOTES } else { LAYER_DEVICE }, LAYER_SELECTION_SHADOWS],
-            Placed::TextBox(t) => {
-                let shape = Shape { fill: t.fill, private: t.private, ..Shape::new(ShapeKind::Rectangle, t.uuid) };
-                shape_view_layers(&shape, LAYER_DEVICE)
-            }
+            Placed::TextBox(t) => text_box_view_layers(t, LAYER_DEVICE),
             Placed::Pin(_) => vec![LAYER_DANGLING, LAYER_DEVICE, LAYER_SELECTION_SHADOWS, LAYER_OP_CURRENTS, LAYER_PINNAM, LAYER_PINNUM],
         }
     }
@@ -493,7 +491,7 @@ impl Painter<'_> {
                             };
                             self.draw_sch_text(out, item, layer, &t);
                         }
-                        Placed::TextBox(_) => {}
+                        Placed::TextBox(text_box) => self.draw_text_box(out, item, text_box, Owner::Symbol(symbol, cached), LAYER_DEVICE, layer, dnp, false),
                         Placed::Pin(pin) => self.draw_pin(out, item, pin, parent, layer, dnp),
                     }
                 }

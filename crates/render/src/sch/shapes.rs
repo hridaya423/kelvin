@@ -225,7 +225,7 @@ pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
 }
 
 /// `EDA_SHAPE::MakeEffectiveShapesForStroking`, the outline only. A rounded rectangle gives its polygon as one chain.
-fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
+pub fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
     match shape.kind {
         ShapeKind::Arc => vec![StrokeShape::Arc { center: shape.arc_center, start: shape.start, end: shape.end }],
         ShapeKind::Circle => vec![StrokeShape::Arc { center: shape.start, start: shape.end, end: shape.end }],

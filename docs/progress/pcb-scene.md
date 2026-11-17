@@ -21,7 +21,7 @@ How it works:
 
 1. Copy the board and its `.kicad_pro` to `D:/kelvin/oracle/pcb-scene/<board>/`.
 2. Run `kicad-cli pcb export svg --mode-multi --black-and-white --exclude-drawing-sheet --page-size-mode 1 --drill-shape-opt 0` once per board for all seven layers. The SVG files are kept in `svg/` and reused.
-3. Run `pcb_snap --plot --mono --pitch 25 --margin 8 --layers L`. Copper layers add `--holes`. The pitch is 25 µm, raised so that the long side is at most 6000 px (jetson-agx-thor-baseboard: 31 µm; microwave: 48.7 µm). `pcb_snap` prints the exact view box.
+3. Run `pcb_snap --plot --mono --pitch 25 --margin 8 --layers L`. Copper layers add `--holes`. The pitch is 25 µm, raised so that the long side is at most 6000 px (jetson-agx-thor-baseboard: 30 µm; microwave: 48.7 µm). `pcb_snap` prints the exact view box.
 4. Rewrite the SVG root element to that view box at that pixel size. Screenshot it with headless Edge, with a profile in `%TMP%/edge-pcb-scene` that is deleted after the run. The page and the screenshot are kept; when the page is unchanged, the next run reuses the screenshot.
 5. Threshold both images at 128. Report the IoU of inked pixels, and the largest 4-connected region of differing pixels. Only pixels whose four neighbours also differ count, so 1-pixel boundary slivers from anti-aliasing are not counted as a region.
 6. A layer passes at IoU >= 0.97 and a largest region <= 0.5 mm². A diff PNG is written next to the SVG: red is ours only, blue is KiCad only.
@@ -208,7 +208,7 @@ Every failing layer so far is a thin-line layer (silkscreen, fab, edge cuts). On
 2. **KiCad SVG plotter bug.** `CM5_MINIMA_3` B.SilkS, largest region 0.109 mm² at (94.90, 73.55) mm: a footprint circle with radius 0.06 mm and width 0.25 mm. `SVG_PLOTTER::Circle` (`common/plotters/SVG_plotter.cpp:454`) switches a circle whose diameter is less than its width to a filled circle of radius r + w/2 = 0.185 mm, but it has already written the group style (`fill:none`, stroke 0.25), so the SVG shows a ring from 0.06 to 0.31 mm. The board editor (`PCB_PAINTER`) and our painter draw the intended disc of radius 0.185 mm.
 
 3. **Features below the raster's resolution.** `microwave` F.SilkS (IoU 0.0000, ours 0 px, KiCad 54 px, largest region 0.001 mm²): the layer holds only four footprints' fields `POLY` and `VAL**`, 0.0762 mm high, with the pen clamped to 0.019 mm. The board spans 293 mm, so the pitch is 48.7 µm: the strokes are 0.39 pixels wide and the glyphs 1.6 pixels high. Our coverage stays under 50 % in every pixel, and Skia's pushes 54 pixels over it. At a 25 µm pitch (`pcb_snap --view 202.95,116.95,203.45,117.45 --pitch 25 --plot --mono --layers F.SilkS`) we draw the text, with coverage up to 76 %, and a close view shows both fields.
-4. The coarser pitch on large boards widens cause 1: on `jetson-agx-thor-baseboard` (31 µm pitch) F.SilkS, B.SilkS, and F.Fab have IoU 0.84 to 0.87, but match 0.9999 or higher and regions of 0.003 mm² or less.
+4. The coarser pitch on large boards widens cause 1: on `jetson-agx-thor-baseboard` (30 µm pitch) F.SilkS, B.SilkS, and F.Fab have IoU 0.84 to 0.87, but match 0.9999 or higher and regions of 0.003 mm² or less.
 
 The thresholds stay at IoU >= 0.97 and region <= 0.5 mm².
 

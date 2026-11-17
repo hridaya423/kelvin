@@ -126,16 +126,16 @@ impl SimModel {
             self.set_param_value(ii, value, notation);
             return Ok(());
         }
-        if let Some(info) = model_info(get_model_type(self.get_type())) {
-            if let Some(alias) = info.model_params.iter().find(|p| p.matches(name)) {
-                let target = (0..count).find(|&ii| {
-                    let info = &self.get_param(ii).info;
-                    info.category != Category::Superfluous && info.id == alias.id
-                });
-                if let Some(ii) = target {
-                    self.set_param_value(ii, value, notation);
-                    return Ok(());
-                }
+        if let Some(info) = model_info(get_model_type(self.get_type()))
+            && let Some(alias) = info.model_params.iter().find(|p| p.matches(name))
+        {
+            let target = (0..count).find(|&ii| {
+                let info = &self.get_param(ii).info;
+                info.category != Category::Superfluous && info.id == alias.id
+            });
+            if let Some(ii) = target {
+                self.set_param_value(ii, value, notation);
+                return Ok(());
             }
         }
         if self.can_silently_ignore_param(name) {

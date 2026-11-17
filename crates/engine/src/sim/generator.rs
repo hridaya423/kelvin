@@ -231,10 +231,10 @@ impl<'a> SpiceGenerator<'a> {
                 if spice_code.is_empty() {
                     spice_code = model.spice_code.clone();
                 }
-                if spice_code.is_empty() {
-                    if let Some(base) = model.get_base_model() {
-                        spice_code = base.spice_code.clone();
-                    }
+                if spice_code.is_empty()
+                    && let Some(base) = model.get_base_model()
+                {
+                    spice_code = base.spice_code.clone();
                 }
                 let mut nameless = item.clone();
                 nameless.ref_name.clear();

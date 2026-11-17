@@ -268,10 +268,8 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
             params_info.text = model_line_params;
             params_info.add_to(symbol, SIM_PARAMS_FIELD);
         }
-        if model_from_value_field {
-            if let Some(value) = value_field(symbol) {
-                value.set_text("${SIM.NAME}");
-            }
+        if model_from_value_field && let Some(value) = value_field(symbol) {
+            value.set_text("${SIM.NAME}");
         }
     } else if inferred_model {
     } else if internal_model {
@@ -282,10 +280,8 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
         if !params_info.is_empty() {
             params_info.add_to(symbol, SIM_PARAMS_FIELD);
         }
-        if model_from_value_field {
-            if let Some(value) = value_field(symbol) {
-                value.set_text("${SIM.PARAMS}");
-            }
+        if model_from_value_field && let Some(value) = value_field(symbol) {
+            value.set_text("${SIM.PARAMS}");
         }
     } else {
         if device.is_empty() && lib.is_empty() {
@@ -296,10 +292,8 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
         device_info_.text = device_info(DeviceType::Spice).field_value.to_string();
         device_info_.add_to(symbol, SIM_DEVICE_FIELD);
         params_info.add_to(symbol, SIM_PARAMS_FIELD);
-        if model_from_value_field {
-            if let Some(value) = value_field(symbol) {
-                value.set_text("${SIM.PARAMS}");
-            }
+        if model_from_value_field && let Some(value) = value_field(symbol) {
+            value.set_text("${SIM.PARAMS}");
         }
         if pin_map_info.is_empty() {
             sort_source_pins(&mut source_pins);
@@ -314,11 +308,11 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
 /// The fixes of a symbol that already has KiCad 7 fields.
 fn migrate_current_fields(symbol: &mut Symbol, existing_subtype_field: Option<String>) {
     let mut existing_subtype = existing_subtype_field.clone().unwrap_or_default().to_uppercase();
-    if existing_subtype == "POT" {
-        if let Some(pins) = field_mut(symbol, SIM_PINS_FIELD) {
-            let pin_map = pins.text.text.replace("=+", "=r1").replace("=-", "=r0");
-            pins.set_text(&pin_map);
-        }
+    if existing_subtype == "POT"
+        && let Some(pins) = field_mut(symbol, SIM_PINS_FIELD)
+    {
+        let pin_map = pins.text.text.replace("=+", "=r1").replace("=-", "=r0");
+        pins.set_text(&pin_map);
     }
     if existing_subtype.starts_with("RAND") {
         existing_subtype = existing_subtype_field.unwrap_or_default().to_uppercase();

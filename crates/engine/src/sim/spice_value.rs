@@ -34,7 +34,7 @@ impl SpiceValueFormat {
     }
 
     /// `SPICE_VALUE_FORMAT::ToString`.
-    pub fn to_string(&self) -> String {
+    pub fn to_format_string(&self) -> String {
         format!("{}{}", self.precision.clamp(0, 9), self.range)
     }
 

@@ -150,7 +150,9 @@ impl KicadIface<'_> {
         let mut found = false;
         sizes.width_source = "board minimum track width".to_string();
 
-        if self.use_connected_track_width {
+        let custom_width = self.custom_track_width.get();
+
+        if self.use_connected_track_width && custom_width.is_none() {
             if let Some(item) = start_item {
                 if let Some(w) = self.inherit_track_width(world, item, start_pos_int) {
                     track_width = w;
@@ -160,7 +162,7 @@ impl KicadIface<'_> {
             }
         }
 
-        if !found {
+        if !found && custom_width.is_none() {
             if let Some(item) = start_item {
                 let dummy = dummy_track(item.net(), item.anchor(start_anchor));
                 if self.query_dummy(ConstraintType::Width, &dummy, None, start_layer, &mut constraint) {
@@ -174,13 +176,18 @@ impl KicadIface<'_> {
         }
 
         if !found {
-            track_width = track_width.max(default.track_width.get());
-            sizes.width_source = "netclass 'Default'".to_string();
+            let current = custom_width.unwrap_or_else(|| default.track_width.get());
+            track_width = track_width.max(current);
+            if custom_width.is_none() {
+                sizes.width_source = "netclass 'Default'".to_string();
+            } else if track_width == current {
+                sizes.width_source = "user choice".to_string();
+            }
         }
 
         sizes.track_width = track_width;
         sizes.board_min_track_width = bds.track_min_width;
-        sizes.track_width_is_explicit = !self.use_connected_track_width;
+        sizes.track_width_is_explicit = !self.use_connected_track_width || custom_width.is_some();
 
         let mut via_diameter = bds.vias_min_size;
         let mut via_drill = bds.min_through_drill;

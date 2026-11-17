@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;
+use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
@@ -64,16 +65,22 @@ impl Picker {
 /// `COMMIT` does for changes staged with `CHT_DONE`.
 pub struct Commit<'a> {
     design: &'a mut Design,
+    project: Option<&'a Project>,
     pickers: Vec<Picker>,
 }
 
 impl<'a> Commit<'a> {
-    pub(super) fn new(design: &'a mut Design) -> Commit<'a> {
-        Commit { design, pickers: Vec::new() }
+    pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
+        Commit { design, project, pickers: Vec::new() }
     }
 
     pub fn design(&self) -> &Design {
         self.design
+    }
+
+    /// The project that the design was opened with, for its settings.
+    pub fn project(&self) -> Option<&'a Project> {
+        self.project
     }
 
     /// The document that holds the item. An identifier held twice does not name one item and is refused.

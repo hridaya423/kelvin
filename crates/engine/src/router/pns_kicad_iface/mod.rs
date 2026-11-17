@@ -101,12 +101,13 @@ fn check_drawing(drawing: &Drawing) -> Result<(), KicadIfaceError> {
     if !drawing.layer().is_copper() {
         return Ok(());
     }
-    match drawing {
-        Drawing::Dimension(d) => Err(KicadIfaceError::Unsupported { feature: "dimensions on copper layers", uuid: d.uuid }),
-        Drawing::Table(t) => Err(KicadIfaceError::Unsupported { feature: "tables on copper layers", uuid: t.uuid }),
-        Drawing::Barcode(b) => Err(KicadIfaceError::Unsupported { feature: "barcodes on copper layers", uuid: b.uuid }),
-        _ => Ok(()),
-    }
+    let feature = match drawing {
+        Drawing::Dimension(_) => "dimensions on copper layers",
+        Drawing::Table(_) => "tables on copper layers",
+        Drawing::Barcode(_) => "barcodes on copper layers",
+        _ => return Ok(()),
+    };
+    Err(KicadIfaceError::Unsupported { feature, uuid: drawing.uuid() })
 }
 
 pub struct KicadIface<'b> {
@@ -120,6 +121,7 @@ pub struct KicadIface<'b> {
     net_class_names: Vec<String>,
     generator_members: BTreeSet<Kiid>,
     use_connected_track_width: bool,
+    custom_track_width: Cell<Option<i32>>,
     changes: RefCell<BoardChanges>,
 }
 
@@ -153,8 +155,15 @@ impl<'b> KicadIface<'b> {
             net_class_names,
             generator_members: board.generators.iter().flat_map(|g| g.members.iter().copied()).collect(),
             use_connected_track_width,
+            custom_track_width: Cell::new(None),
             changes: RefCell::default(),
         })
+    }
+
+    /// The custom track width of the board editor's track width dialog: `UseCustomTrackViaSize`,
+    /// `SetCustomTrackWidth` and `m_TempOverrideTrackWidth`, which `ImportSizes` reads.
+    pub fn set_custom_track_width(&self, width: Option<i32>) {
+        self.custom_track_width.set(width);
     }
 
     pub fn set_start_layer_from_pns(&self, layer: i32) {
@@ -231,7 +240,7 @@ impl RouterIface for KicadIface<'_> {
     }
 
     fn is_any_layer_visible(&self, _layer: &PnsLayerRange) -> bool {
-        false
+        true
     }
 
     fn is_item_visible(&self, _item: ItemRef<'_>) -> bool {

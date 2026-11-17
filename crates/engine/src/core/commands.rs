@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, sch_item};
+use super::{CommandError, pcb_item, pcb_route, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -67,6 +67,7 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &[],
         run: item_replace,
     },
+    pcb_route::ROUTE,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

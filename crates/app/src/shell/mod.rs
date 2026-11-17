@@ -2,6 +2,8 @@ mod agent;
 mod attach;
 mod checks;
 mod chrome;
+#[path = "../gerbview/mod.rs"]
+mod gerbview;
 mod hierarchy;
 mod history;
 mod hud;
@@ -52,6 +54,7 @@ use crate::theme::{LayerPalette, Theme, motion, radius, space, text as ty};
 
 pub const BOARD: usize = 0;
 pub const SHEET: usize = 1;
+pub const GERBER: usize = 2;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -65,6 +68,33 @@ pub static STARTED: OnceLock<Instant> = OnceLock::new();
 pub enum View {
     Board,
     Schematic,
+    Gerber,
+}
+
+impl View {
+    pub fn scope(self) -> keymap::Scope {
+        match self {
+            View::Board => keymap::Scope::Board,
+            View::Schematic => keymap::Scope::Schematic,
+            View::Gerber => keymap::Scope::Gerber,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Board => "board",
+            View::Schematic => "schematic",
+            View::Gerber => "Gerber",
+        }
+    }
+
+    fn canvas(self) -> usize {
+        match self {
+            View::Board => BOARD,
+            View::Schematic => SHEET,
+            View::Gerber => GERBER,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,6 +104,7 @@ pub enum List {
     Checks,
     Sheets,
     Palette,
+    Gerbers,
 }
 
 pub struct Ui {
@@ -124,6 +155,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub gerbview: gerbview::Gerbview,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -148,6 +180,11 @@ pub fn init() -> State {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
+    }
+    let paths: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
+    if gerbview::is_gerber_set(&paths) {
+        s.queue_gerbers(paths);
+        return s;
     }
     let Some(path) = path else { return s };
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
@@ -194,7 +231,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -208,6 +245,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            gerbview: gerbview::Gerbview::default(),
         }
     }
 }
@@ -223,6 +261,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         s.opening = open::spawn(path, s.look(), waker.clone());
     }
     s.waker = Some(waker);
+    s.start_queued_gerbers();
 }
 
 impl State {
@@ -603,10 +642,10 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
-        let view = match self.ui.view {
-            View::Board => BOARD,
-            View::Schematic => SHEET,
-        };
+        let view = self.ui.view.canvas();
+        if self.ui.view == View::Gerber && self.gerbview_takes(a) {
+            return;
+        }
         match a {
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -684,6 +723,7 @@ impl State {
                 self.ui.layer_colors = LayerPalette::ALL[(i + 1) % LayerPalette::ALL.len()];
                 self.rebuild_sheet();
                 self.show_layers();
+                self.show_gerbers();
                 let name = self.ui.layer_colors.name();
                 self.toast("Layer colours", format!("{name}. The interface colours stay the same."), false);
             }
@@ -716,6 +756,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            gerber => self.run_gerbview(gerber),
         }
     }
 
@@ -724,11 +765,12 @@ impl State {
         let (index, unit_nm) = match self.ui.view {
             View::Board => (BOARD, 1.0),
             View::Schematic => (SHEET, 100.0),
+            View::Gerber => (GERBER, 10.0),
         };
         let canvas = &self.canvases[index];
         let units = self.doc.cursor.units;
         let cursor = match (self.ui.pointer, &self.opening) {
-            (Some(p), Opening::Ready) => {
+            (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let (x, unit) = length((w[0] * unit_nm).round() as i64, units);
                 format!("X {x}  Y {}  {unit}", length((w[1] * unit_nm).round() as i64, units).0)
@@ -758,7 +800,7 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
+    let Some(a) = s.keymap.action(ev, tx, s.ui.view.scope()) else { return false };
     if s.ui.palette_open && a != Action::Palette {
         return false;
     }
@@ -775,6 +817,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_erc();
+    let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -787,7 +830,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || connected || checked || called || ticked || detailed || gerbers || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -831,6 +874,9 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
 }
 
 fn left(s: &State, room: f32) -> Option<El> {
+    if s.ui.view == View::Gerber {
+        return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
+    }
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
@@ -844,6 +890,9 @@ fn left(s: &State, room: f32) -> Option<El> {
 fn right(s: &State, room: f32) -> El {
     let mut room = room - toasts::LANE;
     let mut column = col().key("right").gap(8.0).items_end();
+    if s.ui.view == View::Gerber {
+        return column;
+    }
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel, room - checks::floor(s) - 8.0)
@@ -938,5 +987,23 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">zoom");
+    }),
+    ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-select", gerbview::select_middle_item),
+    ("gerber-highlight", gerbview::highlight_middle_net),
+    ("gerber-dcode", gerbview::highlight_middle_dcode),
+    ("gerber-hidden", gerbview::hide_every_other),
+    ("gerber-active", |s| {
+        s.run(Action::GerbLayerNext);
+        s.run(Action::GerbLayerNext);
+    }),
+    ("gerber-moved", |s| s.run(Action::GerbMoveDown)),
+    ("gerber-collapsed", |s| s.ui.layers_open = false),
+    ("gerber-measure", gerbview::measure_across),
+    ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
+    ("gerber-palette", |s| {
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">layer");
     }),
 ];

@@ -7,7 +7,7 @@ use super::model::length;
 use super::{State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const SEGMENTS: [(View, &str, f32, Action); 2] = [(View::Board, "Board", 64.0, Action::ViewBoard), (View::Schematic, "Schematic", 88.0, Action::ViewSchematic)];
+const SEGMENTS: [(View, &str, f32, Action); 3] = [(View::Board, "Board", 64.0, Action::ViewBoard), (View::Schematic, "Schematic", 88.0, Action::ViewSchematic), (View::Gerber, "Gerber", 68.0, Action::ViewGerber)];
 
 fn switch(s: &State, c: &Colors) -> El {
     let mut x = 0.0;
@@ -87,6 +87,7 @@ pub fn status(s: &State) -> El {
     let drawn = match s.ui.view {
         View::Board => s.board_drawn(),
         View::Schematic => s.sheets.is_some(),
+        View::Gerber => s.gerbview.loaded() > 0,
     };
     let left = row()
         .gap(20.0)

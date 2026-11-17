@@ -89,6 +89,39 @@ impl FileFunction {
         &self.params[2]
     }
 
+    pub fn drill_layer_pair(&self) -> String {
+        format!("{},{}", self.params[2], self.params[3])
+    }
+
+    pub fn brd_layer_side(&self) -> &str {
+        if self.is_copper() { &self.params[3] } else { &self.params[2] }
+    }
+
+    pub fn lp_type(&self) -> &str {
+        &self.params[4]
+    }
+
+    pub fn route_type(&self) -> &str {
+        &self.params[5]
+    }
+
+    pub fn z_order(&self) -> (i32, i32) {
+        let mut order = 100;
+        let mut sub_order = 0;
+        if self.is_copper() {
+            order = 0;
+            if let Some(number) = self.layer_id().get(1..).and_then(|n| n.parse::<i64>().ok()) {
+                sub_order = -(number as i32);
+            }
+        }
+        for (kind, rank) in [("Soldermask", 1), ("Legend", 2), ("Paste", 3), ("Glue", 4)] {
+            if self.file_type().eq_ignore_ascii_case(kind) {
+                order = if self.layer_id().eq_ignore_ascii_case("Bot") { -rank } else { rank };
+            }
+        }
+        (order, sub_order)
+    }
+
     pub fn identity(&self) -> String {
         let mut end = self.params.len();
         while end > 1 && self.params[end - 1].is_empty() {

@@ -46,11 +46,25 @@ fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f3
     let size = vec2<i32>(textureDimensions(coverage));
     let px = clamp(vec2<i32>(floor(pos.xy - place.rect.xy)), vec2<i32>(0), size - 1);
     var out = place.background.rgb;
-    for (var i = 0u; i < place.layer_count; i += 2u) {
+    var group = vec2<f32>(0.0);
+    var group_tone = 0u;
+    for (var i = 0u; i < place.layer_count; i += 1u) {
         let texel = textureLoad(coverage, px, i32(i >> 1u), 0);
-        out = over(out, tones[i], texel.xy, px);
-        if i + 1u < place.layer_count {
-            out = over(out, tones[i + 1u], texel.zw, px);
+        let cover = select(texel.xy, texel.zw, (i & 1u) == 1u);
+        let tone = tones[i];
+        if tone.paint.y == 0 {
+            out = over(out, tone, cover, px);
+            continue;
+        }
+        if tone.paint.y == 1 {
+            group = vec2<f32>(group.x + cover.x * (1.0 - group.x), group.y + cover.y * (1.0 - group.y));
+            group_tone = i;
+        } else {
+            group = group * (1.0 - cover.x);
+        }
+        if tone.paint.z != 0 {
+            out = over(out, tones[group_tone], group, px);
+            group = vec2<f32>(0.0);
         }
     }
     if place.linear_out != 0u {

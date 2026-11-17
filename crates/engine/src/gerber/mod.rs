@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 gerbview/readgerb.cpp (TestFileIsRS274) and gerbview/excellon_read_drill_file.cpp (TestFileIsExcellon).
 
+mod archive;
 mod cursor;
 mod drill;
 mod excellon;
 mod image;
+mod job;
 mod macros;
 mod math;
 mod parser;
@@ -14,23 +16,27 @@ mod x2;
 use std::fmt;
 use std::path::Path;
 
+pub use archive::{ZipEntry, zip_entries};
 pub use drill::{Hole, HoleShape};
 pub use excellon::ExcellonDefaults;
 pub use image::{Aperture, ApertureKind, DrawItem, GerberImage, HoleKind, LayerParams, Shape};
+pub use job::{JobFile, OUTDATED_JOB_FILE, read_job_file};
 pub use macros::{Macro, MacroPart, Part};
 pub use math::{IU_PER_MM, NM_PER_IU};
-pub use raster::{BandIndex, Bitmap, Bounds, Scene, Viewport};
+pub use raster::{BandIndex, Bitmap, Bounds, Geo, Scene, Viewport};
 pub use x2::{Attribute, FileFunction, NetAttributes};
 
 #[derive(Debug)]
 pub enum GerberError {
     Io(std::io::Error),
+    Archive(String),
 }
 
 impl fmt::Display for GerberError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GerberError::Io(error) => write!(f, "{error}"),
+            GerberError::Archive(message) => f.write_str(message),
         }
     }
 }

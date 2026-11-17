@@ -1,0 +1,255 @@
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (getBoard, convertLayerArg, JobExportGerbers) and
+// pcbnew/pcb_plotter.cpp (PlotJobToPlotOpts).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use crate::jobs::{DrillMarks, ExportPcbGerbers, Job, LayerRef, PcbPlot};
+use crate::pcb::board::Board;
+use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
+use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
+use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
+use crate::pcb::layer::*;
+use crate::pcb::units::mm_to_iu;
+use crate::plot::PlotFormat;
+use crate::project::project_file::ProjectFile;
+
+use super::gerber_jobfile::GerberJobfileWriter;
+use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
+use super::params::{PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
+use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
+use super::start::start_plot_board;
+
+/// Runs a board plot job. `None` for a job that another module handles.
+pub fn run(job: &Job) -> Option<JobOutcome> {
+    let mut reporter = Reporter::default();
+    let code = match job {
+        Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
+        _ => return None,
+    };
+    Some(JobOutcome { code, reporter })
+}
+
+/// A loaded board with the connectivity that `LoadBoard` builds.
+pub struct LoadedBoard {
+    pub board: Board,
+    pub file: BoardFile,
+    pub connectivity: ConnectivityData,
+    pub fab_line_width: i32,
+}
+
+/// `getBoard` with `LoadBoard`'s `BuildConnectivity`.
+pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
+    let file = Path::new(path);
+    let loaded = fs::read(file)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
+        .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
+    match loaded {
+        Ok(mut board) => {
+            let connectivity = build_connectivity(&mut board);
+            let board_file = BoardFile::new(&absolute(file));
+            let fab_line_width = project_fab_line_width(&board_file.path.with_extension("kicad_pro"));
+            Some(LoadedBoard { board, file: board_file, connectivity, fab_line_width })
+        }
+        Err(error) => {
+            reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
+            None
+        }
+    }
+}
+
+/// `m_LineThickness[ LAYER_CLASS_FAB ]` of the project's board design settings.
+fn project_fab_line_width(project: &Path) -> i32 {
+    let width = fs::read_to_string(project)
+        .ok()
+        .and_then(|text| ProjectFile::parse(&text).ok())
+        .and_then(|file| file.get("board.design_settings.defaults.fab_line_width").and_then(|v| v.as_f64()));
+    mm_to_iu(width.unwrap_or(0.1))
+}
+
+/// `convertLayerArg`.
+pub fn convert_layer_arg(layer_string: &str, board: &Board, reporter: &mut Reporter) -> Vec<PcbLayerId> {
+    let all_layers = all_layers_mask();
+    let mut layer_user_masks: BTreeMap<String, Lset> = BTreeMap::new();
+    let mut layer_masks: BTreeMap<String, Lset> = BTreeMap::new();
+    let mut layer_gui_masks: BTreeMap<String, Lset> = BTreeMap::new();
+    for layer in all_layers.seq() {
+        layer_user_masks.insert(board.layer_name(layer), Lset::of(&[layer]));
+        layer_masks.insert(layer.name(), Lset::of(&[layer]));
+        layer_gui_masks.insert(layer.standard_name(), Lset::of(&[layer]));
+    }
+    layer_masks.insert("*".into(), all_layers);
+    layer_masks.insert("*.Cu".into(), Lset::all_cu());
+    layer_masks.insert("*In.Cu".into(), Lset::internal_cu());
+    layer_masks.insert("F&B.Cu".into(), Lset::of(&[F_CU, B_CU]));
+    layer_masks.insert("*.Adhes".into(), Lset::of(&[B_ADHES, F_ADHES]));
+    layer_masks.insert("*.Paste".into(), Lset::of(&[B_PASTE, F_PASTE]));
+    layer_masks.insert("*.Mask".into(), Lset::of(&[B_MASK, F_MASK]));
+    layer_masks.insert("*.SilkS".into(), Lset::of(&[B_SILKS, F_SILKS]));
+    layer_masks.insert("*.Fab".into(), Lset::of(&[B_FAB, F_FAB]));
+    layer_masks.insert("*.CrtYd".into(), Lset::of(&[B_CRTYD, F_CRTYD]));
+    layer_gui_masks.insert("*.Adhesive".into(), Lset::of(&[B_ADHES, F_ADHES]));
+    layer_gui_masks.insert("*.Silkscreen".into(), Lset::of(&[B_SILKS, F_SILKS]));
+    layer_gui_masks.insert("*.Courtyard".into(), Lset::of(&[B_CRTYD, F_CRTYD]));
+    let mut layer_mask = Vec::new();
+    if !layer_string.is_empty() {
+        for token in layer_string.split(',') {
+            let token = token.trim_matches(|c| c == ' ' || c == '\t' || c == '\r' || c == '\n');
+            let set = layer_user_masks.get(token).or_else(|| layer_masks.get(token)).or_else(|| layer_gui_masks.get(token));
+            match set {
+                Some(set) => layer_mask.extend(set.seq()),
+                None => reporter.report(format!("Invalid layer name '{token}'\n"), Severity::Info),
+            }
+        }
+    }
+    layer_mask
+}
+
+/// `LSET::AllLayersMask`.
+pub fn all_layers_mask() -> Lset {
+    let mut set = Lset::EMPTY;
+    for id in 0..PCB_LAYER_ID_COUNT {
+        set.set(PcbLayerId(id));
+    }
+    set
+}
+
+/// A job file layer list: canonical names or layer numbers.
+pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
+    refs.iter()
+        .filter_map(|r| match r {
+            LayerRef::Name(name) => PcbLayerId::name_to_layer(name),
+            LayerRef::Id(id) => Some(PcbLayerId(*id as i32)),
+        })
+        .collect()
+}
+
+/// The common part of `PCB_PLOTTER::PlotJobToPlotOpts`, after the format-specific options.
+pub fn plot_job_common_opts(opts: &mut PlotParams, plot: &PcbPlot, layers: &[PcbLayerId], common_layers: &[PcbLayerId]) {
+    opts.use_aux_origin = plot.use_drill_origin;
+    opts.plot_drawing_sheet = plot.plot_drawing_sheet;
+    opts.subtract_mask_from_silk = plot.subtract_solder_mask_from_silk;
+    opts.plot_reference = plot.plot_ref_des;
+    opts.plot_value = plot.plot_footprint_values;
+    opts.sketch_pads_on_fab_layers = plot.sketch_pads_on_fab_layers;
+    opts.hide_dnp_fps_on_fab_layers = plot.hide_dnp_fps_on_fab_layers;
+    opts.sketch_dnp_fps_on_fab_layers = plot.sketch_dnp_fps_on_fab_layers;
+    opts.crossout_dnp_fps_on_fab_layers = plot.crossout_dnp_fps_on_fab_layers;
+    opts.plot_pad_numbers = plot.plot_pad_numbers;
+    opts.black_and_white = plot.black_and_white;
+    opts.mirror = plot.mirror;
+    opts.negative = plot.negative;
+    opts.layer_selection = Lset::of(layers);
+    opts.plot_on_all_layers_sequence = common_layers.to_vec();
+}
+
+/// The non-Gerber drill-mark and scale options of `PlotJobToPlotOpts`.
+pub fn plot_job_scale_opts(opts: &mut PlotParams, plot: &PcbPlot, scale: f64) {
+    opts.scale = scale;
+    opts.auto_scale = scale == 0.0;
+    opts.scale_selection = if scale == 0.0 {
+        0
+    } else if scale == 1.5 {
+        2
+    } else if scale == 2.0 {
+        3
+    } else if scale == 3.0 {
+        4
+    } else {
+        1
+    };
+    opts.drill_marks = match plot.drill_shape_option {
+        DrillMarks::None => NO_DRILL_SHAPE,
+        DrillMarks::Small => SMALL_DRILL_SHAPE,
+        DrillMarks::Full => FULL_DRILL_SHAPE,
+    };
+}
+
+/// `JobExportGerbers`.
+fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
+    let Some(loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let board = &loaded.board;
+    let out_path = full_output_path(&job.base);
+    if !ensure_path_exists(&out_path, false) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
+    let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
+    let mut has_layer_list_specified = false;
+    if let Some(arg_layers) = &job.plot.arg_layers {
+        if !arg_layers.is_empty() {
+            plot_layer_sequence = convert_layer_arg(arg_layers, board, reporter);
+            has_layer_list_specified = true;
+        } else {
+            plot_layer_sequence = seq_stackup_for_plotting(all_layers_mask());
+        }
+    }
+    if let Some(arg_common) = &job.plot.arg_common_layers {
+        plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
+    }
+    let board_plot_options = &board.plot_params;
+    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file);
+    if job.use_board_plot_params {
+        let plot_layers = board_plot_options
+            .layer_selection
+            .without(Lset::all_cu())
+            .or(board.enabled_layers.and(Lset::all_cu()));
+        plot_layer_sequence = seq_stackup_for_plotting(plot_layers);
+        plot_on_all_layers_sequence = board_plot_options.plot_on_all_layers.seq();
+    } else if plot_layer_sequence.is_empty() && !has_layer_list_specified {
+        plot_layer_sequence = seq_stackup_for_plotting(board.enabled_layers);
+    }
+    let layers_to_plot = Lset::of(&plot_layer_sequence).and(board.enabled_layers);
+    let date = DateTime::now();
+    let ctx = PlotBoard { board, connectivity: &loaded.connectivity, variant: &job.plot.variant, fab_line_width: loaded.fab_line_width };
+    let mut exit_code = OK;
+    for layer in ui_order(layers_to_plot) {
+        let mut plot_sequence = vec![layer];
+        for &layer_all in &plot_on_all_layers_sequence {
+            if !plot_sequence.contains(&layer_all) {
+                plot_sequence.push(layer_all);
+            }
+        }
+        let mut layer_name = board.layer_name(layer);
+        let plot_opts = if job.use_board_plot_params {
+            board_plot_options.clone()
+        } else {
+            let mut opts = PlotParams::default();
+            opts.gerber_disable_apert_macros = job.gerber.disable_aperture_macros;
+            opts.use_gerber_protel_extensions = job.gerber.use_protel_file_extension;
+            opts.use_gerber_x2_format = job.gerber.use_x2_format;
+            opts.include_gerber_netlist_info = job.gerber.include_netlist_attributes;
+            opts.create_gerber_job_file = job.create_jobs_file;
+            opts.set_gerber_precision(job.gerber.precision);
+            opts.drill_marks = NO_DRILL_SHAPE;
+            plot_job_common_opts(&mut opts, &job.plot, &plot_layer_sequence, &plot_on_all_layers_sequence);
+            opts.set_format(PlotFormat::Gerber);
+            opts
+        };
+        let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".to_string() };
+        let path = build_plot_file_name(&loaded.file.name(), &out_path, &layer_name, &file_ext);
+        let full_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        jobfile_writer.add_gbr_file(layer, &full_name);
+        if let Some(value) = job.base.var_overrides.get("LAYER") {
+            layer_name = value.clone();
+        }
+        let sheet_name = job.base.var_overrides.get("SHEETNAME").cloned().unwrap_or_default();
+        let sheet_path = job.base.var_overrides.get("SHEETPATH").cloned().unwrap_or_default();
+        let mut plotter = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, &sheet_name, &sheet_path, "1", "", 1, &date);
+        reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
+        plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
+        plotter.p().end_plot();
+        if fs::write(&path, plotter.take_output()).is_err() {
+            reporter.report(format!("Failed to plot to '{}'.\n", native(&path)), Severity::Error);
+            exit_code = ERR_INVALID_OUTPUT_CONFLICT;
+        }
+    }
+    if job.create_jobs_file {
+        let path = build_plot_file_name(&loaded.file.name(), &out_path, "job", "gbrjob");
+        jobfile_writer.create_job_file(&path, &date, reporter);
+    }
+    exit_code
+}

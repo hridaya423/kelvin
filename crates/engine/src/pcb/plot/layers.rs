@@ -432,7 +432,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
                     fp_index,
                     pad,
                     layer,
-                    color,
+                    color.clone(),
                     do_sketch_pads,
                     (on_copper_layer, on_solder_mask_layer, on_solder_paste_layer),
                     plot_opt,

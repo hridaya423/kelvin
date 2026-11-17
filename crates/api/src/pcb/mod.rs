@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
 mod commit;
+mod info;
 mod items;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +14,7 @@ use kelvin_engine::pcb::board::Board;
 use crate::board::BoardCtx;
 use crate::editor::{reject_if_multiple_editors, Commits};
 use crate::enums::{kicad_t_from_proto, KicadT};
+use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
@@ -31,7 +33,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.AddToSelection",
     "kiapi.common.commands.RemoveFromSelection",
     "kiapi.board.commands.GetBoardStackup",
-    "kiapi.board.commands.GetBoardEnabledLayers",
     "kiapi.board.commands.SetBoardEnabledLayers",
     "kiapi.board.commands.GetEmbeddedFiles",
     "kiapi.board.commands.AddEmbeddedFiles",
@@ -43,15 +44,10 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.GetTitleBlockInfo",
     "kiapi.common.commands.SetTitleBlockInfo",
     "kiapi.common.commands.ExpandTextVariables",
-    "kiapi.board.commands.GetBoardOrigin",
     "kiapi.board.commands.SetBoardOrigin",
-    "kiapi.board.commands.GetBoardLayerName",
-    "kiapi.board.commands.GetBoardLayerByName",
     "kiapi.board.commands.InteractiveMoveItems",
     "kiapi.board.commands.FlipItems",
-    "kiapi.board.commands.GetNets",
     "kiapi.board.commands.GetConnectedItems",
-    "kiapi.board.commands.GetItemsByNet",
     "kiapi.board.commands.GetItemsByNetClass",
     "kiapi.board.commands.GetNetClassForNets",
     "kiapi.board.commands.RefillZones",
@@ -102,6 +98,16 @@ impl PcbHandler {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
+            "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
+            "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
+            "kiapi.board.commands.GetBoardEnabledLayers" => {
+                run(request, |_, request: bc::GetBoardEnabledLayers| self.handle_get_board_enabled_layers(engine, &request))
+            }
+            "kiapi.board.commands.GetBoardOrigin" => run(request, |_, request: bc::GetBoardOrigin| self.handle_get_board_origin(engine, &request)),
+            "kiapi.board.commands.GetBoardLayerName" => run(request, |_, request: bc::GetBoardLayerName| self.handle_get_board_layer_name(engine, &request)),
+            "kiapi.board.commands.GetBoardLayerByName" => {
+                run(request, |_, request: bc::GetBoardLayerByName| self.handle_get_board_layer_by_name(engine, &request))
+            }
             "kiapi.common.commands.BeginCommit" => run(request, |client, request| self.handle_begin_commit(engine, client, &request)),
             "kiapi.common.commands.EndCommit" => run(request, |client, request| self.handle_end_commit(engine, client, &request)),
             "kiapi.common.commands.CreateItems" => run(request, |client, request| self.handle_create_items(engine, client, &request)),

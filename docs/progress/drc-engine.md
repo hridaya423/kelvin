@@ -58,6 +58,8 @@ Run 3 (bbc325a), output `D:/kelvin/tmp/drc-compare-3.txt`: **boards equal 300, d
 | via_dangling | 1175 | 1175 |
 | via_diameter | 786 | 786 |
 
+Run 4 (7c3c646, after the item-by-uuid cache), output `D:/kelvin/tmp/drc-compare-4.txt`: **boards equal 300, different 0**, no oracle 6, errors 1; 371 ties; every type count as in run 3. Time in `pcb drc` per board (release, one thread, other streams building on the machine): `demos/vme-wren` 68.5 s, `demos/jetson-agx-thor-baseboard` 16.6 s, `qa/data/pcbnew/issue25089/odb_circle_edge_cases` 9.5 s, `demos/cm5_minima/CM5_MINIMA_3` 9.3 s, `demos/video` 8.5 s, `qa/data/pcbnew/vme-wren` 8.4 s, `issue22475` 8.1 s, `issue21482` 7.0 s; 381 s for all 300 boards.
+
 The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 
 ## Release timing
@@ -210,3 +212,4 @@ Need part 3 (drc-misc and the rest):
 - `refill_zones` and `save_board` of the DRC job: read, not acted on (zones stream).
 - `track_on_post_machined_layer`: `PAD::IsBackdrilledOrPostMachined` and `PCB_VIA::IsBackdrilledOrPostMachined` (`pad_geom.rs`, `track_geom.rs`) test the backdrills only; their `GetPostMachiningKnockout` branch needs the stackup distances, which are not ported. No oracle marker of this type exists.
 - Report time stamps in UTC.
+- Speed: `demos/vme-wren` takes 68.5 s. Connectivity is built twice, as KiCad does (`LoadBoard`, then `DRC_CACHE_GENERATOR`), and each build triangulates the zone fills on one thread (the connectivity stream measured 21.8 s of triangulation per build). KiCad triangulates on a thread pool. Not changed here: the triangulation is the connectivity stream's code.

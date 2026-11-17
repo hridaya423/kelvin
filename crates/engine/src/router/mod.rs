@@ -20,6 +20,7 @@ pub mod pns_logger;
 pub mod pns_meander;
 pub mod pns_meander_placer;
 pub mod pns_meander_placer_base;
+pub mod pns_meander_skew_placer;
 pub mod pns_mouse_trail_tracer;
 pub mod pns_multi_dragger;
 pub mod pns_node;

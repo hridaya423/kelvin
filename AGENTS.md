@@ -19,8 +19,11 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - Drive C is almost full. Write nothing large under `C:`. Builds, references, and oracle output go under `D:/kelvin`.
 - KiCad 10.0.8 source: `D:/kelvin/ref/kicad`. Rune source at the pinned rev: `D:/kelvin/ref/rune`.
 - `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe` (also in env var `KICAD_CLI`).
+- The KiCad install is partial: the installer was stopped while it extracted 3D models. Programs, symbols, footprints, and templates are complete. The 3D model folders after `Transformer_THT` are missing, and Windows has no uninstall entry. The installer is at `D:/kelvin/dl/kicad-10.0.8-x86_64.exe`. Re-run it (`/S /D=D:\KiCad`) only when no stream uses `kicad-cli`, and before any work that needs 3D models.
+- Memory is the tight resource. The page file is on drive C and cannot grow. Add `-j 4` to every cargo command. Run one cargo or `kicad-cli` process at a time per stream. A stream whose process dies with exit code 3221226505 ran out of commit memory; its worktree is intact.
 - Each parallel stream sets its own build directory in every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-<stream>`. A shared build directory makes streams overwrite each other's binaries.
 - An engine-only stream builds with `-p kelvin-engine -p xtask`. `--workspace` compiles Rune and takes 15 minutes on a cold build.
+- Never run `kicad-cli` on a file inside `D:/kelvin/ref`. Copy the project directory to a private directory under `D:/kelvin` first, and run with a timeout. Two KiCad processes that open the same project wait on its lock file forever, and KiCad writes files next to the design.
 - Git on this machine converts line endings. `.gitattributes` forces LF. Keep it.
 
 ## Porting rules
@@ -69,4 +72,4 @@ The user set this rule on 2026-11-16:
 1. If the Claude Fable usage limit is near 95%, the orchestrator writes a detailed handoff to `docs/handoff.md` and starts a new T3 Code thread on Claude Opus 5.5 with effort `xhigh` to continue.
 2. If that thread sees the weekly limit near 95%, it copies the codebase to the user's MacBook Pro and starts a Claude Fable 5.2 thread with effort `high` there.
 
-No tool on this machine reports the usage percentage to an agent. Therefore `docs/handoff.md` stays current at all times, so that a takeover works at any moment. The MacBook Pro is not linked to T3 Code yet. A link request is pending and needs the user.
+No tool on this machine reports the usage percentage to an agent. Therefore `docs/handoff.md` stays current at all times, so that a takeover works at any moment. The MacBook Pro is linked to T3 Code; `docs/handoff.md` has the transfer procedure.

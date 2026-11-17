@@ -2,6 +2,7 @@ pub mod arc_chord_params;
 pub mod box2;
 pub mod box2_minmax;
 pub mod circle;
+pub mod clipper;
 pub mod convert_basic_shapes_to_polygon;
 pub mod direction45;
 pub mod eda_angle;

@@ -220,7 +220,7 @@ impl Direction45 {
             pl.append(p1, false);
             return pl;
         }
-        let mut mp0 = V2::ZERO;
+        let mp0;
         let mut mp1 = V2::ZERO;
         let mut tangent_length = 0;
         if is90mode {

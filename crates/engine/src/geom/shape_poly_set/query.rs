@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use super::{Polygon, SegmentIterator, ShapePolySet, VertexIndex};
 use crate::geom::box2::Box2I;
 use crate::geom::seg::{Ecoord, Seg};
+use crate::geom::shape::ShapeRef;
 use crate::geom::stl_sort::sort_by;
 use crate::geom::util::ki_round_l;
 use crate::geom::vector2d::{ECOORD_MAX, V2, V2D};
@@ -114,6 +115,73 @@ impl ShapePolySet {
             }
             if let Some(a) = actual {
                 *a = (dist_sq as f64).sqrt() as i32;
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn collide_shape(
+        &self,
+        shape: ShapeRef<'_>,
+        clearance: i32,
+        mut actual: Option<&mut i32>,
+        location: Option<&mut V2>,
+    ) -> bool {
+        if let ShapeRef::Segment(segment) = shape {
+            let extra = segment.width() / 2;
+            if self.collide_seg(segment.get_seg(), clearance + extra, actual.as_deref_mut(), location) {
+                if let Some(a) = actual {
+                    *a = 0.max(*a - extra);
+                }
+                return true;
+            }
+            return false;
+        }
+        if let ShapeRef::Circle(circle) = shape {
+            let extra = circle.radius();
+            if self.collide_point(circle.center(), clearance + extra, actual.as_deref_mut(), location) {
+                if let Some(a) = actual {
+                    *a = 0.max(*a - extra);
+                }
+                return true;
+            }
+            return false;
+        }
+        let triangulated;
+        let set = if self.is_triangulation_up_to_date() {
+            self
+        } else {
+            let mut copy = self.clone();
+            copy.cache_triangulation(false, false);
+            triangulated = copy;
+            &triangulated
+        };
+        let mut best_actual = i32::MAX;
+        let mut best_location = V2::ZERO;
+        for tpoly in &set.triangulated_polys {
+            for tri in tpoly.tri_refs() {
+                let tri = ShapeRef::Tri(tri);
+                if actual.is_some() || location.is_some() {
+                    let mut tri_actual = 0;
+                    let mut tri_location = V2::ZERO;
+                    if shape.collide(&tri, clearance, Some(&mut tri_actual), Some(&mut tri_location))
+                        && tri_actual < best_actual
+                    {
+                        best_actual = tri_actual;
+                        best_location = tri_location;
+                    }
+                } else if shape.collide(&tri, clearance, None, None) {
+                    return true;
+                }
+            }
+        }
+        if best_actual < i32::MAX {
+            if let Some(a) = actual {
+                *a = 0.max(best_actual);
+            }
+            if let Some(l) = location {
+                *l = best_location;
             }
             return true;
         }

@@ -18,7 +18,7 @@ use crate::pcb::length_delay::tuning_profiles::{
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::setup::{Stackup, StackupItem, StackupItemType};
 use crate::project::project_file::NetClass;
-use crate::router::pns_item::{BoardItemRef, ItemId};
+use crate::router::pns_item::{BoardItemKind, BoardItemRef, ItemId};
 use crate::router::pns_itemset::{ItemSet, SetEntry};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::World;
@@ -35,8 +35,12 @@ const PCB_B_CU: PcbLayerId = PcbLayerId(B_CU);
 const PCB_IN1_CU: PcbLayerId = PcbLayerId(4);
 const PCB_IN2_CU: PcbLayerId = PcbLayerId(6);
 
+fn parent_of(id: u8, kind: BoardItemKind, layer: i32) -> Option<BoardItemRef> {
+    Some(BoardItemRef { uuid: Kiid([id; 16]), kind, layer, net: None, has_solder_mask: false, local_solder_mask_margin: None })
+}
+
 fn parent(id: u8, layer: i32) -> Option<BoardItemRef> {
-    Some(BoardItemRef { uuid: Kiid([id; 16]), layer, net: None, has_solder_mask: false, local_solder_mask_margin: None })
+    parent_of(id, BoardItemKind::Pad { npth: false }, layer)
 }
 
 fn square(center: V2, half_w: i32, half_h: i32) -> ShapePolySet {
@@ -100,7 +104,7 @@ fn pad_via_pad(world: &mut World<'_>) -> PadViaPad {
     let s1 = world.add_segment(World::ROOT, segment((0, 0), (3000000, 0), F_CU, NET, 200000), false).unwrap();
 
     let mut v = through_via((3000000, 0), NET);
-    v.base.set_parent(parent(2, F_CU));
+    v.base.set_parent(parent_of(2, BoardItemKind::Other, F_CU));
     let via = world.add_via(World::ROOT, v);
 
     world.add_segment(World::ROOT, segment((3000000, 0), (6000000, 0), B_CU, NET, 200000), false).unwrap();
@@ -130,7 +134,7 @@ fn line_points(world: &World<'_>, path: &ItemSet, idx: usize) -> Vec<(i32, i32)>
 #[test]
 fn topology_assemble_tuning_path_pad_via_pad_without_board_items() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = world(&resolver);
     let ids = pad_via_pad(&mut world);
 
@@ -149,7 +153,7 @@ fn topology_assemble_tuning_path_pad_via_pad_without_board_items() {
 #[test]
 fn topology_assemble_tuning_path_pad_via_pad_clips_into_pads_and_via() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = world(&resolver);
     let ids = pad_via_pad(&mut world);
 
@@ -168,7 +172,7 @@ fn topology_assemble_tuning_path_pad_via_pad_clips_into_pads_and_via() {
 #[test]
 fn topology_assemble_tuning_path_starts_from_via() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = world(&resolver);
     let ids = pad_via_pad(&mut world);
 
@@ -201,7 +205,7 @@ fn tuning_path_walks_through_inline_pad() {
     const R1: (i32, i32) = (161751000, 86360000);
 
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = world(&resolver);
 
     let tp1 = world.add_solid(World::ROOT, rect_solid(TP1, 3800000, 2000000, 1));

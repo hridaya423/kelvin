@@ -11,9 +11,9 @@ use crate::geom::V2;
 
 use super::Line;
 
-const MAX_TANGENT_ANGLE_DEVIATION: f64 = 1.0;
-const MAX_TRACK_LENGTH_TO_KEEP: f64 = 0.0005;
-const PCB_IU_PER_MM: f64 = 1e6;
+pub(in crate::router) const MAX_TANGENT_ANGLE_DEVIATION: f64 = 1.0;
+pub(in crate::router) const MAX_TRACK_LENGTH_TO_KEEP: f64 = 0.0005;
+pub(in crate::router) const PCB_IU_PER_MM: f64 = 1e6;
 
 fn initial_trace(p0: V2, p1: V2, start_diagonal: bool) -> ShapeLineChain {
     Direction45::default().build_initial_trace(p0, p1, start_diagonal, CornerMode::Mitered45)

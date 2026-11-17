@@ -3,13 +3,15 @@
 mod drag;
 mod walkaround;
 
+pub(in crate::router) use drag::{MAX_TANGENT_ANGLE_DEVIATION, MAX_TRACK_LENGTH_TO_KEEP, PCB_IU_PER_MM};
+
 use crate::geom::box2::Box2I;
 use crate::geom::direction45::{CornerMode, Direction45};
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 
-use super::pns_item::{ItemBase, ItemId, ItemKey, MK_LOCKED};
+use super::pns_item::{ItemBase, ItemId, ItemKey, ItemRef, ItemView, MK_LOCKED};
 use super::pns_link_holder::LinkHolder;
 use super::pns_node::{CollisionSearchOptions, NodeId, World};
 use super::pns_segment::Segment;
@@ -263,6 +265,10 @@ impl Line {
 
     pub fn via(&self) -> &Via {
         self.via.as_deref().expect("line has no via")
+    }
+
+    pub fn via_item(&self) -> ItemRef<'_> {
+        ItemRef { id: self.via_id, view: ItemView::Via(self.via()) }
     }
 
     pub fn via_mut(&mut self) -> &mut Via {

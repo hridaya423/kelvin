@@ -3,6 +3,7 @@ mod fixtures;
 mod meander;
 mod mocks;
 mod optimizer;
+mod placers;
 mod pns_basics;
 mod topology;
 mod tuning_path;

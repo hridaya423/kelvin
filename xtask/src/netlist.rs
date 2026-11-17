@@ -1,0 +1,376 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+use std::{env, fs};
+
+use kelvin_engine::jobs::SchNetlistFormat;
+use kelvin_engine::sch;
+
+const PYTHON_BOM: &str = "pythonbom";
+
+const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
+    ("kicadsexpr", Some(SchNetlistFormat::KicadSexpr)),
+    ("kicadxml", Some(SchNetlistFormat::KicadXml)),
+    ("orcadpcb2", Some(SchNetlistFormat::OrcadPcb2)),
+    ("cadstar", Some(SchNetlistFormat::Cadstar)),
+    ("pads", Some(SchNetlistFormat::Pads)),
+    ("allegro", Some(SchNetlistFormat::Allegro)),
+    ("spice", Some(SchNetlistFormat::Spice)),
+    ("spicemodel", Some(SchNetlistFormat::SpiceModel)),
+    (PYTHON_BOM, None),
+];
+
+/// Kelvin's text for a netlist format, or for `sch export python-bom` without one.
+fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
+    match format {
+        Some(format) => sch::netlist::export_file(root, format),
+        None => sch::netlist::export_python_bom(root),
+    }
+}
+
+const SKIPPED_EXTENSIONS: [&str; 22] = [
+    "kicad_pcb", "kicad_pcb-bak", "kicad_mod", "step", "stp", "wrl", "gbr", "gbrjob", "drl", "png", "jpg", "jpeg", "pdf",
+    "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn", "kicad_dru",
+];
+
+#[derive(Default)]
+struct Tally {
+    equal: usize,
+    different: Vec<(String, String)>,
+    kicad_failed: Vec<String>,
+    kelvin_failed: Vec<(String, String)>,
+}
+
+/// Exports every project root schematic of the corpus in every netlist format with `kicad-cli` (once; the result is
+/// stored) and with Kelvin, and compares the two texts.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let (formats, filter) = select(args);
+    let roots = project_roots();
+    let mut failed = false;
+    for (name, format) in formats {
+        let mut tally = Tally::default();
+        for root in roots.iter().filter(|root| filter.is_none_or(|f| display(root).contains(f))) {
+            let expected = match oracle(root, name) {
+                Ok(Some(text)) => text,
+                Ok(None) => {
+                    tally.kicad_failed.push(display(root));
+                    continue;
+                }
+                Err(error) => {
+                    tally.kelvin_failed.push((display(root), format!("oracle: {error}")));
+                    continue;
+                }
+            };
+            match export(root, format) {
+                Ok(written) => {
+                    let written = normalize(&written, &ref_root());
+                    let expected = normalize(&expected, &work_root());
+                    match first_difference(&written, &expected) {
+                        None => tally.equal += 1,
+                        Some(reason) => tally.different.push((display(root), reason)),
+                    }
+                }
+                Err(error) => tally.kelvin_failed.push((display(root), error.to_string())),
+            }
+        }
+        println!(
+            "{name}: equal {}, different {}, kicad failed {}, kelvin failed {}",
+            tally.equal,
+            tally.different.len(),
+            tally.kicad_failed.len(),
+            tally.kelvin_failed.len()
+        );
+        for (path, reason) in &tally.different {
+            println!("  DIFF {path}: {reason}");
+        }
+        for (path, reason) in &tally.kelvin_failed {
+            println!("  KELVIN {path}: {reason}");
+        }
+        for path in &tally.kicad_failed {
+            println!("  KICAD {path}");
+        }
+        failed |= !tally.different.is_empty() || !tally.kelvin_failed.is_empty();
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Fills the `kicad-cli` store without comparing.
+pub fn fill_oracle(args: &[&str]) -> ExitCode {
+    let (formats, filter) = select(args);
+    let roots = project_roots();
+    for (name, _) in formats {
+        let (mut stored, mut failed) = (0, 0);
+        for root in roots.iter().filter(|root| filter.is_none_or(|f| display(root).contains(f))) {
+            match oracle(root, name) {
+                Ok(Some(_)) => stored += 1,
+                Ok(None) => failed += 1,
+                Err(error) => {
+                    println!("ERROR {}: {error}", display(root));
+                    failed += 1;
+                }
+            }
+        }
+        println!("{name}: stored {stored}, kicad failed {failed}");
+    }
+    ExitCode::SUCCESS
+}
+
+/// Prints Kelvin's netlist of one schematic.
+pub fn write_one(format: &str, path: &Path) -> ExitCode {
+    let Some((_, format)) = FORMATS.iter().find(|(name, _)| *name == format) else {
+        eprintln!("unknown format {format}");
+        return ExitCode::FAILURE;
+    };
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    match export(&path, *format) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The arguments are an optional format name and an optional path filter, in either order.
+fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, Option<SchNetlistFormat>)>, Option<&'a str>) {
+    let mut formats: Vec<(&'static str, Option<SchNetlistFormat>)> = Vec::new();
+    let mut filter = None;
+    for arg in args {
+        match FORMATS.iter().find(|(name, _)| name == arg) {
+            Some(format) => formats.push(*format),
+            None => filter = Some(*arg),
+        }
+    }
+    if formats.is_empty() {
+        formats = FORMATS.to_vec();
+    }
+    (formats, filter)
+}
+
+fn ref_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
+}
+
+fn oracle_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist")
+}
+
+fn work_root() -> PathBuf {
+    oracle_root().join("work")
+}
+
+fn display(path: &Path) -> String {
+    path.strip_prefix(ref_root()).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// The schematics that open a project: each file with its own project file, and each file that no other corpus
+/// schematic uses as a sheet.
+fn project_roots() -> Vec<PathBuf> {
+    let files = super::corpus(&["kicad_sch"]);
+    let mut sub_sheets = BTreeSet::new();
+    for file in &files {
+        let Ok(source) = fs::read_to_string(file) else { continue };
+        let Ok(screen) = sch::parse_schematic(&source) else { continue };
+        let dir = file.parent().expect("a file has a directory");
+        for sheet in screen.sheets() {
+            let child = lexical_normalize(&dir.join(sheet.file_name()));
+            if child != *file {
+                sub_sheets.insert(child);
+            }
+        }
+    }
+    files.into_iter().filter(|file| file.with_extension("kicad_pro").exists() || !sub_sheets.contains(file)).collect()
+}
+
+fn lexical_normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The stored `kicad-cli` netlist of a corpus schematic, made on first use in a mirror of the corpus under
+/// `KELVIN_ORACLE/netlist/work`. `None` when `kicad-cli` failed; the failure is stored too.
+fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
+    let relative = root.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
+    let out = oracle_root().join(format).join(relative).with_extension(format!("kicad_sch.{format}"));
+    let failed = out.with_extension(format!("{format}.failed"));
+    if failed.exists() {
+        return Ok(None);
+    }
+    if !out.exists() {
+        mirror_corpus()?;
+        let work = work_root().join(relative);
+        let produced = work.with_extension(format!("kicad_sch.{format}"));
+        let _ = fs::remove_file(&produced);
+        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+        let mut command = Command::new(cli);
+        if format == PYTHON_BOM {
+            command.args(["sch", "export", "python-bom", "--output"]);
+        } else {
+            command.args(["sch", "export", "netlist", "--format", format, "--output"]);
+        }
+        command.arg(&produced).arg(&work);
+        let report = run_captured(&mut command, &work.with_extension("log"), Duration::from_secs(180));
+        fs::create_dir_all(out.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
+        match report {
+            Some((true, _)) if produced.exists() => {
+                fs::rename(&produced, &out).map_err(|e| e.to_string())?;
+            }
+            other => {
+                let message = match other {
+                    Some((_, text)) => text,
+                    None => "timed out".to_string(),
+                };
+                fs::write(&failed, message).map_err(|e| e.to_string())?;
+                return Ok(None);
+            }
+        }
+    }
+    let bytes = fs::read(&out).map_err(|e| e.to_string())?;
+    Ok(Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n")))
+}
+
+/// Runs a command with its output in a log file. `None` when it ran out of time; else whether it succeeded, and what
+/// it printed.
+fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
+    let file = fs::File::create(log).ok()?;
+    let copy = file.try_clone().ok()?;
+    command.stdin(Stdio::null()).stdout(file).stderr(copy);
+    let mut child = command.spawn().ok()?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let text = fs::read(log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let _ = fs::remove_file(log);
+    Some((status.success(), text))
+}
+
+/// Copies the corpus files a netlist export can read, once. Boards, footprints, models and images are left out.
+fn mirror_corpus() -> Result<(), String> {
+    let marker = work_root().join(".mirrored");
+    if marker.exists() {
+        return Ok(());
+    }
+    let root = ref_root();
+    let mut pending = vec![root.join("demos"), root.join("qa/data")];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if SKIPPED_EXTENSIONS.contains(&extension.as_str()) || size > 8_000_000 {
+                continue;
+            }
+            let copy = work_root().join(path.strip_prefix(&root).expect("corpus files are under the reference root"));
+            fs::create_dir_all(copy.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
+            fs::copy(&path, &copy).map_err(|e| e.to_string())?;
+            let mut permissions = fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            fs::set_permissions(&copy, permissions).map_err(|e| e.to_string())?;
+        }
+    }
+    fs::write(&marker, "").map_err(|e| e.to_string())
+}
+
+/// Replaces the run-specific parts of a netlist: the directory of the exported copy, the date and the tool version.
+fn normalize(text: &str, root: &Path) -> String {
+    let root = root.to_string_lossy().to_string();
+    let forms = [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")];
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let mut line = line.to_string();
+        for form in &forms {
+            line = replace_ignore_ascii_case(&line, form, "<ROOT>");
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("(date ") || trimmed.starts_with("(tool ") || trimmed.starts_with("<date>") || trimmed.starts_with("<tool>") {
+            line = format!("{}<run>", &line[..line.len() - trimmed.len()]);
+        }
+        out.push_str(&mask_timestamps(&line));
+        out.push('\n');
+    }
+    out
+}
+
+fn replace_ignore_ascii_case(text: &str, from: &str, to: &str) -> String {
+    let lower_text = text.to_ascii_lowercase();
+    let lower_from = from.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(found) = lower_text[at..].find(&lower_from) {
+        out.push_str(&text[at..at + found]);
+        out.push_str(to);
+        at += found + from.len();
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// Masks `YYYY-MM-DDTHH:MM:SS` and the date `wxDateTime::Format` writes for the other formats.
+fn mask_timestamps(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let pattern = b"dddd-dd-ddTdd:dd:dd";
+    let mut out = String::new();
+    let mut at = 0;
+    let mut copied = 0;
+    while at + pattern.len() <= bytes.len() {
+        let matches = pattern.iter().zip(&bytes[at..]).all(|(p, b)| if *p == b'd' { b.is_ascii_digit() } else { p == b });
+        if matches {
+            out.push_str(&line[copied..at]);
+            out.push_str("<time>");
+            at += pattern.len();
+            copied = at;
+        } else {
+            at += 1;
+        }
+    }
+    out.push_str(&line[copied..]);
+    out
+}
+
+fn first_difference(written: &str, expected: &str) -> Option<String> {
+    if written == expected {
+        return None;
+    }
+    let mut written_lines = written.lines();
+    let mut expected_lines = expected.lines();
+    let mut line = 1;
+    loop {
+        match (written_lines.next(), expected_lines.next()) {
+            (Some(a), Some(b)) if a == b => line += 1,
+            (a, b) => {
+                return Some(format!(
+                    "line {line}: wrote {:?}, expected {:?}",
+                    a.unwrap_or("<end>").trim(),
+                    b.unwrap_or("<end>").trim()
+                ));
+            }
+        }
+    }
+}

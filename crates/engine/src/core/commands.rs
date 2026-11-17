@@ -1,0 +1,154 @@
+use std::collections::BTreeMap;
+
+use crate::sch::LibSymbol;
+use crate::sch::screen::SchItem;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::{CommandError, sch_item};
+
+pub struct CommandDef {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub args: &'static [ArgDef],
+    pub kicad_actions: &'static [&'static str],
+    pub run: fn(&mut Commit, &Args) -> Result<(), CommandError>,
+}
+
+pub static COMMANDS: &[CommandDef] = &[
+    CommandDef {
+        name: "item.add",
+        title: "Add items",
+        description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
+                      from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
+                      list in the text. Every uuid must be new to the document.",
+        args: &[
+            ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
+            ArgDef::new("text", ArgKind::Text, "One or more items in KiCad file syntax, such as (wire (pts (xy 0 0) (xy 10 0)) (uuid \"…\")).")
+                .required(),
+        ],
+        kicad_actions: &["common.Interactive.paste"],
+        run: item_add,
+    },
+    CommandDef {
+        name: "item.delete",
+        title: "Delete items",
+        description: "Deletes items. Deleting a group deletes its members; an item in a group leaves the group. Wires are \
+                      not merged and junctions stay.",
+        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete.").required()],
+        kicad_actions: &["common.Interactive.delete"],
+        run: item_delete,
+    },
+    CommandDef {
+        name: "item.move",
+        title: "Move items",
+        description: "Moves items by an offset in nanometres; moving a group moves its members. Connected wires do not \
+                      follow. A schematic offset is a multiple of 100 nm.",
+        args: &[
+            ArgDef::new("ids", ArgKind::Ids, "The items to move.").required(),
+            ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
+            ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
+        ],
+        kicad_actions: &["eeschema.InteractiveMove.move"],
+        run: item_move,
+    },
+    CommandDef {
+        name: "item.replace",
+        title: "Replace item",
+        description: "Replaces one item with new KiCad file text of the same kind and uuid, as the item query writes it. \
+                      A group keeps its members.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item to replace.").required(),
+            ArgDef::new("text", ArgKind::Text, "The new item in KiCad file syntax.").required(),
+        ],
+        kicad_actions: &[],
+        run: item_replace,
+    },
+];
+
+pub fn find_command(name: &str) -> Option<&'static CommandDef> {
+    COMMANDS.iter().find(|def| def.name == name)
+}
+
+struct ParsedText {
+    items: Vec<Item>,
+    lib_symbols: BTreeMap<String, LibSymbol>,
+}
+
+fn parse_text(doc: DocId, text: &str) -> Result<ParsedText, CommandError> {
+    match doc {
+        DocId::Screen(_) => {
+            let (items, lib_symbols) = sch_item::parse_text(text).map_err(CommandError::Text)?;
+            Ok(ParsedText { items: items.into_iter().map(Item::Sch).collect(), lib_symbols })
+        }
+    }
+}
+
+/// Puts the library symbol of each symbol into the document's cache when the cache lacks it.
+fn stage_lib_symbols(commit: &mut Commit, doc: DocId, items: &[Item], lib_symbols: &BTreeMap<String, LibSymbol>) -> Result<(), CommandError> {
+    for item in items {
+        let Item::Sch(SchItem::Symbol(symbol)) = item else { continue };
+        let name = symbol.sch_symbol_library_name();
+        if commit.design().lib_symbol(doc, &name).is_none()
+            && let Some(lib_symbol) = lib_symbols.get(&name)
+        {
+            commit.insert_lib_symbol(doc, &name, lib_symbol.clone())?;
+        }
+    }
+    Ok(())
+}
+
+fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let doc = commit.design().document(args.text("document"))?;
+    let parsed = parse_text(doc, args.text("text"))?;
+    if parsed.items.is_empty() {
+        return Err(CommandError::argument("text", "the text holds no item".to_string()));
+    }
+    stage_lib_symbols(commit, doc, &parsed.items, &parsed.lib_symbols)?;
+    for item in parsed.items {
+        commit.add(doc, item)?;
+    }
+    Ok(())
+}
+
+fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+        if commit.design().locate(doc, id).is_some() {
+            commit.remove(doc, id)?;
+        }
+    }
+    Ok(())
+}
+
+fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+        let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
+        commit.modify(doc, id, |item| item.move_by(delta))?;
+    }
+    Ok(())
+}
+
+fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let doc = commit.find(id)?;
+    let mut parsed = parse_text(doc, args.text("text"))?;
+    if parsed.items.len() != 1 {
+        return Err(CommandError::argument("text", format!("the text holds {} items, not one", parsed.items.len())));
+    }
+    let mut item = parsed.items.remove(0);
+    if item.uuid() != id {
+        return Err(CommandError::argument("text", format!("the item's uuid is {}, not {id}", item.uuid())));
+    }
+    let index = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let current = commit.design().get(doc, index);
+    if item.kind() != current.kind() {
+        return Err(CommandError::argument("text", format!("the item is a {}, and {id} is a {}", item.kind(), current.kind())));
+    }
+    if let (Item::Sch(SchItem::Group(new)), Item::Sch(SchItem::Group(old))) = (&mut item, &current) {
+        new.members = old.members.clone();
+    }
+    stage_lib_symbols(commit, doc, std::slice::from_ref(&item), &parsed.lib_symbols)?;
+    commit.modify(doc, id, |slot| *slot = item)
+}

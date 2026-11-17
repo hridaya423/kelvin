@@ -107,5 +107,11 @@ pub fn replay_log<'r>(log: &PnsLogFile, iface: &'r KicadIface<'_>) -> Router<'r>
 pub fn compare_results(router: &mut Router<'_>, log: &PnsLogFile) -> Result<(), String> {
     let cstate = get_router_updated_items(router);
     println!("  Comparing {} added/{} removed items", cstate.added_items.len(), cstate.removed_ids.len());
-    cstate.compare(&log.expected_result())
+    let expected = log.expected_result();
+    println!(
+        "  strict added-items check: {} of {} log items match a router item",
+        cstate.strict_added_matches(&expected),
+        expected.added_items.len()
+    );
+    cstate.compare(&expected)
 }

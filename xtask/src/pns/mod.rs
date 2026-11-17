@@ -11,11 +11,25 @@ use kelvin_engine::router::pns_kicad_iface::KicadIface;
 
 use pns_log_file::PnsLogFile;
 
-fn run_test(path: &PathBuf) -> Result<(), String> {
-    let log = PnsLogFile::load(path)?;
+fn replay_and_compare(log: &PnsLogFile) -> Result<(), String> {
     let iface = KicadIface::new(&log.board, &log.project).map_err(|e| e.to_string())?;
-    let mut router = pns_log_player::replay_log(&log, &iface);
-    pns_log_player::compare_results(&mut router, &log)
+    let mut router = pns_log_player::replay_log(log, &iface);
+    pns_log_player::compare_results(&mut router, log)
+}
+
+fn run_test(path: &PathBuf) -> Result<(), String> {
+    let mut log = PnsLogFile::load(path)?;
+    let result = replay_and_compare(&log);
+
+    if result.is_err() && log.reinterpret_legacy_events() {
+        println!("  diagnostic replay with the events read as the older single-uuid format:");
+        match replay_and_compare(&log) {
+            Ok(()) => println!("  diagnostic replay: PASS"),
+            Err(difference) => println!("  diagnostic replay: FAIL: {difference}"),
+        }
+    }
+
+    result
 }
 
 pub fn regressions() -> ExitCode {

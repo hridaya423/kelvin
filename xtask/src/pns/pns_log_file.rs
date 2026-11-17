@@ -164,6 +164,21 @@ impl CommitState<'_> {
             (Some(_), None) => Err(format!("{} items that the log adds are missing", chk_added_items.len())),
         }
     }
+
+    pub fn strict_added_matches(&self, other: &CommitState<'_>) -> usize {
+        let mut unmatched = self.added_items.clone();
+        other
+            .added_items
+            .iter()
+            .filter(|expected| match unmatched.iter().position(|item| compare_pns_items(*item, **expected)) {
+                Some(i) => {
+                    unmatched.remove(i);
+                    true
+                }
+                None => false,
+            })
+            .count()
+    }
 }
 
 impl PnsLogFile {
@@ -267,6 +282,22 @@ impl PnsLogFile {
         }
 
         Ok(log)
+    }
+
+    pub fn reinterpret_legacy_events(&mut self) -> bool {
+        let mut changed = false;
+
+        for line in &mut self.event_lines {
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            if let [cmd, x, y, ty, uuid, ..] = tokens.as_slice() {
+                if uuid.len() == 36 && Kiid::parse(uuid).is_some() {
+                    *line = format!("{cmd} {x} {y} {ty} 0 1 {uuid}");
+                    changed = true;
+                }
+            }
+        }
+
+        changed
     }
 
     pub fn event_count(&self) -> usize {

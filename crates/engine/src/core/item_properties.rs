@@ -13,6 +13,7 @@ use crate::properties::{self, Choices, Cx, Display, ItemMut, PropError, Property
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
+use super::pcb_property;
 use super::{CommandError, Design, DocId, Item};
 
 fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
@@ -271,7 +272,8 @@ pub fn describe(design: &Design, doc: DocId, item: &Item) -> Vec<Json> {
             .map(|listed| {
                 let prop = listed.prop;
                 let accessor = properties::core::accessor_of(&listed);
-                let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty());
+                let completed = doc == DocId::Board && pcb_property::completed(view.kind(), prop.name);
+                let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty() && !completed);
                 let writable = !prop.read_only
                     && class.is_some_and(|class| properties::core::is_writable(class, &listed, cx, &view))
                     && accessor.is_some_and(|a| a.set.is_some())

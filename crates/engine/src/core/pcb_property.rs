@@ -41,12 +41,12 @@ pub(super) const LOCK: CommandDef = CommandDef {
 /// connectivity update, and validators of design rules that the board does not hold here.
 const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Locked", "Knockout"];
 
-/// Whether the edit of a partial registry setter is complete for this item kind, here or in `complete`: a position
-/// of any item but a tuning pattern, the orientation of a footprint, and the layer of an item whose `SetLayer` is
-/// `BOARD_ITEM::SetLayer`, `PCB_SHAPE::SetLayer`, or `FOOTPRINT::SetLayerAndFlip`.
-fn completed(kind: Kind, name: &str) -> bool {
+/// Whether the edit of a partial registry setter is complete for this item kind, here, in `complete`, or in
+/// `lock_item`: a position of any item but a tuning pattern or a group, the orientation of a footprint, and the layer
+/// of an item whose `SetLayer` is `BOARD_ITEM::SetLayer`, `PCB_SHAPE::SetLayer`, or `FOOTPRINT::SetLayerAndFlip`.
+pub(super) fn completed(kind: Kind, name: &str) -> bool {
     match name {
-        "Position X" | "Position Y" => kind != Kind::TuningPattern,
+        "Position X" | "Position Y" => !matches!(kind, Kind::TuningPattern | Kind::PcbGroup),
         "Orientation" => kind == Kind::Footprint,
         "Layer" => matches!(
             kind,
@@ -294,6 +294,18 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
     }
 }
 
+/// Whether `item.set` of the property `name` on board item `id` takes `set_property`: the registry's setter is partial
+/// and `complete` finishes it.
+pub(super) fn completes(design: &super::design::Design, id: Kiid, name: &str) -> bool {
+    let Ok(mut owner) = owner(design, id).and_then(|owner_id| top_item(design, owner_id)) else { return false };
+    let Some((item, in_footprint)) = view(&mut owner, id) else { return false };
+    let cx = context(design.pcb(), in_footprint);
+    let item = item.as_ref();
+    listed(&cx, &item, name).is_some_and(|listed| {
+        properties::core::accessor_of(&listed).is_some_and(|accessor| !accessor.incomplete.is_empty()) && completed(item.kind(), listed.prop.name)
+    })
+}
+
 /// The registry's setter of the property `name` of `id` with the value as JSON, and the edit that it leaves out.
 pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: Kiid, name: &str, json: &Json) -> Result<(), CommandError> {
     let refuse = |reason: String| CommandError::argument("name", reason);
@@ -309,6 +321,9 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
         return Err(refuse(reason));
     }
     let value = value_from_json(board, listed.prop.kind, json).map_err(|reason| CommandError::argument("value", reason))?;
+    if let ("Locked", Value::Bool(lock)) = (listed.prop.name, &value) {
+        return lock_item(commit, id, *lock);
+    }
     properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
     let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
     commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))
@@ -341,14 +356,39 @@ pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool
     Ok(matches!(properties::get(&cx, &item.as_ref(), "Locked"), Ok(Value::Bool(true))))
 }
 
-/// `SetLocked` through the registry, for an item kind that has a lock.
+/// `SetLocked` through the registry, for an item kind that has a lock, with `PCB_GROUP::SetLocked` for a group of
+/// footprint children.
 fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Result<(), CommandError> {
     let (mut item, in_footprint) = view(owner, id).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(board, in_footprint);
     if properties::get(&cx, &item.as_ref(), "Locked").is_err() {
         return Ok(());
     }
-    properties::set(&cx, &mut item, "Locked", Value::Bool(lock)).map_err(|error| CommandError::Refused(format!("{id}: {error}")))
+    properties::set(&cx, &mut item, "Locked", Value::Bool(lock)).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;
+    let BoardItem::Footprint(footprint) = owner else { return Ok(()) };
+    let Some(group) = footprint.groups.iter().find(|group| group.uuid == id) else { return Ok(()) };
+    for member in group.members.clone() {
+        set_locked(board, owner, member, lock)?;
+    }
+    Ok(())
+}
+
+/// `BOARD_ITEM::SetLocked` as one change of the commit, with `PCB_GROUP::SetLocked`, which locks the members of a
+/// group or a tuning pattern too.
+fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandError> {
+    let design = commit.design();
+    let board = design.pcb();
+    let owner_id = owner(design, id)?;
+    let mut changed = top_item(design, owner_id)?;
+    set_locked(board, &mut changed, id, lock)?;
+    let groups = board.groups.iter().map(|group| (group.uuid, &group.members));
+    let members = groups.chain(board.generators.iter().map(|generator| (generator.uuid, &generator.members)));
+    let members = members.filter(|(uuid, _)| *uuid == id).flat_map(|(_, members)| members.clone()).collect::<Vec<_>>();
+    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
+    for member in members {
+        lock_item(commit, member, lock)?;
+    }
+    Ok(())
 }
 
 /// `BOARD_EDITOR_CONTROL::modifyLockSelected`.
@@ -368,30 +408,26 @@ fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut generators = Vec::new();
     for &id in ids {
         let design = commit.design();
-        let board = design.pcb();
         let owner_id = owner(design, id)?;
-        let mut changed = top_item(design, owner_id)?;
-        if matches!(view(&mut changed, id), Some((ItemMut::Pad(_), _))) {
+        if matches!(view(&mut top_item(design, owner_id)?, id), Some((ItemMut::Pad(_), _))) {
             continue;
         }
-        if let Some(generator) = board.generators.iter().find(|generator| generator.members.contains(&id))
+        if let Some(generator) = design.pcb().generators.iter().find(|generator| generator.members.contains(&id))
             && !generators.contains(&generator.uuid)
         {
-            generators.push(generator.uuid);
             let generator = generator.uuid;
-            let mut owner = top_item(design, generator)?;
-            set_locked(board, &mut owner, generator, lock)?;
-            commit.modify(DocId::Board, generator, |slot| *slot = Item::Board(owner))?;
+            generators.push(generator);
+            lock_item(commit, generator, lock)?;
         }
+        lock_item(commit, id, lock)?;
         let design = commit.design();
-        let board = design.pcb();
-        set_locked(board, &mut changed, id, lock)?;
+        let mut changed = top_item(design, owner_id)?;
         if !lock && owner_id == id && matches!(changed, BoardItem::Footprint(_)) {
             for child in pcb_item::ids(changed.as_ref()).into_iter().skip(1) {
-                set_locked(board, &mut changed, child, false)?;
+                set_locked(design.pcb(), &mut changed, child, false)?;
             }
+            commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
         }
-        commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
     }
     Ok(())
 }

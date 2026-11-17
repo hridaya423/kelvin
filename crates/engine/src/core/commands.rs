@@ -6,6 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_transform::FlipContext;
 use super::{
     CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
@@ -277,6 +278,10 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let doc = commit.find(id)?;
+    if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
     item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;

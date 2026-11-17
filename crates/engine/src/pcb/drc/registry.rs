@@ -5,8 +5,8 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, disallow, footprint_checks, hole_size, text_dims, text_mirroring, track_angle, track_segment_length,
-    track_width, via_diameter,
+    annular_width, connectivity, disallow, footprint_checks, hole_size, schematic_parity, text_dims, text_mirroring, track_angle,
+    track_segment_length, track_width, via_diameter,
 };
 
 /// A registered provider: its name, the function, and the codes it reports. `run` is `None` until its stream
@@ -49,7 +49,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "library_parity", run: None, codes: &[LibFootprintIssues, LibFootprintMismatch] },
     ProviderEntry {
         name: "schematic_parity",
-        run: None,
+        run: Some(schematic_parity::run),
         codes: &[DuplicateFootprint, ExtraFootprint, FootprintFilters, MissingFootprint, NetConflict, SchematicFieldsParity, SchematicParity],
     },
     ProviderEntry {

@@ -19,6 +19,7 @@ use super::super::item::{
     PCB_TARGET_T, PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
 use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use super::super::netlist_reader::Netlist;
 use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
 use super::code::DrcCode;
@@ -47,6 +48,8 @@ pub struct BoardState {
     pub isolated_islands: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>,
     pub unconnected: Vec<UnconnectedEdge>,
     pub visible_layers: Lset,
+    /// `DRC_ENGINE::SetSchematicNetlist`.
+    pub netlist: Option<Netlist>,
 }
 
 /// One run of the providers: the engine, the board, the caches, and the markers reported so far.

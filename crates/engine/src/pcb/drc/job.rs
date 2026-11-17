@@ -13,6 +13,8 @@ use crate::libeval::units::EdaUnits;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 use crate::sch::hierarchy::{load_schematic, LoadError};
+use crate::sch::netlist::with_netlist;
+use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
 
@@ -26,6 +28,7 @@ use super::super::expr::ExprBoard;
 use super::super::layer::{parse_hex_bits, Lset};
 use super::super::lexer::PcbError;
 use super::super::net_settings::NetSettings;
+use super::super::netlist_reader::{read_netlist, Netlist};
 use super::super::zone::TeardropType;
 use super::engine::DrcEngine;
 use super::provider::{BoardState, RunOptions};
@@ -147,7 +150,7 @@ impl DrcBoard {
         let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
         let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
         let connectivity = build_connectivity(&mut board);
-        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers };
+        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers, netlist: None };
         Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
     }
 
@@ -185,6 +188,13 @@ impl DrcBoard {
         let rules = absolute(&self.path).with_extension("kicad_dru");
         DrcEngine::new(board, rules.exists().then_some(rules.as_path())).0
     }
+}
+
+/// `generateSchematicNetlist` read by `KICAD_NETLIST_READER::LoadNetlist`.
+pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
+    with_netlist(schematic, |netlist| {
+        read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0)
+    })
 }
 
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
@@ -227,6 +237,13 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
             if let Err(error) = load_schematic(&schematic, &project_name) {
                 reporter.report(format!("{}: Error: {}\n", log_time(), schematic_load_error(&error)), Severity::Error);
                 return ERR_EXCEPTION;
+            }
+            match schematic_netlist(&schematic) {
+                Ok(netlist) => drc.state.netlist = Some(netlist),
+                Err(_) => {
+                    reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
+                    check_parity = false;
+                }
             }
         }
     }

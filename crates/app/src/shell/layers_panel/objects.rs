@@ -54,7 +54,7 @@ pub const OBJECT_SETTINGS: [Option<ObjectSetting>; 25] = [
 
 /// KiCad's spacer between object groups: half the font's point size.
 pub const SPACER_H: f32 = 6.0;
-const SLIDER_W: f32 = 64.0;
+const SLIDER_W: f32 = 56.0;
 const SECTION_W: f32 = 22.0;
 
 fn to_rune(c: &Color4d) -> Color {
@@ -117,7 +117,7 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
         .h(space::ROW_H)
         .pl(8.0)
         .pr(2.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .radius(radius::ROW)
         .help(o.tooltip)

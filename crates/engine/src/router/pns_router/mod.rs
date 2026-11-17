@@ -479,7 +479,7 @@ impl<'r> Router<'r> {
         if let Some(logger) = &mut self.logger {
             logger.clear();
             let item = start_item.map(|id| self.world.item(id));
-            logger.log(EventType::StartRoute, p, item, Some(&self.sizes), placer.current_layer());
+            logger.log(EventType::StartRoute, p, item, Some(&self.sizes), placer.current_layer(&self.world));
         }
 
         self.placer = Some(placer);
@@ -525,7 +525,7 @@ impl<'r> Router<'r> {
         }
 
         let start = placer.current_start();
-        let layer = placer.current_layer();
+        let layer = placer.current_layer(&self.world);
         let net = placer.current_nets()[0];
         let jt = self.world.find_joint(last_node, start, layer, net)?;
         let (it, anchor) = topo.nearest_unconnected_item(&self.world, jt, ANY_T)?;
@@ -905,7 +905,7 @@ impl<'r> Router<'r> {
 
     pub fn get_current_layer(&self) -> i32 {
         if let Some(placer) = &self.placer {
-            placer.current_layer()
+            placer.current_layer(&self.world)
         } else if let Some(dragger) = &self.dragger {
             dragger.current_layer()
         } else {

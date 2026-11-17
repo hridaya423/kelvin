@@ -426,8 +426,17 @@ fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
 fn oracle_project(name: &str) -> Result<OracleProject, String> {
     let pro = ref_root().join(name);
     let dir = pro.parent().ok_or("a project file has a directory")?;
-    let engine = Engine::open(&pro).map_err(|error| error.to_string())?;
-    let schematic = engine.design().schematic.as_ref().ok_or("the project has no schematic")?;
+    let project_name = pro.file_stem().ok_or("a project file has a name")?.to_string_lossy().into_owned();
+    let json = fs::read_to_string(&pro).map_err(|error| error.to_string())?;
+    let sheets: Vec<(PathBuf, Kiid)> = sch::project_top_level_sheets(&json, dir, &project_name)
+        .iter()
+        .map(|sheet| (dir.join(&sheet.file_name), sheet.uuid))
+        .filter(|(file, _)| file.is_file())
+        .collect();
+    if sheets.is_empty() {
+        return Err("the project has no schematic".to_string());
+    }
+    let schematic = sch::load_top_level_sheets(&sheets, &project_name).map_err(|error| error.to_string())?;
     if let Some(error) = schematic.errors.first() {
         return Err(error.clone());
     }

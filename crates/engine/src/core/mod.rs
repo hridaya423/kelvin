@@ -7,7 +7,23 @@ mod item_properties;
 pub mod listing;
 pub mod pcb_item;
 pub mod queries;
+pub mod sch_align;
+pub mod sch_annotate;
+pub mod sch_create;
+pub mod sch_delete;
+pub mod sch_draw;
+pub mod sch_edit;
+pub mod sch_fields;
+pub mod sch_find;
+pub mod sch_grid;
 pub mod sch_item;
+pub mod sch_label;
+pub mod sch_properties;
+pub mod sch_repeat;
+pub mod sch_sheet;
+pub mod sch_swap;
+pub mod sch_symbol;
+pub mod sch_wire;
 #[cfg(test)]
 mod tests;
 
@@ -254,8 +270,25 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
+        let mut design = Design::new(dir, schematic, board);
+        if let Some(project) = &project {
+            design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
+            design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
+            design.drawing.intersheets_ref_show =
+                project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
+            design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
+            design.text_vars = project.file.text_variables();
+            let tracker = &mut design.refdes_tracker;
+            tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
+            tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
+            for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
+                if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
+                    design.symbol_libraries.push((library.nickname, library.path));
+                }
+            }
+        }
         Ok(Engine {
-            design: Design::new(dir, schematic, board),
+            design,
             project,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -341,6 +374,10 @@ impl Engine {
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
             let path = self.design.file(doc).to_path_buf();
+            if path.as_os_str().is_empty() {
+                self.modified.remove(&doc);
+                continue;
+            }
             write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
             self.modified.remove(&doc);
             written.push(path);
@@ -364,6 +401,11 @@ impl Engine {
                 commit.revert();
                 return Err(BatchError { index, command: call.command.clone(), error });
             }
+        }
+        if let Err(error) = sch_wire::push_hook(&mut commit) {
+            commit.revert();
+            let index = calls.len().saturating_sub(1);
+            return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
         Ok(commit.finish())
     }

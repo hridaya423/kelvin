@@ -39,6 +39,7 @@ pub mod shape_segment;
 pub mod shape_simple;
 pub mod shape_utils;
 pub mod stl_sort;
+pub mod transform;
 pub mod trigo;
 pub mod util;
 pub mod vector2d;

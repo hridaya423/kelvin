@@ -33,6 +33,7 @@ pub mod sort;
 pub mod table;
 pub mod target;
 pub mod text;
+pub mod text_polygons;
 pub mod textbox;
 pub mod track;
 pub mod trigo;

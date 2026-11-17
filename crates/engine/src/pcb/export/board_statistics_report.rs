@@ -21,6 +21,7 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
+use crate::pcb::text_polygons::text_to_polygon;
 use crate::pcb::track::{BoardTrack, Via, ViaType};
 use crate::pcb::trigo::rotate_point;
 use crate::pcb::units::{mm_to_iu, IU_PER_MILS, IU_PER_MM};
@@ -440,12 +441,17 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
     let (mut front_copper, mut back_copper) = (ShapePolySet::new(), ShapePolySet::new());
     let (mut front_holes, mut back_holes) = (ShapePolySet::new(), ShapePolySet::new());
     let copper = |layer: PcbLayerId, buffer: &mut ShapePolySet| {
-        let add_drawing = |drawing: &Drawing, buffer: &mut ShapePolySet| {
-            if let Drawing::Shape(shape) = drawing {
-                if shape.layer == layer {
-                    shape_to_polygon(&shape.base, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
-                }
+        let add_drawing = |drawing: &Drawing, footprint: Option<&Footprint>, buffer: &mut ShapePolySet| match drawing {
+            Drawing::Shape(shape) if shape.layer == layer => {
+                shape_to_polygon(&shape.base, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
             }
+            Drawing::Text(text) if text.layer == layer => {
+                text_to_polygon(board, footprint, text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
+            }
+            Drawing::TextBox(textbox) if textbox.layer == layer => {
+                shape_to_polygon(&textbox.shape, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+            }
+            _ => {}
         };
         let add_zone = |zone: &crate::pcb::zone::Zone, buffer: &mut ShapePolySet| {
             if let Some(fill) = zone.fills.get(&layer) {
@@ -461,15 +467,18 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
             for pad in footprint.pads.iter().filter(|pad| pad.padstack.layer_set.contains(layer)) {
                 pad_to_polygon(pad, buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
             }
+            for field in footprint.fields.iter().filter(|field| field.text.layer == layer) {
+                text_to_polygon(board, Some(footprint), &field.text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
+            }
             for drawing in &footprint.drawings {
-                add_drawing(drawing, buffer);
+                add_drawing(drawing, Some(footprint), buffer);
             }
             for zone in &footprint.zones {
                 add_zone(zone, buffer);
             }
         }
         for drawing in &board.drawings {
-            add_drawing(drawing, buffer);
+            add_drawing(drawing, None, buffer);
         }
         for zone in &board.zones {
             add_zone(zone, buffer);

@@ -39,9 +39,19 @@ Gate numbers: see "Gates" below.
 
 (filled in after each run)
 
+## Slice 2 plan: the routing session
+
+Decided from KiCad 10.0.8 `router_tool.cpp`, `pns_tool_base.cpp`, `pns_router.cpp` and `pns_line_placer.cpp`, and `docs/progress/engine-core.md`:
+
+- A session lives in `Engine`, beside the undo log, as `Option<RouteSession>`. It is not design state: it is not in `Design`, not in an undo entry, and not saved. `Commit` cannot reach it, so the session steps are a third table next to `COMMANDS` and `QUERIES` (`ROUTE_STEPS`, run by `Engine::route_step`); `kelvin mcp` lists it as it lists the other two.
+- The session owns its board copy, its `BoardRules`, its `KicadIface` and its `Router`. The router borrows the interface and the interface borrows the board and the rules, so the session is self-referential. Plan: the `self_cell` crate (Apache-2.0, no dependencies), in two levels (board and rules → interface; interface cell → router). The standard library has no safe way to do this in a few lines.
+- KiCad keeps one router per board and calls `SyncWorld` again after an undo, a redo or a model change (`TA_UNDO_REDO_POST`, `TA_MODEL_CHANGE`). Kelvin: `apply_batch`, `undo` and `redo` drop the session's world; the next session step syncs a new one. A change while a route is live ends the route first, as KiCad's `IsActivate` ends it.
+- Surprise, with evidence: the brief says that `route.fix` and `route.finish` make one transaction each. KiCad 10 commits to the board once per route, not per fix: `LINE_PLACER::FixRoute` adds the fixed segments to the router's node only (`pns_line_placer.cpp` 1664-1760), and `ROUTER_TOOL::performRouting` calls `m_router->CommitRouting()` once after its event loop (`router_tool.cpp` 1695). The port follows KiCad: `route.fix` that does not reach the end changes only the session; the fix that reaches the end, `route.finish`, and `route.cancel` make the one transaction. A cancel commits the fixed part and drops the head, as KiCad's escape key does (the loop breaks, then `CommitRouting`).
+- `AddItem` gives the router item its new board parent (KiCad's `aItem->SetParent( boardItem )`), so that a later shove in the same session removes the board item. `RouterIface::add_item` returns the new board item reference and `commit_routing` writes it into the world item. A router item whose parent is not in the session's board copy evaluates its rules on a dummy item, as an item without a parent does.
+
 ## Remaining
 
-1. Session commands (`route.start`, `route.move`, `route.fix`, `route.switch_layer`, `route.undo_segment`, `route.finish`, `route.cancel`), drag, differential pair, tuning. `AddItem` must give the router item its new board parent (KiCad's `aItem->SetParent( boardItem )`) before a session can commit twice; the `RouterIface::add_item` signature returns nothing yet. Where a session lives is not decided yet.
+1. Session commands (`route.start`, `route.move`, `route.fix`, `route.switch_layer`, `route.undo_segment`, `route.finish`, `route.cancel`) as planned above, then drag, differential pair, tuning.
 2. `route` without `to` (follow the rat line, `ROUTER::Finish`), `route.diff_pair`, `tune.length`, `drag`.
 3. The rest of `router_tool.cpp`, `pns_tool_base.cpp`, `length_tuner_tool.cpp` (layer switch with vias, `breakTrack`, `InlineDrag`, `RouteSelected`, posture and corner modes, `GRID_HELPER` snapping).
 4. Tuning pattern generator (`pcb/generators/`).

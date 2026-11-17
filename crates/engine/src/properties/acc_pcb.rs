@@ -1,0 +1,624 @@
+// Getters and setters of PAD, ZONE, PCB_TARGET, PCB_POINT and PCB_BARCODE (pcbnew/pad.cpp, zone.cpp, pcb_target.cpp, pcb_point.cpp, pcb_barcode.cpp).
+
+use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
+use crate::pcb::layer::F_CU;
+use crate::pcb::dimension::{ArrowDirection, DimUnits, Dimension, DimensionKind};
+use crate::pcb::pad::{Pad, PadAttrib, PadProp};
+use crate::pcb::padstack::{DrillShape, PadShape};
+use crate::pcb::trigo::EdaAngle;
+use crate::pcb::zone::{IslandRemovalMode, PlacementSource, Zone, ZoneConnection, ZoneFillMode};
+
+use super::access::*;
+use super::core::Accessor;
+use super::item::{ItemMut, ItemRef};
+use super::value::Value;
+
+pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
+    match class {
+        "PAD" => pad(name),
+        "ZONE" => zone(name),
+        "PCB_TARGET" => target(name),
+        "PCB_POINT" => point(name),
+        "PCB_BARCODE" => barcode(name),
+        "PCB_DIMENSION_BASE" => dimension_base(name),
+        "PCB_DIM_ALIGNED" => dimension_extra(name),
+        "PCB_DIM_LEADER" => dimension_extra(name),
+        "PCB_DIM_RADIAL" => dimension_extra(name),
+        _ => None,
+    }
+}
+
+fn pad_of<'a>(item: &'a ItemRef) -> &'a Pad {
+    match item {
+        ItemRef::Pad(p) => p,
+        _ => wrong_item(),
+    }
+}
+
+fn pad_mut<'a>(item: &'a mut ItemMut) -> &'a mut Pad {
+    match item {
+        ItemMut::Pad(p) => p,
+        _ => wrong_item(),
+    }
+}
+
+fn pad_shape_value(shape: PadShape) -> i32 {
+    shape as i32
+}
+
+fn pad_shape_from(value: i32) -> PadShape {
+    [
+        PadShape::Circle,
+        PadShape::Rectangle,
+        PadShape::Oval,
+        PadShape::Trapezoid,
+        PadShape::RoundRect,
+        PadShape::ChamferedRect,
+        PadShape::Custom,
+    ][value as usize]
+}
+
+fn attrib_value(attribute: PadAttrib) -> i32 {
+    match attribute {
+        PadAttrib::Pth => 0,
+        PadAttrib::Smd => 1,
+        PadAttrib::Conn => 2,
+        PadAttrib::Npth => 3,
+    }
+}
+
+fn attrib_from(value: i32) -> PadAttrib {
+    [PadAttrib::Pth, PadAttrib::Smd, PadAttrib::Conn, PadAttrib::Npth][value as usize]
+}
+
+fn prop_from(value: i32) -> PadProp {
+    [
+        PadProp::None,
+        PadProp::Bga,
+        PadProp::FiducialGlbl,
+        PadProp::FiducialLocal,
+        PadProp::Testpoint,
+        PadProp::Heatsink,
+        PadProp::Castellated,
+        PadProp::Mechanical,
+        PadProp::Pressfit,
+    ][value as usize]
+}
+
+fn drill_shape_value(shape: DrillShape) -> i32 {
+    shape as i32
+}
+
+fn drill_shape_from(value: i32) -> DrillShape {
+    [DrillShape::Undefined, DrillShape::Circle, DrillShape::Oblong][value as usize]
+}
+
+const PAD_PADSTACK: &str = "pad shapes of padstacks that are not of the normal mode and the pad's custom primitives";
+
+fn pad(name: &str) -> Option<Accessor> {
+    match name {
+        "Orientation" => read_write(|_, i| Ok(Value::Double(pad_of(i).padstack.orientation.degrees())), |i, v| {
+            pad_mut(i).set_orientation(EdaAngle(double(v)));
+            Ok(())
+        }),
+        "Pad Type" => read_write(|_, i| Ok(Value::Enum(attrib_value(pad_of(i).attribute))), |i, v| {
+            pad_mut(i).set_attribute(attrib_from(int(v)));
+            Ok(())
+        }),
+        "Pad Shape" => partial(
+            |_, i| Ok(Value::Enum(pad_shape_value(pad_of(i).shape(F_CU)))),
+            |i, v| {
+                pad_mut(i).padstack.copper_layer_mut(F_CU).shape.shape = pad_shape_from(int(v));
+                Ok(())
+            },
+            PAD_PADSTACK,
+        ),
+        "Pad Number" => read_write(|_, i| Ok(Value::Str(pad_of(i).number.clone())), |i, v| {
+            pad_mut(i).number = string(v);
+            Ok(())
+        }),
+        "Pin Name" => read_write(|_, i| Ok(Value::Str(pad_of(i).pin_function.clone())), |i, v| {
+            pad_mut(i).pin_function = string(v);
+            Ok(())
+        }),
+        "Pin Type" => read_write(|_, i| Ok(Value::Str(pad_of(i).pin_type.clone())), |i, v| {
+            pad_mut(i).pin_type = string(v);
+            Ok(())
+        }),
+        "Size X" => partial(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).x)), |i, v| {
+            pad_mut(i).padstack.copper_layer_mut(F_CU).shape.size.x = int(v);
+            Ok(())
+        }, PAD_PADSTACK),
+        "Size Y" => partial(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).y)), |i, v| {
+            pad_mut(i).padstack.copper_layer_mut(F_CU).shape.size.y = int(v);
+            Ok(())
+        }, PAD_PADSTACK),
+        "Corner Radius Ratio" => partial(
+            |_, i| Ok(Value::Double(pad_of(i).padstack.copper_layer(F_CU).shape.round_rect_radius_ratio)),
+            |i, v| {
+                pad_mut(i).padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = double(v);
+                Ok(())
+            },
+            "the clamp of PAD::SetFrontRoundRectRadiusRatio and the radius ratio of chamfered pads",
+        ),
+        "Hole Shape" => read_write(|_, i| Ok(Value::Enum(drill_shape_value(pad_of(i).padstack.drill.shape))), |i, v| {
+            pad_mut(i).padstack.drill.shape = drill_shape_from(int(v));
+            Ok(())
+        }),
+        "Hole Size X" => read_write(|_, i| Ok(Value::Int(pad_of(i).padstack.drill.size.x)), |i, v| {
+            pad_mut(i).padstack.drill.size.x = int(v);
+            Ok(())
+        }),
+        "Hole Size Y" => read_write(|_, i| Ok(Value::Int(pad_of(i).padstack.drill.size.y)), |i, v| {
+            pad_mut(i).padstack.drill.size.y = int(v);
+            Ok(())
+        }),
+        "Fabrication Property" => read_write(|_, i| Ok(Value::Enum(pad_of(i).property as i32)), |i, v| {
+            pad_mut(i).property = prop_from(int(v));
+            Ok(())
+        }),
+        "Pad To Die Length" => read_write(|_, i| Ok(Value::Int(pad_of(i).pad_to_die_length)), |i, v| {
+            pad_mut(i).pad_to_die_length = int(v);
+            Ok(())
+        }),
+        "Pad To Die Delay" => read_write(|_, i| Ok(Value::Int(pad_of(i).pad_to_die_delay)), |i, v| {
+            pad_mut(i).pad_to_die_delay = int(v);
+            Ok(())
+        }),
+        "Clearance Override" => read_write(|_, i| Ok(Value::OptInt(pad_of(i).padstack.copper_layer(F_CU).clearance)), |i, v| {
+            pad_mut(i).padstack.copper_layer_mut(F_CU).clearance = opt_int(v);
+            Ok(())
+        }),
+        "Soldermask Margin Override" => read_write(|_, i| Ok(Value::OptInt(pad_of(i).padstack.solder_mask_margin)), |i, v| {
+            pad_mut(i).padstack.solder_mask_margin = opt_int(v);
+            Ok(())
+        }),
+        "Solderpaste Margin Override" => read_write(|_, i| Ok(Value::OptInt(pad_of(i).padstack.solder_paste_margin)), |i, v| {
+            pad_mut(i).padstack.solder_paste_margin = opt_int(v);
+            Ok(())
+        }),
+        "Solderpaste Margin Ratio Override" => read_write(|_, i| Ok(Value::OptDouble(pad_of(i).padstack.solder_paste_margin_ratio)), |i, v| {
+            pad_mut(i).padstack.solder_paste_margin_ratio = opt_double(v);
+            Ok(())
+        }),
+        "Zone Connection Style" => read_write(
+            |_, i| Ok(Value::Enum(pad_of(i).padstack.copper_layer(F_CU).zone_connection.unwrap_or(-1))),
+            |i, v| {
+                pad_mut(i).padstack.copper_layer_mut(F_CU).zone_connection = Some(int(v));
+                Ok(())
+            },
+        ),
+        "Thermal Relief Spoke Width" => read_write(
+            |_, i| Ok(Value::Int(pad_of(i).padstack.copper_layer(F_CU).thermal_spoke_width.unwrap_or(0))),
+            |i, v| {
+                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_spoke_width = Some(int(v));
+                Ok(())
+            },
+        ),
+        "Thermal Relief Gap" => read_write(
+            |_, i| Ok(Value::Int(pad_of(i).padstack.copper_layer(F_CU).thermal_gap.unwrap_or(0))),
+            |i, v| {
+                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_gap = Some(int(v));
+                Ok(())
+            },
+        ),
+        _ => None,
+    }
+}
+
+fn zone_of<'a>(item: &'a ItemRef) -> &'a Zone {
+    match item {
+        ItemRef::Zone(z) => z,
+        _ => wrong_item(),
+    }
+}
+
+fn zone_mut<'a>(item: &'a mut ItemMut) -> &'a mut Zone {
+    match item {
+        ItemMut::Zone(z) => z,
+        _ => wrong_item(),
+    }
+}
+
+fn connection_from(value: i32) -> ZoneConnection {
+    [ZoneConnection::None, ZoneConnection::Thermal, ZoneConnection::Full, ZoneConnection::ThtThermal][value as usize]
+}
+
+fn zone(name: &str) -> Option<Accessor> {
+    match name {
+        "Priority" => read_write(|_, i| Ok(Value::Uint(zone_of(i).priority)), |i, v| {
+            zone_mut(i).priority = uint(v);
+            Ok(())
+        }),
+        "Name" => read_write(|_, i| Ok(Value::Str(zone_of(i).name.clone())), |i, v| {
+            zone_mut(i).name = string(v);
+            Ok(())
+        }),
+        "Keep Out Tracks" => read_write(|_, i| Ok(Value::Bool(zone_of(i).do_not_allow_tracks)), |i, v| {
+            zone_mut(i).do_not_allow_tracks = boolean(v);
+            Ok(())
+        }),
+        "Keep Out Vias" => read_write(|_, i| Ok(Value::Bool(zone_of(i).do_not_allow_vias)), |i, v| {
+            zone_mut(i).do_not_allow_vias = boolean(v);
+            Ok(())
+        }),
+        "Keep Out Pads" => read_write(|_, i| Ok(Value::Bool(zone_of(i).do_not_allow_pads)), |i, v| {
+            zone_mut(i).do_not_allow_pads = boolean(v);
+            Ok(())
+        }),
+        "Keep Out Zone Fills" => read_write(|_, i| Ok(Value::Bool(zone_of(i).do_not_allow_zone_fills)), |i, v| {
+            zone_mut(i).do_not_allow_zone_fills = boolean(v);
+            Ok(())
+        }),
+        "Keep Out Footprints" => read_write(|_, i| Ok(Value::Bool(zone_of(i).do_not_allow_footprints)), |i, v| {
+            zone_mut(i).do_not_allow_footprints = boolean(v);
+            Ok(())
+        }),
+        "Enable" => read_write(|_, i| Ok(Value::Bool(zone_of(i).placement_enabled)), |i, v| {
+            zone_mut(i).placement_enabled = boolean(v);
+            Ok(())
+        }),
+        "Source Type" => read_write(
+            |_, i| Ok(Value::Enum(zone_of(i).placement_source_type as i32)),
+            |i, v| {
+                zone_mut(i).placement_source_type =
+                    [PlacementSource::Sheetname, PlacementSource::ComponentClass, PlacementSource::GroupPlacement][int(v) as usize];
+                Ok(())
+            },
+        ),
+        "Source Name" => read_write(|_, i| Ok(Value::Str(zone_of(i).placement_source.clone())), |i, v| {
+            zone_mut(i).placement_source = string(v);
+            Ok(())
+        }),
+        "Fill Mode" => read_write(
+            |_, i| Ok(Value::Enum(zone_of(i).fill_mode as i32)),
+            |i, v| {
+                zone_mut(i).fill_mode = if int(v) == 0 { ZoneFillMode::Polygons } else { ZoneFillMode::HatchPattern };
+                Ok(())
+            },
+        ),
+        "Hatch Orientation" => read_write(|_, i| Ok(Value::Angle(zone_of(i).hatch_orientation)), |i, v| {
+            zone_mut(i).hatch_orientation = double(v);
+            Ok(())
+        }),
+        "Hatch Width" => read_write(|_, i| Ok(Value::Int(zone_of(i).hatch_thickness)), |i, v| {
+            zone_mut(i).hatch_thickness = int(v);
+            Ok(())
+        }),
+        "Hatch Gap" => read_write(|_, i| Ok(Value::Int(zone_of(i).hatch_gap)), |i, v| {
+            zone_mut(i).hatch_gap = int(v);
+            Ok(())
+        }),
+        "Hatch Minimum Hole Ratio" => read_write(|_, i| Ok(Value::Double(zone_of(i).hatch_hole_min_area)), |i, v| {
+            zone_mut(i).hatch_hole_min_area = double(v);
+            Ok(())
+        }),
+        "Remove Islands" => read_write(
+            |_, i| Ok(Value::Enum(zone_of(i).island_removal_mode as i32)),
+            |i, v| {
+                zone_mut(i).island_removal_mode = [IslandRemovalMode::Always, IslandRemovalMode::Never, IslandRemovalMode::Area][int(v) as usize];
+                Ok(())
+            },
+        ),
+        "Minimum Island Area" => read_write(|_, i| Ok(Value::Long(zone_of(i).min_island_area)), |i, v| {
+            zone_mut(i).min_island_area = long(v);
+            Ok(())
+        }),
+        "Clearance" => read_write(|_, i| Ok(Value::OptInt(Some(zone_of(i).clearance))), |i, v| {
+            zone_mut(i).clearance = opt_int(v).unwrap_or(0);
+            Ok(())
+        }),
+        "Minimum Width" => read_write(|_, i| Ok(Value::Int(zone_of(i).min_thickness)), |i, v| {
+            zone_mut(i).min_thickness = int(v);
+            Ok(())
+        }),
+        "Pad Connections" => read_write(
+            |_, i| Ok(Value::Enum(zone_of(i).pad_connection as i32)),
+            |i, v| {
+                zone_mut(i).pad_connection = connection_from(int(v));
+                Ok(())
+            },
+        ),
+        "Thermal Relief Gap" => read_write(|_, i| Ok(Value::Int(zone_of(i).thermal_gap)), |i, v| {
+            zone_mut(i).thermal_gap = int(v);
+            Ok(())
+        }),
+        "Thermal Relief Spoke Width" => read_write(|_, i| Ok(Value::Int(zone_of(i).thermal_spoke_width)), |i, v| {
+            zone_mut(i).thermal_spoke_width = int(v);
+            Ok(())
+        }),
+        "Smoothing Effort" | "Smoothing Amount" => {
+            partial_read_only(|_, _| unported("the corner smoothing of zones: the model keeps a smoothing kind and radius"), "corner smoothing of zones")
+        }
+        _ => None,
+    }
+}
+
+fn target(name: &str) -> Option<Accessor> {
+    match name {
+        "Size" => read_write(
+            |_, i| match i {
+                ItemRef::Target(t) => Ok(Value::Int(t.size)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let ItemMut::Target(t) = i {
+                    t.size = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Width" => read_write(
+            |_, i| match i {
+                ItemRef::Target(t) => Ok(Value::Int(t.width)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let ItemMut::Target(t) = i {
+                    t.width = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Shape" => read_write(
+            |_, i| match i {
+                ItemRef::Target(t) => Ok(Value::Int(t.is_x as i32)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let ItemMut::Target(t) = i {
+                    t.is_x = int(v) != 0;
+                }
+                Ok(())
+            },
+        ),
+        _ => None,
+    }
+}
+
+fn point(name: &str) -> Option<Accessor> {
+    match name {
+        "Size" => read_write(
+            |_, i| match i {
+                ItemRef::Point(p) => Ok(Value::Int(p.size)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let ItemMut::Point(p) = i {
+                    p.size = int(v);
+                }
+                Ok(())
+            },
+        ),
+        _ => None,
+    }
+}
+
+fn barcode_of<'a>(item: &'a ItemRef) -> &'a Barcode {
+    match item {
+        ItemRef::Barcode(b) => b,
+        _ => wrong_item(),
+    }
+}
+
+fn barcode_mut<'a>(item: &'a mut ItemMut) -> &'a mut Barcode {
+    match item {
+        ItemMut::Barcode(b) => b,
+        _ => wrong_item(),
+    }
+}
+
+fn barcode(name: &str) -> Option<Accessor> {
+    match name {
+        "Text" => read_write(|_, i| Ok(Value::Str(barcode_of(i).text.clone())), |i, v| {
+            barcode_mut(i).text = string(v);
+            Ok(())
+        }),
+        "Show Text" => read_write(|_, i| Ok(Value::Bool(barcode_of(i).show_text)), |i, v| {
+            barcode_mut(i).show_text = boolean(v);
+            Ok(())
+        }),
+        "Text Size" => read_write(|_, i| Ok(Value::Int(barcode_of(i).text_size)), |i, v| {
+            barcode_mut(i).text_size = int(v);
+            Ok(())
+        }),
+        "Width" => read_write(|_, i| Ok(Value::Int(barcode_of(i).width)), |i, v| {
+            barcode_mut(i).width = int(v);
+            Ok(())
+        }),
+        "Height" => read_write(|_, i| Ok(Value::Int(barcode_of(i).height)), |i, v| {
+            barcode_mut(i).height = int(v);
+            Ok(())
+        }),
+        "Orientation" => read_write(|_, i| Ok(Value::Double(barcode_of(i).angle.degrees())), |i, v| {
+            barcode_mut(i).angle = EdaAngle(double(v));
+            Ok(())
+        }),
+        "Barcode Type" => read_write(
+            |_, i| Ok(Value::Enum(barcode_of(i).kind as i32)),
+            |i, v| {
+                barcode_mut(i).kind =
+                    [BarcodeKind::Code39, BarcodeKind::Code128, BarcodeKind::DataMatrix, BarcodeKind::QrCode, BarcodeKind::MicroQrCode][int(v) as usize];
+                Ok(())
+            },
+        ),
+        "Error Correction" => read_write(
+            |_, i| Ok(Value::Enum(barcode_of(i).error_correction as i32)),
+            |i, v| {
+                barcode_mut(i).error_correction = [BarcodeEcc::L, BarcodeEcc::M, BarcodeEcc::Q, BarcodeEcc::H][int(v) as usize - 1];
+                Ok(())
+            },
+        ),
+        "Margin X" => read_write(|_, i| Ok(Value::Int(barcode_of(i).margin.x)), |i, v| {
+            barcode_mut(i).margin.x = int(v);
+            Ok(())
+        }),
+        "Margin Y" => read_write(|_, i| Ok(Value::Int(barcode_of(i).margin.y)), |i, v| {
+            barcode_mut(i).margin.y = int(v);
+            Ok(())
+        }),
+        _ => None,
+    }
+}
+
+fn dim_of<'a>(item: &'a ItemRef) -> &'a Dimension {
+    match item {
+        ItemRef::Dimension(d) => d,
+        _ => wrong_item(),
+    }
+}
+
+fn dim_mut<'a>(item: &'a mut ItemMut) -> &'a mut Dimension {
+    match item {
+        ItemMut::Dimension(d) => d,
+        _ => wrong_item(),
+    }
+}
+
+fn dimension_base(name: &str) -> Option<Accessor> {
+    match name {
+        "Prefix" => read_write(|_, i| Ok(Value::Str(dim_of(i).prefix.clone())), |i, v| {
+            dim_mut(i).prefix = string(v);
+            Ok(())
+        }),
+        "Suffix" => read_write(|_, i| Ok(Value::Str(dim_of(i).suffix.clone())), |i, v| {
+            dim_mut(i).suffix = string(v);
+            Ok(())
+        }),
+        "Override Text" | "Text" => partial(
+            |_, i| Ok(Value::Str(dim_of(i).override_text.clone().unwrap_or_default())),
+            |i, v| {
+                let text = string(v);
+                dim_mut(i).override_text = if text.is_empty() { None } else { Some(text) };
+                Ok(())
+            },
+            "PCB_DIMENSION_BASE::ChangeOverrideText updates the measured text after the change",
+        ),
+        "Units" => partial(
+            |_, i| {
+                let d = dim_of(i);
+                Ok(Value::Enum(if d.auto_units {
+                    3
+                } else {
+                    match d.units {
+                        DimUnits::Inch => 0,
+                        DimUnits::Mils => 1,
+                        DimUnits::Mm => 2,
+                    }
+                }))
+            },
+            |i, v| {
+                let d = dim_mut(i);
+                match int(v) {
+                    0 => (d.units, d.auto_units) = (DimUnits::Inch, false),
+                    1 => (d.units, d.auto_units) = (DimUnits::Mils, false),
+                    2 => (d.units, d.auto_units) = (DimUnits::Mm, false),
+                    _ => d.auto_units = true,
+                }
+                Ok(())
+            },
+            "PCB_DIMENSION_BASE::ChangeUnitsMode updates the measured text after the change",
+        ),
+        "Units Format" => read_write(|_, i| Ok(Value::Enum(dim_of(i).units_format)), |i, v| {
+            dim_mut(i).units_format = int(v);
+            Ok(())
+        }),
+        "Precision" => read_write(|_, i| Ok(Value::Enum(dim_of(i).precision)), |i, v| {
+            dim_mut(i).precision = int(v);
+            Ok(())
+        }),
+        "Suppress Trailing Zeroes" => read_write(|_, i| Ok(Value::Bool(dim_of(i).suppress_zeroes)), |i, v| {
+            dim_mut(i).suppress_zeroes = boolean(v);
+            Ok(())
+        }),
+        "Arrow Direction" => read_write(
+            |_, i| Ok(Value::Enum(match dim_of(i).arrow_direction {
+                ArrowDirection::Inward => 0,
+                ArrowDirection::Outward => 1,
+            })),
+            |i, v| {
+                dim_mut(i).arrow_direction = if int(v) == 0 { ArrowDirection::Inward } else { ArrowDirection::Outward };
+                Ok(())
+            },
+        ),
+        "Line Thickness" => read_write(|_, i| Ok(Value::Int(dim_of(i).line_thickness)), |i, v| {
+            dim_mut(i).line_thickness = int(v);
+            Ok(())
+        }),
+        "Arrow Length" => read_write(|_, i| Ok(Value::Int(dim_of(i).arrow_length)), |i, v| {
+            dim_mut(i).arrow_length = int(v);
+            Ok(())
+        }),
+        "Extension Line Offset" => read_write(|_, i| Ok(Value::Int(dim_of(i).extension_offset)), |i, v| {
+            dim_mut(i).extension_offset = int(v);
+            Ok(())
+        }),
+        "Text Position" => read_write(|_, i| Ok(Value::Enum(dim_of(i).text_position)), |i, v| {
+            dim_mut(i).text_position = int(v);
+            Ok(())
+        }),
+        "Keep Aligned with Dimension" => read_write(|_, i| Ok(Value::Bool(dim_of(i).keep_text_aligned)), |i, v| {
+            dim_mut(i).keep_text_aligned = boolean(v);
+            Ok(())
+        }),
+        "Orientation" => read_write(|_, i| Ok(Value::Double(dim_of(i).text.base.angle.degrees())), |i, v| {
+            dim_mut(i).text.base.angle = EdaAngle(double(v));
+            Ok(())
+        }),
+        _ => None,
+    }
+}
+
+fn dimension_extra(name: &str) -> Option<Accessor> {
+    match name {
+        "Crossbar Height" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } => Ok(Value::Int(*height)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } = &mut dim_mut(i).kind {
+                    *height = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Extension Line Overshoot" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Aligned { extension_height, .. } | DimensionKind::Orthogonal { extension_height, .. } => Ok(Value::Int(*extension_height)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Aligned { extension_height, .. } | DimensionKind::Orthogonal { extension_height, .. } = &mut dim_mut(i).kind {
+                    *extension_height = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Text Frame" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Leader { text_border } => Ok(Value::Enum(*text_border)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Leader { text_border } = &mut dim_mut(i).kind {
+                    *text_border = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Leader Length" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Radial { leader_length } => Ok(Value::Int(*leader_length)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Radial { leader_length } = &mut dim_mut(i).kind {
+                    *leader_length = int(v);
+                }
+                Ok(())
+            },
+        ),
+        _ => None,
+    }
+}

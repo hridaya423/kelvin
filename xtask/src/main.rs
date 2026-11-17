@@ -18,6 +18,8 @@ mod netlist;
 mod sch;
 mod settings;
 mod pcb;
+mod properties;
+mod properties_sweep;
 mod connectivity;
 mod pns;
 
@@ -38,6 +40,9 @@ fn main() -> ExitCode {
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["settings"] => settings::corpus(),
+        ["properties-check"] => properties::check(),
+        ["properties-dump"] => properties::dump(),
+        ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),

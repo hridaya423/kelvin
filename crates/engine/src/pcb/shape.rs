@@ -230,14 +230,14 @@ impl EdaShape {
         match self.shape {
             ShapeType::Arc => self.arc_center,
             ShapeType::Circle => self.start,
-            _ => V2 { x: (self.start.x + self.end.x) / 2, y: (self.start.y + self.end.y) / 2 },
+            _ => V2 { x: self.start.x.wrapping_add(self.end.x) / 2, y: self.start.y.wrapping_add(self.end.y) / 2 },
         }
     }
 
     fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
-        let start = EdaAngle::from_vector((self.start.x - c.x) as f64, (self.start.y - c.y) as f64);
-        let mut end = EdaAngle::from_vector((self.end.x - c.x) as f64, (self.end.y - c.y) as f64);
+        let start = EdaAngle::from_vector(self.start.x.wrapping_sub(c.x) as f64, self.start.y.wrapping_sub(c.y) as f64);
+        let mut end = EdaAngle::from_vector(self.end.x.wrapping_sub(c.x) as f64, self.end.y.wrapping_sub(c.y) as f64);
         if end == start {
             end = start + ANGLE_360;
         }

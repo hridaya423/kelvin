@@ -226,7 +226,7 @@ impl Filler<'_, '_> {
                 if !via.is_on_layer(layer, board) || !via.bounding_box().inflated_by(self.state.worst_clearance).intersects(&info.bbox) {
                     continue;
                 }
-                if !processed_vias.insert((via.pos, via.drill_value_or_default().max(via.width(layer)), via.net)) {
+                if !processed_vias.insert((via.pos, via.drill_value(&board.legacy, board.net_name(via.net)).max(via.width(layer)), via.net)) {
                     continue;
                 }
                 let drill = &via.padstack.drill;
@@ -334,7 +334,7 @@ impl Filler<'_, '_> {
             gap = gap.max(self.eval_rules_for_items(DrcConstraintType::HoleClearance, info.item, item, layer));
         }
         if gap >= 0 {
-            let radius = via.drill_value_or_default() / 2;
+            let radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
             transform_circle_to_polygon(holes, via.pos, radius + gap + EXTRA_CLEARANCE, self.max_error, ErrorLoc::Outside);
         }
         if via.is_backdrilled_or_post_machined(layer) {
@@ -439,7 +439,7 @@ impl Filler<'_, '_> {
                 continue;
             }
             let fresh = match track {
-                BoardTrack::Via(via) => processed_vias.insert((via.pos, via.drill_value_or_default().max(via.width(layer)), via.net)),
+                BoardTrack::Via(via) => processed_vias.insert((via.pos, via.drill_value(&board.legacy, board.net_name(via.net)).max(via.width(layer)), via.net)),
                 BoardTrack::Track(track) => processed_tracks.insert(track_knockout_key(track.start, track.end, track.width)),
             };
             if fresh {

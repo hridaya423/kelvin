@@ -433,7 +433,7 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
         }
         let bbox = via.bounding_box();
         let center = via.pos;
-        let hole_radius = via.drill_value_or_default() / 2 + 1;
+        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2 + 1;
         let test = |outline: &ShapePolySet| outline.contains(center, -1, hole_radius, false);
         let mut overrides = Vec::new();
         for layer in via.board_layer_set(board).and(board_cu).seq() {
@@ -524,7 +524,7 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
     let mut changes: Vec<(usize, PcbLayerId)> = Vec::new();
     for (t, track) in board.tracks.iter().enumerate() {
         let BoardTrack::Via(via) = track else { continue };
-        let hole_radius = via.drill_value_or_default() / 2;
+        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
         for layer in via.layer_set(copper_count, board.design.tent_vias_front, board.design.tent_vias_back).and(board_cu).seq() {
             if via.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
                 continue;

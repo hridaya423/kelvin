@@ -71,7 +71,7 @@ fn cases(engine: &Engine) -> Vec<Case> {
         pcb(track, "Net", Picked(Value::Enum(new_net)), json!(new_net)),
         pcb(track, "Layer", Picked(Value::Enum(new_layer)), json!(new_layer)),
         pcb(via, "Diameter", Typed("0.8"), json!(800_000)),
-        pcb(via, "Hole", Typed("0.4 mm"), json!(400_000)),
+        pcb(via, "Hole", Typed("0.5 mm"), json!(500_000)),
         pcb(footprint, "Solderpaste Margin Override", Typed("-0.05"), json!(-50_000)),
         pcb(footprint, "Do not Populate", Picked(Value::Bool(true)), json!(true)),
         pcb(footprint, "Clearance Override", Typed("0.2"), json!(200_000)),

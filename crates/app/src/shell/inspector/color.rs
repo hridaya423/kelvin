@@ -186,7 +186,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
         .key(channel.key())
         .label(channel.label())
         .single_line()
-        .px(6.0)
+        .px(8.0)
         .py(4.0)
         .radius(radius::KEYCAP)
         .fill(c.well)

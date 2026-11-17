@@ -62,9 +62,10 @@ fn measure(scale: &IuScale, units: EdaUnits, iu: i64, data_type: EdaDataType, in
 fn swatched(fill: Color, label: &str, ink: Color, c: &Colors) -> El {
     row().gap(8.0)
         .items_center()
+        .w_full()
         .min_w(0.0)
         .child(el().w(SWATCH).h(SWATCH).radius(radius::KEYCAP).fill(fill).border(0.5, c.edge))
-        .child(plain(label, ink))
+        .child(plain(label, ink).shrink())
 }
 
 fn switch(on: Option<bool>, c: &Colors) -> El {
@@ -135,7 +136,7 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .px(6.0)
+        .px(space::ROW_PAD)
         .py(3.0)
         .radius(radius::TIP)
         .fill(c.well)

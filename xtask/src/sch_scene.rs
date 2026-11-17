@@ -311,7 +311,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let ours_pbm = case_dir.join("kelvin.pbm");
         let _ = fs::remove_file(&ours_pbm);
         let mut command = Command::new(&snap);
-        command.arg(&file).arg("1").arg(format!("{px}x{py}")).arg("1").arg(&ours_pbm).arg("--plot-bw");
+        command.arg(&file).arg("/").arg(format!("{px}x{py}")).arg("1").arg(&ours_pbm).arg("--plot-bw");
         command.arg("--view").arg(format!("0,0,{w_mm},{h_mm}"));
         run(&mut command, Duration::from_secs(300));
         let (Some(ours), Some(theirs)) = (Bitmap::read_pbm(&ours_pbm), Bitmap::read_pbm(&theirs_pbm)) else {

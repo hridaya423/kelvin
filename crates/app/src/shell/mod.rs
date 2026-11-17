@@ -1,3 +1,5 @@
+#[path = "../drawing_sheet_editor/mod.rs"]
+mod drawing_sheet_editor;
 mod agent;
 mod attach;
 mod checks;
@@ -124,6 +126,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub ds: Option<drawing_sheet_editor::Editor>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -150,6 +153,12 @@ pub fn init() -> State {
         }
     }
     let Some(path) = path else { return s };
+    if path.extension().is_some_and(|extension| extension == "kicad_wks") {
+        if let Err(message) = drawing_sheet_editor::open(&mut s, &path) {
+            s.opening = Opening::Failed { path, message };
+        }
+        return s;
+    }
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
@@ -208,6 +217,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            ds: None,
         }
     }
 }
@@ -603,6 +613,9 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
+        if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
+            return;
+        }
         let view = match self.ui.view {
             View::Board => BOARD,
             View::Schematic => SHEET,
@@ -716,6 +729,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::DsInspector | Action::DsPreviewSettings => {}
         }
     }
 
@@ -758,6 +772,9 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::on_key(s, ev, tx);
+    }
     let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
     if s.ui.palette_open && a != Action::Palette {
         return false;
@@ -768,6 +785,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::poll(s, now);
+    }
     s.ui.now = now;
     let opened = s.take_opened(now);
     if opened {
@@ -864,6 +884,9 @@ fn top_center(s: &State) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::view(s, cx);
+    }
     cx.help_look(tooltip(&s.theme));
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;

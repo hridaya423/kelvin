@@ -51,6 +51,8 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    DsInspector,
+    DsPreviewSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,6 +60,7 @@ pub enum Scope {
     Everywhere,
     Board,
     Schematic,
+    DrawingSheet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -133,6 +136,8 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::DsInspector, "plEditor.EditorControl.ShowInspector", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsPreviewSettings, "plEditor.EditorControl.PreviewSettings", "", "View", Scope::DrawingSheet, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -255,9 +260,15 @@ impl Keymap {
                 Scope::Everywhere => true,
                 Scope::Board => !schematic,
                 Scope::Schematic => schematic,
+                Scope::DrawingSheet => false,
             })
             .find(|b| b.keys.matches_tx(ev, tx))
             .map(|b| b.action)
+    }
+
+    /// The action of a key in the drawing sheet editor, which has no board and no schematic.
+    pub fn editor_action(&self, ev: &KeyEvent, tx: &Tx) -> Option<Action> {
+        self.binds.iter().filter(|b| matches!(b.scope, Scope::Everywhere | Scope::DrawingSheet)).find(|b| b.keys.matches_tx(ev, tx)).map(|b| b.action)
     }
 }
 

@@ -38,6 +38,7 @@ const KIND_DISC: u32 = 4u;
 const KIND_RECT: u32 = 5u;
 const AXIS_ALIGNED: u32 = 4096u;
 const ARC_WIDE: u32 = 8192u;
+const HAIRLINE: u32 = 16384u;
 const EXACT_PX: f32 = 131072.0;
 const DIM: f32 = 0.28;
 const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
@@ -169,7 +170,10 @@ fn culled() -> PrimOut {
     return out;
 }
 
-fn thin(half_px: f32) -> vec2<f32> {
+fn thin(half_px: f32, kind: u32) -> vec2<f32> {
+    if (kind & HAIRLINE) != 0u {
+        return vec2<f32>(max(half_px, 0.5), 1.0);
+    }
     return vec2<f32>(max(half_px, 0.5), min(half_px * 2.0, 1.0));
 }
 
@@ -200,7 +204,7 @@ fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let slack = reach * 4.8e-7;
     var w = vec2<f32>(-1.0, 1.0 + slack);
     if (p.kind & 255u) == KIND_SEGMENT {
-        half = thin(f32(p.i0) * 0.5 * s);
+        half = thin(f32(p.i0) * 0.5 * s, p.kind);
         v0 = max(va - half.x - 1.0, -radius);
         v1 = min(vb + half.x + 1.0, radius);
         w = vec2<f32>(-half.x - 1.0, half.x + 1.0);
@@ -220,7 +224,7 @@ fn arc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let s = view.scale;
     let o = rel(p.p2) * s;
     let r = f32(p.i1) * s;
-    let half = thin(f32(p.i0) * 0.5 * s);
+    let half = thin(f32(p.i0) * 0.5 * s, p.kind);
     let far = max_abs(o) > EXACT_PX && fits(p.p2);
     let e = view.center - p.p2;
     let sv = vec2<f32>(p.p0 - p.p2) * s;

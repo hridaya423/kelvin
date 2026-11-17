@@ -1,0 +1,248 @@
+// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestTextVars without the text items inside library symbols, TestFieldNameWhitespace).
+
+use std::collections::HashMap;
+
+use crate::drawing_sheet::{
+    DrawItem, PageInfo as DsPageInfo, PageSizeType, SheetContext, TitleBlock as DsTitleBlock, build_draw_items,
+};
+use crate::geom::V2;
+use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::env_vars::Environment;
+use crate::sch::field::{Field, FieldId, strip_whitespace};
+use crate::sch::screen::SchItem;
+
+use super::Erc;
+use super::describe::{current_sheet, item_position, shown_text};
+use super::label_text::LabelText;
+use super::library::project_environment;
+use super::item::{ErcCode, ErcItem, ItemRef, Part};
+
+/// The next match of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`: the end of the whole match and the message.
+fn next_assertion(text: &str, token: &str) -> Option<(usize, String)> {
+    let opening = format!("${{{token}");
+    let mut from = 0;
+    while let Some(found) = text[from..].find(&opening) {
+        let at = from + found;
+        let escaped = text[..at].ends_with('\\');
+        let rest = &text[at + opening.len()..];
+        if !escaped && let Some(close) = rest.find('}') {
+            let message = rest[..close].trim_start_matches(|c: char| c.is_whitespace()).to_string();
+            return Some((at + opening.len() + close + 1, message));
+        }
+        from = at + 1;
+    }
+    None
+}
+
+/// `wxString::Matches( "*${*}*" )`.
+fn has_variable(text: &str) -> bool {
+    text.find("${").is_some_and(|at| text[at + 2..].contains('}'))
+}
+
+impl Erc<'_, '_> {
+    /// The `testAssertion` lambda: a marker for each `${ERC_WARNING ...}` and `${ERC_ERROR ...}` of the text.
+    fn test_assertion(&mut self, item: Option<ItemRef>, sheet: usize, text: &str, position: V2) -> bool {
+        let mut found = false;
+        for (token, code) in [("ERC_WARNING", ErcCode::GenericWarning), ("ERC_ERROR", ErcCode::GenericError)] {
+            let mut remaining = text;
+            while let Some((end, mut message)) = next_assertion(remaining, token) {
+                found = true;
+                if item.is_none() {
+                    message.push_str(" (in drawing sheet)");
+                }
+                let erc = ErcItem::new(code).items(item, None).sheet_specific(sheet).message(message);
+                self.add_marker(erc, position, self.sheet_screen(sheet));
+                remaining = &remaining[end..];
+            }
+        }
+        found
+    }
+
+    fn unresolved_marker(&mut self, item: ItemRef, sheet: usize, position: V2) {
+        let erc = ErcItem::new(ErcCode::UnresolvedVariable).item(item).sheet_specific(sheet);
+        self.add_marker(erc, position, self.sheet_screen(sheet));
+    }
+
+    /// The field loop of `TestTextVars` for a symbol, a label or a sheet: the marker of an unresolved variable goes on
+    /// the parent.
+    fn test_field_vars(&mut self, screen: usize, index: usize, field_index: usize, field: &Field, shown: String, sheet: usize, environment: &Environment) {
+        let field_ref = ItemRef { screen, index, part: Part::Field(field_index) };
+        if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&environment.expand(&shown, true)) {
+            self.unresolved_marker(ItemRef::whole(screen, index), sheet, field.text.pos);
+        }
+    }
+
+    /// The texts of `wsItems` in `TestTextVars`: `kicad-cli` loads no drawing sheet for the ERC, so
+    /// `BuildDrawItemsList` builds the default one, for the page and the title block of the root screen and the dummy
+    /// names that `TestTextVars` sets.
+    fn drawing_sheet_texts(&self) -> Vec<(String, V2)> {
+        let loaded = self.netlist.loaded;
+        let root = self.netlist.design.screen(self.sheet_screen(loaded.hierarchy[0]));
+        let page = &root.page;
+        let page_type = PageSizeType::from_name(page.kind.name()).expect("every schematic page type is a drawing sheet page type");
+        let page_info = if page_type == PageSizeType::User {
+            DsPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
+        } else {
+            DsPageInfo::standard(page_type, page.portrait)
+        };
+        let block = &root.title_block;
+        let title_block = DsTitleBlock {
+            title: block.title.clone(),
+            date: block.date.clone(),
+            revision: block.revision.clone(),
+            company: block.company.clone(),
+            comments: block.comments.clone(),
+        };
+        let mut context = SheetContext::schematic();
+        context.file_name = "dummyFilename".into();
+        context.sheet_name = "dummySheet".into();
+        context.sheet_layer = "dummyLayer".into();
+        context.kicad_version = Some("10.0.8".into());
+        context.flags.for_erc_drc = true;
+        context.project.text_vars = self.netlist.design.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        build_draw_items(&DrawingSheet::default_sheet(), &page_info, &title_block, &context)
+            .into_iter()
+            .filter_map(|item| match item {
+                DrawItem::Text(text) => Some((text.text, text.position)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `ERC_TESTER::TestTextVars`, without the text items inside library symbols.
+    pub(super) fn test_text_vars(&mut self) {
+        let design = self.netlist.design;
+        let hierarchy = self.netlist.loaded.hierarchy.clone();
+        let drawing_sheet = self.drawing_sheet_texts();
+        let environment = project_environment(&self.netlist.loaded.project_dir);
+        let mut label_fields: HashMap<(usize, usize, usize), String> = HashMap::new();
+        {
+            let labels = LabelText::new(&self.netlist.graph, &hierarchy, self.netlist.loaded.project.as_ref(), current_sheet(design));
+            for &sheet in &hierarchy {
+                let screen = design.sheets[sheet].screen;
+                for (index, item) in design.screen(screen).items.iter().enumerate() {
+                    if let SchItem::Label(label) = item {
+                        for (i, field) in label.fields.iter().enumerate() {
+                            label_fields.insert((sheet, index, i), labels.shown_text(screen, index, &field.text.text, sheet, 0));
+                        }
+                    }
+                }
+            }
+        }
+        for &sheet in &hierarchy {
+            let screen = design.sheets[sheet].screen;
+            for (index, item) in design.screen(screen).items.iter().enumerate() {
+                let whole = ItemRef::whole(screen, index);
+                match item {
+                    SchItem::Symbol(symbol) => {
+                        for (i, field) in symbol.fields.iter().enumerate() {
+                            let shown = design.symbol_field_text(screen, symbol, field, sheet);
+                            self.test_field_vars(screen, index, i, field, shown, sheet, &environment);
+                        }
+                    }
+                    SchItem::Label(label) => {
+                        for (i, field) in label.fields.iter().enumerate() {
+                            let shown = label_fields.remove(&(sheet, index, i)).expect("every label field was resolved");
+                            self.test_field_vars(screen, index, i, field, shown, sheet, &environment);
+                        }
+                    }
+                    SchItem::Sheet(sheet_item) => {
+                        for (i, field) in sheet_item.fields.iter().enumerate() {
+                            self.test_field_vars(screen, index, i, field, shown_text(design, &field.text.text, sheet), sheet, &environment);
+                        }
+                        let child = design.child_sheet(sheet, (screen, index)).unwrap_or(sheet);
+                        for (pin, sheet_pin) in sheet_item.pins.iter().enumerate() {
+                            if has_variable(&shown_text(design, &sheet_pin.text.text, child)) {
+                                let pin_ref = ItemRef { screen, index, part: Part::SheetPin(pin) };
+                                self.unresolved_marker(pin_ref, sheet, item_position(&self.netlist.graph, pin_ref));
+                            }
+                        }
+                    }
+                    SchItem::Text(text) => {
+                        if !self.test_assertion(Some(whole), sheet, &text.text.text, text.text.pos)
+                            && has_variable(&shown_text(design, &text.text.text, sheet))
+                        {
+                            self.unresolved_marker(whole, sheet, text.text.pos);
+                        }
+                    }
+                    SchItem::TextBox(text) => {
+                        if !self.test_assertion(Some(whole), sheet, &text.text.text, text.start)
+                            && has_variable(&shown_text(design, &text.text.text, sheet))
+                        {
+                            self.unresolved_marker(whole, sheet, text.start);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for (text, position) in &drawing_sheet {
+                if !self.test_assertion(None, sheet, text, *position) && has_variable(text) {
+                    let message = "Unresolved text variable in drawing sheet".to_string();
+                    let erc = ErcItem::new(ErcCode::UnresolvedVariable).message(message).sheet_specific(sheet);
+                    self.add_marker(erc, *position, screen);
+                }
+            }
+        }
+    }
+
+    /// `ERC_TESTER::TestDuplicateSheetNames( true )`.
+    pub(super) fn test_duplicate_sheet_names(&mut self) {
+        let design = self.netlist.design;
+        let mut markers = Vec::new();
+        for screen in 0..design.schematic.screens.len() {
+            let Some(text_sheet) = (0..design.sheets.len()).find(|&s| design.sheets[s].screen == screen) else { continue };
+            let items = &design.screen(screen).items;
+            let sheets: Vec<(usize, String)> = (0..items.len())
+                .filter_map(|i| match &items[i] {
+                    SchItem::Sheet(sheet) => {
+                        let name = sheet.field(FieldId::SheetName).map_or(String::new(), |f| shown_text(design, &f.text.text, text_sheet));
+                        Some((i, name.to_lowercase()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (i, (index, name)) in sheets.iter().enumerate() {
+                for (other, other_name) in &sheets[i + 1..] {
+                    if name == other_name {
+                        let erc = ErcItem::new(ErcCode::DuplicateSheetName)
+                            .items(Some(ItemRef::whole(screen, *index)), Some(ItemRef::whole(screen, *other)));
+                        markers.push((erc, design.sheet_item(screen, *index).position, screen));
+                    }
+                }
+            }
+        }
+        for (item, position, screen) in markers {
+            self.add_marker(item, position, screen);
+        }
+    }
+
+    /// `ERC_TESTER::TestFieldNameWhitespace`.
+    pub(super) fn test_field_name_whitespace(&mut self) {
+        let design = self.netlist.design;
+        let mut markers = Vec::new();
+        for &sheet in &self.netlist.loaded.hierarchy {
+            let screen = design.sheets[sheet].screen;
+            for (index, item) in design.screen(screen).items.iter().enumerate() {
+                let fields = match item {
+                    SchItem::Symbol(symbol) => &symbol.fields,
+                    SchItem::Sheet(sheet_item) => &sheet_item.fields,
+                    _ => continue,
+                };
+                for (i, field) in fields.iter().enumerate() {
+                    let name = field.display_name();
+                    if strip_whitespace(&name) != name {
+                        let erc = ErcItem::new(ErcCode::FieldNameWhitespace)
+                            .items(Some(ItemRef::whole(screen, index)), Some(ItemRef { screen, index, part: Part::Field(i) }))
+                            .sheets(sheet, Some(sheet))
+                            .sheet_specific(sheet)
+                            .message(format!("Field name has leading or trailing whitespace: '{name}'"));
+                        markers.push((erc, field.text.pos, screen));
+                    }
+                }
+            }
+        }
+        for (item, position, screen) in markers {
+            self.add_marker(item, position, screen);
+        }
+    }
+}

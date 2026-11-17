@@ -153,6 +153,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
         if !output.status.success() {
             return Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
         }
+        fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         fs::rename(&work, &expected).map_err(|e| e.to_string())?;
     }
     let text = fs::read_to_string(&expected).map_err(|e| e.to_string())?;

@@ -486,6 +486,41 @@ fn fillet_tracks_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.fillet_tracks".to_string(), args: json!({ "ids": ids, "radius": radius }) })
 }
 
+fn array_call(ids: Vec<String>, rng: &mut Rng) -> Call {
+    let args = if rng.below(2) == 0 {
+        json!({
+            "ids": ids,
+            "kind": "grid",
+            "nx": 1 + rng.below(3),
+            "ny": 1 + rng.below(2),
+            "dx": 2_540_000,
+            "dy": (1 + rng.below(2)) as i64 * 1_270_000,
+            "stagger": 1 + rng.below(2),
+            "arrange": rng.below(3) == 0,
+        })
+    } else {
+        json!({
+            "ids": ids,
+            "kind": "circular",
+            "centre": [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000],
+            "count": 2 + rng.below(3),
+            "angle": [90.0, 45.0, 30.5][rng.below(3)],
+            "rotate_items": rng.below(2) == 0,
+        })
+    };
+    Call { command: "board_item.create_array".to_string(), args }
+}
+
+fn pack_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let footprints = &engine.design().pcb().footprints;
+    if footprints.is_empty() {
+        return None;
+    }
+    let ids: Vec<String> = (0..1 + rng.below(4)).map(|_| footprints[rng.below(footprints.len())].uuid.to_string()).collect();
+    let at = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+    Some(Call { command: "board_item.pack_footprints".to_string(), args: json!({ "ids": ids, "dx": at[0], "dy": at[1] }) })
+}
+
 /// A point at the middle of a straight track, at a pad, or at random.
 fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
     let board = engine.design().pcb();
@@ -559,7 +594,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(15) {
+        let calls = match rng.below(17) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -577,6 +612,8 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             11 => vec![shape_call(engine, rng)?],
             12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
             13 => vec![fillet_tracks_call(engine, rng)?],
+            14 => vec![array_call(some(rng), rng)],
+            15 => vec![pack_call(engine, rng)?],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

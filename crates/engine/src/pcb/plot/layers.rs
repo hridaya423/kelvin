@@ -28,6 +28,7 @@ use crate::pcb::text::FieldId;
 use crate::pcb::text_polygons::shown_text;
 
 use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
+use super::layer_outlines::plot_layer_outlines;
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
 /// What a board plot reads beyond the items: the file and project, the drawing sheet, the layer visibility of the local
@@ -127,7 +128,7 @@ pub fn plot_one_board_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbL
 /// `PlotLayer`.
 fn plot_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opts: &PlotParams) {
     if plot_opts.plot_format() == PlotFormat::Dxf && plot_opts.dxf_polygon_mode {
-        todo!("PlotLayerOutlines needs ConvertBrdLayerToPolygonalContours")
+        plot_layer_outlines(out, ctx, layer_mask, plot_opts);
     } else {
         plot_standard_layer(out, ctx, layer_mask, plot_opts);
     }

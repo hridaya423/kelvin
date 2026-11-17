@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 8 of 30. Layers: 46 pass, 10 fail.
+Boards run: 9 of 30. Layers: 50 pass, 13 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -117,6 +117,7 @@ Boards run: 8 of 30. Layers: 46 pass, 10 fail.
 | jetson-agx-thor-baseboard | 4 | 3 | 0.8412 | 0.003 | F.SilkS, B.SilkS, F.Fab |
 | kit-dev-coldfire-xilinx_5213 | 7 | 0 | 0.9727 | 0.000 | - |
 | microwave | 6 | 1 | 0.0000 | 0.001 | F.SilkS |
+| multichannel_mixer | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -178,6 +179,13 @@ Boards run: 8 of 30. Layers: 46 pass, 10 fail.
 | microwave | B.SilkS | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
 | microwave | F.Fab | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
 | microwave | Edge.Cuts | pass | 1.0000 | 0.000 at (59.30, 80.89) | 101732 / 101733 |
+| multichannel_mixer | F.Cu | pass | 0.9994 | 0.000 at (89.26, 43.46) | 18040129 / 18046037 |
+| multichannel_mixer | B.Cu | pass | 0.9982 | 0.000 at (89.26, 43.46) | 14950187 / 14969057 |
+| multichannel_mixer | F.Mask | pass | 0.9954 | 0.000 at (89.26, 43.46) | 1244853 / 1246485 |
+| multichannel_mixer | F.SilkS | **fail** | 0.9469 | 0.006 at (185.33, 140.08) | 416459 / 422546 |
+| multichannel_mixer | B.SilkS | **fail** | 0.9617 | 0.000 at (89.26, 43.46) | 217937 / 225623 |
+| multichannel_mixer | F.Fab | **fail** | 0.9391 | 0.000 at (89.26, 43.46) | 329863 / 346939 |
+| multichannel_mixer | Edge.Cuts | pass | 1.0000 | 0.000 at (89.26, 43.46) | 35360 / 35360 |
 
 </details>
 

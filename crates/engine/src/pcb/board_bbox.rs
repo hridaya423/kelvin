@@ -90,7 +90,7 @@ pub(crate) fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box
     }
     for id in [FieldId::Value, FieldId::Reference] {
         if let Some(field) = footprint.fields.iter().find(|f| f.id == id) {
-            if field.text.base.visible || no_draw_items {
+            if (field.text.base.visible && board.enabled_layers.contains(field.text.layer)) || no_draw_items {
                 bbox.merge(&text_bbox(board, Some(footprint), &field.text));
             }
         }

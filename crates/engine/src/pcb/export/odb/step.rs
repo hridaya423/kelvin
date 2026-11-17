@@ -107,10 +107,7 @@ impl Odb<'_> {
         }
         for (fi, fp) in board.footprints.iter().enumerate() {
             let comp_name = gen_legal_entity_name(if fp.is_flipped() { "COMP_+_BOT" } else { "COMP_+_TOP" });
-            let Some(entity) = layers.get_mut(&comp_name) else {
-                self.report("Failed to add component data");
-                return;
-            };
+            let Some(entity) = layers.get_mut(&comp_name) else { return };
             if fp.pads.is_empty() {
                 continue;
             }
@@ -172,13 +169,8 @@ impl Odb<'_> {
         tree.directory("steps/pcb/netlists/cadnet");
         tree.file("steps/pcb/netlists/cadnet/netlist".into(), write_netlist(self.board, &self.units));
         let mut profile = FeaturesManager::new(self.units, "");
-        let (success, outline) = board_polygon_outlines(self.board, true);
-        if !success {
-            self.report("Failed to get board outline");
-        }
-        if !profile.add_contour(&outline, 0, FillType::FilledShape) {
-            self.report("Failed to add polygon to profile");
-        }
+        let (_, outline) = board_polygon_outlines(self.board, true);
+        profile.add_contour(&outline, 0, FillType::FilledShape);
         tree.file("steps/pcb/profile".into(), profile.generate_profile_features());
         let mut header = String::new();
         let mut writer = TextWriter::new(&mut header);

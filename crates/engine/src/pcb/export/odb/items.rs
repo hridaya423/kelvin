@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 
+use crate::font::layout::split_lines;
 use crate::font::text::TextItem;
 use crate::font::{get_font, Glyph, Metrics};
 use crate::geom::shape::ErrorLoc;
@@ -126,10 +127,7 @@ impl Odb<'_> {
         let layer_name = features.layer_name.clone();
         for ii in 0..fill.outline_count() {
             features.add_contour(&fill, ii, FillType::FilledShape);
-            let Some(&subnet) = self.plane_subnets.get(&(layer, index)) else {
-                self.report("Failed to get subnet plane data");
-                return;
-            };
+            let Some(&subnet) = self.plane_subnets.get(&(layer, index)) else { return };
             self.eda.add_feature_id(subnet, FeatureIdType::Copper, &layer_name, Self::last_feature(features));
             if zone.teardrop_type != TeardropType::None {
                 features.add_attribute_to_last(Attr::TearDrop);
@@ -233,7 +231,7 @@ impl Odb<'_> {
                 features.add_attribute_to_last(Attr::String(shown.clone()));
             }
         } else if text.base.multiline {
-            let lines: Vec<&str> = shown.split('\n').collect();
+            let lines = split_lines(&shown);
             let item = TextItem { shown_text: shown.clone(), draw_pos: text.base.pos, attributes: attributes(&text.base, rotation) };
             let positions = item.line_positions(lines.len() as i32, &Metrics::DEFAULT);
             for (line, pos) in lines.iter().zip(positions) {
@@ -245,10 +243,7 @@ impl Odb<'_> {
     }
 
     fn add_pad(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, fi: usize, pi: usize) {
-        let Some(&subnet) = self.pad_subnets.get(&(fi, pi)) else {
-            self.report("Failed to get subnet top data");
-            return;
-        };
+        let Some(&subnet) = self.pad_subnets.get(&(fi, pi)) else { return };
         let footprint = &self.board.footprints[fi];
         let pad = &footprint.pads[pi];
         let layer_name = features.layer_name.clone();

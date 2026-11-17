@@ -22,7 +22,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::units::IU_PER_MM;
 
-use super::{DateTime, Reporter, Severity};
+use super::DateTime;
 use eda::{EdaData, SubnetRef};
 use layer::LayerEntity;
 use util::{TextWriter, Units};
@@ -101,14 +101,9 @@ struct Odb<'a> {
     track_subnets: HashMap<usize, SubnetRef>,
     eda: EdaData,
     variant: String,
-    reporter: Reporter,
 }
 
 impl Odb<'_> {
-    fn report(&mut self, message: &str) {
-        self.reporter.report(message, Severity::Error);
-    }
-
     fn via_flash(&self, track: usize, layer: PcbLayerId) -> bool {
         self.connectivity.flash_layer(self.board, ItemRef::Track(track as u32), layer)
     }
@@ -162,7 +157,7 @@ pub fn write_odb(
     precision: i32,
     variant: &str,
     now: &DateTime,
-) -> (OdbTree, Reporter) {
+) -> OdbTree {
     let units = match units {
         OdbUnits::Inch => Units { units_str: "INCH", scale: (1.0 / 25.4) / IU_PER_MM, symbol_scale: (1.0 / 25.4) / 1000.0, sigfig: precision.max(0) as usize },
         OdbUnits::Mm => Units { units_str: "MM", scale: 1.0 / IU_PER_MM, symbol_scale: 1.0 / 1000.0, sigfig: precision.max(0) as usize },
@@ -181,7 +176,6 @@ pub fn write_odb(
         track_subnets: HashMap::new(),
         eda: EdaData::new(),
         variant: variant.to_string(),
-        reporter: Reporter::default(),
     };
     let matrix = odb.init_matrix_layer_data();
     let mut layers: BTreeMap<String, LayerEntity> = odb.make_layer_entity();
@@ -217,5 +211,5 @@ pub fn write_odb(
     for name in ["symbols", "user", "wheels"] {
         tree.directory(name);
     }
-    (tree, odb.reporter)
+    tree
 }

@@ -36,22 +36,17 @@ impl Units {
     }
 }
 
-/// `wxString::ToStdString` under the C library's conversion keeps one byte per character; a character outside ASCII
-/// is no letter, digit or punctuation of the rules below.
-fn legal_bytes(text: &str) -> impl Iterator<Item = u8> + '_ {
-    text.chars().map(|c| if c.is_ascii() { c as u8 } else { 0x80 })
-}
-
 pub fn gen_legal_net_name(text: &str) -> String {
-    legal_bytes(text).map(|c| if (33..=126).contains(&c) && c != b';' { c as char } else { '_' }).collect()
+    text.bytes().map(|c| if (33..=126).contains(&c) && c != b';' { c as char } else { '_' }).collect()
 }
 
 pub fn gen_legal_component_name(text: &str) -> String {
-    text.chars().map(|c| if ('!'..='~').contains(&c) && c != ';' { c } else { '_' }).collect()
+    text.encode_utf16().map(|c| if (33..=126).contains(&c) && c != u16::from(b';') { c as u8 as char } else { '_' }).collect()
 }
 
 pub fn gen_legal_entity_name(text: &str) -> String {
-    let mut out: String = legal_bytes(text)
+    let mut out: String = text
+        .bytes()
         .map(|c| {
             if c.is_ascii_alphabetic() {
                 c.to_ascii_lowercase() as char

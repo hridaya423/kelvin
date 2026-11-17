@@ -311,8 +311,7 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
         return ERR_UNKNOWN;
     }
     let now = DateTime::now();
-    let (tree, messages) = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
-    reporter.messages.extend(messages.messages);
+    let tree = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
     let entries = tree.walk_order();
     let written = match job.compression_mode {
         OdbCompression::None => entries.iter().all(|(path, data)| match data {

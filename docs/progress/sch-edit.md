@@ -72,7 +72,7 @@ Actions of the sch-edit rows (47) without a command, with the reason:
 | --- | --- |
 | `eeschema.PointEditor.addCorner`, `removeCorner` | Not ported yet: the point editor needs the graphic shape commands, which do not exist yet. |
 | `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. A query of the items of a connection is not written yet. |
-| `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: `symbol.place` takes no unit yet. |
+| `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
 | `eeschema.InteractiveDrawing.placeBusWireEntry` | Not ported yet: no bus entry command. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
 | `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set` and `item.set_attribute` do the field and attribute parts; the symbol dialog's unit, body style, and pin edits have no command yet. |
@@ -91,6 +91,24 @@ Actions of the unassigned rows (97) without a command, in groups:
 - Legacy library rescue and remap (`rescueSymbols`, `remapSymbols`), `drawSheetOnClipboard`, `importGraphics`: not in this brief.
 
 Actions of the other streams' rows (82): editors 42, w5:spice 24, sch-scene 10, fab 3, w5:importers 1, sch-connectivity 1, erc 1. They belong to those streams.
+
+## For the app-tools stream
+
+Each interactive tool ends in one batch. During the loop, the tool shows `Engine::preview_batch` of the batch that a click would apply now.
+
+| KiCad tool | Commands that the loop calls | Preview |
+| --- | --- | --- |
+| `SCH_DRAWING_TOOLS::PlaceSymbol` (placeSymbol, placePowerSymbol) | `symbol.place` with `lib_id`, `at`, `unit`, `body_style`, `angle`, `mirror`, `annotate`; one batch per click | The symbol at the cursor, with its autoplaced fields and the junctions that `AddJunctionsIfNeeded` adds. |
+| `SCH_DRAWING_TOOLS::SingleClickPlace` (placeJunction, placeNoConnect) | `junction.add` or `no_connect.add` with `at` | The item at the cursor; for a junction, the wires that `BreakSegments` splits. |
+| `SCH_DRAWING_TOOLS::TwoClickPlace` (labels, sheet pins) | `label.add` with `kind`, `text`, `at`, `orientation`, `shape`; `sheet_pin.add` with `sheet`, `name`, `side`, `shape`, `offset` | The label with its autoplaced fields. |
+| `SCH_DRAWING_TOOLS::DrawSheet` | `sheet.add` with `name`, `file`, `at`, `size` | The sheet box with its autoplaced fields. |
+| `SCH_LINE_WIRE_BUS_TOOL::doDrawSegments` (drawWires, drawBuses) | `wire.add` or `bus.add` with the finished points; the loop owns the posture, the line mode, and `undoLastSegment` | The segments so far; the cleanup and the junctions appear in the preview of the finishing click. |
+| `SCH_EDIT_TOOL::Rotate`, `Mirror` | `item.rotate` with `ids`, `clockwise`; `item.mirror` with `ids`, `flip` | Not needed: one key press applies. |
+| `SCH_EDIT_TOOL::DoDelete` | `item.delete` with `ids` | Not needed. |
+| `SCH_EDIT_TOOL::SetAttribute` | `item.set_attribute` with `ids`, `attribute`, and no `value` (the toggle rule) | Not needed. |
+| `SCH_EDIT_TOOL::EditField`, `DIALOG_FIELD_PROPERTIES` | `field.set` with `id`, `field`, `text`, `at`, `visible` when the dialog closes with OK | Not needed. |
+| `DIALOG_ANNOTATE` | `schematic.annotate` with the dialog's options; `annotation.clear` for the clear button; the query `annotation.check` for the message list | Not needed. |
+| `SCH_MOVE_TOOL` (move) | `item.move` with `ids`, `dx`, `dy` when the move ends | The moved items at the cursor offset. Drag is not ported. |
 
 ## Gate numbers
 

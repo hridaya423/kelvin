@@ -27,7 +27,7 @@ Branch `t3/schematic-io-parser-writer`. Build directory `D:/kelvin/target-sch-io
 
 - identical 689, different 0, error 0, rejected as newer than KiCad 10: 2.
 - That is 422 corpus schematics, 44 corpus libraries and 223 stock libraries. The two rejected files are `qa/data/pcbnew/issue24543/issue24543.kicad_sch` (20260508) and `qa/data/pcbnew/issue24544/issue24544.kicad_sch` (20260512).
-- Of the 422 schematics: 67 are at the current version. 48 of those equal their source byte for byte when saved with the editor context. 19 are files that KiCad 10.0.8 itself would change (see Decisions); they equal the `kicad-cli sch upgrade --force` re-save. The other 355 are older formats and equal the `kicad-cli sch upgrade` output. 40 files were compared with generated identifiers masked. The oracle cache holds 374 upgrade outputs (355 + 19).
+- Of the 422 schematics: 67 are at the current version. 48 of those equal their source byte for byte when saved with the editor context. 19 are files that KiCad 10.0.8 itself would change (see Oracle facts); they equal the `kicad-cli sch upgrade --force` re-save. The other 355 are older formats and equal the `kicad-cli sch upgrade` output. 40 files were compared with generated identifiers masked. The oracle cache holds 374 upgrade outputs (355 + 19).
 - Demo projects: 36 loaded, 36 with the sheet count of their project file's `sheets` list (`microwave` has no schematic and lists 0).
 - Stock libraries (223 files, 235 MB) in a release build: read in 4.59 s, written in 4.84 s.
 - `cargo test -p kelvin-engine`: 9 passed. `cargo clippy -p kelvin-engine -p xtask`: no warnings.

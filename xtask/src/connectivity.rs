@@ -4,17 +4,30 @@ use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
+use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef;
-use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::connectivity::{build_connectivity, ConnectivityData};
 use kelvin_engine::pcb::{self};
 use serde_json::Value;
 
 const EXTENDED_ERROR_LIMIT: usize = 499;
 
-type End = (i64, i64, String);
-type Edge = (End, End);
+type Point = (i64, i64);
+type Anchors = HashMap<String, Vec<Point>>;
+
+/// An item of a DRC report: its uuid and `GetPosition`.
+struct Theirs {
+    pos: Point,
+    uuid: String,
+}
+
+/// An end of our edge: the item's uuid and `GetPosition`, and the anchor where the edge ends.
+struct Ours {
+    pos: Point,
+    uuid: String,
+    anchor: Point,
+}
 
 struct Report {
     shown: String,
@@ -56,14 +69,14 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             }
         };
         let started = Instant::now();
-        let ours = unconnected(&mut board, &oracle);
+        let (ours, anchors) = unconnected(&mut board, &oracle);
         let elapsed = started.elapsed();
         if filter.is_some() {
             println!("{shown}: {} edges in {:.2} s", ours.len(), elapsed.as_secs_f64());
         }
         let expected = expected_edges(&oracle);
         let has_fills = board.zones.iter().any(|z| z.fills.values().any(|f| !f.outlines.is_empty()));
-        let (differences, ties) = differences(&expected, &ours, &item_positions(&board));
+        let (differences, ties) = differences(&expected, &ours, &anchors);
         reports.push(Report { shown, has_fills, expected: expected.len(), differences, ties });
     }
     for zones in [false, true] {
@@ -96,23 +109,38 @@ fn ignored(oracle: &Value) -> bool {
     oracle["ignored_checks"].as_array().is_some_and(|checks| checks.iter().any(|c| c["key"] == "unconnected_items"))
 }
 
-fn unconnected(board: &mut Board, oracle: &Value) -> Vec<Edge> {
+/// Our unconnected edges, and the anchor positions of every item in connectivity by uuid.
+fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
     let mut data = ConnectivityData::build(board);
-    if ignored(oracle) {
-        return Vec::new();
+    let mut anchors: Anchors = HashMap::new();
+    for item in data.algo.list.items.iter().filter(|i| i.valid()) {
+        let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();
+        entry.extend(item.anchors().iter().map(|&a| {
+            let p = data.algo.list.anchors[a].pos;
+            (p.x as i64, p.y as i64)
+        }));
     }
-    let end = |board: &Board, item: ItemRef| {
+    if ignored(oracle) {
+        return (Vec::new(), anchors);
+    }
+    let end = |board: &Board, item: ItemRef, anchor: V2| {
         let pos = board.item_position(item);
-        (pos.x as i64, pos.y as i64, board.item_uuid(item).to_string())
+        Ours { pos: (pos.x as i64, pos.y as i64), uuid: board.item_uuid(item).to_string(), anchor: (anchor.x as i64, anchor.y as i64) }
     };
-    data.unconnected_edges().into_iter().take(EXTENDED_ERROR_LIMIT).map(|e| (end(board, e.source), end(board, e.target))).collect()
+    let edges = data
+        .unconnected_edges()
+        .into_iter()
+        .take(EXTENDED_ERROR_LIMIT)
+        .map(|e| (end(board, e.source, e.source_pos), end(board, e.target, e.target_pos)))
+        .collect();
+    (edges, anchors)
 }
 
-fn expected_edges(oracle: &Value) -> Vec<Edge> {
+fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
     let end = |item: &Value| {
         let nm = |v: &Value| (v.as_f64().expect("a coordinate") * 1e6).round() as i64;
-        (nm(&item["pos"]["x"]), nm(&item["pos"]["y"]), item["uuid"].as_str().unwrap_or_default().to_string())
+        Theirs { pos: (nm(&item["pos"]["x"]), nm(&item["pos"]["y"])), uuid: item["uuid"].as_str().unwrap_or_default().to_string() }
     };
     oracle["unconnected_items"]
         .as_array()
@@ -125,63 +153,50 @@ fn expected_edges(oracle: &Value) -> Vec<Edge> {
         .collect()
 }
 
-/// The position of every connectable item, by uuid.
-fn item_positions(board: &Board) -> HashMap<String, (i64, i64)> {
-    let mut refs: Vec<ItemRef> = Vec::new();
-    for (fi, footprint) in board.footprints.iter().enumerate() {
-        refs.extend((0..footprint.pads.len()).map(|pi| ItemRef::Pad { footprint: fi as u32, pad: pi as u32 }));
-    }
-    refs.extend((0..board.tracks.len()).map(|i| ItemRef::Track(i as u32)));
-    refs.extend((0..board.zones.len()).map(|i| ItemRef::Zone(i as u32)));
-    refs.extend(
-        board.drawings.iter().enumerate().filter(|(_, d)| matches!(d, Drawing::Shape(_))).map(|(i, _)| ItemRef::Shape(i as u32)),
-    );
-    refs.into_iter()
-        .map(|r| {
-            let p = board.item_position(r);
-            (board.item_uuid(r).to_string(), (p.x as i64, p.y as i64))
-        })
-        .collect()
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Match {
+    Exact,
+    Tie,
 }
 
-/// The edges that only one side has, compared as multisets by position. At equal positions a different uuid is a tie when
-/// KiCad's item lies at that position too: KiCad orders co-located anchors by heap address. Ties are counted, not listed.
-fn differences(expected: &[Edge], ours: &[Edge], positions: &HashMap<String, (i64, i64)>) -> (Vec<String>, usize) {
-    let key = |e: &Edge| ((e.0 .0, e.0 .1), (e.1 .0, e.1 .1));
-    let same_place = |theirs: &End, mine: &End| theirs.2 == mine.2 || positions.get(&theirs.2) == Some(&(mine.0, mine.1));
-    let mut ties = 0;
-    let mut theirs: Vec<&Edge> = expected.iter().collect();
-    let mut mine: Vec<&Edge> = ours.iter().collect();
-    theirs.sort_by_key(|e| key(e));
-    mine.sort_by_key(|e| key(e));
-    let mut out = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    let show = |e: &Edge| format!("{} ({}, {}) - {} ({}, {})", e.0 .2, e.0 .0, e.0 .1, e.1 .2, e.1 .0, e.1 .1);
-    while i < theirs.len() || j < mine.len() {
-        match (theirs.get(i), mine.get(j)) {
-            (Some(a), Some(b)) if key(a) == key(b) => {
-                if !same_place(&a.0, &b.0) || !same_place(&a.1, &b.1) {
-                    out.push(format!("uuid: kicad {} ours {}", show(a), show(b)));
-                } else if a.0 .2 != b.0 .2 || a.1 .2 != b.1 .2 {
-                    ties += 1;
-                }
-                i += 1;
-                j += 1;
-            }
-            (Some(a), Some(b)) if key(a) < key(b) => {
-                out.push(format!("only kicad: {}", show(a)));
-                i += 1;
-            }
-            (Some(a), None) => {
-                out.push(format!("only kicad: {}", show(a)));
-                i += 1;
-            }
-            (_, Some(b)) => {
-                out.push(format!("only ours: {}", show(b)));
-                j += 1;
-            }
-            (None, None) => unreachable!(),
-        }
+/// How KiCad's end matches ours. A tie: KiCad names another item with an anchor where our edge ends. KiCad orders co-located
+/// anchors by heap address. A uuid that the board does not have (a legacy board without stored uuids) matches by position.
+fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
+    if theirs.uuid == ours.uuid && theirs.pos == ours.pos {
+        return Some(Match::Exact);
     }
+    match anchors.get(&theirs.uuid) {
+        Some(points) if points.contains(&ours.anchor) => Some(Match::Tie),
+        None if theirs.pos == ours.pos => Some(Match::Exact),
+        _ => None,
+    }
+}
+
+/// The edges that only one side has, and the number of ties. Exact matches pair first, then ties.
+fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+    let mut used = vec![false; ours.len()];
+    let mut unmatched: Vec<&(Theirs, Theirs)> = expected.iter().collect();
+    let mut ties = 0;
+    let edge_match = |t: &(Theirs, Theirs), o: &(Ours, Ours)| {
+        Some(end_match(&t.0, &o.0, anchors)?.max(end_match(&t.1, &o.1, anchors)?))
+    };
+    for wanted in [Match::Exact, Match::Tie] {
+        unmatched.retain(|t| match (0..ours.len()).find(|&j| !used[j] && edge_match(t, &ours[j]) == Some(wanted)) {
+            Some(j) => {
+                used[j] = true;
+                ties += usize::from(wanted == Match::Tie);
+                false
+            }
+            None => true,
+        });
+    }
+    let mut out: Vec<String> = unmatched
+        .iter()
+        .map(|t| format!("only kicad: {} ({}, {}) - {} ({}, {})", t.0.uuid, t.0.pos.0, t.0.pos.1, t.1.uuid, t.1.pos.0, t.1.pos.1))
+        .collect();
+    out.extend(ours.iter().zip(&used).filter(|(_, &u)| !u).map(|(o, _)| {
+        format!("only ours: {} ({}, {}) - {} ({}, {})", o.0.uuid, o.0.pos.0, o.0.pos.1, o.1.uuid, o.1.pos.0, o.1.pos.1)
+    }));
     (out, ties)
 }
+

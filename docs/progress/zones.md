@@ -22,8 +22,10 @@ Brief: `docs/briefs/zones.md`.
 ## State
 
 - 2026-11-17: reading done (`zone_filler.cpp` all, `zone.cpp` BuildSmoothedPoly and friends, `zone_filler_tool.cpp::FillAllZones`, `pcbnew_jobs_handler.cpp::JobExportDrc`).
-- Written, not yet compiled: `pcb/zone_fill/` — `mod.rs` (Fill, flashing passes, island removal, iterative refill), `zone_geom.rs` (HigherPriority, GetInteractingZones, BuildSmoothedPoly), `items.rs` (addKnockout, CanFlashLayer), `copper.rs` (fillCopperZone and its helpers, fillNonCopperZone), `spokes.rs` (buildThermalSpokes with custom spoke templates), `connect.rs` (VERTEX_CONNECTOR, connect_nearby_polys), `hatch.rs` (thermal rings, hatch holes, refillZoneFromCache). `geom/vertex_set.rs` gained KiCad's user data, chained lists and `isEar( aMatchUserData )`.
-- Oracle run started; 123 of 159 boards done at the time of writing.
+- `pcb/zone_fill/` compiles: `mod.rs` (Fill, flashing passes, island removal, iterative refill), `zone_geom.rs` (HigherPriority, GetInteractingZones, BuildSmoothedPoly), `items.rs` (addKnockout, CanFlashLayer), `copper.rs` (fillCopperZone and its helpers, fillNonCopperZone), `spokes.rs` (buildThermalSpokes with custom spoke templates), `connect.rs` (VERTEX_CONNECTOR, connect_nearby_polys), `hatch.rs` (thermal rings, hatch holes, refillZoneFromCache), `tests.rs` (ports of `test_zone_filler.cpp`). `geom/vertex_set.rs` gained KiCad's user data, chained lists and `isEar( aMatchUserData )`.
+- Oracle: 132 of 159 boards done (1411 s of KiCad time); the 27 largest remain (resume: `zones-oracle` skips boards with a `.time`).
+- Fixes found by the compare, outside `zone_fill/`: `board_outline.rs`/`board_bbox.rs` infer the outline of a board without Edge.Cuts from the footprint boxes too (`board_polygon_outlines_inferred`; the island removal outside the board used an empty outline and deleted every fill); `pcb/net_settings.rs` reads a netclass assignment written as one string, as nlohmann iterates a JSON string once (`issue23339_zone_layer_rules`, a schema 4 file).
+- Surprise for the orchestrator: `project/project_file.rs:394` reads `netclass_assignments` with the same array-only rule, so a schema 4 project with string assignments loses them on the schematic side too. Not in this stream's paths; not changed.
 
 ## Remaining
 

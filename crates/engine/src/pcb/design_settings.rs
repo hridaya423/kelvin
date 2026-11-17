@@ -251,6 +251,11 @@ impl BoardDesignSettings {
     pub fn ignore(&self, code: DrcCode) -> bool {
         self.severity(code) == Severity::Ignore
     }
+
+    /// `m_DRCSeverities[ aCode ] = aSeverity`.
+    pub fn set_severity(&mut self, code: DrcCode, severity: Severity) {
+        self.drc_severities.insert(code, severity);
+    }
 }
 
 /// `SeverityFromString`.

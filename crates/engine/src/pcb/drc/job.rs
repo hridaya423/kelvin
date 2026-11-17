@@ -16,6 +16,7 @@ use crate::sch::hierarchy::{load_schematic, LoadError};
 use crate::sch::SchError;
 
 use super::super::board::Board;
+use super::super::component_class::{combined_component_classes, ComponentClassSettings};
 use super::super::connectivity::{build_connectivity, ConnectivityData};
 use super::super::design_settings::BoardDesignSettings;
 use super::super::export::jobs::{absolute, ensure_path_exists, full_output_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
@@ -162,8 +163,13 @@ impl DrcBoard {
         self.connectivity = connectivity;
     }
 
+    /// The board as rules see it, with the component classes that `SynchronizeComponentClasses` assigns from the
+    /// project's assignment rules.
     pub fn expr_board(&self) -> ExprBoard<'_> {
-        ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity)
+        let mut board = ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity);
+        let classes = combined_component_classes(&board, &ComponentClassSettings::load(self.project.as_ref()));
+        board.set_component_classes(classes);
+        board
     }
 
     /// `DRC_ENGINE::InitEngine` with the project's rule file, when it exists.

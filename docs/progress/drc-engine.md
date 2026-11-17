@@ -74,3 +74,8 @@ KiCad registers each provider from a static object, so they run in the link orde
 - Tuning profile implicit rules: no corpus project has a tuning profile entry with a width, so none is made. Needs the project's tuning profile parameters.
 - Text variables in rule files (`ConvertCrossReferencesToKIIDs`, `ExpandTextVars`): no corpus `.kicad_dru` holds `$` or `@`.
 - Rule layer clauses match the canonical layer names only (`libeval::layers::layers_matching`); KiCad also matches the board's layer names. The corpus uses `inner` and `outer` only.
+
+## Parity rows of docs/parity/14-unassigned.md with nearest stream "drc"
+
+- **Component classes: assignment rules, cache and manager** (1 row): ported. `component_class::combined_component_classes` (`SyncDynamicComponentClassAssignments`, `GetCombinedComponentClass`) runs in `DrcBoard::expr_board`, as `LoadBoard` calls `SynchronizeComponentClasses`. Rules that test `hasComponentClass` see the assigned classes.
+- **DRC rule editor** (35 rows: the action, the dialogs and panels, the overlay panels, validators, rule loader and saver, utils): not ported. It is a wxWidgets dialog that writes `.kicad_dru` text; `kicad-cli` never reaches it. Its non-GUI parts (`drc_re_rule_loader.cpp`, `drc_re_rule_saver.cpp`, `drc_rule_editor_utils.cpp`, tested by `test_drc_rule_editor.cpp`) serve only the dialog. They belong with the app stream that builds the dialog.

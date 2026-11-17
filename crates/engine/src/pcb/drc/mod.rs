@@ -25,3 +25,6 @@ pub mod track_angle;
 pub mod track_segment_length;
 pub mod track_width;
 pub mod via_diameter;
+
+#[cfg(test)]
+mod tests;

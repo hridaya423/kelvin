@@ -168,6 +168,7 @@ pub struct PcbIoEagle {
     pub(super) templates: BTreeMap<String, Footprint>,
     pub(super) board: Board,
     pub(super) xpath: Xpath,
+    pub(super) library_cache: bool,
 }
 
 impl PcbIoEagle {
@@ -185,6 +186,7 @@ impl PcbIoEagle {
             templates: BTreeMap::new(),
             board: Board::default(),
             xpath: Xpath::default(),
+            library_cache: false,
         }
     }
 
@@ -220,7 +222,7 @@ impl PcbIoEagle {
     }
 
     /// `loadLayerDefs`.
-    fn load_layer_defs(&mut self, layers: Option<&XmlNode>) -> Result<()> {
+    pub(super) fn load_layer_defs(&mut self, layers: Option<&XmlNode>) -> Result<()> {
         let Some(layers) = layers else { return Ok(()) };
         let mut cu = Vec::new();
         self.eagle_layers.clear();
@@ -243,7 +245,9 @@ impl PcbIoEagle {
                 board_layer_from_legacy_id(index as i32).0
             };
         }
-        set_copper_layer_count(&mut self.board, count as i32);
+        if !self.library_cache {
+            set_copper_layer_count(&mut self.board, count as i32);
+        }
         Ok(())
     }
 

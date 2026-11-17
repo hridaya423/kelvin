@@ -13,7 +13,7 @@ use crate::pcb::polyline::{arc_to_segment_count, LineChain};
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke, ARC_HIGH_DEF};
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::trigo::{rotate_point, EdaAngle, ANGLE_0};
-use crate::pcb::units::ki_round;
+use crate::pcb::units::{ki_round, mm_to_iu};
 use crate::pcb::zone::{HatchStyle, Zone};
 
 use super::super::common::string_utils::unescape_html;
@@ -59,7 +59,7 @@ impl PcbIoEagle {
             return Ok(());
         }
         if width <= 0 {
-            width = line_thickness(layer);
+            width = if self.library_cache { library_line_width(layer) } else { line_thickness(layer) };
         }
         let mut shape = match w.curve {
             None => {
@@ -88,7 +88,7 @@ impl PcbIoEagle {
         let rules = &self.rules;
         let mut shape = PAD_UNDEF;
         let eagle_drillz = e.drill.map_or(0, Ecoord::to_pcb_units);
-        let mut pad = Pad::new(footprint.pos, self.board.copper_layer_count);
+        let mut pad = Pad::new(footprint.pos, self.pad_copper_layers());
         self.transfer_pad(&e.common, &mut pad, footprint);
         if e.first == Some(true) && rules.ps_first != PAD_UNDEF {
             shape = rules.ps_first;
@@ -311,7 +311,7 @@ impl PcbIoEagle {
         if e.drill.value == 0 {
             return Ok(());
         }
-        let mut pad = Pad::new(footprint.pos, self.board.copper_layer_count);
+        let mut pad = Pad::new(footprint.pos, self.pad_copper_layers());
         pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
         pad.set_attribute(PadAttrib::Npth);
         let padpos = Self::point(e.x, e.y);
@@ -336,7 +336,7 @@ impl PcbIoEagle {
         if !layer.is_copper() || e.dx.value == 0 || e.dy.value == 0 {
             return Ok(());
         }
-        let mut pad = Pad::new(footprint.pos, self.board.copper_layer_count);
+        let mut pad = Pad::new(footprint.pos, self.pad_copper_layers());
         self.transfer_pad(&e.common, &mut pad, footprint);
         pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
         pad.set_attribute(PadAttrib::Smd);
@@ -382,6 +382,11 @@ impl PcbIoEagle {
         Ok(())
     }
 
+    /// The copper layers a new pad sees: the board's, or all of them for a footprint alone.
+    fn pad_copper_layers(&self) -> i32 {
+        if self.library_cache { MAX_CU_LAYERS } else { self.board.copper_layer_count }
+    }
+
     /// `transferPad`. The mask margin reads the pad size before the caller sets it.
     fn transfer_pad(&self, eagle_pad: &EpadCommon, pad: &mut Pad, footprint: &Footprint) {
         let rules = &self.rules;
@@ -394,6 +399,16 @@ impl PcbIoEagle {
             pad.padstack.copper_layer_mut(F_CU).zone_connection = Some(ZONE_CONNECTION_FULL);
         }
         pad.pos = rotate_point(pad_pos, footprint.orient) + footprint.pos;
+    }
+}
+
+/// `packageWire` without a board: KiCad's default line widths.
+fn library_line_width(layer: PcbLayerId) -> i32 {
+    match layer {
+        EDGE_CUTS => mm_to_iu(0.05),
+        F_SILKS | B_SILKS => mm_to_iu(0.1),
+        F_CRTYD | B_CRTYD => mm_to_iu(0.05),
+        _ => mm_to_iu(0.1),
     }
 }
 

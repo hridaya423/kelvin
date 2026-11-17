@@ -304,8 +304,9 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let mut filled = board.clone();
     crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
     let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
-    let pours = |zones: &'_ [crate::pcb::zone::Zone]| zones.iter().filter(|zone| !zone.is_teardrop_area()).collect::<Vec<_>>();
-    for (old, new) in pours(&board.zones).into_iter().zip(pours(&filled.zones)) {
+    let old_pours = board.zones.iter().filter(|zone| !zone.is_teardrop_area());
+    let new_pours = filled.zones.iter().filter(|zone| !zone.is_teardrop_area());
+    for (old, new) in old_pours.zip(new_pours) {
         if old != new {
             changes.push((new.uuid, BoardItem::Zone(new.clone())));
         }

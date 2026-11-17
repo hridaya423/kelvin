@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -8,7 +9,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::PcbLayerId;
-use kelvin_engine::pcb::zone::Zone;
+use kelvin_engine::pcb::zone::{ptr_cmp_zones, Zone};
 use kelvin_engine::pcb::zone_fill::fill_board_zones;
 
 const ORACLE_TIMEOUT: Duration = Duration::from_secs(1800);
@@ -180,6 +181,34 @@ fn compare_layer(ours: &Zone, theirs: &Zone, layer: PcbLayerId) -> Option<LayerD
     Some(LayerDiff { xor_area: xor.area(), max_distance: max_vertex_distance(&a, &b).max(max_vertex_distance(&b, &a)) })
 }
 
+/// Our zones paired with KiCad's: a pour by uuid, a teardrop by place. KiCad saves a teardrop without its uuid, sorted
+/// by layer set and uuid, so our teardrops in that order meet KiCad's in file order.
+fn zone_pairs<'a>(ours: &'a Board, theirs: &'a Board) -> Vec<(usize, &'a Zone, &'a Zone)> {
+    let kicad_pours: HashMap<_, &Zone> = theirs.zones.iter().filter(|zone| !zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect();
+    let mut pairs: Vec<(usize, &Zone, &Zone)> = ours
+        .zones
+        .iter()
+        .enumerate()
+        .filter(|(_, zone)| !zone.is_teardrop_area())
+        .filter_map(|(index, zone)| Some((index, zone, *kicad_pours.get(&zone.uuid)?)))
+        .collect();
+    let mut our_teardrops: Vec<(usize, &Zone)> = ours.zones.iter().enumerate().filter(|(_, zone)| zone.is_teardrop_area()).collect();
+    our_teardrops.sort_by(|a, b| {
+        if ptr_cmp_zones(&a.1, &b.1) {
+            Ordering::Less
+        } else if ptr_cmp_zones(&b.1, &a.1) {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    });
+    let kicad_teardrops: Vec<&Zone> = theirs.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    if our_teardrops.len() == kicad_teardrops.len() {
+        pairs.extend(our_teardrops.into_iter().zip(kicad_teardrops).map(|((index, a), b)| (index, a, b)));
+    }
+    pairs
+}
+
 /// Fills each corpus board that has an oracle with the port and compares every zone's fill with KiCad's.
 pub fn compare(rest: &[&str]) -> ExitCode {
     let (mut boards_equal, mut boards_different, mut without_oracle) = (0, 0, 0);
@@ -205,17 +234,18 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let kicad: f64 = time.trim().parse().unwrap_or(0.0);
         ours_seconds += seconds;
         kicad_seconds += kicad;
-        let kicad_zones: HashMap<_, &Zone> = theirs.zones.iter().map(|zone| (zone.uuid, zone)).collect();
-        let pairs: Vec<(usize, &Zone, &Zone)> =
-            ours.zones.iter().enumerate().filter_map(|(index, zone)| Some((index, zone, *kicad_zones.get(&zone.uuid)?))).collect();
+        let pairs = zone_pairs(&ours, &theirs);
         if pairs.len() != ours.zones.len() || pairs.len() != theirs.zones.len() {
             boards_different += 1;
             zones_different += theirs.zones.len();
+            let teardrops = |board: &Board| board.zones.iter().filter(|zone| zone.is_teardrop_area()).count();
             println!(
-                "{shown}: zone lists differ ({} zones, KiCad {}, {} with the same uuid)",
+                "{shown}: zone lists differ ({} zones, KiCad {}, {} paired; teardrops {}, KiCad {})",
                 ours.zones.len(),
                 theirs.zones.len(),
-                pairs.len()
+                pairs.len(),
+                teardrops(&ours),
+                teardrops(&theirs)
             );
             continue;
         }
@@ -225,6 +255,21 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let mut details = Vec::new();
         for (index, a, b) in pairs {
             let mut same = a.is_filled == b.is_filled;
+            let outline_points = |zone: &Zone| zone.outline.iter().map(|chain| chain.points.clone()).collect::<Vec<_>>();
+            if outline_points(a) != outline_points(b) || a.priority != b.priority {
+                same = false;
+                let points = |zone: &Zone| zone.outline.iter().map(|chain| chain.points.len()).sum::<usize>();
+                details.push(format!(
+                    "  zone {index} '{}' {}: outline points {} KiCad {}, priority {} KiCad {}{}",
+                    a.name,
+                    a.first_layer().name(),
+                    points(a),
+                    points(b),
+                    a.priority,
+                    b.priority,
+                    if outline_points(a) == outline_points(b) { "" } else { ", outlines differ" }
+                ));
+            }
             let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
             for layer in fill_layers {
                 let island_list = |zone: &Zone| -> Vec<usize> {

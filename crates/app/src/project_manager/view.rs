@@ -61,7 +61,7 @@ fn side(s: &State, height: f32) -> El {
     let count = s.manager.recent.len();
     let actions = col()
         .key("manager-actions")
-        .p(4.0)
+        .padding(4.0)
         .child(action_row(s, Action::NewProject, &icons::NEW, c))
         .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
         .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c));
@@ -148,9 +148,9 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
         .child(button("files-close", "Close", false, c).help(s.keymap.binding(Action::CloseProject).name.clone()).on_press(|s: &mut State| s.run(Action::CloseProject)));
     let body = if !files.exists {
-        col().p(16.0).child(text("The project file is missing.").font(ty::BODY).color(c.ink_muted))
+        col().padding(16.0).child(text("The project file is missing.").font(ty::BODY).color(c.ink_muted))
     } else if count == 0 {
-        col().p(16.0).child(text("This folder holds no file that KiCad lists.").font(ty::BODY).color(c.ink_muted))
+        col().padding(16.0).child(text("This folder holds no file that KiCad lists.").font(ty::BODY).color(c.ink_muted))
     } else {
         let rows = col().key("file-rows").growth(GrowthSpec::default()).virtual_rows(
             count,
@@ -161,7 +161,7 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
                 None => el(),
             },
         );
-        col().key("file-list").p(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).grow(1.0)
+        col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).grow(1.0)
     };
     face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
 }
@@ -219,7 +219,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
     let card = col()
         .key("prompt")
         .w(440.0)
-        .p(20.0)
+        .padding(20.0)
         .gap(12.0)
         .fill(c.raised)
         .radius(radius::SHEET)
@@ -244,7 +244,6 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
 
 /// The project manager over the editor: actions and recent projects, then the new-project pane or the project's files.
 pub fn view(s: &State, window: [f32; 2]) -> El {
-    let c = &s.theme.c;
     let e = space::EDGE;
     let top = e + space::CONTROL + 8.0;
     let height = (window[1] - top - space::STATUS_H - e * 2.0).clamp(360.0, 720.0);

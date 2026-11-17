@@ -79,6 +79,14 @@ Under `D:/kelvin/snaps/app-wire/`, each at 1x and 2x (`feather-<scene>-1x.png`, 
 | `board` | board view before pcb-scene: the Layers panel from the `layers` query, Checks empty state, the notice, status strip without zoom and cursor |
 | `technical` | the Layers panel with the technical layers open: the list scrolls above the status strip |
 
+## Kelvin palette review (orchestrator, 2026-11-17)
+
+Judged on jetson, pic_programmer and vme-wren, whole board and close-up (`board.sh`, `board-<name>-{before,after}-{fit,closeup}.png`).
+
+- Fab layers too loud: F.Fab `oklch(0.66, 0.012, 258)` opaque and B.Fab `oklch(0.58, 0.045, 270)` opaque drew the 1,000 "License: Apache-2.0" and "Author: Antmicro" fab texts of jetson brighter than copper. Now F.Fab `oklcha(0.52, 0.012, 258, 0.5)`, B.Fab `oklcha(0.47, 0.035, 270, 0.45)`; courtyards and the user drawing layers drop to alpha 0.55 to 0.6 the same way.
+- Brown field: the ground is not warm. `ground()` is `oklch(0.16, 0.013, 258)`, sRGB (10, 13, 19), and the zone fill mixes into it (`Color4d::mix`, 72 % ground). The brown (69, 51, 32) at whole-board zoom on jetson and vme-wren is In1.Cu's zone fill: In1 took hue 65, a dark orange, and a ground plane on In1 covers the board. The front zone mixes to a dark red, which reads as intended. The inner hue order is now 180, 305, 145, 215, 340, 105, so no inner layer takes the orange or yellow hues; the 0.28 fill strength stays.
+- Text dust: the painter's text LOD is KiCad's (no size threshold). In the Kelvin palette, text shorter on screen than 5 points now draws at 0.35 of its layer alpha. The painter marks such text `faint` and records the zoom where that flips in the primitive's LOD range, so a zoom across it repaints only that text. KiCad's palettes ignore the mark, and nothing is hidden.
+
 ## Parity rows
 
 The 30 rows of `docs/parity/14-unassigned.md` with nearest stream `app-wire`:

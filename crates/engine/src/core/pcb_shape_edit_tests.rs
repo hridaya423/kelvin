@@ -4,6 +4,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::shape::ShapeType;
+use crate::pcb::track::BoardTrack;
 
 use super::pcb_tests::{board, call, line, line_id};
 
@@ -143,4 +144,46 @@ fn merge_and_subtract_polygons_replace_rectangles() {
     let rest = polygons(&engine);
     assert_eq!((shapes(&engine).len(), rest[0].len()), (1, 6), "{rest:?}");
     assert!(rest[0].contains(&V2::new(5_000_000, 5_000_000)) && !rest[0].contains(&V2::new(15_000_000, 15_000_000)));
+}
+
+fn segment(id: u32, start: (f64, f64), end: (f64, f64)) -> String {
+    format!(
+        "(segment (start {} {}) (end {} {}) (width 0.25) (layer \"F.Cu\") (uuid \"{}\"))",
+        start.0,
+        start.1,
+        end.0,
+        end.1,
+        line_id(id)
+    )
+}
+
+fn tracks(engine: &super::Engine) -> Vec<(V2, Option<V2>, V2)> {
+    engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(track) => Some((track.start, track.mid, track.end)),
+            BoardTrack::Via(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn fillet_tracks_rounds_a_free_corner_only() {
+    let corner = segment(1, (0.0, 0.0), (10.0, 0.0)) + &segment(2, (10.0, 0.0), (10.0, 10.0));
+    let ids = json!([line_id(1), line_id(2)]);
+    let mut engine = board("fillet-tracks", &corner);
+    engine.apply_batch(&[call("board_item.fillet_tracks", json!({ "ids": ids, "radius": 1_000_000 }))]).unwrap();
+    let all = tracks(&engine);
+    assert!(all.contains(&(V2::new(0, 0), None, V2::new(9_000_000, 0))), "{all:?}");
+    assert!(all.contains(&(V2::new(10_000_000, 1_000_000), None, V2::new(10_000_000, 10_000_000))), "{all:?}");
+    let arcs: Vec<_> = all.iter().filter(|(_, mid, _)| mid.is_some()).collect();
+    assert_eq!(arcs.len(), 1, "{all:?}");
+    assert!([arcs[0].0, arcs[0].2].contains(&V2::new(9_000_000, 0)), "{arcs:?}");
+
+    let mut engine = board("fillet-tracks-tee", &(corner + &segment(3, (10.0, 0.0), (20.0, 0.0))));
+    let tee = engine.apply_batch(&[call("board_item.fillet_tracks", json!({ "ids": ids, "radius": 1_000_000 }))]);
+    assert!(tee.is_err());
 }

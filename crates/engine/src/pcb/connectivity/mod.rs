@@ -194,14 +194,7 @@ impl ConnectivityData {
 
     /// `CONNECTIVITY_DATA::internalRecalculateRatsnest`.
     fn internal_recalculate_ratsnest(&mut self, board: &mut Board) {
-        let t0 = std::time::Instant::now();
-        self.algo.update_jumper_pads_pub(board);
-        let tj = t0.elapsed();
-        self.remove_invalid_net_refs();
-        if self.algo.list.is_dirty() { self.algo.search_connections(board); }
-        let ts = t0.elapsed();
         self.propagate_nets(board);
-        let t1 = t0.elapsed();
         let last_net = self.algo.net_count();
         if last_net >= self.nets.len() {
             self.nets.resize_with(last_net + 1, RnNet::default);
@@ -227,13 +220,8 @@ impl ConnectivityData {
             }
         }
         self.algo.ratsnest_clusters = clusters;
-        let t3 = t0.elapsed();
-        let dirty = (0..last_net).filter(|&n| self.algo.is_net_dirty(n as i32)).count();
         self.algo.clear_dirty_flags();
         self.update_ratsnest(board);
-        if std::env::var("KELVIN_TIMING").is_ok() {
-            eprintln!("jumper {:?} search {:?} propagate {:?} clusters+add {:?} update {:?} dirty nets {dirty}", tj, ts - tj, t1 - ts, t3 - t1, t0.elapsed() - t3);
-        }
     }
 
     /// `CONNECTIVITY_DATA::updateRatsnest`.
@@ -371,7 +359,7 @@ impl ConnectivityData {
     }
 
     /// `CONNECTIVITY_DATA::GetNetItems`, ordered by item reference in place of KiCad's pointer order.
-    pub fn net_items(&self, board: &Board, net: i32, types: &[i32]) -> Vec<ItemRef> {
+    pub fn net_items(&self, net: i32, types: &[i32]) -> Vec<ItemRef> {
         let items = &self.algo.list.items;
         let set: BTreeSet<ItemRef> = self
             .algo

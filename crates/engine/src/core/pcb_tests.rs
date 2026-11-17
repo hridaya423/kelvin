@@ -33,7 +33,7 @@ fn board(name: &str, text: &str) -> Engine {
 fn net_pads(engine: &Engine, net: &str) -> usize {
     let design = engine.design();
     let code = design.pcb().find_net_by_name(net).unwrap();
-    design.connectivity().unwrap().net_items(design.pcb(), code, &[PCB_PAD_T]).len()
+    design.connectivity().unwrap().net_items(code, &[PCB_PAD_T]).len()
 }
 
 #[test]

@@ -227,7 +227,7 @@ impl RnNet {
     }
 
     /// The `optimizeZoneAnchor` lambda of `RN_NET::OptimizeRNEdges`: the outline vertex of a zone that `anchor` meets nearest `pos`.
-    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList, board: &Board) -> Option<NodeRef> {
+    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList) -> Option<NodeRef> {
         let a = self.anchor(anchor, list);
         let item = a.item?;
         let mut closest_dist_sq = V2L::from(a.pos - pos).squared_euclidean_norm();
@@ -307,12 +307,12 @@ impl RnNet {
             };
             if self.connected_items_count(source, list, board) == 0 {
                 let (pos, layers) = (self.anchor(source, list).pos, parent_layers(self, source));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list, board) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list) {
                     self.rn_edges[i].target = Some(optimized);
                 }
             } else if self.connected_items_count(target, list, board) == 0 {
                 let (pos, layers) = (self.anchor(target, list).pos, parent_layers(self, target));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list, board) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list) {
                     self.rn_edges[i].source = Some(optimized);
                 }
             } else if let Some((a, b)) = self.optimize_zone_to_zone_anchors(source, target, list) {

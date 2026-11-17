@@ -478,10 +478,6 @@ impl ConnectivityAlgo {
     }
 
     /// `CN_CONNECTIVITY_ALGO::updateJumperPads`.
-    pub fn update_jumper_pads_pub(&mut self, board: &Board) {
-        self.update_jumper_pads(board);
-    }
-
     fn update_jumper_pads(&mut self, board: &Board) {
         let mut pads_by_footprint: BTreeMap<usize, BTreeMap<String, Vec<ItemId>>> = BTreeMap::new();
         for &id in &self.list.order {

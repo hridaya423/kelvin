@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 17 of 30. Layers: 87 pass, 32 fail.
+Boards run: 18 of 30. Layers: 91 pass, 35 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -126,6 +126,7 @@ Boards run: 17 of 30. Layers: 87 pass, 32 fail.
 | StickHub | 6 | 1 | 0.8942 | 0.001 | B.SilkS |
 | tinytapeout-demo | 5 | 2 | 0.9545 | 0.558 | F.SilkS, F.Fab |
 | video | 3 | 4 | 0.9317 | 0.000 | B.Cu, F.SilkS, B.SilkS, F.Fab |
+| vme-wren | 4 | 3 | 0.9377 | 0.053 | F.SilkS, B.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -250,6 +251,13 @@ Boards run: 17 of 30. Layers: 87 pass, 32 fail.
 | video | B.SilkS | **fail** | 0.9317 | 0.000 at (53.18, 56.10) | 56860 / 60229 |
 | video | F.Fab | **fail** | 0.9374 | 0.000 at (53.18, 56.10) | 136762 / 144823 |
 | video | Edge.Cuts | pass | 0.9776 | 0.000 at (53.18, 56.10) | 65818 / 67329 |
+| vme-wren | F.Cu | pass | 0.9857 | 0.000 at (70.63, 81.96) | 5111713 / 5140686 |
+| vme-wren | B.Cu | pass | 0.9870 | 0.000 at (70.63, 81.96) | 3537274 / 3540942 |
+| vme-wren | F.Mask | pass | 0.9920 | 0.000 at (70.63, 81.96) | 3189346 / 3196027 |
+| vme-wren | F.SilkS | **fail** | 0.9498 | 0.053 at (114.87, 90.75) | 965458 / 987567 |
+| vme-wren | B.SilkS | **fail** | 0.9377 | 0.000 at (70.63, 81.96) | 74727 / 76599 |
+| vme-wren | F.Fab | **fail** | 0.9437 | 0.000 at (70.63, 81.96) | 956929 / 1011474 |
+| vme-wren | Edge.Cuts | pass | 0.9993 | 0.000 at (70.63, 81.96) | 30857 / 30856 |
 
 </details>
 

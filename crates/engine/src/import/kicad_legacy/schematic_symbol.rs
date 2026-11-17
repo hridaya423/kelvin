@@ -3,6 +3,7 @@
 
 use crate::geom::V2;
 use crate::sch::common::{HAlign, KiidPath, LibId, VAlign, kiid_from_string};
+use crate::sch::connectivity::items::transform_coordinate;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::legacy_lib::helpers::{R, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
 use crate::sch::symbol::{Symbol, SymbolInstance, Transform};
@@ -74,6 +75,9 @@ pub(super) fn load_symbol(r: &mut SchReader) -> R<Symbol> {
         } else if let Some(rest) = str_compare("F", line) {
             load_field(r, &mut symbol, rest)?;
         } else if str_compare("$EndComp", line).is_some() {
+            for field in &mut symbol.fields {
+                field.text.pos = transform_coordinate(&symbol.transform, field.text.pos - symbol.position) + symbol.position;
+            }
             if r.is_root {
                 let reference = symbol.field_mut(FieldId::Reference).text.text.clone();
                 let mut instance = SymbolInstance::new(KiidPath(vec![r.root_uuid]));
@@ -237,7 +241,7 @@ mod tests {
         let field = |id: FieldId| symbol.fields.iter().find(|f| f.id == id).expect("the field");
         let reference = field(FieldId::Reference);
         assert_eq!(reference.text.text, "R7");
-        assert_eq!((reference.text.pos.x, reference.text.pos.y), (1050 * 254, 1950 * 254));
+        assert_eq!((reference.text.pos.x, reference.text.pos.y), (1050 * 254, 2050 * 254));
         let value = field(FieldId::Value);
         assert!(!value.text.visible && value.text.italic && value.text.bold);
         assert_eq!(value.text.angle, 90.0);

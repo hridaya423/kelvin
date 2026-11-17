@@ -203,11 +203,6 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         let out = work.join("kelvin-svg");
         let argv: Vec<String> = ["kelvin", "sch", "export", "svg", "-o"].iter().map(|s| s.to_string()).chain([out.display().to_string(), file.display().to_string()]).collect();
         let outcome = kelvin_cli::cli::execute(&argv);
-        if outcome.code != 0 {
-            *tally.entry("kelvin failed".into()).or_default() += 1;
-            reports.push(format!("KELVIN FAILED {name}: {}", outcome.stderr.trim()));
-            continue;
-        }
         let svgs = |dir: &Path| -> Vec<String> {
             let mut names: Vec<String> = fs::read_dir(dir)
                 .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".svg")).collect())
@@ -215,7 +210,17 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
             names.sort();
             names
         };
-        let (theirs, ours) = (svgs(&oracle.join("svg")), svgs(&out));
+        let theirs = svgs(&oracle.join("svg"));
+        if outcome.code != 0 {
+            if theirs.is_empty() && !oracle.join("erc.json").exists() {
+                *tally.entry("both reject".into()).or_default() += 1;
+            } else {
+                *tally.entry("kelvin failed".into()).or_default() += 1;
+                reports.push(format!("KELVIN FAILED {name}: {}", outcome.stderr.trim()));
+            }
+            continue;
+        }
+        let ours = svgs(&out);
         for svg in &theirs {
             let (class, detail) =
                 if ours.contains(svg) { crate::plot::compare_file(&out.join(svg), &oracle.join("svg").join(svg), "svg") } else { (crate::plot::Class::Missing, String::new()) };
@@ -260,7 +265,7 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
     for (class, count) in &tally {
         println!("  {class}: {count}");
     }
-    let clean = tally.keys().all(|class| class == "svg Equal" || class == "erc equal");
+    let clean = tally.keys().all(|class| matches!(class.as_str(), "svg Equal" | "erc equal" | "both reject"));
     if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

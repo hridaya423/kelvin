@@ -9,7 +9,6 @@ pub struct PolyPath<P> {
     pub polygon: P,
 }
 
-/// A tree of polygons stored in one arena. Node 0 is the root and has an empty polygon.
 pub struct PolyTree<P> {
     nodes: Vec<PolyPath<P>>,
 }

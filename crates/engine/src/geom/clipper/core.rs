@@ -359,23 +359,21 @@ fn get_bounds_d(paths: &[PathD]) -> RectD {
     r
 }
 
-fn check_scale(scale_x: &mut f64, scale_y: &mut f64) -> Result<(), ClipperError> {
-    if *scale_x == 0.0 || *scale_y == 0.0 {
+fn check_scale(scale_x: f64, scale_y: f64) -> Result<(), ClipperError> {
+    if scale_x == 0.0 || scale_y == 0.0 {
         return Err(ClipperError::Scale);
     }
     Ok(())
 }
 
 pub fn scale_path_64_from_d(path: &[PointD], scale_x: f64, scale_y: f64) -> Result<Path64, ClipperError> {
-    let (mut sx, mut sy) = (scale_x, scale_y);
-    check_scale(&mut sx, &mut sy)?;
-    Ok(path.iter().map(|pt| Point64::from_f64(pt.x * sx, pt.y * sy, pt.z)).collect())
+    check_scale(scale_x, scale_y)?;
+    Ok(path.iter().map(|pt| Point64::from_f64(pt.x * scale_x, pt.y * scale_y, pt.z)).collect())
 }
 
 pub fn scale_path_d_from_64(path: &[Point64], scale_x: f64, scale_y: f64) -> Result<PathD, ClipperError> {
-    let (mut sx, mut sy) = (scale_x, scale_y);
-    check_scale(&mut sx, &mut sy)?;
-    Ok(path.iter().map(|pt| PointD::new_z(pt.x as f64 * sx, pt.y as f64 * sy, pt.z)).collect())
+    check_scale(scale_x, scale_y)?;
+    Ok(path.iter().map(|pt| PointD::new_z(pt.x as f64 * scale_x, pt.y as f64 * scale_y, pt.z)).collect())
 }
 
 pub fn scale_paths_64_from_d(paths: &[PathD], scale_x: f64, scale_y: f64) -> Result<Paths64, ClipperError> {

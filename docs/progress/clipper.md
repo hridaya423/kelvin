@@ -12,7 +12,7 @@ Goal: a pure-Rust, bit-exact port of Clipper2 as KiCad 10.0.8 vendors it (`third
   - `build.rs`: clipper.engine.cpp, output building, `ClipperD`, `execute` and `execute_tree`
   - `polytree.rs`: PolyTree64 and PolyTreeD, as an arena
   - `offset.rs`: clipper.offset.cpp
-  - `rectclip.rs`: clipper.rectclip.cpp
+  - `rectclip.rs`, `rectclip/lines.rs`: clipper.rectclip.cpp
   - `minkowski.rs`: clipper.minkowski.h
   - `stripe.rs`: KiCad's StripeIndex and the point-in-polygon helpers
   - `msvc_sort.rs`: MSVC STL `std::sort`
@@ -28,7 +28,30 @@ Goal: a pure-Rust, bit-exact port of Clipper2 as KiCad 10.0.8 vendors it (`third
 | Run | Cases | Mismatches |
 | --- | --- | --- |
 | 2,000 random, seed 1 | 2,000 | 0 |
-| 200,000 random, seed 1, plus corpus | running | |
+| 200,000 random, seed 1, plus corpus | 209,560 | 0 |
+| 200,000 random, seed 2, plus corpus, after the file split | running | |
+
+The corpus is 19 boards from `D:/kelvin/ref/kicad/demos`, with 775 zones and 1,037 filled polygons. These give 9,560 cases.
+
+Seed 1 per kind, release build, one thread. Times are for the clipping call only, without the encoding.
+
+| Kind | Cases | Mismatches | Rust ms | C++ ms | C++/Rust |
+| --- | --- | --- | --- | --- | --- |
+| boolean | 89,963 | 0 | 10,502 | 10,323 | 0.98 |
+| boolean_d | 10,048 | 0 | 811 | 840 | 1.04 |
+| inflate_d | 6,145 | 0 | 622 | 485 | 0.78 |
+| minkowski | 8,067 | 0 | 5,703 | 4,599 | 0.81 |
+| offset | 59,941 | 0 | 140,095 | 96,631 | 0.69 |
+| rectclip | 15,968 | 0 | 174 | 129 | 0.74 |
+| simplify | 5,875 | 0 | 13 | 23 | 1.74 |
+| sort | 3,993 | 0 | 35 | 34 | 0.96 |
+| corpus_union | 2,211 | 0 | 37,796 | 115,172 | 3.05 |
+| corpus_boolean | 2,157 | 0 | 45,500 | 139,392 | 3.06 |
+| corpus_offset | 5,141 | 0 | 120,670 | 102,535 | 0.85 |
+| corpus_board | 51 | 0 | 69,852 | 66,991 | 0.96 |
+| total | 209,560 | 0 | 431,772 | 537,153 | 1.24 |
+
+A C++/Rust value above 1 means that the Rust port is faster. The port is 0.7 to 1.0 times the C++ speed on random input and on offsets. It is about 3 times faster on the corpus unions and booleans. I did not profile the cause. A probable cause is that the C++ allocates each OutPt and OutRec on the heap, and the port keeps them in arenas.
 
 ## Decisions
 
@@ -53,5 +76,3 @@ Nothing in KiCad calls these, and AGENTS.md forbids code that no file or test re
 ## Remaining
 
 - Finish the 200,000-case gate and record its numbers.
-- `rectclip.rs` is 1,037 lines. Split it below 1,000.
-- `check_scale` in `core.rs` has needless `&mut` parameters.

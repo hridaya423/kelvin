@@ -43,7 +43,7 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));
-    let (mut schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && sch_file.exists() {
+    let (schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && sch_file.exists() {
         let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| project_dir.join(&info.file_name).exists()).collect();
         let files: Vec<(PathBuf, Kiid)> = present.iter().map(|info| (project_dir.join(&info.file_name), info.uuid)).collect();
         let names = present.iter().map(|info| info.name.clone()).collect();
@@ -52,6 +52,19 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         let name = named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
         (load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
     };
+    let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
+    Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir))
+}
+
+/// The fix-ups that `LoadSchematic` runs on the sheets it read, applied to a schematic in memory. `instance_project`
+/// names the project of the symbol instances that `CheckForMissingSymbolInstances` adds.
+pub fn loaded_from(
+    mut schematic: Schematic,
+    top_names: Vec<String>,
+    instance_project: &str,
+    project: Option<ProjectFile>,
+    project_dir: PathBuf,
+) -> LoadedSchematic {
     let root = schematic.top_levels[0].screen;
     let version = schematic.screens[root].screen.version;
     if version < 20221002 {
@@ -67,8 +80,7 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let text_variables = project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
     let environment = crate::sim::lib_mgr::sim_environment(&text_variables, sim_project_dir);
     crate::sim::migrate::migrate_sim_models(&mut schematic, sim_project_dir, &environment);
-    let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
-    check_for_missing_symbol_instances(&mut schematic, &instance_project);
+    check_for_missing_symbol_instances(&mut schematic, instance_project);
     if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
         for (index, path) in schematic.hierarchy.iter_mut().enumerate() {
             path.page_number = (index + 1).to_string();
@@ -78,7 +90,7 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     }
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    Ok(LoadedSchematic { schematic, top_names, hierarchy, project, project_dir })
+    LoadedSchematic { schematic, top_names, hierarchy, project, project_dir }
 }
 
 /// `SCH_SHEET_LIST::RepairPageNumbers`.
@@ -115,7 +127,7 @@ fn stem(path: &Path) -> String {
 }
 
 /// `wxFileName::SameAs` on Windows: the absolute names compare without case.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     let key = |path: &Path| {
         std::path::absolute(path).map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>())
     };

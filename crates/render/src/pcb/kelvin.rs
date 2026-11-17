@@ -9,8 +9,11 @@ use super::layers::is_copper_layer;
 const HUE: f64 = 258.0;
 const COPPER_L: f64 = 0.72;
 const COPPER_C: f64 = 0.13;
-const INNER_HUES: [f64; 6] = [65.0, 105.0, 145.0, 180.0, 340.0, 305.0];
+const INNER_HUES: [f64; 6] = [180.0, 305.0, 145.0, 215.0, 340.0, 105.0];
 pub const ZONE_FILL_MIX: f64 = 0.28;
+/// Text shorter on screen than this many points draws at `FAINT_TEXT_ALPHA` of its layer's alpha.
+pub const READABLE_TEXT_POINTS: f64 = 5.0;
+pub const FAINT_TEXT_ALPHA: f64 = 0.35;
 
 pub fn oklch(l: f64, c: f64, h: f64) -> Color4d {
     oklcha(l, c, h, 1.0)
@@ -54,16 +57,16 @@ fn board_layer(layer: i32) -> Color4d {
         F_PASTE => oklcha(0.78, 0.025, 60.0, 0.8),
         B_PASTE => oklcha(0.78, 0.025, 250.0, 0.8),
         F_ADHES | B_ADHES => oklch(0.62, 0.1, 330.0),
-        F_CRTYD | MARGIN => oklch(0.72, 0.12, 340.0),
-        B_CRTYD => oklch(0.72, 0.09, 195.0),
-        F_FAB => oklch(0.66, 0.012, HUE),
-        B_FAB => oklch(0.58, 0.045, 270.0),
+        F_CRTYD | MARGIN => oklcha(0.62, 0.1, 340.0, 0.6),
+        B_CRTYD => oklcha(0.6, 0.07, 195.0, 0.55),
+        F_FAB => oklcha(0.52, 0.012, HUE, 0.5),
+        B_FAB => oklcha(0.47, 0.035, 270.0, 0.45),
         EDGE_CUTS => oklch(0.88, 0.06, 92.0),
-        DWGS_USER => oklch(0.76, 0.01, HUE),
-        CMTS_USER => oklch(0.72, 0.08, 270.0),
+        DWGS_USER => oklcha(0.62, 0.01, HUE, 0.6),
+        CMTS_USER => oklcha(0.6, 0.06, 270.0, 0.6),
         ECO1_USER => oklch(0.74, 0.07, 170.0),
         ECO2_USER => oklch(0.8, 0.1, 95.0),
-        _ => oklch(0.76, 0.01, HUE),
+        _ => oklcha(0.62, 0.01, HUE, 0.6),
     }
 }
 

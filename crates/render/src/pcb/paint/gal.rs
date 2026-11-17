@@ -13,6 +13,8 @@ pub struct Prim {
     pub layer: i32,
     pub paint: Paint,
     pub lod: f64,
+    /// The view scale at which the primitive's `faint` flag flips, or 0.
+    pub fade: f64,
     pub shape: Shape,
 }
 
@@ -21,6 +23,7 @@ pub struct Gal {
     pub layer: i32,
     pub paint: Paint,
     pub lod: f64,
+    pub fade: f64,
     pub fill: bool,
     pub stroke: bool,
     pub line_width: f64,
@@ -35,8 +38,9 @@ impl Gal {
         Gal {
             out: Vec::new(),
             layer: 0,
-            paint: Paint { layer: 0, class: crate::pcb::color::ItemClass::Other, inactive: false, opaque: false },
+            paint: Paint { layer: 0, class: crate::pcb::color::ItemClass::Other, inactive: false, opaque: false, faint: false },
             lod: 0.0,
+            fade: 0.0,
             fill: true,
             stroke: false,
             line_width: OUTLINE_WIDTH,
@@ -44,7 +48,7 @@ impl Gal {
     }
 
     pub fn emit(&mut self, shape: Shape) {
-        self.out.push(Prim { layer: self.layer, paint: self.paint, lod: self.lod, shape });
+        self.out.push(Prim { layer: self.layer, paint: self.paint, lod: self.lod, fade: self.fade, shape });
     }
 
     fn stroke_line(&mut self, a: V2, b: V2, width: f64) {

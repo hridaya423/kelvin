@@ -61,7 +61,7 @@ fn place(item: &mut BoardItem, pos: V2, delta: V2) {
 }
 
 /// `SetPosition`; a group moves its members.
-fn set_position(commit: &mut Commit, id: Kiid, pos: V2) -> Result<(), CommandError> {
+pub(super) fn set_position(commit: &mut Commit, id: Kiid, pos: V2) -> Result<(), CommandError> {
     let delta = pos - position(commit.design(), id)?;
     for (doc, member) in commit.expand_groups(&[id])? {
         commit.modify(doc, member, |item| {

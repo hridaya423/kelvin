@@ -17,6 +17,7 @@ mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
 mod pcb_outset;
+mod pcb_array;
 mod pcb_swap;
 mod pcb_expand;
 mod pcb_net_query;
@@ -39,6 +40,8 @@ mod pcb_snap_tests;
 mod pcb_shape_edit_tests;
 #[cfg(test)]
 mod pcb_delete_tests;
+#[cfg(test)]
+mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]

@@ -101,7 +101,7 @@ fn bounding_box<'a>(design: &'a Design, items: &HashMap<Kiid, BoardRef<'a>>, ite
 }
 
 /// The footprint that holds `id` as one of its own items.
-fn parent_footprint(design: &Design, id: Kiid) -> Option<&Footprint> {
+pub(super) fn parent_footprint(design: &Design, id: Kiid) -> Option<&Footprint> {
     design.pcb().footprints.iter().find(|footprint| footprint.uuid != id && pcb_item::ids(BoardRef::Footprint(footprint)).contains(&id))
 }
 

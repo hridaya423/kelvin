@@ -94,7 +94,7 @@ pub(super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     run: item_duplicate,
 };
 
-fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+pub(super) fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
     if commit.find(id)? != DocId::Board {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
     }
@@ -105,7 +105,7 @@ fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
     }
 }
 
-fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut BoardItem)) -> Result<(), CommandError> {
+pub(super) fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut BoardItem)) -> Result<(), CommandError> {
     commit.modify(DocId::Board, id, |item| match item {
         Item::Board(item) => change(item),
         Item::Sch(_) => unreachable!("a board slot holds a board item"),
@@ -142,7 +142,7 @@ fn centre(commit: &Commit, args: &Args, at_center: fn(&BoardItem) -> bool) -> Re
 
 /// The items of `ids` with the members of each group among them, and the subset that `EDIT_TOOL` normalizes: the
 /// items named, not the members.
-fn expanded(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
+pub(super) fn expanded(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let mut out = Vec::new();
     for (doc, id) in commit.expand_groups(ids)? {
         if doc != DocId::Board {
@@ -365,7 +365,7 @@ pub(super) fn reset_uuids(item: &mut BoardItem) {
 
 /// `BOARD_ITEM::Duplicate`, or `PCB_GROUP::DeepDuplicate` for a group or a generator, moved by `delta`: the copies in
 /// `out`, members before their group, and the uuid of the copy of `id`.
-fn deep_duplicate(commit: &Commit, id: Kiid, delta: V2, out: &mut Vec<BoardItem>) -> Result<Kiid, CommandError> {
+pub(super) fn deep_duplicate(commit: &Commit, id: Kiid, delta: V2, out: &mut Vec<BoardItem>) -> Result<Kiid, CommandError> {
     let mut item = board_item(commit, id)?;
     if let Some(members) = item.members().cloned() {
         let copies = members.into_iter().map(|member| deep_duplicate(commit, member, delta, out)).collect::<Result<Vec<_>, _>>()?;

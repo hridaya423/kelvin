@@ -80,6 +80,7 @@ impl ItemId {
     pub fn property_cx(self, board: &Board) -> Cx<'_> {
         Cx {
             nets: &board.nets,
+            legacy: Some(&board.legacy),
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             in_footprint: self.parent_footprint().is_some(),

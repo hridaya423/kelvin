@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
+use super::legacy_settings::LegacySettings;
 use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
 use super::layer::*;
 use super::lexer::{Result, Tok};
@@ -15,8 +16,8 @@ use super::parser::Parser;
 use super::units::{format_double2str, mm_to_iu};
 
 const UNDEFINED_DRILL_DIAMETER: i32 = -1;
-const DEFAULT_VIA_DRILL: i32 = 300_000;
-const DEFAULT_UVIA_DRILL: i32 = 100_000;
+pub const DEFAULT_VIA_DRILL: i32 = 300_000;
+pub const DEFAULT_UVIA_DRILL: i32 = 100_000;
 
 /// A segment or an arc. `mid` is set for an arc.
 #[derive(Debug, Clone, PartialEq)]
@@ -246,10 +247,9 @@ impl Via {
     }
 
     /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
-    pub fn drill_value(&self) -> i32 {
+    pub fn drill_value(&self, legacy: &LegacySettings, net_name: &str) -> i32 {
         match self.padstack.drill.size.x {
-            UNDEFINED_DRILL_DIAMETER if self.via_type == ViaType::Micro => DEFAULT_UVIA_DRILL,
-            UNDEFINED_DRILL_DIAMETER => DEFAULT_VIA_DRILL,
+            UNDEFINED_DRILL_DIAMETER => legacy.via_drill(net_name, self.via_type == ViaType::Micro),
             drill => drill,
         }
     }
@@ -567,7 +567,11 @@ impl Out<'_> {
             ViaType::Micro => self.print(" micro "),
         }
         self.print(&format!("(at {}) (size {})", xy(via.pos), iu(ps.copper_layer(F_CU).shape.size.x)));
-        self.print(&format!("(drill {})", iu(via.drill_value())));
+        let drill = match self.legacy {
+            Some(legacy) => via.drill_value(legacy, self.net_name(via.net)),
+            None => via.drill_value(&LegacySettings::default(), ""),
+        };
+        self.print(&format!("(drill {})", iu(drill)));
         for (key, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {
             if drill.size.x > 0 {
                 self.print(&format!(

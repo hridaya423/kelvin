@@ -50,7 +50,7 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
             skipped += 1;
             continue;
         }
-        let outcome = std::panic::catch_unwind(|| match gerber::detect(&bytes) {
+        let outcome = std::panic::catch_unwind(|| match gerber::detect_file(path, &bytes) {
             gerber::FileKind::Excellon => gerber::read_excellon(&bytes, gerber::ExcellonDefaults::default()),
             gerber::FileKind::Gerber => gerber::read_gerber(&bytes),
         });

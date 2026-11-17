@@ -63,10 +63,15 @@ pub fn read_excellon(bytes: &[u8], defaults: ExcellonDefaults) -> GerberImage {
 
 pub fn read_file(path: &Path) -> Result<(FileKind, GerberImage), GerberError> {
     let bytes = std::fs::read(path)?;
-    Ok(match detect(&bytes) {
+    Ok(match detect_file(path, &bytes) {
         FileKind::Excellon => (FileKind::Excellon, read_excellon(&bytes, ExcellonDefaults::default())),
         FileKind::Gerber => (FileKind::Gerber, read_gerber(&bytes)),
     })
+}
+
+pub fn detect_file(path: &Path, bytes: &[u8]) -> FileKind {
+    let drill_extension = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["drl", "exc", "xln"].iter().any(|known| extension.eq_ignore_ascii_case(known)));
+    if drill_extension { FileKind::Excellon } else { detect(bytes) }
 }
 
 pub fn detect(bytes: &[u8]) -> FileKind {

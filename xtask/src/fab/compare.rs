@@ -67,13 +67,14 @@ pub fn run(args: &[&str]) -> ExitCode {
                     failing += 1;
                 }
             }
-            (Some(only), None) => {
-                unmatched += 1;
-                println!("UNMATCHED {key} only in a: {}", only.name);
-            }
-            (None, Some(only)) => {
-                unmatched += 1;
-                println!("UNMATCHED {key} only in b: {}", only.name);
+            (Some(only), None) | (None, Some(only)) => {
+                let side = if a.contains_key(key) { "a" } else { "b" };
+                if only.is_drill() && only.image.holes().is_empty() {
+                    println!("note {key} only in {side}: {} has no holes", only.name);
+                } else {
+                    unmatched += 1;
+                    println!("UNMATCHED {key} only in {side}: {}", only.name);
+                }
             }
             (None, None) => {}
         }
@@ -117,8 +118,8 @@ pub fn load(dir: &Path) -> Result<BTreeMap<String, Entry>, String> {
 
 fn key_of(name: &str, image: &GerberImage) -> String {
     if let Some(function) = image.drill_comment_function.as_ref().or(image.file_function.as_ref()) {
-        let identity = function.identity();
-        return format!("function:{}", identity.strip_suffix(",Drill").unwrap_or(&identity));
+        let identity = if function.is_drill_file() { function.params[1..5].join(",") } else { function.identity() };
+        return format!("function:{identity}");
     }
     let tail = name_tail(name);
     format!("name:{}", tail.to_ascii_lowercase())

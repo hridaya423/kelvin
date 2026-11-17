@@ -7,7 +7,7 @@ use crate::sch::field::{Field, FieldId};
 use crate::sch::legacy_lib::helpers::{R, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
 use crate::sch::symbol::{Symbol, SymbolInstance, Transform};
 
-use super::schematic::{SchReader, io_error, mils, parse_hex};
+use super::schematic::{SchReader, mils, parse_hex};
 
 const MAX_UNIT_COUNT_PER_PACKAGE: i64 = 676;
 

@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 6 of 30. Layers: 33 pass, 9 fail.
+Boards run: 7 of 30. Layers: 40 pass, 9 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -115,6 +115,7 @@ Boards run: 6 of 30. Layers: 33 pass, 9 fail.
 | ecc83-pp_v2 | 6 | 1 | 0.9371 | 0.000 | Edge.Cuts |
 | interf_u | 5 | 2 | 0.9425 | 0.000 | F.Fab, Edge.Cuts |
 | jetson-agx-thor-baseboard | 4 | 3 | 0.8412 | 0.003 | F.SilkS, B.SilkS, F.Fab |
+| kit-dev-coldfire-xilinx_5213 | 7 | 0 | 0.9727 | 0.000 | - |
 
 <details><summary>Per layer</summary>
 
@@ -162,6 +163,13 @@ Boards run: 6 of 30. Layers: 33 pass, 9 fail.
 | jetson-agx-thor-baseboard | B.SilkS | **fail** | 0.8412 | 0.003 at (200.33, 67.09) | 689884 / 715155 |
 | jetson-agx-thor-baseboard | F.Fab | **fail** | 0.8689 | 0.003 at (161.39, 63.82) | 5005008 / 5146927 |
 | jetson-agx-thor-baseboard | Edge.Cuts | pass | 1.0000 | 0.000 at (59.69, 53.47) | 68662 / 68663 |
+| kit-dev-coldfire-xilinx_5213 | F.Cu | pass | 0.9933 | 0.000 at (70.91, 55.67) | 3586218 / 3593485 |
+| kit-dev-coldfire-xilinx_5213 | B.Cu | pass | 0.9980 | 0.000 at (70.91, 55.67) | 17000542 / 17017305 |
+| kit-dev-coldfire-xilinx_5213 | F.Mask | pass | 0.9941 | 0.000 at (70.91, 55.67) | 2038326 / 2037541 |
+| kit-dev-coldfire-xilinx_5213 | F.SilkS | pass | 0.9766 | 0.000 at (70.91, 55.67) | 785178 / 801308 |
+| kit-dev-coldfire-xilinx_5213 | B.SilkS | pass | 0.9734 | 0.000 at (70.91, 55.67) | 31785 / 32537 |
+| kit-dev-coldfire-xilinx_5213 | F.Fab | pass | 0.9727 | 0.000 at (70.91, 55.67) | 859972 / 881096 |
+| kit-dev-coldfire-xilinx_5213 | Edge.Cuts | pass | 0.9779 | 0.000 at (70.91, 55.67) | 265518 / 271508 |
 
 </details>
 

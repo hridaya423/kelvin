@@ -215,18 +215,19 @@ impl Lset {
 
     /// The copper layers in stack order: F.Cu, In1.Cu .. In30.Cu, B.Cu.
     pub fn cu_stack(self) -> Vec<PcbLayerId> {
+        let copper = self.copper_only();
         let mut layers = Vec::new();
-        if self.contains(F_CU) {
+        if copper.contains(F_CU) {
             layers.push(F_CU);
         }
         let mut layer = IN1_CU.0;
         while layer < PCB_LAYER_ID_COUNT {
-            if self.contains(PcbLayerId(layer)) {
+            if copper.contains(PcbLayerId(layer)) {
                 layers.push(PcbLayerId(layer));
             }
             layer += 2;
         }
-        if self.contains(B_CU) {
+        if copper.contains(B_CU) {
             layers.push(B_CU);
         }
         layers

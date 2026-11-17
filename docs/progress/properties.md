@@ -55,7 +55,7 @@ let value = properties::get(&cx, &item, "NetClass")?;
 ## Remaining
 
 - `properties::incomplete()` lists 216 getters or setters that are not finished (getter not ported, or a KiCad setter that needs code outside this stream, for example the move of every child item of a footprint or group). The sweep reports them as "not readable" (60,176 reads) and "partial setters skipped" (148,434). `get` returns `PropError::SetterIncomplete` for a missing getter.
-- The sweep sample holds only 4 schematic files (11 items): of the 60 sampled schematic files, 56 do not re-save byte-identical in the engine today (a schematic-writer gap, not a property gap), and the sweep needs a byte-identical baseline.
+- The schematic sweep covers only 4 files (11 items). `sch_subjects` walks the whole corpus and keeps a file only if `sch::load_schematic` loads it and `write_screen` of its first screen equals the source; only 4 files pass. The cause (load failures, or sheets whose first screen does not write back alone) is not investigated. Schematic properties are therefore little exercised by the sweep.
 - `has_lib_part` and the multi-unit predicates need the cached library symbol; callers outside `walk_screen` must fill the four `Cx` fields themselves.
 - Renamed public items: none.
 

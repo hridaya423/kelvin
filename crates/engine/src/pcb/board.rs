@@ -1,16 +1,22 @@
-// Port of KiCad 10.0.8 pcbnew/board.h, pcbnew/board_design_settings.cpp, pcbnew/pcb_plot_params.cpp, pcbnew/board_stackup_manager/board_stackup.cpp, common/page_info.cpp and common/title_block.cpp (the fields the board file holds).
+// Port of KiCad 10.0.8 pcbnew/board.cpp (the fields the board file holds), parseBOARD_unchecked and the board-level parsers of pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp, and format( const BOARD* ) of pcb_io_kicad_sexpr.cpp.
 
-use std::collections::BTreeMap;
-
-use crate::geom::V2;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
-use super::units::mm_to_iu;
+use super::lexer::{Lexer, PcbError, Result, Tok};
+use super::out::{iu, quote, Out};
+use super::page::{PageInfo, TitleBlock};
+use super::parser::Parser;
+use super::plot::PlotParams;
+use super::setup::DesignSettings;
+use super::sort::ordered_set_by_less;
 
 pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
 pub const MAJOR_MINOR_VERSION: &str = "10.0";
+const BOARD_FILE_HOST_VERSION: i32 = 20200825;
+const DEFAULT_VARIANT_NAME: &str = "< Default >";
 
 #[derive(Debug, Clone)]
 pub struct Board {
@@ -120,6 +126,21 @@ impl Board {
         self.nets.push(name.to_string());
         self.nets.len() as i32 - 1
     }
+
+    /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
+    fn add_variant(&mut self, name: String, description: String) {
+        if name.is_empty() || name.to_lowercase() == DEFAULT_VARIANT_NAME.to_lowercase() {
+            return;
+        }
+        match self.variants.iter_mut().find(|v| v.name.to_lowercase() == name.to_lowercase()) {
+            Some(existing) => {
+                if !description.is_empty() {
+                    existing.description = description;
+                }
+            }
+            None => self.variants.push(BoardVariant { name, description }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,370 +151,472 @@ pub struct LayerDescr {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PageSizeType {
-    A5,
-    A4,
-    A3,
-    A2,
-    A1,
-    A0,
-    A,
-    B,
-    C,
-    D,
-    E,
-    Gerber,
-    User,
-    UsLetter,
-    UsLegal,
-    UsLedger,
-}
-
-const PAGE_SIZE_TYPES: [(PageSizeType, &str, f64, f64); 16] = [
-    (PageSizeType::A5, "A5", 8268.0, 5827.0),
-    (PageSizeType::A4, "A4", 11693.0, 8268.0),
-    (PageSizeType::A3, "A3", 16535.0, 11693.0),
-    (PageSizeType::A2, "A2", 23386.0, 16535.0),
-    (PageSizeType::A1, "A1", 33110.0, 23386.0),
-    (PageSizeType::A0, "A0", 46811.0, 33110.0),
-    (PageSizeType::A, "A", 11000.0, 8500.0),
-    (PageSizeType::B, "B", 17000.0, 11000.0),
-    (PageSizeType::C, "C", 22000.0, 17000.0),
-    (PageSizeType::D, "D", 34000.0, 22000.0),
-    (PageSizeType::E, "E", 44000.0, 34000.0),
-    (PageSizeType::Gerber, "GERBER", 32000.0, 32000.0),
-    (PageSizeType::User, "User", 17000.0, 11000.0),
-    (PageSizeType::UsLetter, "USLetter", 11000.0, 8500.0),
-    (PageSizeType::UsLegal, "USLegal", 14000.0, 8500.0),
-    (PageSizeType::UsLedger, "USLedger", 17000.0, 11000.0),
-];
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PageInfo {
-    pub page_type: PageSizeType,
-    pub width_mils: f64,
-    pub height_mils: f64,
-    pub portrait: bool,
-}
-
-impl Default for PageInfo {
-    fn default() -> PageInfo {
-        PageInfo::of_type(PageSizeType::A4)
-    }
-}
-
-impl PageInfo {
-    pub fn of_type(page_type: PageSizeType) -> PageInfo {
-        let (_, _, w, h) = PAGE_SIZE_TYPES.iter().find(|p| p.0 == page_type).copied().expect("every type is listed");
-        PageInfo { page_type, width_mils: w, height_mils: h, portrait: h > w }
-    }
-
-    /// `PAGE_INFO::SetType`: the enum name, ignoring case.
-    pub fn from_name(name: &str) -> Option<PageInfo> {
-        PAGE_SIZE_TYPES.iter().find(|p| p.1.eq_ignore_ascii_case(name)).map(|p| PageInfo::of_type(p.0))
-    }
-
-    pub fn type_name(&self) -> &'static str {
-        PAGE_SIZE_TYPES.iter().find(|p| p.0 == self.page_type).expect("every type is listed").1
-    }
-
-    fn update_portrait(&mut self) {
-        self.portrait = self.height_mils > self.width_mils;
-    }
-
-    pub fn set_width_mils(&mut self, width: f64) {
-        if self.width_mils != width {
-            self.width_mils = width.max(10.0);
-            self.page_type = PageSizeType::User;
-            self.update_portrait();
-        }
-    }
-
-    pub fn set_height_mils(&mut self, height: f64) {
-        if self.height_mils != height {
-            self.height_mils = height.max(10.0);
-            self.page_type = PageSizeType::User;
-            self.update_portrait();
-        }
-    }
-
-    pub fn set_portrait(&mut self, portrait: bool) {
-        if self.portrait != portrait {
-            std::mem::swap(&mut self.width_mils, &mut self.height_mils);
-            self.portrait = portrait;
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct TitleBlock {
-    pub title: String,
-    pub date: String,
-    pub revision: String,
-    pub company: String,
-    pub comments: [String; 9],
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardVariant {
     pub name: String,
     pub description: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct DesignSettings {
-    pub board_thickness: i32,
-    pub max_error: i32,
-    pub has_stackup: bool,
-    pub stackup: Stackup,
-    pub solder_mask_expansion: i32,
-    pub solder_mask_min_width: i32,
-    pub solder_paste_margin: i32,
-    pub solder_paste_margin_ratio: f64,
-    pub allow_soldermask_bridges_in_fps: bool,
-    pub tent_vias_front: bool,
-    pub tent_vias_back: bool,
-    pub cover_vias_front: bool,
-    pub cover_vias_back: bool,
-    pub plug_vias_front: bool,
-    pub plug_vias_back: bool,
-    pub cap_vias: bool,
-    pub fill_vias: bool,
-    pub zone_layer_properties: BTreeMap<PcbLayerId, ZoneLayerProperties>,
-    pub aux_origin: V2,
-    pub grid_origin: V2,
+/// `createOldLayerMapping`: names that Italian, Polish and French builds of KiCad 3 wrote.
+const V3_LAYER_NAMES: [(&str, &str); 36] = [
+    ("Adesivo.Retro", "B.Adhes"),
+    ("Adesivo.Fronte", "F.Adhes"),
+    ("Pasta.Retro", "B.Paste"),
+    ("Pasta.Fronte", "F.Paste"),
+    ("Serigrafia.Retro", "B.SilkS"),
+    ("Serigrafia.Fronte", "F.SilkS"),
+    ("Maschera.Retro", "B.Mask"),
+    ("Maschera.Fronte", "F.Mask"),
+    ("Grafica", "Dwgs.User"),
+    ("Commenti", "Cmts.User"),
+    ("Eco1", "Eco1.User"),
+    ("Eco2", "Eco2.User"),
+    ("Contorno.scheda", "Edge.Cuts"),
+    ("Kleju_Dolna", "B.Adhes"),
+    ("Kleju_Gorna", "F.Adhes"),
+    ("Pasty_Dolna", "B.Paste"),
+    ("Pasty_Gorna", "F.Paste"),
+    ("Opisowa_Dolna", "B.SilkS"),
+    ("Opisowa_Gorna", "F.SilkS"),
+    ("Maski_Dolna", "B.Mask"),
+    ("Maski_Gorna", "F.Mask"),
+    ("Rysunkowa", "Dwgs.User"),
+    ("Komentarzy", "Cmts.User"),
+    ("ECO1", "Eco1.User"),
+    ("ECO2", "Eco2.User"),
+    ("Krawedziowa", "Edge.Cuts"),
+    ("Dessous.Adhes", "B.Adhes"),
+    ("Dessus.Adhes", "F.Adhes"),
+    ("Dessous.Pate", "B.Paste"),
+    ("Dessus.Pate", "F.Paste"),
+    ("Dessous.SilkS", "B.SilkS"),
+    ("Dessus.SilkS", "F.SilkS"),
+    ("Dessous.Masque", "B.Mask"),
+    ("Dessus.Masque", "F.Mask"),
+    ("Dessin.User", "Dwgs.User"),
+    ("Contours.Ci", "Edge.Cuts"),
+];
+
+struct ParsedLayer {
+    number: i32,
+    descr: LayerDescr,
 }
 
-impl Default for DesignSettings {
-    fn default() -> DesignSettings {
-        DesignSettings {
-            board_thickness: mm_to_iu(1.6),
-            max_error: super::shape::ARC_HIGH_DEF,
-            has_stackup: false,
-            stackup: Stackup::default(),
-            solder_mask_expansion: 0,
-            solder_mask_min_width: 0,
-            solder_paste_margin: 0,
-            solder_paste_margin_ratio: 0.0,
-            allow_soldermask_bridges_in_fps: false,
-            tent_vias_front: true,
-            tent_vias_back: true,
-            cover_vias_front: false,
-            cover_vias_back: false,
-            plug_vias_front: false,
-            plug_vias_back: false,
-            cap_vias: false,
-            fill_vias: false,
-            zone_layer_properties: BTreeMap::new(),
-            aux_origin: V2::default(),
-            grid_origin: V2::default(),
+impl Parser<'_> {
+    /// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a board, after `(kicad_pcb`.
+    pub fn parse_board_file(&mut self) -> Result<Board> {
+        self.board = Some(Board::default());
+        let result = self.parse_board_unchecked();
+        if self.too_recent {
+            if let Err(error) = result {
+                return Err(PcbError {
+                    message: format!("this file was written by a newer KiCad (format {}): {}", self.required_version, error.message),
+                    ..error
+                });
+            }
         }
+        result
+    }
+
+    fn check_version(&self) -> Result<()> {
+        if self.required_version > SEXPR_BOARD_FILE_VERSION {
+            return Err(self.lx.error(format!("this file was written by a newer KiCad (format {})", self.required_version)));
+        }
+        Ok(())
+    }
+
+    fn parse_board_unchecked(&mut self) -> Result<Board> {
+        self.parse_board_header()?;
+        let mut properties = BTreeMap::new();
+        let mut net_classes = BTreeSet::new();
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            let key = if self.is("page") && self.required_version <= 20200119 { "paper".to_string() } else { self.text() };
+            if self.lx.cur_tok() != Tok::Symbol {
+                return Err(self.lx.error(format!("Unknown token '{key}'")));
+            }
+            match key.as_str() {
+                "host" => {
+                    self.lx.need_symbol()?;
+                    self.board_mut().generator = self.text();
+                    if self.required_version < BOARD_FILE_HOST_VERSION {
+                        self.lx.need_symbol()?;
+                    }
+                    self.need_right()?;
+                }
+                "generator" => {
+                    self.lx.need_symbol()?;
+                    self.board_mut().generator = self.text();
+                    self.need_right()?;
+                }
+                "generator_version" => {
+                    self.lx.need_symbol()?;
+                    self.need_right()?;
+                    self.check_version()?;
+                }
+                "general" => {
+                    self.check_version()?;
+                    self.parse_general_section()?;
+                }
+                "paper" => {
+                    let page = self.parse_page_info()?;
+                    self.board_mut().page = page;
+                }
+                "title_block" => {
+                    let block = self.parse_title_block()?;
+                    self.board_mut().title_block = block;
+                }
+                "layers" => self.parse_layers()?,
+                "setup" => self.parse_setup()?,
+                "property" => {
+                    self.lx.need_symbol()?;
+                    let name = self.text();
+                    self.lx.need_symbol()?;
+                    let value = self.text();
+                    self.need_right()?;
+                    properties.entry(name).or_insert(value);
+                }
+                "variants" => self.parse_variants()?,
+                "net" => self.parse_netinfo_item()?,
+                "net_class" => self.parse_net_class(&mut net_classes)?,
+                "gr_arc" | "gr_curve" | "gr_line" | "gr_poly" | "gr_circle" | "gr_rect" => {
+                    let shape = self.parse_pcb_shape(None)?;
+                    self.board_mut().drawings.push(Drawing::Shape(shape));
+                }
+                "gr_text" => {
+                    let text = self.parse_board_text()?;
+                    self.board_mut().drawings.push(Drawing::Text(text));
+                }
+                "module" | "footprint" => {
+                    let footprint = self.parse_footprint_body(Vec::new())?;
+                    self.board_mut().footprints.push(footprint);
+                }
+                "embedded_fonts" => {
+                    let embedded = self.parse_bool()?;
+                    self.board_mut().embedded_fonts = embedded;
+                    self.need_right()?;
+                }
+                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "segment" | "arc" | "group" | "generated" | "via"
+                | "zone" | "target" | "point" | "embedded_files" => {
+                    return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
+                }
+                _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
+            }
+        }
+        self.board_mut().properties = properties;
+        if !self.undefined_layers.is_empty() {
+            let names: Vec<&str> = self.undefined_layers.iter().map(String::as_str).collect();
+            return Err(self.lx.error(format!(
+                "One or more items were found on undefined layers ({}). Open the board in the PCB Editor to resolve.",
+                names.join(", ")
+            )));
+        }
+        Ok(self.board.take().expect("a board is being parsed"))
+    }
+
+    /// `parseHeader`: the current token is `kicad_pcb`.
+    fn parse_board_header(&mut self) -> Result<()> {
+        self.need_left()?;
+        self.next()?;
+        if self.is("version") {
+            self.required_version = self.parse_int("version")?;
+            self.need_right()?;
+        } else {
+            self.required_version = 20201115;
+        }
+        self.too_recent = self.required_version > SEXPR_BOARD_FILE_VERSION;
+        self.lx.set_knows_bar(self.required_version >= 20240706);
+        let version = self.required_version;
+        self.board_mut().file_format_version_at_load = version;
+        Ok(())
+    }
+
+    fn parse_general_section(&mut self) -> Result<()> {
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            if self.is("thickness") {
+                let thickness = self.parse_board_units("thickness")?;
+                self.board_mut().design.board_thickness = thickness;
+                self.need_right()?;
+            } else if self.is("legacy_teardrops") {
+                let legacy = self.parse_maybe_absent_bool(true)?;
+                self.board_mut().legacy_teardrops = legacy;
+            } else {
+                loop {
+                    let tok = self.next()?;
+                    if tok == Tok::Right {
+                        break;
+                    }
+                    if !Lexer::is_symbol(tok) && tok != Tok::Number {
+                        return Err(self.lx.expecting("symbol or number"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `parseLayer`: the current token is the `(` of one layer entry.
+    fn parse_layer(&mut self) -> Result<ParsedLayer> {
+        if self.lx.cur_tok() != Tok::Left {
+            return Err(self.lx.expecting("("));
+        }
+        let number = self.parse_int("layer index")?;
+        self.lx.need_symbol_or_number()?;
+        let name = self.text();
+        self.lx.need_symbol()?;
+        let layer_type = LayerType::parse(self.lx.text());
+        let (mut visible, mut user_name) = (true, String::new());
+        let tok = self.next()?;
+        if self.is("hide") {
+            visible = false;
+            self.need_right()?;
+        } else if tok == Tok::String {
+            user_name = self.text();
+            self.need_right()?;
+        } else if tok != Tok::Right {
+            return Err(self.lx.expecting("hide, user defined name, or )"));
+        }
+        if self.required_version < 20200922 {
+            user_name = name.clone();
+        }
+        Ok(ParsedLayer { number, descr: LayerDescr { name, user_name, layer_type, visible } })
+    }
+
+    fn parse_layers(&mut self) -> Result<()> {
+        let mut copper = Vec::new();
+        let mut pending = None;
+        while self.next()? != Tok::Right {
+            let layer = self.parse_layer()?;
+            if layer.descr.layer_type == LayerType::Undefined {
+                pending = Some(layer);
+                break;
+            }
+            copper.push(layer);
+        }
+        let mut enabled = Lset::EMPTY;
+        let count = copper.len();
+        for (index, layer) in copper.iter_mut().enumerate() {
+            layer.number = if index == 0 {
+                F_CU.0
+            } else if index == count - 1 {
+                B_CU.0
+            } else {
+                PcbLayerId::name_to_layer(&layer.descr.name).map_or((index as i32 + 1) * 2, |l| l.0)
+            };
+        }
+        for layer in copper {
+            let id = PcbLayerId(layer.number);
+            enabled.set(id);
+            self.layer_indices.insert(layer.descr.name.clone(), id);
+            self.layer_masks.insert(layer.descr.name.clone(), Lset::of(&[id]));
+            self.board_mut().layers[id.0 as usize] = layer.descr;
+        }
+        let translations: HashMap<&str, &str> = V3_LAYER_NAMES.into_iter().collect();
+        while let Some(mut layer) = pending.take() {
+            let id = match self.layer_indices.get(&layer.descr.name) {
+                Some(id) => *id,
+                None => {
+                    let standard = translations.get(layer.descr.name.as_str()).copied().unwrap_or("");
+                    let Some(&id) = self.layer_indices.get(standard) else {
+                        return Err(self.lx.error(format!("Layer '{}' is not in fixed layer hash.", layer.descr.name)));
+                    };
+                    self.layer_indices.insert(layer.descr.name.clone(), id);
+                    self.layer_masks.insert(layer.descr.name.clone(), Lset::of(&[id]));
+                    layer.descr.name = standard.to_string();
+                    id
+                }
+            };
+            enabled.set(id);
+            self.board_mut().layers[id.0 as usize] = layer.descr;
+            if self.next()? == Tok::Left {
+                pending = Some(self.parse_layer()?);
+            }
+        }
+        if count < 2 || count % 2 != 0 {
+            return Err(self.lx.error(format!("{count} is not a valid layer count")));
+        }
+        self.board_mut().set_enabled_layers(enabled);
+        Ok(())
+    }
+
+    fn parse_variants(&mut self) -> Result<()> {
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() == Tok::Left {
+                self.next()?;
+            }
+            if !self.is("variant") {
+                return Err(self.lx.expecting("variant"));
+            }
+            let (mut name, mut description) = (String::new(), String::new());
+            while self.next()? != Tok::Right {
+                if self.lx.cur_tok() == Tok::Left {
+                    self.next()?;
+                }
+                let slot = if self.is("name") {
+                    &mut name
+                } else if self.is("description") {
+                    &mut description
+                } else {
+                    return Err(self.lx.expecting("name or description"));
+                };
+                self.lx.need_symbol()?;
+                *slot = self.lx.text().to_string();
+                self.need_right()?;
+            }
+            self.board_mut().add_variant(name, description);
+        }
+        Ok(())
+    }
+
+    /// `parseNETINFO_ITEM`: a `(net N "name")` entry of a file older than 20240107.
+    fn parse_netinfo_item(&mut self) -> Result<()> {
+        let code = self.parse_int("net number")?;
+        self.lx.need_symbol_or_number()?;
+        let mut name = self.text();
+        if self.required_version < 20210606 {
+            name = super::overbar::convert_to_new_overbar_notation(&name);
+        }
+        self.need_right()?;
+        if code > 0 {
+            let new_code = self.board_mut().find_or_add_net(&name);
+            self.push_value_into_map(code, new_code);
+        }
+        Ok(())
+    }
+
+    /// `parseNETCLASS`: legacy net classes move to the project, so the board file keeps nothing of them.
+    fn parse_net_class(&mut self, seen: &mut BTreeSet<String>) -> Result<()> {
+        self.lx.need_symbol_or_number()?;
+        let name = self.text();
+        self.lx.need_symbol()?;
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            let key = self.text();
+            match key.as_str() {
+                "clearance" | "trace_width" | "via_dia" | "via_drill" | "uvia_dia" | "uvia_drill" | "diff_pair_width"
+                | "diff_pair_gap" => {
+                    self.parse_board_units(&key)?;
+                }
+                "add_net" => {
+                    self.lx.need_symbol_or_number()?;
+                }
+                _ => {
+                    return Err(self.lx.expecting(
+                        "clearance, trace_width, via_dia, via_drill, uvia_dia, uvia_drill, diff_pair_width, diff_pair_gap or add_net",
+                    ))
+                }
+            }
+            self.need_right()?;
+        }
+        if name != "Default" && !seen.insert(name.clone()) {
+            return Err(self.lx.error(format!("Duplicate NETCLASS name '{name}'")));
+        }
+        Ok(())
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ZoneLayerProperties {
-    pub hatching_offset: Option<V2>,
+/// `BOARD_ITEM::ptr_cmp` for single-layer items. Equal keys keep file order, where KiCad compares pointers.
+fn ptr_cmp_footprints(a: &&Footprint, b: &&Footprint) -> bool {
+    if a.layer != b.layer {
+        return a.layer < b.layer;
+    }
+    a.uuid < b.uuid
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Stackup {
-    pub items: Vec<StackupItem>,
-    pub finish_type: String,
-    pub has_dielectric_constrains: bool,
-    pub edge_connector_constraints: i32,
-    pub edge_plating: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StackupItemType {
-    Copper,
-    Dielectric,
-    SolderPaste,
-    SolderMask,
-    Silkscreen,
-}
-
-pub const NOT_SPECIFIED_PRM: &str = "Not specified";
-
-pub fn is_prm_specified(value: &str) -> bool {
-    !value.is_empty() && value != NOT_SPECIFIED_PRM
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StackupItem {
-    pub item_type: StackupItemType,
-    pub layer: PcbLayerId,
-    pub dielectric_layer_id: i32,
-    pub type_name: String,
-    pub sublayers: Vec<DielectricPrms>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DielectricPrms {
-    pub material: String,
-    pub thickness: i32,
-    pub thickness_locked: bool,
-    pub epsilon_r: f64,
-    pub loss_tangent: f64,
-    pub color: String,
-}
-
-impl Default for DielectricPrms {
-    fn default() -> DielectricPrms {
-        DielectricPrms {
-            material: String::new(),
-            thickness: 0,
-            thickness_locked: false,
-            epsilon_r: 1.0,
-            loss_tangent: 0.0,
-            color: String::new(),
-        }
+/// `BOARD::cmp_drawings`.
+fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
+    if a.kicad_type() != b.kicad_type() {
+        return a.kicad_type() < b.kicad_type();
+    }
+    if a.layer() != b.layer() {
+        return a.layer() < b.layer();
+    }
+    match (a, b) {
+        (Drawing::Shape(sa), Drawing::Shape(sb)) => sa.base.compare(&sb.base) < 0,
+        (Drawing::Text(ta), Drawing::Text(tb)) => ta.base.compare(&tb.base) < 0,
+        _ => a.uuid() < b.uuid(),
     }
 }
 
-impl StackupItem {
-    pub fn new(item_type: StackupItemType) -> StackupItem {
-        let mut prms = DielectricPrms::default();
-        let type_name = match item_type {
-            StackupItemType::Copper => {
-                prms.thickness = mm_to_iu(0.035);
-                "copper"
+impl Out<'_> {
+    /// `FormatBoardToFormatter` and `format( const BOARD* )`.
+    pub fn format_board(&mut self, board: &Board) {
+        self.print(&format!(
+            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
+            quote(MAJOR_MINOR_VERSION)
+        ));
+        let footprints = ordered_set_by_less(board.footprints.iter().collect(), ptr_cmp_footprints);
+        let drawings = ordered_set_by_less(board.drawings.iter().collect(), cmp_drawings);
+        self.format_general(board);
+        self.format_board_layers(board);
+        self.format_setup(&board.design, &board.plot_params);
+        for (name, value) in &board.properties {
+            self.print(&format!("(property {} {})", quote(name), quote(value)));
+        }
+        self.format_variants(&board.variants);
+        let cu_stack = board.enabled_layers.cu_stack();
+        for footprint in footprints {
+            self.format_footprint(footprint, Some(&cu_stack));
+        }
+        for drawing in drawings {
+            match drawing {
+                Drawing::Shape(shape) => self.format_shape(shape, None),
+                Drawing::Text(text) => self.format_text(text, None, false),
             }
-            StackupItemType::Dielectric => {
-                prms.color = NOT_SPECIFIED_PRM.into();
-                prms.material = "FR4".into();
-                prms.loss_tangent = 0.02;
-                prms.epsilon_r = 4.5;
-                "core"
-            }
-            StackupItemType::SolderPaste => "solderpaste",
-            StackupItemType::SolderMask => {
-                prms.color = NOT_SPECIFIED_PRM.into();
-                prms.material = NOT_SPECIFIED_PRM.into();
-                prms.thickness = mm_to_iu(0.01);
-                prms.epsilon_r = 3.3;
-                "soldermask"
-            }
-            StackupItemType::Silkscreen => {
-                prms.color = NOT_SPECIFIED_PRM.into();
-                prms.material = NOT_SPECIFIED_PRM.into();
-                prms.epsilon_r = 1.0;
-                "silkscreen"
-            }
+        }
+        self.print(&format!("(embedded_fonts {})", super::out::yes_no(board.embedded_fonts)));
+        self.print(")");
+    }
+
+    fn format_general(&mut self, board: &Board) {
+        self.print("(general");
+        self.print(&format!("(thickness {})", iu(board.design.board_thickness)));
+        self.format_bool("legacy_teardrops", board.legacy_teardrops);
+        self.print(")");
+        self.format_page_info(&board.page);
+        self.format_title_block(&board.title_block);
+    }
+
+    fn format_board_layers(&mut self, board: &Board) {
+        self.print("(layers");
+        let user_name = |layer: PcbLayerId| {
+            let name = board.layer_name(layer);
+            if name == layer.name() { String::new() } else { quote(&name) }
         };
-        StackupItem {
-            item_type,
-            layer: UNDEFINED_LAYER,
-            dielectric_layer_id: 1,
-            type_name: type_name.into(),
-            sublayers: vec![prms],
+        for layer in board.enabled_layers.cu_stack() {
+            self.print(&format!("({} {} {} {})", layer.0, quote(&layer.name()), board.layer_type(layer).show(), user_name(layer)));
         }
-    }
-
-    pub fn has_epsilon_r_value(&self) -> bool {
-        matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask)
-    }
-
-    pub fn has_loss_tangent_value(&self) -> bool {
-        self.has_epsilon_r_value()
-    }
-
-    pub fn is_material_editable(&self) -> bool {
-        matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask | StackupItemType::Silkscreen)
-    }
-
-    pub fn is_color_editable(&self) -> bool {
-        self.is_material_editable()
-    }
-
-    pub fn is_thickness_editable(&self) -> bool {
-        matches!(self.item_type, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask)
-    }
-
-    pub fn has_material_value(&self, sublayer: usize) -> bool {
-        self.is_material_editable() && is_prm_specified(&self.sublayers[sublayer].material)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlotParams {
-    pub layer_selection: Lset,
-    pub plot_on_all_layers: Lset,
-    pub gerber_disable_apert_macros: bool,
-    pub use_gerber_protel_extensions: bool,
-    pub use_gerber_x2_format: bool,
-    pub include_gerber_netlist_info: bool,
-    pub create_gerber_job_file: bool,
-    pub gerber_precision: i32,
-    pub dashed_line_dash_ratio: f64,
-    pub dashed_line_gap_ratio: f64,
-    pub svg_precision: i32,
-    pub plot_drawing_sheet: bool,
-    pub use_aux_origin: bool,
-    pub pdf_front_fp_property_popups: bool,
-    pub pdf_back_fp_property_popups: bool,
-    pub pdf_metadata: bool,
-    pub pdf_single: bool,
-    pub dxf_polygon_mode: bool,
-    pub dxf_units_inch: bool,
-    pub dxf_use_pcbnew_font: bool,
-    pub negative: bool,
-    pub a4_output: bool,
-    pub black_and_white: bool,
-    pub sketch_pads_on_fab_layers: bool,
-    pub plot_pad_numbers: bool,
-    pub hide_dnp_fps_on_fab_layers: bool,
-    pub sketch_dnp_fps_on_fab_layers: bool,
-    pub crossout_dnp_fps_on_fab_layers: bool,
-    pub subtract_mask_from_silk: bool,
-    pub format: i32,
-    pub mirror: bool,
-    pub drill_marks: i32,
-    pub scale_selection: i32,
-    pub output_directory: String,
-    pub legacy_plot_via_on_mask_layer: Option<bool>,
-}
-
-impl Default for PlotParams {
-    fn default() -> PlotParams {
-        PlotParams {
-            layer_selection: Lset::of(&[F_SILKS, B_SILKS, F_MASK, B_MASK, F_PASTE, B_PASTE, EDGE_CUTS]).or(Lset::all_cu()),
-            plot_on_all_layers: Lset::EMPTY,
-            gerber_disable_apert_macros: false,
-            use_gerber_protel_extensions: false,
-            use_gerber_x2_format: true,
-            include_gerber_netlist_info: true,
-            create_gerber_job_file: true,
-            gerber_precision: 6,
-            dashed_line_dash_ratio: 12.0,
-            dashed_line_gap_ratio: 3.0,
-            svg_precision: 4,
-            plot_drawing_sheet: false,
-            use_aux_origin: false,
-            pdf_front_fp_property_popups: true,
-            pdf_back_fp_property_popups: true,
-            pdf_metadata: true,
-            pdf_single: false,
-            dxf_polygon_mode: true,
-            dxf_units_inch: true,
-            dxf_use_pcbnew_font: true,
-            negative: false,
-            a4_output: false,
-            black_and_white: true,
-            sketch_pads_on_fab_layers: false,
-            plot_pad_numbers: false,
-            hide_dnp_fps_on_fab_layers: false,
-            sketch_dnp_fps_on_fab_layers: true,
-            crossout_dnp_fps_on_fab_layers: true,
-            subtract_mask_from_silk: false,
-            format: 1,
-            mirror: false,
-            drill_marks: 1,
-            scale_selection: 1,
-            output_directory: String::new(),
-            legacy_plot_via_on_mask_layer: None,
+        for layer in board.enabled_layers.tech_and_user_ui_order() {
+            let layer_type = board.layer_type(layer);
+            let print_type = layer.0 >= USER_1.0 && (layer.is_copper() || matches!(layer_type, LayerType::Front | LayerType::Back));
+            let shown = if print_type { layer_type.show() } else { "user" };
+            self.print(&format!("({} {} {shown} {})", layer.0, quote(&layer.name()), user_name(layer)));
         }
+        self.print(")");
+    }
+
+    fn format_variants(&mut self, variants: &[BoardVariant]) {
+        if variants.is_empty() {
+            return;
+        }
+        self.print("(variants");
+        for variant in variants {
+            self.print(&format!("(variant (name {})", quote(&variant.name)));
+            if !variant.description.is_empty() {
+                self.print(&format!("(description {})", quote(&variant.description)));
+            }
+            self.print(")");
+        }
+        self.print(")");
     }
 }

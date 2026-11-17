@@ -229,6 +229,49 @@ impl Lset {
     pub fn first(self) -> PcbLayerId {
         if self.0 == 0 { UNDEFINED_LAYER } else { PcbLayerId(self.0.trailing_zeros() as i32) }
     }
+
+    /// `BASE_SET::FmtHex`: nibbles from the highest down, with `_` between groups of eight.
+    pub fn fmt_hex(self) -> String {
+        let nibbles = (PCB_LAYER_ID_COUNT as usize).div_ceil(4);
+        let mut text = String::new();
+        for nibble in (0..nibbles).rev() {
+            text.push(char::from_digit(((self.0 >> (nibble * 4)) & 0xf) as u32, 16).expect("a nibble"));
+            if nibble > 0 && nibble % 8 == 0 {
+                text.push('_');
+            }
+        }
+        text
+    }
+}
+
+/// `BASE_SET::ParseHex` for a set of `bit_count` bits: reads from the last character back, skips `_` and stops at
+/// the first other non-hex character. Returns `None` for an empty text, the one case where the caller keeps its set.
+pub fn parse_hex_bits(text: &str, bit_count: u32) -> Option<u128> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut bits = 0u128;
+    let mut bit = 0;
+    for c in text.bytes().rev() {
+        if c == b'_' {
+            continue;
+        }
+        let Some(nibble) = (c as char).to_digit(16) else {
+            break;
+        };
+        for index in 0..4 {
+            if bit < bit_count && nibble & (1 << index) != 0 {
+                bits |= 1 << bit;
+            }
+            if bit < bit_count {
+                bit += 1;
+            }
+        }
+        if bit >= bit_count {
+            break;
+        }
+    }
+    Some(bits)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -11,6 +11,7 @@ const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
 
 enum Outcome {
     Identical,
+    Rejected(String),
     Different(String),
     Error(String),
 }
@@ -19,7 +20,7 @@ enum Outcome {
 pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
-    let (mut identical, mut different, mut errors) = (0, Vec::new(), Vec::new());
+    let (mut identical, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new());
     for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -28,11 +29,20 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
         }
         match check(&path, &relative, &oracle_root) {
             Outcome::Identical => identical += 1,
+            Outcome::Rejected(reason) => rejected.push((shown, reason)),
             Outcome::Different(reason) => different.push((shown, reason)),
             Outcome::Error(reason) => errors.push((shown, reason)),
         }
     }
-    println!("identical: {identical}, different: {}, error: {}", different.len(), errors.len());
+    println!(
+        "identical: {identical}, rejected by both: {}, different: {}, error: {}",
+        rejected.len(),
+        different.len(),
+        errors.len()
+    );
+    for (path, reason) in &rejected {
+        println!("REJECTED {path}: {reason}");
+    }
     for (path, reason) in &different {
         println!("DIFF {path}: {reason}");
     }
@@ -53,7 +63,13 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     } else {
         match upgraded(path, relative, oracle_root, is_board) {
             Ok(text) => text,
-            Err(e) => return Outcome::Error(format!("kicad-cli: {e}")),
+            Err(e) => {
+                let ours = if is_board { pcb::parse_board(&source).err() } else { pcb::parse_footprint(&source).err() };
+                return match ours {
+                    Some(ours) => Outcome::Rejected(format!("kicad-cli: {e}; ours: {ours}")),
+                    None => Outcome::Error(format!("kicad-cli rejects the file ({e}), but our reader accepts it")),
+                };
+            }
         }
     };
     let started = Instant::now();

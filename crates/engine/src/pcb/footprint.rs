@@ -540,12 +540,12 @@ impl Parser<'_> {
                 let mut text = Text::new_in_footprint(frame.pos, fp.layer);
                 text.base.text = value;
                 text.layer = if fp.layer == F_CU { F_FAB } else { B_FAB };
-                if self.board.is_some() {
-                    let size = super::units::mm_to_iu(1.0);
-                    text.base.set_text_size(V2 { x: size, y: size });
-                    text.base.stroke_width = super::units::mm_to_iu(0.15);
-                    text.base.italic = false;
-                    text.base.keep_upright = false;
+                if let Some(board) = self.board.as_ref() {
+                    let defaults = board.design.fab_text;
+                    text.base.set_text_size(defaults.size);
+                    text.base.stroke_width = defaults.thickness;
+                    text.base.italic = defaults.italic;
+                    text.base.keep_upright = defaults.upright;
                     text.base.mirrored = text.layer.is_back();
                 }
                 fp.fields.push(Field { text, id: FieldId::User, ordinal, name });

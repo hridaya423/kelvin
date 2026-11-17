@@ -8,9 +8,12 @@ pub mod lexer;
 pub mod out;
 pub mod overbar;
 pub mod pad;
+pub mod page;
 pub mod parser;
+pub mod plot;
 pub mod polyline;
 pub mod roundrect;
+pub mod setup;
 pub mod shape;
 pub mod sort;
 pub mod text;
@@ -21,7 +24,7 @@ use crate::sexpr::FormatMode;
 
 use footprint::Footprint;
 use lexer::{PcbError, Tok};
-use out::{Out, CTL_FOR_LIBRARY};
+use out::{Out, CTL_FOR_BOARD, CTL_FOR_LIBRARY};
 use parser::Parser;
 
 pub const LEGACY_ARC_FORMATTING: i32 = 20210925;
@@ -45,12 +48,26 @@ pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
     Ok(footprint)
 }
 
-pub fn parse_board(_source: &str) -> Result<board::Board, PcbError> {
-    Err(PcbError { line: 0, offset: 0, message: "the board reader is not ported yet".into() })
+pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
+    let mut parser = Parser::new(source);
+    parser.lx.read_comment_lines()?;
+    match parser.lx.cur_tok() {
+        Tok::Eof => return Err(parser.lx.unexpected()),
+        Tok::Left => {}
+        _ => return Err(parser.lx.expecting("(")),
+    }
+    parser.next()?;
+    if !parser.is("kicad_pcb") {
+        return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
+    }
+    parser.parse_board_file()
 }
 
-pub fn write_board(_board: &board::Board) -> String {
-    String::new()
+/// `PCB_IO_KICAD_SEXPR::SaveBoard`.
+pub fn write_board(board: &board::Board) -> String {
+    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    out.format_board(board);
+    out.w.finish(FormatMode::Normal)
 }
 
 /// `FP_CACHE::Save` of one footprint: `Format` with `CTL_FOR_LIBRARY`.

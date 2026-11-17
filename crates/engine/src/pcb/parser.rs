@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp (the shared helpers).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -28,6 +28,7 @@ pub struct Parser<'a> {
     pub layer_indices: HashMap<String, PcbLayerId>,
     pub layer_masks: HashMap<String, Lset>,
     pub net_codes: Vec<i32>,
+    pub undefined_layers: BTreeSet<String>,
     pub board: Option<Board>,
 }
 
@@ -59,6 +60,7 @@ impl<'a> Parser<'a> {
             layer_indices,
             layer_masks,
             net_codes: Vec::new(),
+            undefined_layers: BTreeSet::new(),
             board: None,
         }
     }
@@ -248,14 +250,22 @@ impl<'a> Parser<'a> {
         Ok(id)
     }
 
-    fn look_up_layer(&self) -> PcbLayerId {
-        self.layer_indices.get(self.lx.text()).copied().unwrap_or(RESCUE)
+    fn look_up_layer(&mut self) -> PcbLayerId {
+        let layer = self.layer_indices.get(self.lx.text()).copied().unwrap_or(RESCUE);
+        if layer == RESCUE {
+            self.undefined_layers.insert(self.lx.text().to_string());
+        }
+        layer
     }
 
     /// `parseBoardItemLayer`: the current token is `layer`; leaves the closing parenthesis.
     pub fn parse_board_item_layer(&mut self) -> Result<PcbLayerId> {
         self.next()?;
         Ok(self.look_up_layer())
+    }
+
+    pub fn board_mut(&mut self) -> &mut Board {
+        self.board.as_mut().expect("a board is being parsed")
     }
 
     /// `parseBoardItemLayersAsMask`: the current token is `layers`; consumes the closing parenthesis.

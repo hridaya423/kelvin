@@ -30,10 +30,12 @@ Soon after, drive C had 20 MB free, which endangers every job on the machine. Th
 
 At 03:20 the limit was reached a second time (commit 137 of 145 GB; the page file had grown and drive C fell from 32 to 15 GB free). Only pcb-io died; it was resumed at 03:25 with `t3_thread_send`. Our own processes held about 10 GB at that time (eight agent processes, a few compilers). The growth came from a `perry-platform` build with about 30 compiler processes, which is not ours. Expect this to happen again: after any failure with exit code 3221226505, resume the stream at once if drive C has more than 8 GB free, because waiting does not make the other workloads smaller.
 
+At 05:12 it happened a third time (commit 128 of 131.5 GB): the plot stream died and was resumed at 05:15. The orchestrator had started four streams within ten minutes without a new measurement before each one, which broke the rule below; at the same time other projects on this machine (`experiments`, `coolcomputervision`: Vite servers and test servers, about 20 GB in `node`) grew. To make room, the orchestrator cancelled the two streams that had run for only a few minutes: `router-tuning` (child uuid `8b4f5390-5a0a-4b38-bc8a-6674a1f628f6`) and `properties` (child uuid `976fe2db-e860-42bb-9855-89f5fb5f48cc`). **Resume each with `t3_thread_send` (`mode: "auto"`) to its child thread, with the text of its original brief in mind ("continue your brief; your worktree is intact"), one at a time, when commit is at least 12 GB below the limit.** If a send to a cancelled thread does not start a run, start a new `delegate_task` with the same brief (both briefs are in this thread's history; the stream rows above give the scope).
+
 Rules since then:
 
 - Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is at least 12 GB below the limit (`TotalVirtualMemorySize`) and drive C has more than 8 GB free. Start streams one at a time, two minutes apart.
-- The limit of nine streams is lifted since every stream builds with `-j 4`: twelve ran at 00:40 with 22 GB of headroom. The headroom rule above decides. Every brief includes the memory rules from `AGENTS.md`.
+- Keep at most eight streams alive while the other projects on this machine are active, and measure before every single start. The headroom rule above decides. Every brief includes the memory rules from `AGENTS.md`.
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.
 

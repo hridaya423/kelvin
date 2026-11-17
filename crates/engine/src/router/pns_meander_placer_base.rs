@@ -51,7 +51,7 @@ pub fn clearance(world: &World<'_>, item_to_check: ItemRef<'_>, current_layer: i
     constraint.value.min()
 }
 
-fn solid(world: &World<'_>, pad: Option<ItemId>) -> Option<&Solid> {
+fn solid<'w>(world: &'w World<'_>, pad: Option<ItemId>) -> Option<&'w Solid> {
     pad.and_then(|id| world.item(id).as_solid())
 }
 

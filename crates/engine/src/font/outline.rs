@@ -280,7 +280,7 @@ fn rescale(numerator: i32, value: i32, denominator: i32) -> i32 {
     rounded as i32
 }
 
-fn point_inside(outline: &[V2], point: V2) -> bool {
+pub(crate) fn point_inside(outline: &[V2], point: V2) -> bool {
     if outline.len() < 3 {
         return false;
     }

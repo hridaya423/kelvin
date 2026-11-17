@@ -5,10 +5,10 @@ use serde_json::{Value, json};
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub struct Tool<S> {
-    pub name: &'static str,
-    pub description: &'static str,
-    pub input_schema: fn() -> Value,
-    pub call: fn(&mut S, Value) -> Result<ToolOutput, String>,
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub call: fn(&mut S, &str, Value) -> Result<ToolOutput, String>,
 }
 
 #[derive(Default)]
@@ -60,7 +60,7 @@ fn handle<S>(session: &mut S, tools: &[Tool<S>], request: &Value) -> Option<Valu
         "tools/list" => {
             let listed: Vec<Value> = tools
                 .iter()
-                .map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": (tool.input_schema)() }))
+                .map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema }))
                 .collect();
             json!({ "tools": listed })
         }
@@ -70,7 +70,7 @@ fn handle<S>(session: &mut S, tools: &[Tool<S>], request: &Value) -> Option<Valu
                 return Some(error_response(id, -32602, &format!("unknown tool: {name}")));
             };
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match (tool.call)(session, arguments) {
+            match (tool.call)(session, &tool.name, arguments) {
                 Ok(out) => tool_result(out),
                 Err(message) => json!({ "content": [{ "type": "text", "text": message }], "isError": true }),
             }
@@ -123,7 +123,7 @@ mod tests {
         json!({ "type": "object", "properties": { "by": { "type": "integer" } }, "required": ["by"] })
     }
 
-    fn add(total: &mut i64, arguments: Value) -> Result<ToolOutput, String> {
+    fn add(total: &mut i64, _: &str, arguments: Value) -> Result<ToolOutput, String> {
         let by = arguments["by"].as_i64().ok_or("`by` must be an integer")?;
         *total += by;
         Ok(ToolOutput { structured: Some(json!({ "total": *total })), images: vec![vec![1, 2, 3, 4]] })
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_client_session_lists_and_calls_tools() {
-        let tools = [Tool { name: "add", description: "Adds to the total.", input_schema: add_schema, call: add }];
+        let tools = [Tool { name: "add".to_string(), description: "Adds to the total.".to_string(), input_schema: add_schema(), call: add }];
         let input = [
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,

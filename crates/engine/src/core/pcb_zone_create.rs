@@ -217,7 +217,7 @@ fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), C
     if zone.is_on_copper_layer() {
         zone.priority = unique_priority(board);
     }
-    if let Some(name) = args.opt_text("net") {
+    if !rule_area && let Some(name) = args.opt_text("net") {
         if !zone.is_on_copper_layer() {
             return Err(CommandError::argument("net", "only a copper zone has a net".to_string()));
         }

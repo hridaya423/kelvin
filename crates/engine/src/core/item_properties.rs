@@ -76,7 +76,7 @@ fn with_item<R>(item: &mut Item, surroundings: &Surroundings, run: impl FnOnce(&
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
-        DocId::Board => 1,
+        DocId::Board | DocId::Footprint(_) => 1,
     }
 }
 

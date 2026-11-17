@@ -185,6 +185,10 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
         }
+        DocId::Footprint(_) => {
+            let footprint = super::footprint_edit::parse_footprint_text(text)?;
+            Ok(ParsedText { items: vec![Item::Board(pcb_item::BoardItem::Footprint(footprint))], lib_symbols: BTreeMap::new(), nets: None })
+        }
     }
 }
 

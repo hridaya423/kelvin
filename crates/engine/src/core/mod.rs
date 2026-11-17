@@ -407,6 +407,12 @@ impl Engine {
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
+            if let DocId::Footprint(index) = doc {
+                let path = self.design.library_footprints[index].file();
+                written.extend(self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?);
+                self.modified.remove(&doc);
+                continue;
+            }
             let path = self.design.file(doc).to_path_buf();
             if path.as_os_str().is_empty() {
                 self.modified.remove(&doc);

@@ -199,13 +199,13 @@ pub(super) fn polygon_points(polygon: &Epolygon, close: bool) -> Vec<V2> {
                 arc.construct_from_start_end_angle(prev_pt, pt, EdaAngle::degrees(-curve), 0.0);
                 chain.append_arc_with_error(&arc, ARC_ACCURACY);
             }
-            None => chain.append(pt),
+            None => chain.append(pt, true),
         }
         prev_pt = pt;
         prev_curve = vertex.curve;
     }
     if close && let Some(first) = first_pt {
-        chain.append(first);
+        chain.append(first, true);
     }
     chain.cpoints().to_vec()
 }

@@ -143,10 +143,14 @@ differences come from comparing an editor rendering with a plot, and are expecte
 | `demos/jetson-agx-thor-baseboard/dcdc.kicad_sch` (most items in the corpus) | 1453 | 50167 | 48 ms |
 | `demos/tiny_tapeout/tinytapeout-demo.kicad_sch` (most primitives in the corpus) | 1356 | 101943 | 49 ms |
 
-The synthetic sheet is made by an awk script that repeats every top-level item of the tiny_tapeout root (no
-sheets) 8 times in place; see the session commands in the final report. Debug build: 515 ms for the synthetic sheet.
+The synthetic sheet repeats, 8 times in place, every top-level block of the tiny_tapeout root that starts with
+`\t(symbol|wire|junction|label|global_label|hierarchical_label|text|no_connect|bus|bus_entry|polyline|rectangle|circle|arc|text_box|table`
+(no sheets), inserted before the final `)`. Debug build: 515 ms for the synthetic sheet.
 
-## Tests`cargo test -j 4 -p kelvin-engine -p kelvin-render -p xtask`: 491 passed, 0 failed, no warnings (2026-11-17).
+## Tests
+
+`cargo test -j 4 -p kelvin-engine -p kelvin-render -p xtask`: 491 passed, 0 failed, no warnings (2026-11-17).
+
 ## Remaining
 
 - Not ported, with reason:

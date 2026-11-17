@@ -88,22 +88,7 @@ pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     let mut items: Vec<&SchItem> = screen.items.iter().collect();
     items.sort_by_key(|item| (item.type_rank(), item.uuid()));
     for item in items {
-        match item {
-            SchItem::Symbol(symbol) => save_sch_symbol(&mut w, symbol, ctx),
-            SchItem::Bitmap(bitmap) => save_bitmap(&mut w, bitmap),
-            SchItem::Sheet(sheet) => save_sheet(&mut w, sheet, ctx),
-            SchItem::Junction(junction) => save_junction(&mut w, junction),
-            SchItem::NoConnect(no_connect) => save_no_connect(&mut w, no_connect),
-            SchItem::BusEntry(entry) => save_bus_entry(&mut w, entry),
-            SchItem::Line(line) => save_line(&mut w, line),
-            SchItem::Shape(shape) => write_shape(&mut w, shape, false),
-            SchItem::RuleArea(area) => save_rule_area(&mut w, area),
-            SchItem::Text(text) => save_text(&mut w, text),
-            SchItem::Label(label) => save_label(&mut w, label),
-            SchItem::TextBox(text_box) => save_text_box(&mut w, text_box, false),
-            SchItem::Table(table) => save_table(&mut w, table),
-            SchItem::Group(group) => save_group(&mut w, group),
-        }
+        save_item(&mut w, item, ctx);
     }
 
     if let Some(page) = &ctx.root_page {
@@ -125,6 +110,44 @@ pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     }
     w.close();
     w.finish(FormatMode::Normal)
+}
+
+/// One item as `write_screen` writes it inside the file, without the file's indentation. Empty for a group without
+/// members, which a save leaves out.
+pub fn write_item(item: &SchItem, ctx: &SaveContext) -> String {
+    let mut w = Writer::new();
+    w.open("kicad_sch");
+    save_item(&mut w, item, ctx);
+    w.close();
+    let text = w.finish(FormatMode::Normal);
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.remove(0);
+    lines.pop();
+    let mut out = String::with_capacity(text.len());
+    for line in lines {
+        out.push_str(line.strip_prefix('\t').unwrap_or(line));
+        out.push('\n');
+    }
+    out
+}
+
+fn save_item(w: &mut Writer, item: &SchItem, ctx: &SaveContext) {
+    match item {
+        SchItem::Symbol(symbol) => save_sch_symbol(w, symbol, ctx),
+        SchItem::Bitmap(bitmap) => save_bitmap(w, bitmap),
+        SchItem::Sheet(sheet) => save_sheet(w, sheet, ctx),
+        SchItem::Junction(junction) => save_junction(w, junction),
+        SchItem::NoConnect(no_connect) => save_no_connect(w, no_connect),
+        SchItem::BusEntry(entry) => save_bus_entry(w, entry),
+        SchItem::Line(line) => save_line(w, line),
+        SchItem::Shape(shape) => write_shape(w, shape, false),
+        SchItem::RuleArea(area) => save_rule_area(w, area),
+        SchItem::Text(text) => save_text(w, text),
+        SchItem::Label(label) => save_label(w, label),
+        SchItem::TextBox(text_box) => save_text_box(w, text_box, false),
+        SchItem::Table(table) => save_table(w, table),
+        SchItem::Group(group) => save_group(w, group),
+    }
 }
 
 fn uuid(w: &mut Writer, id: Kiid) {

@@ -206,6 +206,21 @@ fn stem(path: &Path) -> String {
 /// The file as the editor saves it: from the first project in its directory or the parent directory whose hierarchy
 /// reaches the file, its own project first, or else from the file opened alone.
 fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String> {
+    for pro in project_candidates(path) {
+        let schematic = projects.0.entry(pro.clone()).or_insert_with(|| editor_project(&pro));
+        if let Some(schematic) = schematic
+            && let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path)
+        {
+            return Ok(sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)));
+        }
+    }
+    let schematic = sch::load_schematic(path, "").map_err(|error| error.to_string())?;
+    Ok(sch::write_screen(&schematic.screens[0].screen, &schematic.save_context(0)))
+}
+
+/// The project files that may own a schematic, in the order the gate tries them: its own, then those in its directory
+/// and in the parent directory.
+pub(crate) fn project_candidates(path: &Path) -> Vec<PathBuf> {
     let own = path.with_extension("kicad_pro");
     let mut candidates = Vec::new();
     if own.exists() {
@@ -224,16 +239,7 @@ fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String
         found.sort();
         candidates.extend(found);
     }
-    for pro in candidates {
-        let schematic = projects.0.entry(pro.clone()).or_insert_with(|| editor_project(&pro));
-        if let Some(schematic) = schematic
-            && let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path)
-        {
-            return Ok(sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)));
-        }
-    }
-    let schematic = sch::load_schematic(path, "").map_err(|error| error.to_string())?;
-    Ok(sch::write_screen(&schematic.screens[0].screen, &schematic.save_context(0)))
+    candidates
 }
 
 /// `SCH_EDIT_FRAME::OpenProjectFiles`: every top-level sheet that the project file lists, with the identifier it gives.

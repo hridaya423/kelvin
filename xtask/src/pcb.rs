@@ -1,0 +1,239 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+use kelvin_engine::pcb::{self, footprint::LibId};
+
+const CURRENT_VERSION: &str = "(version 20260206)";
+const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
+
+pub(crate) enum Outcome {
+    Identical,
+    Resaved,
+    Rejected(String),
+    Different(String),
+    Error(String),
+}
+
+/// Re-saves every corpus board and footprint and compares the result with what KiCad 10 writes.
+pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
+    let (mut identical, mut resaved, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
+        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
+        let shown = relative.to_string_lossy().replace('\\', "/");
+        if filter.is_some_and(|f| !shown.contains(f)) {
+            continue;
+        }
+        match check(&path, &relative, &oracle_root) {
+            Outcome::Identical => identical += 1,
+            Outcome::Resaved => resaved.push(shown),
+            Outcome::Rejected(reason) => rejected.push((shown, reason)),
+            Outcome::Different(reason) => different.push((shown, reason)),
+            Outcome::Error(reason) => errors.push((shown, reason)),
+        }
+    }
+    println!(
+        "identical: {identical}, identical to the kicad-cli re-save only: {}, rejected by both: {}, different: {}, error: {}",
+        resaved.len(),
+        rejected.len(),
+        different.len(),
+        errors.len()
+    );
+    for path in &resaved {
+        println!("RESAVED {path}");
+    }
+    for (path, reason) in &rejected {
+        println!("REJECTED {path}: {reason}");
+    }
+    for (path, reason) in &different {
+        println!("DIFF {path}: {reason}");
+    }
+    for (path, reason) in &errors {
+        println!("ERROR {path}: {reason}");
+    }
+    if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
+    let source = match fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => return Outcome::Error(e.to_string()),
+    };
+    let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");
+    let current = source.contains(CURRENT_VERSION) && source.contains("(generator_version \"10.0\")");
+    let expected = if current {
+        source.clone()
+    } else {
+        match upgraded(path, relative, oracle_root, is_board) {
+            Ok(text) => text,
+            Err(e) => {
+                let ours = if is_board { pcb::parse_board(&source).err() } else { pcb::parse_footprint(&source).err() };
+                return match ours {
+                    Some(ours) => Outcome::Rejected(format!("kicad-cli: {e}; ours: {ours}")),
+                    None => Outcome::Error(format!("kicad-cli rejects the file ({e}), but our reader accepts it")),
+                };
+            }
+        }
+    };
+    let started = Instant::now();
+    let written = if is_board {
+        match pcb::parse_board(&source) {
+            Ok(board) => {
+                let parsed = started.elapsed();
+                let text = pcb::write_board(&board);
+                if source.len() > 10_000_000 {
+                    println!("TIME {}: parse {:?}, write {:?}", relative.display(), parsed, started.elapsed() - parsed);
+                }
+                text
+            }
+            Err(e) => return Outcome::Error(e.to_string()),
+        }
+    } else {
+        match pcb::parse_footprint(&source) {
+            Ok(mut footprint) => {
+                let stem = path.file_stem().expect("a file name").to_string_lossy().into_owned();
+                footprint.fpid = LibId { library: String::new(), item: stem };
+                pcb::write_footprint(&footprint)
+            }
+            Err(e) => return Outcome::Error(e.to_string()),
+        }
+    };
+    let known: HashSet<&str> = uuids(&source).collect();
+    let (mut expected, written) = (mask_new_uuids(&expected, &known), mask_new_uuids(&written, &known));
+    if expected == written {
+        return Outcome::Identical;
+    }
+    if current {
+        if let Ok(resave) = upgraded(path, relative, oracle_root, is_board) {
+            expected = mask_new_uuids(&resave, &known);
+            if expected == written {
+                return Outcome::Resaved;
+            }
+        }
+    }
+    if let Ok(dir) = env::var("KELVIN_PCB_DIFF_DIR") {
+        let name = relative.to_string_lossy().replace(['\\', '/'], "__");
+        let _ = fs::create_dir_all(&dir);
+        let _ = fs::write(Path::new(&dir).join(format!("{name}.want")), &expected);
+        let _ = fs::write(Path::new(&dir).join(format!("{name}.got")), &written);
+    }
+    let (want_lines, got_lines): (Vec<&str>, Vec<&str>) = (expected.split('\n').collect(), written.split('\n').collect());
+    let line = want_lines.iter().zip(&got_lines).position(|(a, b)| a != b).unwrap_or(want_lines.len().min(got_lines.len()));
+    let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));
+    Outcome::Different(format!("line {}: want {} got {}", line + 1, shown(&want_lines), shown(&got_lines)))
+}
+
+fn uuids(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("(uuid \"").map(move |(at, m)| {
+        let rest = &text[at + m.len()..];
+        &rest[..rest.find('"').unwrap_or(0)]
+    })
+}
+
+/// Replaces each UUID that the source does not contain: KiCad makes those at random while it loads.
+fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("(uuid \"") {
+        let start = at + "(uuid \"".len();
+        let end = start + rest[start..].find('"').unwrap_or(0);
+        out.push_str(&rest[..start]);
+        let id = &rest[start..end];
+        if known.contains(id) || id.starts_with("00000000-0000-0000-0000-") {
+            out.push_str(id);
+        } else {
+            out.push('*');
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file. Every run works on a private copy, because
+/// two KiCad processes on one project wait on its lock file, and the result is cached with a `.done` marker that
+/// holds KiCad's failure, if any.
+fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
+    if is_board {
+        let copy = oracle_root.join(relative);
+        let mut files = vec![path.to_path_buf()];
+        files.extend(["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| path.with_extension(e)).into_iter().filter(|p| p.exists()));
+        run_cached(&suffixed(&copy, ".done"), &files, copy.parent().expect("a parent directory"), |cli| {
+            cli.args(["pcb", "upgrade", "--force"]).arg(&copy);
+        })?;
+        return read(&copy);
+    }
+    let name = path.file_name().expect("a file name");
+    let source_library = path.parent().expect("a library directory");
+    let library = oracle_root.join(relative.parent().expect("a library directory"));
+    let footprints: Vec<PathBuf> = fs::read_dir(source_library)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "kicad_mod"))
+        .collect();
+    let whole = upgrade_library(&library, &footprints);
+    let saved = suffixed(&library, ".out").join(name);
+    if whole.is_ok() && saved.exists() {
+        return read(&saved);
+    }
+    let single = suffixed(&library, ".one").join(path.file_stem().expect("a file name"));
+    upgrade_library(&single, &[path.to_path_buf()])?;
+    read(&suffixed(&single, ".out").join(name))
+}
+
+/// `fp upgrade` loads a whole library and fails if one file in it fails, so a failed library is retried file by file.
+fn upgrade_library(library: &Path, footprints: &[PathBuf]) -> Result<(), String> {
+    let out = suffixed(library, ".out");
+    run_cached(&suffixed(library, ".done"), footprints, library, |cli| {
+        let _ = fs::remove_dir_all(&out);
+        cli.args(["fp", "upgrade", "--force", "--output"]).arg(&out).arg(library);
+    })
+}
+
+fn run_cached(done: &Path, files: &[PathBuf], into: &Path, args: impl FnOnce(&mut Command)) -> Result<(), String> {
+    if let Ok(failure) = fs::read_to_string(done) {
+        return if failure.is_empty() { Ok(()) } else { Err(failure) };
+    }
+    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    for file in files {
+        fs::copy(file, into.join(file.file_name().expect("a file name"))).map_err(|e| e.to_string())?;
+    }
+    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    args(&mut command);
+    let result = run_with_timeout(command);
+    fs::write(done, result.as_ref().err().map_or("", String::as_str)).map_err(|e| e.to_string())?;
+    result
+}
+
+fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+    let mut text = path.as_os_str().to_owned();
+    text.push(suffix);
+    PathBuf::from(text)
+}
+
+/// KiCad opens its output in text mode, so the Windows build writes CRLF where every other build writes LF.
+fn read(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+}
+
+fn run_with_timeout(mut command: Command) -> Result<(), String> {
+    let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return if status.success() { Ok(()) } else { Err(format!("exit status {status}")) };
+        }
+        if started.elapsed() > KICAD_CLI_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("timed out".into());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}

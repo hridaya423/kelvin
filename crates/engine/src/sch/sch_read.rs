@@ -392,7 +392,7 @@ impl SchReader {
                             _ => return Err(parse_err(entry.span.start, "Expecting alternate or uuid")),
                         }
                     }
-                    symbol.pins.push(SymbolPin { number, alt, uuid, base_name: String::new() });
+                    symbol.pins.push(SymbolPin { number, alt, uuid, base_name: String::new(), lib_pin: None });
                 }
                 _ => {
                     return Err(parse_err(

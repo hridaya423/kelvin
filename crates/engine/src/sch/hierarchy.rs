@@ -102,6 +102,18 @@ impl Schematic {
     pub fn sheet_count(&self) -> usize {
         self.hierarchy.len()
     }
+
+    /// `SCHEMATIC::RefreshHierarchy`, after a change to the sheets or to `sheet_screens`.
+    pub fn refresh_hierarchy(&mut self) {
+        self.hierarchy = build_sheet_list(self);
+    }
+
+    /// The absolute file of a sheet that `parent` holds, as `loadHierarchy` resolves it.
+    pub fn sheet_file(&self, parent: usize, sheet: &Sheet) -> PathBuf {
+        let directory = self.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let file_name = PathBuf::from(sheet.file_name());
+        normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) })
+    }
 }
 
 /// `PROJECT_FILE::LoadFromFile` for `schematic.top_level_sheets`: a project without the list has its `<name>.kicad_sch`,
@@ -237,7 +249,7 @@ fn push_screen(schematic: &mut Schematic, file: PathBuf, screen: Screen) -> usiz
 }
 
 /// `wxFileName::Normalize` of the dots, which `MakeAbsolute` applies.
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

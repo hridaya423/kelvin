@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert, Remove, Search and Iterator; 8 and 4 nodes).
+// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert, Remove, RemoveAll, Search and Iterator; 8 and 4 nodes).
 
 use std::num::Wrapping;
 use std::ops::{Add, Neg, Sub};
@@ -315,6 +315,10 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
 }
 
 impl<D: Copy + PartialEq, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    pub fn remove_all(&mut self) {
+        *self = RTree::new();
+    }
+
     /// `Remove`: true when the data was not found.
     pub fn remove(&mut self, min: [E; N], max: [E; N], data_id: D) -> bool {
         let rect = Rect { min, max };

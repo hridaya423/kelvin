@@ -1,0 +1,112 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp (Parse) and pcb_io_kicad_sexpr.cpp (Format).
+
+pub mod barcode;
+pub mod board;
+pub mod dimension;
+pub mod embedded;
+pub mod footprint;
+pub mod footprint_variant;
+pub mod generator;
+pub mod group;
+pub mod image;
+pub mod item;
+pub mod layer;
+pub mod lexer;
+pub mod out;
+pub mod overbar;
+pub mod pad;
+pub mod padstack;
+pub mod page;
+pub mod parser;
+pub mod plot;
+pub mod point;
+pub mod polyline;
+pub mod roundrect;
+pub mod setup;
+pub mod shape;
+pub mod sort;
+pub mod table;
+pub mod target;
+pub mod text;
+pub mod textbox;
+pub mod track;
+pub mod trigo;
+pub mod units;
+pub mod zone;
+
+use crate::sexpr::FormatMode;
+
+use footprint::Footprint;
+use lexer::{PcbError, Tok};
+use out::{Out, CTL_FOR_BOARD, CTL_FOR_LIBRARY};
+use parser::Parser;
+
+pub const LEGACY_ARC_FORMATTING: i32 = 20210925;
+pub const LEGACY_NET_TIES: i32 = 20220815;
+
+/// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a footprint file. The caller sets `fpid` from the file name, as `FP_CACHE::Load` does.
+pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
+    let mut parser = Parser::new(source);
+    let comments = parser.lx.read_comment_lines()?.unwrap_or_default();
+    match parser.lx.cur_tok() {
+        Tok::Eof => return Err(parser.lx.unexpected()),
+        Tok::Left => {}
+        _ => return Err(parser.lx.expecting("(")),
+    }
+    parser.next()?;
+    if !parser.is("footprint") && !parser.is("module") {
+        return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
+    }
+    let mut footprint = parser.parse_footprint_body(comments)?;
+    footprint.locked = false;
+    Ok(footprint)
+}
+
+pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
+    parse_board_from(source, board::Board::default())
+}
+
+/// Board items from file text, read as the reader reads them after the header of `board` and with its nets, so that
+/// a known net name keeps its code and a new one is appended. Error lines count from the first line of `text`.
+pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Board, PcbError> {
+    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.format_board_header(board);
+    out.print(")");
+    let written = out.w.finish(FormatMode::Normal);
+    let header = written.trim_end().strip_suffix(')').expect("the header ends with its closing parenthesis");
+    let header_lines = header.matches('\n').count();
+    let seed = board::Board { nets: board.nets.clone(), ..board::Board::default() };
+    parse_board_from(&format!("{header}{text}\n)"), seed)
+        .map_err(|error| PcbError { line: error.line.saturating_sub(header_lines), ..error })
+}
+
+fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, PcbError> {
+    let mut parser = Parser::new(source);
+    parser.lx.read_comment_lines()?;
+    match parser.lx.cur_tok() {
+        Tok::Eof => return Err(parser.lx.unexpected()),
+        Tok::Left => {}
+        _ => return Err(parser.lx.expecting("(")),
+    }
+    parser.next()?;
+    if !parser.is("kicad_pcb") {
+        return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
+    }
+    parser.parse_board_file(board)
+}
+
+/// `PCB_IO_KICAD_SEXPR::SaveBoard`.
+pub fn write_board(board: &board::Board) -> String {
+    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.format_board(board);
+    out.w.finish(FormatMode::Normal)
+}
+
+/// `FP_CACHE::Save` of one footprint: `Format` with `CTL_FOR_LIBRARY`.
+pub fn write_footprint(footprint: &Footprint) -> String {
+    let mut out = Out::new(CTL_FOR_LIBRARY, None, &[]);
+    out.format_footprint(footprint, None);
+    out.w.finish(FormatMode::Normal)
+}

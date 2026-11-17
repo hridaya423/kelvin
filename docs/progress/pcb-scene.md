@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 5 of 30. Layers: 29 pass, 6 fail.
+Boards run: 6 of 30. Layers: 33 pass, 9 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -114,6 +114,7 @@ Boards run: 5 of 30. Layers: 29 pass, 6 fail.
 | ecc83-pp | 6 | 1 | 0.9652 | 0.000 | F.Fab |
 | ecc83-pp_v2 | 6 | 1 | 0.9371 | 0.000 | Edge.Cuts |
 | interf_u | 5 | 2 | 0.9425 | 0.000 | F.Fab, Edge.Cuts |
+| jetson-agx-thor-baseboard | 4 | 3 | 0.8412 | 0.003 | F.SilkS, B.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -154,6 +155,13 @@ Boards run: 5 of 30. Layers: 29 pass, 6 fail.
 | interf_u | B.SilkS | pass | 1.0000 | 0.000 at (79.17, 34.09) | 0 / 0 |
 | interf_u | F.Fab | **fail** | 0.9425 | 0.000 at (79.17, 34.09) | 296711 / 313828 |
 | interf_u | Edge.Cuts | **fail** | 0.9678 | 0.000 at (79.17, 34.09) | 98079 / 101339 |
+| jetson-agx-thor-baseboard | F.Cu | pass | 0.9940 | 0.000 at (59.69, 53.47) | 6568649 / 6568902 |
+| jetson-agx-thor-baseboard | B.Cu | pass | 0.9919 | 0.000 at (59.69, 53.47) | 4534103 / 4532457 |
+| jetson-agx-thor-baseboard | F.Mask | pass | 0.9918 | 0.000 at (59.69, 53.47) | 2293814 / 2294339 |
+| jetson-agx-thor-baseboard | F.SilkS | **fail** | 0.8614 | 0.003 at (209.93, 80.47) | 857409 / 885859 |
+| jetson-agx-thor-baseboard | B.SilkS | **fail** | 0.8412 | 0.003 at (200.33, 67.09) | 689884 / 715155 |
+| jetson-agx-thor-baseboard | F.Fab | **fail** | 0.8689 | 0.003 at (161.39, 63.82) | 5005008 / 5146927 |
+| jetson-agx-thor-baseboard | Edge.Cuts | pass | 1.0000 | 0.000 at (59.69, 53.47) | 68662 / 68663 |
 
 </details>
 

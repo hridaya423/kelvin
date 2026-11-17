@@ -4,6 +4,7 @@ pub mod core;
 pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
+pub mod import;
 pub mod gerber;
 pub mod jobs;
 pub mod kiid;

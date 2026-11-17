@@ -18,6 +18,7 @@ pub mod intersection;
 pub mod line;
 pub mod matrix3x3;
 pub mod mmh3_hash;
+pub mod nanoflann;
 pub mod nearest;
 pub mod oval;
 pub mod point_types;

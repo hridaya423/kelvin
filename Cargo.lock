@@ -1489,6 +1489,7 @@ dependencies = [
  "kelvin-render",
  "rune",
  "rune-kit",
+ "serde_json",
  "wgpu",
 ]
 
@@ -1498,6 +1499,7 @@ version = "0.0.0"
 dependencies = [
  "kelvin-api",
  "kelvin-engine",
+ "kelvin-render",
  "serde",
  "serde_json",
 ]

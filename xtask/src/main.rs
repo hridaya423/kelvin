@@ -20,6 +20,7 @@ mod fab_export;
 mod plot;
 mod netlist;
 mod sch;
+mod sch_edit;
 mod sch_scene;
 mod settings;
 mod pcb;
@@ -28,7 +29,9 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod pcb_edit;
 mod pns;
+mod rule_editor;
 mod api;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -64,10 +67,16 @@ fn main() -> ExitCode {
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
+        ["sch-build"] => sch_edit::build(),
+        ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
+        ["pcb-edit-bench", board] => pcb_edit::bench(board),
+        ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
+        ["pcb-edit-parity"] => pcb_edit::parity(),
         ["pns-regressions"] => pns::regressions(),
+        ["rule-editor"] => rule_editor::gate(),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");

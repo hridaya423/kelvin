@@ -182,6 +182,7 @@ pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
 }
 
 impl Via {
+    /// `PCB_VIA( aParent )`.
     pub fn new() -> Via {
         let mut padstack = Padstack::new();
         padstack.drill.size = V2 { x: UNDEFINED_DRILL_DIAMETER, y: UNDEFINED_DRILL_DIAMETER };
@@ -530,7 +531,7 @@ impl Out<'_> {
                     )),
                     None => self.print(&format!("(segment (start {}) (end {}) (width {})", xy(track.start), xy(track.end), iu(track.width))),
                 }
-                if track.locked {
+                if track.locked || self.group_locked.contains(&track.uuid) {
                     self.format_bool("locked", true);
                 }
                 let layers = track.layer_set();
@@ -613,7 +614,7 @@ impl Out<'_> {
             UnconnectedLayerMode::StartEndOnly => self.format_bool("start_end_only", true),
             UnconnectedLayerMode::KeepAll => {}
         }
-        if via.locked {
+        if via.locked || self.group_locked.contains(&via.uuid) {
             self.format_bool("locked", true);
         }
         if via.is_free {

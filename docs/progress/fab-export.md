@@ -157,6 +157,7 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 | ipcd356 | 1 × 44 | 44 | 0 | 0 | |
 | gencad | 2 × 44 | 88 | 0 | 0 | |
 | stats | 2 × 44 | 86 | 2 | 0 | both cases of `api_kitchen_sink`: a 42 × 44 mm QR barcode and an orthogonal dimension on F.Cu are not in the copper area (see Remaining) |
+| odb | 3 × 45 | 120 | 12 | 3 | tinytapeout: kicad-cli times out (900 s) or crashes (-1073740791). jetson (eco1, eco2) and RoyalBlue54L-Feather (silkscreen): outline-font text whose font is missing (Lato, Ubuntu Sans; both tools substitute Noto Sans Bold) differs by one unit in the last digit and in point count. api_kitchen_sink: QR and Data Matrix barcodes (zint) and a knockout text box are not ported |
 
 `dev` merged at `80d8e61` (2026-11-17). `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask`: all pass
 (engine library 568, CLI 14 + 1 + 1, xtask 12 + 6 + 3 + 2; 0 failed). The merge took `dev`'s
@@ -188,8 +189,8 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   the output: text boxes (text and border, in packages and layer features), dimensions and targets (KiCad skips
   them too), and the bounding hull of text boxes, dimensions, tables and barcodes. `FOOTPRINT::Flip` of the
   package copy does not flip footprint zones.
-- ODB++: ported (`export/odb/`, 10 files). Not ported: barcodes (zint), tables (borders and cell text), targets
-  (KiCad skips them too), knockout text boxes, hatched fills, the `--check-zones` refill, and the legacy drill-name
+- ODB++: ported (`export/odb/`, 10 files). Not ported: barcodes (zint QR and Data Matrix encoders), targets
+  (KiCad skips them too), knockout text boxes (`PCB_TEXTBOX::TransformTextToPolySet`), hatched fills, the `--check-zones` refill, and the legacy drill-name
   matching. Outline-font text with a missing font (RoyalBlue54L uses Ubuntu Sans, which this machine lacks) differs
   by 1 in the last digit and in a few points: that is the outline font fallback, not the ODB++ code.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.

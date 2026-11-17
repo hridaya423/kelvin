@@ -25,6 +25,7 @@ pub struct TextBox {
     pub margin_top: i32,
     pub margin_right: i32,
     pub margin_bottom: i32,
+    pub net: i32,
     pub uuid: Kiid,
 }
 
@@ -41,6 +42,7 @@ impl Default for TextBox {
             margin_top: 0,
             margin_right: 0,
             margin_bottom: 0,
+            net: -1,
             uuid: Kiid::random(),
         };
         textbox.set_margins(textbox.legacy_text_margin());

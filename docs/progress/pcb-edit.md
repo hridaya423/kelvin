@@ -60,6 +60,13 @@ Queries:
 
 Counts: 46 board commands, 4 generic item commands, 11 board queries.
 
+## Merge of `dev-next` at `a4b7c0d` (properties-2, the DRC engine)
+
+- Argument kinds: one free JSON kind, dev-next's `ArgKind::Json` (`null` is a value). My `ArgKind::Any` is gone; the selection filters, the snap layers and the internal property calls use `Json`, and a `null` filter counts as no filter. My kinds `Bool`, `Point`, `Points`, `Number` stay.
+- Properties: `item.set` and `item.properties` (properties-2, on the property table) are the one path. My `board_item.set_property` and `board_item.properties` are removed from `COMMANDS` and `QUERIES`, and core-fuzz sends dev-next's `item.set` calls instead of mine. `pcb_property.rs` keeps the lock command and the internal `set_property` and `get_property` that `board_item.justify_text` and `board_item.toggle_footprint_attribute` call on the same table; they also reach footprint children. Lost with my command: a property edit of a footprint child (a pad's position as a move of its footprint, a field, a footprint graphic) as one public command; `item.set` takes top-level items.
+- `pcb_item::move_footprint` and `Dimension::set_units_mode`: one copy each, with dev-next's wider visibility.
+- `xtask/src/connectivity.rs`: dev-next's `anchors` helper; my `edges_of` (used by the oracle) calls it.
+
 ## What remains, in order of value for an interactive editor
 
 1. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.

@@ -160,6 +160,8 @@ pub struct Symbol {
     pub pins: Vec<SymbolPin>,
     pub instances: Vec<SymbolInstance>,
     pub prefix: String,
+    /// `SYMBOL::m_pinNameOffset`: no file stores it for a placed symbol.
+    pub pin_name_offset: i32,
 }
 
 impl Symbol {
@@ -182,6 +184,7 @@ impl Symbol {
             pins: Vec::new(),
             instances: Vec::new(),
             prefix: "U".to_string(),
+            pin_name_offset: 0,
         }
     }
 

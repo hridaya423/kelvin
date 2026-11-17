@@ -21,6 +21,7 @@ const BOARD_SIZE_LIMIT: u64 = 4_000_000;
 struct Tally {
     files: usize,
     steps: usize,
+    set_steps: usize,
     rejected: usize,
     previews: usize,
     empty: usize,
@@ -117,9 +118,10 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
-            "{kind}: files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
+            "{kind}: files: {}, steps: {} ({} of them item.set), rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
             tally.files,
             tally.steps,
+            tally.set_steps,
             tally.rejected,
             tally.previews,
             tally.failures.len(),
@@ -270,6 +272,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                 }
                 applied += 1;
                 tally.steps += 1;
+                tally.set_steps += calls.iter().filter(|call| call.command == "item.set").count();
             }
             Err(_) => {
                 tally.rejected += 1;
@@ -313,35 +316,6 @@ fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
         }
     }
     engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
-}
-
-/// A `board_item.set_property` call on one writable property of the item, with a new value of the property's type.
-fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
-    let listed = engine.query("board_item.properties", &json!({ "id": id.to_string() })).ok()?;
-    let writable: Vec<&Value> = listed["properties"].as_array()?.iter().filter(|property| property["writable"] == true).collect();
-    let property = writable.get(rng.below(writable.len().max(1)))?;
-    let current = &property["value"];
-    let kind = property["type"].as_str()?;
-    let layers = ["F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "F.Fab", "Edge.Cuts", "User.1"];
-    let nets = engine.design().nets();
-    let value = match kind {
-        "bool" => json!(!current.as_bool()?),
-        "string" => json!(format!("{}x", current.as_str()?)),
-        "int" | "long" => json!(current.as_i64()? + (rng.below(5) as i64 - 2) * 254_000),
-        "uint" => json!(current.as_u64()? + rng.below(3) as u64),
-        "double" | "angle" => json!(current.as_f64()? + [15.0, 90.0, -45.0][rng.below(3)]),
-        "optional int" => json!(current.as_i64().map_or(100_000, |value| value + 50_000)),
-        "optional double" => json!(current.as_f64().map_or(0.1, |value| value + 0.05)),
-        "choice" => {
-            let choices = property["choices"].as_array()?;
-            choices.get(rng.below(choices.len().max(1)))?.clone()
-        }
-        "layer" => json!(layers[rng.below(layers.len())]),
-        "footprint layer" => json!(["F.Cu", "B.Cu"][rng.below(2)]),
-        "net" if !nets.is_empty() => json!(nets[rng.below(nets.len())]),
-        _ => return None,
-    };
-    Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
 }
 
 /// A line, rectangle, circle, arc, Bezier curve or polygon on a random layer, one in four with its own width, or a
@@ -596,7 +570,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(17) {
+        let calls = match rng.below(16) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -615,13 +589,12 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
             13 => vec![fillet_tracks_call(engine, rng)?],
             14 => vec![array_call(some(rng), rng)],
-            15 => vec![pack_call(engine, rng)?],
-            _ => vec![property_call(engine, pick(rng), rng)?],
+            _ => vec![pack_call(engine, rng)?],
         };
         return Some(calls);
     }
-    let roll = rng.below(20);
-    let roll = if ids.len() < 6 && (roll < 4 || roll == 19) { 11 } else { roll };
+    let roll = rng.below(24);
+    let roll = if ids.len() < 6 && (roll < 4 || roll == 23) { 11 } else { roll };
     let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],
         4..11 => {
@@ -635,6 +608,17 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             let text = engine.query("item", &json!({ "id": id.to_string() })).ok()?["text"].as_str()?.to_string();
             vec![call("item.replace", json!({ "id": id.to_string(), "text": shift_first_point(&text)? }))]
         }
+        19..23 => {
+            let id = pick(rng).to_string();
+            let listed = engine.query("item.properties", &json!({ "id": id })).ok()?;
+            let writable: Vec<&Value> = listed["properties"].as_array()?.iter().filter(|property| property["writable"] == true).collect();
+            if writable.is_empty() {
+                return None;
+            }
+            let property = writable[rng.below(writable.len())];
+            let value = changed_value(property, rng)?;
+            vec![call("item.set", json!({ "id": id, "property": property["name"], "value": value }))]
+        }
         _ => {
             let id = pick(rng).to_string();
             let last = if rng.below(3) == 0 { json!({ "ids": [rng.uuid()] }) } else { json!({ "ids": some(rng) }) };
@@ -646,6 +630,28 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
         }
     };
     Some(calls)
+}
+
+/// A value for the property that differs from its present value: a flipped boolean, a stepped number, another choice, or a longer string.
+fn changed_value(property: &Value, rng: &mut Rng) -> Option<Value> {
+    let present = &property["value"];
+    match property["type"].as_str()? {
+        "boolean" => Some(json!(!present.as_bool()?)),
+        "integer" => {
+            let step = if property.get("unit").is_some() { 254_000 } else { 1 };
+            Some(json!(present.as_i64()? + step))
+        }
+        "number" | "angle" => Some(json!(present.as_f64()? + 1.0)),
+        "string" => Some(json!(format!("{}x", present.as_str()?))),
+        "enum" => {
+            let choices = property["choices"].as_array()?;
+            if choices.is_empty() {
+                return None;
+            }
+            Some(choices[rng.below(choices.len())]["value"].clone())
+        }
+        _ => None,
+    }
 }
 
 /// The item's text with every quoted identifier replaced by a new one, and with its library symbol when it is a symbol.

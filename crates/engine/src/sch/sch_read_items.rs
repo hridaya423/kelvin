@@ -41,7 +41,7 @@ fn default_stroke() -> Stroke {
 
 impl SchReader {
     pub(super) fn parse_image(&mut self, list: &List<'_>) -> R<Bitmap> {
-        let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300 };
+        let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO };
         for child in child_lists(list) {
             let child = child?;
             match child.name() {

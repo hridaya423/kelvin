@@ -202,14 +202,15 @@ fn duplicate_gives_new_uuids_and_keeps_the_original() {
 #[test]
 fn set_property_edits_as_the_properties_panel() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
-    let mut engine = board("property", &format!("{}\n{}", footprint(&pad), track()));
+    let mut engine = board("property", &format!("{}
+{}", footprint(&pad), track()));
     let set = |engine: &mut Engine, id: &str, name: &str, value: Value| {
-        engine.apply_batch(&[call("board_item.set_property", json!({ "ids": [id], "name": name, "value": value }))])
+        engine.apply_batch(&[call("item.set", json!({ "id": id, "property": name, "value": value }))])
     };
     set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
     let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
     assert_eq!(segment.width, 400_000);
-    set(&mut engine, PAD, "Position X", json!(0)).unwrap();
+    set(&mut engine, FOOTPRINT, "Position X", json!(1_000_000)).unwrap();
     assert_eq!(the_footprint(&engine).pos, V2::new(1_000_000, 10_000_000));
     assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(0, 10_000_000));
     set(&mut engine, FOOTPRINT, "Orientation", json!(90.0)).unwrap();
@@ -219,10 +220,9 @@ fn set_property_edits_as_the_properties_panel() {
     assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
     assert!(set(&mut engine, FOOTPRINT, "Layer", json!("F.SilkS")).is_err());
     set(&mut engine, TRACK, "Net", json!("")).unwrap();
-    let properties = engine.query("board_item.properties", &json!({ "id": TRACK })).unwrap();
+    let properties = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();
     let net = properties["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net").unwrap();
-    assert_eq!(net["value"], json!(""));
-    assert_eq!(net["type"], json!("net"));
+    assert_eq!(net["value"]["name"], json!(""));
 }
 
 const SHAPE: &str = "cccccccc-0000-4000-8000-000000000020";

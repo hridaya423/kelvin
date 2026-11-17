@@ -7,7 +7,7 @@ use super::compiler::Compiler;
 use super::layers::LayerSet;
 use super::units::{EdaUnits, PcbUnitResolver, ki_round};
 use super::value::VarType;
-use super::vm::{Context, Resolver, Ucode};
+use super::vm::{Context, EnvFamily, Resolver, Ucode};
 use crate::kiid::Kiid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +74,7 @@ pub const DRC_DISALLOW_TEXTS: i32 = 1 << 7;
 pub const DRC_DISALLOW_GRAPHICS: i32 = 1 << 8;
 pub const DRC_DISALLOW_HOLES: i32 = 1 << 9;
 pub const DRC_DISALLOW_FOOTPRINTS: i32 = 1 << 10;
+pub const DRC_DISALLOW_VIAS: i32 = DRC_DISALLOW_THROUGH_VIAS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrcImplicitSource {
@@ -184,9 +185,9 @@ impl<T: MinOptMaxValue> MinOptMax<T> {
 /// What the caller supplies to compile an expression: the item and function resolver, and the environment of the
 /// preflight context. The board resolver of a later task implements it; `PCBEXPR_UCODE::CreateVarRef` and
 /// `CreateFuncCall` are the two methods of `Resolver`.
-pub trait ExprHost<E> {
-    fn resolver(&self) -> Box<dyn Resolver<E>>;
-    fn preflight_env(&self) -> E;
+pub trait ExprHost<F: EnvFamily> {
+    fn resolver(&self) -> Box<dyn Resolver<F>>;
+    fn preflight_env(&self) -> F::Env<'_>;
 }
 
 #[derive(Clone, Default)]
@@ -210,13 +211,13 @@ pub fn split_at_bar(message: &str) -> (&str, &str) {
     message.split_once('|').unwrap_or((message, ""))
 }
 
-pub struct DrcRuleCondition<E> {
+pub struct DrcRuleCondition<F: EnvFamily> {
     expression: String,
-    ucode: Option<Ucode<E>>,
+    ucode: Option<Ucode<F>>,
 }
 
-impl<E: 'static> DrcRuleCondition<E> {
-    pub fn new(expression: &str) -> DrcRuleCondition<E> {
+impl<F: EnvFamily> DrcRuleCondition<F> {
+    pub fn new(expression: &str) -> DrcRuleCondition<F> {
         DrcRuleCondition { expression: expression.to_string(), ucode: None }
     }
 
@@ -224,12 +225,12 @@ impl<E: 'static> DrcRuleCondition<E> {
         &self.expression
     }
 
-    pub fn ucode(&self) -> Option<&Ucode<E>> {
+    pub fn ucode(&self) -> Option<&Ucode<F>> {
         self.ucode.as_ref()
     }
 
-    pub fn compile(&mut self, host: &dyn ExprHost<E>, reporter: Option<&Reporter>, source_line: i32, source_offset: i32) -> bool {
-        let mut compiler: Compiler<E> = Compiler::new(Box::new(PcbUnitResolver));
+    pub fn compile(&mut self, host: &dyn ExprHost<F>, reporter: Option<&Reporter>, source_line: i32, source_offset: i32) -> bool {
+        let mut compiler: Compiler<F> = Compiler::new(Box::new(PcbUnitResolver));
 
         if let Some(reporter) = reporter {
             let reporter = reporter.clone();
@@ -246,7 +247,7 @@ impl<E: 'static> DrcRuleCondition<E> {
         ok
     }
 
-    pub fn evaluate(&self, ctx: &mut Context<E>) -> bool {
+    pub fn evaluate(&self, ctx: &mut Context<'_, F>) -> bool {
         if self.expression.is_empty() {
             return true;
         }
@@ -255,21 +256,26 @@ impl<E: 'static> DrcRuleCondition<E> {
             None => false,
         }
     }
+
+    /// `DRC_RULE_CONDITION::HasGeometryDependentFunctions`.
+    pub fn has_geometry_dependent_functions(&self) -> bool {
+        self.ucode.as_ref().is_some_and(|ucode| ucode.resolver().has_geometry_dependent_functions())
+    }
 }
 
-pub struct DrcConstraint<E> {
+pub struct DrcConstraint<F: EnvFamily> {
     pub ty: DrcConstraintType,
     pub value: MinOptMax<i32>,
     pub disallow_flags: i32,
     pub zone_connection: ZoneConnection,
-    pub test: Option<DrcRuleCondition<E>>,
+    pub test: Option<DrcRuleCondition<F>>,
     pub implicit_min: bool,
     name: String,
     options: u8,
 }
 
-impl<E> DrcConstraint<E> {
-    pub fn new(ty: DrcConstraintType) -> DrcConstraint<E> {
+impl<F: EnvFamily> DrcConstraint<F> {
+    pub fn new(ty: DrcConstraintType) -> DrcConstraint<F> {
         DrcConstraint {
             ty,
             value: MinOptMax::default(),
@@ -301,21 +307,26 @@ impl<E> DrcConstraint<E> {
     pub fn get_option(&self, option: ConstraintOption) -> bool {
         self.options >> option as u8 & 1 == 1
     }
+
+    /// The option bits, as `DRC_CONSTRAINT::SetOptionsFromOther` copies them.
+    pub fn options(&self) -> u8 {
+        self.options
+    }
 }
 
-pub struct DrcRule<E> {
+pub struct DrcRule<F: EnvFamily> {
     pub unary: bool,
     pub implicit_item_id: Kiid,
     pub name: String,
     pub layer_source: String,
     pub layer_condition: LayerSet,
-    pub condition: Option<DrcRuleCondition<E>>,
-    pub constraints: Vec<DrcConstraint<E>>,
+    pub condition: Option<DrcRuleCondition<F>>,
+    pub constraints: Vec<DrcConstraint<F>>,
     pub severity: Severity,
     pub implicit_source: DrcImplicitSource,
 }
 
-impl<E> Default for DrcRule<E> {
+impl<F: EnvFamily> Default for DrcRule<F> {
     fn default() -> Self {
         DrcRule {
             unary: false,
@@ -331,12 +342,12 @@ impl<E> Default for DrcRule<E> {
     }
 }
 
-impl<E> DrcRule<E> {
+impl<F: EnvFamily> DrcRule<F> {
     pub fn is_implicit(&self) -> bool {
         self.implicit_source != DrcImplicitSource::None
     }
 
-    pub fn find_constraint(&self, ty: DrcConstraintType) -> Option<&DrcConstraint<E>> {
+    pub fn find_constraint(&self, ty: DrcConstraintType) -> Option<&DrcConstraint<F>> {
         self.constraints.iter().find(|c| c.ty == ty)
     }
 
@@ -345,9 +356,9 @@ impl<E> DrcRule<E> {
     }
 }
 
-pub struct ComponentClassAssignmentRule<E> {
+pub struct ComponentClassAssignmentRule<F: EnvFamily> {
     pub component_class: String,
-    pub condition: Option<DrcRuleCondition<E>>,
+    pub condition: Option<DrcRuleCondition<F>>,
 }
 
 pub fn is_component_class_selector(token: &str) -> bool {
@@ -355,14 +366,14 @@ pub fn is_component_class_selector(token: &str) -> bool {
 }
 
 /// Port of `PCBEXPR_EVALUATOR::Evaluate`. A compile failure leaves the result 0 and the units at `Mm`.
-pub struct ExprEvaluator<E> {
+pub struct ExprEvaluator<F: EnvFamily> {
     pub result: i32,
     pub units: EdaUnits,
-    compiler: Compiler<E>,
+    compiler: Compiler<F>,
 }
 
-impl<E: 'static> ExprEvaluator<E> {
-    pub fn new(compiler: Compiler<E>) -> ExprEvaluator<E> {
+impl<F: EnvFamily> ExprEvaluator<F> {
+    pub fn new(compiler: Compiler<F>) -> ExprEvaluator<F> {
         ExprEvaluator { result: 0, units: EdaUnits::Mm, compiler }
     }
 
@@ -370,7 +381,7 @@ impl<E: 'static> ExprEvaluator<E> {
         self.compiler.set_error_callback(callback);
     }
 
-    pub fn evaluate(&mut self, expression: &str, host: &dyn ExprHost<E>) -> bool {
+    pub fn evaluate(&mut self, expression: &str, host: &dyn ExprHost<F>) -> bool {
         let mut ucode = Ucode::new(host.resolver());
         let mut preflight = Context::new(host.preflight_env());
 

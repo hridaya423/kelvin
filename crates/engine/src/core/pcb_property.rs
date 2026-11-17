@@ -23,32 +23,6 @@ use super::pcb_transform::{self, FlipContext};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-pub(super) const SET_PROPERTY: CommandDef = CommandDef {
-    name: "board_item.set_property",
-    title: "Set a property",
-    description: "Sets one property of board items, as KiCad's properties panel does; board_item.properties lists the \
-                  properties of an item with their types. An id may name a footprint's pad, field, or graphic: a pad \
-                  position moves the whole footprint. A layer is a layer name, a net a net name, a choice its label, \
-                  an angle degrees, a length nanometres. A property whose KiCad setter is not fully ported is refused.",
-    args: &[
-        ArgDef::new("ids", ArgKind::Ids, "The board items, or footprint children, to change.").required(),
-        ArgDef::new("name", ArgKind::Text, "The property name as KiCad shows it, such as Width or Net.").required(),
-        ArgDef::new("value", ArgKind::Any, "The new value, of the property's type.").required(),
-    ],
-    kicad_actions: &["pcbnew.InteractiveEdit.properties"],
-    run: item_set_property,
-};
-
-pub(super) const PROPERTIES: QueryDef = QueryDef {
-    name: "board_item.properties",
-    title: "Item properties",
-    description: "Lists the properties that KiCad's properties panel shows for one board item or footprint child: \
-                  name, group, type, value, whether board_item.set_property can write it, and the choices of an \
-                  enumeration.",
-    args: &[ArgDef::new("id", ArgKind::Id, "The board item or footprint child.").required()],
-    run: item_properties,
-};
-
 pub(super) const LOCK: CommandDef = CommandDef {
     name: "board_item.lock",
     title: "Lock or unlock items",
@@ -321,14 +295,6 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
     }
 }
 
-fn item_set_property(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let flip_context = FlipContext::new(commit.design().pcb());
-    for &id in args.ids("ids") {
-        set_property(commit, &flip_context, id, args.text("name"), args.any("value"))?;
-    }
-    Ok(())
-}
-
 /// The registry's setter of the property `name` of `id` with the value as JSON, and the edit that it leaves out.
 pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: Kiid, name: &str, json: &Json) -> Result<(), CommandError> {
     let refuse = |reason: String| CommandError::argument("name", reason);
@@ -358,35 +324,6 @@ pub(super) fn get_property(design: &super::design::Design, id: Kiid, name: &str)
     let listed = listed(&cx, &item, name).ok_or_else(|| CommandError::argument("name", format!("{id} has no property {name:?}")))?;
     let value = properties::get(&cx, &item, listed.prop.name).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;
     Ok(value_to_json(design.pcb(), listed.prop.kind, &value))
-}
-
-fn item_properties(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let id = args.id("id");
-    let design = engine.design();
-    let board = design.pcb();
-    let mut owner = top_item(design, owner(design, id)?)?;
-    let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
-    let cx = context(board, in_footprint);
-    let item = item.as_ref();
-    let list: Vec<Json> = properties::available(&cx, &item)
-        .into_iter()
-        .filter(|listed| !listed.prop.is_hidden_from(properties::core::HIDE_PROPERTIES_MANAGER))
-        .map(|listed| {
-            let prop = listed.prop;
-            let value = properties::get(&cx, &item, prop.name).ok().map(|value| value_to_json(board, prop.kind, &value));
-            let class = properties::class_of(item.kind()).expect("an available property has a class");
-            let writable = !prop.read_only
-                && properties::core::is_writable(class, &listed, &cx, &item)
-                && unported(&cx, &item, &listed).is_none()
-                && !matches!(prop.kind, ValueKind::Color | ValueKind::Enum(Choices::Dynamic));
-            let mut entry = json!({ "name": prop.name, "group": prop.group, "type": kind_name(prop.kind), "value": value, "writable": writable });
-            if let ValueKind::Enum(Choices::Fixed(list)) = prop.kind {
-                entry["choices"] = json!(list.iter().map(|(_, label)| label).collect::<Vec<_>>());
-            }
-            entry
-        })
-        .collect();
-    Ok(json!({ "id": id.to_string(), "kind": format!("{:?}", item.kind()), "properties": list }))
 }
 
 /// `BOARD_ITEM::IsLocked`: an item in a locked group is locked; otherwise its own lock, read through the registry,

@@ -278,7 +278,7 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
-    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job) {
+    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job).or_else(|| kelvin_engine::pcb::drc::job::run(job)) {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
             target.push_str(message);

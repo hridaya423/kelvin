@@ -31,7 +31,7 @@ pub(super) const EXPAND_CONNECTION: QueryDef = QueryDef {
                   ported, or selects at the cursor.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The selection: board items, or footprint fields, pads and texts.").required(),
-        ArgDef::new("filter", ArgKind::Any, FILTER_DOC),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
         ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
     ],
     run: expand_connection,

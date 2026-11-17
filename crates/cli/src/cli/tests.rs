@@ -215,8 +215,8 @@ fn help_and_version_exit_codes_follow_kicad_cli() {
 
 #[test]
 fn a_parsed_job_is_not_implemented_yet() {
-    let outcome = execute(&argv("pcb drc", EXISTING_FILE));
-    assert_eq!((outcome.code, outcome.stderr.as_str()), (70, "not implemented yet: pcb drc\n"));
+    let outcome = execute(&argv("pcb export step", EXISTING_FILE));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (70, "not implemented yet: pcb export step\n"));
 }
 
 #[test]

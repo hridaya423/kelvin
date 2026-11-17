@@ -63,7 +63,7 @@ pub(super) const SNAP: QueryDef = QueryDef {
                   (dimensions, barcodes, reference images, and footprints and groups that hold them).",
     args: &[
         ArgDef::new("point", ArgKind::Point, "The cursor, [x, y] in nanometres.").required(),
-        ArgDef::new("layers", ArgKind::Any, "The layer names whose items attract: the active layer, or the layers of the items that move.")
+        ArgDef::new("layers", ArgKind::Json, "The layer names whose items attract: the active layer, or the layers of the items that move.")
             .required(),
         ArgDef::new("pixel", ArgKind::Number, "The size of one screen pixel in nanometres, which the zoom sets.").required(),
         ArgDef::new("grid", ArgKind::Point, "The grid size [x, y] in nanometres.").required(),
@@ -553,7 +553,7 @@ fn to_v2(point: [i64; 2], name: &str) -> Result<V2, CommandError> {
 }
 
 fn layers_arg(board: &Board, args: &Args) -> Result<Lset, CommandError> {
-    let names = args.any("layers").as_array().ok_or_else(|| CommandError::argument("layers", "a list of layer names".to_string()))?;
+    let names = args.json("layers").as_array().ok_or_else(|| CommandError::argument("layers", "a list of layer names".to_string()))?;
     let mut layers = Lset::EMPTY;
     for name in names {
         let name = name.as_str().ok_or_else(|| CommandError::argument("layers", "a list of layer names".to_string()))?;

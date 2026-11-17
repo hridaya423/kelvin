@@ -49,7 +49,7 @@ pub(super) const SELECT_BOX: QueryDef = QueryDef {
     args: &[
         ArgDef::new("box", ArgKind::Box, "[x1, y1, x2, y2] in nanometres.").required(),
         ArgDef::new("mode", ArgKind::Text, "window or crossing.").values(&["window", "crossing"]).default("\"window\""),
-        ArgDef::new("filter", ArgKind::Any, FILTER_DOC),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
         ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
     ],
     run: select_box,
@@ -62,7 +62,7 @@ pub(super) const SELECT_NET: QueryDef = QueryDef {
                   KiCad's Select All Tracks in Net does.",
     args: &[
         ArgDef::new("net", ArgKind::Text, "The net name; an empty name is the unconnected net 0.").required(),
-        ArgDef::new("filter", ArgKind::Any, FILTER_DOC),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
     ],
     run: select_net,
 };
@@ -77,7 +77,7 @@ pub(super) const SELECT_SHEET: QueryDef = QueryDef {
     args: &[
         ArgDef::new("sheet", ArgKind::Text, "The sheet path of the footprints, such as / or /<sheet uuid>."),
         ArgDef::new("footprint", ArgKind::Id, "A footprint on the sheet."),
-        ArgDef::new("filter", ArgKind::Any, FILTER_DOC),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
     ],
     run: select_sheet,
 };
@@ -117,7 +117,7 @@ impl SelectionFilter {
 
     fn from_args(args: &Args) -> Result<SelectionFilter, CommandError> {
         let mut filter = SelectionFilter::ALL;
-        let Some(value) = args.opt_any("filter") else { return Ok(filter) };
+        let Some(value) = args.opt_json("filter").filter(|value| !value.is_null()) else { return Ok(filter) };
         let object = value
             .as_object()
             .ok_or_else(|| CommandError::argument("filter", format!("expected an object of booleans, found {value}")))?;

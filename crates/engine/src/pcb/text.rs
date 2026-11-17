@@ -52,6 +52,9 @@ pub struct EdaText {
     pub multiline: bool,
     pub keep_upright: bool,
     pub visible: bool,
+    /// `EDA_TEXT::m_attributes.m_Color` and `m_hyperlink`: the board file stores neither.
+    pub color: crate::sch::common::Color,
+    pub hyperlink: String,
     pub render_cache: Option<RenderCache>,
 }
 
@@ -74,6 +77,8 @@ impl Default for EdaText {
             multiline: true,
             keep_upright: false,
             visible: true,
+            color: crate::sch::common::Color::UNSPECIFIED,
+            hyperlink: String::new(),
             render_cache: None,
         }
     }

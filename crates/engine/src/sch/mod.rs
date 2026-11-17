@@ -32,6 +32,7 @@ pub mod std_sort;
 pub mod symbol;
 pub mod text;
 pub mod tree;
+pub mod variants;
 mod write;
 
 pub use lib_read::parse_symbol_lib;

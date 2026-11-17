@@ -43,6 +43,8 @@ pub struct Board {
     pub plot_params: PlotParams,
     pub properties: BTreeMap<String, String>,
     pub variants: Vec<BoardVariant>,
+    /// `m_currentVariant`: empty for the default variant. No file stores it.
+    pub current_variant: String,
     pub nets: Vec<String>,
     pub footprints: Vec<Footprint>,
     pub drawings: Vec<Drawing>,
@@ -89,6 +91,7 @@ impl Default for Board {
             plot_params: PlotParams::default(),
             properties: BTreeMap::new(),
             variants: Vec::new(),
+            current_variant: String::new(),
             nets: vec![String::new()],
             footprints: Vec::new(),
             drawings: Vec::new(),

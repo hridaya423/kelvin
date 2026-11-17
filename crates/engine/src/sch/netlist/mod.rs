@@ -177,36 +177,13 @@ impl<'a> Netlist<'a> {
     }
 
     /// `SCHEMATIC::GetVariantNames` after `LoadVariants`.
-    pub fn variant_names(&self) -> BTreeSet<String> {
-        let mut names: BTreeSet<String> = self.variant_descriptions().into_keys().collect();
-        for loaded in &self.loaded.schematic.screens {
-            for item in &loaded.screen.items {
-                match item {
-                    crate::sch::screen::SchItem::Symbol(symbol) => {
-                        names.extend(symbol.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    crate::sch::screen::SchItem::Sheet(sheet) => {
-                        names.extend(sheet.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        names
+    pub fn variant_names(&self) -> &BTreeSet<String> {
+        &self.loaded.schematic.variants.names
     }
 
-    /// The `schematic.variants` descriptions of the project file.
-    pub fn variant_descriptions(&self) -> BTreeMap<String, String> {
-        let Some(serde_json::Value::Array(entries)) = self.loaded.project.as_ref().and_then(|p| p.get("schematic.variants")) else {
-            return BTreeMap::new();
-        };
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let name = entry.get("name")?.as_str()?.to_string();
-                Some((name, entry.get("description").and_then(|d| d.as_str()).unwrap_or_default().to_string()))
-            })
-            .collect()
+    /// `SCHEMATIC::GetVariantDescription`.
+    pub fn variant_description(&self, name: &str) -> &str {
+        self.loaded.schematic.variants.get_variant_description(name)
     }
 
     /// `LIBRARY_MANAGER::GetFullURI` without substitution, from the project's symbol library table.

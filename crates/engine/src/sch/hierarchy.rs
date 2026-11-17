@@ -82,6 +82,7 @@ pub struct Schematic {
     pub embedded_files: EmbeddedFiles,
     /// Messages for sub-sheets that did not load, as `m_error` collects them.
     pub errors: Vec<String>,
+    pub variants: super::variants::SchematicVariants,
 }
 
 impl Schematic {
@@ -165,6 +166,7 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
         embedded_fonts: false,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
+        variants: Default::default(),
     };
     for (file, uuid) in files {
         let file = normalize(&std::path::absolute(file).map_err(|error| LoadError::Io { file: file.clone(), error })?);

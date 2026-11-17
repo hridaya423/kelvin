@@ -33,7 +33,7 @@ const GEOMETRY_MIN_SIZE: i64 = 1000;
 const ERROR_SIZE_MM: (f64, f64) = (0.001, 0.1);
 
 pub const TEXT_VARIABLES: CommandDef = CommandDef {
-    name: "project.text_variables.set",
+    name: "text_variables.set",
     title: "Set text variables",
     description: "Replaces the project's text variables, as the Text Variables page of Board Setup and Schematic Setup \
                   does. The setup query with page text_variables returns them.",
@@ -43,7 +43,7 @@ pub const TEXT_VARIABLES: CommandDef = CommandDef {
 };
 
 pub const NET_CLASSES: CommandDef = CommandDef {
-    name: "project.net_classes.set",
+    name: "net_classes.set",
     title: "Set net classes",
     description: "Replaces the project's net classes and pattern assignments, as the Net Classes page of Board Setup \
                   and Schematic Setup does. The class named Default is the default class; the order of the others \
@@ -65,7 +65,7 @@ pub const NET_CLASSES: CommandDef = CommandDef {
 };
 
 pub const BOARD_SEVERITIES: CommandDef = CommandDef {
-    name: "board.severities.set",
+    name: "drc_severities.set",
     title: "Set DRC severities",
     description: "Sets the severity of design rule violations, as the Violation Severity page of Board Setup does. \
                   The setup query with page board_severities lists every rule with its key and severity.",
@@ -75,7 +75,7 @@ pub const BOARD_SEVERITIES: CommandDef = CommandDef {
 };
 
 pub const SCHEMATIC_SEVERITIES: CommandDef = CommandDef {
-    name: "schematic.severities.set",
+    name: "erc_severities.set",
     title: "Set ERC severities",
     description: "Sets the severity of electrical rule violations, as the Violation Severity page of Schematic Setup \
                   does. The setup query with page schematic_severities lists every rule with its key and severity.",
@@ -179,7 +179,7 @@ pub fn constraint_arg(key: &str) -> &str {
 }
 
 pub const CONSTRAINTS_SET: CommandDef = CommandDef {
-    name: "board.constraints.set",
+    name: "constraints.set",
     title: "Set design constraints",
     description: "Sets the board's minimum constraints, as the Constraints page of Board Setup does. Lengths are in \
                   nanometres; an absent argument keeps its value. The setup query with page constraints returns them.",
@@ -209,7 +209,7 @@ pub const CONSTRAINTS_SET: CommandDef = CommandDef {
 };
 
 pub const PREDEFINED_SIZES: CommandDef = CommandDef {
-    name: "board.predefined_sizes.set",
+    name: "predefined_sizes.set",
     title: "Set pre-defined sizes",
     description: "Replaces the board's pre-defined track widths, via sizes, and differential pairs, as the Pre-defined \
                   Sizes page of Board Setup does. Lengths are in nanometres. Each list is sorted, as KiCad sorts it.",

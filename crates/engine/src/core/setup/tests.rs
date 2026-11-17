@@ -51,7 +51,7 @@ fn replace_after(text: &str, anchor: &str, old: &str, new: &str) -> String {
 #[test]
 fn constraints_write_the_rule_as_kicad_stores_it() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "constraints") else { return };
-    apply(&mut engine, "board.constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
+    apply(&mut engine, "constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
     let expected = replace_after(&before, "\"rules\": {", "\"max_error\": 0.01,", "\"max_error\": 0.001,");
     let expected = replace_after(&expected, "\"rules\": {", "\"min_clearance\": 0.0,", "\"min_clearance\": 0.2,");
     assert_eq!(saved(&mut engine, &pro), expected);
@@ -60,7 +60,7 @@ fn constraints_write_the_rule_as_kicad_stores_it() {
 #[test]
 fn constraints_refuse_kicad_ranges_with_kicad_messages() {
     let Some((mut engine, _, _)) = open_copy("pic_programmer", "ranges") else { return };
-    let call = |args| Call { command: "board.constraints.set".to_string(), args };
+    let call = |args| Call { command: "constraints.set".to_string(), args };
     let error = engine.apply_batch(&[call(json!({ "min_through_hole_diameter": 10_000 }))]).unwrap_err();
     assert_eq!(error.error.to_string(), "Minimum drill size must be at least 0.0508 mm.");
     let error = engine.apply_batch(&[call(json!({ "min_clearance": 300_000_000 }))]).unwrap_err();
@@ -70,10 +70,10 @@ fn constraints_refuse_kicad_ranges_with_kicad_messages() {
 #[test]
 fn text_variables_replace_the_map() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "textvars") else { return };
-    apply(&mut engine, "project.text_variables.set", json!({ "variables": { "REV": "B", "AUTHOR": "Kelvin" } }));
+    apply(&mut engine, "text_variables.set", json!({ "variables": { "REV": "B", "AUTHOR": "Kelvin" } }));
     let expected = before.replace("\"text_variables\": {}", "\"text_variables\": {\n    \"AUTHOR\": \"Kelvin\",\n    \"REV\": \"B\"\n  }");
     assert_eq!(saved(&mut engine, &pro), expected);
-    let error = engine.apply_batch(&[Call { command: "project.text_variables.set".into(), args: json!({ "variables": { "": "x" } }) }]).unwrap_err();
+    let error = engine.apply_batch(&[Call { command: "text_variables.set".into(), args: json!({ "variables": { "": "x" } }) }]).unwrap_err();
     assert_eq!(error.error.to_string(), "Variable name cannot be empty.");
 }
 
@@ -82,12 +82,12 @@ fn predefined_sizes_sort_and_lead_with_the_net_class_entry() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "sizes") else { return };
     let page = engine.query("setup", &json!({ "page": "predefined_sizes" })).unwrap();
     assert_eq!(page["track_widths"], json!([400_000, 500_000]));
-    apply(&mut engine, "board.predefined_sizes.set", json!({ "track_widths": [500_000, 300_000, 400_000], "via_dimensions": page["via_dimensions"] }));
+    apply(&mut engine, "predefined_sizes.set", json!({ "track_widths": [500_000, 300_000, 400_000], "via_dimensions": page["via_dimensions"] }));
     let expected = before.replace("      \"track_widths\": [\n        0.5,\n        0.4,\n        0.5\n      ],", "      \"track_widths\": [\n        0.0,\n        0.3,\n        0.4,\n        0.5\n      ],");
     let text = saved(&mut engine, &pro);
     let via = text.find("\"via_dimensions\"").unwrap();
     assert_eq!(text[..via], expected[..via]);
-    let call = |args| Call { command: "board.predefined_sizes.set".to_string(), args };
+    let call = |args| Call { command: "predefined_sizes.set".to_string(), args };
     let error = engine.apply_batch(&[call(json!({ "via_dimensions": [{ "diameter": 600_000, "drill": 600_000 }] }))]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `via_dimensions[0]`: Via hole size must be smaller than via diameter");
     let error = engine.apply_batch(&[call(json!({ "diff_pair_dimensions": [{ "width": 200_000 }] }))]).unwrap_err();
@@ -102,7 +102,7 @@ fn net_classes_round_trip_and_a_new_class_loses_what_the_grid_lacks() {
     assert_eq!(page["classes"][1]["name"], "Default");
     assert_eq!(page["classes"][0]["wire_width"], 6 * 25_400);
     page["classes"][0]["clearance"] = json!(300_000);
-    apply(&mut engine, "project.net_classes.set", page.clone());
+    apply(&mut engine, "net_classes.set", page.clone());
     let power = before.find("\"name\": \"POWER\"").unwrap();
     let start = before[..power].rfind('{').unwrap();
     let class = &before[start..];
@@ -112,7 +112,7 @@ fn net_classes_round_trip_and_a_new_class_loses_what_the_grid_lacks() {
     assert_eq!(saved(&mut engine, &pro), expected);
 
     page["classes"][0]["name"] = json!("default");
-    let error = engine.apply_batch(&[Call { command: "project.net_classes.set".into(), args: page }]).unwrap_err();
+    let error = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: page }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `classes[1].name`: Netclass name already in use.");
 }
 
@@ -121,22 +121,35 @@ fn net_class_patterns_expand_buses() {
     let Some((mut engine, _, _)) = open_copy("pic_programmer", "buses") else { return };
     let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
     page["patterns"] = json!([{ "pattern": "D[0..2]", "netclass": "POWER" }, { "pattern": "D1", "netclass": "POWER" }]);
-    apply(&mut engine, "project.net_classes.set", page);
+    apply(&mut engine, "net_classes.set", page);
     let read = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
     let patterns: Vec<&str> = read["patterns"].as_array().unwrap().iter().map(|p| p["pattern"].as_str().unwrap()).collect();
     assert_eq!(patterns, ["D0", "D1", "D2"]);
 }
 
 #[test]
-fn severities_write_every_rule_and_undo_restores_the_file() {
+fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_file() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "severities") else { return };
-    apply(&mut engine, "board.severities.set", json!({ "severities": { "lib_footprint_issues": "ignore" } }));
-    apply(&mut engine, "schematic.severities.set", json!({ "severities": { "pin_to_pin": "ignore" } }));
+    apply(&mut engine, "drc_severities.set", json!({ "severities": { "lib_footprint_issues": "ignore" } }));
+    apply(&mut engine, "erc_severities.set", json!({ "severities": { "pin_to_pin": "ignore" } }));
     let rows = engine.query("setup", &json!({ "page": "schematic_severities" })).unwrap();
     assert_eq!(rows["rules"].as_array().unwrap().last().unwrap()["severity"], "ignore");
-    let text = saved(&mut engine, &pro);
-    let expected = before.replace("\"lib_footprint_issues\": \"warning\"", "\"lib_footprint_issues\": \"ignore\"").replace("\"pin_to_pin\": \"error\"", "\"pin_to_pin\": \"ignore\"");
-    assert_eq!(text, expected);
+    let mut text: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let mut old: Value = serde_json::from_str(&before).unwrap();
+    let drc = text["board"]["design_settings"]["rule_severities"].take();
+    let erc = text["erc"]["rule_severities"].take();
+    old["board"]["design_settings"]["rule_severities"].take();
+    old["erc"]["rule_severities"].take();
+    assert_eq!(text, old);
+    let keys = |page: &str| -> Vec<String> {
+        let mut keys: Vec<String> = engine.query("setup", &json!({ "page": page })).unwrap()["rules"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(drc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("board_severities"));
+    assert_eq!(erc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("schematic_severities"));
+    assert_eq!((drc["lib_footprint_issues"].as_str(), erc["pin_to_pin"].as_str()), (Some("ignore"), Some("ignore")));
+    assert_eq!(drc["track_dangling"], "warning");
     engine.undo().unwrap();
     let undone = engine.undo().unwrap();
     assert_eq!(undone.diff.modified.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["board.design_settings.rule_severities"]);

@@ -61,14 +61,14 @@ fn fill_center(elem: &AFill6) -> V2 {
 }
 
 /// `ALTIUM_PCB::ConvertFills6ToPcbShape`.
-pub fn fill_shape(elem: &AFill6) -> Shape {
+pub fn fill_shape(elem: &AFill6, max_error: i32) -> Shape {
     let mut shape = Shape::new(ShapeType::Rectangle);
     shape.base.fill = FillType::FilledShape;
     shape.base.stroke = Stroke::new(0, LineStyle::Default);
     shape.base.start = elem.pos1;
     shape.base.end = elem.pos2;
     if elem.rotation != 0.0 {
-        shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation));
+        shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation), max_error);
     }
     shape
 }
@@ -473,21 +473,21 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    fn keepout_fill_shape(elem: &AFill6) -> Shape {
+    fn keepout_fill_shape(elem: &AFill6, max_error: i32) -> Shape {
         let mut shape = Shape::new(ShapeType::Rectangle);
         shape.base.start = elem.pos1;
         shape.base.end = elem.pos2;
         shape.base.fill = FillType::FilledShape;
         shape.base.stroke = Stroke::new(0, LineStyle::Solid);
         if elem.rotation != 0.0 {
-            shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation));
+            shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation), max_error);
         }
         shape
     }
 
     fn convert_fills6_to_board_item(&mut self, elem: &AFill6) -> Result<(), AltiumError> {
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER {
-            let shape = Self::keepout_fill_shape(elem);
+            let shape = Self::keepout_fill_shape(elem, self.board.design.max_error);
             self.helper_pcp_shape_as_board_keepout_region(&shape, elem.layer, elem.keepoutrestrictions);
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
@@ -499,11 +499,11 @@ impl AltiumPcb<'_> {
 
     pub(super) fn convert_fills6_to_footprint_item(&mut self, footprint: usize, elem: &AFill6, is_board_import: bool) -> Result<(), AltiumError> {
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER {
-            let shape = Self::keepout_fill_shape(elem);
+            let shape = Self::keepout_fill_shape(elem, self.board.design.max_error);
             self.helper_pcp_shape_as_footprint_keepout_region(footprint, &shape, elem.layer, elem.keepoutrestrictions);
         } else if is_board_import && is_altium_layer_copper(elem.layer) && elem.net != ALTIUM_NET_UNCONNECTED {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
-                self.helper_defer_component_copper(footprint, klayer, elem.net, fill_shape(elem), CopperFallback::Fill(elem.clone(), klayer))?;
+                self.helper_defer_component_copper(footprint, klayer, elem.net, fill_shape(elem, self.board.design.max_error), CopperFallback::Fill(elem.clone(), klayer))?;
             }
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
@@ -514,7 +514,7 @@ impl AltiumPcb<'_> {
     }
 
     pub(super) fn convert_fills6_to_board_item_on_layer(&mut self, elem: &AFill6, layer: PcbLayerId) -> Result<(), AltiumError> {
-        let mut shape = with_layer(fill_shape(elem), layer);
+        let mut shape = with_layer(fill_shape(elem, self.board.design.max_error), layer);
         if layer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED {
             shape.net = self.get_net_code(elem.net)?;
         }
@@ -523,6 +523,7 @@ impl AltiumPcb<'_> {
     }
 
     fn convert_fills6_to_footprint_item_on_layer(&mut self, footprint: usize, elem: &AFill6, layer: PcbLayerId) {
+        let max_error = self.board.design.max_error;
         if layer != F_CU && layer != B_CU {
             let mut shape = Shape::new(ShapeType::Rectangle);
             shape.base.fill = FillType::FilledShape;
@@ -531,7 +532,7 @@ impl AltiumPcb<'_> {
             shape.base.start = elem.pos1;
             shape.base.end = elem.pos2;
             if elem.rotation != 0.0 {
-                shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation));
+                shape.base.rotate(fill_center(elem), EdaAngle(elem.rotation), max_error);
             }
             self.board.footprints[footprint].drawings.push(Drawing::Shape(shape));
             return;

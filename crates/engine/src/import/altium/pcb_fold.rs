@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::geom::box2::Box2I;
-use crate::geom::shape::{ErrorLoc, ShapeRef};
+use crate::geom::shape::{ErrorLoc, ShapeRef, ARC_HIGH_DEF};
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -108,7 +108,7 @@ fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32
         body_prim.base.fill = FillType::FilledShape;
         body_prim.base.stroke = Stroke::new(0, LineStyle::Solid);
         body_prim.base.poly = set_poly_shape(body);
-        to_pad_frame(&mut body_prim, pad, layer);
+        to_pad_frame(&mut body_prim, pad, layer, ARC_HIGH_DEF);
         pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape: body_prim, proxy: false });
     }
 }
@@ -122,9 +122,9 @@ fn set_poly_shape(mut poly: ShapePolySet) -> crate::pcb::shape::PolySet {
 }
 
 /// The `toPadFrame` lambda: a custom outline is placed at `ShapePos`.
-fn to_pad_frame(shape: &mut Shape, pad: &Pad, layer: PcbLayerId) {
+fn to_pad_frame(shape: &mut Shape, pad: &Pad, layer: PcbLayerId, max_error: i32) {
     shape.base.move_by(V2::default() - pad.shape_pos(layer));
-    shape.base.rotate(V2::default(), -pad.padstack.orientation);
+    shape.base.rotate(V2::default(), -pad.padstack.orientation, max_error);
 }
 
 /// `altiumSetFootprintStackup`.
@@ -221,13 +221,13 @@ impl AltiumPcb<'_> {
             let target = &mut self.board.footprints[footprint].pads[pad];
             altium_split_padstack_per_layer(target, board_copper);
             altium_make_pad_layer_custom(target, layer, max_error);
-            to_pad_frame(&mut shape, target, layer);
+            to_pad_frame(&mut shape, target, layer, max_error);
             target.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape, proxy: false });
             return;
         }
         if extension_pads.contains(&(footprint, pad)) {
             let target = &mut self.board.footprints[footprint].pads[pad];
-            to_pad_frame(&mut shape, target, layer);
+            to_pad_frame(&mut shape, target, layer, max_error);
             target.padstack.copper_layer_mut(F_CU).custom_shapes.push(Primitive { shape, proxy: false });
             return;
         }
@@ -248,7 +248,7 @@ impl AltiumPcb<'_> {
         extension.number = fp.pads[pad].number.clone();
         extension.net = fp.pads[pad].net;
         extension.padstack.copper_layer_mut(F_CU).zone_connection = Some(ZONE_CONNECTION_FULL);
-        to_pad_frame(&mut shape, &extension, layer);
+        to_pad_frame(&mut shape, &extension, layer, max_error);
         extension.padstack.copper_layer_mut(F_CU).custom_shapes.push(Primitive { shape, proxy: false });
         let pads = &mut self.board.footprints[footprint].pads;
         pads.push(extension);

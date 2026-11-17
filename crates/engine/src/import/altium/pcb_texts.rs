@@ -156,7 +156,7 @@ fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &
 }
 
 /// `ALTIUM_PCB::HelperSetTextboxAlignmentAndPos`.
-fn helper_set_textbox_alignment_and_pos(elem: &AText6, textbox: &mut TextBox) {
+fn helper_set_textbox_alignment_and_pos(elem: &AText6, textbox: &mut TextBox, max_error: i32) {
     let margin = margin(elem);
     textbox.border_enabled = false;
     let mut kposition = elem.position;
@@ -181,7 +181,7 @@ fn helper_set_textbox_alignment_and_pos(elem: &AText6, textbox: &mut TextBox) {
     textbox.text.v_align = VAlign::Top;
     let delta = rotation.normalized() - textbox.text.angle;
     let centre = textbox.shape.start;
-    textbox.shape.rotate(centre, delta);
+    textbox.shape.rotate(centre, delta, max_error);
     textbox.text.angle = (textbox.text.angle + delta).normalized();
 }
 
@@ -257,7 +257,7 @@ impl AltiumPcb<'_> {
             textbox.text.text = kicad_text;
             textbox.layer = layer;
             convert_texts6_to_eda_text_settings(elem, &mut textbox.text);
-            helper_set_textbox_alignment_and_pos(elem, &mut textbox);
+            helper_set_textbox_alignment_and_pos(elem, &mut textbox, self.board.design.max_error);
             textbox.knockout = elem.is_inverted;
             self.board.drawings.push(Drawing::TextBox(textbox));
             return;
@@ -273,6 +273,7 @@ impl AltiumPcb<'_> {
     }
 
     fn convert_texts6_to_footprint_item_on_layer(&mut self, footprint: usize, elem: &AText6, layer: PcbLayerId) {
+        let max_error = self.board.design.max_error;
         let fp = &self.board.footprints[footprint];
         let field = |id: FieldId| fp.fields.iter().position(|field| field.id == id).expect("a footprint has its mandatory fields");
         let mut target = if elem.is_frame && !elem.is_inverted {
@@ -290,7 +291,7 @@ impl AltiumPcb<'_> {
                 textbox.text.text = kicad_text;
                 textbox.layer = layer;
                 convert_texts6_to_eda_text_settings(elem, &mut textbox.text);
-                helper_set_textbox_alignment_and_pos(elem, textbox);
+                helper_set_textbox_alignment_and_pos(elem, textbox, max_error);
                 textbox.text.keep_upright = false;
                 textbox.knockout = elem.is_inverted;
             }

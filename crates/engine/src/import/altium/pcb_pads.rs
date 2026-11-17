@@ -85,7 +85,7 @@ fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altiu
 }
 
 /// `ALTIUM_PCB::HelperParsePad6NonCopper`.
-fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId) -> Shape {
+fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId, max_error: i32) -> Shape {
     let mut shape = Shape::new(ShapeType::Segment);
     let pos = elem.position;
     let size = elem.topsize;
@@ -112,7 +112,7 @@ fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId) -> Shape {
             shape.base.stroke = Stroke::new(0, LineStyle::Default);
             shape.base.poly = poly_points(&corners(size.x / 2, size.y / 2));
             if elem.direction != 0.0 {
-                shape.base.rotate(pos, EdaAngle(elem.direction));
+                shape.base.rotate(pos, EdaAngle(elem.direction), max_error);
             }
         }
         pad_shape::CIRCLE => {
@@ -134,7 +134,7 @@ fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId) -> Shape {
                     shape.base.end = pos - line_offset();
                 }
                 if elem.direction != 0.0 {
-                    shape.base.rotate(pos, EdaAngle(elem.direction));
+                    shape.base.rotate(pos, EdaAngle(elem.direction), max_error);
                 }
             } else if size.x == size.y {
                 shape.set_layer(layer);
@@ -146,7 +146,7 @@ fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId) -> Shape {
                 shape.base.start = pos + line_offset();
                 shape.base.end = pos - line_offset();
                 if elem.direction != 0.0 {
-                    shape.base.rotate(pos, EdaAngle(elem.direction));
+                    shape.base.rotate(pos, EdaAngle(elem.direction), max_error);
                 }
             }
         }
@@ -170,7 +170,7 @@ fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId) -> Shape {
                 p21 + chamfer_x,
             ]);
             if elem.direction != 0.0 {
-                shape.base.rotate(pos, EdaAngle(elem.direction));
+                shape.base.rotate(pos, EdaAngle(elem.direction), max_error);
             }
         }
         _ => {}
@@ -212,7 +212,7 @@ impl AltiumPcb<'_> {
     fn convert_pads6_to_board_item(&mut self, elem: &APad6) -> Result<(), AltiumError> {
         if !is_pad_on_copper(elem) {
             let layer = self.non_copper_pad_layer(elem, None);
-            self.board.drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer)));
+            self.board.drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer, self.board.design.max_error)));
             return Ok(());
         }
         let mut footprint = Footprint::new();
@@ -292,7 +292,7 @@ impl AltiumPcb<'_> {
     fn convert_pads6_to_footprint_item(&mut self, footprint: usize, elem: &APad6) -> Result<(), AltiumError> {
         if !is_pad_on_copper(elem) {
             let layer = self.non_copper_pad_layer(elem, Some(footprint));
-            self.board.footprints[footprint].drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer)));
+            self.board.footprints[footprint].drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer, self.board.design.max_error)));
             return Ok(());
         }
         self.convert_pads6_to_footprint_item_on_copper(footprint, elem)

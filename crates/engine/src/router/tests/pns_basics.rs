@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
 use crate::geom::shape::Shape;
@@ -9,15 +10,25 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
-use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, MK_LOCKED};
+use crate::pcb::board::Board;
+use crate::project::project_file::ProjectFile;
+use crate::router::pns_algo_base::AlgoCtx;
+use crate::router::pns_arc::Arc;
+use crate::router::pns_component_dragger::ComponentDragger;
+use crate::router::pns_dragger::Dragger;
+use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, MK_LOCKED, VIA_T};
+use crate::router::pns_itemset::ItemSet;
+use crate::router::pns_kicad_iface::KicadIface;
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_line::Line;
 use crate::router::pns_node::{CollisionSearchOptions, Obstacle, World};
+use crate::router::pns_router::{Router, RouterMode, DM_ARC};
+use crate::router::pns_routing_settings::RoutingSettings;
 use crate::router::pns_segment::Segment;
 use crate::router::pns_sizes_settings::SizesSettings;
 use crate::router::pns_solid::Solid;
 use crate::router::pns_topology::Topology;
-use crate::router::pns_via::{PadDrillPostMachiningMode, Via, ViaType};
+use crate::router::pns_via::{PadDrillPostMachiningMode, StackMode, Via, ViaType};
 use crate::settings::layer_ids::{B_CU, F_CU, IN1_CU, IN2_CU};
 
 use super::mocks::{MockIface, MockRuleResolver};
@@ -63,7 +74,7 @@ fn hole_key(id: ItemId) -> ItemKey {
 #[test]
 fn pns_hole_collisions() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 1000000), NetHandle(1)));
@@ -148,7 +159,7 @@ fn pns_layer_range_swap_behavior() {
 #[test]
 fn pns_segment_split_preserves_locked_state() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -176,9 +187,53 @@ fn pns_segment_split_preserves_locked_state() {
 }
 
 #[test]
+fn pns_inherit_track_width_cursor_proximity() {
+    let board = Board::default();
+    let project = ProjectFile::parse(r#"{"net_settings": {"classes": [{"name": "Default"}]}}"#).unwrap();
+    let kicad_iface = KicadIface::new(&board, &project).unwrap();
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = new_world(&resolver, &iface);
+
+    let pad_pos = V2::new(0, 0);
+    let net = NetHandle(1);
+
+    let mut pad = Solid::default();
+    pad.set_shape(Shape::Circle(ShapeCircle::new(pad_pos, 500000)));
+    pad.set_pos(pad_pos);
+    pad.base.layers = PnsLayerRange::single(F_CU);
+    pad.base.net = net;
+    let pad = world.add_raw(World::ROOT, Item::Solid(pad));
+
+    let narrow_width = 250000;
+    let mut narrow_seg = Segment::new(Seg::new(pad_pos, V2::new(5000000, 0)), net);
+    narrow_seg.set_width(narrow_width);
+    narrow_seg.base.layers = PnsLayerRange::single(F_CU);
+    world.add_raw(World::ROOT, Item::Segment(narrow_seg));
+
+    let wide_width = 500000;
+    let mut wide_seg = Segment::new(Seg::new(pad_pos, V2::new(0, -5000000)), net);
+    wide_seg.set_width(wide_width);
+    wide_seg.base.layers = PnsLayerRange::single(F_CU);
+    world.add_raw(World::ROOT, Item::Segment(wide_seg));
+
+    let test_inherit_track_width = |start_position: V2| {
+        let item = world.item(pad);
+        kicad_iface.set_start_layer_from_pns(item.layer());
+        kicad_iface.inherit_track_width(&world, item, start_position)
+    };
+
+    assert_eq!(test_inherit_track_width(V2::ZERO), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(2000000, 0)), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(0, -2000000)), Some(wide_width));
+    assert_eq!(test_inherit_track_width(V2::new(100000, 50000)), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(50000, -100000)), Some(wide_width));
+}
+
+#[test]
 fn pns_collide_simple_null_shape_guard() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let solid1 = world.add_raw(World::ROOT, make_solid(V2::new(0, 0), 500000, NetHandle(1), false));
@@ -299,7 +354,7 @@ fn pns_finish_anchor_crosses_arc_in_connectivity() {
 #[test]
 fn pns_cross_net_via_via_electrical_clearance_baseline() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 0), NetHandle(1)));
@@ -313,7 +368,7 @@ fn pns_cross_net_via_via_electrical_clearance_baseline() {
 #[test]
 fn pns_same_net_no_physical_rules_fast_path_no_collision() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -329,7 +384,7 @@ fn pns_same_net_no_physical_rules_fast_path_no_collision() {
 #[test]
 fn pns_same_net_with_physical_rule_collides() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -346,7 +401,7 @@ fn pns_same_net_with_physical_rule_collides() {
 #[test]
 fn pns_free_pad_no_physical_rules_fast_path() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
@@ -361,7 +416,7 @@ fn pns_free_pad_no_physical_rules_fast_path() {
 #[test]
 fn pns_free_pad_safety_net() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
@@ -377,7 +432,7 @@ fn pns_free_pad_safety_net() {
 #[test]
 fn pns_free_pad_physical_rule_enforced() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
@@ -392,7 +447,7 @@ fn pns_free_pad_physical_rule_enforced() {
 #[test]
 fn pns_same_net_physical_hole_clearance() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -408,7 +463,7 @@ fn pns_same_net_physical_hole_clearance() {
 #[test]
 fn pns_same_net_safety_net_on_overlap() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -424,7 +479,7 @@ fn pns_same_net_safety_net_on_overlap() {
 #[test]
 fn pns_both_physical_constraints_max_wins() {
     let resolver = MockRuleResolver::default();
-    let iface = MockIface { resolver: &resolver };
+    let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);
 
     let net = NetHandle(1);
@@ -461,4 +516,118 @@ fn pns_diff_pair_via_gap_copper_to_hole_clearance() {
     sizes.diff_pair_hole_to_hole = 0;
     sizes.diff_pair_copper_to_hole = 0;
     assert_eq!(sizes.effective_diff_pair_via_gap(), 200000);
+}
+
+#[test]
+fn pns_component_dragger_basic_drag() {
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = new_world(&resolver, &iface);
+
+    let net1 = NetHandle(1);
+    let pad1_pos = V2::new(0, 0);
+
+    let Item::Solid(mut pad1) = make_solid(pad1_pos, 500000, net1, false) else { unreachable!() };
+    pad1.base.routable = true;
+
+    let trace_end = V2::new(2500000, 2500000);
+    let mut trace = Segment::new(Seg::new(pad1_pos, trace_end), net1);
+    trace.set_width(250000);
+    trace.base.layers = PnsLayerRange::single(F_CU);
+
+    let pad1 = world.add_raw(World::ROOT, Item::Solid(pad1));
+    world.add_raw(World::ROOT, Item::Segment(trace));
+
+    let mut dragger = ComponentDragger::new(World::ROOT);
+    dragger.set_world(World::ROOT);
+
+    let mut items_to_drag = ItemSet::new();
+    items_to_drag.add(pad1);
+
+    assert!(dragger.start(&world, pad1_pos, &items_to_drag));
+
+    let drag_positions =
+        [V2::new(100000, 100000), V2::new(500000, 500000), V2::new(1000000, 1000000), V2::new(500000, 200000), V2::new(0, 0)];
+
+    for pos in drag_positions {
+        assert!(dragger.drag(&mut world, pos));
+        assert!(world.node_exists(dragger.current_node()));
+    }
+
+    assert!(dragger.traces().size() > 0);
+
+    world.kill_children(World::ROOT);
+}
+
+#[test]
+fn pns_drag_arc_rejects_near_180() {
+    let settings = RoutingSettings::default();
+    let net = NetHandle(1);
+
+    let make_arc = |angle: f64| {
+        let sa = ShapeArc::from_center(V2::new(0, 0), V2::new(1000000, 0), EdaAngle::degrees(angle), 250000);
+        let mut a = Arc::new(sa, net);
+        a.base.layers = PnsLayerRange::single(F_CU);
+        a
+    };
+
+    for (angle, accepted) in [(90.0, true), (270.0, false), (-270.0, false)] {
+        let resolver = MockRuleResolver::default();
+        let iface = MockIface::new(&resolver);
+        let mut world = new_world(&resolver, &iface);
+
+        let arc = world.add_raw(World::ROOT, Item::Arc(make_arc(angle)));
+
+        let mut dragger = Dragger::new(World::ROOT);
+        dragger.set_world(World::ROOT);
+        dragger.set_mode(DM_ARC);
+
+        let mut items = ItemSet::new();
+        items.add(arc);
+
+        let mut failure_reason = String::new();
+        let anchor = world.item(arc).anchor(0);
+        let mut ctx = AlgoCtx {
+            world: &mut world,
+            settings: &settings,
+            visible_view_area: Box2I::default(),
+            failure_reason: &mut failure_reason,
+        };
+
+        assert_eq!(dragger.start(&mut ctx, anchor, &items), accepted);
+        assert_eq!(failure_reason.is_empty(), accepted);
+
+        world.kill_children(World::ROOT);
+    }
+}
+
+#[test]
+fn pns_mark_violations_keeps_padstack_via_shape() {
+    let resolver = MockRuleResolver::default();
+    let mut iface = MockIface::new(&resolver);
+
+    let mut via = Via::new(V2::new(0, 0), PnsLayerRange::new(0, 5), 400000, 100000, NetHandle(1), ViaType::Through);
+    via.set_stack_mode(StackMode::FrontInnerBack);
+    via.set_diameter(0, 400000);
+    via.set_diameter(1, 450000);
+    via.set_diameter(5, 400000);
+    iface.sync_items.push(Item::Via(via));
+
+    let mut router = Router::new(&iface);
+    router.load_settings(RoutingSettings::default());
+    router.set_mode(RouterMode::RouteSingle);
+
+    let mut sizes = SizesSettings::default();
+    sizes.track_width = 200000;
+    sizes.board_min_track_width = 100000;
+    router.update_sizes(&sizes);
+
+    router.sync_world();
+
+    assert!(!router.start_routing(V2::new(300000, 0), None, 2));
+
+    let displayed = iface.displayed.borrow();
+    let vias: Vec<&(i32, bool)> = displayed.iter().filter(|(kind, _)| *kind == VIA_T).collect();
+    assert!(!vias.is_empty(), "Via was not highlighted as a violation");
+    assert!(vias.iter().all(|(_, has_shape)| *has_shape), "Highlighted front/inner/back via has no resolvable shape");
 }

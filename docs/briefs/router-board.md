@@ -18,6 +18,30 @@ Read the progress file of each:
 - `crates/engine/src/pcb/length_delay/` (`docs/progress/router-tuning.md`): the length and delay calculation.
 - `crates/engine/src/core/` (`docs/progress/engine-core.md`): commands, transactions, the preview of a batch. A routing session with a live head (start, move, fix, finish) must fit that model; see "Work", step 4.
 
+State on `dev` since the engine-core merge (2026-11-17), from the orchestrator's review of the interface:
+
+- `docs/progress/engine-core.md` has the types, a worked example (`item.move`), and the sections "How to add a command", "How to add a query", and "How to add an item kind". Follow them. A command is one function `fn noun_verb(commit: &mut Commit, args: &Args) -> Result<(), CommandError>` plus one row in `COMMANDS`; it changes the design only through `Commit`. `core/commands.rs` holds the four generic commands; put your commands in new files of `crates/engine/src/core/` (one file per command family) and add their rows to `COMMANDS`, so that two edit streams do not edit the same file. A new argument type is a new `ArgKind` variant in `core/args.rs`: add the kinds your commands need (layer, net name, reference, point, angle, length, enumeration) with a parse rule and a JSON Schema, so that an agent gets a typed schema and not free text.
+- `Engine` hands out `&Design` through `Engine::design()`. Nothing outside a `Commit` gets `&mut Design`. Keep that.
+- The four commands so far are generic: `item.add` and `item.replace` take the item as S-expression text. Your commands are the semantic ones that the plan asks for.
+- Known limits that your stream meets: no cleanup after an edit (wire merge and junctions on the schematic side are not ported); no drag; `Design::find` scans the lists (the progress file gives the upgrade path: do it when a command needs many lookups); a group has no position; a teardrop zone has no uuid in the file, so it gets a new id at every open, and an agent cannot hold such an id across sessions.
+- `Applied` holds the revision, a description, and the diff. It has no violation delta yet; the check streams add it. `apply_batch` takes no author and no label yet; the app-wire stream adds them when it builds the history and the proposals.
+- `cargo xtask core-fuzz` runs in release and takes 35 minutes over the whole corpus; give it a filter while you work.
+- Set `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`: the core tests write their fixtures to the temp directory.
+
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+
+State on `dev` since the router-placers merge (2026-11-17). It changes your scope:
+
+- The board adapter exists: `crates/engine/src/router/pns_kicad_iface/` (`KicadIface::new(&Board, &ProjectFile)`, the rule resolver, `import_sizes` with `inherit_track_width`, the pad shapes, `sync_world`). `docs/progress/router-placers.md` has its API and its decisions. Step 1 of "Work" shrinks to what that file lists as missing: the board features that the adapter rejects with `KicadIfaceError::Unsupported` (its section "Remaining", item 3; port every one, because a real board has them), the clearance caches if a profile asks for them, the regex netclass matcher and the bus-member netclass inheritance, `use_connected_track_width` from the local project settings, and `AddItem`, `RemoveItem`, `UpdateItem`, `Commit` into an engine transaction (they are no-ops now).
+- The adapter holds a small port of `drc_engine.cpp` for a board without custom rules (`pns_kicad_iface/drc_engine.rs`, `net_settings.rs`). When the drc-engine stream is on `dev`, make `rule_resolver.rs` call the full engine in `crates/engine/src/pcb/drc/` and delete those two files.
+- The log reader and player exist: `xtask/src/pns/`, `cargo xtask pns-regressions`. It passes 2 of 4 logs. The other two logs are in a KiCad 7 event format that KiCad 10 itself does not replay (KiCad 10 has `qa_pns_regressions` commented out of its build). So the first gate item changes: keep `pns-regressions` at 2 of 4 and do not spend time on the two old logs.
+- The geometry of a new track has no KiCad 10 oracle: `kicad-cli` has no router command. Your `route-oracle` gate (KiCad's DRC on the routed board) is therefore the gate that counts. If you find a cheap way to record fresh KiCad 10 logs (a build of `qa/tools/pns` is not available on this machine), write it down; do not build KiCad.
+- Remaining from this brief without change: steps 2 to 6, and both command levels.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

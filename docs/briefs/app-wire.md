@@ -24,6 +24,20 @@ Read the progress file of each:
 - Whichever of `properties`, `erc`, `drc-*` is merged: the inspector groups and the checks panel read them. Where one is not merged yet, the panel shows its designed empty state, not mock data.
 - Your 30 rows in `docs/parity/14-unassigned.md` and the 43 rows with nearest stream `shell`.
 
+State on `dev` since the engine-core merge (2026-11-17), from the orchestrator's review of the interface:
+
+- `kelvin_engine::core`: `Engine::{open, apply_batch, preview_batch, undo, redo, query, save, design, revision, can_undo, can_redo, modified, load_errors}`, `COMMANDS`, `QUERIES`, `args::schema`. `docs/progress/engine-core.md` has the types. The MCP server is `crates/cli/src/session.rs`; it serves one tool per command and per query plus `open`, `save`, `undo`, `redo`, `apply_batch`, `preview_batch`.
+- Yours to add in `crates/engine/src/core/`, each as the smallest edit: (1) an author and a label on a transaction (the plan's `Author { Human, Agent { name } }`), stored in the undo entry and returned by a history query, because the history scrubber and the proposal card show them; (2) a history query (the entries with description, author, revision); (3) `ItemChange` carries `document` and `id` as strings today; if the scene update needs typed values, give it `DocId` and `Kiid` fields and keep the JSON form.
+- Not there yet, and yours: `kelvin mcp --attach`, and a `render` tool that returns a PNG of a region, a layer set, and a zoom (it needs the scene builders; put it in `crates/cli` on `kelvin-render`).
+- Queries so far: `summary`, `items`, `item`. Add the queries that the panels need (nets, components, layers, hit test) as rows of `QUERIES`, so that an agent gets them too.
+
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+- Build connectivity off the UI thread at open: it takes seconds on a large board. The ratsnest lines come from `ConnectivityData::unconnected_edges`; drawing them is yours (`ratsnest_view_item.cpp` is the KiCad source).
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

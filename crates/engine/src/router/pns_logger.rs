@@ -158,7 +158,7 @@ impl Logger {
         evt.layer = wx_atoi(tokens.next());
         let n_uuids = wx_atoi(tokens.next());
         for _ in 0..n_uuids {
-            evt.uuids.push(Kiid::parse(tokens.next().unwrap_or("")).unwrap_or_default());
+            evt.uuids.push(Kiid::parse(tokens.next().unwrap_or("")).unwrap_or_else(Kiid::random));
         }
         evt
     }

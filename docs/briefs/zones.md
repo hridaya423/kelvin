@@ -15,6 +15,13 @@ Read the progress file of each:
 - `crates/engine/src/pcb/drc/` (`docs/progress/drc-engine.md`): `EvalRules`, `EvalZoneConnection`, `GetWorstConstraint`; the zone filler asks it for clearances, thermal gaps, spoke widths, and connection styles.
 - `crates/engine/src/geom/` (`docs/progress/shapes.md`, `docs/progress/clipper.md`): `ShapePolySet` with inflate, deflate, fracture, booleans; Clipper2. `progress.md` notes that Clipper2 offsets run at half the C++ speed on random input: profile here, where it matters.
 
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+- `fill_isolated_islands_map` and `zone_island_connections` are ported; the filler calls them.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

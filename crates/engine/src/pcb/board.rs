@@ -330,6 +330,10 @@ impl Parser<'_> {
                     let dimension = self.parse_dimension(None)?;
                     self.board_mut().drawings.push(Drawing::Dimension(dimension));
                 }
+                "target" => {
+                    let target = self.parse_target()?;
+                    self.board_mut().drawings.push(Drawing::Target(target));
+                }
                 "module" | "footprint" => {
                     let footprint = self.parse_footprint_body(Vec::new())?;
                     self.board_mut().footprints.push(footprint);
@@ -372,7 +376,7 @@ impl Parser<'_> {
                         self.board_mut().generators.push(generator);
                     }
                 }
-                "image" | "barcode" | "gr_text_box" | "table" | "target" => {
+                "image" | "barcode" | "gr_text_box" | "table" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -666,6 +670,7 @@ impl Out<'_> {
                 Drawing::Shape(shape) => self.format_shape(shape, None),
                 Drawing::Text(text) => self.format_text(text, None, false),
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
+                Drawing::Target(target) => self.format_target(target),
             }
         }
         for point in points {

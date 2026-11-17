@@ -5,6 +5,7 @@ use crate::kiid::Kiid;
 use super::dimension::Dimension;
 use super::layer::{Lset, PcbLayerId};
 use super::shape::Shape;
+use super::target::Target;
 use super::text::Text;
 
 pub const PCB_FOOTPRINT_T: i32 = 0;
@@ -36,6 +37,7 @@ pub enum Drawing {
     Shape(Shape),
     Text(Text),
     Dimension(Dimension),
+    Target(Target),
 }
 
 impl Drawing {
@@ -44,6 +46,7 @@ impl Drawing {
             Drawing::Shape(_) => PCB_SHAPE_T,
             Drawing::Text(_) => PCB_TEXT_T,
             Drawing::Dimension(dimension) => dimension.kicad_type(),
+            Drawing::Target(_) => PCB_TARGET_T,
         }
     }
 
@@ -52,13 +55,14 @@ impl Drawing {
             Drawing::Shape(shape) => shape.layer,
             Drawing::Text(text) => text.layer,
             Drawing::Dimension(dimension) => dimension.text.layer,
+            Drawing::Target(target) => target.layer,
         }
     }
 
     pub fn layer_set(&self) -> Lset {
         match self {
             Drawing::Shape(shape) => shape.layer_set(),
-            Drawing::Text(_) | Drawing::Dimension(_) => Lset::of(&[self.layer()]),
+            Drawing::Text(_) | Drawing::Dimension(_) | Drawing::Target(_) => Lset::of(&[self.layer()]),
         }
     }
 
@@ -67,6 +71,7 @@ impl Drawing {
             Drawing::Shape(shape) => shape.uuid,
             Drawing::Text(text) => text.uuid,
             Drawing::Dimension(dimension) => dimension.text.uuid,
+            Drawing::Target(target) => target.uuid,
         }
     }
 }

@@ -22,6 +22,7 @@ pub mod roundrect;
 pub mod setup;
 pub mod shape;
 pub mod sort;
+pub mod target;
 pub mod text;
 pub mod track;
 pub mod trigo;

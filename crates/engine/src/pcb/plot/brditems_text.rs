@@ -60,8 +60,11 @@ pub fn draw_font(text: &EdaText) -> Font {
 
 /// The glyph polygon sets that `CALLBACK_GAL::DrawGlyphs` draws for an outline-font text: the render cache when it
 /// matches, else `GetLinesAsGlyphs`. Stroke glyphs come back as segments.
-fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) -> (Vec<ShapePolySet>, Vec<(V2, V2)>) {
-    if let Some(cache) = text.render_cache.as_ref().filter(|c| c.text == shown && c.angle == rotation && !c.glyphs.is_empty()) {
+/// `keeps_cache` is false for a board text and a dimension text: KiCad's parser calls `SetVisible( true )` on them
+/// after the render cache, and that clears the cache.
+fn outline_glyphs(text: &EdaText, keeps_cache: bool, font: &Font, shown: &str, rotation: EdaAngle) -> (Vec<ShapePolySet>, Vec<(V2, V2)>) {
+    let cache = text.render_cache.as_ref().filter(|_| keeps_cache);
+    if let Some(cache) = cache.filter(|c| c.text == shown && c.angle == rotation && !c.glyphs.is_empty()) {
         return (cache.glyphs.iter().map(poly_set).collect(), Vec::new());
     }
     let mut polys = Vec::new();
@@ -76,13 +79,13 @@ fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) 
 }
 
 /// `PCB_TEXT::TransformTextToPolySet` with no clearance.
-pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+pub fn text_to_poly_set(text: &Text, keeps_cache: bool, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let eda = &text.base;
     let font = draw_font(eda);
     let pen_width = eda.effective_pen_width();
     let mut text_shape = ShapePolySet::new();
     if font.is_outline() {
-        let (polys, segments) = outline_glyphs(eda, &font, shown, rotation);
+        let (polys, segments) = outline_glyphs(eda, keeps_cache, &font, shown, rotation);
         for poly in polys {
             text_shape.append_set(&poly);
         }
@@ -136,22 +139,22 @@ impl BrdItemsPlotter<'_> {
             && !(dnp && self.hide_dnp_items(ref_layer))
         {
             self.mark_footprint_plotted(footprint);
-            self.plot_text(reference, Some(footprint), ref_layer, reference.knockout, dnp && self.crossout_dnp_items(ref_layer));
+            self.plot_text(reference, true, Some(footprint), ref_layer, reference.knockout, dnp && self.crossout_dnp_items(ref_layer));
         }
         let value = field(FieldId::Value);
         let value_layer = value.layer;
         if self.opts.plot_value && self.layer_mask.contains(value_layer) && value.base.visible && !(dnp && self.hide_dnp_items(value_layer)) {
             self.mark_footprint_plotted(footprint);
-            self.plot_text(value, Some(footprint), value_layer, value.knockout, false);
+            self.plot_text(value, true, Some(footprint), value_layer, value.knockout, false);
         }
         let fields = fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && f.text.base.visible).map(|f| &f.text);
         let graphics = fp.drawings.iter().filter_map(|d| match d {
-            Drawing::Text(text) => Some(text),
-            Drawing::Dimension(dim) => Some(&dim.text),
+            Drawing::Text(text) => Some((text, true)),
+            Drawing::Dimension(dim) => Some((&dim.text, false)),
             _ => None,
         });
-        let texts: Vec<&Text> = fields.chain(graphics).collect();
-        for text in texts {
+        let texts: Vec<(&Text, bool)> = fields.map(|text| (text, true)).chain(graphics).collect();
+        for (text, keeps_cache) in texts {
             let text_layer = text.layer;
             let mut strikeout = false;
             if text_layer == EDGE_CUTS || text_layer.0 >= PCB_LAYER_ID_COUNT {
@@ -173,12 +176,12 @@ impl BrdItemsPlotter<'_> {
                 continue;
             }
             self.mark_footprint_plotted(footprint);
-            self.plot_text(text, Some(footprint), text_layer, text.knockout, strikeout);
+            self.plot_text(text, keeps_cache, Some(footprint), text_layer, text.knockout, strikeout);
         }
     }
 
     /// `PlotText` for a `PCB_TEXT` (a board text, a footprint text or field, or a dimension text).
-    pub fn plot_text(&mut self, text: &Text, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
+    pub fn plot_text(&mut self, text: &Text, keeps_cache: bool, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
         let board = self.board;
         let max_error = board.design.max_error;
         let eda = &text.base;
@@ -202,13 +205,13 @@ impl BrdItemsPlotter<'_> {
         let format = self.format;
         let md = metadata(format, &gbr_metadata);
         if is_knockout {
-            let mut final_poly = text_to_poly_set(text, &shown, rotation, max_error, ErrorLoc::Inside);
+            let mut final_poly = text_to_poly_set(text, keeps_cache, &shown, rotation, max_error, ErrorLoc::Inside);
             final_poly.fracture(true);
             for ii in 0..final_poly.outline_count() {
                 self.out.p().plot_poly_chain(final_poly.coutline(ii), FillT::FilledShape, 0, md);
             }
         } else if font.is_outline() && !board.embedded_fonts {
-            let (polys, segments) = outline_glyphs(eda, &font, &shown, rotation);
+            let (polys, segments) = outline_glyphs(eda, keeps_cache, &font, &shown, rotation);
             for (a, b) in segments {
                 self.out.p().thick_segment(a, b, attrs.stroke_width, md);
             }
@@ -228,19 +231,19 @@ impl BrdItemsPlotter<'_> {
                 self.out.p().plot_text(position, &color, line, &attrs, Some(font.clone()), &Metrics::DEFAULT, md);
             }
             if strikeout && lines.len() == 1 {
-                self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
+                self.strikeout_text(text, keeps_cache, &shown, rotation, attrs.stroke_width, md);
             }
         } else {
             self.out.p().plot_text(pos, &color, &shown, &attrs, Some(font.clone()), &Metrics::DEFAULT, md);
             if strikeout {
-                self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
+                self.strikeout_text(text, keeps_cache, &shown, rotation, attrs.stroke_width, md);
             }
         }
     }
 
-    fn strikeout_text(&mut self, text: &Text, shown: &str, rotation: EdaAngle, stroke_width: i32, md: crate::plot::PlotData) {
+    fn strikeout_text(&mut self, text: &Text, keeps_cache: bool, shown: &str, rotation: EdaAngle, stroke_width: i32, md: crate::plot::PlotData) {
         let draw_pos = text.base.pos;
-        let mut text_poly = text_to_poly_set(text, shown, rotation, ARC_LOW_DEF, ErrorLoc::Inside);
+        let mut text_poly = text_to_poly_set(text, keeps_cache, shown, rotation, ARC_LOW_DEF, ErrorLoc::Inside);
         text_poly.rotate(geom_angle(-rotation), draw_pos);
         let rect = text_poly.bbox(0);
         let middle = (rect.top() + rect.bottom()) / 2;

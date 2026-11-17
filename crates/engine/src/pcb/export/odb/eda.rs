@@ -13,7 +13,7 @@ use crate::pcb::connectivity::pad_flash_layer;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::footprint_flip::flip_footprint;
-use crate::pcb::footprint_rotate::set_footprint_orientation;
+use crate::pcb::footprint_rotate::{rotate_footprint, set_footprint_orientation};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::shape::FillType;
@@ -222,8 +222,7 @@ impl EdaData {
         move_footprint(&mut fp, delta);
         if footprint.is_flipped() {
             flip_footprint(board, &mut fp);
-            let orientation = fp.orient + ANGLE_180;
-            set_footprint_orientation(&mut fp, orientation);
+            rotate_footprint(&mut fp, ANGLE_180);
             flip_footprint(board, &mut fp);
         }
         set_footprint_orientation(&mut fp, ANGLE_0);

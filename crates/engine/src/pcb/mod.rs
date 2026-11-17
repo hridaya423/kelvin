@@ -41,6 +41,7 @@ pub mod shape;
 pub mod shape_geom;
 pub mod sort;
 pub mod table;
+pub mod table_geom;
 pub mod target;
 pub mod text;
 pub mod text_polygons;

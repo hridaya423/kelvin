@@ -90,13 +90,24 @@ fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
 
 /// `PCB_TEXT::GetShownText( true, aDepth )`.
 pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
-    restore_escaped_markers(&resolved_text(board, footprint, text.layer, &text.base.text, depth))
+    restore_escaped_markers(&resolved_text(board, footprint, text.layer, &text.base.text, depth, &|_| false))
 }
 
 /// The text-variable resolution that `PCB_TEXT::GetShownText` and `PCB_TEXTBOX::GetShownText` share, before the
 /// escape markers become `${` and `@{` again.
-pub fn resolved_text(board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId, text: &str, depth: i32) -> String {
+/// `item_resolver` answers the item's own tokens first, as a table cell's `ROW`, `COL` and `ADDR`.
+pub fn resolved_text(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    layer: PcbLayerId,
+    text: &str,
+    depth: i32,
+    item_resolver: &dyn Fn(&mut String) -> bool,
+) -> String {
     let resolver = |token: &mut String| -> bool {
+        if item_resolver(token) {
+            return true;
+        }
         if token == "LAYER" {
             *token = board.layer_name(layer);
             return true;

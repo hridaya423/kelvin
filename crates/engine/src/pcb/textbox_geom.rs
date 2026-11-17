@@ -106,8 +106,13 @@ pub fn textbox_draw_pos(board: &Board, textbox: &TextBox, is_flipped: bool) -> V
 
 /// `PCB_TEXTBOX::GetShownText( true, aDepth )`: the resolved text, broken into lines that fit the box.
 pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox, depth: i32) -> String {
+    let resolved = resolved_text(board, footprint, textbox.layer, &textbox.text.text, depth, &|_| false);
+    wrapped_text(board, textbox, &resolved, textbox.text.stroke_width)
+}
+
+/// The line breaking that ends `PCB_TEXTBOX::GetShownText` and `PCB_TABLECELL::GetShownText`.
+pub fn wrapped_text(board: &Board, textbox: &TextBox, resolved: &str, pen_width: i32) -> String {
     let text = &textbox.text;
-    let resolved = resolved_text(board, footprint, textbox.layer, &text.text, depth);
     let corners = corners_in_sequence(&textbox.shape, board.design.max_error, text.angle);
     let side = corners[1] - corners[0];
     let mut col_width = ki_round(euclidean_norm(side.x as f64, side.y as f64));
@@ -117,6 +122,6 @@ pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox:
         col_width -= textbox.margin_top + textbox.margin_bottom;
     }
     let font = get_font(&text.font_name, text.bold, text.italic, &[]);
-    let broken = font.linebreak_text(&resolved, col_width, text.size, text.stroke_width, text.bold, text.italic);
+    let broken = font.linebreak_text(resolved, col_width, text.size, pen_width, text.bold, text.italic);
     restore_escaped_markers(&broken)
 }

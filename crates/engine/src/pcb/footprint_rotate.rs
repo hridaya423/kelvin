@@ -1,9 +1,10 @@
-// Port of KiCad 10.0.8 pcbnew/footprint.cpp (SetOrientation) with the Rotate methods of pcbnew/pcb_shape.cpp,
-// pcbnew/pcb_text.cpp, pcbnew/pad.cpp, pcbnew/zone.cpp and pcbnew/pcb_point.h.
+// Port of KiCad 10.0.8 pcbnew/footprint.cpp (SetOrientation, Rotate) with the Rotate methods of pcbnew/pcb_shape.cpp,
+// pcbnew/pcb_text.cpp (and KeepUpright), pcbnew/pad.cpp, pcbnew/zone.cpp and pcbnew/pcb_point.h.
 
 use super::footprint::Footprint;
 use super::item::Drawing;
-use super::trigo::{rotate_point_about, EdaAngle};
+use super::text::{EdaText, HAlign, VAlign};
+use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180};
 
 /// `FOOTPRINT::SetOrientation`. `false`, with the footprint unchanged, when the orientation changes and the footprint
 /// has a graphic whose rotation is not ported: a text box, target, image, table or barcode.
@@ -41,6 +42,46 @@ pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) -> 
     }
     for point in &mut footprint.points {
         point.pos = rotate_point_about(point.pos, centre, change);
+    }
+    true
+}
+
+/// `PCB_TEXT::KeepUpright`.
+fn keep_upright(text: &mut EdaText) {
+    if !text.keep_upright {
+        return;
+    }
+    let angle = text.angle.normalized();
+    if angle >= ANGLE_180 {
+        text.h_align = match text.h_align {
+            HAlign::Left => HAlign::Right,
+            HAlign::Center => HAlign::Center,
+            HAlign::Right => HAlign::Left,
+        };
+        text.v_align = match text.v_align {
+            VAlign::Top => VAlign::Bottom,
+            VAlign::Center => VAlign::Center,
+            VAlign::Bottom => VAlign::Top,
+        };
+        text.set_text_angle((angle + ANGLE_180).normalized());
+    }
+}
+
+/// `FOOTPRINT::Rotate` about the footprint's own position. `false` when `set_footprint_orientation` refuses.
+pub fn rotate_footprint(footprint: &mut Footprint, angle: EdaAngle) -> bool {
+    if angle.degrees() == 0.0 {
+        return true;
+    }
+    if !set_footprint_orientation(footprint, footprint.orient + angle) {
+        return false;
+    }
+    for field in &mut footprint.fields {
+        keep_upright(&mut field.text.base);
+    }
+    for drawing in &mut footprint.drawings {
+        if let Drawing::Text(text) = drawing {
+            keep_upright(&mut text.base);
+        }
     }
     true
 }

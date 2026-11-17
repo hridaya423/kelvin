@@ -18,6 +18,7 @@ use crate::pcb::padstack::{PadShape, PadstackMode};
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
 use crate::pcb::text::{EdaText, Text};
+use crate::pcb::table_geom::{cell_shown_text, draw_borders};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::textbox_geom::{textbox_draw_pos, textbox_shown_text};
 use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text, text_to_poly_set};
@@ -244,8 +245,7 @@ impl Odb<'_> {
     }
 
     /// `add_text` for a `PCB_TEXTBOX`, whose text always takes the multiline branch.
-    fn add_textbox_text(&self, features: &mut FeaturesManager, footprint: Option<&Footprint>, textbox: &TextBox) {
-        let shown = textbox_shown_text(self.board, footprint, textbox, 0);
+    fn add_textbox_text(&self, features: &mut FeaturesManager, textbox: &TextBox, shown: String) {
         if !textbox.text.visible || shown.is_empty() || textbox.knockout {
             return;
         }
@@ -311,14 +311,14 @@ impl Odb<'_> {
         }
     }
 
-    /// The drawing cases of `InitFeatureList`. A knockout text box adds no text, and tables and barcodes add nothing:
-    /// their geometry is not ported.
+    /// The drawing cases of `InitFeatureList`. A knockout text box adds no text, and barcodes add nothing: their
+    /// geometry is not ported.
     fn add_drawing(&self, features: &mut FeaturesManager, layer: PcbLayerId, footprint: Option<&Footprint>, drawing: &Drawing) {
         match drawing {
             Drawing::Shape(shape) => features.add_shape(self.board, &shape.base, layer),
             Drawing::Text(text) => self.add_text(features, footprint, text),
             Drawing::TextBox(textbox) => {
-                self.add_textbox_text(features, footprint, textbox);
+                self.add_textbox_text(features, textbox, textbox_shown_text(self.board, footprint, textbox, 0));
                 if textbox.border_enabled {
                     features.add_shape(self.board, &textbox.shape, layer);
                 }
@@ -342,7 +342,17 @@ impl Odb<'_> {
                     features.add_shape(self.board, &temp_shape, layer);
                 }
             }
-            Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Table(_) | Drawing::Barcode(_) => {}
+            Drawing::Table(table) => {
+                for (index, cell) in table.cells.iter().enumerate() {
+                    self.add_textbox_text(features, &cell.textbox, cell_shown_text(self.board, footprint, table, index, 0));
+                }
+                for (start, end, width) in draw_borders(self.board, table) {
+                    if width > 0 {
+                        features.add_feature_line(start, end, width as i64);
+                    }
+                }
+            }
+            Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Barcode(_) => {}
         }
     }
 }

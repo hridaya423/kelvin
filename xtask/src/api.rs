@@ -487,9 +487,11 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
     session.send(tally, "EndCommit of another id", end, Some(mismatch));
 
     let all = top_level_items(board, &ctx);
-    let update = cmd::UpdateItems { header: header.clone(), items: all.iter().map(|(_, item)| item.clone()).collect() };
-    let expected = ok(token, &updated(all.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
-    session.send(tally, "UpdateItems of every item", request(token, &update), Some(expected));
+    for chunk in request_chunks(&all) {
+        let update = cmd::UpdateItems { header: header.clone(), items: chunk.iter().map(|(_, item)| item.clone()).collect() };
+        let expected = ok(token, &updated(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
+        session.send(tally, "UpdateItems of every item", request(token, &update), Some(expected));
+    }
     let end = session.end(Some(id), cmd::CommitAction::CmaCommit, "api-compare: update every item");
     session.send(tally, "EndCommit", end, Some(ok(token, &cmd::EndCommitResponse {})));
     let after = saved();
@@ -511,17 +513,21 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
     kept.extend(board.groups.iter().map(|g| g.uuid));
     let movable: Vec<(Kiid, Any)> = all.iter().filter(|(id, _)| !kept.contains(id)).cloned().collect();
     if !movable.is_empty() {
-        let ids: BTreeSet<Kiid> = movable.iter().map(|(id, _)| *id).collect();
-        let deleted_items = ids
-            .iter()
-            .map(|id| cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: cmd::ItemDeletionStatus::IdsOk as i32 })
-            .collect();
-        let delete = cmd::DeleteItems { header: header.clone(), item_ids: movable.iter().map(|(id, _)| ct::Kiid { value: id.to_string() }).collect() };
-        let expected = ok(token, &cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items });
-        session.send(tally, "DeleteItems of the ungrouped items", request(token, &delete), Some(expected));
-        let create = cmd::CreateItems { header: header.clone(), items: movable.iter().map(|(_, item)| item.clone()).collect(), container: None };
-        let expected = ok(token, &created(movable.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
-        session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
+        for chunk in movable.chunks(IDS_PER_REQUEST) {
+            let ids: BTreeSet<Kiid> = chunk.iter().map(|(id, _)| *id).collect();
+            let deleted_items = ids
+                .iter()
+                .map(|id| cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: cmd::ItemDeletionStatus::IdsOk as i32 })
+                .collect();
+            let delete = cmd::DeleteItems { header: header.clone(), item_ids: chunk.iter().map(|(id, _)| ct::Kiid { value: id.to_string() }).collect() };
+            let expected = ok(token, &cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items });
+            session.send(tally, "DeleteItems of the ungrouped items", request(token, &delete), Some(expected));
+        }
+        for chunk in request_chunks(&movable) {
+            let create = cmd::CreateItems { header: header.clone(), items: chunk.iter().map(|(_, item)| item.clone()).collect(), container: None };
+            let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
+            session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
+        }
         let mut before: Vec<Vec<u8>> = all.iter().map(|(_, item)| item.encode_to_vec()).collect();
         let mut after: Vec<Vec<u8>> = with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
@@ -561,6 +567,28 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
     in_lost.container = Some(ct::Kiid { value: lost.to_string() });
     let expected = error(token, ApiStatusCode::AsBadRequest, &format!("The requested container {lost} does not exist in this document"));
     session.send(tally, "CreateItems in a missing container", request(token, &cmd::CreateItems { header: Some(in_lost), items: Vec::new(), container: None }), Some(expected));
+}
+
+const IDS_PER_REQUEST: usize = 10_000;
+const REQUEST_BYTES: usize = 900_000;
+
+/// The items in runs whose messages stay under the server's receive limit, `NNG_OPT_RECVMAXSZ` of 1 MiB, which
+/// KiCad's server keeps at NNG's default. An item over the limit goes alone, and the server refuses it.
+fn request_chunks(items: &[(Kiid, Any)]) -> Vec<&[(Kiid, Any)]> {
+    let mut chunks = Vec::new();
+    let (mut start, mut bytes) = (0, 0);
+    for (at, (_, item)) in items.iter().enumerate() {
+        let size = item.encoded_len() + 8;
+        if at > start && bytes + size > REQUEST_BYTES {
+            chunks.push(&items[start..at]);
+            (start, bytes) = (at, 0);
+        }
+        bytes += size;
+    }
+    if start < items.len() {
+        chunks.push(&items[start..]);
+    }
+    chunks
 }
 
 fn first_line_difference(a: &str, b: &str) -> String {

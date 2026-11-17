@@ -911,3 +911,13 @@ fn locking_a_group_locks_its_members() {
     engine.undo().unwrap();
     assert_eq!(locks(&engine), (true, vec![true, true]));
 }
+
+#[test]
+fn item_properties_lists_a_footprint_child() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let engine = board("child-properties", &footprint(&pad));
+    let listed = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
+    assert_eq!(listed["kind"], json!("pad"));
+    let property = |name: &str| listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == name).cloned().unwrap();
+    assert_eq!((property("Position X")["value"].clone(), property("Position X")["writable"].clone()), (json!(9_000_000), json!(true)));
+}

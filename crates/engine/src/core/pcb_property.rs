@@ -12,6 +12,8 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, F_CU, PCB_LAYER_ID_COUNT, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
+use crate::properties::single::Surroundings;
+use crate::properties::symbol_view::Owner;
 use crate::properties::{self, Choices, Cx, ItemMut, ItemRef, Kind, Listed, Value, ValueKind};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -20,7 +22,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::{self, BoardItem};
 use super::pcb_transform::{self, FlipContext};
-use super::CommandError;
+use super::{CommandError, item_properties};
 
 pub(super) const LOCK: CommandDef = CommandDef {
     name: "board_item.lock",
@@ -327,6 +329,56 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
     let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
     commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))
+}
+
+/// Whether `id` is a footprint child or a table cell of the board, which the generic `item.*` commands do not reach.
+pub(super) fn is_board_child(design: &super::design::Design, id: Kiid) -> bool {
+    match design.find_one(id) {
+        Err(CommandError::InsideItem { parent, .. }) => design.find_one(parent).is_ok_and(|(doc, _)| doc == DocId::Board),
+        _ => false,
+    }
+}
+
+/// The keyword of the child `id` in the board file: a graphic of a footprint is an `fp_` item.
+fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
+    let BoardItem::Footprint(footprint) = owner else { return "table_cell" };
+    if footprint.fields.iter().any(|field| field.text.uuid == id) {
+        return "property";
+    }
+    if footprint.pads.iter().any(|pad| pad.uuid == id) {
+        return "pad";
+    }
+    if footprint.zones.iter().any(|zone| zone.uuid == id) {
+        return "zone";
+    }
+    if footprint.groups.iter().any(|group| group.uuid == id) {
+        return "group";
+    }
+    if footprint.points.iter().any(|point| point.uuid == id) {
+        return "point";
+    }
+    let Some(drawing) = footprint.drawings.iter().find(|drawing| drawing.uuid() == id) else { return "table_cell" };
+    match pcb_item::BoardRef::Drawing(drawing).kind() {
+        "gr_line" => "fp_line",
+        "gr_rect" => "fp_rect",
+        "gr_arc" => "fp_arc",
+        "gr_circle" => "fp_circle",
+        "gr_poly" => "fp_poly",
+        "gr_curve" => "fp_curve",
+        "gr_text" => "fp_text",
+        "gr_text_box" => "fp_text_box",
+        kind => kind,
+    }
+}
+
+/// The kind of a footprint child or a table cell of the board, and `item_properties::describe` of it.
+pub(super) fn describe_child(design: &super::design::Design, id: Kiid) -> Result<(&'static str, Vec<Json>), CommandError> {
+    let mut owner = top_item(design, owner(design, id)?)?;
+    let kind = child_kind(&owner, id);
+    let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
+    let around = Surroundings::of_board(design.pcb(), Vec::new(), id);
+    let cx = Cx { in_footprint, ..around.cx(Owner::default()) };
+    Ok((kind, item_properties::describe_view(DocId::Board, &item, &cx)))
 }
 
 /// The registry's getter of the property `name` of `id`, as JSON.

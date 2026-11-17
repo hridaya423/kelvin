@@ -277,6 +277,10 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
+    if pcb_property::is_board_child(commit.design(), id) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let doc = commit.find(id)?;
     if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
         let context = FlipContext::new(commit.design().pcb());

@@ -194,7 +194,7 @@ fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &A
         .iter()
         .map(|t| format!("only kicad: {} ({}, {}) - {} ({}, {})", t.0.uuid, t.0.pos.0, t.0.pos.1, t.1.uuid, t.1.pos.0, t.1.pos.1))
         .collect();
-    out.extend(ours.iter().zip(&used).filter(|(_, &u)| !u).map(|(o, _)| {
+    out.extend(ours.iter().zip(&used).filter(|(_, u)| !**u).map(|(o, _)| {
         format!("only ours: {} ({}, {}) - {} ({}, {})", o.0.uuid, o.0.pos.0, o.0.pos.1, o.1.uuid, o.1.pos.0, o.1.pos.1)
     }));
     (out, ties)

@@ -11,6 +11,7 @@ const OUT: &str = "D:/kelvin/plot-out";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Class {
     Equal,
+    Streams,
     Order,
     Different,
     Missing,
@@ -71,6 +72,19 @@ fn pdf_text(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// The inflated streams of a PDF in file order: the page contents, the glyph procedures and the images.
+fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut streams = Vec::new();
+    let mut at = 0;
+    while let Some(start) = find_bytes(bytes, b">>\nstream\n", at) {
+        let data_start = start + b">>\nstream\n".len();
+        let Some(end) = find_bytes(bytes, b"\nendstream\n", data_start) else { break };
+        streams.push(miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[data_start..end]).unwrap_or_default());
+        at = end;
+    }
+    streams
 }
 
 /// The lines of a PDF dump without the colour and width operators, which follow the item order.
@@ -187,6 +201,7 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     let (Ok(a), Ok(b)) = (fs::read(ours), fs::read(theirs)) else {
         return (Class::Different, "unreadable".into());
     };
+    let streams_equal = format == "pdf" && pdf_streams(&a) == pdf_streams(&b);
     let (a, b) = if format == "pdf" {
         (pdf_text(&a), pdf_text(&b))
     } else {
@@ -194,6 +209,9 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     };
     if a == b {
         return (Class::Equal, String::new());
+    }
+    if streams_equal {
+        return (Class::Streams, first_difference(&a, &b));
     }
     if let (Some(ea), Some(eb)) = (elements(&a, format), elements(&b, format)) {
         if ea == eb {

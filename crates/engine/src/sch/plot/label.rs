@@ -314,8 +314,15 @@ fn plot_label_body(plotter: &mut dyn Plotter, label: &LabelPlot, dimmed: bool, c
     }
 }
 
+/// The line width that `SCH_LABEL_BASE::Plot` sets in both passes, before it tests for the background pass.
+fn set_label_pen_width(plotter: &mut dyn Plotter, text: &EdaText, ctx: &PlotContext) {
+    let pen_width = effective_text_pen_width(text, ctx.render.default_pen_width()).max(ctx.render.min_pen_width());
+    plotter.set_current_line_width(pen_width, None);
+}
+
 /// `SCH_LABEL_BASE::Plot`.
 pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ctx: &PlotContext) {
+    set_label_pen_width(plotter, &label.text, ctx);
     if !background {
         let shown = label_shown_text(label, ctx);
         let points = label_shape_points(label, &shown, ctx);
@@ -377,6 +384,7 @@ fn label_field_name(name: &str) -> &str {
 /// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape. `child_page` is the page
 /// number of the pin's sheet.
 pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
+    set_label_pen_width(plotter, &pin.text, ctx);
     if background {
         return;
     }

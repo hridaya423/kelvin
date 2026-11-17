@@ -294,7 +294,7 @@ impl SchPlotSession {
     }
 
     /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
-    pub fn plot_one_sheet_svg(&self, sheet_index: usize) -> Vec<u8> {
+    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
         let ctx = self.context(sheet_index);
         let actual_page = screen_page(ctx.screen());
         let plot_page = match self.opts.page_size_select {
@@ -309,6 +309,9 @@ impl SchPlotSession {
         let scale = (plot_page.width_mils / actual_page.width_mils).min(plot_page.height_mils / actual_page.height_mils);
         plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
         plotter.base.creator = "Eeschema-SVG".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        let clock = Clock::utc_now();
+        plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot(&ctx.sheet().page_number);
         if self.opts.use_background_color && plotter.color_mode() {
             plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
@@ -322,6 +325,21 @@ impl SchPlotSession {
         plotter.end_plot();
         std::mem::take(&mut plotter.base.out)
     }
+}
+
+/// KiCad opens text plot files with mode `"wt"`, so on Windows every line feed is written as CR LF.
+fn text_mode(data: Vec<u8>) -> Vec<u8> {
+    if !cfg!(windows) {
+        return data;
+    }
+    let mut out = Vec::with_capacity(data.len() + data.len() / 16);
+    for byte in data {
+        if byte == b'\n' {
+            out.push(b'\r');
+        }
+        out.push(byte);
+    }
+    out
 }
 
 /// `SCH_PLOTTER::Plot` for a job: writes the files and returns their paths, with the session's error messages.
@@ -340,7 +358,7 @@ pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), Sc
             for index in session.plot_sheets() {
                 let name = session.unique_file_name(index);
                 let file = output_dir.join(format!("{}.svg", if name.is_empty() { "Schematic" } else { &name }));
-                let data = session.plot_one_sheet_svg(index);
+                let data = text_mode(session.plot_one_sheet_svg(index, &file));
                 std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
                 written.push(file);
             }

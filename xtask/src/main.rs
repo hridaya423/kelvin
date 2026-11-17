@@ -13,6 +13,7 @@ mod cli;
 mod drawing_sheet;
 mod project;
 mod fab;
+mod plot;
 mod sch;
 mod settings;
 
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
+        ["plot-compare", rest @ ..] => plot::compare(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

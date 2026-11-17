@@ -68,7 +68,12 @@ impl NetSettings {
             self.label_assignments.clear();
             for (net, classes) in assignments {
                 let names = self.label_assignments.entry(net.clone()).or_default();
-                for class in classes.as_array().into_iter().flatten() {
+                let classes: &[Value] = match classes {
+                    Value::Array(list) => list,
+                    Value::Null => &[],
+                    single => std::slice::from_ref(single),
+                };
+                for class in classes {
                     names.insert(class.as_str().unwrap_or_default().to_string());
                 }
             }

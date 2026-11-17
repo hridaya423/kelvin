@@ -98,11 +98,22 @@ fn registry_rows_are_well_formed_and_name_real_kicad_actions() {
         }
         assert!(names.insert(def.name), "{} twice", def.name);
     }
-    for def in QUERIES {
+    for def in QUERIES.iter().chain(VCS_QUERIES) {
         assert!(def.description.ends_with('.'), "{}", def.name);
         assert!(names.insert(def.name), "{} twice", def.name);
     }
-    let all_args = COMMANDS.iter().flat_map(|def| def.args).chain(QUERIES.iter().flat_map(|def| def.args));
+    for def in VCS_COMMANDS {
+        let (noun, verb) = def.name.split_once('.').unwrap_or_else(|| panic!("{} is not noun.verb", def.name));
+        assert!(noun == "vcs" && !verb.is_empty() && !verb.contains('.'), "{}", def.name);
+        assert!(def.description.ends_with('.'), "{}", def.name);
+        assert!(names.insert(def.name), "{} twice", def.name);
+    }
+    let all_args = COMMANDS
+        .iter()
+        .flat_map(|def| def.args)
+        .chain(QUERIES.iter().flat_map(|def| def.args))
+        .chain(VCS_QUERIES.iter().flat_map(|def| def.args))
+        .chain(VCS_COMMANDS.iter().flat_map(|def| def.args));
     for arg in all_args.filter(|arg| arg.default.is_some()) {
         assert!(Args::parse(std::slice::from_ref(arg), &json!({})).is_ok(), "the default of {} does not parse", arg.name);
     }

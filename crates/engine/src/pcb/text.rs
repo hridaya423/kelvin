@@ -527,7 +527,7 @@ impl Out<'_> {
         if !field {
             let kind = if frame.is_some() { "user" } else { "" };
             self.print(&format!("({prefix}_text {kind} {}", quote(&text.base.text)));
-            if text.locked {
+            if text.locked || self.group_locked.contains(&text.uuid) {
                 self.format_bool("locked", true);
             }
         }

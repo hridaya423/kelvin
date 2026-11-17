@@ -714,7 +714,7 @@ impl Out<'_> {
                 _ => self.format_bool("fill", false),
             }
         }
-        if shape.locked {
+        if shape.locked || self.group_locked.contains(&shape.uuid) {
             self.format_bool("locked", true);
         }
         let layers = shape.layer_set();

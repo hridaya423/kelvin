@@ -16,6 +16,7 @@ pub mod enums;
 pub mod field_justify;
 pub mod item;
 pub mod pred;
+pub mod single;
 pub mod symbol_view;
 pub mod tables;
 pub mod units;
@@ -125,7 +126,7 @@ pub fn available(cx: &Cx, item: &ItemRef) -> Vec<Listed> {
 }
 
 /// A name can occur twice in a class (a dimension's "Text" and the text's "Text"): the one that is available for the item wins, else the first.
-fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
+pub fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     let class = class_of(item.kind())?;
     let named: Vec<Listed> = properties(item.kind()).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect();
     named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())

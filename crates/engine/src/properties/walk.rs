@@ -15,7 +15,7 @@ use crate::sch::screen::{SchItem, Screen};
 
 use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
 
-fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
+pub(super) fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     match drawing {
         Drawing::Shape(s) => ItemMut::PcbShape(s),
         Drawing::Text(t) => ItemMut::PcbText(t),
@@ -47,7 +47,7 @@ fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx
 }
 
 /// The identifiers of the items whose parent group is locked: the members of a locked group, and the members of those that are groups.
-fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
+pub(super) fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
     let mut locked: HashSet<Kiid> = HashSet::new();
     let all = || groups.iter().chain(others);
     loop {
@@ -64,7 +64,7 @@ fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
 }
 
 /// The tracks and vias of a board by identifier, for the generators that own them.
-fn member_tracks(board: &Board) -> HashMap<Kiid, (Option<MemberTrack>, i32)> {
+pub(super) fn member_tracks(board: &Board) -> HashMap<Kiid, (Option<MemberTrack>, i32)> {
     board
         .tracks
         .iter()
@@ -86,7 +86,7 @@ fn member_tracks(board: &Board) -> HashMap<Kiid, (Option<MemberTrack>, i32)> {
         .collect()
 }
 
-fn generator_view(generator: &Generator, members: &HashMap<Kiid, (Option<MemberTrack>, i32)>) -> GeneratorView {
+pub(super) fn generator_view(generator: &Generator, members: &HashMap<Kiid, (Option<MemberTrack>, i32)>) -> GeneratorView {
     let found = |id: &Kiid| members.get(id);
     GeneratorView {
         track: generator.members.iter().find_map(|id| found(id).and_then(|m| m.0)),

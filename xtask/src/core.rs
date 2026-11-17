@@ -308,7 +308,7 @@ fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'s
 }
 
 /// The items of the document whose identifier names only them.
-fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
+pub(crate) fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
     for other in engine.design().documents() {
         for (_, id, _) in engine.design().entries(other) {
@@ -318,7 +318,7 @@ fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
-fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
+pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
     let ids = unique_ids(engine, doc);
     if ids.is_empty() {
         return None;
@@ -326,7 +326,10 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let roll = rng.below(24);
+    let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 36 } else { 24 });
+    if roll >= 24 {
+        return super::sch_edit::fuzz_calls(engine, doc, &ids, &mut |n| rng.below(n));
+    }
     let roll = if ids.len() < 6 && (roll < 4 || roll == 23) { 11 } else { roll };
     let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],
@@ -432,10 +435,10 @@ fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
         Rng(seed | 1)
     }
 
@@ -446,7 +449,7 @@ impl Rng {
         self.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 

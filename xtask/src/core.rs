@@ -403,8 +403,9 @@ fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
 /// A lock, unlock or toggle of up to three items, a group of two or three items, or an ungroup of a group.
 fn lock_or_group_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     let groups: Vec<String> = engine.design().pcb().groups.iter().map(|group| group.uuid.to_string()).collect();
+    let mode = ["lock", "unlock", "toggle"][rng.below(3)];
     let (command, args) = match rng.below(3) {
-        0 => ("board_item.lock", json!({ "ids": picked, "mode": ["lock", "unlock", "toggle"][rng.below(3)] })),
+        0 => ("board_item.lock", json!({ "ids": picked, "mode": mode })),
         1 if !groups.is_empty() => ("board_item.ungroup", json!({ "ids": [groups[rng.below(groups.len())]] })),
         _ => ("board_item.group", json!({ "ids": picked })),
     };
@@ -461,7 +462,7 @@ fn track_call(engine: &Engine, rng: &mut Rng) -> Call {
 /// A text on a random layer, with quotes, a second line or a cross-reference now and then.
 fn text_call(rng: &mut Rng) -> Call {
     let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
-    let text = ["KELVIN", "say \"hi\"", "two\nlines", "${R1:VALUE}", "${REFERENCE}", "a\b"][rng.below(6)];
+    let text = ["KELVIN", "say \"hi\"", "two\nlines", "${R1:VALUE}", "${REFERENCE}", "a\\b"][rng.below(6)];
     let at = [rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000];
     Call { command: "board.add_text".to_string(), args: json!({ "layer": layer, "at": at, "text": text }) }
 }

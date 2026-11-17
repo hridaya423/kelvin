@@ -55,9 +55,10 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
     assert_eq!(templates.len(), folders);
     let environment = Environment::from_process();
     let root = scratch("templates");
+    let folder = |title: &str| root.join(format!("p{}", templates.iter().position(|t| t.title == title).expect("a stock template")));
     for template in &templates {
         assert_eq!(template.error, None, "{}", template.title);
-        let file = root.join(&template.title).join("newproj.kicad_pro");
+        let file = folder(&template.title).join("newproj.kicad_pro");
         create_from_template(template, &file, &environment).unwrap_or_else(|e| panic!("{}: {e}", template.title));
         for copy in template.copies(&file).iter().filter(|c| !c.is_dir) {
             assert_eq!(std::fs::read(&copy.from).unwrap(), std::fs::read(&copy.to).unwrap(), "{}", copy.to.display());
@@ -68,7 +69,7 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
         }
         assert!(!made.iter().any(|f| f.contains("fp-info-cache") || f.starts_with("meta/")), "{}: {made:?}", template.title);
     }
-    let made = |title: &str| files_under(&root.join(title));
+    let made = |title: &str| files_under(&folder(title));
     assert_eq!(
         made("Arduino_Uno"),
         set(&[

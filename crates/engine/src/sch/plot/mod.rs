@@ -257,12 +257,14 @@ pub struct NetClassStyle {
 }
 
 impl NetClassStyle {
-    /// A project net class: widths in mils, `line_style` as `LINE_STYLE` without `DEFAULT`.
+    /// A project net class: widths in mils, `line_style` as `LINE_STYLE` without `DEFAULT`. `readNetClass` builds the class
+    /// without defaults, so a missing width is `GetWireWidth()`'s -1.
     pub fn from_net_class(net_class: &NetClass) -> NetClassStyle {
         let color = net_class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
+        let width = |mils: Option<f64>| mils.map_or(-1, |mils| crate::geom::util::ki_round(mils * MILS as f64));
         NetClassStyle {
-            wire_width: crate::geom::util::ki_round(net_class.wire_width.unwrap_or(6.0) * MILS as f64),
-            bus_width: crate::geom::util::ki_round(net_class.bus_width.unwrap_or(12.0) * MILS as f64),
+            wire_width: width(net_class.wire_width),
+            bus_width: width(net_class.bus_width),
             color,
             line_style: line_style_of(net_class.line_style.unwrap_or(0)),
         }

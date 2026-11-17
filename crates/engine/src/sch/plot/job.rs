@@ -187,6 +187,9 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         }
         let expanded = project.as_ref().map_or_else(|| name.to_string(), |project| project.environment.expand(name, true));
         let path = if Path::new(&expanded).is_absolute() { PathBuf::from(&expanded) } else { base_dir.join(&expanded) };
+        if !path.is_file() {
+            return Some(DrawingSheet::default_sheet());
+        }
         match load_drawing_sheet(&path) {
             Ok(sheet) => Some(sheet),
             Err(message) => {

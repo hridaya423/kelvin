@@ -1,0 +1,299 @@
+// Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp (LoadSimulator, StartSimulation) and
+// eeschema/sim/simulator_frame_ui.cpp (rebuildSignalsList, sortSignals, vectorNameFromSignalName, updateTrace,
+// getXAxisType, getNoiseSource, and the reports of OnSimRefresh), without the window.
+
+use std::time::Duration;
+
+use crate::sch::common::unescape_string;
+use crate::sch::lib_symbol::str_num_cmp_ignore_case;
+use crate::sch::netlist::Netlist;
+use crate::sch::netlist::spice::{
+    OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter,
+    convert_to_spice_markup,
+};
+use crate::sch::std_sort;
+use crate::sim::SimError;
+use crate::sim::generator::SpiceGenerator;
+use crate::sim::spice_value::SpiceValue;
+use crate::sim::value;
+
+use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_command, sch_text_sim_command, vector_to_signal};
+use super::ngspice::{CompatibilityMode, Ngspice, Session, SimResults};
+use super::{SimType, is_plottable, trace};
+
+/// A finished simulation: the command, the netlist that ngspice ran, the signals the circuit offers, and the results.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Simulation {
+    pub command: String,
+    pub sim_type: SimType,
+    pub options: u32,
+    pub netlist: String,
+    pub signals: Vec<String>,
+    pub results: SimResults,
+    /// The integrated noise values that a noise analysis reports, by vector.
+    pub integrated_noise: Vec<(String, f64)>,
+}
+
+/// One trace: x and y values with KiCad's trace type, and the sweep shape of a two-source DC sweep.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trace {
+    pub vector: String,
+    pub trace_type: u32,
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub sweep_count: usize,
+    pub sweep_size: usize,
+}
+
+/// One line of the operating-point report.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpPoint {
+    pub vector: String,
+    pub signal: String,
+    pub trace_type: u32,
+    pub value: f64,
+}
+
+/// The ngspice settings of a project file (`schematic.ngspice.model_mode`, default LT_PSPICE).
+pub fn project_compatibility_mode(netlist: &Netlist) -> CompatibilityMode {
+    netlist
+        .loaded
+        .project
+        .as_ref()
+        .and_then(|project| project.get("schematic.ngspice.model_mode"))
+        .and_then(|value| value.as_i64())
+        .and_then(CompatibilityMode::from_setting)
+        .unwrap_or(CompatibilityMode::LtPspice)
+}
+
+/// `SIMULATOR_FRAME::LoadSimulator` and `StartSimulation`: exports the circuit with `command` (the schematic's
+/// simulation directives when empty) and runs it. An FFT command runs on the transient analysis of the schematic.
+pub fn simulate(netlist: &Netlist, ngspice: &Ngspice, command: &str, options: u32, timeout: Option<Duration>) -> Result<Simulation, SimError> {
+    let mut exporter = SpiceExporter::new(netlist, false);
+    let sch_command = sch_text_sim_command(&mut exporter);
+    let command = if command.trim().is_empty() { sch_command.clone() } else { command.to_string() };
+    let sim_type = command_to_sim_type(&command);
+    let (circuit_command, after_run) = if sim_type == SimType::Fft {
+        if command_to_sim_type(&sch_command) != SimType::Tran {
+            return Err(SimError("You must run a TRAN simulation first; its results will be used for the fast Fourier transform.".to_string()));
+        }
+        (sch_command.clone(), command.split('\n').map(str::to_string).collect())
+    } else {
+        (command.clone(), Vec::new())
+    };
+    if circuit_command.is_empty() {
+        return Err(SimError("The schematic has no simulation command.".to_string()));
+    }
+    let text = exporter.circuit_netlist(&circuit_command, options);
+    if exporter.reporter.has_error() {
+        return Err(SimError(format!("Errors during netlist generation.\n{}", exporter.reporter.text())));
+    }
+    let mut session = Session {
+        before: project_compatibility_mode(netlist).setting_commands(),
+        netlist: text.clone(),
+        after_run,
+        input_dir: Some(netlist.loaded.project_dir.clone()),
+        timeout,
+        ..Session::default()
+    };
+    if options & OPTION_SAVE_ALL_EVENTS == 0 {
+        session.after_load = vec!["echo Command: esave none".to_string(), "esave none".to_string()];
+    }
+    let mut results = ngspice.run(&session)?;
+    let mut integrated_noise = Vec::new();
+    if sim_type == SimType::Noise {
+        for vector in results.all_vectors() {
+            let value = results.get_real_vector(&vector, Some(1)).first().copied().unwrap_or(f64::NAN);
+            integrated_noise.push((vector, value));
+        }
+        if let Some(number) = results.current_plot.strip_prefix("noise").and_then(|n| n.parse::<i64>().ok()) {
+            results.current_plot = format!("noise{}", number - 1);
+        }
+    }
+    let signals = signals(&exporter, sim_type, options);
+    Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise })
+}
+
+/// `sortSignals`: voltages first, then natural order without case.
+pub fn sort_signals(signals: &mut [String]) {
+    std_sort::sort_by(signals, |lhs, rhs| {
+        let (l, r) = (lhs.to_uppercase().starts_with('V'), rhs.to_uppercase().starts_with('V'));
+        if l != r {
+            return l;
+        }
+        str_num_cmp_ignore_case(lhs, rhs).is_lt()
+    });
+}
+
+/// `SIMULATOR_FRAME_UI::rebuildSignalsList`.
+pub fn signals(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {
+    let sim_type = if sim_type == SimType::Unknown { SimType::Tran } else { sim_type };
+    let unconnected = "unconnected-(".replace('(', "_");
+    let mut signals = Vec::new();
+    let mut add_signal = |name: String| match sim_type {
+        SimType::Ac => {
+            signals.push(format!("{name} (gain)"));
+            signals.push(format!("{name} (phase)"));
+        }
+        SimType::Sp => {
+            signals.push(format!("{name} (amplitude)"));
+            signals.push(format!("{name} (phase)"));
+        }
+        _ => signals.push(name),
+    };
+    if options & OPTION_SAVE_ALL_VOLTAGES != 0 && matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac | SimType::Fft) {
+        for net in exporter.nets() {
+            let net_name = convert_to_spice_markup(&unescape_string(net));
+            if net_name == "GND" || net_name == "0" || net_name.starts_with(&unconnected) {
+                continue;
+            }
+            add_signal(format!("V({net_name})"));
+        }
+    }
+    if options & OPTION_SAVE_ALL_CURRENTS != 0 && matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac) {
+        for (item, model) in exporter.items() {
+            for name in SpiceGenerator::new(model).current_names(item) {
+                add_signal(name);
+            }
+        }
+    }
+    if options & OPTION_SAVE_ALL_DISSIPATIONS != 0 && matches!(sim_type, SimType::Tran | SimType::Dc) {
+        for (item, model) in exporter.items() {
+            if model.get_pin_count() >= 2 {
+                add_signal(format!("P({})", SpiceGenerator::new(model).item_name(item)));
+            }
+        }
+    }
+    if sim_type == SimType::Noise {
+        add_signal("inoise_spectrum".to_string());
+        add_signal("onoise_spectrum".to_string());
+    }
+    if sim_type == SimType::Sp {
+        let mut portnums = Vec::new();
+        for (item, model) in exporter.items() {
+            if !SpiceGenerator::new(model).item_name(item).starts_with('V') {
+                continue;
+            }
+            let portnum = model.find_param("portnum").map(|param| value::to_spice(&param.value)).unwrap_or_default();
+            if !portnum.is_empty() {
+                portnums.push(portnum);
+            }
+        }
+        for portnum1 in &portnums {
+            for portnum2 in &portnums {
+                add_signal(format!("S_{portnum1}_{portnum2}"));
+            }
+        }
+    }
+    for directive in exporter.directives() {
+        for line in directive.split(['\r', '\n']).filter(|line| !line.is_empty()) {
+            let line = line.to_uppercase();
+            let Some(params) = line.strip_prefix(".SAVE").or_else(|| line.strip_prefix(".PROBE")) else { continue };
+            for param in params.split([' ', '\t']).filter(|param| !param.is_empty()) {
+                add_signal(param.to_string());
+            }
+        }
+    }
+    signals
+}
+
+/// `SIMULATOR_FRAME_UI::getXAxisType`.
+pub fn x_axis_type(sim_type: SimType) -> u32 {
+    match sim_type {
+        SimType::Ac | SimType::Sp | SimType::Fft | SimType::Noise => trace::LIN_FREQUENCY,
+        SimType::Dc => trace::SWEEP,
+        SimType::Tran => trace::TIME,
+        _ => trace::UNKNOWN,
+    }
+}
+
+/// `SIMULATOR_FRAME_UI::getNoiseSource`.
+pub fn noise_source(command: &str) -> String {
+    parse_noise_command(command).map(|noise| noise.source).unwrap_or_default()
+}
+
+/// `SIMULATOR_FRAME_UI::vectorNameFromSignalName` without user-defined signals: the vector and the trace type.
+pub fn vector_name_from_signal_name(signal: &str, sim_type: SimType, command: &str) -> (String, u32) {
+    let mut trace_type = trace::UNKNOWN;
+    if sim_type == SimType::Noise {
+        trace_type = if noise_source(command).to_uppercase().starts_with('I') { trace::CURRENT } else { trace::VOLTAGE };
+    } else {
+        match signal.to_uppercase().chars().next() {
+            Some('V') => trace_type = trace::VOLTAGE,
+            Some('I') => trace_type = trace::CURRENT,
+            Some('P') => trace_type = trace::POWER,
+            _ => {}
+        }
+    }
+    let suffixes = [(" (amplitude)", trace::SP_AMP), (" (gain)", trace::AC_GAIN), (" (phase)", trace::AC_PHASE)];
+    for (candidate, bits) in suffixes {
+        if let Some(name) = signal.strip_suffix(candidate) {
+            return (name.to_string(), trace_type | bits);
+        }
+    }
+    (signal.to_string(), trace_type)
+}
+
+/// `SIMULATOR_FRAME_UI::updateTrace` without multi-run data: the trace of `vector` in the current plot.
+pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Result<Trace, SimError> {
+    let sim_type = command_to_sim_type(&simulation.command);
+    let trace_type = (trace_type & trace::Y_AXIS_MASK) | x_axis_type(sim_type);
+    let results = &simulation.results;
+    let sim_vector = if trace_type & trace::POWER != 0 {
+        let inner = vector.split_once('(').map_or("", |(_, rest)| rest);
+        let inner = inner.rfind(')').map_or("", |at| &inner[..at]);
+        format!("{inner}:power")
+    } else {
+        vector.to_string()
+    };
+    if !is_plottable(sim_type) {
+        return Err(SimError(format!("A {} analysis has no plot.", super::type_to_name(sim_type, true))));
+    }
+    let x_axis = results.get_x_axis(sim_type);
+    let x = results.get_gain_vector(&x_axis, None);
+    let size = Some(x.len());
+    let y = match sim_type {
+        SimType::Ac if trace_type & trace::AC_GAIN != 0 => results.get_gain_vector(&sim_vector, size),
+        SimType::Ac if trace_type & trace::AC_PHASE != 0 => results.get_phase_vector(&sim_vector, size),
+        SimType::Sp if trace_type & trace::SP_AMP != 0 => results.get_gain_vector(&sim_vector, size),
+        SimType::Sp if trace_type & trace::AC_PHASE != 0 => results.get_phase_vector(&sim_vector, size),
+        SimType::Ac | SimType::Sp => return Err(SimError(format!("The signal '{vector}' needs a (gain), (amplitude) or (phase) suffix."))),
+        SimType::Dc => results.get_gain_vector(&sim_vector, None),
+        _ => results.get_gain_vector(&sim_vector, size),
+    };
+    if y.is_empty() || y.len() < x.len() {
+        return Err(SimError(format!("The simulation has no vector '{sim_vector}'.")));
+    }
+    let mut sweep_count = 1;
+    let mut sweep_size = usize::MAX;
+    if sim_type == SimType::Dc {
+        if let Some((_, source2)) = parse_dc_command(&simulation.command).filter(|(_, source2)| !source2.source.is_empty()) {
+            let steps = (source2.vend.to_double() - source2.vstart.to_double()) / source2.vincrement.to_double();
+            sweep_count = (steps.round() as i64 + 1).max(1) as usize;
+            sweep_size = x.len() / sweep_count;
+        }
+    }
+    Ok(Trace { vector: vector.to_string(), trace_type, x, y, sweep_count, sweep_size })
+}
+
+/// The operating-point report of `SIMULATOR_FRAME_UI::OnSimRefresh`.
+pub fn op_points(results: &SimResults) -> Vec<OpPoint> {
+    let mut points = Vec::new();
+    for vector in results.all_vectors() {
+        let Some(&value) = results.get_real_vector(&vector, Some(1)).first() else { continue };
+        let (trace_type, signal) = vector_to_signal(&vector);
+        points.push(OpPoint { vector, signal, trace_type, value });
+    }
+    points
+}
+
+/// The value column of the operating-point report: `SPICE_VALUE::ToSpiceString` and the unit.
+pub fn op_point_text(point: &OpPoint) -> String {
+    let unit = match point.trace_type {
+        trace::VOLTAGE => "V",
+        trace::CURRENT => "A",
+        trace::POWER => "W",
+        _ => "?",
+    };
+    format!("{}{unit}", SpiceValue::new(point.value, crate::sim::spice_value::PFX_NONE).to_spice_string())
+}

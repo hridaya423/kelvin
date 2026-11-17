@@ -22,7 +22,19 @@ use crate::sim::{Reporter, Severity, SimError};
 use super::Netlist;
 use super::base::SymbolRef;
 
+pub const OPTION_ADJUST_INCLUDE_PATHS: u32 = 0x0010;
+pub const OPTION_ADJUST_PASSIVE_VALS: u32 = 0x0020;
+pub const OPTION_SAVE_ALL_VOLTAGES: u32 = 0x0040;
+pub const OPTION_SAVE_ALL_CURRENTS: u32 = 0x0080;
+pub const OPTION_SAVE_ALL_DISSIPATIONS: u32 = 0x0100;
 pub const OPTION_SIM_COMMAND: u32 = 0x0400;
+pub const OPTION_SAVE_ALL_EVENTS: u32 = 0x0800;
+pub const OPTION_DEFAULT_FLAGS: u32 = OPTION_ADJUST_INCLUDE_PATHS
+    | OPTION_ADJUST_PASSIVE_VALS
+    | OPTION_SAVE_ALL_VOLTAGES
+    | OPTION_SAVE_ALL_CURRENTS
+    | OPTION_SAVE_ALL_DISSIPATIONS
+    | OPTION_SAVE_ALL_EVENTS;
 
 const DIRECTIVES: [&str; 38] = [
     ".AC", ".CONTROL", ".CSPARAM", ".DISTO", ".DC", ".ELSE", ".ELSEIF", ".END", ".ENDC", ".ENDIF", ".ENDS", ".FOUR", ".FUNC",
@@ -50,6 +62,7 @@ pub struct SpiceExporter<'n, 'a> {
     directives: Vec<String>,
     raw_includes: BTreeSet<String>,
     model_names: HashSet<String>,
+    nets: BTreeSet<String>,
     ports: Option<BTreeMap<String, PortInfo>>,
     pub reporter: Reporter,
 }
@@ -140,6 +153,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             directives: Vec::new(),
             raw_includes: BTreeSet::new(),
             model_names: HashSet::new(),
+            nets: BTreeSet::new(),
             ports: model.then(BTreeMap::new),
             reporter: Reporter::default(),
         }
@@ -156,19 +170,47 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.n.graph.item_orders[screen].iter().map(|&index| (index, &items[index])).collect()
     }
 
-    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`.
+    /// `NETLIST_EXPORTER_SPICE::WriteNetlist`: the netlist that an export writes.
     pub fn write_netlist(&mut self, options: u32) -> String {
+        self.do_write_netlist(None, options)
+    }
+
+    /// `SPICE_CIRCUIT_MODEL::GetNetlist`: the netlist that the simulator loads, with `sim_command` in place of the
+    /// schematic's simulation command when it is not empty.
+    pub fn circuit_netlist(&mut self, sim_command: &str, options: u32) -> String {
+        self.do_write_netlist(Some(sim_command), options)
+    }
+
+    pub fn items(&self) -> &[(SpiceItem, SimModel)] {
+        &self.items
+    }
+
+    pub fn directives(&self) -> &[String] {
+        &self.directives
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::GetNets`.
+    pub fn nets(&self) -> &BTreeSet<String> {
+        &self.nets
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`, with `circuit_command` set when `SPICE_CIRCUIT_MODEL` calls it.
+    fn do_write_netlist(&mut self, circuit_command: Option<&str>, options: u32) -> String {
+        self.raw_includes.clear();
         self.read_schematic_and_libraries();
         let mut out = String::new();
         self.write_head(&mut out);
-        self.write_includes(&mut out);
+        self.write_includes(&mut out, options);
         for (item, model) in &self.items {
             if model.is_enabled() {
                 out.push_str(&SpiceGenerator::new(model).model_line(item));
             }
         }
         if !self.items.is_empty() {
-            self.write_directives(&mut out, options);
+            match circuit_command {
+                Some(command) => self.write_circuit_directives(&mut out, command, options),
+                None => self.write_directives(&mut out, options),
+            }
         }
         for (item, model) in &self.items {
             if model.is_enabled() {
@@ -225,9 +267,12 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
     }
 
     /// `NETLIST_EXPORTER_SPICE::ReadSchematicAndLibraries`.
-    fn read_schematic_and_libraries(&mut self) {
+    pub fn read_schematic_and_libraries(&mut self) {
         self.read_ports();
         self.read_directives();
+        self.nets.clear();
+        self.items.clear();
+        self.model_names.clear();
         let mut ref_names = HashSet::new();
         let mut nc_counter = 1;
         let mut references_found = HashSet::new();
@@ -304,6 +349,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
         for pin in &pins {
             let net_name = self.generate_item_pin_net_name(&pin.net_name, nc_counter);
+            self.nets.insert(net_name.clone());
             item.pin_net_names.push(net_name);
         }
         read_node_pattern(&mut item)?;
@@ -375,7 +421,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
     }
 
     /// `NETLIST_EXPORTER_SPICE::ReadDirectives`: the texts that hold a SPICE directive or a coupling line.
-    fn read_directives(&mut self) {
+    pub fn read_directives(&mut self) {
         let d = self.n.design;
         self.directives.clear();
         for sheet in self.sheet_list() {
@@ -394,7 +440,8 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    fn write_includes(&self, out: &mut String) {
+    /// `NETLIST_EXPORTER_SPICE::writeIncludes` and `writeInclude`.
+    fn write_includes(&self, out: &mut String, options: u32) {
         let paths = self
             .lib_mgr
             .libraries
@@ -404,12 +451,49 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             .chain(self.raw_includes.iter());
         for path in paths {
             let expanded = self.lib_mgr.expand(path).replace('\\', "/");
-            out.push_str(&format!(".include \"{expanded}\"\n"));
+            let full_path = if options & OPTION_ADJUST_INCLUDE_PATHS != 0 {
+                match self.lib_mgr.resolve_file(&expanded) {
+                    resolved if resolved.is_empty() => expanded,
+                    resolved => resolved.replace('\\', "/"),
+                }
+            } else {
+                expanded
+            };
+            out.push_str(&format!(".include \"{full_path}\"\n"));
         }
     }
 
-    /// `NETLIST_EXPORTER_SPICE::WriteDirectives` without the save options, which no export job sets.
+    /// `SPICE_CIRCUIT_MODEL::WriteDirectives`: an FFT command goes into a control block.
+    fn write_circuit_directives(&self, out: &mut String, sim_command: &str, mut options: u32) {
+        if sim_command.is_empty() {
+            options |= OPTION_SIM_COMMAND;
+        }
+        self.write_directives(out, options);
+        if !sim_command.is_empty() {
+            if crate::sim::simulator::circuit_model::command_to_sim_type(sim_command) == crate::sim::simulator::SimType::Fft {
+                out.push_str(&format!(".control\n{sim_command}\n.endc\n"));
+            } else {
+                out.push_str(&format!("{sim_command}\n"));
+            }
+        }
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::WriteDirectives`.
     fn write_directives(&self, out: &mut String, options: u32) {
+        if options & OPTION_SAVE_ALL_VOLTAGES != 0 {
+            out.push_str(".save all\n");
+        }
+        if options & OPTION_SAVE_ALL_CURRENTS != 0 {
+            out.push_str(".probe alli\n");
+        }
+        if options & OPTION_SAVE_ALL_DISSIPATIONS != 0 {
+            for (item, model) in &self.items {
+                let item_name = SpiceGenerator::new(model).item_name(item);
+                if model.get_pin_count() >= 2 && !item_name.is_empty() && !item_name.starts_with('A') {
+                    out.push_str(&format!(".probe p({item_name})\n"));
+                }
+            }
+        }
         for directive in &self.directives {
             let sim_command = directive.starts_with('.') && {
                 let candidate = directive.to_uppercase();

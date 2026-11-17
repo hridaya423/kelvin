@@ -155,7 +155,7 @@ fn toggle(s: &mut State, row: Option<Row>) {
     }
 }
 
-fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, row: Option<Row>) -> El {
+fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, target: Option<Row>) -> El {
     let c = &s.theme.c;
     let mark = el().size(14.0, 14.0)
         .center()
@@ -177,7 +177,7 @@ fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, row: O
         .cursor(Cursor::Pointer)
         .role("checkbox")
         .checked(on)
-        .on_press(move |s: &mut State| toggle(s, row))
+        .on_press(move |s: &mut State| toggle(s, target))
         .child(mark)
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
 }
@@ -197,7 +197,7 @@ pub fn view(s: &State, now: f64) -> El {
         .key("selection-filter")
         .pin(None, Some(space::EDGE + space::CONTROL + 8.0), Some(space::EDGE), None)
         .w(FILTER_W)
-        .p(4.0)
+        .padding(4.0)
         .transition(motion::rise(motion::MODERATE, motion::FAST_EXIT, -4.0))
         .child(super::super::chrome::group_label(c, "Selection Filter"))
         .child(check_row(s, "filter-all".into(), "All items", all, false, None))

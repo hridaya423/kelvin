@@ -5,6 +5,7 @@
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::common::FillType;
 use kelvin_engine::sch::erc::describe::{Units, ellipsize_menu_text};
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::items::LineLayer;
@@ -207,7 +208,7 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
                 }
                 SchItem::Line(_) | SchItem::Text(_) | SchItem::TextBox(_) | SchItem::Label(_) => h.distance,
                 SchItem::Shape(shape) => {
-                    dominating = shape.fill.is_filled();
+                    dominating = matches!(shape.fill.kind, FillType::Outline | FillType::Color | FillType::Background);
                     h.distance
                 }
                 SchItem::Symbol(_) if contains(h.bounds, at, 0) => f64::from(center(h.bounds).x - at.x).hypot(f64::from(center(h.bounds).y - at.y)),

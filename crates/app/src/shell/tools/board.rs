@@ -406,7 +406,6 @@ pub fn kind(board: &Board, item: ItemId) -> BoardKind {
 pub fn locked(board: &Board, item: ItemId) -> bool {
     let own = match item.view(board) {
         ItemRef::Footprint(fp) => fp.locked,
-        ItemRef::Pad(pad) => pad.locked,
         ItemRef::Track(track) => track.locked,
         ItemRef::Via(via) => via.locked,
         ItemRef::Zone(zone) => zone.locked,
@@ -419,7 +418,7 @@ pub fn locked(board: &Board, item: ItemId) -> bool {
         ItemRef::ReferenceImage(image) => image.locked,
         ItemRef::Barcode(barcode) => barcode.locked,
         ItemRef::Point(point) => point.locked,
-        ItemRef::Dimension(dimension) => dimension.locked,
+        ItemRef::Dimension(dimension) => dimension.text.locked,
         _ => false,
     };
     own || item.parent_footprint().is_some_and(|f| board.footprints[f].locked)

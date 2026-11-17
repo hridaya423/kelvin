@@ -139,7 +139,7 @@ fn entry(s: &State, choice: Choice, label: String, cap: Option<String>) -> El {
             }
         })
         .on_press(move |s: &mut State| choose(s, choice))
-        .child(text(label).font(ty::LABEL).color(c.ink).ellipsis())
+        .child(text(label).font(ty::LABEL).color(c.ink).truncate())
         .child(spacer())
         .children(cap.map(|k| caps(c, &[k])))
 }
@@ -159,7 +159,7 @@ pub fn view(s: &State, menu: &Menu) -> El {
         .key("clarify")
         .pin(Some(x), Some(y), None, None)
         .w(MENU_W)
-        .p(4.0)
+        .padding(4.0)
         .role("menu")
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .child(items)

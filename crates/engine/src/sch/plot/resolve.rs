@@ -268,7 +268,7 @@ impl PlotContext<'_> {
         reference
     }
 
-    fn symbol_variant(&self, symbol: &Symbol) -> Option<&crate::sch::symbol::Variant> {
+    fn symbol_variant<'s>(&self, symbol: &'s Symbol) -> Option<&'s crate::sch::symbol::Variant> {
         if self.variant().is_empty() {
             return None;
         }

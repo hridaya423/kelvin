@@ -302,7 +302,7 @@ pub fn plot_table(plotter: &mut dyn Plotter, table: &Table, background: bool, ct
     let cell = |row: i32, col: i32| &table.cells[(row * cols + col) as usize];
     let angle = text_angle(&cell(0, 0).text);
     let color_mode = plotter.color_mode();
-    let mut border = |plotter: &mut dyn Plotter, a: V2, b: V2, stroke: &Stroke| {
+    let border = |plotter: &mut dyn Plotter, a: V2, b: V2, stroke: &Stroke| {
         let mut line_width = stroke.width;
         if line_width == 0 {
             line_width = ctx.settings.default_line_width;

@@ -13,8 +13,8 @@ use crate::plot::drawing_sheet::plot_drawing_sheet;
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
-use crate::project::open::{Project, user_settings_dir};
-use crate::sch::hierarchy::{LoadError, Schematic, load_schematic, load_top_level_sheets};
+use crate::project::{Project, user_settings_dir};
+use crate::sch::hierarchy::{LoadError, Schematic, load_schematic, load_top_level_sheets, project_top_level_sheets};
 use crate::sch::screen::Screen;
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
@@ -96,18 +96,20 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let project_name = root_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let schematic = match &project {
-        Some(project) if project.root_schematics.len() > 1 => {
-            let files: Vec<(PathBuf, crate::kiid::Kiid)> = project
-                .file
-                .top_level_sheets()
-                .into_iter()
-                .map(|sheet| (project_file.parent().unwrap_or(Path::new("")).join(sheet.filename), sheet.uuid))
-                .collect();
+        Some(project) => {
+            let dir = project_file.parent().unwrap_or(Path::new(""));
+            let json = std::fs::read_to_string(&project_file).unwrap_or_default();
+            let sheets = project_top_level_sheets(&json, dir, &project.name);
+            let named = sheets.iter().any(|sheet| dir.join(&sheet.file_name) == root_file);
+            let files: Vec<(PathBuf, crate::kiid::Kiid)> = if sheets.len() > 1 && named {
+                sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.exists()).collect()
+            } else {
+                vec![(root_file.clone(), crate::kiid::Kiid::NIL)]
+            };
             load_top_level_sheets(&files, &project.name)
         }
-        _ => load_schematic(&root_file, if project.is_some() { &project_name } else { "" }),
+        None => load_schematic(&root_file, ""),
     }
     .map_err(SchPlotError::Load)?;
 
@@ -144,7 +146,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     let mut errors = Vec::new();
     let mut drawing_sheet = None;
     let base_dir = root_file.parent().unwrap_or(Path::new("")).to_path_buf();
-    let mut try_sheet = |name: &str, errors: &mut Vec<String>| -> Option<DrawingSheet> {
+    let try_sheet = |name: &str, errors: &mut Vec<String>| -> Option<DrawingSheet> {
         if name.is_empty() {
             return Some(DrawingSheet::default_sheet());
         }

@@ -1,20 +1,17 @@
 // Port of KiCad 10.0.8 common/local_history.cpp and common/history_lock.cpp: the snapshots of a project in the Git
 // repository `<project>/.history`. The Git directory is `.history/.git` and the working directory is the project.
-//
-// Not ported, with the reason: the saver registry and the autosave files of the zip backup format
-// (`RegisterSaver`, `RunRegisteredSaversAndCommit`, `RunRegisteredSaversAsAutosaveFiles`, `FindStaleAutosaveFiles`,
-// `CollectAutosaveFilePairs`, `RemoveAutosaveFiles`) serve the editor frames of the application; the size limit
-// (`EnforceSizeLimit`) rebuilds the pack files with libgit2's pack builder.
+// The saver registry and the autosave files are in `history_savers`, the size limit in `history_limit`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::history::format_commit_date;
+use super::history_config::{HistoryConfig, local_history_dir};
 use super::{Git, Repo, VcsError};
 
-const AUTHOR_NAME: &str = "KiCad";
-const AUTHOR_EMAIL: &str = "noreply@kicad.org";
+pub(super) const AUTHOR_NAME: &str = "KiCad";
+pub(super) const AUTHOR_EMAIL: &str = "noreply@kicad.org";
 const STALE_LOCK_SECONDS: u64 = 300;
 const BACKUPS_SUFFIX: &str = "-backups";
 
@@ -44,17 +41,18 @@ pub struct Snapshot {
 /// The local history of one project directory.
 #[derive(Debug, Clone)]
 pub struct LocalHistory {
-    project: PathBuf,
-    history: PathBuf,
-    git: Git,
+    pub(super) project: PathBuf,
+    pub(super) history: PathBuf,
+    pub(super) git: Git,
+    pub(super) config: HistoryConfig,
 }
 
 /// `HISTORY_LOCK_MANAGER`: the lock file `.history/.repo.lock`, removed when it is older than five minutes, and
 /// removed again when the guard drops.
-struct HistoryLock(PathBuf);
+pub(super) struct HistoryLock(PathBuf);
 
 impl HistoryLock {
-    fn acquire(history: &Path) -> Result<HistoryLock, String> {
+    pub(super) fn acquire(history: &Path) -> Result<HistoryLock, String> {
         let path = history.join(".repo.lock");
         let age = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok());
         if age.is_some_and(|age| age > Duration::from_secs(STALE_LOCK_SECONDS)) {
@@ -74,7 +72,7 @@ impl Drop for HistoryLock {
 }
 
 /// `isProjectDirectory`: the directory exists and holds a `.kicad_pro` file.
-fn is_project_directory(path: &Path) -> bool {
+pub(super) fn is_project_directory(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|entries| entries.flatten().any(|entry| entry.path().extension().is_some_and(|ext| ext == "kicad_pro") && entry.path().is_file()))
 }
 
@@ -92,7 +90,7 @@ fn is_kicad_project_file(name: &str) -> bool {
 }
 
 /// `collectProjectFiles`: the KiCad files of the project, without nested projects and without symbolic links.
-fn collect_project_files(project: &Path) -> Vec<PathBuf> {
+pub(super) fn collect_project_files(project: &Path) -> Vec<PathBuf> {
     fn collect(path: &Path, top_level: bool, files: &mut Vec<PathBuf>) {
         if !top_level && is_project_directory(path) {
             return;
@@ -123,14 +121,20 @@ fn unix_now() -> Duration {
 }
 
 impl LocalHistory {
-    /// The history in `<project>/.history`.
+    /// The history in `<project>/.history`, with the default settings.
     pub fn new(project: &Path) -> LocalHistory {
-        LocalHistory::at(project, &project.join(".history"))
+        LocalHistory::with_config(project, HistoryConfig::default())
     }
 
-    /// The history in another directory, as the user-directory backup location puts it.
+    /// The history in the directory that the settings name (`GetLocalHistoryDirForPath`).
+    pub fn with_config(project: &Path, config: HistoryConfig) -> LocalHistory {
+        let history = local_history_dir(&config, project);
+        LocalHistory { project: project.to_path_buf(), git: Git::with_git_dir(&history.join(".git"), project), history, config }
+    }
+
+    /// The history in another directory.
     pub fn at(project: &Path, history: &Path) -> LocalHistory {
-        LocalHistory { project: project.to_path_buf(), history: history.to_path_buf(), git: Git::with_git_dir(&history.join(".git"), project) }
+        LocalHistory { project: project.to_path_buf(), history: history.to_path_buf(), git: Git::with_git_dir(&history.join(".git"), project), config: HistoryConfig::default() }
     }
 
     /// `LOCAL_HISTORY::HistoryExists`.
@@ -143,6 +147,9 @@ impl LocalHistory {
     pub fn init(&self) -> bool {
         if !is_project_directory(&self.project) {
             return false;
+        }
+        if !self.config.enabled {
+            return true;
         }
         if !self.history.is_dir() && std::fs::create_dir_all(&self.history).is_err() {
             return false;
@@ -179,7 +186,7 @@ impl LocalHistory {
     /// `commitSnapshotWithLock`: stages the files that differ from the history, forced past the ignore rules, and
     /// commits when the tree changed. The message is `<title>: N files changed` and one `path added/deleted/updated`
     /// line for each changed file, where `updated` counts the lines that changed and the other two the rest.
-    fn commit_snapshot_locked(&self, files: &[PathBuf], title: &str) -> SnapshotResult {
+    pub(super) fn commit_snapshot_locked(&self, files: &[PathBuf], title: &str) -> SnapshotResult {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -233,7 +240,7 @@ impl LocalHistory {
 
     /// `LOCAL_HISTORY::CommitSnapshot`: no file is a success that does nothing.
     pub fn commit_snapshot(&self, files: &[PathBuf], title: &str) -> bool {
-        if files.is_empty() {
+        if files.is_empty() || !self.config.enabled {
             return true;
         }
         if !self.init() {
@@ -244,7 +251,7 @@ impl LocalHistory {
 
     /// `LOCAL_HISTORY::CommitFullProjectSnapshot`: every KiCad file of the project.
     pub fn commit_full_project_snapshot(&self, title: &str) -> bool {
-        if !is_project_directory(&self.project) {
+        if !is_project_directory(&self.project) || !self.config.enabled {
             return false;
         }
         let files = collect_project_files(&self.project);
@@ -260,7 +267,7 @@ impl LocalHistory {
     }
 
     /// `tagSaveAtHead`: the tag `Save_<type>_N` with the first free N, and `Last_Save_<type>` moved to HEAD.
-    fn tag_save_at_head(&self, file_type: &str) -> bool {
+    pub(super) fn tag_save_at_head(&self, file_type: &str) -> bool {
         let Some(head) = self.git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string()) else { return false };
         let mut number = 1;
         let tag = loop {
@@ -278,6 +285,9 @@ impl LocalHistory {
 
     /// `LOCAL_HISTORY::TagSave`.
     pub fn tag_save(&self, file_type: &str) -> bool {
+        if !self.config.enabled {
+            return true;
+        }
         if !is_project_directory(&self.project) {
             return false;
         }
@@ -304,6 +314,9 @@ impl LocalHistory {
     /// `LOCAL_HISTORY::CommitDuplicateOfLastSave`: a commit on HEAD with the tree of `Last_Save_<type>`, which the
     /// tag then moves to. An empty message becomes `Discard unsaved <type>`.
     pub fn commit_duplicate_of_last_save(&self, file_type: &str, message: &str) -> bool {
+        if !self.config.enabled {
+            return true;
+        }
         if !is_project_directory(&self.project) {
             return false;
         }

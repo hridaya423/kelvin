@@ -7,6 +7,7 @@ pub mod convert_basic_shapes_to_polygon;
 pub mod corner_operations;
 pub mod corner_strategy;
 pub mod direction45;
+pub mod distribute;
 pub mod eda_angle;
 pub mod geometry_utils;
 pub mod half_line;

@@ -4,6 +4,12 @@ Stream: import-easyeda. Branch `t3/import-easyeda`. Build directory `C:/kelvin-b
 
 Brief: `docs/briefs/wave5.md`, section `import-easyeda`. Slices: (1) EasyEDA Std board and schematic, (2) EasyEDA Pro.
 
+## Paused 2026-11-17 20:52 (machine at its memory limit)
+
+- Last: read all of `eeschema/sch_io/easyeda/` (`sch_io_easyeda.cpp`, `sch_easyeda_parser.cpp`) and Kelvin's `sch` model (`screen.rs`, `symbol.rs`, `lib_symbol.rs`, `field.rs`, `label.rs`, `text.rs`, `common.rs`); no schematic code written yet. The corpus schematic has one SVG `Pimage` in a symbol; Kelvin has no SVG importer (nanosvg, `SVG_IMPORT_PLUGIN`), so images stay open.
+- Next: write `import/easyeda/sch_parser.rs` (`SCH_EASYEDA_PARSER`) and `sch.rs` (`FindSchFileInStream`, `LoadSchematic`, `EnumerateSymbolLib`, `LoadSymbol`), then a schematic gate (re-read and re-save byte-identical, item counts against the source), because `kicad-cli` reads no foreign schematic.
+- First command on resume: `git merge dev-next`, then `CARGO_TARGET_DIR=C:/kelvin-build/target-import-easyeda TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo build -j 4 -p kelvin-engine -p xtask`.
+
 ## Gate
 
 `cargo xtask import-easyeda oracle` runs `kicad-cli pcb import` three times on a private copy of each file of `qa/data/pcbnew/plugins/easyeda` and `easyedapro` (`.json`, `.zip`, `.epro`, `.efoo`). `cargo xtask import-easyeda [filter]` imports each file with Kelvin, saves it with `write_board`, and compares.

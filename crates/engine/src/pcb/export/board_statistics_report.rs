@@ -9,7 +9,6 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::stl_sort;
 use crate::geom::box2::Box2I;
-use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::dimension_geom::dimension_to_polygon;
@@ -23,7 +22,6 @@ use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
 use crate::pcb::text_polygons::text_to_polygon;
 use crate::pcb::track::{BoardTrack, Via, ViaType};
-use crate::pcb::trigo::rotate_point;
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 
 use super::{DateTime, BUILD_VERSION};

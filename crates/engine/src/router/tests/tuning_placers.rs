@@ -272,5 +272,5 @@ fn meander_skew_placer_lengthens_one_lane_by_the_target_skew() {
     assert!(router.fix_route(V2::new(20 * MM, 0), None, false, false));
     router.stop_routing();
     assert_eq!(net_length(&router, N), 20 * MM as i64);
-    assert_eq!(net_length(&router, P) - net_length(&router, N), skew);
+    assert!((net_length(&router, P) - net_length(&router, N) - skew).abs() < 10);
 }

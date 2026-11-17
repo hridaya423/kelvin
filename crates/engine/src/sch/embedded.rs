@@ -1,0 +1,129 @@
+// Port of KiCad 10.0.8 common/embedded_files.cpp (EMBEDDED_FILES_PARSER::ParseEmbedded, WriteEmbeddedFiles).
+
+use std::collections::BTreeMap;
+
+use crate::sexpr::{List, Writer};
+
+use super::read::{R, expect_list, parse_err, string_arg, token};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbeddedFileType {
+    Datasheet,
+    Font,
+    Model,
+    Worksheet,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedFile {
+    pub name: String,
+    pub kind: EmbeddedFileType,
+    /// The zstd-compressed, base64-encoded content as the file stores it.
+    pub compressed_encoded_data: String,
+    pub data_hash: String,
+}
+
+/// Keyed by file name, as KiCad's `std::map` keeps them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EmbeddedFiles(pub BTreeMap<String, EmbeddedFile>);
+
+pub fn parse_embedded(list: &List<'_>, files: &mut EmbeddedFiles) -> R<()> {
+    for node in list.args() {
+        let file_list = expect_list(node)?;
+        if file_list.name() != "file" {
+            return Err(parse_err(file_list.span.start, "Expecting file"));
+        }
+        let mut file: Option<EmbeddedFile> = None;
+        for node in file_list.args() {
+            let entry = expect_list(node)?;
+            let need_file = |file: &Option<EmbeddedFile>| {
+                if file.is_none() { Err(parse_err(entry.span.start, "Expecting name")) } else { Ok(()) }
+            };
+            match entry.name() {
+                "checksum" => {
+                    need_file(&file)?;
+                    file.as_mut().expect("checked").data_hash = string_arg(entry, 0)?;
+                }
+                "data" => {
+                    need_file(&file)?;
+                    let mut data = String::new();
+                    for node in entry.args() {
+                        let Some(atom) = node.as_atom() else {
+                            return Err(parse_err(node.span().start, "Expecting base64 file data"));
+                        };
+                        data.push_str(&atom.text());
+                    }
+                    let data = data.strip_prefix('|').unwrap_or(&data);
+                    let data = data.strip_suffix('|').unwrap_or(data);
+                    file.as_mut().expect("checked").compressed_encoded_data = data.to_string();
+                }
+                "name" => {
+                    file = Some(EmbeddedFile {
+                        name: string_arg(entry, 0)?,
+                        kind: EmbeddedFileType::Other,
+                        compressed_encoded_data: String::new(),
+                        data_hash: String::new(),
+                    });
+                }
+                "type" => {
+                    need_file(&file)?;
+                    file.as_mut().expect("checked").kind = match entry.args().first().and_then(token) {
+                        Some("datasheet") => EmbeddedFileType::Datasheet,
+                        Some("font") => EmbeddedFileType::Font,
+                        Some("model") => EmbeddedFileType::Model,
+                        Some("worksheet") => EmbeddedFileType::Worksheet,
+                        Some("other") => EmbeddedFileType::Other,
+                        _ => return Err(parse_err(entry.span.start, "Expecting datasheet, font, model, worksheet or other")),
+                    };
+                }
+                _ => return Err(parse_err(entry.span.start, "Expecting checksum, data or name")),
+            }
+        }
+        if let Some(file) = file {
+            files.0.insert(file.name.clone(), file);
+        }
+    }
+    Ok(())
+}
+
+pub fn write_embedded(w: &mut Writer, files: &EmbeddedFiles, write_data: bool) {
+    const MIME_BASE64_LENGTH: usize = 76;
+    w.open("embedded_files");
+    for file in files.0.values() {
+        if file.compressed_encoded_data.is_empty() {
+            continue;
+        }
+        w.open("file");
+        w.open("name").string(&file.name).close();
+        let kind = match file.kind {
+            EmbeddedFileType::Datasheet => "datasheet",
+            EmbeddedFileType::Font => "font",
+            EmbeddedFileType::Model => "model",
+            EmbeddedFileType::Worksheet => "worksheet",
+            EmbeddedFileType::Other => "other",
+        };
+        w.open("type").sym(kind).close();
+        if write_data {
+            w.open("data");
+            let data = file.compressed_encoded_data.as_bytes();
+            let mut first = 0;
+            while first < data.len() {
+                let length = (data.len() - first).min(MIME_BASE64_LENGTH);
+                let chunk = std::str::from_utf8(&data[first..first + length]).expect("base64 is ASCII");
+                let lead = if first == 0 { "|" } else { "" };
+                let tail = if data.len() - first == length { "|" } else { "" };
+                w.raw(&format!("{lead}{chunk}{tail}"));
+                first += MIME_BASE64_LENGTH;
+            }
+            w.close();
+        }
+        w.open("checksum").string(&file.data_hash).close();
+        w.close();
+    }
+    w.close();
+}
+
+pub fn clear_embedded_fonts(files: &mut EmbeddedFiles) {
+    files.0.retain(|_, file| file.kind != EmbeddedFileType::Font);
+}

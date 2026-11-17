@@ -477,9 +477,13 @@ pub fn check() -> ExitCode {
         rules += 1;
         println!("InheritsAfter extra in Kelvin: {key:?}");
     }
+    let incomplete = properties::incomplete();
+    for (class, name, note) in &incomplete {
+        println!("incomplete {class}.{name}: {note}");
+    }
     println!(
         "properties missing: {missing}, extra: {extra}; Mask/Override/Replace/Inherits differences: {rules}; incomplete getters or setters: {}",
-        properties::incomplete().len()
+        incomplete.len()
     );
     if missing + extra + rules == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

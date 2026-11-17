@@ -12,6 +12,10 @@ Done in slice 2:
 - `core/sch_drag/split.rs`: `wire.break` (`eeschema.InteractiveEdit.breakWire`) and `wire.slice` (`eeschema.InteractiveEdit.slice`), `preprocessBreakOrSliceSelection` with `BreakSegment`, then the BREAK or SLICE mode of the same motion: no orthogonal bends in either mode, no drag items and no dangling trim for a slice.
 - Tests: `core/sch_drag/tests.rs`, 6 cases derived from the source (a bend at a no-connect, a slide of a wire in the move direction, a new wire from a junction to a dragged label, a break with a moved corner, a break in place that merges again, a slice with a gap). All pass.
 - core-fuzz: `fuzz_calls` has `item.drag`, `wire.break`, and `wire.slice` (one roll of 22; a third of it breaks or slices).
+- `symbol.place_unit` in `core/sch_symbol.rs` (`eeschema.InteractiveDrawing.placeNextSymbolUnit`): `SCH_DRAWING_TOOLS::PlaceNextSymbolUnit` with `GetUnplacedUnitsForSymbol`. The copy gets the first unplaced unit (or a named unplaced one) on every instance, the source's reference on the current sheet, the automatic field placement, and the cleanup of `TrimOverLappingWires` and `AddJunctionsIfNeeded`.
+- `annotation.increment` in `core/sch_annotate.rs` (`eeschema.EditorControl.incrementAnnotations`): `SCH_EDIT_FRAME::IncrementAnnotations`. Each reference with the start's prefix and a number at or above the start's number gets the number plus the increment (1 to 64), on the current sheet or on all sheets. The field text changes only on the current sheet, as in KiCad.
+- `core/sch_point_editor.rs`: `shape.add_corner` and `shape.remove_corner` (`eeschema.PointEditor.addCorner`, `removeCorner`), for a graphic polyline (open) and a rule area (closed). Three tests in the file.
+- core-fuzz: `symbol.place_unit` shares the body style arm; `annotation.increment` shares the annotation arm; the corner commands take half of the shape arm.
 
 Decisions for the drag:
 
@@ -24,6 +28,12 @@ Decisions for the drag:
 - The new segments of `orthoLineDrag` lose `IS_NEW` at the start of `finalizeMoveOperation` (`ClearEditFlags`), so `trimDanglingLines` removes only the new wires of `getConnectedDragItems`.
 - `AddJunctionsIfNeeded` skips a line of the selection copy that `TrimOverLappingWires` removed; KiCad still reads the removed line's points.
 - `wire.break` and `wire.slice` refuse an item that is not a line, where KiCad keeps the selection and moves it. `at` is used for one line only, as KiCad uses the cursor only for one line.
+
+Decisions for the other slice 2 commands:
+
+- `symbol.place_unit` gives the copy a new uuid. KiCad's `Duplicate` keeps the uuid, and the next load of the file gives the second item a new one.
+- `annotation.increment` refuses a start reference without a number. KiCad's action does nothing then.
+- `shape.add_corner` does not enforce `addCornerCondition`'s hit test on the outline: the command names the shape, so the point can be anywhere. `shape.remove_corner` removes the first corner at the point, where KiCad removes the corner under the cursor.
 
 ## Slice 1 (2026-11-17)
 
@@ -65,9 +75,9 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 2. Duplicate and paste with KiCad's re-annotation (`duplicate`, `updatePastedSymbol`, `updatePastedSheet`). `item.add` keeps the pasted references now.
 3. The legacy-root save loss (see "Surprises"; open, owned by sch-io and engine-core): a save of an edited schematic from before 20221002 loses its page numbers and symbol instances.
 4. Fields as addressable items: field rotate, justification, and the manual field autoplace (`autoplaceFields`).
-5. The point editor (`sch_point_editor.cpp`): corner add and remove, shape and wire end edits.
+5. The point editor (`sch_point_editor.cpp`): corner add and remove are done in slice 2; shape and wire end edits remain.
 6. A query of the items of a connection, for `SelectNode` and `SelectConnection`.
-7. Symbol change and update from the library (`changeSymbols`, `updateSymbols`), `placeNextSymbolUnit`, `incrementAnnotations`.
+7. Symbol change and update from the library (`changeSymbols`, `updateSymbols`). `placeNextSymbolUnit` and `incrementAnnotations` are done in slice 2.
 8. Sheet pin sync (`syncSheetPins`, `syncAllSheetsPins`, `autoplaceAllSheetPins`), and pin and label swaps.
 9. Tables, images, rule areas, text and text box conversions, net class assignment, footprint assignment.
 10. The oracle's 2,000 sequences: 749 ran (seed 2: 100; seed 3: 350; seed 4: 299), before the `dev` merge. Each difference has a cause in "Gate numbers": an R-tree tie or the netlist port (sch-connectivity), the instances of a pasted sheet (fixed in d2b0a92), or the legacy-root save loss (open). 4-299 to 4-349 and seeds 5 to 8 remain.
@@ -122,7 +132,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 
 ## Command table
 
-Counts on 2026-11-17, in slice 2: 38 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 33 of this stream). They bind 54 of the 226 actions of `docs/parity/03-actions-sch.md`: 30 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 24 of the 97 unassigned rows. 172 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
+Counts on 2026-11-17, in slice 2: 42 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 37 of this stream). They bind 58 of the 226 actions of `docs/parity/03-actions-sch.md`: 34 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 24 of the 97 unassigned rows. 168 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -164,19 +174,20 @@ Counts on 2026-11-17, in slice 2: 38 commands edit a schematic (4 generic comman
 | `item.drag` | core/sch_drag.rs | `eeschema.InteractiveMove.drag` (one cursor motion by the offset, in the 90-degree line mode) |
 | `wire.break` | core/sch_drag/split.rs | `eeschema.InteractiveEdit.breakWire` |
 | `wire.slice` | core/sch_drag/split.rs | `eeschema.InteractiveEdit.slice` |
+| `symbol.place_unit` | core/sch_symbol.rs | `eeschema.InteractiveDrawing.placeNextSymbolUnit` |
+| `annotation.increment` | core/sch_annotate.rs | `eeschema.EditorControl.incrementAnnotations` |
+| `shape.add_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.addCorner` |
+| `shape.remove_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.removeCorner` |
 
 The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, and `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
-The 17 actions of the sch-edit rows without a command, with the reason:
+The 13 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
-| `eeschema.PointEditor.addCorner`, `removeCorner` | Not ported yet: `sch_point_editor.cpp`. `shape.add` makes no polygon, and the rule area command waits for `SHAPE_LINE_CHAIN::Simplify`. |
 | `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. A query of the items of a connection is not written yet. |
-| `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
 | `eeschema.InteractiveEdit.symbolProperties` | A dialog (app-tools). `item.set` binds `properties`. `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
-| `eeschema.EditorControl.incrementAnnotations` | Not ported yet. |
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
 | `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |

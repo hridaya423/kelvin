@@ -5,7 +5,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, Visibility, ZoneDisplayMode};
+use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, ZoneDisplayMode};
 use kelvin_render::{render_png, Camera};
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
@@ -119,9 +119,13 @@ fn main() {
     let t_render = t2.elapsed();
     std::fs::write(output, png).expect("write png");
     eprintln!(
-        "{output}: {}x{} parse {:.0} ms, build {:.0} ms, render {:.0} ms, {} layers, {} primitives",
+        "{output}: {}x{} view ({:.2},{:.2})-({:.2},{:.2}) mm, parse {:.0} ms, build {:.0} ms, render {:.0} ms, {} layers, {} primitives",
         size.0,
         size.1,
+        f64::from(lo.x) / 1e6,
+        f64::from(lo.y) / 1e6,
+        f64::from(hi.x) / 1e6,
+        f64::from(hi.y) / 1e6,
         t_parse.as_secs_f64() * 1e3,
         t_build.as_secs_f64() * 1e3,
         t_render.as_secs_f64() * 1e3,

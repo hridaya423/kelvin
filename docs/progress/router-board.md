@@ -37,7 +37,12 @@ Gate numbers: see "Gates" below.
 
 ## Gates
 
-(filled in after each run)
+Slice 1, on head `fd95163` (dev-next merged at `e1fa265`), release build in `C:/kelvin-build/target-router-board`:
+
+- `cargo xtask route-oracle 1 1` (one trial per board, seed 1, shove mode, DRC with `--refill-zones`), boards: `ecc83/ecc83-pp`, `sonde xilinx/sonde xilinx`, `video/video`, `pic_programmer/pic_programmer`, `interf_u/interf_u`, `multichannel/multichannel_mixer`, `stickhub/StickHub`, `openair-max/One-Air-Max`, `cm5_minima/CM5_MINIMA_3`, `kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213`. Each trial: undo gives the unrouted bytes, redo the routed bytes, and `kicad-cli pcb upgrade --force` of the saved file reproduces it.
+  - ORACLE_RESULTS
+  - Broken: `One-Air-Max` net `/RX_CE` (17 items removed). DRC: 0 added violations, 1 added unconnected item: two fill islands of the `GND` zone on F.Cu, B.Cu and GND. Both pads are on B.Cu. The original route went to F.Cu through two vias; the router's single-click route stays on B.Cu (16 segments, x 97 to 112 mm) and its path cuts the refilled `GND` pour on B.Cu in two. The route itself is clean; KiCad's router does not look at zone connectivity either. A route with vias needs the session's `route.place_via` (slice 2).
+- `cargo xtask pns-regressions`: 2 of 4 pass (`simple_shove1`, `backspace1`); `simple_drag_shove1` and `via_drag_walkaround1` fail, with the same results as before the board adapter changed. Their cause is not studied yet.
 
 ## Slice 2 plan: the routing session
 

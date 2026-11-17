@@ -195,6 +195,16 @@ fn legacy_color_with_alpha(name: &str, alpha: f64) -> Option<String> {
     Some(format!("#{:02X}{:02X}{:02X}{:02X}", channel(16), channel(8), channel(0), (alpha * 255.0 + 0.5) as u8))
 }
 
+/// The `setup` tokens that set `BOARD::m_LegacyDesignSettingsLoaded`, so that the project file's design settings
+/// do not replace the board file's.
+const LEGACY_DESIGN_SETTINGS: [&str; 32] = [
+    "user_trace_width", "trace_clearance", "zone_clearance", "zone_45_only", "clearance_min", "trace_min", "via_size",
+    "via_drill", "via_min_annulus", "via_min_size", "through_hole_min", "via_min_drill", "hole_to_hole_min", "user_via",
+    "uvia_size", "uvia_drill", "uvias_allowed", "blind_buried_vias_allowed", "uvia_min_size", "uvia_min_drill",
+    "user_diff_pair", "segment_width", "edge_width", "mod_edge_width", "pcb_text_width", "mod_text_width",
+    "pcb_text_size", "mod_text_size", "defaults", "pad_size", "pad_drill", "max_error",
+];
+
 impl Parser<'_> {
     /// `parseSetup`: the current token is `setup`.
     pub fn parse_setup(&mut self) -> Result<()> {
@@ -206,6 +216,9 @@ impl Parser<'_> {
             }
             self.next()?;
             let key = self.text();
+            if LEGACY_DESIGN_SETTINGS.contains(&key.as_str()) {
+                self.board_mut().legacy_design_settings_loaded = true;
+            }
             match key.as_str() {
                 "stackup" => self.parse_board_stackup(&mut design)?,
                 "last_trace_width" | "user_trace_width" | "trace_clearance" | "zone_clearance" | "clearance_min" | "trace_min"

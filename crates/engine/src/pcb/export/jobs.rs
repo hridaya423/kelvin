@@ -60,6 +60,7 @@ fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> 
     match loaded {
         Ok(mut board) => {
             board.project_text_vars = project_text_vars(file);
+            load_project_design_settings(&mut board, file);
             Some((board, BoardFile::new(&absolute(file))))
         }
         Err(error) => {
@@ -67,6 +68,19 @@ fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> 
             None
         }
     }
+}
+
+/// `BOARD::SetProject`: unless the board file holds legacy design settings, the `.kicad_pro` gives them. Of these,
+/// the exporters use only `rules.max_error` (`PARAM_SCALED`: a value outside 0.0001 mm to 1 mm takes the default).
+fn load_project_design_settings(board: &mut Board, board_path: &Path) {
+    if board.legacy_design_settings_loaded {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(board_path.with_extension("kicad_pro")) else { return };
+    let Ok(project) = ProjectFile::parse(&text) else { return };
+    let default = crate::pcb::shape::ARC_HIGH_DEF;
+    let max_error = project.board_design_settings().rules.max_error.map_or(default, |mm| crate::geom::util::ki_round(mm * 1e6));
+    board.design.max_error = if (100..=1_000_000).contains(&max_error) { max_error } else { default };
 }
 
 /// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else

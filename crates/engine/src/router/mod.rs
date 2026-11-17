@@ -1,5 +1,6 @@
 pub mod pns_arc;
 pub mod pns_debug_decorator;
+pub mod pns_diff_pair;
 pub mod pns_hole;
 pub mod pns_index;
 pub mod pns_item;

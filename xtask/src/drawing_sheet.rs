@@ -1,0 +1,358 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+use std::{env, fs};
+
+use kelvin_engine::drawing_sheet::{build_draw_items, Clock, DrawItem, PageInfo, PageSizeType, ProjectVars, SheetContext, TitleBlock};
+use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::project::env_vars::stock_data_dir;
+
+const SCHEMATIC_DEFAULT_PEN_WIDTH: i32 = 1524;
+const TEST_VARIABLE: (&str, &str) = ("DS_TEST", "hello");
+const KICAD_VERSION: &str = "10.0.8";
+
+#[derive(Clone)]
+struct PageSpec {
+    kind: &'static str,
+    portrait: bool,
+    user_mm: Option<(f64, f64)>,
+}
+
+fn page_specs() -> Vec<PageSpec> {
+    let kinds = ["A5", "A4", "A3", "A2", "A1", "A0", "A", "B", "C", "D", "E", "USLetter", "USLegal", "USLedger", "GERBER"];
+    let mut specs: Vec<PageSpec> = kinds.iter().flat_map(|kind| [false, true].map(|portrait| PageSpec { kind, portrait, user_mm: None })).collect();
+    specs.push(PageSpec { kind: "User", portrait: false, user_mm: Some((300.0, 200.0)) });
+    specs.push(PageSpec { kind: "User", portrait: true, user_mm: Some((200.0, 300.0)) });
+    specs
+}
+
+fn page_info(spec: &PageSpec) -> PageInfo {
+    let kind = PageSizeType::from_name(spec.kind).expect("page kinds are standard names");
+    let user_mils = spec.user_mm.map_or((0.0, 0.0), |(w, h)| (w * 1000.0 / 25.4, h * 1000.0 / 25.4));
+    PageInfo::new(kind, spec.portrait && spec.user_mm.is_none(), user_mils)
+}
+
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+fn title_block_for(index: usize, spec: &PageSpec) -> TitleBlock {
+    let mut block = TitleBlock {
+        title: format!("Title of page {index} ({})", spec.kind),
+        date: "2026-11-17".into(),
+        revision: format!("R{index}"),
+        company: "Company Name Ltd".into(),
+        ..TitleBlock::default()
+    };
+    let words = ["one", "two", "three", "four", "five", "six"];
+    for (i, word) in words.iter().enumerate() {
+        block.comments[i] = format!("Comment {word} of page {index}");
+    }
+    block.comments[6] = format!("Seven ${{{}}} ~{{bar}}", TEST_VARIABLE.0);
+    block.comments[7] = "Eight ${TITLE} ${REVISION}".into();
+    block.comments[8] = "Nine\nsecond line".into();
+    block
+}
+
+fn schematic_text(spec: &PageSpec, block: &TitleBlock, uuid: &str, sheets: &[(String, String, String)]) -> String {
+    let paper = match spec.user_mm {
+        Some((w, h)) => format!("(paper \"User\" {w} {h})"),
+        None => format!("(paper \"{}\"{})", spec.kind, if spec.portrait { " portrait" } else { "" }),
+    };
+    let mut text = format!("(kicad_sch\n\t(version 20260306)\n\t(generator \"eeschema\")\n\t(generator_version \"10.0\")\n\t(uuid \"{uuid}\")\n\t{paper}\n\t(title_block\n");
+    text += &format!("\t\t(title {})\n\t\t(date {})\n\t\t(rev {})\n\t\t(company {})\n", quoted(&block.title), quoted(&block.date), quoted(&block.revision), quoted(&block.company));
+    for (i, comment) in block.comments.iter().enumerate() {
+        text += &format!("\t\t(comment {} {})\n", i + 1, quoted(comment));
+    }
+    text += "\t)\n\t(lib_symbols)\n";
+    for (index, (name, file, instance_uuid)) in sheets.iter().enumerate() {
+        let (x, y) = (20.0 + (index % 4) as f64 * 60.0, 20.0 + (index / 4) as f64 * 15.0);
+        text += &format!(
+            "\t(sheet (at {x} {y}) (size 40 10) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (stroke (width 0) (type solid)) (fill (color 0 0 0 0))\n\t\t(uuid \"{instance_uuid}\")\n\t\t(property \"Sheetname\" {} (at {x} {y} 0) (effects (font (size 1.27 1.27)) (justify left bottom)))\n\t\t(property \"Sheetfile\" {} (at {x} {y} 0) (effects (font (size 1.27 1.27)) (justify left top)))\n\t\t(instances (project \"root\" (path \"/{uuid}\" (page \"{}\"))))\n\t)\n",
+            quoted(name),
+            quoted(file),
+            index + 2
+        );
+    }
+    text += "\t(sheet_instances (path \"/\" (page \"1\")))\n\t(embedded_fonts no)\n)\n";
+    text
+}
+
+struct SheetSource {
+    label: String,
+    path: Option<PathBuf>,
+}
+
+fn sheet_sources() -> Vec<SheetSource> {
+    let mut sources = vec![SheetSource { label: "built-in default".into(), path: None }];
+    let mut paths = crate::corpus(&["kicad_wks"]);
+    if let Some(stock) = stock_data_dir() {
+        let templates = stock.join("template");
+        paths.extend(fs::read_dir(&templates).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "kicad_wks")));
+    }
+    paths.sort();
+    sources.extend(paths.into_iter().map(|path| SheetSource { label: path.file_name().expect("a file has a name").to_string_lossy().into_owned(), path: Some(path) }));
+    sources
+}
+
+#[derive(Debug)]
+struct SvgPoly {
+    points: Vec<(i64, i64)>,
+    width: i64,
+}
+
+#[derive(Default)]
+struct SvgContent {
+    polys: Vec<SvgPoly>,
+    texts: Vec<String>,
+    images: usize,
+}
+
+fn unescape_xml(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+fn parse_svg(svg: &str, units_per_svg_unit: f64) -> SvgContent {
+    let scaled = |text: &str| (text.trim().parse::<f64>().expect("svg number") * units_per_svg_unit).round() as i64;
+    let point = |text: &str| {
+        let mut parts = text.split_whitespace();
+        (scaled(parts.next().expect("x")), scaled(parts.next().expect("y")))
+    };
+    let (mut content, mut width, mut current, mut in_text) = (SvgContent::default(), 0_i64, None::<Vec<(i64, i64)>>, false);
+    for line in svg.lines() {
+        if let Some(rest) = line.split("stroke-width:").nth(1) {
+            width = scaled(rest.split(';').next().expect("a width"));
+        }
+        if let Some(start) = line.split("<path d=\"M").nth(1) {
+            current = Some(vec![point(start)]);
+        } else if let (Some(points), Some(next)) = (current.as_mut(), line.strip_prefix('L')) {
+            points.push(point(next));
+        } else if line.starts_with('"') || line.starts_with("Z") {
+            if let Some(points) = current.take() {
+                content.polys.push(SvgPoly { points, width });
+            }
+        }
+        if line.contains("<g class=\"stroked-text\">") {
+            in_text = true;
+        }
+        if in_text {
+            if let Some(desc) = line.split("<desc>").nth(1).and_then(|rest| rest.split("</desc>").next()) {
+                content.texts.push(unescape_xml(desc));
+            }
+        }
+        if line.contains("</g>") {
+            in_text = false;
+        }
+        if line.starts_with("<image") {
+            content.images += 1;
+        }
+    }
+    content
+}
+
+struct Expected {
+    polys: Vec<SvgPoly>,
+    texts: Vec<String>,
+    bitmaps: usize,
+}
+
+fn expected(items: &[DrawItem], default_pen_width: i32) -> Expected {
+    let point = |p: kelvin_engine::geom::V2| (i64::from(p.x), i64::from(p.y));
+    let mut out = Expected { polys: Vec::new(), texts: Vec::new(), bitmaps: 0 };
+    for item in items {
+        match item {
+            DrawItem::Line(line) => out.polys.push(SvgPoly { points: vec![point(line.start), point(line.end)], width: i64::from(line.pen_width.max(default_pen_width)) }),
+            DrawItem::Rect(rect) => {
+                let (s, e) = (point(rect.start), point(rect.end));
+                out.polys.push(SvgPoly { points: vec![s, (e.0, s.1), e, (s.0, e.1), s], width: i64::from(rect.pen_width.max(default_pen_width)) });
+            }
+            DrawItem::Polygons(polygons) => {
+                for outline in &polygons.outlines {
+                    out.polys.push(SvgPoly { points: outline.iter().map(|p| point(*p)).collect(), width: i64::from(polygons.pen_width.max(default_pen_width)) });
+                }
+            }
+            DrawItem::Text(text) => {
+                let width = i64::from(text.plot_pen_width(default_pen_width));
+                let shown = text.text_item().shown_text;
+                if text.multiline {
+                    out.texts.extend(shown.split('\n').filter(|line| !line.is_empty()).map(String::from));
+                } else if !shown.is_empty() {
+                    out.texts.push(shown);
+                }
+                for glyph in text.plot_glyphs(default_pen_width) {
+                    for segment in glyph.stroke_segments() {
+                        out.polys.push(SvgPoly { points: vec![point(segment.start), point(segment.end)], width });
+                    }
+                }
+            }
+            DrawItem::Bitmap(_) => out.bitmaps += 1,
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct Tally {
+    pages: usize,
+    items: usize,
+    polylines: usize,
+    max_coordinate_difference: i64,
+    max_width_difference: i64,
+    texts: usize,
+    failures: Vec<String>,
+}
+
+fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: bool, tally: &mut Tally) {
+    tally.pages += 1;
+    if ours.bitmaps != theirs.images {
+        tally.failures.push(format!("{label}: {} bitmaps, KiCad {} images", ours.bitmaps, theirs.images));
+    }
+    let theirs_texts = if prefix_only { &theirs.texts[..theirs.texts.len().min(ours.texts.len())] } else { &theirs.texts[..] };
+    if ours.texts != theirs_texts {
+        let first = ours.texts.iter().zip(theirs_texts).position(|(a, b)| a != b).unwrap_or(ours.texts.len().min(theirs_texts.len()));
+        tally.failures.push(format!("{label}: text strings differ at {first}: ours {:?}, KiCad {:?} ({} against {})", ours.texts.get(first), theirs_texts.get(first), ours.texts.len(), theirs_texts.len()));
+    }
+    tally.texts += ours.texts.len();
+    let count = if prefix_only { ours.polys.len().min(theirs.polys.len()) } else { ours.polys.len() };
+    if ours.polys.len() != theirs.polys.len() && !(prefix_only && ours.polys.len() <= theirs.polys.len()) {
+        let at = ours.polys.iter().zip(&theirs.polys).position(|(a, b)| a.points != b.points).unwrap_or(0);
+        tally.failures.push(format!("{label}: {} polylines, KiCad {}; first difference at {at}: ours {:?}, KiCad {:?}", ours.polys.len(), theirs.polys.len(), ours.polys.get(at), theirs.polys.get(at)));
+        return;
+    }
+    for (index, (a, b)) in ours.polys.iter().zip(&theirs.polys).take(count).enumerate() {
+        tally.polylines += 1;
+        if a.points.len() != b.points.len() {
+            tally.failures.push(format!("{label}: polyline {index} has {} points, KiCad {}", a.points.len(), b.points.len()));
+            continue;
+        }
+        let coordinate = a.points.iter().zip(&b.points).map(|(p, q)| (p.0 - q.0).abs().max((p.1 - q.1).abs())).max().unwrap_or(0);
+        let width = (a.width - b.width).abs();
+        tally.max_coordinate_difference = tally.max_coordinate_difference.max(coordinate);
+        tally.max_width_difference = tally.max_width_difference.max(width);
+        if coordinate != 0 || width != 0 {
+            tally.failures.push(format!("{label}: polyline {index}: coordinate difference {coordinate}, width difference {width}: ours {:?}, KiCad {:?}", a, b));
+        }
+    }
+}
+
+fn kicad_cli() -> String {
+    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
+}
+
+fn run_with_output(command: &mut Command, limit: Duration) -> bool {
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::run_with_timeout(command, limit)
+}
+
+fn work_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drawing-sheet")
+}
+
+fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> bool {
+    let svg_dir = work.join("svg");
+    if svg_dir.join("root.svg").exists() {
+        return true;
+    }
+    let _ = fs::remove_dir_all(work);
+    fs::create_dir_all(work).expect("create work directory");
+    let sheets: Vec<(String, String, String)> =
+        (0..specs.len()).map(|i| (format!("s{i:02}"), format!("s{i:02}.kicad_sch"), format!("00000000-0000-0000-0001-{i:012}"))).collect();
+    let root_uuid = "00000000-0000-0000-0000-000000000001";
+    let root_spec = PageSpec { kind: "A4", portrait: false, user_mm: None };
+    fs::write(work.join("root.kicad_sch"), schematic_text(&root_spec, &title_block_for(0, &root_spec), root_uuid, &sheets)).expect("write root");
+    for (index, spec) in specs.iter().enumerate() {
+        let uuid = format!("00000000-0000-0000-0002-{index:012}");
+        fs::write(work.join(&sheets[index].1), schematic_text(spec, &title_block_for(index + 1, spec), &uuid, &[])).expect("write sheet");
+    }
+    let mut command = Command::new(kicad_cli());
+    command.args(["sch", "export", "svg", "--no-background-color", "-D", &format!("{}={}", TEST_VARIABLE.0, TEST_VARIABLE.1)]);
+    if let Some(path) = &source.path {
+        let local = work.join("sheet.kicad_wks");
+        fs::copy(path, &local).expect("copy drawing sheet");
+        command.arg("--drawing-sheet").arg(&local);
+    }
+    command.arg("--output").arg(&svg_dir).arg(work.join("root.kicad_sch"));
+    run_with_output(&mut command, Duration::from_secs(1800)) && svg_dir.exists()
+}
+
+fn context_for(index: usize, count: usize) -> SheetContext {
+    let mut context = SheetContext::schematic();
+    context.default_pen_width = SCHEMATIC_DEFAULT_PEN_WIDTH;
+    context.page_number = (index + 1).to_string();
+    context.sheet_count = count as i32;
+    context.is_first_page = index == 0;
+    context.kicad_version = Some(KICAD_VERSION.into());
+    context.project = ProjectVars { name: "root".into(), text_vars: HashMap::from([(TEST_VARIABLE.0.to_string(), TEST_VARIABLE.1.to_string())]), ..ProjectVars::default() };
+    context.clock = Clock::utc_now();
+    context
+}
+
+fn find_svg(svg_dir: &Path, stem: &str) -> Option<PathBuf> {
+    let direct = svg_dir.join(format!("{stem}.svg"));
+    if direct.exists() {
+        return Some(direct);
+    }
+    fs::read_dir(svg_dir).ok()?.flatten().map(|entry| entry.path()).find(|path| path.file_stem().is_some_and(|name| name.to_string_lossy().ends_with(&format!("-{stem}"))))
+}
+
+pub fn compare() -> ExitCode {
+    let specs = page_specs();
+    let root = work_root();
+    let filter = env::var("DS_FILTER").ok();
+    let mut failed = false;
+    println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", "drawing sheet", "pages", "items", "polylines", "max diff", "texts");
+    for (number, source) in sheet_sources().iter().enumerate() {
+        if filter.as_ref().is_some_and(|f| !source.label.contains(f.as_str())) {
+            continue;
+        }
+        let work = root.join(format!("sch-{number:02}"));
+        if !export_schematics(&work, source, &specs) {
+            println!("{:<70} kicad-cli failed", source.label);
+            failed = true;
+            continue;
+        }
+        let sheet = match &source.path {
+            None => DrawingSheet::default_sheet(),
+            Some(path) => match DrawingSheet::parse(&fs::read_to_string(path).expect("read drawing sheet")) {
+                Ok(sheet) => sheet,
+                Err(error) => {
+                    println!("{:<70} cannot parse: {error:?}", source.label);
+                    failed = true;
+                    continue;
+                }
+            },
+        };
+        let mut tally = Tally::default();
+        let count = specs.len() + 1;
+        let svg_dir = work.join("svg");
+        for index in 0..count {
+            let (stem, spec, sheet_path, sheet_name, file) = if index == 0 {
+                ("root".to_string(), PageSpec { kind: "A4", portrait: false, user_mm: None }, "/".to_string(), String::new(), "root.kicad_sch".to_string())
+            } else {
+                let name = format!("s{:02}", index - 1);
+                (name.clone(), specs[index - 1].clone(), format!("/{name}/"), name.clone(), format!("{name}.kicad_sch"))
+            };
+            let label = format!("{} {stem} ({}{})", source.label, spec.kind, if spec.portrait { " portrait" } else { "" });
+            let Some(svg_path) = find_svg(&svg_dir, &stem) else {
+                tally.failures.push(format!("{label}: no SVG"));
+                continue;
+            };
+            let theirs = parse_svg(&fs::read_to_string(&svg_path).expect("read svg"), 1e4);
+            let mut context = context_for(index, count);
+            context.sheet_path = sheet_path;
+            context.sheet_name = sheet_name;
+            context.file_name = work.join(file).to_string_lossy().into_owned();
+            let block = if index == 0 { title_block_for(0, &spec) } else { title_block_for(index, &spec) };
+            let items = build_draw_items(&sheet, &page_info(&spec), &block, &context);
+            tally.items += items.len();
+            compare_page(&label, &expected(&items, SCHEMATIC_DEFAULT_PEN_WIDTH), &theirs, index == 0, &mut tally);
+        }
+        println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", source.label, tally.pages, tally.items, tally.polylines, tally.max_coordinate_difference, tally.texts);
+        for failure in tally.failures.iter().take(8) {
+            println!("  FAIL {failure}");
+        }
+        failed |= !tally.failures.is_empty();
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}

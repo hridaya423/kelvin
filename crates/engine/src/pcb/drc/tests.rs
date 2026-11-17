@@ -1,13 +1,17 @@
 // Port of KiCad 10.0.8 qa/tests/pcbnew/drc/ (test_drc_regressions.cpp DRCFalsePositiveRegressions,
 // test_drc_via_dangling.cpp, test_drc_error_limit.cpp, test_drc_keepout_disallow.cpp,
-// test_drc_incorrect_text_mirror.cpp, test_drc_annular_overlap_issue24340.cpp), for the providers of part 1.
+// test_drc_incorrect_text_mirror.cpp, test_drc_annular_overlap_issue24340.cpp, test_drc_issue24525.cpp,
+// test_drc_issue24211.cpp DRCIssue24211ComponentClassesAfterLoad), for the providers of part 1.
 
 use std::path::PathBuf;
 
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 
-use super::super::item::{PCB_FOOTPRINT_T, PCB_TRACE_T, PCB_VIA_T};
+use super::super::item::{
+    PCB_BARCODE_T, PCB_DIMENSION_T, PCB_DIM_ALIGNED_T, PCB_DIM_ORTHOGONAL_T, PCB_FOOTPRINT_T, PCB_REFERENCE_IMAGE_T, PCB_TABLE_T,
+    PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T,
+};
 use super::super::units::mm_to_iu;
 use super::code::DrcCode;
 use super::describe::item_map;
@@ -171,4 +175,23 @@ fn annular_overlap_issue24340() {
         violations.iter().filter(|v| (v.position.x - mm_to_iu(x)).abs() < tol && (v.position.y - mm_to_iu(y)).abs() < tol).count()
     };
     assert_eq!((near(128.6, 95.5), near(174.6, 95.5)), (0, 1));
+}
+
+#[test]
+fn table_and_barcode_on_edge_cuts_issue24525() {
+    let mut drc = qa_board("issue24525/issue24525");
+    drc.design.set_severity(DrcCode::TextOnEdgecuts, Severity::Error);
+    let violations: Vec<Violation> = run(&mut drc).into_iter().filter(|v| v.code == DrcCode::TextOnEdgecuts).collect();
+    let base_type = |ty: i32| if (PCB_DIM_ALIGNED_T..=PCB_DIM_ORTHOGONAL_T).contains(&ty) { PCB_DIMENSION_T } else { ty };
+    let count = |ty: i32| violations.iter().filter(|v| main_type(&drc, v).map(base_type) == Some(ty)).count();
+    let by_type = [PCB_TEXT_T, PCB_DIMENSION_T, PCB_TABLE_T, PCB_BARCODE_T, PCB_REFERENCE_IMAGE_T].map(count);
+    assert_eq!((by_type, violations.len()), ([1, 1, 2, 1, 0], 5));
+}
+
+#[test]
+fn component_classes_after_load_issue24211() {
+    let drc = qa_board("issue24211/issue24211");
+    let board = drc.expr_board();
+    let l1 = drc.board.footprints.iter().position(|footprint| footprint.reference() == "L1").expect("L1 is on the board");
+    assert!(board.component_class(l1).contains_class_name("Inductor"));
 }

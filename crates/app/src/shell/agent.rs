@@ -60,19 +60,12 @@ fn button(c: &Colors, key: &str, label: &str, caps: Vec<String>, primary: bool) 
 
 pub fn proposal(s: &State, p: &Proposal) -> El {
     let c = &s.theme.c;
-    let delta = row()
-        .gap(6.0)
-        .items_center()
-        .child(text("Errors").font(ty::LABEL).color(c.ink_muted))
-        .child(text(p.errors_before.to_string()).font(ty::FIGURE).color(c.ink_muted))
-        .child(icon(&glyphs::ARROW_RIGHT, 12.0).color(c.ink_muted))
-        .child(text(p.errors_after.to_string()).font(ty::FIGURE).color(c.ink));
     let commands = col()
         .padding(10.0)
         .gap(2.0)
         .radius(radius::ROW)
         .fill(c.well)
-        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted)));
+        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted).max_lines(1).truncate()));
     surface(c)
         .key("proposal")
         .w(CARD_W)
@@ -85,7 +78,7 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
                 .pt(10.0)
                 .pb(12.0)
                 .gap(6.0)
-                .child(row().gap(8.0).items_center().child(icon(&glyphs::SPARKLE, 14.0).color(c.ink_muted)).child(text(format!("Proposal from {}", p.author)).font(ty::LABEL).color(c.ink_muted)).child(spacer()).child(delta))
+                .child(row().gap(8.0).items_center().child(icon(&glyphs::SPARKLE, 14.0).color(c.ink_muted)).child(text(format!("Proposal from {}", p.author)).font(ty::LABEL).color(c.ink_muted)))
                 .child(text(p.title.clone()).font(ty::BODY_STRONG).color(c.ink))
                 .child(text(p.summary.clone()).font(ty::LABEL).color(c.ink_muted)),
         )

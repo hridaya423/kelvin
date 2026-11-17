@@ -1,12 +1,21 @@
 use std::collections::BTreeMap;
 
+use crate::kiid::Kiid;
+use crate::pcb::track::BoardTrack;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, item_properties, pcb_item, pcb_route, sch_item};
+use super::pcb_item::BoardItem;
+use super::{
+    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
+    pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
+    pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via,
+    pcb_zone_create, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find,
+    sch_item, sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -23,8 +32,9 @@ pub static COMMANDS: &[CommandDef] = &[
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
                       from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
-                      list in the text. On a board, a net name that the board lacks is added. Every uuid must be new \
-                      to the document.",
+                      list in the text. A sheet gives each symbol below it an instance on its new sheet paths, as \
+                      KiCad's sheet dialog does for a file that the schematic already uses. On a board, a net name that \
+                      the board lacks is added. Every uuid must be new to the document.",
         args: &[
             ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
             ArgDef::new("text", ArgKind::Text, "One or more items in KiCad file syntax, such as (wire (pts (xy 0 0) (xy 10 0)) (uuid \"…\")).")
@@ -37,8 +47,10 @@ pub static COMMANDS: &[CommandDef] = &[
         name: "item.delete",
         title: "Delete items",
         description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
-                      the group. Wires are not merged and junctions stay.",
-        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete.").required()],
+                      the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
+                      loses its text, and at each connection point of a deleted item a junction that is deleted or no \
+                      longer needed goes, and the wires that end there merge. Board tracks are not merged.",
+        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required()],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
     },
@@ -67,6 +79,36 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &[],
         run: item_replace,
     },
+    sch_create::SYMBOL_PLACE,
+    sch_create::WIRE_ADD,
+    sch_create::BUS_ADD,
+    sch_create::LINE_ADD,
+    sch_create::WIRE_CONNECT,
+    sch_create::LABEL_ADD,
+    sch_create::JUNCTION_ADD,
+    sch_create::NO_CONNECT_ADD,
+    sch_create::SHEET_ADD,
+    sch_create::SHEET_PIN_ADD,
+    sch_draw::BUS_ENTRY_ADD,
+    sch_draw::TEXT_ADD,
+    sch_draw::TEXT_BOX_ADD,
+    sch_draw::SHAPE_ADD,
+    sch_annotate::ANNOTATE,
+    sch_annotate::ANNOTATION_CLEAR,
+    sch_edit::ITEM_ROTATE,
+    sch_edit::ITEM_MIRROR,
+    sch_properties::ITEM_SET_ATTRIBUTE,
+    sch_properties::FIELD_SET,
+    sch_sheet::SHEET_SET_PAGE_NUMBER,
+    sch_sheet::SHEET_CLEANUP_PINS,
+    sch_label::LABEL_CONVERT,
+    sch_align::ITEM_ALIGN,
+    sch_swap::ITEM_SWAP,
+    sch_repeat::ITEM_REPEAT,
+    sch_symbol::SYMBOL_SET_UNIT,
+    sch_symbol::SYMBOL_SET_BODY_STYLE,
+    sch_fields::SYMBOL_SET_FIELDS,
+    sch_find::SCHEMATIC_REPLACE_ALL,
     CommandDef {
         name: "item.set",
         title: "Set property",
@@ -80,6 +122,61 @@ pub static COMMANDS: &[CommandDef] = &[
         run: item_set,
     },
     pcb_route::ROUTE,
+    pcb_edit::ITEM_ROTATE,
+    pcb_edit::ITEM_FLIP,
+    pcb_edit::ITEM_MIRROR,
+    pcb_edit::ITEM_DUPLICATE,
+    pcb_edit::MOVE_EXACT,
+    pcb_property::LOCK,
+    pcb_group::GROUP,
+    pcb_group::UNGROUP,
+    pcb_align::ALIGN,
+    pcb_align::DISTRIBUTE,
+    pcb_swap::SWAP,
+    pcb_edit_attributes::JUSTIFY_TEXT,
+    pcb_edit_attributes::CHANGE_TRACK_WIDTH,
+    pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
+    pcb_shape_edit::HEAL_SHAPES,
+    pcb_shape_edit::SIMPLIFY_POLYGONS,
+    pcb_modify_lines::FILLET_LINES,
+    pcb_modify_lines::CHAMFER_LINES,
+    pcb_modify_lines::DOGBONE_CORNERS,
+    pcb_modify_lines::EXTEND_LINES,
+    pcb_polygon_boolean::MERGE_POLYGONS,
+    pcb_polygon_boolean::SUBTRACT_POLYGONS,
+    pcb_polygon_boolean::INTERSECT_POLYGONS,
+    pcb_delete::DELETE,
+    pcb_fillet_tracks::FILLET_TRACKS,
+    pcb_outset::OUTSET,
+    pcb_array::CREATE_ARRAY,
+    pcb_pack::PACK_FOOTPRINTS,
+    pcb_create::PLACE_FOOTPRINT,
+    pcb_via::ADD_VIA,
+    pcb_draw::ADD_LINE,
+    pcb_draw::ADD_RECTANGLE,
+    pcb_draw::ADD_CIRCLE,
+    pcb_draw::ADD_ARC,
+    pcb_draw::ADD_BEZIER,
+    pcb_text::ADD_TEXT,
+    pcb_track::ADD_TRACK,
+    pcb_track::ADD_TRACK_ARC,
+    pcb_zone_create::ADD_POLYGON,
+    pcb_zone_create::ADD_ZONE,
+    pcb_zone_create::ADD_RULE_AREA,
+    pcb_dimension::ADD_DIMENSION_ALIGNED,
+    pcb_dimension::ADD_DIMENSION_ORTHOGONAL,
+    pcb_dimension::ADD_DIMENSION_CENTER,
+    pcb_dimension::ADD_DIMENSION_RADIAL,
+    CommandDef {
+        name: "zone.fill",
+        title: "Fill all zones",
+        description: "Fills every zone of the board as KiCad's Fill All Zones does, with the rules of the project: \
+                      clearances, thermal reliefs, minimum width, island removal and the flashing of pads and vias \
+                      on layers that remove unconnected copper. Footprint zones keep their fills.",
+        args: &[],
+        kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
+        run: zone_fill,
+    },
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {
@@ -136,13 +233,21 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     stage(commit, doc, &parsed)?;
     for item in parsed.items {
+        let sheet = match &item {
+            Item::Sch(SchItem::Sheet(sheet)) => Some(sheet.uuid),
+            _ => None,
+        };
         commit.add(doc, item)?;
+        if let Some(sheet) = sheet {
+            sch_create::add_new_symbol_instances(commit, sheet)?;
+        }
     }
     Ok(())
 }
 
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+    let board_ids = sch_delete::delete_schematic_items(commit, args.ids("ids"))?;
+    for (doc, id) in commit.expand_groups(&board_ids)? {
         if commit.design().locate(doc, id).is_some() {
             commit.remove(doc, id)?;
         }
@@ -190,4 +295,35 @@ fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut item = commit.design().get(doc, slot);
     item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
     commit.modify(doc, id, |slot| *slot = item)
+}
+
+/// Fills a copy of the board and stages each zone, via and footprint whose fill or pad flashing changed.
+fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+    let Some((path, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let mut filled = board.clone();
+    crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
+    for (old, new) in board.zones.iter().zip(&filled.zones) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Zone(new.clone())));
+        }
+    }
+    for (old, new) in board.tracks.iter().zip(&filled.tracks) {
+        if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
+            && old != new
+        {
+            changes.push((via.uuid, BoardItem::Track(new.clone())));
+        }
+    }
+    for (old, new) in board.footprints.iter().zip(&filled.footprints) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Footprint(new.clone())));
+        }
+    }
+    for (id, item) in changes {
+        commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+    }
+    Ok(())
 }

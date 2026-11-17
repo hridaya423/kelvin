@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, pcb_item, sch_item};
+use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -86,10 +86,15 @@ pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "item",
         title: "Show item",
-        description: "Returns one item as KiCad file text, exactly as a save writes it, with its document and kind.",
+        description: "Returns one item as KiCad file text, exactly as a save writes it, with its document, kind, label and \
+                      position in nanometres.",
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item,
     },
+    sch_annotate::ANNOTATION_CHECK,
+    sch_grid::GRID_SNAP,
+    sch_fields::SYMBOL_FIELDS,
+    sch_find::SCHEMATIC_FIND,
     QueryDef {
         name: "item.properties",
         title: "Show properties",
@@ -97,10 +102,53 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item_properties_query,
     },
+    QueryDef {
+        name: "nets",
+        title: "List nets",
+        description: "Lists the board's nets with net code, name, effective net class, and pad count.",
+        args: &[],
+        run: listing::nets,
+    },
+    QueryDef {
+        name: "components",
+        title: "List components",
+        description: "Lists the board's footprints (reference, value, footprint, layer, position, schematic path) and the \
+                      schematic's symbols once per sheet instance (reference, value, library id, sheet, page, position, \
+                      board path). A footprint and a symbol with the same path are one component.",
+        args: &[],
+        run: listing::components,
+    },
+    QueryDef {
+        name: "layers",
+        title: "List layers",
+        description: "Lists the board's enabled layers with id, name, user name, and whether each is copper and \
+                      visible, and the active layer, the opacities, and the high-contrast mode, from the project's \
+                      local settings.",
+        args: &[],
+        run: listing::layers,
+    },
+    QueryDef {
+        name: "history",
+        title: "Show history",
+        description: "Lists the undo history oldest first: each entry's label, author, and whether it is applied or \
+                      undone, with the number applied and the revision.",
+        args: &[],
+        run: listing::history,
+    },
+    super::pcb_select::SELECT_BOX,
+    super::pcb_select::SELECT_NET,
+    super::pcb_select::SELECT_SHEET,
+    super::pcb_snap::SNAP,
+    super::pcb_inspect::STATISTICS,
+    super::pcb_inspect::MEASURE,
+    super::pcb_expand::EXPAND_CONNECTION,
+    super::pcb_net_query::NETS,
+    super::pcb_net_query::NET_ITEMS,
+    super::pcb_net_query::RATSNEST,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
-    QUERIES.iter().find(|def| def.name == name)
+    QUERIES.iter().chain(super::vcs::VCS_QUERIES).find(|def| def.name == name)
 }
 
 /// A position in nanometres: schematic units are 100 nm, board units 1 nm.
@@ -221,18 +269,26 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
     let (doc, slot) = design.find_one(id)?;
-    let (kind, text) = match doc {
+    let (kind, text, label, position) = match doc {
         DocId::Screen(screen) => {
             let schematic = design.schematic();
             let item = &schematic.screens[screen].screen.items[slot.index];
-            (sch_item::kind(item), crate::sch::write_item(item, &schematic.save_context(screen)))
+            let ordinal_path = schematic.hierarchy.iter().find(|path| path.screen == screen).map(|path| &path.path);
+            let text = crate::sch::write_item(item, &schematic.save_context(screen));
+            (sch_item::kind(item), text, sch_item::label(item, ordinal_path), sch_item::position(item))
         }
         DocId::Board => {
             let (_, item) = design.board_items().find(|(at, _)| *at == slot).expect("find_one gives a slot of the board");
-            (item.kind(), pcb_item::write_item(design.pcb(), item))
+            let text = pcb_item::write_item(design.pcb(), item);
+            (item.kind(), text, pcb_item::label(item, design.pcb()), pcb_item::position(item))
         }
     };
-    Ok(json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "text": text }))
+    let mut entry = json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "label": label, "text": text });
+    if let Some((x, y)) = position.map(|at| nanometres(doc, at)) {
+        entry["x"] = json!(x);
+        entry["y"] = json!(y);
+    }
+    Ok(entry)
 }
 
 fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

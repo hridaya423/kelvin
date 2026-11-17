@@ -55,13 +55,15 @@ impl Default for Opacities {
     }
 }
 
-/// What the painter asks `GetColor` for: the layer argument, the item type, and two painter-side overrides.
+/// What the painter asks `GetColor` for: the layer argument, the item type, and two painter-side overrides. `faint`
+/// marks text smaller on screen than the Kelvin palette draws at full strength; KiCad's palettes ignore it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Paint {
     pub layer: i32,
     pub class: ItemClass,
     pub inactive: bool,
     pub opaque: bool,
+    pub faint: bool,
 }
 
 pub struct RenderSettings {
@@ -73,6 +75,7 @@ pub struct RenderSettings {
     pub hi_contrast_factor: f64,
     pub opacity: Opacities,
     pub zone_fill_mix: Option<f64>,
+    pub faint_text_alpha: f64,
 }
 
 impl RenderSettings {
@@ -115,6 +118,7 @@ impl RenderSettings {
             hi_contrast_factor: 1.0 - 0.8,
             opacity: Opacities::default(),
             zone_fill_mix: (palette == Palette::Kelvin).then_some(kelvin::ZONE_FILL_MIX),
+            faint_text_alpha: if palette == Palette::Kelvin { kelvin::FAINT_TEXT_ALPHA } else { 1.0 },
         }
     }
 
@@ -195,6 +199,9 @@ impl RenderSettings {
         };
         if paint.opaque && color.a > 0.0 {
             color.a = 1.0;
+        }
+        if paint.faint {
+            color.a *= self.faint_text_alpha;
         }
         color
     }

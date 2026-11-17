@@ -2,78 +2,78 @@
 
 Part of [docs/parity.md](../parity.md). Every `TOOL_ACTION` in `gerbview/tools/gerbview_actions.cpp`, `pagelayout_editor/tools/pl_actions.cpp`, `kicad/tools/kicad_manager_actions.cpp`, `3d-viewer/3d_viewer/tools/eda_3d_actions.cpp`, `cvpcb/tools/cvpcb_actions.cpp`. 124 rows.
 
-Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file.
+Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:16 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file and code on `dev`.
 
 | Feature | KiCad source | Kelvin stream | Oracle | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| Open Autodetected File(s)... (`gerbview.Control.openAutodetected`; Open Autodetected file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Open Gerber Plot File(s)... (`gerbview.Control.openGerber`; Open Gerber plot file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Open Excellon Drill File(s)... (`gerbview.Control.openDrillFile`; Open Excellon drill file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Open Gerber Job File... (`gerbview.Control.openJobFile`; Open a Gerber job file and its associated gerber plot files) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Open Zip Archive File... (`gerbview.Control.openZipFile`; Open a zipped archive (Gerber and Drill) file) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Show Layers Manager (`gerbview.Control.toggleLayerManager`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| List DCodes... (`gerbview.Inspection.showDCodes`; List D-codes defined in Gerber files) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Show Source... (`gerbview.Inspection.showSource`; Show source file for the current layer) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Export to PCB Editor... (`gerbview.Control.exportToPcbnew`; Export data as a KiCad PCB file) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Clear Current Layer... (`gerbview.Control.clearLayer`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Clear All Layers (`gerbview.Control.clearAllLayers`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Reload All Layers (`gerbview.Control.reloadAllLayers`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| `gerbview.Control.layerChanged` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Clear Highlight (`gerbview.Control.highlightClear`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Highlight Net (`gerbview.Control.highlightNet`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Highlight Component (`gerbview.Control.highlightComponent`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Highlight Attribute (`gerbview.Control.highlightAttribute`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Highlight DCode (`gerbview.Control.highlightDCode`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Next Layer (`gerbview.Control.layerNext`; key Pagedown) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Previous Layer (`gerbview.Control.layerPrev`; key Pageup) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Move Layer Up (`gerbview.Control.moveLayerUp`; key +) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Move Layer Down (`gerbview.Control.moveLayerDown`; key -) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Sketch Lines (`gerbview.Control.linesDisplayOutlines`; key L; Show lines in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Sketch Flashed Items (`gerbview.Control.flashedDisplayOutlines`; key F; Show flashed items in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Sketch Polygons (`gerbview.Control.polygonsDisplayOutlines`; key P; Show polygons in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Ghost Negative Objects (`gerbview.Control.negativeObjectDisplay`; Show negative objects in ghost color) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Show DCodes (`gerbview.Control.dcodeDisplay`; key D; Show dcode numbers) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Show with Forced Opacity Mode (`gerbview.Control.toggleForceOpacityMode`; Show layers using opacity color forced mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Show in XOR Mode (`gerbview.Control.toggleXORMode`; Show layers in exclusive-or compare mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| Flip Gerber View (`gerbview.Control.flipGerberView`; Show as mirror image) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | not started |  |
-| `gerbview.Control.loadZipFile` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| `gerbview.Control.loadGerbFiles` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | not started |  |
-| Draw Lines (`plEditor.InteractiveDrawing.drawLine`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Draw Rectangles (`plEditor.InteractiveDrawing.drawRectangle`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Draw Text (`plEditor.InteractiveDrawing.placeText`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Place Bitmaps (`plEditor.InteractiveDrawing.placeImage`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Move (`plEditor.InteractiveMove.move`; key M) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Append Existing Drawing Sheet... (`plEditor.InteractiveEdit.appendWorksheet`; Append an existing drawing sheet file to the current file) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Show Design Inspector (`plEditor.EditorControl.ShowInspector`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Page Preview Settings... (`plEditor.EditorControl.PreviewSettings`; Edit preview data for page size and title block) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Show Title Block in Preview Mode (`plEditor.EditorControl.LayoutNormalMode`; Text placeholders will be replaced with preview data) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Show Title Block in Edit Mode (`plEditor.EditorControl.LayoutEditMode`; Text placeholders are shown as ${keyword} tokens) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | not started |  |
-| New Project... (`kicad.Control.newProject`; key Ctrl+N; Create a new project based on an existing project) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started | was `project-io` (merged) |
-| Clone Project from Repository... (`kicad.Control.newFromRepository`) | kicad/tools/kicad_manager_actions.cpp | vcs | none | not started |  |
-| New Jobset File... (`kicad.Control.newJobs`) | kicad/tools/kicad_manager_actions.cpp | project-manager | kicad-cli jobset run | not started |  |
-| Open Demo Project... (`kicad.Control.openDemoProject`) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started |  |
-| Open Project... (`kicad.Control.openProject`; key Ctrl+O) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started | was `project-io` (merged) |
-| Open Jobset File... (`kicad.Control.openJobset`) | kicad/tools/kicad_manager_actions.cpp | project-manager | kicad-cli jobset run | not started |  |
-| Close Project (`kicad.Control.closeProject`) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started | was `project-io` (merged) |
-| `kicad.Control.loadProject` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started | was `project-io` (merged) |
-| `kicad.Control.viewDroppedGerbers` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | gerbview-ui | none | not started |  |
-| Schematic Editor (`kicad.Control.editSchematic`; key Ctrl+E; Edit schematic in schematic editor) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Symbol Editor (`kicad.Control.editSymbols`; key Ctrl+L; Create, delete and edit schematic symbols) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| PCB Editor (`kicad.Control.editPCB`; key Ctrl+P; Edit PCB in PCB editor) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Footprint Editor (`kicad.Control.editFootprints`; key Ctrl+F; Create, delete and edit PCB footprints) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Gerber Viewer (`kicad.Control.viewGerbers`; key Ctrl+G; Preview Gerber output files) | kicad/tools/kicad_manager_actions.cpp | gerbview-ui | none | not started |  |
-| Image Converter (`kicad.Control.convertImage`; key Ctrl+B; Convert bitmap images to schematic or PCB components) | kicad/tools/kicad_manager_actions.cpp | editors | none | not started |  |
-| Calculator Tools (`kicad.Control.showCalculator`; Run component calculations, track width calculations, etc.) | kicad/tools/kicad_manager_actions.cpp | calculator-ui | none | not started |  |
-| Drawing Sheet Editor (`kicad.Control.editDrawingSheet`; key Ctrl+Y; Edit drawing sheet borders and title block) | kicad/tools/kicad_manager_actions.cpp | drawing-sheet-editor | none | not started |  |
-| Plugin and Content Manager (`kicad.Control.pluginContentManager`; key Ctrl+M; Run Plugin and Content Manager) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress |  |
-| Open Text Editor (`kicad.Control.openTextEditor`; Launch preferred text editor) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress |  |
-| `kicad.Control.editOtherSch` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| `kicad.Control.editOtherPCB` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Archive Project... (`kicad.Control.archiveProject`; Archive all project files) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started |  |
-| Unarchive Project... (`kicad.Control.unarchiveProject`; Unarchive project files from zip archive) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started |  |
-| Browse Project Files (`kicad.Control.OpenProjectDirectory`; Open project directory in file explorer) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | not started |  |
-| Restore Project from Local History... (`kicad.Control.restoreLocalHistory`; Restore project files from local history) | kicad/tools/kicad_manager_actions.cpp | vcs | none | not started |  |
-| Local History (`kicad.Control.showLocalHistory`; Show or hide local history panel) | kicad/tools/kicad_manager_actions.cpp | vcs | none | not started |  |
+| Open Autodetected File(s)... (`gerbview.Control.openAutodetected`; Open Autodetected file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Open Gerber Plot File(s)... (`gerbview.Control.openGerber`; Open Gerber plot file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Open Excellon Drill File(s)... (`gerbview.Control.openDrillFile`; Open Excellon drill file(s) on a new layer.) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Open Gerber Job File... (`gerbview.Control.openJobFile`; Open a Gerber job file and its associated gerber plot files) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Open Zip Archive File... (`gerbview.Control.openZipFile`; Open a zipped archive (Gerber and Drill) file) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Show Layers Manager (`gerbview.Control.toggleLayerManager`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| List DCodes... (`gerbview.Inspection.showDCodes`; List D-codes defined in Gerber files) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Show Source... (`gerbview.Inspection.showSource`; Show source file for the current layer) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Export to PCB Editor... (`gerbview.Control.exportToPcbnew`; Export data as a KiCad PCB file) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Clear Current Layer... (`gerbview.Control.clearLayer`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Clear All Layers (`gerbview.Control.clearAllLayers`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Reload All Layers (`gerbview.Control.reloadAllLayers`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| `gerbview.Control.layerChanged` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Clear Highlight (`gerbview.Control.highlightClear`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Highlight Net (`gerbview.Control.highlightNet`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Highlight Component (`gerbview.Control.highlightComponent`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Highlight Attribute (`gerbview.Control.highlightAttribute`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Highlight DCode (`gerbview.Control.highlightDCode`) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Next Layer (`gerbview.Control.layerNext`; key Pagedown) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Previous Layer (`gerbview.Control.layerPrev`; key Pageup) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Move Layer Up (`gerbview.Control.moveLayerUp`; key +) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Move Layer Down (`gerbview.Control.moveLayerDown`; key -) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Sketch Lines (`gerbview.Control.linesDisplayOutlines`; key L; Show lines in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Sketch Flashed Items (`gerbview.Control.flashedDisplayOutlines`; key F; Show flashed items in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Sketch Polygons (`gerbview.Control.polygonsDisplayOutlines`; key P; Show polygons in outline mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Ghost Negative Objects (`gerbview.Control.negativeObjectDisplay`; Show negative objects in ghost color) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Show DCodes (`gerbview.Control.dcodeDisplay`; key D; Show dcode numbers) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Show with Forced Opacity Mode (`gerbview.Control.toggleForceOpacityMode`; Show layers using opacity color forced mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Show in XOR Mode (`gerbview.Control.toggleXORMode`; Show layers in exclusive-or compare mode) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| Flip Gerber View (`gerbview.Control.flipGerberView`; Show as mirror image) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none | in progress |  |
+| `gerbview.Control.loadZipFile` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| `gerbview.Control.loadGerbFiles` (internal event, no label) | gerbview/tools/gerbview_actions.cpp | gerbview-ui | none (files parse via the gerber stream) | in progress |  |
+| Draw Lines (`plEditor.InteractiveDrawing.drawLine`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Draw Rectangles (`plEditor.InteractiveDrawing.drawRectangle`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Draw Text (`plEditor.InteractiveDrawing.placeText`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Place Bitmaps (`plEditor.InteractiveDrawing.placeImage`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Move (`plEditor.InteractiveMove.move`; key M) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Append Existing Drawing Sheet... (`plEditor.InteractiveEdit.appendWorksheet`; Append an existing drawing sheet file to the current file) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Show Design Inspector (`plEditor.EditorControl.ShowInspector`) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Page Preview Settings... (`plEditor.EditorControl.PreviewSettings`; Edit preview data for page size and title block) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Show Title Block in Preview Mode (`plEditor.EditorControl.LayoutNormalMode`; Text placeholders will be replaced with preview data) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Show Title Block in Edit Mode (`plEditor.EditorControl.LayoutEditMode`; Text placeholders are shown as ${keyword} tokens) | pagelayout_editor/tools/pl_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| New Project... (`kicad.Control.newProject`; key Ctrl+N; Create a new project based on an existing project) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `project-io` (merged) |
+| Clone Project from Repository... (`kicad.Control.newFromRepository`) | kicad/tools/kicad_manager_actions.cpp | vcs | none | in progress |  |
+| New Jobset File... (`kicad.Control.newJobs`) | kicad/tools/kicad_manager_actions.cpp | project-manager | kicad-cli jobset run | in progress |  |
+| Open Demo Project... (`kicad.Control.openDemoProject`) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| Open Project... (`kicad.Control.openProject`; key Ctrl+O) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `project-io` (merged) |
+| Open Jobset File... (`kicad.Control.openJobset`) | kicad/tools/kicad_manager_actions.cpp | project-manager | kicad-cli jobset run | in progress |  |
+| Close Project (`kicad.Control.closeProject`) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `project-io` (merged) |
+| `kicad.Control.loadProject` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `project-io` (merged) |
+| `kicad.Control.viewDroppedGerbers` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | gerbview-ui | none | in progress |  |
+| Schematic Editor (`kicad.Control.editSchematic`; key Ctrl+E; Edit schematic in schematic editor) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| Symbol Editor (`kicad.Control.editSymbols`; key Ctrl+L; Create, delete and edit schematic symbols) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| PCB Editor (`kicad.Control.editPCB`; key Ctrl+P; Edit PCB in PCB editor) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| Footprint Editor (`kicad.Control.editFootprints`; key Ctrl+F; Create, delete and edit PCB footprints) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| Gerber Viewer (`kicad.Control.viewGerbers`; key Ctrl+G; Preview Gerber output files) | kicad/tools/kicad_manager_actions.cpp | gerbview-ui | none | in progress |  |
+| Image Converter (`kicad.Control.convertImage`; key Ctrl+B; Convert bitmap images to schematic or PCB components) | kicad/tools/kicad_manager_actions.cpp | footprint-editor | none | not started |  |
+| Calculator Tools (`kicad.Control.showCalculator`; Run component calculations, track width calculations, etc.) | kicad/tools/kicad_manager_actions.cpp | calculator-ui | none | in progress |  |
+| Drawing Sheet Editor (`kicad.Control.editDrawingSheet`; key Ctrl+Y; Edit drawing sheet borders and title block) | kicad/tools/kicad_manager_actions.cpp | drawing-sheet-editor | none | in progress |  |
+| Plugin and Content Manager (`kicad.Control.pluginContentManager`; key Ctrl+M; Run Plugin and Content Manager) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| Open Text Editor (`kicad.Control.openTextEditor`; Launch preferred text editor) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| `kicad.Control.editOtherSch` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| `kicad.Control.editOtherPCB` (internal event, no label) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress | was `shell` (merged) |
+| Archive Project... (`kicad.Control.archiveProject`; Archive all project files) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| Unarchive Project... (`kicad.Control.unarchiveProject`; Unarchive project files from zip archive) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| Browse Project Files (`kicad.Control.OpenProjectDirectory`; Open project directory in file explorer) | kicad/tools/kicad_manager_actions.cpp | project-manager | none | in progress |  |
+| Restore Project from Local History... (`kicad.Control.restoreLocalHistory`; Restore project files from local history) | kicad/tools/kicad_manager_actions.cpp | vcs | none | in progress |  |
+| Local History (`kicad.Control.showLocalHistory`; Show or hide local history panel) | kicad/tools/kicad_manager_actions.cpp | vcs | none | in progress |  |
 | `3DViewer.Control` (internal event, no label) | 3d-viewer/3d_viewer/tools/eda_3d_actions.cpp | 3d-viewer | kicad-cli pcb render (view, material and lighting options) | not started |  |
 | Use raytracing (`3DViewer.Control.toggleRaytacing`; Render current view using Raytracing) | 3d-viewer/3d_viewer/tools/eda_3d_actions.cpp | 3d-viewer | kicad-cli pcb render (view, material and lighting options) | not started |  |
 | Copy 3D image to clipboard (`3DViewer.Control.copyToClipboard`; Copy the current 3D image to the clipboard) | 3d-viewer/3d_viewer/tools/eda_3d_actions.cpp | 3d-viewer | kicad-cli pcb render (view, material and lighting options) | not started |  |

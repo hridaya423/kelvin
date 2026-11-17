@@ -576,18 +576,17 @@ impl GerberImage {
             }
             ApertureKind::Oval => {
                 let (mut start, mut end) = (position, position);
-                let width;
-                if aperture.size.x > aperture.size.y {
+                let width = if aperture.size.x > aperture.size.y {
                     let delta = (aperture.size.x - aperture.size.y) / 2;
                     start.x -= delta;
                     end.x += delta;
-                    width = aperture.size.y;
+                    aperture.size.y
                 } else {
                     let delta = (aperture.size.y - aperture.size.x) / 2;
                     start.y -= delta;
                     end.y += delta;
-                    width = aperture.size.x;
-                }
+                    aperture.size.x
+                };
                 with_hole(Geo::Capsule { a: map(start), b: map(end), r: width as f64 / 2.0 }, 0.0)
             }
             ApertureKind::Polygon => {
@@ -609,14 +608,14 @@ impl GerberImage {
                 let parts = owner
                     .shape(&aperture.macro_params)
                     .into_iter()
-                    .filter_map(|part| {
+                    .map(|part| {
                         let moved = |point: V2| V2::new(point.x.wrapping_add(position.x), point.y.wrapping_add(position.y));
                         let geo = match part.shape {
                             super::macros::Part::Polygon(points) => Geo::Polygon(points.iter().map(|point| map(moved(*point))).collect()),
                             super::macros::Part::Disc { center, radius } => Geo::Disc { c: map(moved(center)), r: radius as f64 },
                             super::macros::Part::Annulus { center, inner, outer } => Geo::Annulus { c: map(moved(center)), inner: inner as f64, outer: outer as f64 },
                         };
-                        Some((part.exposure, geo))
+                        (part.exposure, geo)
                     })
                     .collect();
                 Geo::Compound(parts)

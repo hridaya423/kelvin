@@ -1,3 +1,5 @@
+// Port of KiCad 10.0.8 gerbview/readgerb.cpp (TestFileIsRS274) and gerbview/excellon_read_drill_file.cpp (TestFileIsExcellon).
+
 mod cursor;
 mod drill;
 mod excellon;

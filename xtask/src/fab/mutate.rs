@@ -2,6 +2,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::fs;
 
+use kelvin_engine::gerber;
+
+use super::compare::raster_diff;
+
 const SHIFT_MM: f64 = 0.010;
 
 pub fn run(args: &[&str]) -> ExitCode {
@@ -21,7 +25,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let Ok(text) = fs::read_to_string(&path) else { continue };
         let result = match *kind {
             "drill" if name.ends_with(".drl") => mutate_drill(&text),
-            "pad" | "track" if (name.contains("_cu") && !name.contains("edge")) || name.ends_with(".gtl") || name.ends_with(".gbl") => mutate_copper(&text, *kind == "pad"),
+            "pad" | "track" if (name.contains("_cu") && !name.contains("edge")) || name.ends_with(".gtl") || name.ends_with(".gbl") => visible_copper_mutation(&text, *kind == "pad"),
             _ => None,
         };
         if let Some((changed, note)) = result {
@@ -69,7 +73,7 @@ fn mutate_drill(text: &str) -> Option<(String, String)> {
             holes += 1;
         }
     }
-    Some((lines.join("\n") + "\n", format!("tool T{tool} diameter {old} -> {} {unit}; {holes} hole(s) use that tool", old + delta)))
+    Some((lines.join("\n") + "\n", format!("tool T{tool} diameter {old} -> {:.*} {unit}; {holes} hole(s) use that tool", decimals, old + delta)))
 }
 
 struct Format {
@@ -114,7 +118,16 @@ fn replace_coordinate(line: &str, letter: char, value: i64) -> String {
     format!("{}{}{}", &line[..start], value, &line[start + length..])
 }
 
-fn mutate_copper(text: &str, pad: bool) -> Option<(String, String)> {
+fn visible_copper_mutation(text: &str, pad: bool) -> Option<(String, String)> {
+    let before = gerber::read_gerber(text.as_bytes());
+    (0..500).find_map(|skip| {
+        let (changed, note) = mutate_copper(text, pad, skip)?;
+        (raster_diff(&before, &gerber::read_gerber(changed.as_bytes()), 2.0).diff_pixels > 0).then_some((changed, note))
+    })
+}
+
+fn mutate_copper(text: &str, pad: bool, skip: usize) -> Option<(String, String)> {
+    let mut skipped = 0;
     let format = parse_format(text)?;
     let scale = 10f64.powi(format.decimals);
     let unit_mm = if format.inch { 25.4 } else { 1.0 };
@@ -146,7 +159,10 @@ fn mutate_copper(text: &str, pad: bool) -> Option<(String, String)> {
         let (new_x, new_y) = (coordinate(&line, 'X').unwrap_or(x), coordinate(&line, 'Y').unwrap_or(y));
         let aperture = current.and_then(|number| apertures.get(&number));
         if pad && line.ends_with("D03*") && !in_region {
-            if let Some(aperture) = aperture {
+            if let Some(aperture) = aperture.filter(|_| {
+                skipped += 1;
+                skipped > skip
+            }) {
                 let along_x = coordinate(&line, 'X').is_some();
                 lines[index] = if along_x { replace_coordinate(&line, 'X', new_x + shift_units) } else { replace_coordinate(&line, 'Y', new_y + shift_units) };
                 let shift = SHIFT_MM;
@@ -162,7 +178,12 @@ fn mutate_copper(text: &str, pad: bool) -> Option<(String, String)> {
                 return Some((lines.join("\n") + "\n", format!("flash at ({new_x},{new_y}) moved {} units ({SHIFT_MM} mm) along {}; expected symmetric difference {:.0} um2 (less where other copper covers it)", shift_units, if along_x { "x" } else { "y" }, expected * 1e6)));
             }
         } else if !pad && line.ends_with("D01*") && !in_region && linear && previous_was_move && !line.contains('I') && !line.contains('J') {
-            if let Some(aperture) = aperture.filter(|aperture| aperture.shape == 'C') {
+            if let Some(aperture) = aperture.filter(|aperture| {
+                aperture.shape == 'C' && {
+                    skipped += 1;
+                    skipped > skip
+                }
+            }) {
                 let length = (((new_x - x) as f64).hypot((new_y - y) as f64)) / scale * unit_mm;
                 let width = aperture.first * unit_mm;
                 let area = length * width + std::f64::consts::PI * width * width / 4.0;

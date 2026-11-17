@@ -344,20 +344,70 @@ fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
 }
 
-/// A line, rectangle, circle or arc on a random layer, one in four with its own width.
+/// A line, rectangle, circle, arc, Bezier curve or polygon on a random layer, one in four with its own width, or a
+/// dimension.
 fn drawing_call(rng: &mut Rng) -> Call {
     let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
     let mut point = || json!([rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000]);
-    let (a, b, c) = (point(), point(), point());
-    let (command, mut args) = match rng.below(4) {
+    let (a, b, c, d) = (point(), point(), point(), point());
+    let (command, mut args) = match rng.below(7) {
         0 => ("board.add_line", json!({ "layer": layer, "start": a, "end": b })),
         1 => ("board.add_rectangle", json!({ "layer": layer, "start": a, "end": b })),
         2 => ("board.add_circle", json!({ "layer": layer, "center": a, "point": b })),
-        _ => ("board.add_arc", json!({ "layer": layer, "center": a, "start": b, "end": c, "clockwise": rng.below(2) == 0 })),
+        3 => ("board.add_arc", json!({ "layer": layer, "center": a, "start": b, "end": c, "clockwise": rng.below(2) == 0 })),
+        4 => ("board.add_bezier", json!({ "layer": layer, "start": a, "c1": b, "c2": c, "end": d })),
+        5 => ("board.add_polygon", json!({ "layer": layer, "points": [a, b, c, d] })),
+        _ => return dimension_call(layer, a, b, rng),
     };
     if rng.below(4) == 0 {
         args["width"] = json!(50_000 + rng.below(10) as i64 * 50_000);
     }
+    Call { command: command.to_string(), args }
+}
+
+/// An aligned, orthogonal, center or radial dimension from `a` to `b`.
+fn dimension_call(layer: &str, a: Value, b: Value, rng: &mut Rng) -> Call {
+    let height = (rng.below(21) as i64 - 10) * 500_000;
+    let (command, args) = match rng.below(4) {
+        0 => ("board.add_dimension_aligned", json!({ "layer": layer, "start": a, "end": b, "height": height })),
+        1 => (
+            "board.add_dimension_orthogonal",
+            json!({ "layer": layer, "start": a, "end": b, "height": height, "vertical": rng.below(2) == 0 }),
+        ),
+        2 => ("board.add_dimension_center", json!({ "layer": layer, "center": a, "end": b })),
+        _ => ("board.add_dimension_radial", json!({ "layer": layer, "center": a, "end": b })),
+    };
+    Call { command: command.to_string(), args }
+}
+
+/// A rectangular zone with a random net or none, or a rule area, on a copper or silkscreen layer.
+fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
+    let layer = ["F.Cu", "B.Cu", "F.SilkS"][rng.below(3)];
+    let (x, y) = (rng.below(150) as i64 * 1_000_000, rng.below(150) as i64 * 1_000_000);
+    let (w, h) = (1 + rng.below(30) as i64, 1 + rng.below(30) as i64);
+    let points = json!([[x, y], [x + w * 1_000_000, y], [x + w * 1_000_000, y + h * 1_000_000], [x, y + h * 1_000_000]]);
+    let mut args = json!({ "layer": layer, "points": points });
+    if rng.below(3) == 0 {
+        args["name"] = json!("kelvin");
+    }
+    if rng.below(4) == 0 {
+        return Call { command: "board.add_rule_area".to_string(), args };
+    }
+    let nets = engine.design().nets();
+    if layer != "F.SilkS" && !nets.is_empty() && rng.below(2) == 0 {
+        args["net"] = json!(nets[rng.below(nets.len())]);
+    }
+    Call { command: "board.add_zone".to_string(), args }
+}
+
+/// A lock, unlock or toggle of up to three items, a group of two or three items, or an ungroup of a group.
+fn lock_or_group_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
+    let groups: Vec<String> = engine.design().pcb().groups.iter().map(|group| group.uuid.to_string()).collect();
+    let (command, args) = match rng.below(3) {
+        0 => ("board_item.lock", json!({ "ids": picked, "mode": ["lock", "unlock", "toggle"][rng.below(3)] })),
+        1 if !groups.is_empty() => ("board_item.ungroup", json!({ "ids": [groups[rng.below(groups.len())]] })),
+        _ => ("board_item.group", json!({ "ids": picked })),
+    };
     Call { command: command.to_string(), args }
 }
 
@@ -434,7 +484,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(10) {
+        let calls = match rng.below(12) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -447,6 +497,8 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             6 => vec![drawing_call(rng)],
             7 => vec![text_call(rng)],
             8 => vec![track_call(engine, rng)],
+            9 => vec![zone_call(engine, rng)],
+            10 => vec![lock_or_group_call(engine, some(rng), rng)],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

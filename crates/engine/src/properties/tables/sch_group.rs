@@ -6,7 +6,7 @@ pub static EDA_GROUP: Class = Class {
     name: "EDA_GROUP",
     bases: &[],
     props: &[
-        Property { name: "Name", group: "Group Properties", kind: K::Str, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Name", group: "Group Properties", kind: K::Str, ..D },
     ],
     replaced: &[],
     masked: &[],

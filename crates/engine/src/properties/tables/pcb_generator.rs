@@ -6,7 +6,7 @@ pub static PCB_GENERATOR: Class = Class {
     name: "PCB_GENERATOR",
     bases: &["BOARD_ITEM"],
     props: &[
-        Property { name: "Update Order", group: "Generator Properties", kind: K::Int, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Update Order", group: "Generator Properties", kind: K::Int, ..D },
     ],
     replaced: &[],
     masked: &[],

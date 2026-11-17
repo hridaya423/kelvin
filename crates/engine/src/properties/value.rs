@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 include/properties/property.h (PROPERTY_DISPLAY, ENUM_MAP, validators) and include/properties/property_validators.h.
 
-use crate::geom::eda_angle::EdaAngle;
+
 
 /// `PROPERTY_DISPLAY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,8 @@ pub enum Value {
     /// An `ENUM_MAP` value, a layer or a net code.
     Enum(i32),
     Color(Rgba),
-    Angle(EdaAngle),
+    /// Degrees.
+    Angle(f64),
     OptInt(Option<i32>),
     OptDouble(Option<f64>),
 }

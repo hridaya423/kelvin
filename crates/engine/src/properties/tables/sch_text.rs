@@ -6,7 +6,7 @@ pub static SCH_TEXT: Class = Class {
     name: "SCH_TEXT",
     bases: &["SCH_ITEM", "EDA_TEXT"],
     props: &[
-        Property { name: "Text Size", group: "Text Properties", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Text Size", group: "Text Properties", kind: K::Int, display: Display::Size, ..D },
     ],
     replaced: &[],
     masked: &[("EDA_TEXT", "Height"), ("EDA_TEXT", "Mirrored"), ("EDA_TEXT", "Orientation"), ("EDA_TEXT", "Thickness"), ("EDA_TEXT", "Width")],

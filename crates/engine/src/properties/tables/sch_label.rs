@@ -6,8 +6,8 @@ pub static SCH_DIRECTIVE_LABEL: Class = Class {
     name: "SCH_DIRECTIVE_LABEL",
     bases: &["SCH_LABEL_BASE"],
     props: &[
-        Property { name: "Shape", kind: K::Enum(Choices::Fixed(crate::properties::enums::FLAG_SHAPE)), incomplete: "getter and setter not ported", ..D },
-        Property { name: "Pin length", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Shape", kind: K::Enum(Choices::Fixed(crate::properties::enums::FLAG_SHAPE)), ..D },
+        Property { name: "Pin length", kind: K::Int, display: Display::Size, ..D },
     ],
     replaced: &[],
     masked: &[("EDA_TEXT", "Bold"), ("EDA_TEXT", "Horizontal Justification"), ("EDA_TEXT", "Italic"), ("EDA_TEXT", "Text"), ("EDA_TEXT", "Thickness"), ("EDA_TEXT", "Vertical Justification")],
@@ -52,7 +52,7 @@ pub static SCH_LABEL_BASE: Class = Class {
     name: "SCH_LABEL_BASE",
     bases: &["SCH_TEXT"],
     props: &[
-        Property { name: "Shape", kind: K::Enum(Choices::Fixed(crate::properties::enums::LABEL_SHAPE)), avail: Some(has_label_shape), incomplete: "getter and setter not ported", ..D },
+        Property { name: "Shape", kind: K::Enum(Choices::Fixed(crate::properties::enums::LABEL_SHAPE)), avail: Some(has_label_shape), ..D },
     ],
     replaced: &[],
     masked: &[("EDA_TEXT", "Hyperlink")],

@@ -6,7 +6,7 @@ pub static SCH_SHAPE: Class = Class {
     name: "SCH_SHAPE",
     bases: &["SCH_ITEM", "EDA_SHAPE"],
     props: &[
-        Property { name: "Fill Mode", group: "Shape Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::FILL_T)), avail: Some(is_symbol_item), incomplete: "getter and setter not ported", ..D },
+        Property { name: "Fill Mode", group: "Shape Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::FILL_T)), avail: Some(is_symbol_item), ..D },
     ],
     replaced: &[],
     masked: &[],

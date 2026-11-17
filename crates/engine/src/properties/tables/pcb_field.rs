@@ -6,7 +6,7 @@ pub static PCB_FIELD: Class = Class {
     name: "PCB_FIELD",
     bases: &["BOARD_ITEM", "PCB_TEXT", "EDA_TEXT"],
     props: &[
-        Property { name: "Name", kind: K::Str, hidden: HIDE_LIBRARY_EDITORS | HIDE_PROPERTIES_MANAGER, read_only: true, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Name", kind: K::Str, hidden: HIDE_LIBRARY_EDITORS | HIDE_PROPERTIES_MANAGER, read_only: true, ..D },
     ],
     replaced: &[],
     masked: &[("EDA_TEXT", "Color"), ("EDA_TEXT", "Hyperlink")],

@@ -6,8 +6,8 @@ pub static SCH_JUNCTION: Class = Class {
     name: "SCH_JUNCTION",
     bases: &["SCH_ITEM"],
     props: &[
-        Property { name: "Diameter", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Color", kind: K::Color, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Diameter", kind: K::Int, display: Display::Size, ..D },
+        Property { name: "Color", kind: K::Color, ..D },
     ],
     replaced: &[],
     masked: &[],

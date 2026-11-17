@@ -6,21 +6,21 @@ pub static LIB_SYMBOL: Class = Class {
     name: "LIB_SYMBOL",
     bases: &["SYMBOL"],
     props: &[
-        Property { name: "Reference", group: "Fields", kind: K::Str, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Value", group: "Fields", kind: K::Str, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Footprint", group: "Fields", kind: K::Str, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Datasheet", group: "Fields", kind: K::Str, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Keywords", group: "Fields", kind: K::Str, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Define as Power Symbol", group: "Symbol Definition", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Define as Local Power Symbol", group: "Symbol Definition", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Place Pin Names Inside", group: "Pin Display", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Exclude from Simulation", group: "Attributes", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Exclude from Board", group: "Attributes", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Exclude from Bill of Materials", group: "Attributes", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Exclude from Position Files", group: "Attributes", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Number of Symbol Units", group: "Units and Body Styles", kind: K::Int, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Units are Interchangeable", group: "Units and Body Styles", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Body Styles", group: "Units and Body Styles", kind: K::Str, avail: Some(multi_body_style), incomplete: "getter and setter not ported", ..D },
+        Property { name: "Reference", group: "Fields", kind: K::Str, ..D },
+        Property { name: "Value", group: "Fields", kind: K::Str, ..D },
+        Property { name: "Footprint", group: "Fields", kind: K::Str, ..D },
+        Property { name: "Datasheet", group: "Fields", kind: K::Str, ..D },
+        Property { name: "Keywords", group: "Fields", kind: K::Str, ..D },
+        Property { name: "Define as Power Symbol", group: "Symbol Definition", kind: K::Bool, ..D },
+        Property { name: "Define as Local Power Symbol", group: "Symbol Definition", kind: K::Bool, ..D },
+        Property { name: "Place Pin Names Inside", group: "Pin Display", kind: K::Bool, ..D },
+        Property { name: "Exclude from Simulation", group: "Attributes", kind: K::Bool, ..D },
+        Property { name: "Exclude from Board", group: "Attributes", kind: K::Bool, ..D },
+        Property { name: "Exclude from Bill of Materials", group: "Attributes", kind: K::Bool, ..D },
+        Property { name: "Exclude from Position Files", group: "Attributes", kind: K::Bool, ..D },
+        Property { name: "Number of Symbol Units", group: "Units and Body Styles", kind: K::Int, ..D },
+        Property { name: "Units are Interchangeable", group: "Units and Body Styles", kind: K::Bool, ..D },
+        Property { name: "Body Styles", group: "Units and Body Styles", kind: K::Str, avail: Some(multi_body_style), ..D },
     ],
     replaced: &[],
     masked: &[],
@@ -32,9 +32,11 @@ pub static SYMBOL: Class = Class {
     name: "SYMBOL",
     bases: &[],
     props: &[
-        Property { name: "Show Pin Number", group: "Pin Display", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Show Pin Name", group: "Pin Display", kind: K::Bool, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Pin Name Position Offset", group: "Pin Display", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Show Pin Number", group: "Pin Display", kind: K::Bool, ..D },
+        Property { name: "Show Pin Name", group: "Pin Display", kind: K::Bool, ..D },
+        Property { name: "Pin Name Position Offset", group: "Pin Display", kind: K::Int, display: Display::Size, ..D },
+        Property { name: "Pin numbers", kind: K::Bool, avail: Some(has_lib_part), ..D },
+        Property { name: "Pin names", kind: K::Bool, avail: Some(has_lib_part), ..D },
     ],
     replaced: &[],
     masked: &[],
@@ -46,3 +48,7 @@ fn multi_body_style(_: &Cx, _: &ItemRef) -> bool {
     pending()
 }
 
+
+fn has_lib_part(_: &Cx, _: &ItemRef) -> bool {
+    pending()
+}

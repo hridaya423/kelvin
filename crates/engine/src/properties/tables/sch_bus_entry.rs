@@ -17,9 +17,9 @@ pub static SCH_BUS_ENTRY_BASE: Class = Class {
     name: "SCH_BUS_ENTRY_BASE",
     bases: &["SCH_ITEM"],
     props: &[
-        Property { name: "Wire Style", kind: K::Enum(Choices::Fixed(crate::properties::enums::WIRE_STYLE)), incomplete: "getter and setter not ported", ..D },
-        Property { name: "Line Width", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Color", kind: K::Color, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Wire Style", kind: K::Enum(Choices::Fixed(crate::properties::enums::WIRE_STYLE)), ..D },
+        Property { name: "Line Width", kind: K::Int, display: Display::Size, ..D },
+        Property { name: "Color", kind: K::Color, ..D },
     ],
     replaced: &[],
     masked: &[],

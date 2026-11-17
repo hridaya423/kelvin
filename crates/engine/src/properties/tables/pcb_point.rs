@@ -6,7 +6,7 @@ pub static PCB_POINT: Class = Class {
     name: "PCB_POINT",
     bases: &["BOARD_ITEM"],
     props: &[
-        Property { name: "Size", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Size", kind: K::Int, display: Display::Size, ..D },
     ],
     replaced: &[],
     masked: &[],

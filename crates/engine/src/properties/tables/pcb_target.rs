@@ -6,9 +6,9 @@ pub static PCB_TARGET: Class = Class {
     name: "PCB_TARGET",
     bases: &["BOARD_ITEM"],
     props: &[
-        Property { name: "Size", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Width", kind: K::Int, display: Display::Size, incomplete: "getter and setter not ported", ..D },
-        Property { name: "Shape", kind: K::Int, incomplete: "getter and setter not ported", ..D },
+        Property { name: "Size", kind: K::Int, display: Display::Size, ..D },
+        Property { name: "Width", kind: K::Int, display: Display::Size, ..D },
+        Property { name: "Shape", kind: K::Int, ..D },
     ],
     replaced: &[],
     masked: &[],

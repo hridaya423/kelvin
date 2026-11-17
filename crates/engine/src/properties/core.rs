@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use super::item::{Cx, ItemMut, ItemRef};
 use super::value::{CoordType, Display, PropError, Validator, Value, ValueKind};
 
-pub type GetFn = fn(&Cx, &ItemRef) -> Value;
+pub type GetFn = fn(&Cx, &ItemRef) -> Result<Value, PropError>;
 pub type SetFn = fn(&mut ItemMut, Value) -> Result<(), PropError>;
 pub type PredFn = fn(&Cx, &ItemRef) -> bool;
 
@@ -30,14 +30,8 @@ pub struct Property {
     /// `SetWriteableFunc`.
     pub writable: Option<PredFn>,
     pub validator: Option<Validator>,
-    /// `None`: the getter needs data that the model does not hold; `incomplete` says what.
-    pub get: Option<GetFn>,
     /// KiCad registers `NO_SETTER`.
     pub read_only: bool,
-    /// The setter, when `read_only` is false.
-    pub set: Option<SetFn>,
-    /// Empty when the getter and the setter are complete; otherwise what is missing.
-    pub incomplete: &'static str,
 }
 
 impl Property {
@@ -52,15 +46,9 @@ impl Property {
         avail: None,
         writable: None,
         validator: None,
-        get: None,
-        set: None,
         read_only: false,
-        incomplete: "",
     };
 
-    pub fn has_setter(&self) -> bool {
-        self.set.is_some()
-    }
 
     pub fn is_hidden_from(&self, flag: u8) -> bool {
         self.hidden & flag != 0
@@ -166,7 +154,7 @@ pub fn is_available(class: &'static Class, listed: &Listed, cx: &Cx, item: &Item
 /// `PROPERTY_MANAGER::IsWriteableFor`.
 pub fn is_writable(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemRef) -> bool {
     let prop = listed.prop;
-    if prop.set.is_none() {
+    if prop.read_only || accessor_of(listed).is_none_or(|a| a.set.is_none()) {
         return false;
     }
     if let Some(writable) = prop.writable {
@@ -179,4 +167,18 @@ pub fn is_writable(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemR
         Some((_, _, over)) => over(cx, item),
         None => true,
     }
+}
+
+/// The getter and setter of one property, written against Kelvin's model.
+#[derive(Clone, Copy)]
+pub struct Accessor {
+    pub get: GetFn,
+    /// `None` when the setter is not written.
+    pub set: Option<SetFn>,
+    /// Empty when the getter and the setter are complete; otherwise what is missing.
+    pub incomplete: &'static str,
+}
+
+pub fn accessor_of(listed: &Listed) -> Option<Accessor> {
+    super::access::accessor(listed.owner.name, listed.prop.name)
 }

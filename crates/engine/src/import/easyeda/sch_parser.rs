@@ -122,7 +122,7 @@ fn wx_len(text: &str) -> usize {
 }
 
 fn device_shape(kind: ShapeKind) -> Shape {
-    Shape::new(kind, Kiid::random())
+    Shape::new(kind, Kiid::NIL)
 }
 
 fn poly(points: &[(i32, i32)], width_mils: i32) -> LibItem {
@@ -460,7 +460,7 @@ impl SchParser {
                 &mut field.text
             }
             _ => {
-                let mut item = Text::new(Kiid::random());
+                let mut item = Text::new(Kiid::NIL);
                 item.text.text = text_str.clone();
                 item.text.pos = position;
                 &mut added.insert(item).text

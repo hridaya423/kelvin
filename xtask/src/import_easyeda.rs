@@ -91,8 +91,10 @@ fn source_counts(file: &Path) -> Result<ItemCounts, String> {
                 "F" => counts[0] += 1,
                 "N" => counts[1] += 1,
                 "W" => {
-                    let numbers = fields.get(1).map_or(0, |points| points.split(' ').count());
-                    counts[2] += (numbers / 2).saturating_sub(1);
+                    let numbers: Vec<&str> = fields.get(1).map_or(Vec::new(), |points| points.split(' ').collect());
+                    let mut points: Vec<(&str, &str)> = numbers.chunks_exact(2).map(|pair| (pair[0], pair[1])).collect();
+                    points.dedup();
+                    counts[2] += points.len().saturating_sub(1);
                 }
                 "J" => counts[3] += 1,
                 "O" => counts[4] += 1,
@@ -179,10 +181,16 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
         let resave_path = private.join("resave.kicad_sch");
         fs::write(&ours_path, &text).expect("write our schematic");
         fs::write(&resave_path, &text).expect("write the copy for KiCad");
+        let written = fs::metadata(&resave_path).and_then(|meta| meta.modified()).ok();
+        let log = private.join("resave.log");
         let mut command = Command::new(kicad_cli());
-        command.args(["sch", "upgrade", "--force"]).arg(&resave_path).stdout(Stdio::null()).stderr(Stdio::null());
+        command.args(["sch", "upgrade", "--force"]).arg(&resave_path);
+        command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
         if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
             problems.push("kicad-cli timed out".into());
+        } else if fs::metadata(&resave_path).and_then(|meta| meta.modified()).ok() == written {
+            let output = fs::read_to_string(&log).unwrap_or_default();
+            problems.push(format!("KiCad did not re-save the file: {}", output.trim()));
         } else {
             let resaved = fs::read_to_string(&resave_path).unwrap_or_default();
             if let Some((line, a, b)) = first_line_difference(&text, &resaved) {

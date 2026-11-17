@@ -89,12 +89,19 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let mark = if expected == written { ' ' } else { '*' };
         println!("  {mark} {kind:28} {expected:7} {written:7}");
     }
+    let mut all = String::new();
     for (name, differences) in &tally.different {
         println!("DIFF {name}: {} differences", differences.len());
         for difference in differences.iter().take(3) {
             println!("    {difference}");
         }
+        for difference in differences {
+            all.push_str(&format!("{name}\t{difference}\n"));
+        }
     }
+    let all_path = oracle_root.join("erc-work").join("differences.txt");
+    fs::write(&all_path, all).expect("write the difference list");
+    println!("every difference: {}", all_path.display());
     for (name, error) in &tally.kelvin_failed {
         println!("KELVIN {name}: {error}");
     }
@@ -107,13 +114,18 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// Files that an ERC run does not open; the gate leaves them out of the copy to save time.
+const UNREAD_EXTENSIONS: [&str; 18] =
+    ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
+
 /// The oracle ran on a copy of the project directory's files without its subdirectories.
 fn copy_top_level(design: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
     for entry in fs::read_dir(design.parent().expect("a file has a directory")).expect("read project directory").flatten() {
         let path = entry.path();
-        if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+        let unread = path.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+        if path.is_file() && !unread && !entry.file_name().to_string_lossy().starts_with('~') {
             fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
         }
     }

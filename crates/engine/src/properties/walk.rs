@@ -1,15 +1,16 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::generator::Generator;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::track::BoardTrack;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
 use crate::sch::screen::{SchItem, Screen};
 
-use super::item::{Cx, ItemMut};
+use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
 
 fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     match drawing {
@@ -22,6 +23,24 @@ fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
         Drawing::Table(t) => ItemMut::PcbTable(t),
         Drawing::Barcode(b) => ItemMut::Barcode(b),
     }
+}
+
+/// A drawing item; a table's cells come first, each with the column width and row height that the table holds.
+fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    if let Drawing::Table(table) = item {
+        let columns = usize::try_from(table.col_count).unwrap_or(0).max(1);
+        let widths = table.col_widths.clone();
+        let heights = table.row_heights.clone();
+        for (index, cell) in table.cells.iter_mut().enumerate() {
+            let cell_cx = Cx {
+                cell_column_width: widths.get(index % columns).copied().unwrap_or(0),
+                cell_row_height: heights.get(index / columns).copied().unwrap_or(0),
+                ..*cx
+            };
+            visit(ItemMut::PcbTableCell(cell), &cell_cx);
+        }
+    }
+    visit(drawing(item), cx);
 }
 
 /// The identifiers of the items whose parent group is locked: the members of a locked group, and the members of those that are groups.
@@ -38,6 +57,37 @@ fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
         if locked.len() == before {
             return locked;
         }
+    }
+}
+
+/// The tracks and vias of a board by identifier, for the generators that own them.
+fn member_tracks(board: &Board) -> HashMap<Kiid, (Option<MemberTrack>, i32)> {
+    board
+        .tracks
+        .iter()
+        .map(|item| match item {
+            BoardTrack::Track(t) => (
+                t.uuid,
+                (
+                    Some(MemberTrack {
+                        layer: t.layer,
+                        width: t.width,
+                        has_solder_mask: t.has_solder_mask,
+                        solder_mask_margin: t.local_solder_mask_margin,
+                    }),
+                    t.net,
+                ),
+            ),
+            BoardTrack::Via(v) => (v.uuid, (None, v.net)),
+        })
+        .collect()
+}
+
+fn generator_view(generator: &Generator, members: &HashMap<Kiid, (Option<MemberTrack>, i32)>) -> GeneratorView {
+    let found = |id: &Kiid| members.get(id);
+    GeneratorView {
+        track: generator.members.iter().find_map(|id| found(id).and_then(|m| m.0)),
+        net: generator.members.iter().find_map(|id| found(id).map(|m| m.1)).unwrap_or(0),
     }
 }
 
@@ -65,12 +115,7 @@ fn footprint(board: &BoardCx, footprint: &mut Footprint, visit: &mut impl FnMut(
     }
     for item in &mut footprint.drawings {
         let cx = Cx { in_locked_group: board.locked.contains(&item.uuid()), ..child };
-        if let Drawing::Table(table) = item {
-            for cell in &mut table.cells {
-                visit(ItemMut::PcbTableCell(cell), &cx);
-            }
-        }
-        visit(drawing(item), &cx);
+        walk_drawing(item, &cx, visit);
     }
     for zone in &mut footprint.zones {
         let cx = Cx { in_locked_group: board.locked.contains(&zone.uuid), ..child };
@@ -95,6 +140,7 @@ pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
 /// `walk_board` with the effective net class name of each net, indexed by net code.
 pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: impl FnMut(ItemMut, &Cx)) {
     let nets = board.nets.clone();
+    let members = member_tracks(board);
     let mut locked = locked_by_group(&board.groups, &[]);
     for fp in &board.footprints {
         locked.extend(locked_by_group(&fp.groups, &board.groups));
@@ -117,12 +163,7 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
     }
     for item in &mut board.drawings {
         let cx = board_cx.of(item.uuid());
-        if let Drawing::Table(table) = item {
-            for cell in &mut table.cells {
-                visit(ItemMut::PcbTableCell(cell), &cx);
-            }
-        }
-        visit(drawing(item), &cx);
+        walk_drawing(item, &cx, &mut visit);
     }
     for track in &mut board.tracks {
         match track {
@@ -137,7 +178,9 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
         { let cx = board_cx.of(group.uuid); visit(ItemMut::PcbGroup(group), &cx) };
     }
     for generator in &mut board.generators {
-        { let cx = board_cx.of(generator.uuid); visit(ItemMut::TuningPattern(generator), &cx) };
+        let view = generator_view(generator, &members);
+        let cx = Cx { generator: view, ..board_cx.of(generator.uuid) };
+        visit(ItemMut::TuningPattern(generator), &cx);
     }
     for point in &mut board.points {
         { let cx = board_cx.of(point.uuid); visit(ItemMut::Point(point), &cx) };
@@ -221,8 +264,16 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
             }
             SchItem::TextBox(i) => visit(ItemMut::SchTextBox(i), &cx),
             SchItem::Table(table) => {
-                for cell in &mut table.cells {
-                    visit(ItemMut::SchTextBox(cell), &cx);
+                let columns = usize::try_from(table.column_count).unwrap_or(0).max(1);
+                let widths = table.column_widths.clone();
+                let heights = table.row_heights.clone();
+                for (index, cell) in table.cells.iter_mut().enumerate() {
+                    let cell_cx = Cx {
+                        cell_column_width: widths.get(&((index % columns) as i32)).copied().unwrap_or(0),
+                        cell_row_height: heights.get(&((index / columns) as i32)).copied().unwrap_or(0),
+                        ..cx
+                    };
+                    visit(ItemMut::SchTextBox(cell), &cell_cx);
                 }
                 visit(ItemMut::SchTable(table), &cx);
             }

@@ -19,6 +19,8 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
         "SCH_FIELD" => sch_field(name),
         "SCH_TEXT" | "SCH_TEXTBOX" if name == "Text Size" => text_size(),
         "SCH_TEXTBOX" => sch_textbox(name),
+        "SCH_TABLE" => super::acc_table::sch_table_class(name),
+        "SCH_TABLECELL" => super::acc_table::sch_table_cell(name),
         "SCH_LINE" => sch_line(name),
         "SCH_JUNCTION" => sch_junction(name),
         "SCH_SHEET" => sch_sheet(name),

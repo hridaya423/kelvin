@@ -560,56 +560,51 @@ fn dim_mut<'a>(item: &'a mut ItemMut) -> &'a mut Dimension {
 fn dimension_base(name: &str) -> Option<Accessor> {
     match name {
         "Prefix" => read_write(|_, i| Ok(Value::Str(dim_of(i).prefix.clone())), |_, i, v| {
-            dim_mut(i).prefix = string(v);
+            let dimension = dim_mut(i);
+            dimension.prefix = string(v);
+            dimension.update();
             Ok(())
         }),
         "Suffix" => read_write(|_, i| Ok(Value::Str(dim_of(i).suffix.clone())), |_, i, v| {
-            dim_mut(i).suffix = string(v);
+            let dimension = dim_mut(i);
+            dimension.suffix = string(v);
+            dimension.update();
             Ok(())
         }),
-        "Override Text" | "Text" => partial(
+        "Override Text" | "Text" => read_write(
             |_, i| Ok(Value::Str(dim_of(i).override_text.clone().unwrap_or_default())),
             |_, i, v| {
-                dim_mut(i).override_text = Some(string(v));
+                let dimension = dim_mut(i);
+                dimension.override_text = Some(string(v));
+                dimension.update();
                 Ok(())
             },
-            "PCB_DIMENSION_BASE::ChangeOverrideText updates the measured text after the change",
         ),
-        "Units" => partial(
-            |_, i| {
-                let d = dim_of(i);
-                Ok(Value::Enum(if d.auto_units {
-                    3
-                } else {
-                    match d.units {
-                        DimUnits::Inch => 0,
-                        DimUnits::Mils => 1,
-                        DimUnits::Mm => 2,
-                    }
-                }))
-            },
+        "Units" => read_write(
+            |_, i| Ok(Value::Enum(dim_of(i).units_mode())),
             |_, i, v| {
-                let d = dim_mut(i);
-                match int(v) {
-                    0 => (d.units, d.auto_units) = (DimUnits::Inch, false),
-                    1 => (d.units, d.auto_units) = (DimUnits::Mils, false),
-                    2 => (d.units, d.auto_units) = (DimUnits::Mm, false),
-                    _ => d.auto_units = true,
-                }
+                let dimension = dim_mut(i);
+                dimension.set_units_mode(int(v));
+                dimension.update();
                 Ok(())
             },
-            "PCB_DIMENSION_BASE::ChangeUnitsMode updates the measured text after the change",
         ),
         "Units Format" => read_write(|_, i| Ok(Value::Enum(dim_of(i).units_format)), |_, i, v| {
-            dim_mut(i).units_format = int(v);
+            let dimension = dim_mut(i);
+            dimension.units_format = int(v);
+            dimension.update();
             Ok(())
         }),
         "Precision" => read_write(|_, i| Ok(Value::Enum(dim_of(i).precision)), |_, i, v| {
-            dim_mut(i).precision = int(v);
+            let dimension = dim_mut(i);
+            dimension.precision = int(v);
+            dimension.update();
             Ok(())
         }),
         "Suppress Trailing Zeroes" => read_write(|_, i| Ok(Value::Bool(dim_of(i).suppress_zeroes)), |_, i, v| {
-            dim_mut(i).suppress_zeroes = boolean(v);
+            let dimension = dim_mut(i);
+            dimension.suppress_zeroes = boolean(v);
+            dimension.update();
             Ok(())
         }),
         "Arrow Direction" => read_write(
@@ -618,28 +613,40 @@ fn dimension_base(name: &str) -> Option<Accessor> {
                 ArrowDirection::Outward => 1,
             })),
             |_, i, v| {
-                dim_mut(i).arrow_direction = if int(v) == 0 { ArrowDirection::Inward } else { ArrowDirection::Outward };
+                let dimension = dim_mut(i);
+                dimension.arrow_direction = if int(v) == 0 { ArrowDirection::Inward } else { ArrowDirection::Outward };
+                dimension.update();
                 Ok(())
             },
         ),
         "Line Thickness" => read_write(|_, i| Ok(Value::Int(dim_of(i).line_thickness)), |_, i, v| {
-            dim_mut(i).line_thickness = int(v);
+            let dimension = dim_mut(i);
+            dimension.line_thickness = int(v);
+            dimension.update();
             Ok(())
         }),
         "Arrow Length" => read_write(|_, i| Ok(Value::Int(dim_of(i).arrow_length)), |_, i, v| {
-            dim_mut(i).arrow_length = int(v);
+            let dimension = dim_mut(i);
+            dimension.arrow_length = int(v);
+            dimension.update();
             Ok(())
         }),
         "Extension Line Offset" => read_write(|_, i| Ok(Value::Int(dim_of(i).extension_offset)), |_, i, v| {
-            dim_mut(i).extension_offset = int(v);
+            let dimension = dim_mut(i);
+            dimension.extension_offset = int(v);
+            dimension.update();
             Ok(())
         }),
         "Text Position" => read_write(|_, i| Ok(Value::Enum(dim_of(i).text_position)), |_, i, v| {
-            dim_mut(i).text_position = int(v);
+            let dimension = dim_mut(i);
+            dimension.text_position = int(v);
+            dimension.update();
             Ok(())
         }),
         "Keep Aligned with Dimension" => read_write(|_, i| Ok(Value::Bool(dim_of(i).keep_text_aligned)), |_, i, v| {
-            dim_mut(i).keep_text_aligned = boolean(v);
+            let dimension = dim_mut(i);
+            dimension.keep_text_aligned = boolean(v);
+            dimension.update();
             Ok(())
         }),
         "Orientation" => read_write(|_, i| Ok(Value::Double(dim_of(i).text.base.angle.degrees())), |_, i, v| {

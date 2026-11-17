@@ -1,12 +1,10 @@
 // Getters and setters of EDA_ITEM, EDA_TEXT and EDA_SHAPE (common/eda_item.cpp, common/eda_text.cpp, common/eda_shape.cpp).
 
-use crate::geom::V2;
-use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, StrokeColor};
 use crate::pcb::trigo::EdaAngle;
 
 use super::access::*;
 use super::core::Accessor;
-use super::item::{ItemMut, ItemRef};
+use super::item::ItemRef;
 use super::value::{Rgba, Value};
 
 pub fn accessor(class: &str, name: &str) -> Option<Accessor> {

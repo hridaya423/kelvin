@@ -20,7 +20,12 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
         "BOARD_CONNECTED_ITEM" => board_connected_item(name),
         "PCB_TEXT" => pcb_text(name),
         "PCB_TEXTBOX" if name == "Knockout" => pcb_text(name),
+        "PCB_TEXTBOX" => pcb_textbox(name),
         "PCB_FIELD" => pcb_field(name),
+        "PCB_GENERATOR" => super::acc_generator::generator(name),
+        "PCB_TUNING_PATTERN" => super::acc_generator::tuning_pattern(name),
+        "PCB_TABLE" => super::acc_table::pcb_table_class(name),
+        "PCB_TABLECELL" => super::acc_table::table_cell(name),
         "PCB_SHAPE" => pcb_shape(name),
         "PCB_TRACK" => pcb_track(name),
         "PCB_VIA" => pcb_via(name),
@@ -365,6 +370,69 @@ fn board_connected_item(name: &str) -> Option<Accessor> {
         "Prefer Zone Connections" => td!(t => Value::Bool(!t.on_pads_in_zones), v => t.on_pads_in_zones = !boolean(v)),
         "Allow Teardrops To Span Two Tracks" => td!(t => Value::Bool(t.allow_two_tracks), v => t.allow_two_tracks = boolean(v)),
         "Max Width Ratio" => td!(t => Value::Double(t.filter_ratio), v => t.filter_ratio = double(v)),
+        _ => None,
+    }
+}
+
+fn textbox_of<'a>(item: &'a ItemRef) -> &'a crate::pcb::textbox::TextBox {
+    match item {
+        ItemRef::PcbTextBox(t) => t,
+        ItemRef::PcbTableCell(c) => &c.textbox,
+        _ => wrong_item(),
+    }
+}
+
+fn textbox_mut<'a>(item: &'a mut ItemMut) -> &'a mut crate::pcb::textbox::TextBox {
+    match item {
+        ItemMut::PcbTextBox(t) => t,
+        ItemMut::PcbTableCell(c) => &mut c.textbox,
+        _ => wrong_item(),
+    }
+}
+
+fn pcb_textbox(name: &str) -> Option<Accessor> {
+    use crate::pcb::shape::LineStyle;
+    match name {
+        "Border" => read_write(|_, i| Ok(Value::Bool(textbox_of(i).border_enabled)), |_, i, v| {
+            textbox_mut(i).border_enabled = boolean(v);
+            Ok(())
+        }),
+        "Border Style" => read_write(
+            |_, i| {
+                let style = textbox_of(i).shape.stroke.style;
+                Ok(Value::Enum(if style == LineStyle::Default { LineStyle::Solid as i32 } else { style as i32 }))
+            },
+            |_, i, v| {
+                textbox_mut(i).shape.stroke.style = match int(v) {
+                    1 => LineStyle::Dash,
+                    2 => LineStyle::Dot,
+                    3 => LineStyle::DashDot,
+                    4 => LineStyle::DashDotDot,
+                    _ => LineStyle::Solid,
+                };
+                Ok(())
+            },
+        ),
+        "Border Width" => read_write(|_, i| Ok(Value::Int(textbox_of(i).shape.stroke.width)), |_, i, v| {
+            textbox_mut(i).shape.stroke.width = int(v);
+            Ok(())
+        }),
+        "Margin Left" => read_write(|_, i| Ok(Value::Int(textbox_of(i).margin_left)), |_, i, v| {
+            textbox_mut(i).margin_left = int(v);
+            Ok(())
+        }),
+        "Margin Top" => read_write(|_, i| Ok(Value::Int(textbox_of(i).margin_top)), |_, i, v| {
+            textbox_mut(i).margin_top = int(v);
+            Ok(())
+        }),
+        "Margin Right" => read_write(|_, i| Ok(Value::Int(textbox_of(i).margin_right)), |_, i, v| {
+            textbox_mut(i).margin_right = int(v);
+            Ok(())
+        }),
+        "Margin Bottom" => read_write(|_, i| Ok(Value::Int(textbox_of(i).margin_bottom)), |_, i, v| {
+            textbox_mut(i).margin_bottom = int(v);
+            Ok(())
+        }),
         _ => None,
     }
 }

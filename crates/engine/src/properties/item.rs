@@ -74,6 +74,21 @@ pub enum Kind {
     LibSymbol,
 }
 
+/// The first member track of a generator and the first member that has a net.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GeneratorView {
+    pub track: Option<MemberTrack>,
+    pub net: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MemberTrack {
+    pub layer: crate::pcb::layer::PcbLayerId,
+    pub width: i32,
+    pub has_solder_mask: bool,
+    pub solder_mask_margin: Option<i32>,
+}
+
 /// Where an item sits, for the properties whose availability asks `GetBoard()` or `GetParentFootprint()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cx<'a> {
@@ -107,6 +122,11 @@ pub struct Cx<'a> {
     pub copper_layer_count: i32,
     /// `GetParentGroup()->IsLocked()`.
     pub in_locked_group: bool,
+    /// The width of the column and the height of the row of a table cell, which the parent table holds.
+    pub cell_column_width: i32,
+    pub cell_row_height: i32,
+    /// What a generator reads from its member items.
+    pub generator: GeneratorView,
 }
 
 macro_rules! items {

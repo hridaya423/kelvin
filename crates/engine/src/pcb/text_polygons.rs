@@ -236,18 +236,29 @@ pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: 
     compound
 }
 
-/// `PCB_TEXT::TransformTextToPolySet( aBuffer, 0, aMaxError, ERROR_INSIDE )`.
-pub fn text_to_poly_set(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> ShapePolySet {
+/// `PCB_TEXT::TransformTextToPolySet`.
+pub fn text_to_poly_set(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    text: &Text,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) -> ShapePolySet {
     let shown = shown_text(board, footprint, text, 0);
     let rotation = draw_rotation(&text.base, footprint.is_some());
-    let mut rendered = rendered_text(&text.base, &shown, rotation, max_error, ErrorLoc::Inside);
+    let mut rendered = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
     rendered.simplify();
     if !text.knockout {
+        if clearance > 0 || error_loc == ErrorLoc::Outside {
+            let clearance = if error_loc == ErrorLoc::Outside { clearance + max_error } else { clearance };
+            rendered.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+        }
         return rendered;
     }
     let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
     let mut hull = ShapePolySet::new();
-    build_bounding_hull(&mut hull, &rendered, margin, rotation, text.base.pos);
+    build_bounding_hull(&mut hull, &rendered, margin + clearance, rotation, text.base.pos);
     hull.boolean_subtract(&rendered);
     hull
 }
@@ -255,7 +266,7 @@ pub fn text_to_poly_set(board: &Board, footprint: Option<&Footprint>, text: &Tex
 /// `PCB_TEXT::GetEffectiveShape`.
 pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> Shape {
     if text.knockout {
-        return Shape::PolySet(text_to_poly_set(board, footprint, text, max_error));
+        return Shape::PolySet(text_to_poly_set(board, footprint, text, 0, max_error, ErrorLoc::Inside));
     }
     Shape::Compound(effective_text_shape(board, footprint, text))
 }

@@ -24,6 +24,7 @@ pub mod registry;
 pub mod report;
 pub mod rtree;
 pub mod run;
+pub mod silk_clearance;
 pub mod text_dims;
 pub mod text_mirroring;
 pub mod track_angle;

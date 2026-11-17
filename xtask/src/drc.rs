@@ -183,7 +183,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             continue;
         };
         let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
-        let out = out_dir.join("report.json");
+        let out = out_dir.join(format!("report-{}.json", std::process::id()));
         let _ = fs::remove_file(&out);
         let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
             .into_iter()

@@ -27,7 +27,7 @@ use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
 use super::provider::DrcRun;
 
 /// `s_allBasicItems` as `forEachGeometryItem` reads it: every item type but footprints and groups.
-const ALL_BASIC_ITEMS: [i32; 14] = [
+pub const ALL_BASIC_ITEMS: [i32; 14] = [
     PCB_TRACE_T,
     PCB_VIA_T,
     PCB_ARC_T,

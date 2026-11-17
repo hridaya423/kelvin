@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, copper_clearance, courtyard_clearance, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, physical_clearance, text_dims, text_mirroring, track_angle, track_segment_length,
+    annular_width, connectivity, copper_clearance, courtyard_clearance, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, physical_clearance, silk_clearance, text_dims, text_mirroring, track_angle, track_segment_length,
     track_width, via_diameter,
 };
 
@@ -64,7 +64,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "zone_connections", run: None, codes: &[StarvedThermal] },
     ProviderEntry { name: "via_diameter", run: Some(via_diameter::run), codes: &[ViaDiameter] },
     ProviderEntry { name: "solder_mask", run: None, codes: &[SilkMaskClearance, SoldermaskBridge] },
-    ProviderEntry { name: "silk_clearance", run: None, codes: &[SilkClearance, SilkMaskClearance] },
+    ProviderEntry { name: "silk_clearance", run: Some(silk_clearance::run), codes: &[SilkClearance, SilkMaskClearance] },
     ProviderEntry { name: "matched_length", run: None, codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange] },
     ProviderEntry {
         name: "diff_pair_coupling",

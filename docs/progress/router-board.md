@@ -1,6 +1,6 @@
 # router-board progress
 
-Branch `t3/route-board-track`. Build directory `D:/kelvin/target-router-tuning`. Brief `docs/briefs/router-board.md`.
+Branch `t3/route-board-track`. Build directory `C:/kelvin-build/target-router-board` (orchestrator, 19:08 on 2026-11-17; the old one, `D:/kelvin/target-router-tuning`, stays for the orchestrator to remove). Brief `docs/briefs/router-board.md`. The branch merges `dev-next`.
 
 ## Slice 1: one routed track on a real board
 
@@ -29,6 +29,8 @@ Decisions:
 - `net` on `board.route` is `pickSingleItem`'s `aNet` for the start item: only an item of that net starts the route. KiCad's interactive tool passes no net.
 - `Commit::project()` and `Commit::new(design, project)` are the same hunk as on `t3/pcb-edit-commands`, and `core/args.rs` is that branch's file, so the merge has no conflict there. `core/commands.rs` gets one `use` name and one row; it conflicts with pcb-edit's rows in a trivial way.
 - The route oracle runs `kicad-cli pcb drc --refill-zones` on both the original and the re-routed board: the router does not refill zones, and a new path through the stale fill of another net would show as a clearance violation that a zone refill removes.
+- The route oracle starts each board from `kicad-cli pcb upgrade --force` of a private copy of the demo, not from the demo file. Surprise, with evidence: KiCad's upgrade of a board in an older format is not a fixed point of a second upgrade. `ecc83/ecc83-pp.kicad_pcb` (format 20241229) upgraded once and then again differs in 304 lines from line 5354; a third upgrade equals the second. The old format numbers nets in a net table; version 10 writes net names, KiCad numbers the names by first use when it reads them, and `PCB_TRACK::cmp_tracks` sorts tracks by net code, so the second save reorders the tracks of nets whose code changed. Kelvin keeps the codes of the net table, as KiCad's first load does, so a Kelvin save of an old-format demo equals the first upgrade, and a second KiCad upgrade reorders it in the same way.
+- The upgrade comparison reads `\r\n` as `\n`, as `cargo xtask pcb-roundtrip` does: KiCad on Windows writes `\r\n`, Kelvin writes `\n`.
 - The router's time limits are wall-clock time (`time_limit.rs`, as KiCad), so a debug build can give other routes than a release build. The oracle runs in release.
 
 Gate numbers: see "Gates" below.

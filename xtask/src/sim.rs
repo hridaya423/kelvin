@@ -272,7 +272,11 @@ fn run_case(ngspice: &Ngspice, case: &Case) -> Result<usize, Vec<String>> {
             Check::Op(..) => 1,
         };
     }
-    if failures.is_empty() { Ok(points) } else { Err(failures) }
+    if failures.is_empty() {
+        return Ok(points);
+    }
+    failures.push(format!("NGSPICE LOG\n===========\n{}\nOriginal Netlist\n----------------\n{netlist}", results.log));
+    Err(failures)
 }
 
 /// `RepeatedExportIsDeterministic` and `SharedSubcktModelKeepsItsName` of test_netlist_exporter_spice.cpp, and
@@ -333,7 +337,7 @@ fn corpus_roots() -> Vec<PathBuf> {
 
 /// KiCad's stored `sch export netlist --format spice` text, from the netlist gate's oracle.
 fn kicad_spice_netlist(root: &Path) -> Option<String> {
-    let relative = root.strip_prefix(ref_root()).ok()?;
+    let relative = root.strip_prefix(ref_root().join("kicad")).ok()?;
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist/spice").join(relative);
     let bytes = fs::read(oracle.with_extension("kicad_sch.spice")).ok()?;
     Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
@@ -422,8 +426,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
             Ok(count) => println!("PASS {}{state}: {count} values", case.name),
             Err(failures) => {
                 println!("FAIL {}{state}:", case.name);
-                for failure in failures.iter().take(8) {
-                    println!("    {}", failure.lines().next().unwrap_or_default());
+                for failure in &failures {
+                    for line in failure.lines() {
+                        println!("    {line}");
+                    }
                 }
             }
         }

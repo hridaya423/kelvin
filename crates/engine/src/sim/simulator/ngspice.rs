@@ -105,6 +105,9 @@ impl Ngspice {
     pub fn run(&self, session: &Session) -> Result<SimResults, SimError> {
         let run = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("kelvin-sim-{}-{run}", std::process::id()));
+        if dir.to_string_lossy().contains(char::is_whitespace) {
+            return Err(SimError(format!("ngspice cannot read a file under '{}': the path holds white space", dir.display())));
+        }
         std::fs::create_dir_all(&dir).map_err(|e| SimError(format!("cannot create '{}': {e}", dir.display())))?;
         let result = self.run_in(&dir, session);
         let _ = std::fs::remove_dir_all(&dir);
@@ -157,8 +160,9 @@ fn normalise_lines(netlist: &str) -> String {
     text
 }
 
-fn quoted(path: &Path) -> String {
-    format!("\"{}\"", path.to_string_lossy().replace('\\', "/"))
+/// A path as a word of an ngspice command, which takes no quotes and no white space.
+fn command_word(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// The control script: KiCad's start-up commands (`init_dll`), the session's commands around `source` and `run`,
@@ -167,7 +171,7 @@ fn control_script(session: &Session, circuit: &Path, raw: &Path) -> String {
     let mut lines = vec!["* kelvin".to_string(), ".control".to_string()];
     lines.extend(["set noaskquit", "set nomoremode", "set filetype=binary"].map(str::to_string));
     lines.extend(session.before.iter().cloned());
-    lines.push(format!("source {}", quoted(circuit)));
+    lines.push(format!("source {}", command_word(circuit)));
     lines.extend(session.after_load.iter().cloned());
     lines.push("run".to_string());
     lines.extend(session.after_run.iter().cloned());
@@ -176,7 +180,7 @@ fn control_script(session: &Session, circuit: &Path, raw: &Path) -> String {
     lines.push("foreach kelvin_plot $plots".to_string());
     lines.push(format!("echo {PLOT_MARK}$kelvin_plot"));
     lines.push("setplot $kelvin_plot".to_string());
-    lines.push(format!("write {}", quoted(raw)));
+    lines.push(format!("write {}", command_word(raw)));
     lines.push("end".to_string());
     lines.push("quit".to_string());
     lines.push(".endc".to_string());

@@ -4,6 +4,10 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
+use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::sch::screen::SchItem;
+use serde_json::{Value, json};
+
 use crate::netlist::{first_difference, normalize};
 use crate::plot::{Class, compare_file};
 
@@ -23,6 +27,11 @@ const NETLIST_FORMATS: [(&str, &str); 6] =
     [("kicadsexpr", "net"), ("kicadxml", "xml"), ("orcadpcb2", "net"), ("cadstar", "frp"), ("pads", "asc"), ("allegro", "txt")];
 
 const UNKNOWN_VARIANT: &str = "NoSuchVariant";
+
+/// Projects without variants; the gate gives them variants with Kelvin's commands, saves them, and compares on the
+/// saved files.
+const SCRIPTED: [&str; 3] =
+    ["demos/complex_hierarchy/complex_hierarchy.kicad_pro", "demos/pic_programmer/pic_programmer.kicad_pro", "demos/ecc83/ecc83-pp.kicad_pro"];
 
 /// How the output of one command is compared.
 #[derive(Clone, Copy)]
@@ -52,9 +61,13 @@ fn slug(variant: &str) -> String {
 
 /// Copies the project directory once into the private work tree, where both programs read it.
 fn work_copy(relative: &str) -> Result<PathBuf, String> {
+    copy_into("work", relative)
+}
+
+fn copy_into(tree: &str, relative: &str) -> Result<PathBuf, String> {
     let source_dir = reference().join(relative).parent().expect("a corpus file has a directory").to_path_buf();
     let dir_name = Path::new(relative).parent().expect("a corpus file has a directory");
-    let work_dir = Path::new(ORACLE).join("work").join(dir_name);
+    let work_dir = Path::new(ORACLE).join(tree).join(dir_name);
     if !work_dir.join(".copied").exists() {
         fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
         for entry in fs::read_dir(&source_dir).map_err(|e| e.to_string())?.flatten() {
@@ -70,6 +83,89 @@ fn work_copy(relative: &str) -> Result<PathBuf, String> {
         fs::write(work_dir.join(".copied"), "").map_err(|e| e.to_string())?;
     }
     Ok(work_dir.join(Path::new(relative).file_name().expect("a corpus path names a file")))
+}
+
+/// The scripted copy of a demo project: variants made with Kelvin's commands and saved, once.
+fn scripted_copy(project: &str) -> Result<(PathBuf, PathBuf), String> {
+    let project_file = copy_into("scripted", project)?;
+    let marker = project_file.with_file_name(".scripted");
+    if !marker.exists() {
+        let mut engine = Engine::open(&project_file).map_err(|error| format!("{error:?}"))?;
+        let calls = script(&engine);
+        engine.apply_batch(&calls).map_err(|error| format!("{error:?}"))?;
+        engine.save().map_err(|error| format!("{error:?}"))?;
+        fs::write(&marker, serde_json::to_string_pretty(&calls.iter().map(|c| json!({ "command": c.command, "args": c.args })).collect::<Vec<_>>()).unwrap())
+            .map_err(|e| e.to_string())?;
+    }
+    let engine = Engine::open(&project_file).map_err(|error| format!("{error:?}"))?;
+    let schematic = engine.design().schematic.as_ref().map(|s| s.screens[s.top_levels[0].screen].file.clone()).ok_or("no schematic")?;
+    let board = engine.design().board.as_ref().map(|(file, _)| file.clone()).ok_or("no board")?;
+    Ok((schematic, board))
+}
+
+fn call(command: &str, args: Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+/// Two schematic variants and one board variant over the first symbols of each sheet path, the first sheet, and the
+/// first footprints.
+fn script(engine: &Engine) -> Vec<Call> {
+    let design = engine.design();
+    let mut calls = vec![
+        call("variant.add", json!({ "editor": "schematic", "name": "Lite", "description": "Scripted lite build" })),
+        call("variant.add", json!({ "editor": "schematic", "name": "Full" })),
+        call("variant.add", json!({ "editor": "board", "name": "Lite", "description": "Scripted lite board" })),
+    ];
+    let schematic = design.schematic();
+    let mut picks = Vec::new();
+    for entry in &schematic.hierarchy {
+        let symbols = schematic.screens[entry.screen].screen.items.iter().filter_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.instance(&entry.path).is_some_and(|i| !i.reference.starts_with('#')) => Some(symbol.uuid),
+            _ => None,
+        });
+        picks.extend(symbols.take(2).map(|uuid| (uuid.to_string(), entry.path.as_string())));
+    }
+    let lite: [(&str, Value); 4] = [
+        ("attribute", json!({ "attribute": "dnp", "value": true })),
+        ("attribute", json!({ "attribute": "exclude_from_bom", "value": true })),
+        ("field", json!({ "field": "Value", "text": "LITE-VALUE" })),
+        ("attribute", json!({ "attribute": "exclude_from_sim", "value": true })),
+    ];
+    let full: [(&str, Value); 3] = [
+        ("field", json!({ "field": "Value", "text": "FULL ${VARIANT}" })),
+        ("field", json!({ "field": "Footprint", "text": "Resistor_SMD:R_0603_1608Metric" })),
+        ("attribute", json!({ "attribute": "exclude_from_board", "value": true })),
+    ];
+    for (variant, edits) in [("Lite", &lite[..]), ("Full", &full[..])] {
+        for ((id, path), (kind, edit)) in picks.iter().zip(edits.iter()) {
+            let mut args = edit.clone();
+            args["id"] = json!(id);
+            args["variant"] = json!(variant);
+            args["sheet_path"] = json!(path);
+            calls.push(call(if *kind == "field" { "variant.set_field" } else { "variant.set_attribute" }, args));
+        }
+    }
+    if let Some((sheet, parent)) = schematic.hierarchy.iter().find_map(|entry| {
+        schematic.screens[entry.screen].screen.items.iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) => Some((sheet.uuid, entry.path.as_string())),
+            _ => None,
+        })
+    }) {
+        calls.push(call("variant.set_attribute", json!({ "id": sheet.to_string(), "variant": "Lite", "attribute": "dnp", "value": true, "sheet_path": parent })));
+    }
+    let footprints: Vec<String> = design.pcb().footprints.iter().take(4).map(|fp| fp.uuid.to_string()).collect();
+    let board_edits = [
+        call("variant.set_attribute", json!({ "attribute": "dnp", "value": true })),
+        call("variant.set_attribute", json!({ "attribute": "exclude_from_bom", "value": true })),
+        call("variant.set_attribute", json!({ "attribute": "exclude_from_pos_files", "value": true })),
+        call("variant.set_field", json!({ "field": "Value", "text": "LITE-FP" })),
+    ];
+    for (id, mut edit) in footprints.into_iter().zip(board_edits) {
+        edit.args["id"] = json!(id);
+        edit.args["variant"] = json!("Lite");
+        calls.push(edit);
+    }
+    calls
 }
 
 fn variant_args(variants: &[&str]) -> Vec<String> {
@@ -246,19 +342,30 @@ fn board_variants(input: &Path) -> Vec<String> {
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let mut tally = Tally::default();
-    let projects: Vec<(&str, Vec<Case>)> = SCHEMATICS
-        .iter()
-        .map(|relative| (*relative, true))
-        .chain(BOARDS.iter().map(|relative| (*relative, false)))
-        .filter(|(relative, _)| filter.is_none_or(|f| relative.contains(f)))
-        .filter_map(|(relative, schematic)| {
-            let input = work_copy(relative).map_err(|error| println!("COPY {relative}: {error}")).ok()?;
-            let cases = if schematic { schematic_cases(&schematic_variants(&input)) } else { board_cases(&board_variants(&input)) };
-            Some((relative, cases))
-        })
-        .collect();
-    for (relative, cases) in &projects {
-        let input = work_copy(relative).expect("the copy was made above");
+    let mut projects: Vec<(String, PathBuf, Vec<Case>)> = Vec::new();
+    for (relative, schematic) in SCHEMATICS.iter().map(|r| (*r, true)).chain(BOARDS.iter().map(|r| (*r, false))) {
+        if filter.is_some_and(|f| !relative.contains(f)) {
+            continue;
+        }
+        match work_copy(relative) {
+            Ok(input) => {
+                let cases = if schematic { schematic_cases(&schematic_variants(&input)) } else { board_cases(&board_variants(&input)) };
+                projects.push((relative.to_string(), input, cases));
+            }
+            Err(error) => println!("COPY {relative}: {error}"),
+        }
+    }
+    for project in SCRIPTED.iter().filter(|project| filter.is_none_or(|f| project.contains(f) || f == "scripted")) {
+        match scripted_copy(project) {
+            Ok((schematic, board)) => {
+                let label = |file: &Path| format!("scripted/{}", Path::new(project).with_file_name(file.file_name().unwrap()).to_string_lossy().replace('\\', "/"));
+                projects.push((label(&schematic), schematic.clone(), schematic_cases(&schematic_variants(&schematic))));
+                projects.push((label(&board), board.clone(), board_cases(&board_variants(&board))));
+            }
+            Err(error) => println!("SCRIPT {project}: {error}"),
+        }
+    }
+    for (relative, input, cases) in &projects {
         let stem = Path::new(relative).with_extension("").to_string_lossy().replace('\\', "/");
         let kind = Path::new(relative).extension().unwrap().to_string_lossy().into_owned();
         println!("{relative}: {} cases", cases.len());

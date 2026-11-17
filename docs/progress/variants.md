@@ -61,12 +61,32 @@ Found with a search for `variant` over `eeschema`, `pcbnew`, `common`, `kicad/cl
 
 ## Done
 
-Nothing yet.
+- `sch/variants/mod.rs`: `Attribute` (DNP and the four exclusions), `DEFAULT_VARIANT_NAME`, `sort_variant_names` (`SortVariantNames`), `SchematicVariants` (the variant set, the descriptions of the project file, the current variant; `GetVariantNamesForUI`, `Get/SetCurrentVariant`, `AddVariant`, the list parts of `DeleteVariant`, `RenameVariant`, `CopyVariant`, `Get/SetVariantDescription`, the `schematic.variants` JSON both ways), `screen_variant_names`, `delete_item_variant`, `rename_item_variant`, `copy_item_variant` (the per-item bodies of `SCH_SCREEN::…Variant`), `Schematic::load_variants` (`LoadVariants`, called by `eeschema_helpers::load_schematic`), `Schematic::delete_variant`, `rename_variant`, `copy_variant`, `path_sheets`, `sheet_path_attribute` (`SCH_SHEET_PATH::GetDNP( variant )` and the exclusions). `Schematic` has a `variants` field.
+- `sch/variants/symbol.rs`: `Symbol::new_variant` (`InitializeAttributes`), `has_differentials`, `get_attribute`, `set_attribute` (`Get/SetDNP` and the four exclusions with a sheet path and a variant), `get_field_text`, `set_field_text`, `set_value_field_text`, `get_variant`, `add_variant`, `delete_variant`, `rename_variant`, `copy_variant`.
+- `sch/variants/sheet.rs`: the same for `Sheet`; the board exclusion of a sheet has no variant, a sheet has no position-file flag, the sheet name and file name have no variant value.
+- `pcb/variants/mod.rs`: `Board::get_current_variant`, `set_current_variant`, `has_variant`, `add_variant`, `delete_variant`, `rename_variant`, `copy_variant`, `get_variant_description`, `set_variant_description`, `get_variant_names_for_ui` (names compare without case, as `CmpNoCase`); `Footprint::variant_mut`, `set_variant`, `delete_variant`, `rename_variant`, `has_variant`; `FootprintVariant::has_field_value`, `get_field_value`, `set_field_value`. `Board` has a `current_variant` field (no file stores it).
+- `core/variants.rs` and rows in `COMMANDS` and `QUERIES`: commands `variant.add` (the checks of KiCad's new-variant dialog: trimmed, not empty, not the reserved name, not an existing name without case; the new variant becomes current), `variant.delete`, `variant.rename`, `variant.copy`, `variant.set_description`, `variant.set_current`, `variant.set_attribute`, `variant.set_field`; queries `variants` and `variant.item`. Each command takes `editor` (`schematic` or `board`) or an item id; a symbol or sheet takes an optional `sheet_path` (default: the first path that shows its screen).
+- `core/commit.rs`: pickers `SchVariants` and `BoardVariants`, so the lists undo and redo with the items. `Engine::save` writes `schematic.variants` into the project file when a schematic list changed (`Picker::changes_project`).
+- Netlist (`sch/netlist`): `export_file` takes the job's variant names; the first one that is not `all` becomes the current variant (`JobExportNetlist`). The text variables `${DNP}`, `${EXCLUDE_FROM_BOM}`, `${EXCLUDE_FROM_BOARD}`, `${EXCLUDE_FROM_SIM}` of symbols and sheets use the current variant, `${VARIANT}`, `${VARIANTNAME}`, `${VARIANT_DESC}` resolve (`sch/connectivity/text_vars.rs`). The XML exporter reads the ported list.
+- Schematic plot: the variant goes through `SetCurrentVariant` (an unknown name plots the default variant), `${VARIANT_DESC}` resolves.
+- `cargo xtask variants [filter]` (`xtask/src/variants.rs`): the gate, below.
+- Unit tests `core/variant_tests.rs` (commands, refusals, queries, undo to the exact text, save and reopen, board and schematic).
 
 ## Gate
 
-Not run yet.
+`cargo xtask variants`: for each corpus project with variants, each variant name of the design, the default variant, and an unknown name, the same command line goes to `kicad-cli` and to `kelvin_cli::cli::execute` on one private copy under `D:/kelvin/oracle/variants/work`. The exit codes and the output files are compared: text with the date and tool lines masked, SVG as `plot-compare` compares. Commands: `sch export netlist` in 6 formats, `sch export svg`, `sch export bom`, two variants with and without `${VARIANT}` in the output path, `pcb export pos` (ascii, and csv with `--exclude-dnp`), `pcb export svg` of the fab and silk layers. BOM and board SVG wait for cli-jobs and board-plot and are counted apart. Part two: three demo projects (`complex_hierarchy`, `pic_programmer`, `ecc83-pp`) get two schematic variants and one board variant through Kelvin's commands, are saved, and run the same cases (`D:/kelvin/oracle/variants/scripted`; the calls are in `.scripted` beside each project).
+
+Numbers: not run yet.
 
 ## Decisions
+
+- One `get_attribute` and `set_attribute` per item with an `Attribute` argument replace KiCad's five getter and setter pairs; they differ only in the member.
+- The reference field has no variant value (`SCH_SYMBOL_VARIANT` notes that it is immutable across variants); `get_field_text` and `set_field_text` leave it to the instance.
+- KiCad's `SCH_SYMBOL::GetFieldText` dereferences a missing instance; the port treats it as no variant value.
+- `SCH_FIELD::SetText( text, path, variant )` strips a mandatory field's text into a local and then passes the unstripped text on (`tmp` is unused). The port keeps that: a variant value is stored as given.
+- Variant names in symbol and sheet instances are a `BTreeMap` (byte order); KiCad's `std::map<wxString>` orders UTF-16 code units on Windows. The orders differ only between characters above U+FFFF and U+E000–U+FFFF.
+- Commands refuse a variant name that the editor does not know; KiCad's setters would create a per-instance variant that the list learns only on the next load.
+- `variant.set_field` on a footprint without a variant is refused; the footprint's own field text goes through `item.set`.
+- `SCH_SHEET::ResolveTextVar` looks the sheet's own instance up by the path that includes the sheet and finds none, so the sheet's own flag counts for `${DNP}` and the exclusions whatever the variant. The port keeps that.
 
 ## Remaining

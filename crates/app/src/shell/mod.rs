@@ -304,7 +304,9 @@ impl State {
     fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
-        self.ui.toasts.push(Toast { id, title: title.into(), detail: detail.into(), undo, born: self.ui.now });
+        let title = title.into();
+        self.ui.toasts.retain(|t| t.title != title);
+        self.ui.toasts.push(Toast { id, title, detail: detail.into(), undo, born: self.ui.now });
         if self.ui.toasts.len() > 3 {
             self.ui.toasts.remove(0);
         }

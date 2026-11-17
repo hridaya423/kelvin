@@ -65,6 +65,33 @@ Under `D:/kelvin/snaps/app-wire/`:
 
 - `feather-default-1x.png`: royalblue54L_feather root sheet, Sheets panel, search, status strip.
 
+## Parity rows
+
+The 30 rows of `docs/parity/14-unassigned.md` with nearest stream `app-wire`:
+
+| Rows | State |
+| --- | --- |
+| Switch to Schematic Editor, Switch to PCB Editor | built: `ViewSchematic` (mod+2), `ViewBoard` (mod+1), under KiCad's action names |
+| `pcbnew` and `eeschema` SyncSelection, Select on Schematic, Select on PCB | built in the model: one selection holds a symbol and its footprint (`State::set_selection`), so no separate command exists. The board half shows after pcb-scene. |
+| SyncSelectionWithNets, Select Sheet, Items in Same Hierarchical Sheet | not built: they select footprints and tracks on the board, which waits for pcb-scene |
+| Cross-probing core (`cross-probing.cpp`) | schematic half built: shared selection and `ZoomFitCrossProbeBBox` (`shell/probe.rs`). The board half waits for pcb-scene. |
+| Search (Ctrl+G), Find (Ctrl+F) | built: the palette; Find opens it in search mode |
+| Find and Replace, Find Next, Find Previous, Replace and Find Next, Replace All | not built: replace edits text, which is `app-tools` work; Find Next and Find Previous need KiCad's `EDA_SEARCH_DATA` match state over canvas items, which the palette does not keep |
+| Find Next Marker | not built: no markers until erc and drc merge |
+| Change Sheet, Enter Sheet, Leave Sheet, Navigate Up, Back, Forward, Previous Sheet, Next Sheet, Hierarchy Navigator | built (`shell/hierarchy.rs`, `shell/sheets.rs`) |
+| Net Inspector, Net Navigator, net navigator core | not built: the brief names no net panel; nets are in the palette search after the board canvas |
+
+The rows with nearest or assigned stream `shell` (52 in `14-unassigned.md`, 23 in the action tables):
+
+| Rows | State |
+| --- | --- |
+| Appearance (`showLayersManager`), Properties (`showProperties`), Switch units (`toggleUnits`) | built: `ToggleLayers`, `ToggleInspector`, `ToggleUnits` |
+| Inches, Mils, Millimeters, `updateUnits` | not built: the status strip has two units, millimetres and mils, and the toggle switches them; inches waits for a unit setting |
+| Quit, Show Context Menu, Expand All, Collapse All, Polar Coordinates, `updatePreferences` | not built: the shell has no menus, no context menu, no tree panel and no preferences |
+| Switch to Project Manager, Symbol Library Browser, Footprint Library Browser, Preferences, editor launchers (`kicad.Control.*`) | not built: Kelvin has one window; library browsers and editors belong to `editors` |
+| Background jobs, settings manager, application settings JSON, kiway architecture | not built: the open runs on one thread (`shell/open.rs`); settings stay KiCad's project files |
+| Drag-and-drop import, text editor integration, generic dialogs, help and about, internal events, Show Datasheet, plugin manager, preference and appearance panels | not built: dialogs and preferences are GUI parity that this brief does not ask for |
+
 ## Remains
 
 See the plan table. Also: the three QA root-page checks; strips; the attach end-to-end check; `render` over attach; board work after pcb-scene (board canvas, layers on the scene, net hover, ratsnest, nets search, board cross-probe, board `render`); gates; parity rows.

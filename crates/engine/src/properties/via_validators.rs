@@ -39,7 +39,7 @@ impl Parameters {
         let ps = &via.padstack;
         Parameters {
             diameter: Some(ps.copper_layer(crate::pcb::layer::F_CU).shape.size.x),
-            primary_drill: Some(via.drill_value()),
+            primary_drill: Some(via.drill_value(&crate::pcb::legacy_settings::LegacySettings::default(), "")),
             primary_start: defined(ps.drill.start),
             primary_end: defined(ps.drill.end),
             secondary_drill: if secondary { positive(ps.secondary_drill.size.x) } else { None },

@@ -15,6 +15,7 @@ mod project;
 mod fab;
 mod sch;
 mod settings;
+mod pcb;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
+        ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

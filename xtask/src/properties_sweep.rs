@@ -10,12 +10,14 @@ use kelvin_engine::sch;
 
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 /// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
-/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid.
+/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid; `SetSchTextSize` makes a non-square text size square.
 const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("EDA_TEXT", "Thickness"),
     ("EDA_SHAPE", "Fill"),
     ("LIB_SYMBOL", "Define as Power Symbol"),
     ("SCH_LINE", "Line Style"),
+    ("SCH_TEXT", "Text Size"),
+    ("SCH_FIELD", "Text Size"),
     ("EDA_SHAPE", "Line Style"),
     ("EDA_SHAPE", "Radius"),
     ("EDA_SHAPE", "Angle"),

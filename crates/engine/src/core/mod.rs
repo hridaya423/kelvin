@@ -16,6 +16,7 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
+mod pcb_outset;
 mod pcb_swap;
 mod pcb_expand;
 mod pcb_net_query;

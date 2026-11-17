@@ -204,3 +204,22 @@ fn simplify_polygons_drops_a_point_near_the_line_in_a_polygon_and_a_zone() {
     assert_eq!(polygons(&engine), vec![simple.clone()]);
     assert_eq!(engine.design().pcb().zones[0].outline[0].points, simple);
 }
+
+#[test]
+fn outset_draws_a_stadium_round_a_segment_and_a_box_round_a_rectangle() {
+    let mut engine = board("outset", &segment_text(1, (0.0, 0.0), (10.0, 0.0)));
+    engine.apply_batch(&[call("board_item.outset", json!({ "ids": [line_id(1)] }))]).unwrap();
+    let new: Vec<_> = shapes(&engine).into_iter().skip(1).collect();
+    assert_eq!(new.iter().filter(|(kind, _, _)| *kind == ShapeType::Arc).count(), 2, "{new:?}");
+    let sides: Vec<_> = new.iter().filter(|(kind, _, _)| *kind == ShapeType::Segment).collect();
+    assert_eq!(sides.len(), 2, "{new:?}");
+    for (_, start, end) in sides {
+        assert!(start.y == end.y && start.y.abs() == 1_000_000 && start.x.min(end.x) == 0 && start.x.max(end.x) == 10_000_000, "{new:?}");
+    }
+
+    let mut engine = board("outset-rect", &rect_text(1, (0.0, 0.0), (10.0, 10.0)));
+    let square = json!({ "ids": [line_id(1)], "round_corners": false });
+    engine.apply_batch(&[call("board_item.outset", square)]).unwrap();
+    let new = shapes(&engine)[1];
+    assert_eq!(new, (ShapeType::Rectangle, V2::new(-1_000_000, -1_000_000), V2::new(11_000_000, 11_000_000)));
+}

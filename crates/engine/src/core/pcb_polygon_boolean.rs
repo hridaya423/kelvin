@@ -78,7 +78,7 @@ fn poly_set(poly: &PolySet) -> ShapePolySet {
     set
 }
 
-fn file_poly(set: &ShapePolySet) -> PolySet {
+pub(super) fn file_poly(set: &ShapePolySet) -> PolySet {
     set.cpolygons()
         .iter()
         .map(|polygon| {

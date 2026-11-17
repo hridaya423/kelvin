@@ -1,3 +1,5 @@
+mod actions;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -19,8 +21,9 @@ fn main() -> ExitCode {
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
         ["project-roundtrip"] => project::roundtrip(),
+        ["gen-actions"] => actions::gen_actions(),
         _ => {
-            eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc | project-roundtrip");
+            eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE
         }
     }

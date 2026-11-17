@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_screen.cpp (SCH_SCREEN::Append of an SCH_MARKER), eeschema/sch_rtree.h (EE_TYPE)
 // and common/marker_base.cpp (GetBoundingBoxMarker).
 
+use crate::geom::V2;
 use crate::geom::rtree::{Cursor, RTree};
 
 use super::item::Marker;
@@ -61,7 +62,20 @@ impl Screens {
 
     /// The item indices of `Items().OfType( aType )` on a screen as they are now.
     pub fn items_of_type(&self, screen: usize, kind: i32) -> Vec<usize> {
-        let mut cursor = self.of_type(screen, kind);
+        self.collect(screen, self.of_type(screen, kind))
+    }
+
+    /// The item indices of `Items()` on a screen as they are now, without the markers.
+    pub fn items(&self, screen: usize) -> Vec<usize> {
+        self.collect(screen, self.all(screen))
+    }
+
+    /// The item indices of `Items().Overlapping( aType, aPoint )` on a screen as they are now.
+    pub fn overlapping(&self, screen: usize, kind: i32, point: V2) -> Vec<usize> {
+        self.collect(screen, self.trees[screen].cursor([kind, point.x, point.y], [kind, point.x, point.y]))
+    }
+
+    fn collect(&self, screen: usize, mut cursor: Cursor<i32, 3>) -> Vec<usize> {
         let mut out = Vec::new();
         while let Some(item) = self.current(screen, &cursor) {
             out.extend(item);

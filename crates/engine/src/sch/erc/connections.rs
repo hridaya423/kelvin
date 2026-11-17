@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 
 use crate::geom::V2;
 use crate::sch::connectivity::items::{ItemId, ItemType, symbol_pins};
-use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::PinType;
 
 use super::Erc;
 use super::item::{ErcCode, ErcItem};
+use super::screens::{SCH_LABEL_T, SCH_LINE_T};
 
 /// A `std::map<VECTOR2I, std::vector<SCH_ITEM*>>`, which `std::less<VECTOR2I>` orders by x, then y.
 struct PointMap {
@@ -34,14 +34,11 @@ impl PointMap {
 }
 
 impl Erc<'_, '_> {
-    /// The graph items of a screen in `Items()` order: by type, then file order, the pins of a sheet in order.
+    /// The graph items of a screen in `Items()` order, the pins of a symbol or a sheet in order.
     fn screen_items_in_order(&self, screen: usize) -> Vec<ItemId> {
         let graph = &self.netlist.graph;
-        let items = &self.netlist.design.screen(screen).items;
-        let mut order: Vec<usize> = (0..items.len()).collect();
-        order.sort_by_key(|&i| items[i].type_rank());
         let mut ids = Vec::new();
-        for index in order {
+        for index in self.screens.items(screen) {
             let Some(first) = graph.table.first[screen][index] else { continue };
             let mut id = first;
             while id < graph.table.items.len() && graph.table.items[id].screen == screen && graph.table.items[id].index == index {
@@ -54,26 +51,23 @@ impl Erc<'_, '_> {
 
     /// `ERC_TESTER::TestLabelMultipleWires`.
     pub(super) fn test_label_multiple_wires(&mut self) {
-        let graph = &self.netlist.graph;
         let design = self.netlist.design;
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            let ids = self.screen_items_in_order(screen);
+            let graph = &self.netlist.graph;
             let mut map = PointMap::new();
-            for &id in &ids {
-                if graph.table.items[id].ty == ItemType::Label(LabelKind::Local) {
-                    map.entry(graph.table.items[id].start).push(id);
-                }
+            for index in self.screens.items_of_type(screen, SCH_LABEL_T) {
+                let id = graph.table.first[screen][index].expect("a label is a graph item");
+                map.entry(graph.table.items[id].start).push(id);
             }
             for (point, labels) in map.iter() {
-                let lines: Vec<ItemId> = ids
-                    .iter()
-                    .copied()
-                    .filter(|&id| {
-                        let line = &graph.table.items[id];
-                        matches!(line.ty, ItemType::Wire | ItemType::Bus) && bounding_box_holds(line.start, line.end, line.pen_width, point)
-                    })
+                let graph = &self.netlist.graph;
+                let lines: Vec<ItemId> = self
+                    .screens
+                    .overlapping(screen, SCH_LINE_T, point)
+                    .into_iter()
+                    .filter_map(|index| graph.table.first[screen][index])
+                    .filter(|&id| matches!(graph.table.items[id].ty, ItemType::Wire | ItemType::Bus))
                     .filter(|&id| !graph.table.items[id].is_end_point(point))
                     .collect();
                 if lines.len() > 1 {
@@ -82,12 +76,9 @@ impl Erc<'_, '_> {
                         .items(Some(graph.item_ref(labels[0])), Some(graph.item_ref(lines[0])))
                         .message(message)
                         .sheet_specific(sheet);
-                    markers.push((item, point, screen));
+                    self.add_marker(item, point, screen);
                 }
             }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
         }
     }
 
@@ -198,13 +189,4 @@ impl Erc<'_, '_> {
             self.add_marker(item, position, screen);
         }
     }
-}
-
-/// The R-tree query `Overlapping( SCH_LINE_T, aPoint )`: the point lies in the line's bounding box, which
-/// `SCH_LINE::GetBoundingBox` widens by half the pen width.
-fn bounding_box_holds(start: V2, end: V2, pen_width: i32, point: V2) -> bool {
-    let half = pen_width / 2;
-    let (min_x, max_x) = (start.x.min(end.x) - half, start.x.max(end.x) + half);
-    let (min_y, max_y) = (start.y.min(end.y) - half, start.y.max(end.y) + half);
-    (min_x..=max_x).contains(&point.x) && (min_y..=max_y).contains(&point.y)
 }

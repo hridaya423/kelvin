@@ -20,6 +20,7 @@ mod units;
 use std::path::Path;
 
 use crate::geom::V2;
+use crate::geom::rtree::Cursor;
 use crate::sch::connectivity::dangling::Dangling;
 use crate::sch::netlist::{Netlist, with_netlist};
 use crate::sch::screen::SchItem;
@@ -102,6 +103,28 @@ impl Erc<'_, '_> {
     /// `SCH_SCREEN::Append( new SCH_MARKER( aItem, aPosition ) )` on a screen.
     pub fn add_marker(&mut self, item: ErcItem, position: V2, screen: usize) {
         self.screens.add(Marker { item, position, screen, excluded: false, comment: String::new() });
+    }
+
+    /// `for( SCH_ITEM* item : screen->Items().OfType( aType ) )` with a body that may append markers to the screen.
+    pub fn for_each_of_type(&mut self, screen: usize, kind: i32, body: impl FnMut(&mut Self, usize)) {
+        let cursor = self.screens.of_type(screen, kind);
+        self.walk(screen, cursor, body);
+    }
+
+    /// `for( SCH_ITEM* item : screen->Items() )` with a body that may append markers to the screen. The body sees no
+    /// marker.
+    pub fn for_each_item(&mut self, screen: usize, body: impl FnMut(&mut Self, usize)) {
+        let cursor = self.screens.all(screen);
+        self.walk(screen, cursor, body);
+    }
+
+    fn walk(&mut self, screen: usize, mut cursor: Cursor<i32, 3>, mut body: impl FnMut(&mut Self, usize)) {
+        while let Some(index) = self.screens.current(screen, &cursor) {
+            if let Some(index) = index {
+                body(self, index);
+            }
+            self.screens.advance(screen, &mut cursor);
+        }
     }
 
     /// The screen of a sheet path.

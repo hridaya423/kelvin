@@ -91,8 +91,8 @@ impl Erc<'_, '_> {
         let check_mismatch = self.enabled(ErcCode::LibSymbolMismatch);
         for screen in 0..design.schematic.screens.len() {
             let mut markers = Vec::new();
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let SchItem::Symbol(symbol) = item else { continue };
+            for index in self.screen_symbols(screen) {
+                let SchItem::Symbol(symbol) = &design.screen(screen).items[index] else { continue };
                 let Some(in_schematic) = design.lib_symbol(screen, symbol) else { continue };
                 let lib_name = &symbol.lib_id.lib_nickname;
                 let symbol_name = &symbol.lib_id.item_name;
@@ -148,8 +148,8 @@ impl Erc<'_, '_> {
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
             let mut markers = Vec::new();
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let SchItem::Symbol(symbol) = item else { continue };
+            for index in self.screen_symbols(screen) {
+                let SchItem::Symbol(symbol) = &design.screen(screen).items[index] else { continue };
                 let Some(field) = symbol.fields.iter().find(|f| f.id == FieldId::Footprint) else { continue };
                 let footprint = design.symbol_field_text(screen, symbol, field, sheet);
                 if footprint.is_empty() {

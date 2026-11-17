@@ -8,10 +8,10 @@ use crate::sch::connectivity::design::letter_sub_reference;
 use crate::sch::connectivity::items::{ItemId, ItemType, expand_stacked_pin_notation, symbol_pins};
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, PinType};
-use crate::sch::screen::SchItem;
 
 use super::Erc;
 use super::item::{ErcCode, ErcItem, ItemRef};
+use super::screens::SCH_SYMBOL_T;
 
 /// An `SCH_REFERENCE` of a multi-unit symbol.
 struct Reference {
@@ -25,8 +25,7 @@ struct Reference {
 impl Erc<'_, '_> {
     /// The symbols of a screen in `Items().OfType( SCH_SYMBOL_T )` order.
     pub(super) fn screen_symbols(&self, screen: usize) -> Vec<usize> {
-        let items = &self.netlist.design.screen(screen).items;
-        (0..items.len()).filter(|&i| matches!(items[i], SchItem::Symbol(_))).collect()
+        self.screens.items_of_type(screen, SCH_SYMBOL_T)
     }
 
     /// `SCH_SHEET_LIST::GetMultiUnitSymbols( aRefList, SYMBOL_FILTER_ALL )` over the sheets sorted by page number.
@@ -213,18 +212,18 @@ impl Erc<'_, '_> {
     /// `ERC_TESTER::TestDuplicatePinNets`.
     pub(super) fn test_duplicate_pin_nets(&mut self) {
         let design = self.netlist.design;
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for index in self.screen_symbols(screen) {
+            self.for_each_of_type(screen, SCH_SYMBOL_T, |erc, index| {
                 let symbol = design.symbol(screen, index);
-                let Some(lib) = design.lib_symbol(screen, symbol) else { continue };
+                let Some(lib) = design.lib_symbol(screen, symbol) else { return };
                 if lib.duplicate_pin_numbers_are_jumpers {
-                    continue;
+                    return;
                 }
-                let graph = &self.netlist.graph;
+                let graph = &erc.netlist.graph;
+                let mut markers = Vec::new();
                 let mut by_number: BTreeMap<String, Vec<(ItemId, String)>> = BTreeMap::new();
-                for (pin, net) in self.pins_with_nets(screen, index, sheet) {
+                for (pin, net) in erc.pins_with_nets(screen, index, sheet) {
                     let number = graph.table.items[pin].pin.as_ref().expect("a pin item has pin data").number.clone();
                     by_number.entry(number).or_default().push((pin, net));
                 }
@@ -246,12 +245,12 @@ impl Erc<'_, '_> {
                         .items(Some(graph.item_ref(pairs[0].0)), Some(graph.item_ref(*conflict)))
                         .sheet_specific(sheet)
                         .sheets(sheet, Some(sheet));
-                    markers.push((item, graph.table.items[pairs[0].0].start, screen));
+                    markers.push((item, graph.table.items[pairs[0].0].start));
                 }
-            }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
+                for (item, position) in markers {
+                    erc.add_marker(item, position, screen);
+                }
+            });
         }
     }
 
@@ -262,14 +261,14 @@ impl Erc<'_, '_> {
             upper.contains("GND") || upper == "EARTH" || upper.starts_with("EARTH_") || upper == "VSS" || upper == "VSSA"
         };
         let design = self.netlist.design;
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for index in self.screen_symbols(screen) {
-                let graph = &self.netlist.graph;
+            self.for_each_of_type(screen, SCH_SYMBOL_T, |erc, index| {
+                let graph = &erc.netlist.graph;
                 let mut has_ground_net = false;
                 let mut mismatched = Vec::new();
-                for (pin, net) in self.pins_with_nets(screen, index, sheet) {
+                let mut markers = Vec::new();
+                for (pin, net) in erc.pins_with_nets(screen, index, sheet) {
                     let data = graph.table.items[pin].pin.as_ref().expect("a pin item has pin data");
                     if !matches!(data.electrical, PinType::PowerOut | PinType::PowerIn) {
                         continue;
@@ -288,36 +287,36 @@ impl Erc<'_, '_> {
                             .item(graph.item_ref(pin))
                             .sheet_specific(sheet)
                             .sheets(sheet, None);
-                        markers.push((item, graph.table.items[pin].start, screen));
+                        markers.push((item, graph.table.items[pin].start));
                     }
                 }
-            }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
+                for (item, position) in markers {
+                    erc.add_marker(item, position, screen);
+                }
+            });
         }
     }
 
     /// `ERC_TESTER::TestStackedPinNotation`.
     pub(super) fn test_stacked_pin_notation(&mut self) {
         let design = self.netlist.design;
-        let graph = &self.netlist.graph;
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for index in self.screen_symbols(screen) {
+            self.for_each_of_type(screen, SCH_SYMBOL_T, |erc, index| {
+                let graph = &erc.netlist.graph;
                 let symbol = design.symbol(screen, index);
+                let mut markers = Vec::new();
                 for pin in symbol_pins(&graph.table, design, screen, index, symbol, sheet) {
                     let number = &graph.table.items[pin].pin.as_ref().expect("a pin item has pin data").number;
                     if !expand_stacked_pin_notation(number).1 {
                         let item = ErcItem::new(ErcCode::StackedPinSyntax).item(graph.item_ref(pin)).sheet_specific(sheet).sheets(sheet, None);
-                        markers.push((item, graph.table.items[pin].start, screen));
+                        markers.push((item, graph.table.items[pin].start));
                     }
                 }
-            }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
+                for (item, position) in markers {
+                    erc.add_marker(item, position, screen);
+                }
+            });
         }
     }
 }

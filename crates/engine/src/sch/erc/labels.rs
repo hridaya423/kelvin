@@ -101,11 +101,10 @@ impl Erc<'_, '_> {
         let design = self.netlist.design;
         let settings = self.netlist.loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let defined = |name: &str| name == "Default" || settings.classes.iter().any(|class| class.name == name);
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let netclasses: Vec<String> = match item {
+            self.for_each_item(screen, |erc, index| {
+                let netclasses: Vec<String> = match &design.screen(screen).items[index] {
                     SchItem::Symbol(symbol) => symbol
                         .fields
                         .iter()
@@ -124,19 +123,17 @@ impl Erc<'_, '_> {
                         .filter(|f| f.canonical_name(FieldParent::Label) == "Netclass")
                         .map(|f| shown_text(design, &f.text.text, sheet))
                         .collect(),
-                    _ => continue,
+                    _ => return,
                 };
                 for netclass in netclasses {
                     if !netclass.is_empty() && !defined(&netclass) {
                         let item_ref = ItemRef::whole(screen, index);
-                        let erc = ErcItem::new(ErcCode::UndefinedNetclass).item(item_ref).message(format!("Netclass {netclass} is not defined"));
-                        markers.push((erc, item_position(&self.netlist.graph, item_ref), screen));
+                        let item = ErcItem::new(ErcCode::UndefinedNetclass).item(item_ref).message(format!("Netclass {netclass} is not defined"));
+                        let position = item_position(&erc.netlist.graph, item_ref);
+                        erc.add_marker(item, position, screen);
                     }
                 }
-            }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
+            });
         }
     }
 

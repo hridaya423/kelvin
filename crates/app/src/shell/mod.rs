@@ -23,7 +23,7 @@ use model::{Document, Units};
 use palette::Target;
 use toasts::Toast;
 
-use crate::theme::{LayerPalette, Theme, radius, space, text as ty};
+use crate::theme::{LayerPalette, Theme, motion, radius, space, text as ty};
 
 const FIT_ZOOM: u32 = 14_000;
 const GRIDS: [i32; 5] = [50_000, 100_000, 250_000, 500_000, 1_000_000];
@@ -342,7 +342,7 @@ fn canvas(s: &State) -> El {
         View::Schematic => sheet::view(&s.doc, c),
     };
     let ground = if s.ui.view == View::Board { s.ui.layer_colors.background(c.ground) } else { c.ground };
-    el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(ground).center().clip_rounded(0.0).child(picture)
+    el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(ground).center().clip_rounded(0.0).child(picture.transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT)))
 }
 
 fn left(s: &State) -> Option<El> {
@@ -350,7 +350,7 @@ fn left(s: &State) -> Option<El> {
 }
 
 fn right(s: &State) -> El {
-    let mut column = col().gap(8.0).items_end();
+    let mut column = col().key("right").gap(8.0).items_end();
     if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view == View::Board) {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
@@ -386,11 +386,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(left(s).map(|l| l.pin(Some(e), Some(below_top), None, None)))
             .child(right(s).pin(None, Some(below_top), Some(e), None))
-            .child(row().pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(hud::tool_strip(s)));
+            .child(row().key("tools").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(hud::tool_strip(s)));
     }
-    root.children(top_center(s).map(|t| row().pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+    root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + space::CONTROL + 16.0)))
-        .child(hud::status(s).pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }
 

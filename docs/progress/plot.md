@@ -345,3 +345,121 @@ bug, so the earlier "Kept KiCad bugs" entry for it is withdrawn.
   divided by 64 as if it were 26.6; `BuildWidthsArray` then divides by `0.0072 * 2.25`. The port computes
   `lrint( hmtx / 64 * 1000 / units_per_em / 0.0162 )` the same way.
 - Outline-font subsets are keyed by the font pointer (see the decision under "PDF outline-font embedding").
+
+### Sheet DNP cross and local power icon (3cdea26)
+
+- `SCH_SHEET::Plot` draws the DNP cross of `SCH_SYMBOL::PlotDNP` over the sheet body, widened toward
+  `GetBoundingBox`. `sch::plot::symbol::plot_dnp_cross` holds the cross for both; `sch::bbox::sheet_body_bbox` is the
+  body box that `sheet_bbox` now starts from.
+- `PlotLocalPowerIconShape` and `BuildLocalPowerIconShape`: after a visible value field of a symbol for which
+  `IsSymbolLikePowerLocalLabel` holds (local power, one pin, of type power input), both the symbol plot and the second
+  plot of overlapping symbols draw three Bézier curves and a filled circle. The shapes store `VECTOR2I`, so the points
+  truncate. The line width is `size / 10` truncated. The circle radius is `size / 15` truncated, at least 1.
+- Result: `issue22938` (5 pages) and `test_issue24663_sheet_dnp` (2 pages) plot `Equal` in SVG. Both were `Different`.
+
+### Gates at 3cdea26 (handoff state)
+
+Build: release `xtask` and `kelvin` of 3cdea26 (`D:/kelvin/oracle/plot-2/xtask-g3.exe`). Outputs:
+`D:/kelvin/oracle/plot-2/gates/g3-*.txt`. Script: `D:/kelvin/oracle/plot-2/tools/gate-order.sh <exe> <tag>`.
+
+`plot-compare <format> <variant> demos` (34 roots; SVG, PS and DXF count 152 pages, PDF counts 34 files):
+
+| Format | Variant | Equal | Pixels | Outline | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SVG | default | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| SVG | nosheet | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| PS | default | 152 | - | - | - | 0 | 0 | 0 |
+| PS | nosheet | 152 | - | - | - | 0 | 0 | 0 |
+| DXF | default | 152 | - | - | - | 0 | - | 0 |
+| DXF | nosheet | 152 | - | - | - | 0 | - | 0 |
+| PDF | default | 34 | - | - | 0 | - | - | 0 |
+| PDF | nosheet | 34 | - | - | 0 | - | - | 0 |
+| SVG | bw | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| SVG | nobg | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| SVG | classic | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| SVG | pages | 30 | 4 | 0 | - | 0 | 0 | 0 |
+| SVG | hopover | 50 | 1 | 0 | - | 0 | 0 | 101 |
+
+Before (0c7aedd, `nosheet`, the same classes): SVG 40 Equal, 2 Pixels, 7 Outline, 5 Order, 98 Style; PS 42 Equal, 72
+Order, 31 Style, 7 Different; DXF 42 Equal, 72 Order, 38 Different; PDF 23 Streams, 11 Different. The `default` variant
+before the drawing-sheet fixes (f3c1ca8, SVG on all 192 roots): 3 Equal, 420 Different, 4 Kelvin failed. `Pixels`: the
+same elements, and embedded PNGs with equal decoded pixels but other bytes. `hopover`: hop-overs are not ported.
+
+`plot-compare <format> default qa/data/eeschema` (113 roots; 228 pages, 113 PDF files):
+
+| Format | Build | Equal | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | a6b27e1 | 196 | - | 5 | 14 | 13 |
+| SVG | 3cdea26 | 199 | - | 5 | 14 | 10 |
+| PS | a6b27e1 | 196 | - | 19 | - | 13 |
+| PS | 3cdea26 | 199 | - | 19 | - | 10 |
+| DXF | a6b27e1 | 196 | - | 19 | - | 13 |
+| DXF | 3cdea26 | 199 | - | 19 | - | 10 |
+| PDF | a6b27e1 | 90 | 3 | - | - | 20 |
+| PDF | 3cdea26 | 92 | 3 | - | - | 18 |
+
+PS and DXF have no `Style` class: their 19 `Order` pages are the 5 SVG `Order` pages and the 14 SVG `Style` pages.
+
+`netlist-compare` (241 roots; 2 KiCad failures, `qa/data/pcbnew/issue24543` and `issue24544`):
+
+| Format | Equal | Different | Before (equal / different) |
+| --- | --- | --- | --- |
+| kicadsexpr | 230 | 9 | 227 / 12 |
+| kicadxml | 231 | 8 | 210 / 29 |
+| orcadpcb2 | 237 | 2 | 238 / 1 |
+| cadstar | 238 | 1 | 238 / 1 |
+| pads | 238 | 1 | 238 / 1 |
+| allegro | 234 | 5 | 234 / 5 |
+| pythonbom | 231 | 8 | 210 / 29 |
+| spice, spicemodel | 0 | 0 (235 Kelvin failed, 6 KiCad failed) | not ported |
+
+The three unit-order differences (jetson, vme-wren, complex_hierarchy_shared) are closed. The orcadpcb2 fall is
+`test_multiunit_reannotate_5`: Kelvin writes `unconnected-(U2-Pad1)`, KiCad writes `unconnected-(U2-Pad1)_1`. Every saved
+build from the base 0c7aedd to 3cdea26 writes the same file. The orcadpcb2 oracle files are dated 2026-11-17 03:42, after
+the "before" count. So the oracle changed, not the port. The cause of the suffix is not analysed.
+
+`sch-roundtrip`: 689 identical, 0 different, 0 errors (2 rejected as newer than KiCad 10).
+`cargo test -p kelvin-engine -p kelvin-cli -p xtask -j 4`: 698 passed, 0 failed.
+
+### Remaining (plot-2)
+
+- Tree order on four hierarchical qa roots: `video` (7 pages), `complex_hierarchy` (3), `test_hier_renaming` (2),
+  `issue19646` (3). SVG `Order` or `Style`, PS and DXF `Order`, PDF `Different`. The cause is not found. In `issue19646`
+  the root and `MCU` pages are `Equal`, and the child pages `RESOLVER`, `OSC` and `POWER` differ. That file is version
+  20231120, so the cause is not a legacy-format step. Excluded by reading: `FixLegacyPowerSymbolMismatches` (the video
+  `RAMS` page has only `SIM4X32` symbols), `UpdateSymbolInstanceData` (the video references equal the parsed ones),
+  `SetLegacySymbolInstanceData` (it adds instances only), `loadHierarchy` (no re-insert), `SCHEMATIC::CleanUp` (no
+  schematic holder in `kicad-cli`, and the commit is never pushed), the junction size at parse time (`Prj()` is the
+  loaded project). Next step: dump Kelvin's tree after each load step for the `RESOLVER` screen, and test one step at a
+  time against KiCad's order.
+- Legacy SPICE fields: `MigrateSimModels` is ported on `t3/sim-models-netlist-compare` (`crates/engine/src/sim/migrate.rs`)
+  and is not on this branch. Files: `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`,
+  `potentiometers` (`Different`), `legacy_laser_driver`, `legacy_sallen_key` (`Order`), `legacy_rectifier`, `sources`
+  (`Style`), and the 8 netlist differences of the same files. After the merge, the tree replay must insert the parsed
+  fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from `UpdateAllScreenReferences` on, because
+  `MigrateSimModels` changes fields without a re-insert.
+- Shown text: `ERC_dynamic_power_symbol_test` (a field text of another length), `issue24044` (a text one glyph longer in
+  Kelvin), `test_global_promotion_2` (a text 0.095 mm to the right). Not analysed.
+- `project_b` of `shared_by_multiple_projects`: the page of the shared sheet has 64 elements only in Kelvin (`<desc>R`).
+  Not analysed.
+- PDF `Streams` (annotation objects only): `issue23962` (a `/FitR` link box 3 units wider), `issue24360_project` (KiCad
+  takes the bookmark title from the project's top-level sheet name "Custom Display Name"; Kelvin writes "Root"),
+  `test_global_promotion` (the `Sheet References` menu entry: KiCad writes it empty, Kelvin writes `[1]`).
+- Netlist: `nested_groups` (the group member order follows heap addresses), the orcadpcb2 suffix above, and the spice
+  formats (sim-models stream).
+- Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Hop-overs are not
+  ported (the `hopover` variant measures them). Unit tests not ported: the stroke and multilingual cases of
+  `test_pdf_unicode_plot.cpp` (they need font files that the corpus does not have), `test_gerber_plotter.cpp`
+  (board-plot stream), the JSON job test, and the in-memory multi-top-level case of
+  `test_issue25198_multi_top_level_plot.cpp`.
+
+### Public API added by plot-2
+
+- `cargo xtask plot-order <root.kicad_sch> <kicad page.svg>`; the `plot-compare` class `Style`; `cargo xtask sym-compare`.
+- `sch::plot::plot_order` (the collection and sort of `SCH_SCREEN::Plot`).
+- `kelvin sym export svg`; `sch::plot::sym_export::run_sym_export_svg(&SymExportSvg) -> Result<Vec<PathBuf>,
+  SymExportError>`; `SymbolLib::flatten`; `sch::bbox::lib_unit_bbox`; `PlotContext::lib_text_shown_text`.
+- `plot::pdf_outline_font::{PdfOutlineFontManager, PdfOutlineFontSubset, PdfOutlineFontRun}`;
+  `font::outline::EmbeddingPermission`; `OutlineFont::{face, is_bold, is_italic, is_fake_italic, face_is_bold,
+  face_is_italic, get_embedding_permission}`; `plot::fmt::shortest`.
+- `sch::plot::nets::plot_connectivity` (the connection graph in the plot context).

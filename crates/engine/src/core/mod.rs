@@ -7,6 +7,7 @@ pub mod listing;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
+pub mod variants;
 #[cfg(test)]
 mod tests;
 
@@ -198,6 +199,8 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     modified: BTreeSet<DocId>,
+    /// The schematic variant descriptions changed since the last save; they live in the project file.
+    project_modified: bool,
     load_errors: Vec<String>,
 }
 
@@ -254,6 +257,7 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             modified: BTreeSet::new(),
+            project_modified: false,
             load_errors,
         })
     }
@@ -338,6 +342,14 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if self.project_modified
+            && let (Some(project), Some(schematic)) = (&mut self.project, &self.design.schematic)
+        {
+            project.file.set("schematic.variants", schematic.variants.descriptions_json());
+            write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
+            written.push(project.path.clone());
+        }
+        self.project_modified = false;
         Ok(written)
     }
 
@@ -373,7 +385,8 @@ impl Engine {
 
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
-        self.modified.extend(pickers.iter().map(Picker::doc));
+        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        self.project_modified |= pickers.iter().any(Picker::changes_project);
     }
 }
 

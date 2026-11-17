@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;
+use crate::pcb::board::BoardVariant;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
+use crate::sch::variants::SchematicVariants;
 
 use super::design::{Design, DocId, Item, Slot};
 use super::{CommandError, Diff, ItemChange};
@@ -16,21 +18,29 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    SchVariants { other: SchematicVariants },
+    BoardVariants { other: (Vec<BoardVariant>, String) },
 }
 
 impl Picker {
-    pub(super) fn doc(&self) -> DocId {
+    /// The document that a save writes again; the schematic variant list lives in the project file.
+    pub(super) fn doc(&self) -> Option<DocId> {
         match self {
-            Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
-            Picker::Nets { .. } => DocId::Board,
+            Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
+            Picker::Nets { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
+            Picker::SchVariants { .. } => None,
         }
+    }
+
+    pub(super) fn changes_project(&self) -> bool {
+        matches!(self, Picker::SchVariants { .. })
     }
 
     fn target(&self) -> Option<(DocId, Kiid)> {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::SchVariants { .. } | Picker::BoardVariants { .. } => None,
         }
     }
 
@@ -38,7 +48,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::SchVariants { .. } | Picker::BoardVariants { .. } => None,
         }
     }
 
@@ -56,6 +66,8 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
+            Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
         }
     }
 }
@@ -210,6 +222,23 @@ impl<'a> Commit<'a> {
         if nets.as_slice() != self.design.nets() {
             let other = self.design.swap_nets(nets);
             self.pickers.push(Picker::Nets { other });
+        }
+    }
+
+    /// Replaces the schematic's variant list, descriptions, and current variant.
+    pub fn set_sch_variants(&mut self, variants: SchematicVariants) {
+        if variants != self.design.schematic().variants {
+            let other = self.design.swap_sch_variants(variants);
+            self.pickers.push(Picker::SchVariants { other });
+        }
+    }
+
+    /// Replaces the board's variant list and its current variant.
+    pub fn set_board_variants(&mut self, variants: Vec<BoardVariant>, current: String) {
+        let board = self.design.pcb();
+        if variants != board.variants || current != board.current_variant {
+            let other = self.design.swap_board_variants((variants, current));
+            self.pickers.push(Picker::BoardVariants { other });
         }
     }
 

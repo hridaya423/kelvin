@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, item_properties, pcb_item, sch_item};
+use super::{CommandError, item_properties, pcb_item, sch_item, variants};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -78,6 +78,117 @@ pub static COMMANDS: &[CommandDef] = &[
         ],
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
+    },
+    CommandDef {
+        name: "variant.add",
+        title: "Add design variant",
+        description: "Adds a design variant to the schematic or the board and makes it the current variant, as KiCad's \
+                      new-variant dialog does. The name is trimmed; it must not be empty, \"< Default >\", or a name that \
+                      exists without regard to case.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The new variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "An optional description."),
+        ],
+        kicad_actions: &["eeschema.EditorControl.addVariant"],
+        run: variants::variant_add,
+    },
+    CommandDef {
+        name: "variant.delete",
+        title: "Remove design variant",
+        description: "Removes a design variant: the list, the description, and the variant data of every symbol and sheet \
+                      instance or every footprint lose it. The current variant becomes the default when it was this one.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+        ],
+        kicad_actions: &["eeschema.EditorControl.removeVariant"],
+        run: variants::variant_delete,
+    },
+    CommandDef {
+        name: "variant.rename",
+        title: "Rename design variant",
+        description: "Renames a design variant in the list, its description, the current variant, and every instance or \
+                      footprint that holds it.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+            ArgDef::new("new_name", ArgKind::Text, "The new name.").required(),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_rename,
+    },
+    CommandDef {
+        name: "variant.copy",
+        title: "Copy design variant",
+        description: "Makes a new design variant with the data of an existing one in every instance or footprint. The new \
+                      variant takes the source's description unless one is given.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The source variant.").required(),
+            ArgDef::new("new_name", ArgKind::Text, "The new variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "An optional description for the new variant."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_copy,
+    },
+    CommandDef {
+        name: "variant.set_description",
+        title: "Edit variant description",
+        description: "Sets the description of a design variant; an empty description removes it. A schematic description \
+                      is saved in the project file.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "The description.").required(),
+        ],
+        kicad_actions: &["eeschema.EditorControl.editVariantDescription"],
+        run: variants::variant_set_description,
+    },
+    CommandDef {
+        name: "variant.set_current",
+        title: "Select design variant",
+        description: "Selects the current design variant of the schematic or the board; an empty name or \"< Default >\" \
+                      selects the default variant. No file stores the current variant.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_current,
+    },
+    CommandDef {
+        name: "variant.set_attribute",
+        title: "Set variant attribute",
+        description: "Sets DNP or an exclusion of a symbol or sheet instance, or of a footprint, for one design variant, \
+                      as KiCad's setters do: a variant that the instance lacks is made only when the value differs from \
+                      the item's own. An empty variant sets the item's own attribute. A sheet's board exclusion has no \
+                      variant; a footprint has dnp, exclude_from_bom, and exclude_from_pos_files.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the item's own attribute.").default("\"\""),
+            ArgDef::new("attribute", ArgKind::Text, "The attribute.").required().values(variants::ATTRIBUTES),
+            ArgDef::new("value", ArgKind::Json, "true or false.").required(),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the item's sheet by default."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_attribute,
+    },
+    CommandDef {
+        name: "variant.set_field",
+        title: "Set variant field",
+        description: "Sets the text of one field of a symbol or sheet instance, or of a footprint, for one design variant. \
+                      A symbol or sheet variant holds the text only while it differs from the field's own text. The \
+                      reference has no variant value.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the field's own text of a symbol or sheet.").default("\"\""),
+            ArgDef::new("field", ArgKind::Text, "The field name, such as Value.").required(),
+            ArgDef::new("text", ArgKind::Text, "The new text.").required(),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the item's sheet by default."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_field,
     },
 ];
 

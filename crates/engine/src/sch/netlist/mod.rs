@@ -10,7 +10,7 @@ pub mod spice;
 pub mod xml;
 pub mod xnode;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::jobs::SchNetlistFormat;

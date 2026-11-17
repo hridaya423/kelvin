@@ -173,7 +173,7 @@ impl Board {
     }
 
     /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
-    fn add_variant(&mut self, name: String, description: String) {
+    fn read_variant(&mut self, name: String, description: String) {
         if name.is_empty() || name.to_lowercase() == DEFAULT_VARIANT_NAME.to_lowercase() {
             return;
         }
@@ -586,7 +586,7 @@ impl Parser<'_> {
                 *slot = self.lx.text().to_string();
                 self.need_right()?;
             }
-            self.board_mut().add_variant(name, description);
+            self.board_mut().read_variant(name, description);
         }
         Ok(())
     }

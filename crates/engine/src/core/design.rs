@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
+use crate::pcb::board::{Board, BoardVariant};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
+use crate::sch::variants::SchematicVariants;
 use crate::sch::{LibSymbol, Schematic};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
@@ -421,6 +422,16 @@ impl Design {
 
     pub(super) fn swap_nets(&mut self, nets: Vec<String>) -> Vec<String> {
         std::mem::replace(&mut self.pcb_mut().nets, nets)
+    }
+
+    pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {
+        let schematic = self.schematic.as_mut().expect("schematic variants belong to a loaded schematic");
+        std::mem::replace(&mut schematic.variants, variants)
+    }
+
+    pub(super) fn swap_board_variants(&mut self, (variants, current): (Vec<BoardVariant>, String)) -> (Vec<BoardVariant>, String) {
+        let board = self.pcb_mut();
+        (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
     }
 
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {

@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_item};
+use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_item, variants};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -130,6 +130,27 @@ pub static QUERIES: &[QueryDef] = &[
                       undone, with the number applied and the revision.",
         args: &[],
         run: listing::history,
+    },
+    QueryDef {
+        name: "variants",
+        title: "Show design variants",
+        description: "Returns the design variants of the schematic and of the board: the names (the schematic's in \
+                      KiCad's menu order, the board's in file order), each description, and the current variant (empty \
+                      for the default).",
+        args: &[],
+        run: variants::variants,
+    },
+    QueryDef {
+        name: "variant.item",
+        title: "Show item in a variant",
+        description: "Returns a symbol, sheet, or footprint as one design variant gives it: DNP and the exclusions, and the \
+                      text of each field. An empty variant gives the item's own values.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the default variant.").default("\"\""),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance; the first path that shows the item's sheet by default."),
+        ],
+        run: variants::variant_item,
     },
 ];
 

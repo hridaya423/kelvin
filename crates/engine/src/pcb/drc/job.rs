@@ -79,21 +79,11 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
     format!("{} in '{source}', line {}, offset {}.", dsn_problem(&error.message), error.line, error.offset)
 }
 
-/// `LoadBoard`'s `PCB_IO_MGR::Load`, with the failure message of `getBoard`.
-fn load_board(path: &Path, reporter: &mut Reporter) -> Option<Board> {
-    let source = path.to_string_lossy().into_owned();
-    let failure = match fs::read(path) {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            match super::super::parse_board(&text) {
-                Ok(board) => return Some(board),
-                Err(error) => board_load_error(&error, &source, &text),
-            }
-        }
-        Err(error) => error.to_string(),
-    };
-    reporter.report(format!("Failed to load board: {failure}\n"), Severity::Error);
-    None
+/// `PCB_IO_MGR::Load`. The error is the message that `getBoard` prints after "Failed to load board: ".
+fn read_board(path: &Path) -> Result<Board, String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let text = String::from_utf8_lossy(&bytes);
+    super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
 }
 
 /// `IO_ERROR::What` of a failed schematic read.
@@ -125,33 +115,74 @@ fn visible_layers(board: &Board, prl: &Path) -> Lset {
     Lset(bits.unwrap_or(u128::MAX))
 }
 
-/// The connectivity results of `DRC_CACHE_GENERATOR::Run`: the isolated-island map of every copper zone and layer
-/// of the board, and the unconnected edges.
-fn board_state(board: &mut Board, connectivity: &mut ConnectivityData, visible_layers: Lset) -> BoardState {
-    let mut map = BTreeMap::new();
-    for (index, zone) in board.zones.iter().enumerate() {
-        if !zone.is_rule_area && zone.teardrop_type == TeardropType::None {
-            let layers: &mut BTreeMap<_, _> = map.entry(index as u32).or_default();
-            for layer in zone.layers.seq() {
-                layers.insert(layer, Default::default());
+/// A board as `LoadBoard` leaves it and as `DRC_CACHE_GENERATOR` rebuilds its connectivity: what the DRC engine and
+/// the providers read.
+pub struct DrcBoard {
+    pub path: PathBuf,
+    pub board: Board,
+    pub project: Option<ProjectFile>,
+    pub design: BoardDesignSettings,
+    pub net_settings: NetSettings,
+    pub connectivity: ConnectivityData,
+    pub state: BoardState,
+}
+
+impl DrcBoard {
+    /// `LoadBoard`: the board, its project settings and visible layers, and the connectivity that propagates the
+    /// nets. The error is the message of a failed load.
+    pub fn load(path: &Path) -> Result<DrcBoard, String> {
+        let mut board = read_board(path)?;
+        let full = absolute(path);
+        let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+        let design = BoardDesignSettings::load(project.as_ref(), &board);
+        let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
+        let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
+        let connectivity = build_connectivity(&mut board);
+        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers };
+        Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
+    }
+
+    /// The connectivity step of `DRC_CACHE_GENERATOR::Run`: a fresh build, the isolated-island map of every copper
+    /// zone and layer of the board, and the unconnected edges.
+    pub fn rebuild_connectivity(&mut self) {
+        let board = &mut self.board;
+        let mut connectivity = ConnectivityData::build(board);
+        let mut map = BTreeMap::new();
+        for (index, zone) in board.zones.iter().enumerate() {
+            if !zone.is_rule_area && zone.teardrop_type == TeardropType::None {
+                let layers: &mut BTreeMap<_, _> = map.entry(index as u32).or_default();
+                for layer in zone.layers.seq() {
+                    layers.insert(layer, Default::default());
+                }
             }
         }
+        connectivity.fill_isolated_islands_map(board, &mut map);
+        self.state.unconnected = connectivity.unconnected_edges();
+        self.state.isolated_islands = map;
+        self.connectivity = connectivity;
     }
-    connectivity.fill_isolated_islands_map(board, &mut map);
-    BoardState { isolated_islands: map, unconnected: connectivity.unconnected_edges(), visible_layers }
+
+    pub fn expr_board(&self) -> ExprBoard<'_> {
+        ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity)
+    }
+
+    /// `DRC_ENGINE::InitEngine` with the project's rule file, when it exists.
+    pub fn engine(&self, board: &ExprBoard) -> DrcEngine {
+        let rules = absolute(&self.path).with_extension("kicad_dru");
+        DrcEngine::new(board, rules.exists().then_some(rules.as_path())).0
+    }
 }
 
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
-    let Some(mut board) = load_board(input, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let full = absolute(input);
-    let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
-    let design = BoardDesignSettings::load(project.as_ref(), &board);
-    let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
-    let visible = visible_layers(&board, &full.with_extension("kicad_prl"));
-    build_connectivity(&mut board);
-
-    let board_file = BoardFile::new(&full);
+    let mut drc = match DrcBoard::load(input) {
+        Ok(drc) => drc,
+        Err(failure) => {
+            reporter.report(format!("Failed to load board: {failure}\n"), Severity::Error);
+            return ERR_INVALID_INPUT_FILE;
+        }
+    };
+    let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         let ext = if job.rc.format == RcFormat::Json { "json" } else { "rpt" };
@@ -178,7 +209,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
             reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
             check_parity = false;
         } else {
-            let project_name = if project.is_some() { board_file.name() } else { String::new() };
+            let project_name = if drc.project.is_some() { board_file.name() } else { String::new() };
             if let Err(error) = load_schematic(&schematic, &project_name) {
                 reporter.report(format!("{}: Error: {}\n", log_time(), schematic_load_error(&error)), Severity::Error);
                 return ERR_EXCEPTION;
@@ -186,17 +217,15 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     }
 
-    let mut connectivity = ConnectivityData::build(&mut board);
-    let state = board_state(&mut board, &mut connectivity, visible);
-    let expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
-    let rules = full.with_extension("kicad_dru");
-    let (engine, _) = DrcEngine::new(&expr, rules.exists().then_some(rules.as_path()));
+    drc.rebuild_connectivity();
+    let expr = drc.expr_board();
+    let engine = drc.engine(&expr);
     let exclusions = effective_exclusions(&expr);
     let options = RunOptions { units, report_all_track_errors: job.report_all_track_errors, test_footprints: check_parity };
-    let mut violations = run_tests(&engine, &expr, &state, options);
+    let mut violations = run_tests(&engine, &expr, &drc.state, options);
     resolve_exclusions(&mut violations, &exclusions);
 
-    let providers = Providers::new(&violations, &design, job.rc.severity);
+    let providers = Providers::new(&violations, &drc.design, job.rc.severity);
     reporter.report(format!("Found {} violations\n", providers.markers.len()), Severity::Info);
     reporter.report(format!("Found {} unconnected items\n", providers.ratsnest.len()), Severity::Info);
     if check_parity {

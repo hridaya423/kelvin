@@ -11,19 +11,23 @@ Brief: `docs/briefs/drc.md`, part 1.
 | 0 | libeval: `Context` carries a borrowed board (`EnvFamily`), value comparison overrides, geometry-dependent function hook, `VarRef::as_any`, `Context::throw` | done; libeval tests 19 passed |
 | 1 | board design settings, net classes, net settings, component classes (`pcb/design_settings.rs`, `netclass.rs`, `net_settings.rs`, `component_class.rs`, `legacy_settings.rs`, `drc/code.rs`) | done |
 | 2 | `pcb/expr`: item identity, resolver, context, all built-in functions, `EvaluateFor`; `pcb/drc/geometry.rs` (boxes, effective shapes, courtyards, zone outlines); dynamic component classes | done; 17 board-dependent libeval cases pass |
-| 3 | `pcb/drc/engine.rs` (implicit rules, `.kicad_dru`, compile, queries, error limits), `eval.rs` (`EvalRules`, zone connection, clearance batch, assertions, net-tie exclusion, own-clearance cache), `item_props.rs` (item getters, net-tie cache) | written, builds; not yet run against the oracle |
-| 4 | DRC codes, markers, report (text and JSON), item descriptions | not started |
-| 5 | DRC R-tree, provider base, cache generator | not started |
-| 6 | `pcb drc` job and CLI arm | not started |
-| 7 | providers: track_width, via_diameter, annular_width, hole_size, text_dims, disallow, track_angle, track_segment_length, text_mirroring, footprint_checks, connectivity | not started |
-| 8 | registry with empty slots for parts 2 and 3 | not started |
-| gate | `cargo xtask drc-compare` | not started |
+| 3 | `pcb/drc/engine.rs` (implicit rules, `.kicad_dru`, compile, queries, error limits), `eval.rs` (`EvalRules`, zone connection, clearance batch, assertions, net-tie exclusion, own-clearance cache), `item_props.rs` (item getters, net-tie cache) | done, builds |
+| 4 | `describe.rs` (item descriptions, positions), `report.rs` (markers, exclusions, `DRC_ITEMS_PROVIDER`, text and JSON reports) | done, builds |
+| 5 | `rtree.rs` (`DRC_RTREE`), `provider.rs` (`DRC_TEST_PROVIDER` base), `cache.rs` (`DRC_CACHE_GENERATOR`), `expr/memo.rs` (function memo caches, `FOOTPRINT_COURTYARD_INDEX`) | done, builds |
+| 6 | `job.rs` (`JobExportDrc`, `LoadBoard`, schematic read for parity), CLI arm (`cli/mod.rs` `finish`) | done, builds |
+| 7 | providers: track_width, via_diameter, annular_width, hole_size, text_dims, disallow, track_angle, track_segment_length, text_mirroring, footprint_checks, connectivity; `run.rs` (`RunTests`) | done, builds; gate not yet run |
+| 8 | `registry.rs`: the 27 providers in link order, `run: None` for parts 2 and 3, `ported_codes()` | done |
+| gate | `cargo xtask drc-compare [filter] [--types a,b]` (`xtask/src/drc.rs`) | written; not yet run |
 
 ## Merges
 
 - `t3/kicad-property-registry` at 801733e, merged (53e010b) so that the resolver reads properties through the property table.
 - `dev` at 0c7aedd (properties final 7dd35c8, `length_delay`, plotters, fab exporters), merged (d51bb19). Conflict in `pcb/mod.rs` (module list), resolved with both lists. Build clean.
 - `dev` at ec47bae, merged (82c3e8b) for `board_outline.rs` (ConvertOutlineToPolygon, used for courtyards), `item_polygons.rs`, `board_bbox.rs` and `text_polygons.rs`. Conflicts in `pcb/mod.rs` and `pcb/shape.rs`, resolved with both module lists and dev's arc fix.
+
+## Provider order
+
+KiCad registers each provider from a static object, so they run in the link order of `pcbnew/CMakeLists.txt` (confirmed from the oracle's marker order): annular_width, disallow, creepage, connectivity, connection_width, copper_clearance, physical_clearance, courtyard_clearance, edge_clearance, footprint_checks, hole_to_hole, hole_size, library_parity, schematic_parity, misc, text_dims, track_angle, track_width, track_segment_length, zone_connections, via_diameter, solder_mask, silk_clearance, matched_length, diff_pair_coupling, sliver_checker, text_mirroring. `registry::PROVIDERS` keeps this order; a later stream fills its `run` slot.
 
 ## Public API so far
 
@@ -39,8 +43,8 @@ Brief: `docs/briefs/drc.md`, part 1.
 - **Value subclasses.** KiCad overrides `VALUE::EqualTo` in `PCBEXPR_LAYER_VALUE`, `PCBEXPR_NETCLASS_VALUE`, `PCBEXPR_COMPONENT_CLASS_VALUE`, `PCBEXPR_NET_VALUE`, `PCBEXPR_PINTYPE_VALUE`. libeval's `Value` gets an optional comparison override for these.
 - **Exceptions.** A property getter of the wrong C++ type throws in KiCad, and `UCODE::Run` catches it and gives 0. `Context::throw` stands for the throw; `Ucode::run` then gives 0.
 - **Deferred values.** KiCad defers function results with `SetDeferredEval`; the port computes them when the function runs. Every caller reads the value, so the result is the same.
-- **Function caches left out.** `m_IntersectsAreaCache`, `m_IntersectsCourtyardCache`, `m_EnclosedByAreaCache` and the result memos are not ported. Known KiCad quirk that this leaves out: the area cache is keyed by (area, item, layer) and ignores the `HOLE_PROXY` flag and the silk-clearance layer that `SCOPED_LAYERSET` adds, so in KiCad a cached result can leak between constraints. The port computes every call.
-- **Courtyard index.** `FOOTPRINT_COURTYARD_INDEX` is replaced by a scan of footprints in board order with the same box test; a hit stops the scan in both.
+- **Function caches ported** (`expr/memo.rs`). `m_IntersectsCourtyardCache` (per side), `m_IntersectsAreaCache`, `m_EnclosedByAreaCache` and their result memos are kept, keyed as KiCad keys them. Kept KiCad behaviour: the keys ignore the `HOLE_PROXY` flag, so a result cached for an item leaks into the disallow provider's hole-proxy evaluation of the same item. `ExprBoard::increment_time_stamp` (`BOARD::IncrementTimeStamp`) clears them at the start of `RunTests`. The disallow provider's precompute of `m_IntersectsAreaCache` uses the key layer `UNDEFINED_LAYER`, which no lookup uses, so it is not ported.
+- **Courtyard index ported.** `FOOTPRINT_COURTYARD_INDEX`: an R-tree of the footprints that have a courtyard, inserted in board order with the merged box of both courtyards. The query order decides which per-footprint cache entries exist.
 - **Footprint bounding box.** `FOOTPRINT::GetBoundingBox` reads layer visibility from the project's local settings; the port treats every layer as visible. The box only pre-filters tests whose exact part reads courtyards, pads or shapes, so a larger box gives the same results.
 - **Composite net classes.** `loadImplicitRules` calls `SynchronizeNetsAndNetClasses( false )` itself, so the composite classes of the board's nets get implicit rules: the default class, then `GetNetclasses()` by name, then `GetCompositeNetclasses()` by joined name (`engine::composite_net_classes`).
 - **Tuning pattern name.** The board parser drops the `(name)` of a generator; `memberOfGroup` reads "Tuning Pattern", the name that KiCad writes for every tuning pattern.

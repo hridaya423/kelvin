@@ -184,7 +184,7 @@ pub fn unarchive(src_file: &Path, dest_dir: &Path) -> Result<Vec<Report>, Archiv
             continue;
         }
         match zip::read(&bytes, entry) {
-            Ok(data) if std::fs::write(&target, data).is_ok() => set_times(&target, entry.time),
+            Ok(data) if std::fs::write(&target, &data).is_ok() => set_times(&target, entry.time),
             _ => reports.push(Report::Error("Error extracting file!".into())),
         }
     }

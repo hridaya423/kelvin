@@ -475,10 +475,6 @@ impl<'a> Scope<'a> {
         group_bbox(self.board, &|id| self.item(id), members)
     }
 
-    fn item_bbox(&self, item: BoardRef<'a>) -> Option<Box2I> {
-        item_bbox(self.board, &|id| self.item(id), item)
-    }
-
     /// `GetPosition`: a group's is the centre of its box.
     fn position(&self, candidate: Candidate<'a>) -> Option<V2> {
         match candidate {

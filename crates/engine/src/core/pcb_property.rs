@@ -322,27 +322,42 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
 }
 
 fn item_set_property(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let name = args.text("name");
-    let refuse = |reason: String| CommandError::argument("name", reason);
     let flip_context = FlipContext::new(commit.design().pcb());
     for &id in args.ids("ids") {
-        let design = commit.design();
-        let board = design.pcb();
-        let owner_id = owner(design, id)?;
-        let mut owner = top_item(design, owner_id)?;
-        let mut changed = owner.clone();
-        let (mut item, in_footprint) = view(&mut changed, id).ok_or(CommandError::UnknownItem(id))?;
-        let cx = context(board, in_footprint);
-        let listed = listed(&cx, &item.as_ref(), name).ok_or_else(|| refuse(format!("{id} has no property {name:?}")))?;
-        if let Some(reason) = unported(&cx, &item.as_ref(), &listed) {
-            return Err(refuse(reason));
-        }
-        let value = value_from_json(board, listed.prop.kind, args.any("value")).map_err(|reason| CommandError::argument("value", reason))?;
-        properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
-        let new = if complete(&mut owner, id, listed.prop.name, &value, &flip_context) { owner } else { changed };
-        commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))?;
+        set_property(commit, &flip_context, id, args.text("name"), args.any("value"))?;
     }
     Ok(())
+}
+
+/// The registry's setter of the property `name` of `id` with the value as JSON, and the edit that it leaves out.
+pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: Kiid, name: &str, json: &Json) -> Result<(), CommandError> {
+    let refuse = |reason: String| CommandError::argument("name", reason);
+    let design = commit.design();
+    let board = design.pcb();
+    let owner_id = owner(design, id)?;
+    let mut owner = top_item(design, owner_id)?;
+    let mut changed = owner.clone();
+    let (mut item, in_footprint) = view(&mut changed, id).ok_or(CommandError::UnknownItem(id))?;
+    let cx = context(board, in_footprint);
+    let listed = listed(&cx, &item.as_ref(), name).ok_or_else(|| refuse(format!("{id} has no property {name:?}")))?;
+    if let Some(reason) = unported(&cx, &item.as_ref(), &listed) {
+        return Err(refuse(reason));
+    }
+    let value = value_from_json(board, listed.prop.kind, json).map_err(|reason| CommandError::argument("value", reason))?;
+    properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
+    let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
+    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))
+}
+
+/// The registry's getter of the property `name` of `id`, as JSON.
+pub(super) fn get_property(design: &super::design::Design, id: Kiid, name: &str) -> Result<Json, CommandError> {
+    let mut owner = top_item(design, owner(design, id)?)?;
+    let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
+    let cx = context(design.pcb(), in_footprint);
+    let item = item.as_ref();
+    let listed = listed(&cx, &item, name).ok_or_else(|| CommandError::argument("name", format!("{id} has no property {name:?}")))?;
+    let value = properties::get(&cx, &item, listed.prop.name).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;
+    Ok(value_to_json(design.pcb(), listed.prop.kind, &value))
 }
 
 fn item_properties(engine: &Engine, args: &Args) -> Result<Json, CommandError> {

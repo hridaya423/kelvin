@@ -2,6 +2,7 @@ mod colors;
 mod kit;
 mod layers;
 pub mod motion;
+pub mod schematic;
 pub mod text;
 
 pub use colors::Colors;

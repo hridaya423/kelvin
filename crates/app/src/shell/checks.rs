@@ -1,6 +1,6 @@
 use rune::{Color, Cursor, El, col, el, row, spacer, text};
 
-use super::chrome::{caps, face, glide, hovered, icon_button, surface};
+use super::chrome::{face, glide, hovered, icon_button, surface};
 use super::keymap::Action;
 use super::model::{Severity, Violation, length};
 use super::{List, State, icons};
@@ -55,27 +55,21 @@ fn detail(s: &State, v: &Violation, c: &Colors) -> El {
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .child(text(v.message.clone()).font(ty::LABEL).color(c.ink).wrap())
         .children(measure)
-        .child(
-            row().gap(12.0)
-                .items_center()
-                .child(row().gap(6.0).items_center().child(caps(c, &s.keymap.caps(Action::PrevViolation))).child(caps(c, &s.keymap.caps(Action::NextViolation))))
-                .child(text("Previous and next").font(ty::LABEL).color(c.ink_muted)),
-        )
 }
 
 fn header(s: &State, c: &Colors) -> El {
     let (errors, warnings) = (s.doc.errors(), s.doc.warnings());
     let count = |n: usize, severity: Severity| row().gap(6.0).items_center().child(severity_mark(severity, c)).child(text(n.to_string()).font(ty::FIGURE).color(c.ink));
+    let ran = !s.doc.violations.is_empty();
     row().h(space::CONTROL)
         .pl(12.0)
         .pr(4.0)
         .gap(12.0)
         .items_center()
         .child(text("Checks").font(ty::LABEL_STRONG).color(c.ink))
-        .child(count(errors, Severity::Error))
-        .child(count(warnings, Severity::Warning))
+        .children(ran.then(|| count(errors, Severity::Error)))
+        .children(ran.then(|| count(warnings, Severity::Warning)))
         .child(spacer())
-        .child(icon_button(c, "run-checks".into(), &icons::RUN, space::ROW_H, false).help("Run checks").help_keys(s.keymap.caps(Action::RunChecks)).on_press(|s: &mut State| s.run(Action::RunChecks)))
         .child(
             icon_button(c, "checks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
                 .help("Hide Checks")
@@ -87,13 +81,20 @@ fn header(s: &State, c: &Colors) -> El {
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Checks);
-    let rows = s.doc.violations.iter().map(|v| violation_row(s, v, c)).collect();
+    let body = if s.doc.violations.is_empty() {
+        col().px(12.0).pb(12.0).gap(4.0).child(text("No checks have run").font(ty::LABEL).color(c.ink)).child(
+            text("Design rule and electrical rule checks are not in this build yet.").font(ty::LABEL).color(c.ink_muted).wrap(),
+        )
+    } else {
+        let rows = s.doc.violations.iter().map(|v| violation_row(s, v, c)).collect();
+        col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c))
+    };
     let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "checks-face").child(header(s, c)).child(col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c))))
+        .child(face(col(), "checks-face").child(header(s, c)).child(body))
         .children(selected.map(|v| detail(s, v, c)))
 }

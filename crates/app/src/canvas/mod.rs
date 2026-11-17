@@ -1,8 +1,9 @@
 mod compositor;
 mod timer;
 
+use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
-use rune::{Drag, El, MagnifyEvent, Phase, Tx, WheelEvent};
+use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use compositor::CanvasCompositor;
 
@@ -13,6 +14,8 @@ const MAX_POINTS_PER_NM: f64 = 20.0;
 const COAST_SECONDS: f64 = 0.3;
 const COAST_STOP_POINTS_PER_SECOND: f64 = 4.0;
 const VELOCITY_WINDOW_SECONDS: f64 = 0.1;
+const FLIGHT_SETTLED: f32 = 0.001;
+pub const FIT_MARGIN: f64 = 48.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Timing {
@@ -20,6 +23,14 @@ pub struct Timing {
     pub ui_gpu_ms: f32,
     pub encode_cpu_ms: f32,
     pub readings: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Flight {
+    spring: Spring,
+    from: ([f64; 2], f64),
+    to: ([f64; 2], f64),
+    started: Option<f64>,
 }
 
 pub struct Canvas {
@@ -32,6 +43,8 @@ pub struct Canvas {
     trail: Vec<(f64, [f64; 2])>,
     velocity: [f64; 2],
     coasted_at: f64,
+    flight: Option<Flight>,
+    fit: Option<(V2, V2)>,
 }
 
 impl Canvas {
@@ -46,6 +59,17 @@ impl Canvas {
             trail: Vec::new(),
             velocity: [0.0; 2],
             coasted_at: 0.0,
+            flight: None,
+            fit: None,
+        }
+    }
+
+    /// Shows the box `min`..`max` at once, or on the first frame that sizes the canvas.
+    pub fn fit(&mut self, min: V2, max: V2) {
+        if self.viewport[0] > 0.0 {
+            self.jump_to(self.framing(min, max, FIT_MARGIN));
+        } else {
+            self.fit = Some((min, max));
         }
     }
 
@@ -57,16 +81,59 @@ impl Canvas {
         self.viewport
     }
 
+    pub fn set_viewport(&mut self, viewport: [f64; 2]) {
+        self.viewport = viewport;
+        if let Some((min, max)) = self.fit.take() {
+            self.fit(min, max);
+        }
+    }
+
+    /// The world point under a point of the canvas element.
+    pub fn world_at(&self, point: [f64; 2]) -> [f64; 2] {
+        [
+            self.center[0] + (point[0] - self.viewport[0] / 2.0) / self.points_per_nm,
+            self.center[1] + (point[1] - self.viewport[1] / 2.0) / self.points_per_nm,
+        ]
+    }
+
+    /// The camera that shows the box `min`..`max` inside the viewport with `margin` points around it.
+    pub fn framing(&self, min: V2, max: V2, margin: f64) -> ([f64; 2], f64) {
+        let size = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
+        let room = [(self.viewport[0] - 2.0 * margin).max(1.0), (self.viewport[1] - 2.0 * margin).max(1.0)];
+        let zoom = (room[0] / size[0].max(1.0)).min(room[1] / size[1].max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
+        ([(f64::from(min.x) + f64::from(max.x)) / 2.0, (f64::from(min.y) + f64::from(max.y)) / 2.0], zoom)
+    }
+
+    pub fn jump_to(&mut self, (center, points_per_nm): ([f64; 2], f64)) {
+        self.flight = None;
+        self.velocity = [0.0; 2];
+        self.center = center;
+        self.points_per_nm = points_per_nm;
+    }
+
+    /// Travels to the camera on `spring`. The zoom moves in log space, so a far zoom does not rush its last part.
+    pub fn fly_to(&mut self, (center, points_per_nm): ([f64; 2], f64), spring: Spring) {
+        self.velocity = [0.0; 2];
+        self.flight = Some(Flight { spring, from: (self.center, self.points_per_nm), to: (center, points_per_nm), started: None });
+    }
+
     pub fn zoom_about(&mut self, point: [f64; 2], factor: f64) {
+        self.flight = None;
+        let fixed = self.world_at(point);
         let offset = [point[0] - self.viewport[0] / 2.0, point[1] - self.viewport[1] / 2.0];
-        let fixed = [self.center[0] + offset[0] / self.points_per_nm, self.center[1] + offset[1] / self.points_per_nm];
         self.points_per_nm = (self.points_per_nm * factor).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
         self.center = [fixed[0] - offset[0] / self.points_per_nm, fixed[1] - offset[1] / self.points_per_nm];
+    }
+
+    pub fn pan_by(&mut self, dx: f64, dy: f64) {
+        self.flight = None;
+        self.center = [self.center[0] - dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
     }
 
     pub fn drag(&mut self, drag: &Drag, clock: f64) {
         match drag.phase {
             Phase::Down => {
+                self.flight = None;
                 self.grab = Some(self.center);
                 self.velocity = [0.0; 2];
                 self.trail.clear();
@@ -93,7 +160,31 @@ impl Canvas {
         }
     }
 
-    pub(crate) fn coast(&mut self, clock: f64) -> bool {
+    /// Advances inertia and camera travel; true while either still moves.
+    pub(crate) fn step(&mut self, clock: f64) -> bool {
+        let flying = self.fly(clock);
+        self.coast(clock) || flying
+    }
+
+    fn fly(&mut self, clock: f64) -> bool {
+        let Some(flight) = self.flight.as_mut() else { return false };
+        let started = *flight.started.get_or_insert(clock);
+        let t = (clock - started) as f32;
+        let (p, v) = flight.spring.sample(0.0, 0.0, 1.0, t);
+        let p = f64::from(p);
+        let (from, to) = (flight.from, flight.to);
+        self.center = [from.0[0] + (to.0[0] - from.0[0]) * p, from.0[1] + (to.0[1] - from.0[1]) * p];
+        self.points_per_nm = (from.1.ln() + (to.1.ln() - from.1.ln()) * p).exp();
+        if (1.0 - p).abs() < f64::from(FLIGHT_SETTLED) && v.abs() < FLIGHT_SETTLED {
+            self.center = to.0;
+            self.points_per_nm = to.1;
+            self.flight = None;
+            return false;
+        }
+        true
+    }
+
+    fn coast(&mut self, clock: f64) -> bool {
         let speed = self.velocity[0].hypot(self.velocity[1]) * self.points_per_nm;
         if self.grab.is_some() || speed < COAST_STOP_POINTS_PER_SECOND {
             self.velocity = [0.0; 2];
@@ -107,29 +198,36 @@ impl Canvas {
         self.velocity = [self.velocity[0] * kept, self.velocity[1] * kept];
         true
     }
-
-    pub(crate) fn set_viewport(&mut self, viewport: [f64; 2]) {
-        self.viewport = viewport;
-    }
 }
 
-pub fn slot<S: 'static>(access: fn(&mut S) -> &mut Canvas) -> El {
-    rune::effect(CANVAS_MARK)
-        .key("canvas")
+/// The element that shows canvas `index` of the slice that `access` returns. The wheel zooms about the pointer (a
+/// trackpad pans, and pinches zoom), the middle button pans with inertia, and the primary button goes to `primary`.
+pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
+    rune::effect(CANVAS_MARK + index as u32)
         .w_full()
         .h_full()
+        .pointer_buttons([PointerButton::Middle])
         .on_wheel(move |s: &mut S, e: WheelEvent, tx: &mut Tx| {
-            access(s).zoom_about([f64::from(e.x), f64::from(e.y)], (f64::from(e.dy) * ZOOM_PER_POINT).exp());
+            let canvas = &mut access(s)[index];
+            if e.precise && !e.mods.cmd {
+                canvas.pan_by(f64::from(e.dx), f64::from(e.dy));
+            } else {
+                canvas.zoom_about([f64::from(e.x), f64::from(e.y)], (f64::from(e.dy) * ZOOM_PER_POINT).exp());
+            }
             tx.live_only();
             true
         })
         .on_magnify(move |s: &mut S, e: MagnifyEvent, tx: &mut Tx| {
-            access(s).zoom_about([f64::from(e.x), f64::from(e.y)], 1.0 + f64::from(e.delta));
+            access(s)[index].zoom_about([f64::from(e.x), f64::from(e.y)], 1.0 + f64::from(e.delta));
             tx.live_only();
             true
         })
         .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
-            access(s).drag(d, tx.clock());
-            tx.live_only();
+            if tx.button() == PointerButton::Middle {
+                access(s)[index].drag(d, tx.clock());
+                tx.live_only();
+            } else {
+                primary(s, d, tx);
+            }
         })
 }

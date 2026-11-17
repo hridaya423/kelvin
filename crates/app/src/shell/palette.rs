@@ -1,7 +1,8 @@
 use rune::{Cursor, El, Icon, Key, Span, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::chrome::caps;
-use super::keymap::{Action, Scope};
+use super::keymap::{Action, Binding, Scope};
+use super::model::ComponentEntry;
 use super::{List, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -9,21 +10,20 @@ const WIDTH: f32 = 600.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
 const SUGGESTED: [Action; 8] = [
-    Action::Route,
-    Action::PlaceFootprint,
-    Action::RunChecks,
-    Action::NextViolation,
     Action::ZoomFit,
+    Action::ZoomSelection,
+    Action::ViewBoard,
+    Action::ViewSchematic,
+    Action::SheetBack,
     Action::CycleLayerColors,
     Action::ToggleUnits,
-    Action::ViewSchematic,
+    Action::SwitchKeymap,
 ];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Command(Action),
-    Net(String),
-    Part(String),
+    Part(usize),
     Violation(u32),
 }
 
@@ -110,12 +110,13 @@ pub fn search(s: &State) -> Vec<Group> {
         Scope::Schematic => schematic,
     };
     let mut groups = Vec::new();
+    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
     if q.is_empty() && prefix.is_none() {
         let hits = SUGGESTED
             .iter()
             .map(|&a| s.keymap.binding(a))
             .filter(|b| in_view(b.scope))
-            .map(|b| Hit { target: Target::Command(b.action), label: b.name.into(), matched: Vec::new(), meta: b.group.into(), score: 0 })
+            .map(|b| Hit { target: Target::Command(b.action), label: b.name.clone(), matched: Vec::new(), meta: meta(b), score: 0 })
             .collect();
         groups.push(Group { title: "Suggested", hits });
         return groups;
@@ -126,44 +127,29 @@ pub fn search(s: &State) -> Vec<Group> {
             .binds
             .iter()
             .filter(|b| in_view(b.scope))
-            .filter_map(|b| fuzzy(q, b.name).map(|(score, matched)| Hit { target: Target::Command(b.action), label: b.name.into(), matched, meta: b.group.into(), score }))
+            .filter_map(|b| fuzzy(q, &b.name).map(|(score, matched)| Hit { target: Target::Command(b.action), label: b.name.clone(), matched, meta: meta(b), score }))
             .collect();
-        groups.push(Group { title: "Commands", hits: ranked(hits, if prefix.is_some() { 9 } else { 4 }) });
-    }
-    if wants('#') && !schematic {
-        let hits = s
-            .doc
-            .nets
-            .iter()
-            .filter_map(|n| {
-                fuzzy(q, &n.name).map(|(score, matched)| Hit {
-                    target: Target::Net(n.name.clone()),
-                    label: n.name.clone(),
-                    matched,
-                    meta: format!("{} pads \u{b7} {}", n.pads, n.class),
-                    score,
-                })
-            })
-            .collect();
-        groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 9 } else { 4 }) });
+        groups.push(Group { title: "Commands", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
     }
     if wants('@') {
         let hits = s
             .doc
             .components
             .iter()
-            .filter_map(|p| {
+            .enumerate()
+            .filter(|(_, p)| !schematic || !p.symbols.is_empty())
+            .filter_map(|(index, p)| {
                 let label = format!("{} {}", p.reference, p.value);
                 fuzzy(q, &label).map(|(score, matched)| Hit {
-                    target: Target::Part(p.reference.clone()),
-                    meta: p.footprint.split(':').next_back().unwrap_or_default().to_owned(),
+                    target: Target::Part(index),
+                    meta: part_meta(s, p),
                     label,
                     matched,
                     score,
                 })
             })
             .collect();
-        groups.push(Group { title: "Parts", hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
+        groups.push(Group { title: "Parts", hits: ranked(hits, if prefix.is_some() { 12 } else { 5 }) });
     }
     if wants('!') && !schematic {
         let hits = s
@@ -182,26 +168,29 @@ pub fn hits(s: &State) -> Vec<Hit> {
     search(s).into_iter().flat_map(|g| g.hits).collect()
 }
 
+fn part_meta(s: &State, p: &ComponentEntry) -> String {
+    let footprint = p.footprint.split(':').next_back().unwrap_or_default();
+    match (s.ui.view, p.symbols.first(), &s.sheets) {
+        (View::Schematic, Some(symbol), Some(sheets)) => format!("Page {}", sheets.entries[symbol.sheet].page),
+        _ => footprint.to_owned(),
+    }
+}
+
 fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
-        Target::Command(a) => s.keymap.binding(*a).name.into(),
-        Target::Net(n) => format!("Highlight {n}"),
-        Target::Part(r) => format!("Select {r}"),
+        Target::Command(a) => s.keymap.binding(*a).name.clone(),
+        Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(_) => "Show on board".into(),
     }
 }
 
 fn glyph_for(s: &State, target: &Target) -> &'static Icon {
     match target {
-        Target::Command(a) => match (a, s.keymap.binding(*a).group) {
-            (Action::Route | Action::RouteDiffPair, _) => &icons::ROUTE,
-            (Action::PlaceFootprint, _) => &icons::PLACE,
-            (Action::Measure, _) => &icons::MEASURE,
-            (_, "Layers") => &icons::LAYERS,
-            (_, "Checks") => &icons::CHECKS,
+        Target::Command(a) => match s.keymap.binding(*a).group {
+            "Layers" => &icons::LAYERS,
+            "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Net(_) => &icons::NET,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
     }
@@ -242,7 +231,8 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
-    let scopes = s.ui.query.text.is_empty().then(|| text("> commands   # nets   @ parts   ! checks").font(ty::MONO).color(c.ink_muted.alpha(0.8)));
+    let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
+    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
         .px(12.0)
         .gap(16.0)
@@ -297,14 +287,17 @@ pub fn view(s: &State, window_h: f32) -> El {
             }
             _ => tx.live_only(),
         });
-    let empty = (total == 0).then(|| row().h(ITEM_H * 2.0).px(12.0).items_center().child(text("No matches. Try a net name such as GND, or a part such as U5.").font(ty::BODY).color(c.ink_muted)));
+    let empty = (total == 0).then(|| {
+        let hint = if s.doc.components.is_empty() { "No matches." } else { "No matches. Type a reference such as R1, or > for commands." };
+        row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(c.ink_muted))
+    });
     let query = text_input(&s.ui.query, ty::QUERY)
         .key("query")
         .label("Search")
         .single_line()
         .autofocus()
         .grow(1.0)
-        .placeholder("Search commands, nets, parts and checks", c.ink_muted)
+        .placeholder("Search commands and parts", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, _| s.ui.palette_index = 0)

@@ -3,16 +3,12 @@ use rune_kit::glyphs;
 
 use super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap, weighted};
 use super::keymap::Action;
-use super::model::LayerRow;
+use super::model::{LayerId, LayerRow};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 240.0;
-const STACKUP: usize = 13;
-
 const SECTION_W: f32 = 22.0;
-const SECTION: usize = 12;
-const CORE: std::ops::RangeInclusive<usize> = 1..=10;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
     let e = el().size(10.0, 10.0).radius(3.0);
@@ -20,11 +16,19 @@ fn swatch(color: Color, copper: bool, visible: bool) -> El {
     e.opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
-fn section(c: &Colors, color: Color, index: usize, copper: bool, visible: bool) -> El {
-    let core = CORE.contains(&index).then(|| {
+/// The rows from the top copper to the bottom copper, which the dielectric band joins.
+fn core(s: &State) -> std::ops::RangeInclusive<usize> {
+    let stackup = &s.doc.layers[..s.doc.stackup];
+    let first = stackup.iter().position(|l| l.id.is_copper()).unwrap_or(0);
+    let last = stackup.iter().rposition(|l| l.id.is_copper()).unwrap_or(0);
+    first..=last
+}
+
+fn section(c: &Colors, color: Color, index: usize, core: &std::ops::RangeInclusive<usize>, copper: bool, visible: bool) -> El {
+    let core = (core.contains(&index) && core.start() != core.end()).then(|| {
         let half = space::ROW_H / 2.0;
-        let top = if index == *CORE.start() { half } else { 0.0 };
-        let bottom = if index == *CORE.end() { half } else { 0.0 };
+        let top = if index == *core.start() { half } else { 0.0 };
+        let bottom = if index == *core.end() { half } else { 0.0 };
         el().pin(Some(0.0), Some(top), Some(0.0), Some(bottom)).fill(c.ink.alpha(0.06))
     });
     let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(1.0).fill(color);
@@ -65,8 +69,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
                 s.doc.active_layer = id;
             }
         })
-        .child(if index < SECTION {
-            section(c, s.ui.layer_colors.color(id), index, id.is_copper(), l.visible)
+        .child(if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
+            section(c, s.ui.layer_colors.color(id), index, &core(s), id.is_copper(), l.visible)
         } else {
             el().w(SECTION_W).center().child(swatch(s.ui.layer_colors.color(id), false, l.visible))
         })
@@ -84,7 +88,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
 
 fn disclosure(s: &State, open: bool) -> El {
     let c = &s.theme.c;
-    let count = s.doc.layers.len() - STACKUP;
+    let count = s.doc.layers.len() - s.doc.stackup;
     row().key("technical")
         .h(space::ROW_H)
         .pl(8.0)
@@ -133,10 +137,13 @@ fn header(s: &State) -> El {
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Layers);
-    let mut rows: Vec<El> = s.doc.layers[..STACKUP].iter().enumerate().map(|(i, l)| layer_row(s, l, i, hover == Some(i))).collect();
-    rows.push(disclosure(s, s.ui.technical_open));
+    let stackup = s.doc.stackup;
+    let mut rows: Vec<El> = s.doc.layers[..stackup].iter().enumerate().map(|(i, l)| layer_row(s, l, i, hover == Some(i))).collect();
+    if stackup < s.doc.layers.len() {
+        rows.push(disclosure(s, s.ui.technical_open));
+    }
     if s.ui.technical_open {
-        rows.extend(s.doc.layers[STACKUP..].iter().enumerate().map(|(i, l)| layer_row(s, l, STACKUP + i, hover == Some(STACKUP + 1 + i))));
+        rows.extend(s.doc.layers[stackup..].iter().enumerate().map(|(i, l)| layer_row(s, l, stackup + i, hover == Some(stackup + 1 + i))));
     }
     surface(c)
         .key("layers")

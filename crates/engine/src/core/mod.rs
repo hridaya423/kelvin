@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+pub mod listing;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
@@ -55,6 +56,22 @@ pub struct ItemChange {
     pub document: String,
     pub id: String,
     pub kind: &'static str,
+}
+
+/// Who made a change. The history and the proposal card show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Author {
+    Human,
+    Agent { name: String },
+}
+
+/// Calls that apply as one change and one undo entry, with the label that the history shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transaction {
+    pub label: String,
+    pub author: Author,
+    pub calls: Vec<Call>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -158,7 +175,8 @@ impl std::error::Error for SaveError {}
 
 #[derive(Debug)]
 struct Entry {
-    description: String,
+    label: String,
+    author: Author,
     pickers: Vec<Picker>,
 }
 
@@ -257,18 +275,23 @@ impl Engine {
         &self.modified
     }
 
-    /// Runs the calls as one transaction and one undo entry. If a call fails, the design is as before.
+    /// Runs the calls as one transaction and one undo entry by a human, labelled with the command titles. If a call
+    /// fails, the design is as before.
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
-        let pickers = self.run(calls)?;
-        let description = describe(calls);
+        self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
+    }
+
+    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
+    pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
+        let pickers = self.run(&tx.calls)?;
         if pickers.is_empty() {
-            return Ok(Applied { revision: self.revision, description, diff: Diff::default() });
+            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
-        self.undo.push(Entry { description: description.clone(), pickers });
+        self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
-        Ok(Applied { revision: self.revision, description, diff })
+        Ok(Applied { revision: self.revision, description: tx.label, diff })
     }
 
     /// The diff that `apply_batch` would return. The design is unchanged afterwards.
@@ -327,8 +350,8 @@ impl Engine {
         let pickers = put_data_in_previous_state(&mut self.design, entry.pickers);
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
-        let description = format!("{verb} {}", entry.description);
-        let entry = Entry { description: entry.description, pickers };
+        let description = format!("{verb} {}", entry.label);
+        let entry = Entry { label: entry.label, author: entry.author, pickers };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff }
     }

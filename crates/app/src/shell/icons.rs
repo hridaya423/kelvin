@@ -29,4 +29,5 @@ glyph!(NET, "kelvin-net", r#"<circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" 
 glyph!(PART, "kelvin-part", r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><circle cx="6" cy="6" r="0.75" fill="currentColor" stroke="none"/>"#);
 glyph!(COMMAND, "kelvin-command", r#"<path d="M4.5 5.5L7 8L4.5 10.5M8.5 10.5H11.5"/>"#);
 glyph!(RUN, "kelvin-run", r#"<path d="M12.5 8A4.5 4.5 0 1 1 11.2 4.8"/><path d="M11.5 2.5V5H9"/>"#);
+glyph!(SHEETS, "kelvin-sheets", r#"<rect x="3.5" y="2.5" width="9" height="11" rx="1"/><path d="M5.5 5.5H10.5M5.5 8H10.5M5.5 10.5H8"/>"#);
 glyph!(PANEL_HIDE, "kelvin-panel-hide", r#"<path d="M4 8H12"/>"#);

@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 7 of 30. Layers: 40 pass, 9 fail.
+Boards run: 8 of 30. Layers: 46 pass, 10 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ Boards run: 7 of 30. Layers: 40 pass, 9 fail.
 | interf_u | 5 | 2 | 0.9425 | 0.000 | F.Fab, Edge.Cuts |
 | jetson-agx-thor-baseboard | 4 | 3 | 0.8412 | 0.003 | F.SilkS, B.SilkS, F.Fab |
 | kit-dev-coldfire-xilinx_5213 | 7 | 0 | 0.9727 | 0.000 | - |
+| microwave | 6 | 1 | 0.0000 | 0.001 | F.SilkS |
 
 <details><summary>Per layer</summary>
 
@@ -170,6 +171,13 @@ Boards run: 7 of 30. Layers: 40 pass, 9 fail.
 | kit-dev-coldfire-xilinx_5213 | B.SilkS | pass | 0.9734 | 0.000 at (70.91, 55.67) | 31785 / 32537 |
 | kit-dev-coldfire-xilinx_5213 | F.Fab | pass | 0.9727 | 0.000 at (70.91, 55.67) | 859972 / 881096 |
 | kit-dev-coldfire-xilinx_5213 | Edge.Cuts | pass | 0.9779 | 0.000 at (70.91, 55.67) | 265518 / 271508 |
+| microwave | F.Cu | pass | 0.9972 | 0.000 at (59.30, 80.89) | 535556 / 535853 |
+| microwave | B.Cu | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
+| microwave | F.Mask | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
+| microwave | F.SilkS | **fail** | 0.0000 | 0.001 at (203.11, 117.26) | 0 / 54 |
+| microwave | B.SilkS | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
+| microwave | F.Fab | pass | 1.0000 | 0.000 at (59.30, 80.89) | 0 / 0 |
+| microwave | Edge.Cuts | pass | 1.0000 | 0.000 at (59.30, 80.89) | 101732 / 101733 |
 
 </details>
 

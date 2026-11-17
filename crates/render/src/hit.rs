@@ -130,18 +130,21 @@ pub(crate) struct HitIndex {
     dims: [i64; 2],
     cells: Vec<Vec<u32>>,
     big: Vec<u32>,
+    built: usize,
+    added: usize,
 }
 
 impl HitIndex {
-    pub(crate) fn build(boxes: &[(u32, (V2, V2))]) -> HitIndex {
+    pub(crate) fn build(boxes: Vec<(u32, (V2, V2))>) -> HitIndex {
         let (lo, hi) = boxes.iter().map(|&(_, b)| b).reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))).unwrap_or((V2::ZERO, V2::ZERO));
         let span = (i64::from(hi.x) - i64::from(lo.x)).max(i64::from(hi.y) - i64::from(lo.y)).max(1);
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
         let cell = (span / side).max(1) + 1;
         let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
-        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells: vec![Vec::new(); (dims[0] * dims[1]) as usize], big: Vec::new() };
-        for &(id, b) in boxes {
-            index.add(id, b);
+        let cells = vec![Vec::new(); (dims[0] * dims[1]) as usize];
+        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells, big: Vec::new(), built: boxes.len(), added: 0 };
+        for (id, b) in boxes {
+            index.place(id, b);
         }
         index
     }
@@ -151,7 +154,15 @@ impl HitIndex {
         ([at(lo.x, 0), at(lo.y, 1)], [at(hi.x, 0), at(hi.y, 1)])
     }
 
-    pub(crate) fn add(&mut self, id: u32, (lo, hi): (V2, V2)) {
+    /// Adds a box after the build; false once the added boxes outnumber the built ones, so that the caller builds the
+    /// index again without the stale entries.
+    pub(crate) fn add(&mut self, id: u32, b: (V2, V2)) -> bool {
+        self.place(id, b);
+        self.added += 1;
+        self.added <= self.built.max(1024)
+    }
+
+    fn place(&mut self, id: u32, (lo, hi): (V2, V2)) {
         let (a, b) = self.range(lo, hi);
         if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
             self.big.push(id);

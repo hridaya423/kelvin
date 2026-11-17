@@ -1,0 +1,256 @@
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_viewer_tools.cpp PCB_VIEWER_TOOLS::MeasureTool, with the ruler of
+// common/preview_items/ruler_item.cpp (RULER_ITEM::ViewDraw, GetDimensionStrings, drawTicksAlongLine,
+// drawBacksideTicks), DimensionLabel and DrawTextNextToCursor of common/preview_items/preview_utils.cpp, and
+// TWO_POINT_GEOMETRY_MANAGER's 45-degree end.
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::geom::geometry_utils::get_vector_snapped45;
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+use kelvin_engine::properties::units::{get_text, to_user_unit};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, col, text};
+
+use super::super::State;
+use super::super::chrome::surface;
+use super::super::model::Units;
+use super::grid::{self, Anchor, Snapper};
+use super::{BOARD, screen, world};
+use crate::theme::text as ty;
+
+const MAX_TICK_DENSITY: f64 = 10.0;
+const MID_TICK_LENGTH_FACTOR: f64 = 1.5;
+const MAJOR_TICK_LENGTH_FACTOR: f64 = 2.5;
+/// `minorTickLen` of `RULER_ITEM::ViewDraw`, in pixels.
+const MINOR_TICK: f64 = 5.0;
+/// The horizontal gap between the cursor and the readout, in pixels.
+const TEXT_OFFSET: f32 = 15.0;
+const LINE_PITCH: f32 = 16.0;
+const DRAG_SLOP: f32 = 4.0;
+
+/// The state of the tool loop: `originSet`, the two points of `TWO_POINT_GEOMETRY_MANAGER`, and whether the ruler
+/// shows. The ruler stays after a measurement ends, until the next one starts.
+#[derive(Default)]
+pub struct Measure {
+    origin_set: bool,
+    origin: V2,
+    end: V2,
+    visible: bool,
+    snapper: Snapper,
+    pub cursor: Option<(V2, Option<Anchor>)>,
+}
+
+impl Measure {
+    pub fn measuring(&self) -> bool {
+        self.origin_set
+    }
+
+    /// `cleanup`.
+    pub fn cancel(&mut self) {
+        self.visible = false;
+        self.origin_set = false;
+    }
+
+    fn start(&mut self, at: V2) {
+        self.origin = at;
+        self.end = at;
+        self.origin_set = true;
+        self.visible = false;
+    }
+}
+
+fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
+    let at = world(s, point);
+    let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return at };
+    let mut snapper = m.snapper;
+    let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper);
+    if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() {
+        m.snapper = snapper;
+        m.cursor = Some((pos, anchor));
+    }
+    pos
+}
+
+/// The motion with the origin set: the end follows the cursor, or its 45-degree projection while Shift is held.
+fn set_end(m: &mut Measure, at: V2, mods: Mods) {
+    if !m.origin_set {
+        return;
+    }
+    m.end = if mods.shift { m.origin + get_vector_snapped45(at - m.origin, false) } else { at };
+    m.visible = true;
+}
+
+/// A click or the start of a drag sets the origin; the second click, or the release after a drag, ends the
+/// measurement.
+pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
+    let at = snap(s, [d.x, d.y], mods);
+    let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
+    match d.phase {
+        Phase::Down => {}
+        Phase::Move if d.dx.hypot(d.dy) <= DRAG_SLOP => {}
+        Phase::Move if !m.origin_set => m.start(at),
+        Phase::Move => set_end(m, at, mods),
+        Phase::Up if d.cancelled() => {}
+        Phase::Up if m.origin_set => {
+            set_end(m, at, mods);
+            m.origin_set = false;
+        }
+        Phase::Up => m.start(at),
+    }
+}
+
+pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    let at = snap(s, point, mods);
+    if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() {
+        set_end(m, at, mods);
+    }
+    true
+}
+
+fn units(s: &State) -> EdaUnits {
+    match s.doc.cursor.units {
+        Units::Mm => EdaUnits::Mm,
+        Units::Mil => EdaUnits::Mils,
+    }
+}
+
+/// `DimensionLabel`.
+pub fn dimension_label(prefix: &str, value: f64, units: EdaUnits, include_units: bool) -> String {
+    let user = to_user_unit(&PCB_IU_SCALE, units, value);
+    let number = match units {
+        EdaUnits::Um => format!("{user:.0}"),
+        EdaUnits::Mm => format!("{user:.3}"),
+        EdaUnits::Cm | EdaUnits::Inch => format!("{user:.4}"),
+        EdaUnits::Mils | EdaUnits::Degrees | EdaUnits::Percent => format!("{user:.1}"),
+        _ => format!("{user:.6}"),
+    };
+    let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}: ") };
+    let unit = if include_units { get_text(units, EdaDataType::Distance) } else { String::new() };
+    format!("{prefix}{number}{unit}")
+}
+
+/// `RULER_ITEM::GetDimensionStrings`.
+pub fn dimension_strings(origin: V2, end: V2, units: EdaUnits) -> [String; 4] {
+    let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
+    let angle = -dy.atan2(dx).to_degrees();
+    [
+        dimension_label("x", dx, units, true),
+        dimension_label("y", dy, units, true),
+        dimension_label("r", dx.hypot(dy), units, true),
+        dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true),
+    ]
+}
+
+/// `getTickFormatForScale`: the tick spacing in internal units, the major step and the mid step.
+pub fn tick_format(pixels_per_iu: f64, units: EdaUnits) -> (f64, i32, i32) {
+    const FORMATS: [(f64, i32, i32); 3] = [(2.0, 10, 5), (2.0, 5, 0), (2.5, 2, 0)];
+    let mut space = if matches!(units, EdaUnits::Mils | EdaUnits::Inch) { 2.54 } else { 1.0 };
+    let mut format = 0;
+    while space * pixels_per_iu < MAX_TICK_DENSITY {
+        format = (format + 1) % FORMATS.len();
+        space *= FORMATS[format].0;
+    }
+    (space, FORMATS[format].1, FORMATS[format].2)
+}
+
+/// The ruler, its ticks and tick labels, the readout beside the cursor, and the snap marker.
+pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
+    let c = &s.theme.c;
+    let mut out = Vec::new();
+    if let Some((_, Some(anchor))) = m.cursor {
+        out.push(grid::marker(s, anchor));
+    }
+    if !m.visible || m.origin == m.end {
+        return out;
+    }
+    let (origin, end, units) = (m.origin, m.end, units(s));
+    let color = c.accent;
+    let (o, e) = (screen(s, origin), screen(s, end));
+    let mut shape = Shape::new().line(o, e, 1.0, LineCap::Butt, color);
+    let pixels_per_iu = s.canvases[BOARD].points_per_nm;
+    let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
+    let length = dx.hypot(dy);
+    let mut labels = Vec::new();
+    if length > 0.0 {
+        let along = [(dx / length) as f32, (dy / length) as f32];
+        let tick_dir = [-along[1], along[0]];
+        let (space, major, mid) = tick_format(pixels_per_iu, units);
+        let ticks = (length / space).ceil() as i64;
+        let minor = MINOR_TICK as f32;
+        let viewport = s.canvases[BOARD].viewport();
+        for i in 0..ticks {
+            let distance = (space * i as f64 * pixels_per_iu) as f32;
+            let p = [o[0] + along[0] * distance, o[1] + along[1] * distance];
+            if p[0] < -40.0 || p[1] < -40.0 || p[0] > viewport[0] as f32 + 40.0 || p[1] > viewport[1] as f32 + 40.0 {
+                continue;
+            }
+            let (factor, label) = if i % i64::from(major) == 0 {
+                (MAJOR_TICK_LENGTH_FACTOR as f32, true)
+            } else if mid != 0 && i % i64::from(mid) == 0 {
+                (MID_TICK_LENGTH_FACTOR as f32, true)
+            } else {
+                (1.0, false)
+            };
+            shape = shape.line(p, [p[0] + tick_dir[0] * minor * factor, p[1] + tick_dir[1] * minor * factor], 1.0, LineCap::Butt, color);
+            if label {
+                let offset = minor * (MAJOR_TICK_LENGTH_FACTOR as f32 + 1.0);
+                labels.push((dimension_label("", space * i as f64, units, false), [p[0] + tick_dir[0] * offset, p[1] + tick_dir[1] * offset]));
+            }
+        }
+        let back = (MINOR_TICK * MAJOR_TICK_LENGTH_FACTOR) as f32;
+        for k in 0..=2 {
+            let distance = (length * pixels_per_iu) as f32 * k as f32 / 2.0;
+            let p = [o[0] + along[0] * distance, o[1] + along[1] * distance];
+            shape = shape.line(p, [p[0] - tick_dir[0] * back, p[1] - tick_dir[1] * back], 1.0, LineCap::Butt, color);
+        }
+        let lead = minor * MID_TICK_LENGTH_FACTOR as f32;
+        shape = shape.line(o, [o[0] - along[0] * lead, o[1] - along[1] * lead], 1.0, LineCap::Butt, color);
+    }
+    out.push(canvas(shape).key("ruler").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    for (k, (label, at)) in labels.into_iter().enumerate() {
+        out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0] - 2.0), Some(at[1] - 7.0), None, None));
+    }
+    out.push(readout(s, origin, end, e));
+    out
+}
+
+/// `DrawTextNextToCursor` in the quadrant that `RULER_ITEM::ViewDraw` picks: away from the origin, and on the screen.
+fn readout(s: &State, origin: V2, end: V2, at: [f32; 2]) -> El {
+    let c = &s.theme.c;
+    let strings = dimension_strings(origin, end, units(s));
+    let width = 132.0;
+    let height = LINE_PITCH * strings.len() as f32 + 8.0;
+    let pref = [if end.y < origin.y { -1 } else { 1 }, if end.x < origin.x { 1 } else { -1 }];
+    let viewport = s.canvases[BOARD].viewport();
+    let place = |q: [i32; 2]| {
+        let x = if q[0] < 0 { at[0] + TEXT_OFFSET } else { at[0] - TEXT_OFFSET - width };
+        let y = if q[1] > 0 { at[1] - LINE_PITCH - height } else { at[1] + LINE_PITCH };
+        [x, y]
+    };
+    let fits = |p: [f32; 2]| p[0] >= 0.0 && p[1] >= 0.0 && p[0] + width <= viewport[0] as f32 && p[1] + height <= viewport[1] as f32;
+    let candidates = [pref, [-pref[0], pref[1]], [pref[0], -pref[1]], [-pref[0], -pref[1]]];
+    let chosen = candidates.iter().copied().filter(|q| q[0] * pref[0] + q[1] * pref[1] >= 0 && fits(place(*q))).max_by_key(|q| q[0] * pref[0] + q[1] * pref[1]).unwrap_or(candidates[0]);
+    let p = place(chosen);
+    surface(c)
+        .key("measure-readout")
+        .pin(Some(p[0]), Some(p[1]), None, None)
+        .w(width)
+        .px(8.0)
+        .py(4.0)
+        .child(col().children(strings.into_iter().map(|line| text(line).font(ty::MONO).color(c.ink))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dimension_strings_read_as_kicad_writes_them() {
+        let strings = dimension_strings(V2::new(0, 0), V2::new(3_000_000, -4_000_000), EdaUnits::Mm);
+        assert_eq!(strings, ["x: 3.000 mm", "y: -4.000 mm", "r: 5.000 mm", "\u{3b8}: 53.1\u{b0}"].map(String::from));
+    }
+
+    #[test]
+    fn ticks_stay_ten_pixels_apart() {
+        assert_eq!(tick_format(1e-3, EdaUnits::Mm).0, 10_000.0);
+        assert_eq!(tick_format(1e-3, EdaUnits::Mils).0, 12_700.0);
+    }
+}

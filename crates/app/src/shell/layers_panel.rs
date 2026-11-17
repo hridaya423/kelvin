@@ -5,10 +5,14 @@ use super::chrome::{caps, glide, hovered, icon_button, pill, surface, swap, weig
 use super::keymap::Action;
 use super::model::LayerRow;
 use super::{List, State, icons};
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 240.0;
 const STACKUP: usize = 13;
+
+const SECTION_W: f32 = 22.0;
+const SECTION: usize = 12;
+const CORE: std::ops::RangeInclusive<usize> = 1..=10;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
     let e = el().size(10.0, 10.0).radius(3.0);
@@ -16,7 +20,18 @@ fn swatch(color: Color, copper: bool, visible: bool) -> El {
     e.opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
-fn layer_row(s: &State, l: &LayerRow, hovered: bool) -> El {
+fn section(c: &Colors, color: Color, index: usize, copper: bool, visible: bool) -> El {
+    let core = CORE.contains(&index).then(|| {
+        let half = space::ROW_H / 2.0;
+        let top = if index == *CORE.start() { half } else { 0.0 };
+        let bottom = if index == *CORE.end() { half } else { 0.0 };
+        el().pin(Some(0.0), Some(top), Some(0.0), Some(bottom)).fill(c.ink.alpha(0.06))
+    });
+    let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(1.0).fill(color);
+    el().size(SECTION_W, space::ROW_H).items_center().children(core).child(bar.opacity(if visible { 1.0 } else { 0.3 }).motion(motion::FAST))
+}
+
+fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
     let c = &s.theme.c;
     let id = l.id;
     let active = s.doc.active_layer == id;
@@ -50,7 +65,11 @@ fn layer_row(s: &State, l: &LayerRow, hovered: bool) -> El {
                 s.doc.active_layer = id;
             }
         })
-        .child(swatch(s.ui.layer_colors.color(id), id.is_copper(), l.visible))
+        .child(if index < SECTION {
+            section(c, s.ui.layer_colors.color(id), index, id.is_copper(), l.visible)
+        } else {
+            el().w(SECTION_W).center().child(swatch(s.ui.layer_colors.color(id), false, l.visible))
+        })
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
         .child(
@@ -114,10 +133,10 @@ fn header(s: &State) -> El {
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Layers);
-    let mut rows: Vec<El> = s.doc.layers[..STACKUP].iter().enumerate().map(|(i, l)| layer_row(s, l, hover == Some(i))).collect();
+    let mut rows: Vec<El> = s.doc.layers[..STACKUP].iter().enumerate().map(|(i, l)| layer_row(s, l, i, hover == Some(i))).collect();
     rows.push(disclosure(s, s.ui.technical_open));
     if s.ui.technical_open {
-        rows.extend(s.doc.layers[STACKUP..].iter().enumerate().map(|(i, l)| layer_row(s, l, hover == Some(STACKUP + 1 + i))));
+        rows.extend(s.doc.layers[STACKUP..].iter().enumerate().map(|(i, l)| layer_row(s, l, STACKUP + i, hover == Some(STACKUP + 1 + i))));
     }
     surface(c)
         .key("layers")

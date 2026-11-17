@@ -24,6 +24,8 @@ pub mod pcb_transform;
 pub mod queries;
 pub mod sch_item;
 #[cfg(test)]
+mod pcb_connectivity_tests;
+#[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]
 mod tests;

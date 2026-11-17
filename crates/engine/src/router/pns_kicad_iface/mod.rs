@@ -9,7 +9,7 @@ mod rule_resolver;
 mod sizes;
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::geom::seg::Seg;
@@ -281,14 +281,11 @@ pub struct KicadIface<'b> {
     tuning_items: TuningBoardItems,
     project_net_classes: Vec<ProjectNetClass>,
     net_class_names: Vec<String>,
+    generator_members: BTreeSet<Kiid>,
 }
 
 impl<'b> KicadIface<'b> {
     pub fn new(board: &'b Board, project: &ProjectFile) -> Result<KicadIface<'b>, KicadIfaceError> {
-        if !board.generators.is_empty() {
-            return Err(unsupported("generators (tuning patterns)", Kiid::default()));
-        }
-
         let classes = net_classes(project)?;
         let settings = project.net_settings();
         let mut net_class_indices = Vec::with_capacity(board.nets.len());
@@ -364,6 +361,7 @@ impl<'b> KicadIface<'b> {
             tuning_items: length::tuning_board_items(board, None, max_error),
             project_net_classes: settings.classes.clone(),
             net_class_names,
+            generator_members: board.generators.iter().flat_map(|g| g.members.iter().copied()).collect(),
         })
     }
 
@@ -463,6 +461,9 @@ impl<'b> KicadIface<'b> {
         if track.locked {
             segment.base.mark(MK_LOCKED);
         }
+        if self.generator_members.contains(&track.uuid) {
+            segment.base.mark(MK_LOCKED);
+        }
         segment
     }
 
@@ -471,6 +472,9 @@ impl<'b> KicadIface<'b> {
         arc.base.layers = PnsLayerRange::new(self.pns_layer(track.layer), self.pns_layer(track.layer));
         arc.base.set_parent(Some(self.board_item(track.uuid, BoardItemKind::Other, track.layer, track.net)));
         if track.locked {
+            arc.base.mark(MK_LOCKED);
+        }
+        if self.generator_members.contains(&track.uuid) {
             arc.base.mark(MK_LOCKED);
         }
         arc
@@ -486,6 +490,9 @@ impl<'b> KicadIface<'b> {
         via.set_diameter(0, pcb_via.padstack.copper_layer(F_CU).shape.size.x);
         via.base.set_parent(Some(self.board_item(pcb_via.uuid, BoardItemKind::Other, top, pcb_via.net)));
         if pcb_via.locked {
+            via.base.mark(MK_LOCKED);
+        }
+        if self.generator_members.contains(&pcb_via.uuid) {
             via.base.mark(MK_LOCKED);
         }
         via.is_free = pcb_via.is_free;

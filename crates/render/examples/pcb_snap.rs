@@ -10,7 +10,7 @@ use kelvin_render::{render_png, Camera, LayerStyle};
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX]";
+[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -31,6 +31,7 @@ fn main() {
     let mut plot = false;
     let mut mono = false;
     let mut holes = false;
+    let mut pitch_um: Option<f64> = None;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -69,6 +70,7 @@ fn main() {
                 box_mm = Some([v[0], v[1], v[2], v[3]]);
             }
             "--margin" => margin = value.parse().expect("--margin PX"),
+            "--pitch" => pitch_um = Some(value.parse().expect("--pitch UM")),
             "--flip" => {
                 view.flipped = true;
                 i -= 1;
@@ -124,7 +126,20 @@ fn main() {
             }
         }
     };
-    let camera = Camera::fit(lo, hi, size, margin * f64::from(scale));
+    let (lo, hi, size, margin) = match pitch_um {
+        None => (lo, hi, size, margin * f64::from(scale)),
+        Some(um) => {
+            let span = f64::from((hi.x - lo.x).max(hi.y - lo.y));
+            let pitch = (um * 1e3).max((span / 4000.0).ceil());
+            let pad = (margin * pitch).round() as i32;
+            let cells = |d: i32| (f64::from(d + 2 * pad) / pitch).ceil();
+            let (w, h) = (cells(hi.x - lo.x), cells(hi.y - lo.y));
+            let lo = lo - V2::new(pad, pad);
+            let hi = lo + V2::new((w * pitch) as i32, (h * pitch) as i32);
+            (lo, hi, (w as u32, h as u32), 0.0)
+        }
+    };
+    let camera = Camera::fit(lo, hi, size, margin);
     let t1 = Instant::now();
     let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
     if mono {
@@ -142,7 +157,7 @@ fn main() {
     let t_render = t2.elapsed();
     std::fs::write(output, png).expect("write png");
     eprintln!(
-        "{output}: {}x{} view ({:.2},{:.2})-({:.2},{:.2}) mm, parse {:.0} ms, build {:.0} ms, render {:.0} ms, {} layers, {} primitives",
+        "{output}: {}x{} view ({:.6},{:.6})-({:.6},{:.6}) mm, parse {:.0} ms, build {:.0} ms, render {:.0} ms, {} layers, {} primitives",
         size.0,
         size.1,
         f64::from(lo.x) / 1e6,

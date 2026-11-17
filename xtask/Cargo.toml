@@ -9,3 +9,4 @@ publish = false
 kelvin-engine.workspace = true
 kelvin-cli = { path = "../crates/cli" }
 serde_json.workspace = true
+png = "0.18"

@@ -1,0 +1,325 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+use std::{env, fs};
+
+const LAYERS: [&str; 7] = ["F.Cu", "B.Cu", "F.Mask", "F.SilkS", "B.SilkS", "F.Fab", "Edge.Cuts"];
+
+const QA_BOARDS: [&str; 12] = [
+    "api_kitchen_sink.kicad_pcb",
+    "custom_pads.kicad_pcb",
+    "padstacks.kicad_pcb",
+    "issue18142.kicad_pcb",
+    "issue22536.kicad_pcb",
+    "issue11814.kicad_pcb",
+    "issue5093.kicad_pcb",
+    "issue12831.kicad_pcb",
+    "issue6945.kicad_pcb",
+    "issue24312/issue24312.kicad_pcb",
+    "issue24525/issue24525.kicad_pcb",
+    "ipc2581/textbox-border.kicad_pcb",
+];
+
+const PITCH_UM: f64 = 25.0;
+const MIN_IOU: f64 = 0.97;
+const MAX_REGION_MM2: f64 = 0.5;
+
+struct Raster {
+    width: usize,
+    height: usize,
+    ink: Vec<bool>,
+}
+
+struct Frame {
+    size: (usize, usize),
+    lo_mm: (f64, f64),
+    hi_mm: (f64, f64),
+}
+
+struct Score {
+    iou: f64,
+    ours: usize,
+    theirs: usize,
+    region_px: usize,
+    region_at_mm: (f64, f64),
+}
+
+fn boards() -> Vec<PathBuf> {
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let mut list: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(root.join("demos")).expect("demos directory").flatten() {
+        if entry.path().is_dir() {
+            for file in fs::read_dir(entry.path()).expect("demo directory").flatten() {
+                if file.path().extension().is_some_and(|e| e == "kicad_pcb") {
+                    list.push(file.path());
+                }
+            }
+        }
+    }
+    list.sort();
+    list.extend(QA_BOARDS.iter().map(|b| root.join("qa/data/pcbnew").join(b)));
+    list
+}
+
+fn pcb_snap() -> PathBuf {
+    if let Ok(path) = env::var("PCB_SNAP") {
+        return PathBuf::from(path);
+    }
+    let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "D:/kelvin/target".to_string());
+    PathBuf::from(target).join("release/examples/pcb_snap.exe")
+}
+
+fn edge() -> PathBuf {
+    PathBuf::from("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
+}
+
+fn file_stem(layer: &str) -> String {
+    layer.replace('.', "_")
+}
+
+fn quiet(command: &mut Command) -> &mut Command {
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+}
+
+fn copy_board(board: &Path, work: &Path) -> PathBuf {
+    fs::create_dir_all(work).expect("create work directory");
+    let target = work.join(board.file_name().expect("board file name"));
+    if !target.exists() {
+        fs::copy(board, &target).expect("copy board");
+        let project = board.with_extension("kicad_pro");
+        if project.exists() {
+            fs::copy(&project, target.with_extension("kicad_pro")).expect("copy project");
+        }
+    }
+    target
+}
+
+fn kicad_svg(board: &Path, layer: &str, out: &Path) -> bool {
+    if out.exists() {
+        return true;
+    }
+    let drill = if layer.ends_with(".Cu") { "2" } else { "0" };
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut command = Command::new(cli);
+    command.args(["pcb", "export", "svg", "--mode-single", "--black-and-white", "--exclude-drawing-sheet"]);
+    command.args(["--page-size-mode", "1", "--drill-shape-opt", drill, "--layers", layer, "--output"]).arg(out).arg(board);
+    super::run_with_timeout(quiet(&mut command), Duration::from_secs(300)) && out.exists()
+}
+
+fn snap(board: &Path, layer: &str, out: &Path) -> Option<Frame> {
+    let mut command = Command::new(pcb_snap());
+    command.arg(board).arg(out).args(["--plot", "--mono", "--margin", "8", "--pitch"]).arg(PITCH_UM.to_string());
+    command.args(["--layers", layer]);
+    if layer.ends_with(".Cu") {
+        command.arg("--holes");
+    }
+    let output = command.stdin(Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        eprintln!("pcb_snap {}: {}", board.display(), text.trim());
+        return None;
+    }
+    let line = text.lines().find(|l| l.contains(" view ("))?;
+    let (head, rest) = line.split_once(" view (")?;
+    let (w, h) = head.rsplit_once(": ")?.1.split_once('x')?;
+    let (lo, rest) = rest.split_once(")-(")?;
+    let hi = rest.split_once(')')?.0;
+    let pair = |s: &str| -> Option<(f64, f64)> {
+        let (a, b) = s.split_once(',')?;
+        Some((a.parse().ok()?, b.parse().ok()?))
+    };
+    Some(Frame { size: (w.parse().ok()?, h.parse().ok()?), lo_mm: pair(lo)?, hi_mm: pair(hi)? })
+}
+
+fn svg_page(svg: &str, frame: &Frame) -> Option<String> {
+    let start = svg.find("<svg")?;
+    let end = start + svg[start..].find('>')?;
+    let (w, h) = frame.size;
+    let (x0, y0) = frame.lo_mm;
+    let (x1, y1) = frame.hi_mm;
+    Some(format!(
+        "<!doctype html><html><body style=\"margin:0;background:#fff;overflow:hidden\">\
+<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{w}\" height=\"{h}\" \
+viewBox=\"{x0} {y0} {} {}\" preserveAspectRatio=\"none\" style=\"display:block\">{}</body></html>",
+        x1 - x0,
+        y1 - y0,
+        &svg[end + 1..]
+    ))
+}
+
+fn screenshot(page: &Path, size: (usize, usize), out: &Path, profile: &Path) -> bool {
+    let _ = fs::remove_file(out);
+    let url = format!("file:///{}", page.to_string_lossy().replace('\\', "/"));
+    let mut command = Command::new(edge());
+    command.args(["--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--no-first-run"]);
+    command.arg(format!("--user-data-dir={}", profile.display()));
+    command.arg(format!("--window-size={},{}", size.0, size.1));
+    command.arg(format!("--screenshot={}", out.display())).arg(url);
+    super::run_with_timeout(quiet(&mut command), Duration::from_secs(180)) && out.exists()
+}
+
+fn read_png(path: &Path, ink_is_dark: bool) -> Option<Raster> {
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).ok()?));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let channels = info.color_type.samples();
+    let (width, height) = (info.width as usize, info.height as usize);
+    let ink = buf[..info.buffer_size()]
+        .chunks(channels)
+        .map(|p| {
+            let level = if channels >= 3 { (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3 } else { u32::from(p[0]) };
+            (level < 128) == ink_is_dark
+        })
+        .collect();
+    Some(Raster { width, height, ink })
+}
+
+fn score(ours: &Raster, theirs: &Raster, frame: &Frame) -> Score {
+    let (w, h) = (ours.width, ours.height);
+    let diff: Vec<bool> = ours.ink.iter().zip(&theirs.ink).map(|(a, b)| a != b).collect();
+    let both = ours.ink.iter().zip(&theirs.ink).filter(|(a, b)| **a && **b).count();
+    let any = ours.ink.iter().zip(&theirs.ink).filter(|(a, b)| **a || **b).count();
+    let core: Vec<bool> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            diff[i] && x > 0 && y > 0 && x + 1 < w && y + 1 < h && diff[i - 1] && diff[i + 1] && diff[i - w] && diff[i + w]
+        })
+        .collect();
+    let mut seen = vec![false; w * h];
+    let (mut region_px, mut region_at) = (0, (0, 0));
+    for start in 0..w * h {
+        if !core[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut stack = vec![start];
+        let mut count = 0;
+        while let Some(i) = stack.pop() {
+            count += 1;
+            let (x, y) = (i % w, i / w);
+            let mut push = |j: usize| {
+                if core[j] && !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            };
+            if x > 0 {
+                push(i - 1);
+            }
+            if x + 1 < w {
+                push(i + 1);
+            }
+            if y > 0 {
+                push(i - w);
+            }
+            if y + 1 < h {
+                push(i + w);
+            }
+        }
+        if count > region_px {
+            region_px = count;
+            region_at = (start % w, start / w);
+        }
+    }
+    let px_mm = (frame.hi_mm.0 - frame.lo_mm.0) / w as f64;
+    Score {
+        iou: if any == 0 { 1.0 } else { both as f64 / any as f64 },
+        ours: ours.ink.iter().filter(|v| **v).count(),
+        theirs: theirs.ink.iter().filter(|v| **v).count(),
+        region_px,
+        region_at_mm: (frame.lo_mm.0 + region_at.0 as f64 * px_mm, frame.lo_mm.1 + region_at.1 as f64 * px_mm),
+    }
+}
+
+fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
+    let pixels: Vec<u8> = ours
+        .ink
+        .iter()
+        .zip(&theirs.ink)
+        .flat_map(|(a, b)| match (a, b) {
+            (true, true) => [150, 150, 150],
+            (true, false) => [230, 40, 40],
+            (false, true) => [40, 90, 230],
+            (false, false) => [255, 255, 255],
+        })
+        .collect();
+    let file = std::io::BufWriter::new(fs::File::create(out).expect("create diff png"));
+    let mut encoder = png::Encoder::new(file, ours.width as u32, ours.height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("write diff png");
+}
+
+fn compare_layer(board: &Path, layer: &str, work: &Path, profile: &Path) -> Result<Score, String> {
+    let stem = file_stem(layer);
+    let svg_path = work.join(format!("{stem}.svg"));
+    if !kicad_svg(board, layer, &svg_path) {
+        return Err("kicad-cli svg export failed".into());
+    }
+    let ours_path = work.join(format!("{stem}.ours.png"));
+    let frame = snap(board, layer, &ours_path).ok_or("pcb_snap failed")?;
+    let svg = fs::read_to_string(&svg_path).map_err(|e| e.to_string())?;
+    let page = work.join(format!("{stem}.html"));
+    fs::write(&page, svg_page(&svg, &frame).ok_or("svg has no root element")?).map_err(|e| e.to_string())?;
+    let theirs_path = work.join(format!("{stem}.kicad.png"));
+    if !screenshot(&page, frame.size, &theirs_path, profile) {
+        return Err("edge screenshot failed".into());
+    }
+    let ours = read_png(&ours_path, false).ok_or("read our png")?;
+    let theirs = read_png(&theirs_path, true).ok_or("read kicad png")?;
+    if (ours.width, ours.height) != (theirs.width, theirs.height) || (ours.width, ours.height) != frame.size {
+        return Err(format!("size mismatch: ours {}x{}, kicad {}x{}", ours.width, ours.height, theirs.width, theirs.height));
+    }
+    write_diff(&ours, &theirs, &work.join(format!("{stem}.diff.png")));
+    Ok(score(&ours, &theirs, &frame))
+}
+
+pub fn compare(filter: Option<&str>) -> ExitCode {
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-scene");
+    let profile = oracle.join("edge-profile");
+    if !pcb_snap().exists() {
+        eprintln!("{} is missing: build it with cargo build --release -p kelvin-render --example pcb_snap", pcb_snap().display());
+        return ExitCode::FAILURE;
+    }
+    let mm2 = (PITCH_UM / 1e3).powi(2);
+    let (mut passed, mut failed) = (0, Vec::new());
+    for source in boards() {
+        let name = source.file_stem().expect("board stem").to_string_lossy().to_string();
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        let work = oracle.join(&name);
+        let board = copy_board(&source, &work);
+        for layer in LAYERS {
+            match compare_layer(&board, layer, &work, &profile) {
+                Ok(s) => {
+                    let region = s.region_px as f64 * mm2;
+                    let ok = s.iou >= MIN_IOU && region <= MAX_REGION_MM2;
+                    println!(
+                        "{} {name} {layer}: IoU {:.4} (ours {} px, kicad {} px), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
+                        if ok { "ok  " } else { "FAIL" },
+                        s.iou,
+                        s.ours,
+                        s.theirs,
+                        region,
+                        s.region_at_mm.0,
+                        s.region_at_mm.1
+                    );
+                    if ok {
+                        passed += 1;
+                    } else {
+                        failed.push(format!("{name} {layer}"));
+                    }
+                }
+                Err(e) => {
+                    println!("FAIL {name} {layer}: {e}");
+                    failed.push(format!("{name} {layer}"));
+                }
+            }
+        }
+    }
+    println!("pcb-scene-compare: {passed} passed, {} failed", failed.len());
+    if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

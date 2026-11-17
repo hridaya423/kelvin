@@ -964,4 +964,5 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-new-text-height", crate::setup::rule_editor::scenes::new_text_height),
     ("rule-editor-new-spoke-count", crate::setup::rule_editor::scenes::new_spoke_count),
     ("rule-editor-new-custom", crate::setup::rule_editor::scenes::new_custom),
+    ("rule-editor-menu", crate::setup::rule_editor::scenes::menu),
 ];

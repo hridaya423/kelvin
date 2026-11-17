@@ -122,3 +122,9 @@ pub fn new_spoke_count(s: &mut State) {
 pub fn new_custom(s: &mut State) {
     new_rule(s, ConstraintName::CustomRule);
 }
+
+pub fn menu(s: &mut State) {
+    if select_first_rule(s, None) {
+        editor(s).menu = Some("rule-cond-kind-0".into());
+    }
+}

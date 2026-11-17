@@ -369,7 +369,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::Target(target));
                 }
                 "gr_text_box" => {
-                    let textbox = self.parse_text_box()?;
+                    let textbox = self.parse_text_box(None)?;
                     self.board_mut().drawings.push(Drawing::TextBox(textbox));
                 }
                 "image" => {
@@ -377,7 +377,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::ReferenceImage(image));
                 }
                 "table" => {
-                    let table = self.parse_table()?;
+                    let table = self.parse_table(None)?;
                     self.board_mut().drawings.push(Drawing::Table(table));
                 }
                 "barcode" => {
@@ -741,7 +741,7 @@ impl Out<'_> {
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, None),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
-                Drawing::Table(table) => self.format_table(table),
+                Drawing::Table(table) => self.format_table(table, None),
                 Drawing::Barcode(barcode) => self.format_barcode(barcode),
             }
         }

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_textbox.cpp, with parsePCB_TEXTBOX and parseTextBoxContent from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TEXTBOX* ) of pcb_io_kicad_sexpr.cpp.
 
+use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::layer::{PcbLayerId, F_CU};
@@ -7,7 +8,7 @@ use super::lexer::{Lexer, Result, Tok};
 use super::out::{fp_xy, iu, quote, Out};
 use super::parser::{FpFrame, Parser};
 use super::polyline::LineChain;
-use super::shape::{EdaShape, LineStyle, ShapeType, Stroke};
+use super::shape::{poly_set_vertices, EdaShape, LineStyle, ShapeType, Stroke};
 use super::text::{EdaText, HAlign};
 use super::trigo::EdaAngle;
 use super::units::{format_angle, ki_round};
@@ -53,6 +54,44 @@ impl TextBox {
         ki_round(self.shape.stroke.width as f64 / 2.0) + ki_round(self.text.size.y as f64 * 0.75)
     }
 
+    /// `PCB_TEXTBOX::Rotate`: a polygon whose text angle becomes a multiple of 90 degrees turns back into a
+    /// rectangle, from the corners of its bounding box (the stroke width does not count).
+    fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
+        self.shape.rotate(centre, angle, max_error);
+        self.text.set_text_angle((self.text.angle + angle).normalized());
+        if !self.text.angle.is_cardinal() || self.shape.shape == ShapeType::Rectangle {
+            return;
+        }
+        let points: Vec<V2> = poly_set_vertices(&self.shape.poly).collect();
+        let (left, right) = (points.iter().map(|p| p.x).min(), points.iter().map(|p| p.x).max());
+        let (top, bottom) = (points.iter().map(|p| p.y).min(), points.iter().map(|p| p.y).max());
+        let (Some(left), Some(right), Some(top), Some(bottom)) = (left, right, top, bottom) else {
+            return;
+        };
+        let text_angle = self.text.angle.degrees();
+        let (first, third) = if text_angle == 90.0 {
+            (V2 { x: left, y: bottom }, V2 { x: right, y: top })
+        } else if text_angle == 180.0 {
+            (V2 { x: right, y: bottom }, V2 { x: left, y: top })
+        } else if text_angle == 270.0 {
+            (V2 { x: right, y: top }, V2 { x: left, y: bottom })
+        } else {
+            (V2 { x: left, y: top }, V2 { x: right, y: bottom })
+        };
+        let (dx, dy) = ((third.x - first.x).abs(), (third.y - first.y).abs());
+        self.shape.shape = ShapeType::Rectangle;
+        self.shape.start = first;
+        self.shape.end = if text_angle == 90.0 {
+            V2 { x: first.x + dx, y: first.y - dy }
+        } else if text_angle == 180.0 {
+            V2 { x: first.x - dx, y: first.y - dy }
+        } else if text_angle == 270.0 {
+            V2 { x: first.x - dx, y: first.y + dy }
+        } else {
+            V2 { x: first.x + dx, y: first.y + dy }
+        };
+    }
+
     fn set_margins(&mut self, margin: i32) {
         self.margin_left = margin;
         self.margin_top = margin;
@@ -63,14 +102,19 @@ impl TextBox {
 
 impl Parser<'_> {
     /// `parsePCB_TEXTBOX` on a board: the current token is `gr_text_box`.
-    pub fn parse_text_box(&mut self) -> Result<TextBox> {
+    pub fn parse_text_box(&mut self, frame: Option<&FpFrame>) -> Result<TextBox> {
         let mut textbox = TextBox::default();
-        self.parse_text_box_content(&mut textbox, None)?;
+        self.parse_text_box_content(&mut textbox, None, frame)?;
         Ok(textbox)
     }
 
     /// `parseTextBoxContent`. A table cell passes its column and row span.
-    pub(super) fn parse_text_box_content(&mut self, textbox: &mut TextBox, mut span: Option<&mut (i32, i32)>) -> Result<()> {
+    pub(super) fn parse_text_box_content(
+        &mut self,
+        textbox: &mut TextBox,
+        mut span: Option<&mut (i32, i32)>,
+        frame: Option<&FpFrame>,
+    ) -> Result<()> {
         let expected = if span.is_some() {
             "locked, start, pts, angle, width, margins, layer, effects, span, render_cache, uuid or tstamp"
         } else {
@@ -161,6 +205,10 @@ impl Parser<'_> {
         }
         if !found_margins {
             textbox.set_margins(textbox.legacy_text_margin());
+        }
+        if let Some(frame) = frame {
+            textbox.rotate(V2::default(), frame.orient, self.max_error());
+            textbox.shape.move_by(frame.pos);
         }
         Ok(())
     }

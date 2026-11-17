@@ -9,6 +9,7 @@ use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
+mod board_plot;
 mod cli;
 mod core;
 mod drawing_sheet;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),
         ["cli-parity"] => cli::parity(),
+        ["board-plot-compare", rest @ ..] => board_plot::compare(rest),
         ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
         ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),

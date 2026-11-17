@@ -1,0 +1,182 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Instant;
+use std::{env, fs};
+
+use crate::fab_export::{compare_file, files_under, oracle_exit_code, oracle_root, private_copy, run, Board};
+
+struct Case {
+    command: &'static str,
+    name: &'static str,
+    args: &'static [&'static str],
+    reuse: Option<&'static str>,
+    boards: Option<&'static [&'static str]>,
+}
+
+const ALL_LAYERS: &str = "F.Cu,B.Cu,In1.Cu,In2.Cu,In3.Cu,In4.Cu,In5.Cu,In6.Cu,In7.Cu,In8.Cu,In9.Cu,In10.Cu,In11.Cu,In12.Cu,In13.Cu,In14.Cu,In15.Cu,In16.Cu,In17.Cu,In18.Cu,In19.Cu,In20.Cu,In21.Cu,In22.Cu,In23.Cu,In24.Cu,In25.Cu,In26.Cu,In27.Cu,In28.Cu,In29.Cu,In30.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.CrtYd,B.CrtYd,F.Fab,B.Fab,Dwgs.User,Cmts.User,Eco1.User,Eco2.User,Margin";
+
+const CASES: &[Case] = &[
+    Case { command: "gerbers", name: "x2", args: &["--layers", ALL_LAYERS], reuse: Some("gerber-x2"), boards: None },
+    Case { command: "gerbers", name: "nox2", args: &["--no-x2", "--no-netlist", "--layers", ALL_LAYERS], reuse: Some("gerber-nox2"), boards: None },
+    Case { command: "gerbers", name: "kicad-ext", args: &["--no-protel-ext"], reuse: None, boards: Some(&["pic_programmer", "video"]) },
+    Case { command: "gerbers", name: "drill-origin", args: &["--use-drill-file-origin"], reuse: None, boards: Some(&["CM5_MINIMA_3", "StickHub"]) },
+    Case { command: "gerbers", name: "subtract-mask", args: &["--subtract-soldermask"], reuse: None, boards: Some(&["ecc83-pp", "RoyalBlue54L-Feather"]) },
+    Case { command: "gerbers", name: "common-edge", args: &["--layers", "F.Cu,B.Cu,F.SilkS", "--common-layers", "Edge.Cuts"], reuse: None, boards: Some(&["interf_u", "tinytapeout-demo"]) },
+];
+
+const QA_BOARDS: &[&str] = &[];
+
+fn boards() -> Vec<Board> {
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let mut boards: Vec<Board> = super::corpus(&["kicad_pcb"])
+        .into_iter()
+        .filter(|path| path.to_string_lossy().replace('\\', "/").contains("/demos/"))
+        .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source })
+        .collect();
+    for relative in QA_BOARDS {
+        let key = format!("qa-{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
+        boards.push(Board { key, source: root.join("qa/data/pcbnew").join(relative) });
+    }
+    boards
+}
+
+fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
+    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
+    argv.extend(case.args.iter().map(|s| s.to_string()));
+    let mut dir = out.to_string_lossy().into_owned();
+    dir.push('/');
+    argv.push("-o".into());
+    argv.push(dir);
+    argv.push(board.to_string_lossy().into_owned());
+    argv
+}
+
+fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
+    if let Some(variant) = case.reuse {
+        let reused = oracle_root().join("fab").join(&board.key).join(variant);
+        if reused.join(".done").exists() {
+            return reused;
+        }
+    }
+    oracle_root().join("board-plot").join(&board.key).join(format!("{}-{}", case.command, case.name))
+}
+
+fn run_oracle(board: &Board, case: &Case) -> PathBuf {
+    let out = oracle_dir(board, case);
+    if out.join(".done").exists() {
+        return out;
+    }
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(&out).expect("create oracle directory");
+    let input = private_copy(board);
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
+    let mut command = Command::new(cli);
+    command.args(arguments(case, &out, &input));
+    command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
+    let started = Instant::now();
+    let code = run(&mut command);
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = fs::remove_file(&stdout_path);
+    let _ = fs::remove_file(&stderr_path);
+    let code_text = code.map_or("timeout".to_string(), |c| c.to_string());
+    fs::write(out.join(".done"), format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}")).expect("mark oracle run done");
+    println!("oracle {} {}-{}: exit {code_text}, {:.1} s", board.key, case.command, case.name, started.elapsed().as_secs_f64());
+    out
+}
+
+#[derive(Default)]
+struct Tally {
+    equal_files: usize,
+    different_files: usize,
+    kicad_failed: usize,
+}
+
+/// `cargo xtask board-plot-compare [filter] [--format gerbers|svg|pdf|dxf|ps]`.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let mut filter = None;
+    let mut format = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match *arg {
+            "--format" => format = rest.next().copied(),
+            other => filter = Some(other),
+        }
+    }
+    let boards: Vec<Board> = boards().into_iter().filter(|b| filter.is_none_or(|f| b.key.contains(f))).collect();
+    let cases: Vec<&Case> = CASES.iter().filter(|c| format.is_none_or(|f| c.command == f)).collect();
+    let mut tallies: Vec<(String, Tally)> = Vec::new();
+    let kelvin_root = oracle_root().parent().expect("the oracle directory has a parent").join("board-plot/kelvin");
+    for board in &boards {
+        for case in &cases {
+            if case.boards.is_some_and(|only| !only.contains(&board.key.as_str())) {
+                continue;
+            }
+            let label = format!("{} {}-{}", board.key, case.command, case.name);
+            let key = format!("{}-{}", case.command, case.name);
+            if !tallies.iter().any(|(k, _)| *k == key) {
+                tallies.push((key.clone(), Tally::default()));
+            }
+            let expected = run_oracle(board, case);
+            let tally = &mut tallies.iter_mut().find(|(k, _)| *k == key).expect("each case has a tally").1;
+            if oracle_exit_code(&expected) != Some(0) {
+                tally.kicad_failed += 1;
+                println!("KICAD-FAILED {label}");
+                continue;
+            }
+            let actual = kelvin_root.join(&board.key).join(&key);
+            let input = private_copy(board);
+            let _ = fs::remove_dir_all(&actual);
+            fs::create_dir_all(&actual).expect("create kelvin output directory");
+            let mut argv = vec!["kicad-cli".to_string()];
+            argv.extend(arguments(case, &actual, &input));
+            let started = Instant::now();
+            let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+            let elapsed = started.elapsed().as_secs_f64();
+            let paths = [&input.parent().expect("a file has a parent").to_path_buf(), &expected, &actual];
+            match outcome {
+                Err(_) => {
+                    tally.different_files += 1;
+                    println!("DIFF {label}: kelvin panicked");
+                }
+                Ok(outcome) if outcome.code != 0 => {
+                    tally.different_files += 1;
+                    println!("DIFF {label}: kelvin exit {}: {}", outcome.code, outcome.stderr.trim_end());
+                }
+                Ok(_) => {
+                    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
+                    files_under(&expected, &expected, &mut left);
+                    files_under(&actual, &actual, &mut right);
+                    let mut differences = 0;
+                    for name in left.union(&right) {
+                        let problem = match (left.contains(name), right.contains(name)) {
+                            (true, false) => Some(format!("{name}: missing in kelvin output")),
+                            (false, true) => Some(format!("{name}: only in kelvin output")),
+                            _ => compare_file(name, &fs::read(expected.join(name)).unwrap_or_default(), &fs::read(actual.join(name)).unwrap_or_default(), &paths),
+                        };
+                        match problem {
+                            Some(problem) => {
+                                differences += 1;
+                                println!("DIFF {label}: {problem}");
+                            }
+                            None => tally.equal_files += 1,
+                        }
+                    }
+                    tally.different_files += differences;
+                    if differences == 0 {
+                        println!("ok   {label} ({} files, {elapsed:.1} s)", left.len());
+                    }
+                }
+            }
+        }
+    }
+    println!();
+    let mut failing = false;
+    for (key, tally) in &tallies {
+        println!("{key}: equal files {}, different files {}, kicad failed {}", tally.equal_files, tally.different_files, tally.kicad_failed);
+        failing |= tally.different_files > 0;
+    }
+    if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}

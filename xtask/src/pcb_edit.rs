@@ -106,20 +106,17 @@ fn reload_order(saved: &str, theirs: &str) -> bool {
 /// without a uuid line apart, sorted.
 fn uuidless_zones_apart(text: &str) -> (Vec<String>, Vec<String>) {
     let mut blocks: Vec<String> = Vec::new();
-    for line in text.split('
-') {
+    for line in text.split('\n') {
         match blocks.last_mut() {
-            Some(block) if !line.starts_with("	(") => {
-                block.push('
-');
+            Some(block) if !line.starts_with("\t(") => {
+                block.push('\n');
                 block.push_str(line);
             }
             _ => blocks.push(line.to_string()),
         }
     }
     let (mut loose, kept): (Vec<String>, Vec<String>) =
-        blocks.into_iter().partition(|block| block.starts_with("	(zone") && !block.contains("
-		(uuid "));
+        blocks.into_iter().partition(|block| block.starts_with("\t(zone") && !block.contains("\n\t\t(uuid "));
     loose.sort_unstable();
     (kept, loose)
 }
@@ -139,7 +136,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         run_with_timeout(command).map_err(|e| format!("kicad-cli pcb drc: {e}"))?;
         let oracle: Value = serde_json::from_str(&read(&json)?).map_err(|e| e.to_string())?;
         if ignored(&oracle) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
         let design = engine.design();
         let expected = expected_edges(&oracle);

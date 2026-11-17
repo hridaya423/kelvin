@@ -77,7 +77,7 @@ const CASES: &[Case] = &[
     refused("drill", "bad-map", &["--generate-map", "--map-format", "png"], Output::Dir),
     refused("drill", "bad-origin", &["--drill-origin", "grid"], Output::Dir),
     refused("drill", "bad-precision", &["--format", "gerber", "--gerber-precision", "7"], Output::Dir),
-    refused("drill", "unknown-option", &["--excellon-units", "mm"], Output::Dir),
+    refused("drill", "unknown-option", &["--frobnicate"], Output::Dir),
     missing("drill", Output::Dir),
     refused("pos", "bad-format", &["--format", "xml"], Output::File("pos")),
     refused("pos", "bad-units", &["--units", "cm"], Output::File("pos")),

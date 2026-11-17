@@ -54,7 +54,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     let loaded = fs::read(file)
-        .map_err(|error| error.to_string())
+        .map_err(|_| format!("Unable to open {path} for reading."))
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {

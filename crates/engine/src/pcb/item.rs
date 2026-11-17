@@ -2,6 +2,7 @@
 
 use crate::kiid::Kiid;
 
+use super::barcode::Barcode;
 use super::dimension::Dimension;
 use super::image::ReferenceImage;
 use super::layer::{Lset, PcbLayerId};
@@ -44,6 +45,7 @@ pub enum Drawing {
     TextBox(TextBox),
     ReferenceImage(ReferenceImage),
     Table(Table),
+    Barcode(Barcode),
 }
 
 impl Drawing {
@@ -56,6 +58,7 @@ impl Drawing {
             Drawing::TextBox(_) => PCB_TEXTBOX_T,
             Drawing::ReferenceImage(_) => PCB_REFERENCE_IMAGE_T,
             Drawing::Table(_) => PCB_TABLE_T,
+            Drawing::Barcode(_) => PCB_BARCODE_T,
         }
     }
 
@@ -68,6 +71,7 @@ impl Drawing {
             Drawing::TextBox(textbox) => textbox.layer,
             Drawing::ReferenceImage(image) => image.layer,
             Drawing::Table(table) => table.layer,
+            Drawing::Barcode(barcode) => barcode.layer,
         }
     }
 
@@ -87,6 +91,7 @@ impl Drawing {
             Drawing::TextBox(textbox) => textbox.uuid,
             Drawing::ReferenceImage(image) => image.uuid,
             Drawing::Table(table) => table.uuid,
+            Drawing::Barcode(barcode) => barcode.uuid,
         }
     }
 }

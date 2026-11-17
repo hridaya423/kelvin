@@ -79,6 +79,11 @@ impl Default for EdaText {
     }
 }
 
+/// The text size limits of `EDA_TEXT::SetTextSize`.
+pub fn clamp_text_size(size: i32) -> i32 {
+    size.clamp(mm_to_iu(0.001), mm_to_iu(250.0))
+}
+
 fn ordering_to_int(ordering: Ordering) -> i32 {
     match ordering {
         Ordering::Less => -1,
@@ -89,9 +94,7 @@ fn ordering_to_int(ordering: Ordering) -> i32 {
 
 impl EdaText {
     pub fn set_text_size(&mut self, size: V2) {
-        let min = mm_to_iu(0.001);
-        let max = mm_to_iu(250.0);
-        self.size = V2 { x: size.x.clamp(min, max), y: size.y.clamp(min, max) };
+        self.size = V2 { x: clamp_text_size(size.x), y: clamp_text_size(size.y) };
     }
 
     pub fn set_text_angle(&mut self, angle: EdaAngle) {

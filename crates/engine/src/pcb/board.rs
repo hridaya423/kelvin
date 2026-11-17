@@ -346,6 +346,10 @@ impl Parser<'_> {
                     let table = self.parse_table()?;
                     self.board_mut().drawings.push(Drawing::Table(table));
                 }
+                "barcode" => {
+                    let barcode = self.parse_barcode()?;
+                    self.board_mut().drawings.push(Drawing::Barcode(barcode));
+                }
                 "module" | "footprint" => {
                     let footprint = self.parse_footprint_body(Vec::new())?;
                     self.board_mut().footprints.push(footprint);
@@ -387,9 +391,6 @@ impl Parser<'_> {
                     if let Some(generator) = self.parse_generator()? {
                         self.board_mut().generators.push(generator);
                     }
-                }
-                "barcode" => {
-                    return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
             }
@@ -653,6 +654,7 @@ fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
             shape_cmp => shape_cmp < 0,
         },
         (Drawing::Table(ta), Drawing::Table(tb)) => ta.compare(tb) < 0,
+        (Drawing::Barcode(ba), Drawing::Barcode(bb)) => ba.compare(bb) < 0,
         _ => a.uuid() < b.uuid(),
     }
 }
@@ -691,6 +693,7 @@ impl Out<'_> {
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, None),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
                 Drawing::Table(table) => self.format_table(table),
+                Drawing::Barcode(barcode) => self.format_barcode(barcode),
             }
         }
         for point in points {

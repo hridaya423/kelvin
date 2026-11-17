@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp (Parse) and pcb_io_kicad_sexpr.cpp (Format).
 
+pub mod barcode;
 pub mod board;
 pub mod dimension;
 pub mod embedded;

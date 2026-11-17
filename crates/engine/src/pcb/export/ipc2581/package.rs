@@ -5,10 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::core::pcb_item::move_footprint;
 use crate::geom::box2::Box2I;
-use crate::geom::convex_hull::build_convex_hull;
-use crate::geom::shape::{ErrorLoc, ARC_LOW_DEF};
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::board_bbox::{footprint_bbox, text_bbox};
 use crate::pcb::connectivity::pad_flash_layer;
@@ -21,9 +18,8 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::shape::{FillType, LineStyle, ShapeType};
-use crate::pcb::text_polygons::{draw_rotation, shown_text, text_to_polygon};
+use crate::pcb::text_polygons::{draw_rotation, shown_text};
 use crate::pcb::trigo::{ANGLE_0, ANGLE_180};
-use crate::pcb::units::mm_to_iu;
 
 use super::super::hash_eda::{footprint_key, HASH_POS, REL_COORD};
 use super::step::has_hole;

@@ -34,16 +34,6 @@ impl Units {
     pub fn add_xy(&self, point: V2) -> (String, String) {
         (self.double2string(self.scale * point.x as f64), self.double2string(-self.scale * point.y as f64))
     }
-
-    pub fn add_xy_f(&self, x: f64, y: f64) -> (String, String) {
-        (self.double2string(self.scale * x), self.double2string(-self.scale * y))
-    }
-}
-
-/// `ODB::Double2String( double, int32_t aDigits )`.
-pub fn double2string_digits(value: f64, digits: usize) -> String {
-    let value = if value == 0.0 { 0.0 } else { value };
-    format!("{value:.digits$}")
 }
 
 /// `wxString::ToStdString` under the C library's conversion keeps one byte per character; a character outside ASCII

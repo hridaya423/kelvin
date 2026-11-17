@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -352,6 +352,9 @@ fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<St
     if name.ends_with(".zip") {
         return compare_archives(name, kelvin_engine::pcb::export::archive::unzip(a), kelvin_engine::pcb::export::archive::unzip(b), paths);
     }
+    if name.ends_with(".tgz") {
+        return compare_archives(name, kelvin_engine::pcb::export::archive::untgz(a), kelvin_engine::pcb::export::archive::untgz(b), paths);
+    }
     let (left, right) = (normalize(a, paths), normalize(b, paths));
     if left == right {
         return None;
@@ -474,6 +477,105 @@ fn canonical_ipc2581(text: &str) -> String {
     out
 }
 
+/// The values of these ODB++ attributes are numbers of the file's text strings.
+const ODB_TEXT_ATTRIBUTES: [&str; 3] = [".string", ".geometry", ".net_name"];
+
+/// KiCad's ODB++ writer sorts a net's items by the heap address of their footprints, so the order of a layer's
+/// features, and the numbers of its symbols, attribute names and texts, which follow their first use, change from
+/// run to run. This writes each symbol, attribute name and text in place of its number and sorts the features.
+fn canonical_odb_features(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut symbols, mut names, mut texts) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let mut header = Vec::new();
+    let mut records: Vec<String> = Vec::new();
+    let mut in_features = false;
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        index += 1;
+        if !in_features {
+            if line == "#Layer features" {
+                in_features = true;
+                index += 1;
+            } else if let Some((n, name)) = line.strip_prefix('$').and_then(|rest| rest.split_once(' ')) {
+                symbols.insert(n.to_string(), name.to_string());
+            } else if let Some((n, name)) = line.strip_prefix('@').and_then(|rest| rest.split_once(' ')) {
+                names.insert(n.to_string(), name.to_string());
+            } else if let Some((n, value)) = line.strip_prefix('&').and_then(|rest| rest.split_once(' ')) {
+                texts.insert(n.to_string(), value.to_string());
+            } else if !line.starts_with('#') && !line.is_empty() {
+                header.push(line.to_string());
+            }
+            continue;
+        }
+        let mut record = line.to_string();
+        if line.starts_with("S ") {
+            while index < lines.len() {
+                record.push('\n');
+                record.push_str(lines[index]);
+                index += 1;
+                if lines[index - 1] == "SE" {
+                    break;
+                }
+            }
+        }
+        let (first, rest) = record.split_once('\n').unwrap_or((record.as_str(), ""));
+        let (body, attributes) = first.split_once(" ;").unwrap_or((first.trim_end(), ""));
+        let mut tokens: Vec<String> = body.split(' ').map(str::to_string).collect();
+        let symbol_at = match tokens.first().map(String::as_str) {
+            Some("L") => Some(5),
+            Some("A") => Some(7),
+            Some("P") => Some(3),
+            _ => None,
+        };
+        if let Some(token) = symbol_at.and_then(|at| tokens.get_mut(at)) {
+            *token = format!("${}", symbols.get(token.as_str()).cloned().unwrap_or_else(|| token.clone()));
+        }
+        let mut resolved: Vec<String> = attributes
+            .split(',')
+            .filter(|attribute| !attribute.is_empty())
+            .map(|attribute| {
+                let (id, value) = attribute.split_once('=').unwrap_or((attribute, ""));
+                let name = names.get(id).cloned().unwrap_or_else(|| id.to_string());
+                let value = if ODB_TEXT_ATTRIBUTES.contains(&name.as_str()) { texts.get(value).cloned().unwrap_or_default() } else { value.to_string() };
+                format!("{name}={value}")
+            })
+            .collect();
+        resolved.sort();
+        let mut canonical = format!("{} ;{}", tokens.join(" "), resolved.join(","));
+        if !rest.is_empty() {
+            canonical.push('\n');
+            canonical.push_str(rest);
+        }
+        records.push(canonical);
+    }
+    records.sort();
+    let mut symbol_names: Vec<&String> = symbols.values().collect();
+    symbol_names.sort();
+    let mut out = header.join("\n");
+    out.push_str("\n#symbols\n");
+    for name in symbol_names {
+        out.push_str(name);
+        out.push('\n');
+    }
+    out.push_str("#features\n");
+    for record in records {
+        out.push_str(&record);
+        out.push('\n');
+    }
+    out
+}
+
+/// The feature numbers of ODB++ `FID` records follow KiCad's address-ordered features; see `canonical_odb_features`.
+fn mask_odb_feature_ids(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| match line.strip_prefix("FID ").and_then(|rest| rest.rsplit_once(' ')) {
+            Some((head, _)) => format!("FID {head} #\n"),
+            None => line.to_string(),
+        })
+        .collect()
+}
+
 /// Line ends become LF; dates, the tool version and the private paths become placeholders.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
@@ -484,12 +586,20 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     if text.starts_with("<?xml") && text.contains("\n<IPC-2581 ") {
         text = canonical_ipc2581(&text);
     }
+    if text.starts_with("UNITS=") && text.contains("\n#Num Features\n") {
+        text = canonical_odb_features(&text);
+    }
+    if text.contains("\nHDR KiCad EDA ") {
+        text = mask_odb_feature_ids(&text);
+    }
     let gencad = text.starts_with("$HEADER\nGENCAD");
     text = text
         .split_inclusive('\n')
         .map(|line| {
             if line.starts_with("- Date: ") {
                 "- Date: <DATE>\n"
+            } else if line.starts_with("CREATION_DATE=") || line.starts_with("SAVE_DATE=") {
+                "ODB_DATE=<DATE>\n"
             } else if gencad && line.starts_with("PART \"") {
                 "PART <VALUE OF ONE FOOTPRINT, CHOSEN BY HEAP ADDRESS IN KICAD>\n"
             } else if gencad && line.starts_with("PACKAGE \"") {

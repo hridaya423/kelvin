@@ -142,7 +142,8 @@ impl AltiumPcb<'_> {
         dimension.text.base.h_align = HAlign::Left;
         let base = &dimension.text.base;
         let item = TextItem { shown_text: base.text.clone(), draw_pos: base.pos, attributes: attributes(base, base.angle) };
-        let y_adjust = item.text_box(-1, &Metrics::DEFAULT).centre().y - base.pos.y;
+        let text_box = item.text_box(-1, &Metrics::DEFAULT);
+        let y_adjust = (text_box.pos.y as i64 + text_box.height / 2) as i32 - base.pos.y;
         dimension.text.base.pos = dimension.text.base.pos + V2::new(0, y_adjust + elem.textgap as i32);
         dimension.text.base.v_align = VAlign::Center;
         self.radial_dimensions.push(self.board.drawings.len());

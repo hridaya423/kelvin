@@ -7,7 +7,7 @@ use crate::import::common::embedded_files::compress_and_encode;
 use crate::kiid::Kiid;
 use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType};
 use crate::pcb::export::Severity;
-use crate::pcb::footprint::{LibId, Model3d};
+use crate::pcb::footprint::Model3d;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::netclass::{NetClass, Param};

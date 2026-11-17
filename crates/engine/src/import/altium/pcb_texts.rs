@@ -85,7 +85,7 @@ fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &
     let rect_height = elem.height as i32;
     if !elem.is_frame {
         let item = TextItem { shown_text: shown.to_string(), draw_pos: text.pos, attributes: attributes(text, text.angle) };
-        rect_width = item.text_box(-1, &Metrics::DEFAULT).width() as i32;
+        rect_width = item.text_box(-1, &Metrics::DEFAULT).width as i32;
         if is_stroke(text) {
             rect_width -= 3 * item.effective_pen_width(0);
         }

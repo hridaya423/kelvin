@@ -324,7 +324,7 @@ impl AltiumPcb<'_> {
         let radius = elem.radius as f64;
         let start_offset = V2::new(ki_round(start_angle.cos() * radius), -ki_round(start_angle.sin() * radius));
         let netcode = self.get_net_code(elem.net)?;
-        let mut add_arc = |pcb: &mut AltiumPcb, start: V2, angle: crate::geom::eda_angle::EdaAngle| {
+        let add_arc = |pcb: &mut AltiumPcb, start: V2, angle: crate::geom::eda_angle::EdaAngle| {
             let arc = GeomArc::from_center(elem.center, start, angle, elem.width as i32);
             let track = Track {
                 start: arc.p0(),

@@ -403,8 +403,7 @@ impl AltiumPcb<'_> {
 
     pub(super) fn parse_vias6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
         while reader.get_remaining_bytes() >= 4 {
-            let elem = AVia6::read(reader, &mut self.log)?;
-            self.drain_log();
+            let elem = AVia6::read(reader)?;
             let component = elem.component as usize;
             if is_through_via(&elem)
                 && elem.net != ALTIUM_NET_UNCONNECTED

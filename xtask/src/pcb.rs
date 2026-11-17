@@ -27,10 +27,17 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb");
     let mut files = super::corpus(&["kicad_pcb", "kicad_mod"]);
     files.extend(fs::read_dir(&fixtures).into_iter().flatten().flatten().map(|entry| entry.path()));
+    let libraries = env::var("KELVIN_PCB_LIBRARIES").ok().map(PathBuf::from);
+    if let Some(root) = &libraries {
+        files.extend(footprint_files(root));
+    }
     for path in files {
         let relative = match path.strip_prefix(&ref_root) {
             Ok(relative) => relative.to_path_buf(),
-            Err(_) => PathBuf::from("fixtures").join(path.file_name().expect("a file name")),
+            Err(_) => match libraries.as_ref().and_then(|root| path.strip_prefix(root).ok()) {
+                Some(inside) => PathBuf::from("stock").join(inside),
+                None => PathBuf::from("fixtures").join(path.file_name().expect("a file name")),
+            },
         };
         let shown = relative.to_string_lossy().replace('\\', "/");
         if filter.is_some_and(|f| !shown.contains(f)) {
@@ -147,6 +154,24 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
     let line = want_lines.iter().zip(&got_lines).position(|(a, b)| a != b).unwrap_or(want_lines.len().min(got_lines.len()));
     let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));
     Outcome::Different(format!("line {}: want {} got {}", line + 1, shown(&want_lines), shown(&got_lines)))
+}
+
+/// Every `.kicad_mod` under a directory, as the stock libraries are laid out.
+fn footprint_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "kicad_mod") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
 }
 
 /// The top-level items of a board text, each with its first line's indentation: `BOARD_ITEM::ptr_cmp` ends in a

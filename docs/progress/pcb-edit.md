@@ -21,7 +21,6 @@ Board edit commands:
 - `board_item.duplicate` (`ids`, `dx`, `dy`): Duplicate with new uuids, into the parent group.
 - `board_item.move_exact` (`ids`, offset, rotation, anchor): the Move Exactly dialog.
 - `board_item.delete` (`ids`, `cursor`): Delete with KiCad's hierarchy and lock rules.
-- `board_item.set_property` (`ids`, `name`, `value`): a property edit through the property registry.
 - `board_item.lock` (`ids`, `mode`): lock, unlock, toggle.
 - `board_item.group` and `board_item.ungroup` (`ids`).
 - `board_item.align` (`ids`, `edge`, `cursor`) and `board_item.distribute` (`ids`, `axis`, `spacing`).
@@ -54,7 +53,6 @@ Queries:
 - `board.select_net` (`net`, `filter`) and `board.select_sheet` (`sheet` or `footprint`, `filter`).
 - `board.expand_connection` (`ids`, `filter`, `entered_group`).
 - `board.nets`, `board.net_items` (`net`), `board.ratsnest` (`net`, `footprint`).
-- `board_item.properties` (`id`): the property list for the properties panel.
 - `board.snap` (`point`, `grid`, options): the grid and object snap of the board editor.
 - `board.statistics` and `board.measure` (`from`, `to`).
 
@@ -224,7 +222,7 @@ Per KiCad tool, what the interactive loop calls. Each loop keeps its own state (
 - Move and drag (`EDIT_TOOL::Move`, `Drag` without the router). On each mouse move: `board.snap` at the cursor with `skip` set to the moved items, then `preview_batch([item.move ids dx dy])`; on click `apply_batch` of the same call. Rotate, flip and mirror during the move add `board_item.rotate` (`angle` 90 by default, the frame's `m_RotationAngle`), `board_item.flip` or `board_item.mirror` to the batch, about the snapped cursor. The dynamic ratsnest during the move (`calculateSelectionRatsnest`) has no query: `board.ratsnest` reads the committed board, and a preview puts the board back.
 - Rotate, flip, mirror without a move: `board_item.rotate`, `board_item.flip`, `board_item.mirror`; for several items the loop passes `center` (KiCad's selection box centre snapped to the grid). No query returns the selection's box yet; the scene's item boxes serve until one exists.
 - Duplicate (`EDIT_TOOL::Duplicate`, then a move): `preview_batch([board_item.duplicate ids dx dy])` per mouse move, `apply_batch` on click.
-- Dialogs that end in one command: move exact (`board_item.move_exact`), properties panel (`board_item.properties`, `board_item.set_property` per edited field), align and distribute (`board_item.align` with the cursor, `board_item.distribute`), swap, justify, track width, footprint attribute toggles, lock, group and ungroup. No preview; the dialog's OK is `apply_batch`.
+- Dialogs that end in one command: move exact (`board_item.move_exact`), properties panel (`item.properties`, `item.set` per edited field), align and distribute (`board_item.align` with the cursor, `board_item.distribute`), swap, justify, track width, footprint attribute toggles, lock, group and ungroup. No preview; the dialog's OK is `apply_batch`.
 - Drawing tool, shapes (`DRAWING_TOOL::drawShape`, `drawArc`, `drawOneBezier`, `ZONE_CREATE_HELPER` for polygons). The loop collects the snapped clicks. Preview per mouse move: `preview_batch` of the command with the cursor as the last point (`board.add_line`, `add_rectangle`, `add_circle`, `add_arc`, `add_bezier`, `add_polygon`); a refused call (zero length, zero radius, zero sweep) shows no preview, as KiCad drops the item. The last click is `apply_batch`. A line chain is one `add_line` per click.
 - Text (`DRAWING_TOOL::PlaceText`): the text dialog first, then `preview_batch([board.add_text layer at text])` with the cursor as `at`, `apply_batch` on click.
 - Dimensions (`DRAWING_TOOL::DrawDimension`): two clicks for origin and end, the third gives `height` (and, for orthogonal, `vertical`); preview per move: `preview_batch` of `board.add_dimension_*` with the cursor's height.
@@ -266,3 +264,4 @@ Per KiCad tool, what the interactive loop calls. Each loop keeps its own state (
 - `xtask pcb-edit-oracle 1 60` (release) at `84be22f`, after the merge of `dev`: sequences 60; files equal 55, equal after KiCad's reload order 4, equal after a reload 1, different 0; unconnected equal 60, different 0; kicad-cli failures 0; errors 0. The reload case (issue24649 #3) is `board_item.mirror` top-bottom of a `gr_rect`, the checked kind of section 5 (KiCad's parser normalises the swapped corners, and the board writer's order follows).
 - `xtask pcb-edit-parity` (release) at `84be22f`: board actions 360, with a command or query 70, without 290. The largest groups without a command are `pcbnew.Control` (71: view, layer and display actions, mostly app-side), `pcbnew.EditorControl` (55 of 59), `pcbnew.InteractiveDrawing` (23 of 37), `pcbnew.InteractiveRouter` (19 of 20, the router streams), `pcbnew.ModuleEditor` (17, the footprint editor), and `pcbnew.GlobalEdit` (13).
 - `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` (debug, on C) at `344dabd`, after the merge of `dev-next` at `e966f8f` (sch-edit and app-wire slice 1): all pass (engine 831 unit tests, 12, 6, 3 integration; cli 14 + 1 + MCP e2e; xtask 2), no warnings.
+- `xtask pcb-edit-oracle 1 60` (release, on C) at `344dabd`: sequences 60; files equal 56, equal after KiCad's reload order 2, equal after a reload 2, different 0; unconnected equal 59, different 1; kicad-cli failures 0; errors 0. Reload cases: `issue25021/backdrill` #19 (`board_item.mirror` of a `gr_rect`, the checked kind of section 5) and `api_kitchen_sink` #55 (line 1659, a `start` 5 mm apart after `board_item.delete` and `item.add` of a `gr_text`; not yet checked). The unconnected difference is `pic_programmer` #57: 2 edges differ from kicad-cli DRC with the kept incremental connectivity, and 0 with a fresh build of the saved board, after `item.add` of a segment and `board_item.rotate`; not yet checked.

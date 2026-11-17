@@ -11,7 +11,7 @@ Gate, 2026-11-17: `cargo test -p kelvin-engine -j 4` passes 552 lib tests and 21
 
 ## Done
 
-- `router/pns_diff_pair.rs`: `RangedNum`, `DpGateway`, `DpPrimitivePair`, `DpGateways` (every builder), `DiffPair`, `common_parallel_projection`.
+- `router/pns_diff_pair/`: `mod.rs` holds `RangedNum`, `DpGateway`, `DpPrimitivePair`, `DpGateways` (every builder); `diff_pair.rs` holds `DiffPair`, `CoupledSegments`, `common_parallel_projection`. The split keeps each file under 1,000 lines.
 - `router/pns_meander.rs`: `MeanderType`, `MeanderStyle`, `MeanderSide`, `MeanderSettings`, `MeanderShape`, `MeanderedLine`.
 - `router/pns_meander_placer_base.rs`: trait `MeanderPlacerBase` (the virtuals that `pns_meander` calls), `TuningStatus`, `find_amplitude_binary_search`, `find_amplitude_for_length`, `tune_line_length`, `get_snapped_start_point`.
 - `router/pns_topology_dp.rs`: `Topology::assemble_diff_pair`, `Topology::assemble_tuning_path`, `walkTuningPath`, `findLinesFromVia`; `TuningBoardItems` (the board pads and vias that the C++ reads through `ITEM::Parent()`).

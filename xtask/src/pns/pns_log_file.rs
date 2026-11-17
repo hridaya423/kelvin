@@ -200,7 +200,7 @@ impl CommitState<'_> {
     }
 }
 
-pub fn format_item(item: ItemRef<'_>) -> String {
+fn format_item(item: ItemRef<'_>) -> String {
     let head = format!("net {} layers {} {}", net_code(item.net()), item.layers().start(), item.layers().end());
     if let Some(seg) = item.as_segment() {
         let s = seg.seg();

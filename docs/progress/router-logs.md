@@ -71,7 +71,7 @@ The port equals 10.0.8 in every function named in this table. No difference was 
 ## Public API
 
 - `cargo xtask pns-regressions`: prints per log the replay events, KiCad's result and the strict result with the first differing item, then `SUMMARY: n/4 tests cases PASSED` (KiCad's check) and `STRICT SUMMARY: n/4 commits equal the log`. The exit code follows KiCad's check.
-- `pns_log_file::CommitState::strict_compare`, `pns_log_file::format_item` (the log's item text with the net code), `pns_log_player::Comparison`.
+- `pns_log_file::CommitState::strict_compare`, `pns_log_player::Comparison`.
 
 ## Kept KiCad bugs
 

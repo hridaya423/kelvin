@@ -34,10 +34,10 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 05:31 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 05:45 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive: plot, engine-core, connectivity, pcb-scene, fab-export, router-placers, sch-connectivity (resumed at 05:28; last gate `netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2), sch-scene (resumed at 05:31).
-- Cancelled to make room, to resume: properties, router-tuning.
+- Alive: plot, engine-core, connectivity, pcb-scene, fab-export, router-placers, sch-connectivity (resumed at 05:28; last gate `netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2), sch-scene (resumed at 05:31), properties (resumed at 05:45).
+- Cancelled to make room, to resume: router-tuning.
 
 ## Known gaps
 

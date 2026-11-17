@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kelvin_engine::geom::seg::Seg;
+use kelvin_engine::geom::trigo::test_segment_hit;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::items::LineLayer;
@@ -52,24 +52,6 @@ pub fn symbol_pins<'l>(symbol: &Symbol, lib: &'l LibSymbol) -> impl Iterator<Ite
         LibItem::Pin(pin) if !(pin.body_style != 0 && body_style != 0 && body_style != pin.body_style) => Some((k, pin)),
         _ => None,
     })
-}
-
-/// `TestSegmentHit`.
-fn test_segment_hit(p: V2, start: V2, end: V2, dist: i32) -> bool {
-    let (xmin, xmax) = (start.x.min(end.x), start.x.max(end.x));
-    let (ymin, ymax) = (start.y.min(end.y), start.y.max(end.y));
-    let delta = start - p;
-    if ymin - p.y > dist || p.y - ymax > dist || xmin - p.x > dist || p.x - xmax > dist {
-        return false;
-    }
-    if start.x == end.x && p.y > ymin && p.y < ymax {
-        return delta.x.abs() <= dist;
-    }
-    if start.y == end.y && p.x > xmin && p.x < xmax {
-        return delta.y.abs() <= dist;
-    }
-    let square = i64::from(dist + 1) * i64::from(dist + 1);
-    Seg::new(start, end).squared_distance(p) < square
 }
 
 impl Dangling {
@@ -181,14 +163,5 @@ fn label_dangling<'e>(items: &[SchItem], mut here: impl Iterator<Item = &'e End>
     if here.any(|end| end.item != me && matches!(end.kind, EndType::Pin | EndType::NoConnect | EndType::Label | EndType::SheetLabel)) {
         return false;
     }
-    for layer in [LineLayer::Bus, LineLayer::Wire] {
-        for item in items {
-            if let SchItem::Line(line) = item {
-                if line.layer == layer && test_segment_hit(pos, line.start, line.end, 1) {
-                    return false;
-                }
-            }
-        }
-    }
-    true
+    !items.iter().any(|item| matches!(item, SchItem::Line(line) if line.layer != LineLayer::Notes && test_segment_hit(pos, line.start, line.end, 1)))
 }

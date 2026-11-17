@@ -6,17 +6,15 @@ use crate::geom::box2::Box2I;
 use crate::geom::direction45::CornerMode;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::settings::layer_ids::EDGE_CUTS;
 
 use super::pns_algo_base::AlgoCtx;
 use super::pns_component_dragger::ComponentDragger;
-use super::pns_debug_decorator::DebugDecorator;
 use super::pns_drag_algo::DragAlgo;
 use super::pns_dragger::Dragger;
 use super::pns_item::{
-    BoardItemKind, BoardItemRef, Item, ItemId, ItemKey, ItemRef, ItemView, NetHandle, ANY_T, ARC_T, MK_HEAD,
+    BoardItemKind, Item, ItemId, ItemKey, ItemRef, ItemView, NetHandle, ANY_T, ARC_T, MK_HEAD,
     MK_VIOLATION, SEGMENT_T, SOLID_T,
 };
 use super::pns_itemset::ItemSet;
@@ -30,7 +28,6 @@ use super::pns_placement_algo::Placer;
 use super::pns_routing_settings::RoutingSettings;
 use super::pns_segment::Segment;
 use super::pns_sizes_settings::SizesSettings;
-use super::pns_solid::Solid;
 use super::pns_topology::Topology;
 
 mod router_iface;

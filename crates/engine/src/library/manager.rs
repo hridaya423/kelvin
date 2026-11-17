@@ -133,13 +133,12 @@ fn cached<T>(
     stamp: Option<FileStamp>,
     load: impl FnOnce(&LibraryRow) -> Result<T, LibraryError>,
 ) -> Result<Arc<T>, LibraryError> {
-    let mut cache = cache.lock().expect("a library load does not panic");
-    if let Some(entry) = cache.get(&row.nickname)
+    if let Some(entry) = cache.lock().expect("a library load does not panic").get(&row.nickname)
         && entry.stamp == stamp
     {
         return entry.result.clone();
     }
     let result = load(row).map(Arc::new);
-    cache.insert(row.nickname.clone(), Cached { stamp, result: result.clone() });
+    cache.lock().expect("a library load does not panic").insert(row.nickname.clone(), Cached { stamp, result: result.clone() });
     result
 }

@@ -1,8 +1,12 @@
 use std::process::ExitCode;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use kelvin_engine::library::search::search;
 use kelvin_engine::library::{LibraryKind, LibraryManager};
+
+const LOAD_THREADS: usize = 8;
 
 /// Loads every library of the stock tables twice, and counts what loaded and what did not.
 pub fn load(args: &[&str]) -> ExitCode {
@@ -14,29 +18,42 @@ pub fn load(args: &[&str]) -> ExitCode {
         let enabled: Vec<_> = rows.iter().filter(|row| !row.disabled).collect();
         let (mut libraries, mut items) = (0, 0);
         let first = Instant::now();
-        for row in &enabled {
-            let started = Instant::now();
-            let loaded = match kind {
-                LibraryKind::Symbol => manager.symbol_library(&row.nickname).map(|library| (library.infos.len(), Vec::new())),
-                LibraryKind::Footprint => manager.footprint_library(&row.nickname).map(|library| {
-                    (library.infos.len(), library.errors.iter().map(|error| format!("{}: {}", error.name, error.message)).collect())
-                }),
-            };
-            if verbose || started.elapsed().as_secs_f64() > 0.5 {
-                eprintln!("slow: {} {:.2} s", row.nickname, started.elapsed().as_secs_f64());
+        let next = AtomicUsize::new(0);
+        let results = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..LOAD_THREADS {
+                scope.spawn(|| {
+                    while let Some(row) = enabled.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let started = Instant::now();
+                        let loaded = match kind {
+                            LibraryKind::Symbol => manager.symbol_library(&row.nickname).map(|library| (library.infos.len(), Vec::new())),
+                            LibraryKind::Footprint => manager.footprint_library(&row.nickname).map(|library| {
+                                (library.infos.len(), library.errors.iter().map(|error| format!("{}: {}", error.name, error.message)).collect())
+                            }),
+                        };
+                        if verbose || started.elapsed().as_secs_f64() > 0.5 {
+                            eprintln!("slow: {} {:.2} s", row.nickname, started.elapsed().as_secs_f64());
+                        }
+                        results.lock().expect("a load does not panic").push((row.nickname.clone(), loaded));
+                    }
+                });
             }
+        });
+        let mut results = results.into_inner().expect("a load does not panic");
+        results.sort_by(|a, b| a.0.cmp(&b.0));
+        for (row, loaded) in results {
             match loaded {
                 Ok((count, bad)) => {
                     libraries += 1;
                     items += count;
                     failed += bad.len();
                     for message in bad {
-                        println!("FAIL {}:{message}", row.nickname);
+                        println!("FAIL {row}:{message}");
                     }
                 }
                 Err(error) => {
                     failed += 1;
-                    println!("FAIL {}: {error}", row.nickname);
+                    println!("FAIL {row}: {error}");
                 }
             }
         }

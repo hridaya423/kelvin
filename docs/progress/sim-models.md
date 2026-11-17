@@ -40,8 +40,9 @@ Why the spice files differ:
   same tree order, plus `nested_groups`, which is not reproducible because `SCH_GROUP::GetItems()` is an
   `unordered_set`.
 
-Measurement on a temporary merge with `t3/implement-schematic-plotters` (worktree `D:/kelvin/wt-sim-rtree`, branch
-`tmp/sim-rtree-measure`, never committed). `SpiceExporter::screen_items` used `Netlist::item_orders` for this run:
+Measurement on a temporary merge with `t3/implement-schematic-plotters`. The merge was never committed, and its
+worktree, branch and build directory are deleted. To repeat it, merge that branch into a scratch worktree and change
+`SpiceExporter::screen_items` to use `Netlist::item_orders`. Results:
 
 - spice: 212 equal, 22 different, 6 KiCad failed, 1 Kelvin failed. spicemodel: the same numbers.
 - All 22 spice files differ only in order. They are the files where the plot stream's tree shape is still wrong: cm5,

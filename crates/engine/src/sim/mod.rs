@@ -23,6 +23,8 @@ pub mod spice_model_parser;
 pub mod spice_value;
 pub mod subckt;
 pub mod switch;
+#[cfg(test)]
+mod tests;
 pub mod tline;
 pub mod types;
 pub mod value;

@@ -170,6 +170,14 @@ fn run_build() -> Result<bool, String> {
     let root_arg = root.to_string_lossy().into_owned();
     let mut passed = true;
 
+    let annotation = engine.query("annotation.check", &Value::Object(Default::default())).map_err(|error| error.to_string())?;
+    let annotation_errors = annotation.as_array().map_or(0, Vec::len);
+    println!("annotation: the port reports {annotation_errors} errors");
+    if annotation_errors > 0 {
+        passed = false;
+        println!("  {annotation}");
+    }
+
     let port = sch::netlist::export_file(&root, SchNetlistFormat::KicadSexpr)?;
     fs::write(dir.join("build.kelvin.net"), &port).map_err(|error| error.to_string())?;
     run_kicad(&dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "build.kicad.net", &root_arg], "netlist.log")?;

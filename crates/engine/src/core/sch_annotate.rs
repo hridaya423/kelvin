@@ -138,7 +138,7 @@ fn selection(design: &Design, current: &SheetPath, args: &Args) -> Result<(Vec<K
     let screen = &design.schematic().screens[current.screen].screen;
     let mut symbols = Vec::new();
     let mut sheets = Vec::new();
-    let mut pending: Vec<Kiid> = args.opt_ids("ids").unwrap_or_default();
+    let mut pending: Vec<Kiid> = args.opt_ids("ids").map(<[Kiid]>::to_vec).unwrap_or_default();
     while let Some(id) = pending.pop() {
         match screen.items.iter().find(|item| item.uuid() == id) {
             Some(SchItem::Symbol(_)) if !symbols.contains(&id) => symbols.push(id),

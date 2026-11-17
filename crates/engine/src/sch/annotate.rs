@@ -707,7 +707,7 @@ pub enum AnnotationErrorKind {
     DifferentUnitValue,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct AnnotationError {
     pub kind: AnnotationErrorKind,
     pub message: String,

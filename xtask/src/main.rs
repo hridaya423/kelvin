@@ -37,6 +37,7 @@ fn main() -> ExitCode {
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
+        ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

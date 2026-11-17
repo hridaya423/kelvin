@@ -5,6 +5,7 @@ pub mod delaunator;
 pub mod from_to_cache;
 pub mod items;
 pub mod ratsnest;
+pub mod topo_match;
 
 use std::collections::BTreeSet;
 

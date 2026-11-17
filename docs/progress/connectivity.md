@@ -29,10 +29,22 @@ pcb gate at 55e1512 (`pcb-roundtrip` runs `build_connectivity` after the parse, 
 - Item geometry: `pcb/shape_geom.rs` (EDA_SHAPE effective shapes, TransformShapeToPolygon, bbox), `pcb/pad_geom.rs` (pad effective shapes, hole, TransformShapeToPolygon, MergePrimitivesAsPolygon, bounding radius, HitTest, flashing, backdrill), `pcb/track_geom.rs` (tracks, arcs, vias: shapes, boxes, hit tests, layer spans, tenting), `pcb/board_connected_item.rs` (`ItemRef`, net get and set, layer sets, positions, uuids, hit tests, zone fill polygons).
 - `pcb/connectivity/`: `delaunator.rs`, `items.rs` (CN_ANCHOR, CN_ITEM, CN_ZONE_LAYER, CN_LIST, CN_CLUSTER), `algo.rs` (CN_CONNECTIVITY_ALGO, CN_VISITOR, jumper pads, islands), `ratsnest.rs` (RN_NET), `mod.rs` (CONNECTIVITY_DATA queries, FlashLayer, `build_connectivity`).
 
+Release timing (release build, `pcb-roundtrip`, 55e1512): `jetson-agx-thor-baseboard` connectivity 14.2 s (parse 1.9 s, write 2.9 s); `demos/vme-wren` 31.5 s on a loaded machine, 19.3 s on a second run; `qa/data/pcbnew/vme-wren` (no zone fills) 0.37 s; `VCU118` 1.7 s. A timer run on `demos/vme-wren` put 18.9 s of the 19.3 s in `ConnectivityAlgo::build`, the zone-layer part (fill polygons, triangulation, `ZoneLayer::new`); search, clusters and ratsnest take 0.3 s together. This is the next item to fix.
+
 ## Remaining
 
-- Resolve the 11 different boards.
-- IPC-D-356 second oracle; pcb gate for `issue25670` and `VCU118`; `from_to_cache`, `topo_match`; KiCad unit tests; release timing; parity rows.
+- Speed up `ConnectivityAlgo::build` for zone fills (see release timing). Find which of `fill_poly_set`, `cache_triangulation` and `ZoneLayer::new` takes the time.
+- Build and test the code written at the commit after 149e72f, which has not compiled yet: `pcb/connectivity/topo_match.rs` (port of topo_match.cpp, with 5 of KiCad's test_multichannel cases) and `xtask ipc356-compare` (the IPC-D-356 second oracle). Then run `cargo xtask ipc356-compare` (it runs kicad-cli once per board, one at a time, on private copies under `D:/kelvin/oracle/connectivity/`, and caches the `.d356` output).
+- `cargo test -p kelvin-engine -p xtask -j 4`.
+- Parity rows; final public API list.
+- `length_delay_calculation` is not ported: connectivity does not use it. It is for the router-tuning stream; the two connectivity queries it calls (`GetConnectedPads`, `IsConnectedOnLayer`) exist as `connected_pads` and `is_connected_on_layer`.
+- KiCad tests not ported: test_multichannel cases that need `MULTICHANNEL_TOOL` (rule areas, repeat layout, `IsolateDesignBlockAutoNets`); `RemovedFootprintChildLeavesConnectivity` needs `BOARD_COMMIT`. KiCad 10.0.8 has no other connectivity, ratsnest or net-tie unit tests.
+
+## Ported since the gate
+
+- `pcb/connectivity/from_to_cache.rs`: `FROM_TO_CACHE` (`rebuild`, `is_on_from_to_path`, `query_from_to_path`), with one test. The caller owns the cache and rebuilds it before use, as every KiCad caller does; KiCad keeps it in `CONNECTIVITY_DATA` and resets it on each build. Kept KiCad behaviour: a `to` wildcard that matches both "REF" and "REF-PIN" of one pad counts two matches, so that path is dropped.
+- `pcb/connectivity/topo_match.rs`: `TMATCH::CONNECTION_GRAPH` (`build_from_footprint_set`, `find_isomorphism`). Single-threaded. The locked pairs are a `BTreeMap` by target component index, where KiCad uses an `unordered_map` keyed by pointer; the order matters only when two locked pairs map one net differently, where KiCad's own order depends on heap addresses. `ISOMORPHISM_PARAMS` (cancel, progress) is not ported: nothing sets it yet.
+- `Footprint::reference()` and `Footprint::value()` in `pcb/footprint.rs`.
 
 ## Decisions
 

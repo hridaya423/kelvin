@@ -205,6 +205,10 @@ impl Footprint {
         &self.fields[self.field_index(FieldId::Reference)].text.base.text
     }
 
+    pub fn value(&self) -> &str {
+        &self.fields[self.field_index(FieldId::Value)].text.base.text
+    }
+
     pub fn field_by_name(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name() == name)
     }

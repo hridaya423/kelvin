@@ -6,10 +6,10 @@ use super::item::Drawing;
 use super::trigo::{rotate_point_about, EdaAngle};
 
 /// `FOOTPRINT::SetOrientation`. `false`, with the footprint unchanged, when the orientation changes and the footprint
-/// has a graphic whose rotation is not ported: a text box, dimension, target, image, table or barcode.
+/// has a graphic whose rotation is not ported: a text box, target, image, table or barcode.
 pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) -> bool {
     let change = angle - footprint.orient;
-    if change.degrees() != 0.0 && footprint.drawings.iter().any(|d| !matches!(d, Drawing::Shape(_) | Drawing::Text(_))) {
+    if change.degrees() != 0.0 && footprint.drawings.iter().any(|d| !matches!(d, Drawing::Shape(_) | Drawing::Text(_) | Drawing::Dimension(_))) {
         return false;
     }
     footprint.orient = angle;
@@ -35,6 +35,7 @@ pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) -> 
         match drawing {
             Drawing::Shape(shape) => shape.base.rotate(centre, change),
             Drawing::Text(text) => text.rotate(centre, change),
+            Drawing::Dimension(dimension) => dimension.rotate(centre, change),
             _ => {}
         }
     }

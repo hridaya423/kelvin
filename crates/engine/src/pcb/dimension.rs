@@ -8,7 +8,7 @@ use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out};
 use super::parser::{FpFrame, Parser};
 use super::text::Text;
-use super::trigo::{euclidean_norm, rotate_point, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_360, ANGLE_90};
+use super::trigo::{euclidean_norm, rotate_point, rotate_point_about, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_360, ANGLE_90};
 use super::units::{ki_round, mils_to_iu, mm_to_iu, IU_PER_MILS, IU_PER_MM};
 
 pub(super) const ARROW_ANGLE_DEGREES: f64 = 27.5;
@@ -185,6 +185,57 @@ impl Dimension {
                 self.update_base_text(measured);
             }
         }
+    }
+
+    /// `PCB_DIMENSION_BASE::Rotate`, with the orientation and height changes of `PCB_DIM_ORTHOGONAL::Rotate`.
+    pub fn rotate(&mut self, centre: V2, angle: EdaAngle) {
+        let mut angle = angle;
+        if let DimensionKind::Orthogonal { height, vertical, .. } = &mut self.kind {
+            angle.normalize180();
+            let (a45, a135) = (EdaAngle(45.0), EdaAngle(135.0));
+            if angle > a45 && angle <= a135 {
+                if !*vertical {
+                    *vertical = true;
+                } else {
+                    *vertical = false;
+                    *height = -*height;
+                }
+            } else if angle < -a45 && angle >= -a135 {
+                if !*vertical {
+                    *vertical = true;
+                    *height = -*height;
+                } else {
+                    *vertical = false;
+                }
+            } else if angle > a135 || angle < -a135 {
+                *height = -*height;
+            }
+        }
+        let new_angle = (self.text.base.angle + angle).normalized();
+        self.set_text_angle(new_angle);
+        self.text.base.pos = rotate_point_about(self.text.base.pos, centre, angle);
+        self.start = rotate_point_about(self.start, centre, angle);
+        self.end = rotate_point_about(self.end, centre, angle);
+        self.update();
+    }
+
+    /// `PCB_DIMENSION_BASE::Mirror( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`, with the height changes of the aligned
+    /// and orthogonal dimensions. `side_specific` is `IsSideSpecific()`.
+    pub fn mirror_top_bottom(&mut self, centre: V2, side_specific: bool) {
+        match &mut self.kind {
+            DimensionKind::Aligned { height, .. } => *height = -*height,
+            DimensionKind::Orthogonal { height, vertical: false, .. } => *height = -*height,
+            _ => {}
+        }
+        let mirror = |p: V2| V2 { x: p.x, y: -(p.y - centre.y) + centre.y };
+        self.text.base.pos = mirror(self.text.base.pos);
+        self.set_text_angle(-self.text.base.angle);
+        self.start = mirror(self.start);
+        self.end = mirror(self.end);
+        if side_specific {
+            self.text.base.mirrored = !self.text.base.mirrored;
+        }
+        self.update();
     }
 
     /// `PCB_DIM_ALIGNED::updateText`. `PCB_DIM_ORTHOGONAL::updateText` ends in this call, which overwrites the

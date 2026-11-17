@@ -17,7 +17,9 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{PadShape, PadstackMode};
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
-use crate::pcb::text::Text;
+use crate::pcb::text::{EdaText, Text};
+use crate::pcb::textbox::TextBox;
+use crate::pcb::textbox_geom::{textbox_draw_pos, textbox_shown_text};
 use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text, text_to_poly_set};
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::zone::TeardropType;
@@ -136,8 +138,7 @@ impl Odb<'_> {
     }
 
     /// `plot_text` of `add_text`: one line of text as line and surface features with the text as attribute.
-    fn plot_text(&self, features: &mut FeaturesManager, pos: V2, line: &str, text: &Text, rotation: crate::pcb::trigo::EdaAngle) {
-        let base = &text.base;
+    fn plot_text(&self, features: &mut FeaturesManager, pos: V2, line: &str, base: &EdaText, rotation: crate::pcb::trigo::EdaAngle) {
         let font = get_font(&base.font_name, base.bold, base.italic, &[]);
         let mut attrs = attributes(base, rotation);
         attrs.stroke_width = base.effective_pen_width();
@@ -235,10 +236,25 @@ impl Odb<'_> {
             let item = TextItem { shown_text: shown.clone(), draw_pos: text.base.pos, attributes: attributes(&text.base, rotation) };
             let positions = item.line_positions(lines.len() as i32, &Metrics::DEFAULT);
             for (line, pos) in lines.iter().zip(positions) {
-                self.plot_text(features, pos, line, text, rotation);
+                self.plot_text(features, pos, line, &text.base, rotation);
             }
         } else {
-            self.plot_text(features, text.base.pos, &shown, text, rotation);
+            self.plot_text(features, text.base.pos, &shown, &text.base, rotation);
+        }
+    }
+
+    /// `add_text` for a `PCB_TEXTBOX`, whose text always takes the multiline branch.
+    fn add_textbox_text(&self, features: &mut FeaturesManager, footprint: Option<&Footprint>, textbox: &TextBox) {
+        let shown = textbox_shown_text(self.board, footprint, textbox, 0);
+        if !textbox.text.visible || shown.is_empty() || textbox.knockout {
+            return;
+        }
+        let rotation = textbox.text.angle;
+        let lines = split_lines(&shown);
+        let draw_pos = textbox_draw_pos(self.board, textbox, false);
+        let item = TextItem { shown_text: shown.clone(), draw_pos, attributes: attributes(&textbox.text, rotation) };
+        for (line, pos) in lines.iter().zip(item.line_positions(lines.len() as i32, &Metrics::DEFAULT)) {
+            self.plot_text(features, pos, line, &textbox.text, rotation);
         }
     }
 
@@ -295,13 +311,14 @@ impl Odb<'_> {
         }
     }
 
-    /// The drawing cases of `InitFeatureList`. Text boxes add their border only, and tables and barcodes nothing:
+    /// The drawing cases of `InitFeatureList`. A knockout text box adds no text, and tables and barcodes add nothing:
     /// their geometry is not ported.
     fn add_drawing(&self, features: &mut FeaturesManager, layer: PcbLayerId, footprint: Option<&Footprint>, drawing: &Drawing) {
         match drawing {
             Drawing::Shape(shape) => features.add_shape(self.board, &shape.base, layer),
             Drawing::Text(text) => self.add_text(features, footprint, text),
             Drawing::TextBox(textbox) => {
+                self.add_textbox_text(features, footprint, textbox);
                 if textbox.border_enabled {
                     features.add_shape(self.board, &textbox.shape, layer);
                 }

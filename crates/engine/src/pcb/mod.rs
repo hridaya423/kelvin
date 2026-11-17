@@ -45,6 +45,7 @@ pub mod target;
 pub mod text;
 pub mod text_polygons;
 pub mod textbox;
+pub mod textbox_geom;
 pub mod track;
 pub mod track_geom;
 pub mod trigo;

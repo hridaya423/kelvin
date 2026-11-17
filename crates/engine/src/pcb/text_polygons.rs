@@ -12,6 +12,7 @@ use crate::kiid::Kiid;
 
 use super::board::Board;
 use super::footprint::Footprint;
+use super::layer::PcbLayerId;
 use super::shape_geom::geom_angle;
 use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
@@ -89,9 +90,15 @@ fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
 
 /// `PCB_TEXT::GetShownText( true, aDepth )`.
 pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
+    restore_escaped_markers(&resolved_text(board, footprint, text.layer, &text.base.text, depth))
+}
+
+/// The text-variable resolution that `PCB_TEXT::GetShownText` and `PCB_TEXTBOX::GetShownText` share, before the
+/// escape markers become `${` and `@{` again.
+pub fn resolved_text(board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId, text: &str, depth: i32) -> String {
     let resolver = |token: &mut String| -> bool {
         if token == "LAYER" {
-            *token = board.layer_name(text.layer);
+            *token = board.layer_name(layer);
             return true;
         }
         if let Some(footprint) = footprint {
@@ -101,12 +108,12 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
         }
         board_resolve(board, token, depth + 1)
     };
-    let mut shown = unescape_string(&text.base.text);
+    let mut shown = unescape_string(text);
     if shown.contains("${") || shown.contains("@{") {
         let mut depth = depth;
         shown = resolve_text_vars(&shown, Some(&resolver), &mut depth);
     }
-    restore_escaped_markers(&shown)
+    shown
 }
 
 /// `PCB_TEXT::GetDrawRotation`.

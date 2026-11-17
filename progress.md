@@ -48,9 +48,9 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 16:10 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 17:55 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive at 16:10: sch-edit, pcb-edit, drc-engine, pcb-io-2, app-wire, board-plot, plot-2 (merges `dev` with erc pass 2), properties-2, fab-export, barcode. erc is merged and idle.
+- Alive at 17:55, fifteen: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2 (each reports its next slice), and the new drc-clearance, drc-misc, zones, router-board, library, parity-ledger. Waiting for a slot: cli-jobs, the five importer streams, 3d-model, sim, ipc-api, font-hinting, vcs.
 
 ## Known gaps
 

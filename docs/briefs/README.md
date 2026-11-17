@@ -18,6 +18,7 @@ A brief is committed on `dev` before its stream starts, so the child's worktree 
 - KiCad runs many loops on a thread pool. The port is single-threaded and must give the same result: keep every sort that follows a parallel step.
 - Read your rows in `docs/parity/14-unassigned.md` (column "Nearest stream" equal to the stream named in your brief) and port them, or list each one that you leave with its reason.
 - A job of the `kelvin` binary that your stream fills: replace `CliError::NotImplemented` for that `Job` variant in `kelvin_cli::cli::run` (`docs/progress/cli-surface.md`, section "Inputs that later streams must supply"). The output files and the exit codes must equal those of `kicad-cli`.
+- Report in slices. A slice is a part that passes its gate on a committed head. Before each report: `git merge dev` on your branch, resolve, run the tests and your gate on the merged head, write the numbers to the progress file, commit. The orchestrator merges the slice and resumes you on the new `dev`.
 - Finish: the progress file holds what is done, what remains with reasons, the gate numbers, the public API in a short list, decisions, and kept KiCad bugs. Commit. Report the real gate numbers in your final message. Do not push and do not merge.
 
 ## Order and inputs

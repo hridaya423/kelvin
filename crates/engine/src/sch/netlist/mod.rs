@@ -6,6 +6,7 @@ pub mod base;
 mod cadstar;
 mod orcadpcb2;
 mod pads;
+pub mod spice;
 pub mod xml;
 pub mod xnode;
 
@@ -95,7 +96,12 @@ impl<'a> Netlist<'a> {
             SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
             SchNetlistFormat::Pads => Ok(self.write_pads()),
             SchNetlistFormat::Allegro => Ok(self.write_allegro()),
-            other => Err(format!("the {other:?} netlist format is not ported yet")),
+            SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => {
+                let mut exporter = spice::SpiceExporter::new(self, format == SchNetlistFormat::SpiceModel);
+                let options = if format == SchNetlistFormat::Spice { spice::OPTION_SIM_COMMAND } else { 0 };
+                let text = exporter.write_netlist(options);
+                if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
+            }
         }
     }
 

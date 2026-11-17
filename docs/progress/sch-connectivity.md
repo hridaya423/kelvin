@@ -46,13 +46,22 @@ Before this commit (128ba62): kicadsexpr 197 equal, 42 different; Allegro 233 eq
 
 `cargo test -j 4 -p kelvin-engine -p xtask` (commit 42a707a): 198 passed, 0 failed, no warnings. It includes the six ported tests of `sch/connectivity/tests.rs`.
 
-`cargo xtask sch-roundtrip` (2026-11-17, after the edits to `sch/symbol.rs`, `sch/sch_read.rs` and `sch/lib_symbol.rs`): identical 689, different 0, error 0, rejected as newer than KiCad 10: 2. Not yet re-run after 128ba62; the later commits change load-time and netlist code only, which the roundtrip does not use.
+`cargo xtask sch-roundtrip` (commit ca2e6fd): identical 689, different 0, error 0, rejected as newer than KiCad 10: 2.
 
 ## Open differences, with their causes
 
 - 21 files (kicadsexpr, kicadxml, pythonbom): the order of the `tstamps` of a multi-unit symbol. `makeSymbols` visits `Items().OfType( SCH_SYMBOL_T )`, which iterates KiCad's R-tree (`EE_RTREE`, a 3-D `RTree<SCH_ITEM*, int, 3, double>` keyed by item type and bounding box); the extra units keep that visit order. Kelvin visits in file order. A port needs the R-tree, every item's bounding box as it was when the item was inserted (a symbol is inserted before its library symbol is linked), field text extents, and every later tree update during loading.
 - 1 file (kicadsexpr, kicadxml): `nested_groups`, the order of the groups and of their members. The groups come from the same R-tree; the members come from a `std::unordered_set<EDA_ITEM*>`, ordered by pointer hash.
 - 8 files (kicadsexpr, kicadxml, pythonbom), 5 files (allegro), `legacy_sources` (orcadpcb2, cadstar, pads): legacy simulation fields (`Spice_Primitive`, `Spice_Model`, `Spice_Node_Sequence`, `Spice_Lib_File`, `Spice_Netlist_Enabled`). `SCH_SCREEN::MigrateSimModels` (sim_model.cpp `MigrateSimModel`) is not ported: it needs `SIM_LIB_MGR` to open the SPICE library and find the model, the model's pin names (`SIM_MODEL_NGSPICE` tables, subcircuit ports) for `Sim.Pins`, and `SIM_MODEL_SOURCE` with `SIM_VALUE` notation conversion for the source parameters. The SPICE exporters need the same subsystem.
+
+## Item order after load
+
+This stream owns the state of a schematic after `LoadSchematic`: the item order per screen, the intersheet references and the cleanup (orchestrator note, 2026-11-17).
+
+- R-tree item order (`EE_RTREE`): not ported on this branch. No function here gives KiCad's order; `LoadedSchematic::schematic.screens[i].screen.items` is in file order. The netlist gate needs the order: the 21 `tstamps` files and the group order of `nested_groups` differ only because of it. The plot branch `t3/implement-schematic-plotters` already ports it (commits dffe1db, 673ea8e): `geom/rtree.rs` (on dev since e9ef4c0), `sch/plot/bbox.rs` (the item bounding boxes) and `sch/plot/tree.rs` (`ScreenTree`, the inserts of `ParseSchematic`, `LoadSchematic` and `UpdateAllScreenReferences`; `ScreenTree::items()` returns the item indices in KiCad's order). To keep one port: after both branches merge, move `bbox.rs` and `tree.rs` from `sch/plot/` to `sch/`, give `ScreenTree` a constructor for the state at the end of `LoadSchematic`, and make `Netlist::sheet_symbols` and the group loop of `XmlExporter::make_groups` follow `ScreenTree::items()`.
+- `nested_groups` also needs the member order of `SCH_GROUP::GetItems()`, a `std::unordered_set<EDA_ITEM*>`. Not ported.
+- `SCHEMATIC::RecomputeIntersheetRefs`: not ported. No netlist format shows intersheet references.
+- `RecalculateConnections( GLOBAL_CLEANUP )`: the connectivity is ported (`ConnectionGraph::recalculate`). The rule area refresh (`UpdateRuleAreasInScreens`) is ported as `rule_area::screen_rule_areas`; it returns each area with its directive labels and tests containment when asked, instead of a cache on every item. `SchematicCleanUp` (wires broken at junctions, collinear wires merged, duplicate junctions and zero-length wires removed) is not ported. It changes the items and their tree order; no netlist difference in the corpus comes from it.
 
 ## Decisions
 
@@ -73,7 +82,7 @@ Before this commit (128ba62): kicadsexpr 197 equal, 42 different; Allegro 233 eq
 ## Not ported yet
 
 - SPICE and SPICE model exporters, `MigrateSimModels`, and the simulation model subsystem they need (eeschema/sim: `SIM_VALUE`, `SIM_MODEL` and its types, `SIM_LIB_MGR`, the SPICE library and model parsers, the serializers). This is a stream-sized port.
-- The R-tree item order (see Open differences).
+- The R-tree item order, intersheet references and `SchematicCleanUp` (see Item order after load).
 - Allegro device files (`devices/<type>.txt`). The oracle cannot check them: `kicad-cli` writes them into a directory that every schematic of a folder shares.
 - The CLI connection in `crates/cli`. `cli::run` returns `NotImplemented` for every job; the netlist arm calls `kelvin_engine::sch::netlist::export_file( &job.filename, job.format )` and writes the text to the output path. Not added here: the latest instruction builds `-p kelvin-engine -p xtask` only, so a CLI edit could not be compiled.
 - `SCHEMATIC::CleanUp` (wire merging, junction removal) before connectivity.

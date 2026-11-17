@@ -32,8 +32,6 @@ pub struct BarcodeShape {
     pub text_poly: ShapePolySet,
     pub bbox: Box2I,
     pub last_error: String,
-    pub width: i32,
-    pub height: i32,
 }
 
 fn chain(points: [V2; 4]) -> ShapeLineChain {
@@ -175,7 +173,7 @@ impl Barcode {
             poly.rotate(geom_angle(self.angle), self.pos);
         }
         let bbox = poly.bbox(0);
-        BarcodeShape { poly, symbol_poly, text_poly, bbox, last_error, width: new_w, height: new_h }
+        BarcodeShape { poly, symbol_poly, text_poly, bbox, last_error }
     }
 
     /// `PCB_BARCODE::TransformShapeToPolygon`.

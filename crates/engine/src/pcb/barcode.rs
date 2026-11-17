@@ -47,6 +47,28 @@ pub struct Barcode {
     pub uuid: Kiid,
 }
 
+impl Default for Barcode {
+    /// `PCB_BARCODE::PCB_BARCODE`.
+    fn default() -> Barcode {
+        Barcode {
+            pos: V2::default(),
+            angle: ANGLE_0,
+            layer: DWGS_USER,
+            width: mm_to_iu(40.0),
+            height: mm_to_iu(40.0),
+            text: String::new(),
+            text_size: mils_to_iu(50.0),
+            show_text: true,
+            kind: BarcodeKind::QrCode,
+            error_correction: BarcodeEcc::L,
+            knockout: false,
+            margin: V2::default(),
+            locked: false,
+            uuid: Kiid::random(),
+        }
+    }
+}
+
 impl Barcode {
     /// `SetKind`: a micro QR code has no high error correction.
     pub fn set_kind(&mut self, kind: BarcodeKind) {
@@ -80,22 +102,7 @@ impl Barcode {
 impl Parser<'_> {
     /// `parsePCB_BARCODE`: the current token is `barcode`.
     pub fn parse_barcode(&mut self) -> Result<Barcode> {
-        let mut barcode = Barcode {
-            pos: V2::default(),
-            angle: ANGLE_0,
-            layer: DWGS_USER,
-            width: mm_to_iu(40.0),
-            height: mm_to_iu(40.0),
-            text: String::new(),
-            text_size: mils_to_iu(50.0),
-            show_text: true,
-            kind: BarcodeKind::QrCode,
-            error_correction: BarcodeEcc::L,
-            knockout: false,
-            margin: V2::default(),
-            locked: false,
-            uuid: Kiid::random(),
-        };
+        let mut barcode = Barcode::default();
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));

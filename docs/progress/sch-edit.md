@@ -168,6 +168,7 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 
 ## Decisions
 
+- From 2026-11-17 (after run 2), the oracle names a netlist difference "R-tree tie" when the netlists are equal with each `(tstamps ...)` list sorted ("tstamps order"), or when, so sorted, they hold the same nets with other codes and names ("net codes and names"). Such a sequence still counts as different; the summary gives how many of the different ones are ties, and the first difference that it reruns step by step is the first one that is not a tie. After a tie, the upgrade comparison still runs, so a file difference is not hidden behind a tie. Reason: 2,000 sequences give too many tie differences to check by hand, and the netlist port's R-tree order is the sch-connectivity stream's limit (`netlist-compare` has 30 different for the same cause).
 - The cleanup that KiCad runs when a commit is pushed is part of the same undo entry here. In KiCad, `pushSchEdit` saves the undo list before `RecalculateConnections` cleans up, so KiCad cannot undo the cleanup; Kelvin's undo gives back the exact bytes.
 - KiCad's local cleanup cleans the current screen. A Kelvin batch may edit several screens; each screen with a connectable change is cleaned. A sheet in the commit, or a symbol whose pin count changed, cleans every screen of the hierarchy, as KiCad's global cleanup does.
 - `HasConnectivityChanges`: a modified symbol always counts, because KiCad also counts a symbol with a dangling pin, and the commit does not track dangling state.

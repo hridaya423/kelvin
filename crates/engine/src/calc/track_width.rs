@@ -1,8 +1,8 @@
 // Port of KiCad 10.0.8 pcb_calculator/calculator_panels/panel_track_width.cpp.
 
+use super::transline::UNIT_MIL_M;
 use serde::{Deserialize, Serialize};
 
-pub const UNIT_MIL_M: f64 = 1e-5 * 2.54;
 pub const COPPER_RESISTIVITY_OHM_M: f64 = 1.72e-8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +58,7 @@ pub struct TrackWidthOutput {
 }
 
 pub fn calculate_width_m(current_a: f64, thickness_m: f64, delta_t_c: f64, internal_layer: bool) -> f64 {
-    let scale = if internal_layer { 0.024 } else { 0.048 };
+    let scale: f64 = if internal_layer { 0.024 } else { 0.048 };
 
     let thickness_mil = thickness_m / UNIT_MIL_M;
 

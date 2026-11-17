@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcb_calculator/calculator_panels/panel_via_size.cpp.
 
-use super::track_width::UNIT_MIL_M;
+use super::transline::UNIT_MIL_M;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 

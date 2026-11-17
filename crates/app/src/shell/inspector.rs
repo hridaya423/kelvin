@@ -92,7 +92,7 @@ pub fn view(s: &State, sel: &Selection) -> El {
     }
     let long = rows.len() as f32 > VISIBLE_ROWS;
     let list = (!rows.is_empty()).then(|| {
-        let list = col().px(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows, c));
+        let list = col().px(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows.len(), rows, c));
         if long { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list }
     });
     let note = row().px(12.0).pt(4.0).pb(12.0).child(text("Read only. This build has no property editor.").font(ty::LABEL).color(c.ink_muted).wrap());

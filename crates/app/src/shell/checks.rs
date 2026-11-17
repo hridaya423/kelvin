@@ -12,7 +12,7 @@ use kelvin_engine::sch::erc::{self, report};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::netlist::with_loaded;
 use kelvin_engine::sch::project_top_level_sheets;
-use rune::{Color, Cursor, El, ScrollSpec, Waker, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Waker, col, el, row, spacer, text};
 use serde_json::Value;
 
 use super::chrome::{face, glide, hovered, icon_button, surface};
@@ -94,6 +94,7 @@ fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
             });
         }
     }
+    violations.sort_by_key(|v| v.severity != Severity::Error);
     Ok(violations)
 }
 
@@ -182,10 +183,15 @@ pub fn view(s: &State, room: f32) -> El {
     } else if s.doc.violations.is_empty() {
         note("No violations", "The electrical rules check found no errors or warnings.".into(), c)
     } else {
-        let rows: Vec<El> = s.doc.violations.iter().map(|v| violation_row(s, v, c)).collect();
-        let tall = rows.len() as f32 * space::ROW_H > room;
-        let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c));
-        if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list }
+        let count = s.doc.violations.len();
+        let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(
+            count,
+            space::ROW_H,
+            |s: &State, i| format!("violation{}", s.doc.violations[i].id).into(),
+            |s: &State, i| violation_row(s, &s.doc.violations[i], &s.theme.c),
+        );
+        let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, count, [rows], c));
+        list.max_h(room).scroll(ScrollSpec { stick_bottom: false })
     };
     surface(c)
         .key("checks")

@@ -58,7 +58,7 @@ pub fn view(s: &State, sheets: &Sheets) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Sheets);
     let rows = sheets.entries.iter().enumerate().map(|(i, e)| sheet_row(e, i, i == sheets.current, c)).collect();
-    let list = col().px(4.0).pb(4.0).child(glide(List::Sheets, hover, space::ROW_H, rows, c));
+    let list = col().px(4.0).pb(4.0).child(glide(List::Sheets, hover, space::ROW_H, rows.len(), rows, c));
     let list = if sheets.entries.len() as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("hierarchy")

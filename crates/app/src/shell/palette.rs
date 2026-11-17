@@ -307,7 +307,11 @@ pub fn view(s: &State, window_h: f32) -> El {
             _ => tx.live_only(),
         });
     let empty = (total == 0).then(|| {
-        let hint = if s.doc.components.is_empty() { "No matches." } else { "No matches. Type a reference such as R1, or > for commands." };
+        let hint = match scope_of(&s.ui.query.text) {
+            (Some('>'), q) => format!("No command of the {} view matches \u{201c}{q}\u{201d}.", if s.ui.view == View::Schematic { "schematic" } else { "board" }),
+            (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
+            _ => "No matches.".to_owned(),
+        };
         row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(c.ink_muted))
     });
     let query = text_input(&s.ui.query, ty::QUERY)

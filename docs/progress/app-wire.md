@@ -85,22 +85,45 @@ The small board meets the target except for GPU init: 81 ms of engine and scenes
 
 ## Snapshots
 
-Under `D:/kelvin/snaps/app-wire/`, each at 1x and 2x (`feather-<scene>-1x.png`, `feather-<scene>-2x.png`), `demos/royalblue54L_feather`, 1440 by 900 points, taken at 0.5 s by `D:/kelvin/app-wire/snap.sh`:
+All under `D:/kelvin/snaps/app-wire/`, release build, RTX 4070 Ti, 1440 by 900 points. Scripts: `D:/kelvin/app-wire/{snap,gate,strip,board}.sh`, `scripts/*.json`.
+
+Shell scenes, `demos/royalblue54L_feather`, each at 1x and 2x (`feather-<scene>-1x.png`, `feather-<scene>-2x.png`), at 0.5 s. The project opens on the board, because it has one.
 
 | Scene | Shows |
 | --- | --- |
-| `default` | root sheet at fit (101 %), Sheets panel, search, status strip with grid, zoom and page |
-| `selection` | H4 selected by travel: cross-probe zoom (502 %), H4 bright and the rest dim, the inspector with Basic Properties, Fields and Attributes from `kelvin_engine::properties`; unported getters show "Unavailable" |
-| `proposal` | an agent's `item.move` waits: the view travels to the ghost, the proposal card with Reject and Accept, the agent presence pill |
-| `palette` | part search `r1`: parts with value and page, matched letters bright |
+| `default` | the board at fit, framed between the panels; Layers panel from the board's layer table and `.kicad_prl`; Checks empty state; status strip with grid, zoom and active layer |
+| `selection` | H4 selected by travel: the board cross-probe zoom, H4 bright and the rest dim, the inspector with the footprint's property groups from `kelvin_engine::properties` |
+| `proposal` | an agent's `item.move` on a symbol waits: the view switches to the schematic and travels to the ghost; the proposal card; the agent presence pill |
+| `palette` | part search `r1`: parts with value and footprint, matched letters bright |
 | `palette-empty` | suggested commands with their keys |
 | `palette-commands` | `>sheet`: sheet commands under KiCad's names with KiCad's keys |
 | `kicad-keys` | the KiCad key preset: `>zoom` shows Home, F1, F2 |
-| `kicad-colors`, `kicad-classic` | the schematic in KiCad's two built-in colour themes; the shell keeps its colours |
-| `collapsed` | the Sheets panel as a pill |
+| `kicad-colors`, `kicad-classic` | the board in KiCad's two built-in colour themes, with the "Layer colours" toast; the shell keeps its colours |
+| `collapsed` | the Layers panel as a pill |
+| `checks` | the ERC run: 5 errors and 199 warnings in rows of rule and reference, 12 rows and a scroll |
 | `bare` | all panels hidden |
-| `board` | board view before pcb-scene: the Layers panel from the `layers` query, Checks empty state, the notice, status strip without zoom and cursor |
+| `board` | the same as `default` now that the board opens first |
 | `technical` | the Layers panel with the technical layers open: the list scrolls above the status strip |
+
+Board gate (`gate.sh`): `gate-<board>-<palette>-z<level>.png` for `pic_programmer`, `video`, `jetson-agx-thor-baseboard` and `vme-wren`, palettes `kelvin`, `kicad`, `classic`, at fit (`z0`) and after 3, 6 and 9 wheel steps of x1.49 about the canvas centre (`z1` to `z3`): 48 pictures.
+
+Palette review (`board.sh`): `board-<board>-{before,after}-{fit,closeup}.png` for `pic_programmer`, `jetson-agx-thor-baseboard` and `vme-wren` (debug build, before the free-area fit).
+
+Strips (`strip.sh`, frames every 0.4 s unless noted, 4 per row):
+
+| Strip | Project | Shows |
+| --- | --- | --- |
+| `strip-open` | feather | open and fade-in, a frame every 0.2 s |
+| `strip-pan_zoom` | feather | middle-button pan with inertia, wheel zoom about the cursor |
+| `strip-board_layers` | pic_programmer | F.Cu hidden and shown from its eye, B.Cu made active and drawn on top, then the KiCad and KiCad Classic palettes |
+| `strip-select_zoom` | pic_programmer | click on U3, selection bright and the rest dim, zoom to selection, zoom to fit |
+| `strip-box_select` | pic_programmer | window selection, zoom to selection, Escape, fit |
+| `strip-net_highlight` | pic_programmer | backquote highlights the net under the pointer, shift+backquote clears it, `#gnd` in the palette highlights GND and frames it |
+| `strip-palette_travel` | feather | `u1` in the palette, Enter travels to the part |
+| `strip-view_switch` | pic_programmer | U3 selected on the board, mod+2 shows it selected on the schematic, mod+1 back |
+| `strip-sheet_nav` | feather | mod+2, double-click enters nPM1300, alt+Left goes back |
+| `strip-erc` | pic_programmer | "Electrical Rules Checker" from the palette, the checks panel fills, `!` in the palette travels to a violation |
+| `strip-proposal` | feather | the ghost of a waiting proposal, mod+Enter accepts it, the toast and the history entry |
 
 ## Kelvin palette review (orchestrator, 2026-11-17)
 
@@ -118,14 +141,14 @@ The 30 rows of `docs/parity/14-unassigned.md` with nearest stream `app-wire`:
 | Rows | State |
 | --- | --- |
 | Switch to Schematic Editor, Switch to PCB Editor | built: `ViewSchematic` (mod+2), `ViewBoard` (mod+1), under KiCad's action names |
-| `pcbnew` and `eeschema` SyncSelection, Select on Schematic, Select on PCB | built in the model: one selection holds a symbol and its footprint (`State::set_selection`), so no separate command exists. The board half shows after pcb-scene. |
-| SyncSelectionWithNets, Select Sheet, Items in Same Hierarchical Sheet | not built: they select footprints and tracks on the board, which waits for pcb-scene |
-| Cross-probing core (`cross-probing.cpp`) | schematic half built: shared selection and `ZoomFitCrossProbeBBox` (`shell/probe.rs`). The board half waits for pcb-scene. |
+| `pcbnew` and `eeschema` SyncSelection, Select on Schematic, Select on PCB | built: one selection holds a symbol and its footprint (`State::set_selection`), so no separate command exists; a footprint selected on the board shows its symbol selected on the schematic and the other way round (`strip-view_switch`) |
+| SyncSelectionWithNets, Select Sheet, Items in Same Hierarchical Sheet | not built: they need net-driven selection of tracks and footprints, and the brief does not name them; `#net` in the palette highlights a net on the board instead |
+| Cross-probing core (`cross-probing.cpp`) | built: shared selection and `ZoomFitCrossProbeBBox` on both canvases (`shell/probe.rs`, `Stage::probe_to`) |
 | Search (Ctrl+G), Find (Ctrl+F) | built: the palette; Find opens it in search mode |
 | Find and Replace, Find Next, Find Previous, Replace and Find Next, Replace All | not built: replace edits text, which is `app-tools` work; Find Next and Find Previous need KiCad's `EDA_SEARCH_DATA` match state over canvas items, which the palette does not keep |
-| Find Next Marker | not built: no markers until erc and drc merge |
+| Find Next Marker | not built: ERC violations are rows in the checks panel and `!` results in the palette, not canvas markers; DRC is not on `dev` |
 | Change Sheet, Enter Sheet, Leave Sheet, Navigate Up, Back, Forward, Previous Sheet, Next Sheet, Hierarchy Navigator | built (`shell/hierarchy.rs`, `shell/sheets.rs`) |
-| Net Inspector, Net Navigator, net navigator core | not built: the brief names no net panel; nets are in the palette search after the board canvas |
+| Net Inspector, Net Navigator, net navigator core | not built: the brief names no net panel; nets are in the palette search (`#`) |
 
 The rows with nearest or assigned stream `shell` (52 in `14-unassigned.md`, 23 in the action tables):
 

@@ -92,6 +92,7 @@ impl State {
             }
         }
         self.set_selection(ids);
+        self.probe_other = true;
     }
 
     fn select_box(&mut self, rect: [f32; 4], additive: bool) {
@@ -111,6 +112,7 @@ impl State {
         let mut ids = if additive { self.selected.clone() } else { HashSet::new() };
         ids.extend(found);
         self.set_selection(ids);
+        self.probe_other = true;
     }
 
     /// Selects `ids` and the other half of each component they touch, so a symbol and its footprint go together.

@@ -147,7 +147,7 @@ pub fn view(s: &State, room: f32) -> El {
     }
     let room = room - space::CONTROL;
     let tall = rows.len() as f32 * space::ROW_H + 4.0 > room;
-    let list = col().px(4.0).pb(4.0).child(glide(List::Layers, hover, space::ROW_H, rows, c));
+    let list = col().px(4.0).pb(4.0).child(glide(List::Layers, hover, space::ROW_H, rows.len(), rows, c));
     let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("layers")

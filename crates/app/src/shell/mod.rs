@@ -112,6 +112,9 @@ pub struct State {
     pub selected: HashSet<Kiid>,
     /// The highlighted net of the board.
     pub net: Option<i32>,
+    /// The selection changed in one view, so the other view cross-probes it when it shows, as KiCad's other editor
+    /// does when the selection changes.
+    probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
@@ -195,6 +198,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            probe_other: false,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
@@ -294,7 +298,11 @@ impl State {
 
     fn take_opened(&mut self, now: f64) -> bool {
         let Opening::Loading { result, path } = &self.opening else { return false };
-        let received = if rune::is_headless() && now >= HEADLESS_OPEN_AT { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
+        let received = match (rune::is_headless(), now >= HEADLESS_OPEN_AT) {
+            (true, false) => return false,
+            (true, true) => result.recv().map_err(|_| TryRecvError::Disconnected),
+            (false, _) => result.try_recv(),
+        };
         match received {
             Ok(Ok(opened)) => self.install(opened),
             Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
@@ -518,6 +526,7 @@ impl State {
             self.go_to_sheet(sheet);
         }
         self.set_selection(ids);
+        self.probe_other = true;
         self.cross_probe(animate);
     }
 
@@ -528,8 +537,26 @@ impl State {
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
+        let probe = std::mem::take(&mut self.probe_other);
+        if probe && view == View::Schematic {
+            self.go_to_selected_sheet();
+        }
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
+        if probe {
+            self.cross_probe(false);
+        }
+    }
+
+    /// Shows a sheet that holds a selected symbol, unless the current sheet holds one.
+    fn go_to_selected_sheet(&mut self) {
+        let Some(current) = self.sheets.as_ref().map(|s| s.current) else { return };
+        let sheets: Vec<usize> = self.doc.components.iter().flat_map(|c| &c.symbols).filter(|r| self.selected.contains(&r.id)).map(|r| r.sheet).collect();
+        if let Some(&sheet) = sheets.first()
+            && !sheets.contains(&current)
+        {
+            self.go_to_sheet(sheet);
+        }
     }
 
     fn engine_call(&mut self, call: Call) {
@@ -877,6 +904,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
+        s.set_view(View::Schematic);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">sheet");
         s.ui.palette_index = 1;

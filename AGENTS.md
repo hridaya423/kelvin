@@ -19,6 +19,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - Drive C is almost full. Write nothing large under `C:`. Builds, references, and oracle output go under `D:/kelvin`.
 - KiCad 10.0.8 source: `D:/kelvin/ref/kicad`. Rune source at the pinned rev: `D:/kelvin/ref/rune`.
 - `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe` (also in env var `KICAD_CLI`).
+- The KiCad install is partial: the installer was stopped while it extracted 3D models. Programs, symbols, footprints, and templates are complete. The 3D model folders after `Transformer_THT` are missing, and Windows has no uninstall entry. The installer is at `D:/kelvin/dl/kicad-10.0.8-x86_64.exe`. Re-run it (`/S /D=D:\KiCad`) only when no stream uses `kicad-cli`, and before any work that needs 3D models.
 - Each parallel stream sets its own build directory in every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-<stream>`. A shared build directory makes streams overwrite each other's binaries.
 - An engine-only stream builds with `-p kelvin-engine -p xtask`. `--workspace` compiles Rune and takes 15 minutes on a cold build.
 - Never run `kicad-cli` on a file inside `D:/kelvin/ref`. Copy the project directory to a private directory under `D:/kelvin` first, and run with a timeout. Two KiCad processes that open the same project wait on its lock file forever, and KiCad writes files next to the design.

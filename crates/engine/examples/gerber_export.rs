@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use kelvin_engine::gerber::{self, ExportLayer, FileKind};
+use kelvin_engine::gerber::{self, ExportLayer, FileKind, UNDEFINED_LAYER, UNSELECTED_LAYER};
+use kelvin_engine::pcb::layer::PcbLayerId;
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
@@ -21,5 +22,13 @@ fn main() {
         .map(|((_, kind, image), &pcb_layer)| ExportLayer { image, excellon: *kind == FileKind::Excellon, pcb_layer })
         .collect();
     std::fs::write(out, gerber::export_pcb(&layers, copper)).expect("writable output");
+    for ((name, _, _), &layer) in images.iter().zip(&mapping) {
+        let target = match layer {
+            UNSELECTED_LAYER => "-".to_owned(),
+            UNDEFINED_LAYER => "holes".to_owned(),
+            _ => PcbLayerId(layer).name(),
+        };
+        println!("{name}	{target}");
+    }
     println!("{known} known layers, {copper} copper layers");
 }

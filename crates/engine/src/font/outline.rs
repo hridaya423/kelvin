@@ -1,7 +1,11 @@
-// Port of KiCad 10.0.8 common/font/outline_font.cpp and common/font/outline_decomposer.cpp, on rustybuzz and ttf-parser instead of HarfBuzz and FreeType.
+// Port of KiCad 10.0.8 common/font/outline_font.cpp and common/font/outline_decomposer.cpp, on rustybuzz and skrifa instead of HarfBuzz and FreeType.
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
-use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder, Tag};
+use rustybuzz::ttf_parser::{GlyphId, Tag};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::outline::{DrawSettings, HintingInstance, HintingOptions, OutlinePen};
+use skrifa::{FontRef, MetadataProvider, OutlineGlyphCollection};
 
 use super::attributes::{Metrics, TextStyle};
 use super::bezier;
@@ -71,18 +75,13 @@ struct Contour {
 }
 
 struct Collector {
-    scale: i64,
     transform: Option<(i64, i64)>,
     contours: Vec<RawContour>,
 }
 
 impl Collector {
     fn point(&self, x: f32, y: f32) -> Pt {
-        let scaled = |value: f32| {
-            let value = value as f64 * self.scale as f64 / 65536.0;
-            value.round() as i64
-        };
-        let (x, y) = (scaled(x), scaled(y));
+        let (x, y) = ((x * 64.0).round() as i64, (y * 64.0).round() as i64);
         match self.transform {
             Some((xx, xy)) => Pt { x: ft_mul_fix(x, xx) + ft_mul_fix(y, xy), y },
             None => Pt { x, y },
@@ -94,7 +93,7 @@ impl Collector {
     }
 }
 
-impl OutlineBuilder for Collector {
+impl OutlinePen for Collector {
     fn move_to(&mut self, x: f32, y: f32) {
         let start = self.point(x, y);
         self.contours.push(RawContour { start, segments: Vec::new() });
@@ -301,6 +300,8 @@ pub(crate) fn point_inside(outline: &[V2], point: V2) -> bool {
 }
 
 struct Scales {
+    char_size: i32,
+    pixels: i64,
     outline: i64,
     advance: i64,
     ascender: i32,
@@ -309,6 +310,8 @@ struct Scales {
 
 pub struct OutlineFont {
     face: rustybuzz::Face<'static>,
+    outlines: OutlineGlyphCollection<'static>,
+    hinting: [OnceLock<Option<HintingInstance>>; 2],
     pub name: String,
     pub file: PathBuf,
     fake_bold: bool,
@@ -322,11 +325,14 @@ impl OutlineFont {
         let found = find_font(name, bold, italic, embedded_files)?;
         let data: &'static [u8] = Box::leak(std::fs::read(&found.file).ok()?.into_boxed_slice());
         let face = rustybuzz::Face::from_slice(data, found.face_index)?;
+        let outlines = FontRef::from_index(data, found.face_index).ok()?.outline_glyphs();
         let units_per_em = face.units_per_em() as i64;
         let is_truetype = face.tables().glyf.is_some();
         let head_flags = face.raw_face().table(Tag::from_bytes(b"head")).filter(|head| head.len() >= 18).map(|head| u16::from_be_bytes([head[16], head[17]])).unwrap_or(0);
         Some(OutlineFont {
             face,
+            outlines,
+            hinting: [OnceLock::new(), OnceLock::new()],
             name: name.to_string(),
             file: found.file,
             fake_bold: matches!(found.result, FindResult::MissingBold | FindResult::MissingBoldItal),
@@ -366,7 +372,13 @@ impl OutlineFont {
         } else {
             ((ascender + 63) & !63, descender & !63)
         };
-        Scales { outline, advance, ascender: ascender as i32, descender: descender as i32 }
+        Scales { char_size, pixels: scaled, outline, advance, ascender: ascender as i32, descender: descender as i32 }
+    }
+
+    fn hinting(&self, scales: &Scales) -> Option<&HintingInstance> {
+        let slot = &self.hinting[usize::from(scales.char_size != face_size())];
+        let size = Size::new(scales.pixels as f32 / 64.0);
+        slot.get_or_init(|| HintingInstance::new(&self.outlines, size, LocationRef::default(), HintingOptions::default()).ok()).as_ref()
     }
 
     fn glyph_contours(&self, glyph_id: u16, scales: &Scales) -> Vec<Contour> {
@@ -374,8 +386,11 @@ impl OutlineFont {
             let angle = (-std::f64::consts::PI * 12.0f32 as f64 / 180.0) as f32 as f64;
             ((angle.cos() * 65536.0) as i64, (-angle.sin() * 65536.0) as i64)
         });
-        let mut collector = Collector { scale: scales.outline, transform, contours: Vec::new() };
-        if self.face.outline_glyph(GlyphId(glyph_id), &mut collector).is_none() {
+        let mut collector = Collector { transform, contours: Vec::new() };
+        let (Some(glyph), Some(hinting)) = (self.outlines.get(skrifa::GlyphId::new(glyph_id as u32)), self.hinting(scales)) else {
+            return Vec::new();
+        };
+        if glyph.draw(DrawSettings::hinted(hinting, false), &mut collector).is_err() {
             return Vec::new();
         }
         if self.fake_bold {

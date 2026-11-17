@@ -232,10 +232,10 @@ impl RnNet {
         let item = a.item?;
         let mut closest_dist_sq = V2L::from(a.pos - pos).squared_euclidean_norm();
         let mut closest: Option<(V2, ItemId)> = None;
-        let net = list.items[item].net(board);
+        let net = list.items[item].net();
         for &c in list.items[item].connected_items() {
             let connected = &list.items[c];
-            if net != connected.net(board) {
+            if net != connected.net() {
                 continue;
             }
             let Some(zone) = &connected.zone else { continue };

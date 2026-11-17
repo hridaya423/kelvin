@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -210,10 +210,18 @@ impl ConnectivityAlgo {
         true
     }
 
-    /// `CN_CONNECTIVITY_ALGO::RemoveInvalidRefs`.
+    /// `CN_CONNECTIVITY_ALGO::RemoveInvalidRefs`. Connections are symmetric, so only an invalid item and the items
+    /// connected to it can hold a reference to an invalid item.
     pub fn remove_invalid_refs(&mut self) {
         let valid = self.list.valid_flags();
-        for &id in &self.list.order {
+        let mut holders: Vec<ItemId> = Vec::new();
+        for &id in self.list.order.iter().filter(|&&id| !valid[id]) {
+            holders.push(id);
+            holders.extend_from_slice(self.list.items[id].connected_items());
+        }
+        holders.sort_unstable();
+        holders.dedup();
+        for id in holders {
             self.list.items[id].remove_invalid_refs(&valid);
         }
     }
@@ -249,13 +257,22 @@ impl ConnectivityAlgo {
                     if !keep_existing {
                         let best = deferred[it..group_end].iter().map(|e| e.1).min().unwrap_or(i32::MAX);
                         self.net_changes.push((parent, existing));
-                        board.set_item_net(parent, best);
+                        self.set_parent_net(board, parent, best);
                     }
                 }
                 it = group_end;
             }
         }
         self.list.clear_dirty_flags();
+    }
+
+    /// `SetNetCode` of a connected item, with the copy of its net in its connectivity items.
+    fn set_parent_net(&mut self, board: &mut Board, parent: ItemRef, net: i32) {
+        board.set_item_net(parent, net);
+        let net = board.item_net(parent);
+        for &id in self.item_map.get(&parent).into_iter().flatten() {
+            self.list.items[id].set_net(net);
+        }
     }
 
     fn connect(&mut self, a: ItemId, b: ItemId) {
@@ -273,7 +290,7 @@ impl ConnectivityAlgo {
         if ci.parent == mi.parent {
             return;
         }
-        if !ci.can_change_net() && !mi.can_change_net() && ci.net(board) != mi.net(board) {
+        if !ci.can_change_net() && !mi.can_change_net() && ci.net() != mi.net() {
             return;
         }
         if ci.dirty() && candidate < item {
@@ -342,7 +359,7 @@ impl ConnectivityAlgo {
         }
         if hit {
             if item.kicad_type == PCB_VIA_T && item.can_change_net() {
-                deferred.push((item_id, zone_item.net(board)));
+                deferred.push((item_id, zone_item.net()));
             }
             self.connect(zone_id, item_id);
         }
@@ -370,7 +387,7 @@ impl ConnectivityAlgo {
     fn collect_clusters(&mut self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
         let within_any_net = mode != ClusterSearchMode::Propagate;
         let items = &self.list.items;
-        let nets: Vec<i32> = items.iter().map(|item| item.net(board)).collect();
+        let nets: Vec<i32> = items.iter().map(|item| item.net()).collect();
         let item_set: Vec<ItemId> = self
             .list
             .order
@@ -438,13 +455,16 @@ impl ConnectivityAlgo {
             }
             for &id in cluster.items() {
                 let item = &self.list.items[id];
+                if !item.valid() || !item.can_change_net() {
+                    continue;
+                }
                 let parent = item.parent;
-                let net = board.item_net(parent);
-                if item.valid() && item.can_change_net() && net != cluster.origin_net() {
+                let net = item.net();
+                if net != cluster.origin_net() {
                     self.mark_net_as_dirty(net);
                     self.mark_net_as_dirty(cluster.origin_net());
                     self.net_changes.push((parent, net));
-                    board.set_item_net(parent, cluster.origin_net());
+                    self.set_parent_net(board, parent, cluster.origin_net());
                 }
             }
         }
@@ -458,6 +478,10 @@ impl ConnectivityAlgo {
     }
 
     /// `CN_CONNECTIVITY_ALGO::updateJumperPads`.
+    pub fn update_jumper_pads_pub(&mut self, board: &Board) {
+        self.update_jumper_pads(board);
+    }
+
     fn update_jumper_pads(&mut self, board: &Board) {
         let mut pads_by_footprint: BTreeMap<usize, BTreeMap<String, Vec<ItemId>>> = BTreeMap::new();
         for &id in &self.list.order {

@@ -194,7 +194,14 @@ impl ConnectivityData {
 
     /// `CONNECTIVITY_DATA::internalRecalculateRatsnest`.
     fn internal_recalculate_ratsnest(&mut self, board: &mut Board) {
+        let t0 = std::time::Instant::now();
+        self.algo.update_jumper_pads_pub(board);
+        let tj = t0.elapsed();
+        self.remove_invalid_net_refs();
+        if self.algo.list.is_dirty() { self.algo.search_connections(board); }
+        let ts = t0.elapsed();
         self.propagate_nets(board);
+        let t1 = t0.elapsed();
         let last_net = self.algo.net_count();
         if last_net >= self.nets.len() {
             self.nets.resize_with(last_net + 1, RnNet::default);
@@ -220,8 +227,13 @@ impl ConnectivityData {
             }
         }
         self.algo.ratsnest_clusters = clusters;
+        let t3 = t0.elapsed();
+        let dirty = (0..last_net).filter(|&n| self.algo.is_net_dirty(n as i32)).count();
         self.algo.clear_dirty_flags();
         self.update_ratsnest(board);
+        if std::env::var("KELVIN_TIMING").is_ok() {
+            eprintln!("jumper {:?} search {:?} propagate {:?} clusters+add {:?} update {:?} dirty nets {dirty}", tj, ts - tj, t1 - ts, t3 - t1, t0.elapsed() - t3);
+        }
     }
 
     /// `CONNECTIVITY_DATA::updateRatsnest`.
@@ -367,7 +379,7 @@ impl ConnectivityData {
             .order
             .iter()
             .map(|&id| &items[id])
-            .filter(|i| i.valid() && i.net(board) == net && types.contains(&i.kicad_type))
+            .filter(|i| i.valid() && i.net() == net && types.contains(&i.kicad_type))
             .map(|i| i.parent)
             .collect();
         set.into_iter().collect()
@@ -440,7 +452,7 @@ impl ConnectivityData {
                 && connected.start_layer() <= ly_idx
                 && connected.end_layer() >= ly_idx
                 && (types.is_empty() || types.contains(&connected.kicad_type))
-                && connected.net(board) == item_net)
+                && connected.net() == item_net)
             {
                 continue;
             }

@@ -1,5 +1,4 @@
 mod colors;
-mod kit;
 mod layers;
 pub mod motion;
 pub mod schematic;
@@ -29,12 +28,10 @@ pub mod space {
 
 pub struct Theme {
     pub c: Colors,
-    pub kit: rune_kit::Kit,
 }
 
 impl Theme {
     pub fn cold() -> Theme {
-        let c = Colors::cold();
-        Theme { kit: kit::kit(&c), c }
+        Theme { c: Colors::cold() }
     }
 }

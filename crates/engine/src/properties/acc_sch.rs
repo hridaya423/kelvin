@@ -590,12 +590,17 @@ fn sch_pin(name: &str) -> Option<Accessor> {
     }
 }
 
+/// `SCH_SYMBOL` answers the `SYMBOL` pin display properties from its library symbol, which `ItemRef::SchSymbol` does
+/// not hold.
+const PLACED_SYMBOL: &str = "the library symbol of the placed symbol";
+
 fn lib_symbol(name: &str) -> Option<Accessor> {
     macro_rules! flag {
         ($field:ident) => {
             read_write(
                 |_, i| match i {
                     ItemRef::LibSymbol(s) => Ok(Value::Bool(s.$field)),
+                    ItemRef::SchSymbol(_) => unported(PLACED_SYMBOL),
                     _ => wrong_item(),
                 },
                 |i, v| {
@@ -629,6 +634,7 @@ fn lib_symbol(name: &str) -> Option<Accessor> {
         "Pin Name Position Offset" => read_write(
             |_, i| match i {
                 ItemRef::LibSymbol(s) => Ok(Value::Int(s.pin_name_offset)),
+                ItemRef::SchSymbol(_) => unported(PLACED_SYMBOL),
                 _ => wrong_item(),
             },
             |i, v| {

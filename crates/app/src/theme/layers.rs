@@ -27,22 +27,6 @@ impl LayerPalette {
             LayerPalette::KiCadClassic => from_table(&KICAD_CLASSIC, layer),
         }
     }
-
-    pub fn background(self, ground: Color) -> Color {
-        match self {
-            LayerPalette::Kelvin => ground,
-            LayerPalette::KiCad => srgb8([0, 16, 35], 1.0),
-            LayerPalette::KiCadClassic => Color::BLACK,
-        }
-    }
-
-    pub fn via(self) -> Color {
-        match self {
-            LayerPalette::Kelvin => oklch(0.8, 0.012, 258.0),
-            LayerPalette::KiCad => srgb8([236, 236, 236], 1.0),
-            LayerPalette::KiCadClassic => Color::WHITE,
-        }
-    }
 }
 
 const COPPER_L: f32 = 0.72;

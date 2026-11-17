@@ -6,6 +6,7 @@ use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, args};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
+use crate::render;
 
 /// The state behind `kelvin mcp`: at most one open project.
 #[derive(Default)]
@@ -73,7 +74,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
     let tools: Vec<Tool<Remote>> = tools()
         .into_iter()
-        .filter(|tool| tool.name != "open")
+        .filter(|tool| tool.name != "open" && tool.name != "render")
         .map(|tool| {
             let review = if edits.contains(&tool.name) { " In an attached session the change is a proposal: the call returns when the user accepts or rejects it." } else { "" };
             Tool { description: format!("{}{review}", tool.description), name: tool.name, input_schema: tool.input_schema, call: forward }
@@ -169,6 +170,7 @@ pub fn tools() -> Vec<Tool<Session>> {
             preview_batch,
         ),
     ];
+    tools.push(tool("render", render::DESCRIPTION, render::schema(), render_sheet));
     tools.extend(QUERIES.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
     tools
@@ -197,6 +199,10 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     output(json!({ "written": names }))
+}
+
+fn render_sheet(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    render::render(engine(session)?, &args)
 }
 
 fn undo(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {

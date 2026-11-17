@@ -8,10 +8,8 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::screen::Screen;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene};
+use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetNets, SheetScene, build_sheet_scene, sheet_nets};
 use kelvin_render::{Emphasis, Scene};
-
-use super::nets::{NetInputs, SheetNets, sheet_nets};
 
 const FIT_PIXELS: f64 = 1400.0;
 
@@ -54,26 +52,7 @@ impl Sheets {
                 }
             })
             .collect();
-        let net_settings = project.map(|p| p.file.net_settings()).unwrap_or_default();
-        let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.file.bus_aliases().into_iter().collect()).unwrap_or_default();
-        for screen in &schematic.screens {
-            aliases.extend(screen.screen.bus_aliases.iter().map(|alias| (alias.name.clone(), alias.members.clone())));
-        }
-        let top_names = schematic
-            .top_levels
-            .iter()
-            .map(|top| schematic.hierarchy.iter().position(|h| h.path.0 == [top.uuid]).map_or_else(|| "Root".to_owned(), |i| entries[i].name.clone()))
-            .collect();
-        let nets = sheet_nets(
-            schematic,
-            NetInputs {
-                settings: &net_settings,
-                aliases,
-                text_vars: settings.text_vars.iter().cloned().collect(),
-                top_names,
-                default: &Connectivity::defaults(&settings).default_net,
-            },
-        );
+        let nets = sheet_nets(schematic, project.map(|p| &p.file), &settings);
         Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new(), nets }
     }
 
@@ -96,8 +75,7 @@ impl Sheets {
         render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
         let mut connectivity = Connectivity::defaults(&self.settings);
         if let Some(nets) = self.nets.get(self.current) {
-            connectivity.nets = nets.styles.clone();
-            connectivity.on_bus = nets.on_bus.clone();
+            nets.apply(&mut connectivity);
         }
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
     }

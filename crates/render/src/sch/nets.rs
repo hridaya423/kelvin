@@ -1,7 +1,10 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+// Port of KiCad 10.0.8 eeschema/sch_item.cpp (SCH_ITEM::GetEffectiveNetClass) and common/project/net_settings.cpp
+// (NET_SETTINGS::makeEffectiveNetclass) for the values that the schematic painter reads.
+
+use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::project::project_file::{NetClass, NetSettings};
+use kelvin_engine::project::project_file::{NetClass, NetSettings, ProjectFile};
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::connectivity::design::Design;
 use kelvin_engine::sch::connectivity::graph::ConnectionGraph;
@@ -11,33 +14,48 @@ use kelvin_engine::sch::connectivity::rule_area::screen_rule_areas;
 use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_render::sch::NetStyle;
+
+use super::context::SheetContext;
+use super::inputs::{Connectivity, NetStyle};
+use super::settings::SchematicSettings;
 
 const SCH_IU_PER_MIL: f64 = 254.0;
 
 /// What the connection graph tells the painter about the items of one sheet of the hierarchy.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SheetNets {
     pub styles: HashMap<Kiid, NetStyle>,
     pub on_bus: HashSet<Kiid>,
 }
 
-pub struct NetInputs<'a> {
-    pub settings: &'a NetSettings,
-    pub aliases: HashMap<String, Vec<String>>,
-    pub text_vars: BTreeMap<String, String>,
-    pub top_names: Vec<String>,
-    pub default: &'a NetStyle,
+impl SheetNets {
+    pub fn apply(&self, connectivity: &mut Connectivity) {
+        connectivity.nets = self.styles.clone();
+        connectivity.on_bus = self.on_bus.clone();
+    }
 }
 
-/// `SCH_ITEM::GetEffectiveNetClass` and `SCH_CONNECTION::IsBus` for every connected item, per entry of
-/// `schematic.hierarchy`.
-pub fn sheet_nets(schematic: &Schematic, inputs: NetInputs) -> Vec<SheetNets> {
-    let design = Design::new(schematic, inputs.top_names, inputs.text_vars);
-    let table = build_items(&design, inputs.default.wire_width, inputs.default.bus_width);
-    let graph = ConnectionGraph::recalculate(&design, table, inputs.aliases);
+/// The effective net class and the bus state of every connected item, for each entry of `schematic.hierarchy`.
+pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
+    let net_settings = project.map(ProjectFile::net_settings).unwrap_or_default();
+    let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
+    for screen in &schematic.screens {
+        aliases.extend(screen.screen.bus_aliases.iter().map(|alias| (alias.name.clone(), alias.members.clone())));
+    }
+    let top_names = schematic
+        .top_levels
+        .iter()
+        .map(|top| {
+            let index = schematic.hierarchy.iter().position(|h| h.path.0 == [top.uuid]);
+            index.and_then(|i| SheetContext::new(schematic, i, &settings.text_vars).sheet_names.last().cloned()).unwrap_or_else(|| "Root".to_owned())
+        })
+        .collect();
+    let default = Connectivity::defaults(settings).default_net;
+    let design = Design::new(schematic, top_names, settings.text_vars.iter().cloned().collect());
+    let table = build_items(&design, default.wire_width, default.bus_width);
+    let graph = ConnectionGraph::recalculate(&design, table, aliases);
     let rule_areas: Vec<_> = schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
-    let classes = NetClasses::new(inputs.settings, label_assignments(&graph, &rule_areas));
+    let classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
     let mut styles: HashMap<String, NetStyle> = HashMap::new();
     let mut out = vec![SheetNets::default(); design.sheets.len()];
     for (sheet, nets) in out.iter_mut().enumerate() {
@@ -57,7 +75,7 @@ pub fn sheet_nets(schematic: &Schematic, inputs: NetInputs) -> Vec<SheetNets> {
                 nets.on_bus.insert(uuid);
             }
             let class = classes.effective_name(graph.conns.name(conn, false));
-            let style = styles.entry(class).or_insert_with_key(|names| effective_style(names, inputs.settings, inputs.default));
+            let style = styles.entry(class).or_insert_with_key(|names| effective_style(names, &net_settings, &default));
             nets.styles.insert(uuid, style.clone());
         }
     }
@@ -75,8 +93,7 @@ fn line_style(style: i64) -> LineStyle {
     }
 }
 
-/// `NET_SETTINGS::makeEffectiveNetclass` for the schematic values: each value comes from the first class of the
-/// priority-ordered names that has it.
+/// Each value comes from the first class of the priority-ordered names that has it.
 fn effective_style(names: &str, settings: &NetSettings, default: &NetStyle) -> NetStyle {
     let classes: Vec<&NetClass> = names.split(',').filter_map(|name| settings.classes.iter().find(|c| c.name == name)).collect();
     let mils = |mils: f64| (mils * SCH_IU_PER_MIL).round() as i32;

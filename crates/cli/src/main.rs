@@ -1,4 +1,5 @@
 mod mcp;
+mod render;
 mod session;
 
 use std::io::Write;

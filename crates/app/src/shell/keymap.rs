@@ -74,8 +74,6 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
-    /// The KiCad action name (`common.Control.zoomFitScreen`), or a `kelvin.` name for an action of the shell itself.
-    pub id: &'static str,
     /// The engine command that the action runs, if any.
     pub command: Option<&'static str>,
     pub name: String,
@@ -229,7 +227,7 @@ impl Keymap {
                     let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
                     keys = Keybind::new(&spec);
                 }
-                Binding { action, id, command: command_of(id), name, group, scope, keys }
+                Binding { action, command: command_of(id), name, group, scope, keys }
             })
             .collect();
         Keymap { preset, binds }

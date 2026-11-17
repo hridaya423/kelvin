@@ -10,7 +10,6 @@ mod inspector;
 mod keymap;
 mod layers_panel;
 pub mod model;
-mod nets;
 mod open;
 mod palette;
 mod props;

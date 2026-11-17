@@ -348,3 +348,14 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
     }
     diff
 }
+
+impl Commit<'_> {
+    /// Puts a library symbol into the screen's cache under a name, or takes the entry away, as `SCH_SCREEN::Append` and
+    /// `SCH_SCREEN::Remove` do when a symbol's library symbol is replaced.
+    pub fn set_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
+        if self.design.lib_symbol(doc, name) != symbol.as_ref() {
+            let other = self.design.swap_lib_symbol(doc, name, symbol);
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other });
+        }
+    }
+}

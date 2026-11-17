@@ -393,9 +393,14 @@ pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<L
         .ok_or_else(|| CommandError::Refused(format!("library {} has no symbol {:?}", lib_id.lib_nickname, lib_id.item_name)))?;
     let mut flat = flatten(library, symbol);
     flat.lib_id = lib_id.clone();
-    let name = lib_id.format();
+    read_back(&lib_id.format(), flat)
+}
+
+/// A library symbol as a save of the cache under `name` writes it and a load reads it back.
+pub(super) fn read_back(name: &str, symbol: LibSymbol) -> Result<LibSymbol, CommandError> {
+    let name = name.to_string();
     let mut screen = Screen::new();
-    screen.lib_symbols.insert(name.clone(), flat);
+    screen.lib_symbols.insert(name.clone(), symbol);
     let text = crate::sch::write_schematic(&screen);
     let reread = crate::sch::parse_schematic(&text).map_err(|error| CommandError::Text(error.to_string()))?;
     reread.lib_symbols.get(&name).cloned().ok_or_else(|| CommandError::Text(format!("library symbol {name} did not read back")))

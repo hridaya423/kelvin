@@ -307,10 +307,14 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
         19 if below(3) == 0 => {
             let name = ["MPN", "FUZZ", "value", "${QUANTITY}", "${FOO}"][below(5)];
             let other = ["MPN", "Fuzz", "${DNP}", ""][below(4)];
-            vec![match below(3) {
+            vec![match below(4) {
                 0 => call("symbol.add_field", json!({ "name": name })),
                 1 => call("symbol.rename_field", json!({ "from": name, "to": other })),
-                _ => call("symbol.remove_field", json!({ "name": name })),
+                2 => call("symbol.remove_field", json!({ "name": name })),
+                _ => {
+                    let reference = ["R*", "U?", "C1"][below(3)];
+                    call("symbol.update", json!({ "reference": reference, "reset_positions": below(2) == 0, "remove_extra": below(2) == 0 }))
+                }
             }]
         }
         19 => {

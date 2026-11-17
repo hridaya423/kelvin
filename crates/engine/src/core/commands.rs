@@ -132,6 +132,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_fields::SYMBOL_ADD_FIELD,
     super::sch_fields::SYMBOL_RENAME_FIELD,
     super::sch_fields::SYMBOL_REMOVE_FIELD,
+    super::sch_change_symbols::SYMBOL_UPDATE,
     pcb_edit::ITEM_ROTATE,
     pcb_edit::ITEM_FLIP,
     pcb_edit::ITEM_MIRROR,

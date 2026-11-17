@@ -154,9 +154,6 @@ impl Form {
         self.set_text(field, g(shown));
     }
 
-    pub fn put_text(&mut self, field: usize, text: &str) {
-        self.set_text(field, text);
-    }
 
     pub fn note(&mut self, index: usize, text: impl Into<String>) {
         if self.notes.len() <= index {

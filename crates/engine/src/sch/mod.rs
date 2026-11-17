@@ -6,6 +6,7 @@ use crate::sexpr;
 
 pub mod common;
 pub mod connectivity;
+pub mod eeschema_helpers;
 pub mod embedded;
 pub mod field;
 pub mod format;

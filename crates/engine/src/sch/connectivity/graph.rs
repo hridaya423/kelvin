@@ -11,9 +11,22 @@ use crate::sch::screen::SchItem;
 
 use super::connection::{ConnId, ConnectionType, Connections, DriverKind, escape_net_name};
 use super::design::Design;
-use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_point_on_segment, symbol_pins};
+use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_point_on_segment, symbol_pins, test_segment_hit};
 
 pub type SgId = usize;
+
+/// `DANGLING_END_T`, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EndType {
+    Wire,
+    Bus,
+    Junction,
+    Pin,
+    Label,
+    WireEntry,
+    SheetLabel,
+    NoConnect,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
@@ -133,6 +146,7 @@ impl<'a> ConnectionGraph<'a> {
         for sheet in 0..design.sheets.len() {
             let entries = graph.sheet_items(sheet);
             graph.update_item_connectivity(sheet, &entries);
+            graph.test_dangling_ends(sheet);
         }
         graph.build_connection_graph();
         graph
@@ -331,6 +345,94 @@ impl<'a> ConnectionGraph<'a> {
                     if a.connection_propagates_to(b) && b.connection_propagates_to(a) && bus_connection_ok {
                         self.add_connection_to(connected_item, sheet, test_item);
                     }
+                }
+            }
+        }
+    }
+
+    /// `SCH_SCREEN::TestDanglingEnds( &aSheet )`, for the connections that `SCH_LABEL_BASE::UpdateDanglingState` adds
+    /// for labels and sheet pins.
+    fn test_dangling_ends(&mut self, sheet: usize) {
+        let screen_index = self.design.sheets[sheet].screen;
+        let screen = self.design.screen(screen_index);
+        let mut order: Vec<usize> = (0..screen.items.len()).collect();
+        order.sort_by_key(|&i| screen.items[i].type_rank());
+        let mut ends: Vec<(EndType, Option<ItemId>, V2)> = Vec::new();
+        let mut labels: Vec<ItemId> = Vec::new();
+        for index in order {
+            let Some(first) = self.table.first[screen_index][index] else { continue };
+            match &screen.items[index] {
+                SchItem::Line(_) => {
+                    let item = &self.table.items[first];
+                    let ty = match item.ty {
+                        ItemType::Wire => EndType::Wire,
+                        ItemType::Bus => EndType::Bus,
+                        _ => continue,
+                    };
+                    ends.push((ty, Some(first), item.start));
+                    ends.push((ty, Some(first), item.end));
+                }
+                SchItem::Label(_) => {
+                    ends.push((EndType::Label, Some(first), self.table.items[first].start));
+                    labels.push(first);
+                }
+                SchItem::Sheet(sheet_item) => {
+                    for id in first..first + sheet_item.pins.len() {
+                        ends.push((EndType::SheetLabel, Some(id), self.table.items[id].start));
+                        labels.push(id);
+                    }
+                }
+                SchItem::Symbol(symbol) => {
+                    for pin in symbol_pins(&self.table, self.design, screen_index, index, symbol, sheet) {
+                        ends.push((EndType::Pin, None, self.table.items[pin].start));
+                    }
+                }
+                SchItem::Junction(_) => ends.push((EndType::Junction, None, self.table.items[first].start)),
+                SchItem::NoConnect(_) => ends.push((EndType::NoConnect, Some(first), self.table.items[first].start)),
+                SchItem::BusEntry(_) => {
+                    let item = &self.table.items[first];
+                    ends.push((EndType::WireEntry, None, item.start));
+                    ends.push((EndType::WireEntry, None, item.end));
+                }
+                _ => {}
+            }
+        }
+        let mut by_pos = ends.clone();
+        by_pos.sort_by_key(|&(_, _, p)| (p.y, p.x));
+        ends.sort_by_key(|&(ty, _, _)| ty);
+        for label in labels {
+            let position = self.table.items[label].start;
+            let mut pin_or_no_connect = false;
+            let start = by_pos.partition_point(|&(_, _, p)| (p.y, p.x) < (position.y, position.x));
+            for &(ty, item, _) in by_pos[start..].iter().take_while(|&&(_, _, p)| p == position) {
+                if item == Some(label) {
+                    continue;
+                }
+                match ty {
+                    EndType::Pin => pin_or_no_connect = true,
+                    EndType::NoConnect | EndType::Label | EndType::SheetLabel => {
+                        pin_or_no_connect = ty == EndType::NoConnect;
+                        self.add_connection_to(label, sheet, item.expect("a label end names its item"));
+                    }
+                    _ => {}
+                }
+                if pin_or_no_connect {
+                    break;
+                }
+            }
+            if pin_or_no_connect {
+                continue;
+            }
+            for wanted in [EndType::Bus, EndType::Wire] {
+                let segment = ends
+                    .chunks(2)
+                    .filter(|pair| pair[0].0 == wanted)
+                    .find(|pair| test_segment_hit(position, pair[0].2, pair[1].2, 1))
+                    .and_then(|pair| pair[0].1);
+                if let Some(line) = segment {
+                    self.add_connection_to(label, sheet, line);
+                    self.add_connection_to(line, sheet, label);
+                    break;
                 }
             }
         }

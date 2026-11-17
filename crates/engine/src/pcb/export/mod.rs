@@ -9,6 +9,7 @@ pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;
 pub mod hash_eda;
 pub mod ipc2581;
+pub mod odb;
 pub mod jobs;
 pub mod pad_compare;
 pub mod place_file_exporter;

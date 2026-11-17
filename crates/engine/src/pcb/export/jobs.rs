@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job,
-    StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos, ExportPcbStats, Job,
+    OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::build_connectivity;
@@ -20,6 +20,7 @@ use super::board_statistics_report::{board_statistics, BoardStatisticsOptions, U
 use super::export_d356::Ipc356dWriter;
 use super::export_gencad_writer::{write_gencad, GencadOptions};
 use super::ipc2581::{write_ipc2581, Ipc2581Options};
+use super::odb::write_odb;
 use super::place_file_exporter::PlaceFileExporter;
 use super::{archive, BoardFile, DateTime, Reporter, Severity};
 
@@ -43,6 +44,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
         Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),
+        Job::ExportPcbOdb(job) => job_export_odb(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -270,6 +272,54 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
             ),
             Severity::Error,
         );
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `JobExportOdb` with `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles`. The zones are not refilled before the export:
+/// no zone filler is ported.
+fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        base.working_output_path = match job.compression_mode {
+            OdbCompression::None => "odb".into(),
+            OdbCompression::Zip => format!("{}-odb.zip", board_file.name()),
+            OdbCompression::Tgz => format!("{}-odb.tgz", board_file.name()),
+        };
+    }
+    let out_path = full_output_path(&base);
+    let single_file = job.compression_mode != OdbCompression::None;
+    if !ensure_path_exists(&out_path, single_file) {
+        reporter.report(format!("Cannot create output directory '{}'.", out_path.to_string_lossy()), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    let now = DateTime::now();
+    let (tree, messages) = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
+    reporter.messages.extend(messages.messages);
+    let entries = tree.walk_order();
+    let written = match job.compression_mode {
+        OdbCompression::None => entries.iter().all(|(path, data)| match data {
+            None => fs::create_dir_all(out_path.join(path)).is_ok(),
+            Some(data) => fs::write(out_path.join(path), data).is_ok(),
+        }),
+        OdbCompression::Zip => {
+            let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
+            fs::write(&out_path, archive::zip(&list, &now)).is_ok()
+        }
+        OdbCompression::Tgz => {
+            let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();
+            let list: Vec<(&str, &[u8])> = names.iter().zip(&entries).map(|(name, (_, data))| (name.as_str(), data.unwrap_or_default())).collect();
+            let mtime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            fs::write(&out_path, archive::tgz(&list, mtime)).is_ok()
+        }
+    };
+    if !written {
+        reporter.report(format!("Error generating ODBPP files '{}'.", out_path.to_string_lossy()), Severity::Error);
+    }
+    if reporter.messages.iter().any(|(severity, _)| *severity == Severity::Error) {
         return ERR_UNKNOWN;
     }
     OK

@@ -495,6 +495,7 @@ impl Parser<'_> {
                 }
                 "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
                 "point" => fp.points.push(self.parse_point()?),
+                "image" => fp.drawings.push(Drawing::ReferenceImage(self.parse_reference_image()?)),
                 "zone" => {
                     let zone = self.parse_zone()?;
                     if zone.total_vertices() > 0 {
@@ -958,6 +959,7 @@ impl Out<'_> {
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, Some(&frame)),
+                Drawing::ReferenceImage(image) => self.format_reference_image(image),
             }
         }
         let mut points: Vec<&Point> = fp.points.iter().collect();

@@ -6,6 +6,7 @@ pub mod embedded;
 pub mod footprint;
 pub mod generator;
 pub mod group;
+pub mod image;
 pub mod item;
 pub mod layer;
 pub mod lexer;

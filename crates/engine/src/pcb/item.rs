@@ -3,6 +3,7 @@
 use crate::kiid::Kiid;
 
 use super::dimension::Dimension;
+use super::image::ReferenceImage;
 use super::layer::{Lset, PcbLayerId};
 use super::shape::Shape;
 use super::target::Target;
@@ -40,6 +41,7 @@ pub enum Drawing {
     Dimension(Dimension),
     Target(Target),
     TextBox(TextBox),
+    ReferenceImage(ReferenceImage),
 }
 
 impl Drawing {
@@ -50,6 +52,7 @@ impl Drawing {
             Drawing::Dimension(dimension) => dimension.kicad_type(),
             Drawing::Target(_) => PCB_TARGET_T,
             Drawing::TextBox(_) => PCB_TEXTBOX_T,
+            Drawing::ReferenceImage(_) => PCB_REFERENCE_IMAGE_T,
         }
     }
 
@@ -60,13 +63,14 @@ impl Drawing {
             Drawing::Dimension(dimension) => dimension.text.layer,
             Drawing::Target(target) => target.layer,
             Drawing::TextBox(textbox) => textbox.layer,
+            Drawing::ReferenceImage(image) => image.layer,
         }
     }
 
     pub fn layer_set(&self) -> Lset {
         match self {
             Drawing::Shape(shape) => shape.layer_set(),
-            Drawing::Text(_) | Drawing::Dimension(_) | Drawing::Target(_) | Drawing::TextBox(_) => Lset::of(&[self.layer()]),
+            _ => Lset::of(&[self.layer()]),
         }
     }
 
@@ -77,6 +81,7 @@ impl Drawing {
             Drawing::Dimension(dimension) => dimension.text.uuid,
             Drawing::Target(target) => target.uuid,
             Drawing::TextBox(textbox) => textbox.uuid,
+            Drawing::ReferenceImage(image) => image.uuid,
         }
     }
 }

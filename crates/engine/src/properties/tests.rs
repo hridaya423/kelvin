@@ -233,6 +233,7 @@ fn a_barcode_orientation_rotates_it_about_its_own_position_by_the_difference() {
     set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(90.0)).unwrap();
     assert_eq!((barcode.pos.x, barcode.pos.y, barcode.angle), (5_000_000, 7_000_000, EdaAngle(30.0) + (EdaAngle(90.0) - EdaAngle(30.0))));
     let unchanged = barcode.clone();
-    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(barcode.angle.degrees())).unwrap();
+    let same = barcode.angle.degrees();
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(same)).unwrap();
     assert_eq!(barcode, unchanged);
 }

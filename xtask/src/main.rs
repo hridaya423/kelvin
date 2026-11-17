@@ -16,6 +16,7 @@ mod project;
 mod fab;
 mod netlist;
 mod sch;
+mod sch_scene;
 mod settings;
 mod pcb;
 mod connectivity;
@@ -37,6 +38,7 @@ fn main() -> ExitCode {
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
+        ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),

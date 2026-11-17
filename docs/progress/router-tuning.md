@@ -5,9 +5,13 @@ Build: `CARGO_TARGET_DIR=D:/kelvin/target-router-tuning TMP=D:/kelvin/tmp TEMP=D
 
 ## Status
 
-Part 1 is done. `dev` (router-placers, connectivity, engine-core) is merged in (`4736d3a`). Part 2 placers are done and tested. Next: the board-side length and delay adapter in `router/pns_kicad_iface/`.
+Part 1 and part 2 are done. `dev` (router-placers, connectivity, engine-core) is merged in (`4736d3a`).
 
-Gate, 2026-11-17, after the placers: `cargo test -p kelvin-engine -j 4` passes 608 lib tests and 12 + 6 + 3 + 0 integration tests, 0 failed, 0 warnings. `cargo check -p xtask` is clean. This stream's lib tests: `router::tests::diff_pair` 13, `meander` 11, `tuning_path` 8, `tuning_placers` 9.
+Gate, 2026-11-17, end of part 2:
+- `cargo test -p kelvin-engine -j 4`: 613 lib tests passed, 0 failed, 0 ignored; the other test binaries 12, 6, 3 and 0 passed; 0 warnings.
+- This stream's lib tests: `router::tests::diff_pair` 13, `meander` 11, `tuning_path` 8, `tuning_placers` 9, `kicad_tuning` 6 (47).
+- `cargo check -p xtask`: clean.
+- `cargo xtask pns-regressions`: 2 of 4 pass, the same two failures that router-placers recorded (`simple_drag_shove1`, `via_drag_walkaround1`: the drag does not start, as in KiCad 10).
 
 ## Done
 
@@ -44,11 +48,23 @@ Gate, 2026-11-17, after the placers: `cargo test -p kelvin-engine -j 4` passes 6
 - Tests `router/tests/tuning_placers.rs`, through `Router` on the mock interface: the diff-pair placer from two round pads in MarkObstacles, Walkaround and Shove (start, move, trace shape and gap, fix and commit); `find_dp_primitive_pair` messages and P-first ordering with the nearest coupled end; the meander placer to a target length (tuned, then the committed length equals the result); too long and a bad start item; the DP meander placer; the skew placer to a 2 mm skew.
 - Shared test files: `router/tests/mocks.rs` gains `MockRuleResolver::diff_pair` (field `dp_nets`) and a mock `calculate_routed_path_length` that sums the line lengths. `router/tests/diff_pair.rs` uses it in place of its own resolver.
 
-## Remaining (not router-placers)
+## Part 2 (board side)
 
-- The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board`, and the five `KicadIface` length hooks. In progress.
-- `test_pns_diff_pair_tuning_width.cpp` `DiffPairThroughViaSpansFullStack` and the two QA tests on their real fixture boards through `KicadIface`.
+- `router/pns_kicad_iface/length.rs`: `length_board` (`LengthBoard` from the board and `rules.use_height_for_length_calcs`, default true), `tuning_board_items` (a `LengthPad` per pad and a `LengthVia` per via; the via's `connected_pad` is the first of `ConnectivityData::connected_pads`), the five hooks (`StackupHeight`, `CalculateRoutedPathLength`, `CalculateRoutedPathDelay`, `CalculateLengthForDelay`, `CalculateDelayForShapeLineChain`) with `getLengthDelayCalculationItems`, and `KicadIface::get_length_calculation_item` (`LENGTH_DELAY_CALCULATION::GetLengthCalculationItem` with `CalculateViaLayers` over `ConnectivityData::is_connected_on_layer( …, { PCB_TRACE_T, PCB_ARC_T } )`).
+- `KicadIface` implements `get_effective_net_class` and `tuning_board_items`, and has `length_calculation()` and `tuning_items()`.
+- `pns_kicad_iface/pad_shapes.rs`: `effective_polygon` is now all of `PAD::TransformShapeToPolygon` without clearance for the accepted shapes (circle, oval, rectangle, trapezoid, round rectangle), with an `ErrorLoc` parameter. `sync_pad` passes `ErrorLoc::Outside` as before; the length records use `ErrorLoc::Inside`, as `GetEffectivePolygon` does.
+- `pcb/length_delay/tuning_profiles.rs`: `read_tuning_profiles` reads `tuning_profiles.tuning_profiles_impedance_geometric` from the project (`common/project/tuning_profiles.cpp`). The adapter feeds it to `LengthDelayCalculation`, and no longer rejects netclass tuning profiles.
+- The adapter no longer rejects generators. As `syncTrack`, `syncArc` and `syncVia` do for a generator that is not in edit, a generator member gets `MK_LOCKED`.
+- Tests `router/tests/kicad_tuning.rs` on the KiCad fixture boards: `TuningPathWalksThroughInlinePad` (terminals TP1 and R1, path over 90 % of the net), the routed length hook on that path, the board length of the net through `get_length_calculation_item`, the meander placer on a fixture track through the adapter, `DiffPairTuningStopsAtTrackWidthChanges` and `DiffPairThroughViaSpansFullStack` on `issue23550`, and the tuning-profile reader.
+
+## Left for router-board
+
+- Composite netclasses in `pns_kicad_iface/net_settings.rs` (`NET_SETTINGS::makeEffectiveNetclass`). `issue23550` assigns its pair nets to class `DP`, which lacks fields, so KiCad builds a composite class and the adapter returns `CompositeNetclass`. The two `issue23550` tests copy the missing fields from `Default` into `DP` in their copy of the project, which gives the values of KiCad's composite class. Remove that step in `load_issue23550` when the adapter builds composite classes.
+- A via that the router places and commits has no board item (`KicadIface::add_item` does not change the board), so it has no `LengthVia`. `getLengthDelayCalculationItems` skips such a via; the C++ would cast a null source item.
+- `tuning_board_items` in the adapter is built without connectivity, so `LengthVia::connected_pad` is empty there. Only `optimiseVias` reads it, and the routed-path hooks turn `OptimiseVias` off. A caller that computes board lengths with `OptimiseVias` (for example `BOARD::GetTrackLength`) passes the connectivity, as the `kicad_tuning` board-length test does.
+- `OPTIMIZER::Optimize( DIFF_PAIR* )` has no scenario test of its own; the diff-pair placer tests run it in Walkaround and Shove modes.
 - `BuildDefaultStackupList` is ported only for copper and dielectric items, which is all that `GetLayerDistance` reads.
+- Delay results are 0 on every fixture: none has a tuning profile with time-domain tuning. The reader and the profile maths are tested on hand-made data only.
 
 ## Decisions
 
@@ -72,6 +88,8 @@ Gate, 2026-11-17, after the placers: `cargo test -p kelvin-engine -j 4` passes 6
 - `MeanderedLine` is taken out of the placer for a move and stored back after it, so that `MeanderFit` can borrow the settings mutably beside the world.
 - The C++ `CommitRouting` returns early when the router is in `ROUTE_TRACK` and the placer has placed nothing. The placers test `has_placed_anything` before `commit_routing`, as the line placer does.
 - In `DP_MEANDER_PLACER::Move`, `getItem` on an index of -1 or on the last point reads past the chain in the C++ (undefined behaviour); only the start point is used. The port treats such an index as a segment and reads the start point of `GetSegment( index )`.
+- Missing JSON fields in a tuning profile read as 0, false or empty. The C++ `nlohmann::json` const `operator[]` on a missing key is undefined.
+- A pad's `LengthPad::effective_polygons` holds the one polygon for every enabled copper layer, because `GetEffectivePolygon` in the normal padstack mode returns the same polygon for any layer. A via's flashed shapes cover the layers of `PCB_VIA::GetLayerSet`.
 - `getDanglingAnchor` and `AllItemsInNet` order: the C++ `std::set<ITEM*>` orders by pointer; the port uses creation order (`BTreeSet<ItemId>`).
 
 ## Kept KiCad bugs

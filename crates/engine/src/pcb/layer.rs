@@ -1,0 +1,286 @@
+// Port of KiCad 10.0.8 include/layer_ids.h, common/lset.cpp and include/layer_range.h.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PcbLayerId(pub i32);
+
+pub const UNDEFINED_LAYER: PcbLayerId = PcbLayerId(-1);
+pub const F_CU: PcbLayerId = PcbLayerId(0);
+pub const B_CU: PcbLayerId = PcbLayerId(2);
+pub const IN1_CU: PcbLayerId = PcbLayerId(4);
+pub const IN15_CU: PcbLayerId = PcbLayerId(32);
+pub const IN30_CU: PcbLayerId = PcbLayerId(62);
+pub const F_MASK: PcbLayerId = PcbLayerId(1);
+pub const B_MASK: PcbLayerId = PcbLayerId(3);
+pub const F_SILKS: PcbLayerId = PcbLayerId(5);
+pub const B_SILKS: PcbLayerId = PcbLayerId(7);
+pub const F_ADHES: PcbLayerId = PcbLayerId(9);
+pub const B_ADHES: PcbLayerId = PcbLayerId(11);
+pub const F_PASTE: PcbLayerId = PcbLayerId(13);
+pub const B_PASTE: PcbLayerId = PcbLayerId(15);
+pub const DWGS_USER: PcbLayerId = PcbLayerId(17);
+pub const CMTS_USER: PcbLayerId = PcbLayerId(19);
+pub const ECO1_USER: PcbLayerId = PcbLayerId(21);
+pub const ECO2_USER: PcbLayerId = PcbLayerId(23);
+pub const EDGE_CUTS: PcbLayerId = PcbLayerId(25);
+pub const MARGIN: PcbLayerId = PcbLayerId(27);
+pub const B_CRTYD: PcbLayerId = PcbLayerId(29);
+pub const F_CRTYD: PcbLayerId = PcbLayerId(31);
+pub const B_FAB: PcbLayerId = PcbLayerId(33);
+pub const F_FAB: PcbLayerId = PcbLayerId(35);
+pub const RESCUE: PcbLayerId = PcbLayerId(37);
+pub const USER_1: PcbLayerId = PcbLayerId(39);
+pub const PCB_LAYER_ID_COUNT: i32 = 128;
+pub const MAX_CU_LAYERS: i32 = 32;
+
+impl PcbLayerId {
+    pub fn is_copper(self) -> bool {
+        self.0 >= 0 && self.0 & 1 == 0 && self.0 < PCB_LAYER_ID_COUNT
+    }
+
+    pub fn is_external_copper(self) -> bool {
+        self == F_CU || self == B_CU
+    }
+
+    pub fn is_back(self) -> bool {
+        matches!(self, B_CU | B_MASK | B_SILKS | B_ADHES | B_PASTE | B_CRTYD | B_FAB)
+    }
+
+    pub fn name(self) -> String {
+        let fixed = match self {
+            F_CU => "F.Cu",
+            B_CU => "B.Cu",
+            B_ADHES => "B.Adhes",
+            F_ADHES => "F.Adhes",
+            B_PASTE => "B.Paste",
+            F_PASTE => "F.Paste",
+            B_SILKS => "B.SilkS",
+            F_SILKS => "F.SilkS",
+            B_MASK => "B.Mask",
+            F_MASK => "F.Mask",
+            DWGS_USER => "Dwgs.User",
+            CMTS_USER => "Cmts.User",
+            ECO1_USER => "Eco1.User",
+            ECO2_USER => "Eco2.User",
+            EDGE_CUTS => "Edge.Cuts",
+            MARGIN => "Margin",
+            F_CRTYD => "F.CrtYd",
+            B_CRTYD => "B.CrtYd",
+            F_FAB => "F.Fab",
+            B_FAB => "B.Fab",
+            RESCUE => "Rescue",
+            _ if self.0 < 0 => "UNDEFINED",
+            _ if self.0 & 1 == 1 => return format!("User.{}", (self.0 - RESCUE.0) / 2),
+            _ => return format!("In{}.Cu", (self.0 - B_CU.0) / 2),
+        };
+        fixed.to_string()
+    }
+
+    pub fn name_to_layer(name: &str) -> Option<PcbLayerId> {
+        let fixed = [
+            F_CU, B_CU, F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, DWGS_USER, CMTS_USER,
+            ECO1_USER, ECO2_USER, EDGE_CUTS, MARGIN, F_CRTYD, B_CRTYD, F_FAB, B_FAB, RESCUE,
+        ];
+        if let Some(layer) = fixed.into_iter().find(|l| l.name() == name) {
+            return Some(layer);
+        }
+        if let Some(offset) = name.strip_prefix("User.").and_then(|n| n.parse::<i64>().ok()).filter(|n| *n > 0) {
+            return Some(PcbLayerId(USER_1.0 + (offset as i32 - 1) * 2));
+        }
+        if let Some(rest) = name.strip_prefix("In") {
+            let number = &rest[..rest.len().saturating_sub(3)];
+            if let Some(offset) = number.parse::<i64>().ok().filter(|n| *n > 0) {
+                return Some(PcbLayerId(IN1_CU.0 + (offset as i32 - 1) * 2));
+            }
+        }
+        None
+    }
+}
+
+/// `LAYER_RANGE( F_Cu, B_Cu, aCount )`: the copper stack from the front to the back.
+pub fn copper_stack(copper_layer_count: i32) -> Vec<PcbLayerId> {
+    let count = copper_layer_count.max(2);
+    let mut layers = vec![F_CU];
+    layers.extend((0..count - 2).map(|i| PcbLayerId(IN1_CU.0 + 2 * i)));
+    layers.push(B_CU);
+    layers
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Lset(pub u128);
+
+impl Lset {
+    pub const EMPTY: Lset = Lset(0);
+
+    pub fn of(layers: &[PcbLayerId]) -> Lset {
+        let mut set = Lset(0);
+        for layer in layers {
+            set.set(*layer);
+        }
+        set
+    }
+
+    pub fn contains(self, layer: PcbLayerId) -> bool {
+        layer.0 >= 0 && layer.0 < PCB_LAYER_ID_COUNT && self.0 & (1u128 << layer.0) != 0
+    }
+
+    pub fn set(&mut self, layer: PcbLayerId) -> &mut Lset {
+        if layer.0 >= 0 && layer.0 < PCB_LAYER_ID_COUNT {
+            self.0 |= 1u128 << layer.0;
+        }
+        self
+    }
+
+    pub fn reset(&mut self, layer: PcbLayerId) -> &mut Lset {
+        if layer.0 >= 0 && layer.0 < PCB_LAYER_ID_COUNT {
+            self.0 &= !(1u128 << layer.0);
+        }
+        self
+    }
+
+    pub fn count(self) -> u32 {
+        self.0.count_ones()
+    }
+
+    pub fn any(self) -> bool {
+        self.0 != 0
+    }
+
+    pub fn and(self, other: Lset) -> Lset {
+        Lset(self.0 & other.0)
+    }
+
+    pub fn or(self, other: Lset) -> Lset {
+        Lset(self.0 | other.0)
+    }
+
+    pub fn without(self, other: Lset) -> Lset {
+        Lset(self.0 & !other.0)
+    }
+
+    pub fn all_cu_mask(copper_layer_count: i32) -> Lset {
+        Lset::of(&copper_stack(copper_layer_count))
+    }
+
+    pub fn all_cu() -> Lset {
+        Lset::all_cu_mask(MAX_CU_LAYERS)
+    }
+
+    pub fn internal_cu() -> Lset {
+        Lset::all_cu().without(Lset::of(&[F_CU, B_CU]))
+    }
+
+    pub fn copper_only(self) -> Lset {
+        self.and(Lset::all_cu())
+    }
+
+    pub fn user_defined_layers() -> Lset {
+        let mut set = Lset(0);
+        let mut layer = USER_1.0;
+        while layer < PCB_LAYER_ID_COUNT {
+            set.set(PcbLayerId(layer));
+            layer += 2;
+        }
+        set
+    }
+
+    pub fn seq(self) -> Vec<PcbLayerId> {
+        (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).filter(|l| self.contains(*l)).collect()
+    }
+
+    pub fn seq_of(self, order: &[PcbLayerId]) -> Vec<PcbLayerId> {
+        order.iter().copied().filter(|l| self.contains(*l)).collect()
+    }
+
+    /// The copper layers in stack order: F.Cu, In1.Cu .. In30.Cu, B.Cu.
+    pub fn cu_stack(self) -> Vec<PcbLayerId> {
+        let mut layers = Vec::new();
+        if self.contains(F_CU) {
+            layers.push(F_CU);
+        }
+        let mut layer = IN1_CU.0;
+        while layer < PCB_LAYER_ID_COUNT {
+            if self.contains(PcbLayerId(layer)) {
+                layers.push(PcbLayerId(layer));
+            }
+            layer += 2;
+        }
+        if self.contains(B_CU) {
+            layers.push(B_CU);
+        }
+        layers
+    }
+
+    pub fn tech_and_user_ui_order(self) -> Vec<PcbLayerId> {
+        let mut layers = self.seq_of(&[
+            F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER,
+            EDGE_CUTS, MARGIN, F_CRTYD, B_CRTYD, F_FAB, B_FAB,
+        ]);
+        let mut layer = USER_1.0;
+        while layer < PCB_LAYER_ID_COUNT {
+            if self.contains(PcbLayerId(layer)) {
+                layers.push(PcbLayerId(layer));
+            }
+            layer += 2;
+        }
+        layers
+    }
+
+    /// The first set layer, or `UNDEFINED_LAYER`.
+    pub fn first(self) -> PcbLayerId {
+        if self.0 == 0 { UNDEFINED_LAYER } else { PcbLayerId(self.0.trailing_zeros() as i32) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerType {
+    Undefined,
+    Signal,
+    Power,
+    Mixed,
+    Jumper,
+    Aux,
+    Front,
+    Back,
+}
+
+impl LayerType {
+    pub fn parse(text: &str) -> LayerType {
+        match text {
+            "signal" => LayerType::Signal,
+            "power" => LayerType::Power,
+            "mixed" => LayerType::Mixed,
+            "jumper" => LayerType::Jumper,
+            "auxiliary" => LayerType::Aux,
+            "front" => LayerType::Front,
+            "back" => LayerType::Back,
+            _ => LayerType::Undefined,
+        }
+    }
+
+    pub fn show(self) -> &'static str {
+        match self {
+            LayerType::Power => "power",
+            LayerType::Mixed => "mixed",
+            LayerType::Jumper => "jumper",
+            LayerType::Aux => "auxiliary",
+            LayerType::Front => "front",
+            LayerType::Back => "back",
+            LayerType::Signal | LayerType::Undefined => "signal",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_stacks_match_kicad() {
+        assert_eq!(PcbLayerId(4).name(), "In1.Cu");
+        assert_eq!(PcbLayerId(41).name(), "User.2");
+        assert_eq!(PcbLayerId::name_to_layer("In2.Cu"), Some(PcbLayerId(6)));
+        assert_eq!(PcbLayerId::name_to_layer("User.1"), Some(USER_1));
+        assert_eq!(copper_stack(4), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
+        assert_eq!(Lset::all_cu_mask(4).cu_stack(), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
+    }
+}

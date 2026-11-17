@@ -164,7 +164,7 @@ fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<Pc
 }
 
 /// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
-fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
+pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     if a == b {
         return false;
     }

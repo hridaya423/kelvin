@@ -1,6 +1,6 @@
 # Stream: app-wire
 
-Branch `t3/kelvin-app-wire`. Build directory `D:/kelvin/target-shell`. Every cargo command runs alone with `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`.
+Branch `t3/kelvin-app-wire`. Build directory `C:/kelvin-build/target-app-wire`, release profile only, tests too (the orchestrator's rule of 19:08; `D:/kelvin/target-shell` is the old one, kept). Every cargo command runs alone with `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`. Snapshots and scratch data stay on drive D.
 
 Brief: `docs/briefs/app-wire.md`.
 

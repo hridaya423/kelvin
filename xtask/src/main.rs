@@ -13,6 +13,7 @@ mod cli;
 mod core;
 mod drawing_sheet;
 mod erc;
+mod import_compare;
 mod legacy_lib;
 mod project;
 mod fab;
@@ -76,6 +77,7 @@ fn main() -> ExitCode {
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["pns-regressions"] => pns::regressions(),
+        ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),

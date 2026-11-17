@@ -116,7 +116,7 @@ pub struct Zone {
 
 impl Zone {
     /// `ZONE( aParent )` with `ZONE_SETTINGS()` exported into it, then the resets of `parseZONE`.
-    pub(crate) fn new() -> Zone {
+    pub fn new() -> Zone {
         let min_thickness = mm_to_iu(0.25);
         Zone {
             net: -1,

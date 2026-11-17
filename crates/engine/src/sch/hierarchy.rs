@@ -273,7 +273,7 @@ fn build_sheet_list(schematic: &Schematic) -> Vec<SheetPath> {
 fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_path: &KiidPath, list: &mut Vec<SheetPath>) {
     let mut sheets: Vec<(&Sheet, usize)> =
         schematic.screens[screen].screen.sheets().zip(schematic.sheet_screens[screen].iter().copied()).collect();
-    sheets.sort_by(|(a, _), (b, _)| (a.position.x, a.position.y, a.uuid).cmp(&(b.position.x, b.position.y, b.uuid)));
+    sheets.sort_by_key(|(sheet, _)| (sheet.position.x, sheet.position.y, sheet.uuid));
     for (sheet, child_screen) in sheets {
         if sheet.file_name() == parent_file {
             continue;

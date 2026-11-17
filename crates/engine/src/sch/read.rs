@@ -78,7 +78,8 @@ pub fn strtol(text: &str) -> i32 {
     value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// `parseInternalUnits`.
+/// `parseInternalUnits`, with KiCad's literal for the coordinate limit.
+#[allow(clippy::approx_constant)]
 pub fn iu_arg(list: &List<'_>, index: usize) -> R<i32> {
     let limit = i32::MAX as f64 * 0.7071;
     Ok(ki_round((f64_arg(list, index)? * IU_PER_MM).clamp(-limit, limit)))

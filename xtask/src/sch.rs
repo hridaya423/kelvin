@@ -62,7 +62,13 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
         .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
         .collect();
     if !stock.is_empty() {
-        println!("stock libraries: {} files read and written in {:.2} s", stock.len(), time_libraries(&stock).as_secs_f64());
+        let (read, write) = time_libraries(&stock);
+        println!(
+            "stock libraries: {} files read in {:.2} s and written in {:.2} s",
+            stock.len(),
+            read.as_secs_f64(),
+            write.as_secs_f64()
+        );
     }
     for (path, reason) in &different {
         println!("DIFF {path}: {reason}");
@@ -97,16 +103,17 @@ pub fn write_one(path: &Path) -> ExitCode {
     }
 }
 
-/// The time to read and write the files once, with the file contents already in memory.
-fn time_libraries(files: &[PathBuf]) -> Duration {
+/// The time to read the files once and to write them once, with the file contents already in memory.
+fn time_libraries(files: &[PathBuf]) -> (Duration, Duration) {
     let sources: Vec<String> = files.iter().filter_map(|path| fs::read_to_string(path).ok()).collect();
     let start = Instant::now();
-    for source in &sources {
-        if let Ok(lib) = sch::parse_symbol_lib(source) {
-            sch::write_symbol_lib(&lib);
-        }
+    let libs: Vec<sch::SymbolLib> = sources.iter().filter_map(|source| sch::parse_symbol_lib(source).ok()).collect();
+    let read = start.elapsed();
+    let start = Instant::now();
+    for lib in &libs {
+        sch::write_symbol_lib(lib);
     }
-    start.elapsed()
+    (read, start.elapsed())
 }
 
 fn stock_libraries() -> Vec<PathBuf> {
@@ -219,10 +226,10 @@ fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String
     }
     for pro in candidates {
         let schematic = projects.0.entry(pro.clone()).or_insert_with(|| editor_project(&pro));
-        if let Some(schematic) = schematic {
-            if let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path) {
-                return Ok(sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)));
-            }
+        if let Some(schematic) = schematic
+            && let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path)
+        {
+            return Ok(sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)));
         }
     }
     let schematic = sch::load_schematic(path, "").map_err(|error| error.to_string())?;

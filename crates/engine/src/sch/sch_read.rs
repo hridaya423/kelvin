@@ -607,10 +607,10 @@ impl SchReader {
                 "at" => {
                     sheet.constrain_on_edge(&mut pin, xy_arg(child, 0)?);
                     let side = match f64_arg(child, 2)? {
-                        a if a == 0.0 => SheetSide::Right,
-                        a if a == 90.0 => SheetSide::Top,
-                        a if a == 180.0 => SheetSide::Left,
-                        a if a == 270.0 => SheetSide::Bottom,
+                        0.0 => SheetSide::Right,
+                        90.0 => SheetSide::Top,
+                        180.0 => SheetSide::Left,
+                        270.0 => SheetSide::Bottom,
                         _ => return Err(parse_err(child.span.start, "Expecting 0, 90, 180, or 270")),
                     };
                     sheet.set_side(&mut pin, side);

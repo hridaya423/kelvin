@@ -35,25 +35,15 @@ pub struct SaveContext {
 }
 
 impl SaveContext {
-    /// The screen saved as the root of a schematic of its own: instances under other roots keep their project names.
+    /// The screen saved as the only top-level sheet of a schematic without a project file, whose project name is empty.
     pub fn root(screen: &Screen) -> SaveContext {
         let root = KiidPath(vec![screen.uuid]);
         let mut sheet_paths = vec![root.clone()];
         sheet_paths.extend(screen.sheets().map(|sheet| KiidPath(vec![screen.uuid, sheet.uuid])));
-        let project_name = screen
-            .items
-            .iter()
-            .find_map(|item| match item {
-                SchItem::Symbol(symbol) => {
-                    symbol.instances.iter().find(|i| i.path.0.first() == Some(&screen.uuid)).map(|i| i.project_name.clone())
-                }
-                _ => None,
-            })
-            .unwrap_or_default();
         SaveContext {
             ordinal_path: Some(root),
             current_project_keys: vec![screen.uuid],
-            project_name,
+            project_name: String::new(),
             sheet_paths,
             root_page: screen.root_page.clone(),
             embedded: Some((screen.embedded_fonts.unwrap_or(false), screen.embedded_files.clone())),

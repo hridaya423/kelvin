@@ -2,13 +2,14 @@
 
 use crate::geom::V2;
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, Footprint};
-use crate::pcb::layer::{B_CU, F_CU, Lset, PcbLayerId};
-use crate::pcb::padstack::{PadstackMode, Teardrop};
+use crate::pcb::layer::{F_CU, Lset, PcbLayerId};
+use crate::pcb::padstack::Teardrop;
 use crate::pcb::track::Via;
 use crate::pcb::trigo::{EdaAngle, calc_arc_center};
 
 use super::access::*;
 use super::core::Accessor;
+use super::{acc_padstack, via_validators};
 use super::item::{Cx, ItemMut, ItemRef};
 use super::value::Value;
 
@@ -520,51 +521,51 @@ fn mode_to(value: i32) -> Option<bool> {
     }
 }
 
-const NO_BACKDRILL: &str = "backdrill and post-machining of vias: the via model keeps them in secondary and tertiary drills that need PCB_VIA::GetBackdrillMode and the post-machining accessors";
-
 fn pcb_via(name: &str) -> Option<Accessor> {
     match name {
         "Automatically Update Net" => read_write(|_, i| Ok(Value::Bool(!via_of(i).is_free)), |_, i, v| {
             via_mut(i).is_free = !boolean(v);
             Ok(())
         }),
-        "Diameter" => partial(
+        "Diameter" => read_write(
             |_, i| Ok(Value::Int(via_of(i).padstack.copper_layer(F_CU).shape.size.x)),
             |_, i, v| {
                 let width = int(v);
-                let padstack = &mut via_mut(i).padstack;
-                let layers: Vec<PcbLayerId> = padstack.copper_props.keys().copied().collect();
-                for layer in layers {
-                    padstack.copper_layer_mut(layer).shape.size = V2 { x: width, y: width };
-                }
+                via_mut(i).padstack.set_size(V2 { x: width, y: width }, F_CU);
                 Ok(())
             },
-            "the via diameter validator that needs the board's design rules",
         ),
-        "Hole" => partial(
-            |_, i| Ok(Value::Int(via_of(i).padstack.drill.size.x)),
+        "Hole" => read_write(
+            |_, i| Ok(Value::Int(via_of(i).drill_value())),
             |_, i, v| {
                 let drill = int(v);
                 via_mut(i).padstack.drill.size = V2 { x: drill, y: drill };
                 Ok(())
             },
-            "the default drill of the via's net class when the drill is undefined, and the drill validator",
         ),
-        "Layer Top" => partial(
+        "Layer Top" => read_write(
             |_, i| Ok(Value::Enum(via_of(i).padstack.drill.start.0)),
-            |_, i, v| {
-                via_mut(i).padstack.drill.start = PcbLayerId(int(v));
+            |cx, i, v| {
+                let layer = PcbLayerId(int(v));
+                let via = via_mut(i);
+                if layer != via.padstack.drill.end {
+                    via.padstack.drill.start = layer;
+                    via.sanitize_layers(via_validators::copper_layer_count(cx));
+                }
                 Ok(())
             },
-            "the start layer validator",
         ),
-        "Layer Bottom" => partial(
+        "Layer Bottom" => read_write(
             |_, i| Ok(Value::Enum(via_of(i).padstack.drill.end.0)),
-            |_, i, v| {
-                via_mut(i).padstack.drill.end = PcbLayerId(int(v));
+            |cx, i, v| {
+                let layer = PcbLayerId(int(v));
+                let via = via_mut(i);
+                if layer != via.padstack.drill.start {
+                    via.padstack.drill.end = layer;
+                    via.sanitize_layers(via_validators::copper_layer_count(cx));
+                }
                 Ok(())
             },
-            "the end layer validator",
         ),
         "Via Type" => read_write(
             |_, i| Ok(Value::Enum(match via_of(i).via_type {
@@ -615,23 +616,7 @@ fn pcb_via(name: &str) -> Option<Accessor> {
             via_mut(i).padstack.drill.is_filled = mode_to(int(v));
             Ok(())
         }),
-        "Backdrill Mode"
-        | "Bottom Backdrill Size"
-        | "Bottom Backdrill Must-Cut"
-        | "Top Backdrill Size"
-        | "Top Backdrill Must-Cut"
-        | "Front Post-machining"
-        | "Front Post-machining Size"
-        | "Front Post-machining Depth"
-        | "Front Post-machining Angle"
-        | "Back Post-machining"
-        | "Back Post-machining Size"
-        | "Back Post-machining Depth"
-        | "Back Post-machining Angle" => None,
-        _ => {
-            let _ = (NO_BACKDRILL, PadstackMode::Normal, B_CU);
-            None
-        }
+        name => acc_padstack::backdrill(name).or_else(|| acc_padstack::via_post_machining(name)),
     }
 }
 

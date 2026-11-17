@@ -4,11 +4,14 @@ use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
 use crate::pcb::layer::F_CU;
 use crate::pcb::dimension::{ArrowDirection, DimUnits, Dimension, DimensionKind};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
-use crate::pcb::padstack::{DrillShape, PadShape};
+use crate::geom::V2;
+use crate::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
+use crate::pcb::units::{ki_round, mm_to_iu};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::zone::{IslandRemovalMode, PlacementSource, Zone, ZoneConnection, ZoneFillMode};
 
 use super::access::*;
+use super::acc_padstack;
 use super::core::Accessor;
 use super::item::{ItemMut, ItemRef};
 use super::value::Value;
@@ -93,7 +96,42 @@ fn drill_shape_from(value: i32) -> DrillShape {
     [DrillShape::Undefined, DrillShape::Circle, DrillShape::Oblong][value as usize]
 }
 
-const PAD_PADSTACK: &str = "pad shapes of padstacks that are not of the normal mode and the pad's custom primitives";
+fn unconnected_mode_value(mode: UnconnectedLayerMode) -> i32 {
+    match mode {
+        UnconnectedLayerMode::KeepAll => 0,
+        UnconnectedLayerMode::StartEndOnly => 1,
+        UnconnectedLayerMode::RemoveAll => 2,
+        UnconnectedLayerMode::RemoveExceptStartAndEnd => 3,
+    }
+}
+
+fn unconnected_mode_from(value: i32) -> UnconnectedLayerMode {
+    match value {
+        1 => UnconnectedLayerMode::StartEndOnly,
+        2 => UnconnectedLayerMode::RemoveAll,
+        3 => UnconnectedLayerMode::RemoveExceptStartAndEnd,
+        _ => UnconnectedLayerMode::KeepAll,
+    }
+}
+
+/// `PAD::SetFrontShape`: a pad that becomes roundable gets the IPC default rounding.
+fn set_front_shape(pad: &mut Pad, shape: PadShape) {
+    let roundable = |pad: &Pad| matches!(pad.shape(F_CU), PadShape::RoundRect | PadShape::ChamferedRect);
+    let was_roundable = roundable(pad);
+    pad.padstack.copper_layer_mut(F_CU).shape.shape = shape;
+    if !was_roundable && roundable(pad) {
+        let size = pad.size(F_CU);
+        let min_size = f64::from(size.x.min(size.y));
+        let radius = f64::from(mm_to_iu(0.25)).min(min_size * 0.25);
+        pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = radius / min_size;
+    }
+}
+
+/// `PAD::SetFrontRoundRectRadiusRatio`.
+fn set_front_round_rect_radius_ratio(pad: &mut Pad, ratio: f64) {
+    let clamped = if ratio < 0.0 { 0.0 } else if 0.5 < ratio { 0.5 } else { ratio };
+    pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = clamped;
+}
 
 fn pad(name: &str) -> Option<Accessor> {
     match name {
@@ -105,14 +143,10 @@ fn pad(name: &str) -> Option<Accessor> {
             pad_mut(i).set_attribute(attrib_from(int(v)));
             Ok(())
         }),
-        "Pad Shape" => partial(
-            |_, i| Ok(Value::Enum(pad_shape_value(pad_of(i).shape(F_CU)))),
-            |_, i, v| {
-                pad_mut(i).padstack.copper_layer_mut(F_CU).shape.shape = pad_shape_from(int(v));
-                Ok(())
-            },
-            PAD_PADSTACK,
-        ),
+        "Pad Shape" => read_write(|_, i| Ok(Value::Enum(pad_shape_value(pad_of(i).shape(F_CU)))), |_, i, v| {
+            set_front_shape(pad_mut(i), pad_shape_from(int(v)));
+            Ok(())
+        }),
         "Pad Number" => read_write(|_, i| Ok(Value::Str(pad_of(i).number.clone())), |_, i, v| {
             pad_mut(i).number = string(v);
             Ok(())
@@ -125,21 +159,45 @@ fn pad(name: &str) -> Option<Accessor> {
             pad_mut(i).pin_type = string(v);
             Ok(())
         }),
-        "Size X" => partial(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).x)), |_, i, v| {
-            pad_mut(i).padstack.copper_layer_mut(F_CU).shape.size.x = int(v);
+        "Size X" => read_write(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).x)), |_, i, v| {
+            let x = int(v);
+            if x > 0 {
+                let pad = pad_mut(i);
+                let y = if pad.shape(F_CU) == PadShape::Circle { x } else { pad.size(F_CU).y };
+                pad.padstack.set_size(V2 { x, y }, F_CU);
+            }
             Ok(())
-        }, PAD_PADSTACK),
-        "Size Y" => partial(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).y)), |_, i, v| {
-            pad_mut(i).padstack.copper_layer_mut(F_CU).shape.size.y = int(v);
+        }),
+        "Size Y" => read_write(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).y)), |_, i, v| {
+            let y = int(v);
+            if y > 0 {
+                let pad = pad_mut(i);
+                let x = if pad.shape(F_CU) == PadShape::Circle { y } else { pad.size(F_CU).x };
+                pad.padstack.set_size(V2 { x, y }, F_CU);
+            }
             Ok(())
-        }, PAD_PADSTACK),
-        "Corner Radius Ratio" => partial(
+        }),
+        "Corner Radius Ratio" => read_write(
             |_, i| Ok(Value::Double(pad_of(i).padstack.copper_layer(F_CU).shape.round_rect_radius_ratio)),
             |_, i, v| {
-                pad_mut(i).padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = double(v);
+                set_front_round_rect_radius_ratio(pad_mut(i), double(v));
                 Ok(())
             },
-            "the clamp of PAD::SetFrontRoundRectRadiusRatio and the radius ratio of chamfered pads",
+        ),
+        "Corner Radius Size" => read_write(
+            |_, i| {
+                let pad = pad_of(i);
+                let size = pad.size(F_CU);
+                let ratio = pad.padstack.copper_layer(F_CU).shape.round_rect_radius_ratio;
+                Ok(Value::Int(ki_round(ratio * f64::from(size.x.min(size.y)))))
+            },
+            |_, i, v| {
+                let pad = pad_mut(i);
+                let size = pad.size(F_CU);
+                let ratio = f64::from(int(v)) / f64::from(size.x.min(size.y));
+                set_front_round_rect_radius_ratio(pad, ratio);
+                Ok(())
+            },
         ),
         "Hole Shape" => read_write(|_, i| Ok(Value::Enum(drill_shape_value(pad_of(i).padstack.drill.shape))), |_, i, v| {
             pad_mut(i).padstack.drill.shape = drill_shape_from(int(v));
@@ -195,6 +253,20 @@ fn pad(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
+        "Copper Layers" => read_write(
+            |_, i| Ok(Value::Enum(unconnected_mode_value(pad_of(i).padstack.unconnected_layer_mode))),
+            |_, i, v| {
+                pad_mut(i).padstack.unconnected_layer_mode = unconnected_mode_from(int(v));
+                Ok(())
+            },
+        ),
+        "Thermal Relief Spoke Angle" => read_write(
+            |_, i| Ok(Value::Double(pad_of(i).padstack.thermal_spoke_angle(F_CU).degrees())),
+            |_, i, v| {
+                pad_mut(i).padstack.set_thermal_spoke_angle(EdaAngle(double(v)), F_CU);
+                Ok(())
+            },
+        ),
         "Thermal Relief Gap" => read_write(
             |_, i| Ok(Value::OptInt(pad_of(i).padstack.copper_layer(F_CU).thermal_gap)),
             |_, i, v| {
@@ -202,7 +274,7 @@ fn pad(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        _ => None,
+        name => acc_padstack::backdrill(name).or_else(|| acc_padstack::pad_post_machining(name)),
     }
 }
 

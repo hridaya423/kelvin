@@ -2,6 +2,7 @@
 
 pub mod acc_board;
 pub mod acc_eda;
+pub mod acc_padstack;
 pub mod acc_pcb;
 pub mod acc_sch;
 pub mod access;
@@ -12,6 +13,7 @@ pub mod pred;
 pub mod tables;
 pub mod units;
 pub mod value;
+pub mod via_validators;
 pub mod walk;
 
 pub use core::{Class, Listed, Property};

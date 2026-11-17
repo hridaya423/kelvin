@@ -6,7 +6,11 @@ Stream `properties-2`, branch `t3/port-properties-2`. Brief: `docs/briefs/proper
 
 Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 163 after the padstack group, 84 after tables, text box, tuning pattern and dimensions, 26 after the schematic symbol, pin, library symbol, image, label, bus entry, line, shape and field groups.
 
-Schematic sweep, files up to 40,000 bytes (`KELVIN_SWEEP_MAX_BYTES=40000`): 274 files, 17,540 items, 226,420 reads, 175,370 sets, 0 get or set errors, 0 read-back differences, 0 not-ported reads, 346 known KiCad non-identity sets, 147 validator rejections of the value read (the `SchShape` corner radius of a rectangle with a negative width, as KiCad's validator does), 2 byte differences (`SCH_TEXT` and `SCH_FIELD` `Text Size`, since listed as known). The two files `qa/data/pcbnew/issue24543` and `issue24544` do not load as schematics. Files over 40,000 bytes are not swept yet: the debug build needs minutes per 190 KB file. The pcb sweep ran earlier with 0 errors after the known non-identities were listed.
+Full sweep, release build, files up to 8,000,000 bytes (`properties-sweep`; the sweep reloads the document once per touched property, so the four boards over 8 MB are skipped: `jetson-agx-thor-baseboard` and three more):
+
+- Schematics: 422 files (2 do not load: `qa/data/pcbnew/issue24543` and `issue24544` are format 20260508, newer than KiCad 10.0.8), 287,197 items, 3,694,887 reads, 2,831,665 sets, 0 get or set errors, 0 read-back differences, 0 byte differences, 0 not-ported reads, 655 known KiCad non-identity sets, 1,239 validator rejections of the value read (the `SchShape` corner radius of a rectangle with a negative width, as KiCad's validator does).
+- Symbol libraries: 44 files, 27,616 items, 370,280 reads, 314,838 sets, 0 errors, 0 differences, 81 known sets, 481 validator rejections (same cause).
+- Boards: see the pcb line below.
 
 ## Done
 

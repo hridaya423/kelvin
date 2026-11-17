@@ -1,39 +1,54 @@
+pub mod arc_chord_params;
+pub mod bezier_curves;
+pub mod box2;
+pub mod box2_minmax;
+pub mod circle;
 pub mod clipper;
+pub mod convert_basic_shapes_to_polygon;
+pub mod convex_hull;
+pub mod corner_operations;
+pub mod corner_strategy;
+pub mod direction45;
+pub mod distribute;
+pub mod eda_angle;
+pub mod ellipse;
+pub mod geometry_utils;
+pub mod half_line;
+pub mod intersection;
+pub mod line;
+pub mod matrix3x3;
+pub mod mmh3_hash;
+pub mod nearest;
+pub mod oval;
+pub mod point_types;
+pub mod poly_containment_index;
+pub mod polygon_triangulation;
+pub mod roundrect;
+pub mod rtree;
+pub mod seg;
+pub mod shape;
+pub mod shape_arc;
+pub mod shape_circle;
+pub mod shape_collisions;
+pub mod shape_compound;
+pub mod shape_line_chain;
+pub mod shape_line_chain_base;
+pub mod shape_nearest_points;
+pub mod shape_poly_set;
+pub mod shape_rect;
+pub mod shape_segment;
+pub mod shape_simple;
+pub mod shape_utils;
+pub mod stl_sort;
+pub mod transform;
+pub mod trigo;
+pub mod util;
+pub mod vector2d;
+pub mod vector3;
+pub mod vector_utils;
+pub mod vertex_set;
 
-use std::ops::{Add, Neg, Sub};
+pub use vector2d::{V2, V2D, V2L};
 
-/// A point or a vector in KiCad internal units: 1 nm on a board, 100 nm in a schematic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
-pub struct V2 {
-    pub x: i32,
-    pub y: i32,
-}
-
-impl V2 {
-    pub const ZERO: V2 = V2 { x: 0, y: 0 };
-
-    pub const fn new(x: i32, y: i32) -> V2 {
-        V2 { x, y }
-    }
-}
-
-impl Add for V2 {
-    type Output = V2;
-    fn add(self, other: V2) -> V2 {
-        V2::new(self.x + other.x, self.y + other.y)
-    }
-}
-
-impl Sub for V2 {
-    type Output = V2;
-    fn sub(self, other: V2) -> V2 {
-        V2::new(self.x - other.x, self.y - other.y)
-    }
-}
-
-impl Neg for V2 {
-    type Output = V2;
-    fn neg(self) -> V2 {
-        V2::new(-self.x, -self.y)
-    }
-}
+#[cfg(test)]
+mod tests;

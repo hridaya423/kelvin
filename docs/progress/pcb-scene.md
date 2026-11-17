@@ -99,7 +99,7 @@ Layer order: KiCad's rendering order for the active layer (`pcb_draw_panel_gal.c
 
 ### Build time
 
-BUILD_TIME_PENDING
+Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200, Kelvin palette, at 9aba7db): parse 0.68 s; `BoardScene::build` 2.5 to 3.2 s over three runs; 2,538,057 primitives in 99 scene layers; first GPU render 1.3 to 2.1 s. `pic_programmer`: build 45 ms, 44,702 primitives. A full build is too slow for every frame on a large board: app-wire builds once per board and then uses the incremental calls above.
 
 ## Results
 

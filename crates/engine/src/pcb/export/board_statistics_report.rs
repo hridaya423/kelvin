@@ -308,7 +308,7 @@ fn min_track_clearance(board: &Board) -> i32 {
 }
 
 /// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`.
-fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
+pub fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
     let shapes: Vec<_> = footprint
         .drawings
         .iter()

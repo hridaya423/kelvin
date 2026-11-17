@@ -183,7 +183,7 @@ impl Zone {
     }
 
     /// `ZONE::IsIsland`: every filled polygon of a zone without a net is an island.
-    fn is_island(&self, layer: PcbLayerId, index: usize) -> bool {
+    pub fn is_island(&self, layer: PcbLayerId, index: usize) -> bool {
         self.net < 1 || self.fills.get(&layer).is_some_and(|fill| fill.islands.contains(&index))
     }
 

@@ -96,7 +96,7 @@ fn build_via_testpoints(pcb: &Board, records: &mut Vec<D356Record>) {
             netname: pcb.net_name(via.net).to_string(),
             refdes: "VIA".to_string(),
             midpoint: true,
-            drill: via.drill_value(),
+            drill: via.drill_value(&pcb.legacy, pcb.net_name(via.net)),
             ..D356Record::default()
         };
         let (top_layer, bottom_layer) = via.layer_pair();

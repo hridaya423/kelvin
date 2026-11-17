@@ -5,7 +5,8 @@ use std::path::Path;
 
 use crate::pcb::board::Board;
 use crate::pcb::layer::*;
-use crate::pcb::pad::{PadAttrib, PadShape};
+use crate::pcb::pad::PadAttrib;
+use crate::pcb::padstack::PadShape;
 use crate::pcb::padstack::PadstackMode;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::{ki_round, IU_PER_MILS};

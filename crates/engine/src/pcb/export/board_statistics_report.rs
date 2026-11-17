@@ -635,7 +635,7 @@ fn format_report(data: &BoardStatisticsData, board: &Board, units: Units, projec
     report.push_str(&format!("- Board stackup thickness: {}\n\n", distance(data.board_thickness)));
     report.push_str(&format!("- Front footprint area: {}\n", area(data.front_footprint_courtyard_area)));
     report.push_str(&format!("- Back footprint area: {}\n", area(data.back_footprint_courtyard_area)));
-    let density = |v: f64| if data.has_outline { format!("{v:.2} %") } else { "unknown".to_string() };
+    let density = |v: f64| if data.has_outline { format!("{} %", msvc_fixed2(v)) } else { "unknown".to_string() };
     report.push_str(&format!("- Front component density: {}\n", density(data.front_footprint_density)));
     report.push_str(&format!("- Back component density: {}\n", density(data.back_footprint_density)));
     report.push_str("Pads\n----\n");
@@ -681,6 +681,14 @@ fn format_report(data: &BoardStatisticsData, board: &Board, units: Units, projec
     }
     append_table(&rows, false, &mut report);
     report
+}
+
+fn msvc_fixed2(v: f64) -> String {
+    match (v.is_nan(), v.is_sign_negative()) {
+        (true, true) => "-nan(ind)".to_string(),
+        (true, false) => "nan".to_string(),
+        _ => format!("{v:.2}"),
+    }
 }
 
 enum Json {
@@ -775,8 +783,8 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
         ("width".into(), outline_only(distance(data.board_width))),
         ("height".into(), outline_only(distance(data.board_height))),
         ("area".into(), outline_only(area(data.board_area))),
-        ("front_component_density".into(), outline_only(s(format!("{:.2}", data.front_footprint_density)))),
-        ("back_component_density".into(), outline_only(s(format!("{:.2}", data.back_footprint_density)))),
+        ("front_component_density".into(), outline_only(s(msvc_fixed2(data.front_footprint_density)))),
+        ("back_component_density".into(), outline_only(s(msvc_fixed2(data.back_footprint_density)))),
         ("front_copper_area".into(), area(data.front_copper_area)),
         ("back_copper_area".into(), area(data.back_copper_area)),
         ("min_track_clearance".into(), distance(data.min_clearance_track_to_track)),
@@ -785,8 +793,8 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
         ("board_thickness".into(), distance(data.board_thickness)),
         ("front_footprint_area".into(), area(data.front_footprint_courtyard_area)),
         ("back_footprint_area".into(), area(data.back_footprint_courtyard_area)),
-        ("front_footprint_density".into(), outline_only(s(format!("{:.2}", data.front_footprint_density)))),
-        ("back_footprint_density".into(), outline_only(s(format!("{:.2}", data.back_footprint_density)))),
+        ("front_footprint_density".into(), outline_only(s(msvc_fixed2(data.front_footprint_density)))),
+        ("back_footprint_density".into(), outline_only(s(msvc_fixed2(data.back_footprint_density)))),
     ]);
     let mut pads: Vec<(String, Json)> =
         data.pad_entries.iter().map(|e| (jsonize(e.title, false), Json::Int(e.quantity as i64))).collect();

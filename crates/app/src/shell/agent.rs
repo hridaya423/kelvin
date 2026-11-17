@@ -95,7 +95,6 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
                 .pt(12.0)
                 .gap(8.0)
                 .items_center()
-                .child(text("The preview is drawn on the board.").font(ty::LABEL).color(c.ink_muted).shrink())
                 .child(spacer())
                 .child(button(c, "reject", "Reject", s.keymap.caps(Action::RejectProposal), false).on_press(|s: &mut State| s.run(Action::RejectProposal)))
                 .child(button(c, "accept", "Accept", s.keymap.caps(Action::AcceptProposal), true).on_press(|s: &mut State| s.run(Action::AcceptProposal))),

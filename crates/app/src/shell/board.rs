@@ -7,7 +7,7 @@ const DATA: &str = include_str!("placeholder/board.txt");
 const SIZE: [i32; 2] = [58_420, 22_860];
 const MARGIN: i32 = 3_000;
 const ORIGIN_NM: [i32; 2] = [119_100_000, 93_550_000];
-const ZONE_ALPHA: f32 = 0.42;
+const ZONE_ALPHA: f32 = 0.26;
 const INACTIVE: f32 = 0.42;
 
 pub struct Track {
@@ -176,11 +176,34 @@ fn pad_outline(p: &Pad) -> Vec<[f32; 2]> {
         .collect()
 }
 
-fn copper(board: &Board, f: Frame, layer: u8, color: Color, hidden: &[u16]) -> Shape {
-    let zone = color.alpha(color.a * ZONE_ALPHA);
+fn scan_fill(mut s: Shape, ring: &[[f32; 2]], color: Color) -> Shape {
+    const STEP: f32 = 0.5;
+    let (lo, hi) = ring.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+    let mut y = (lo / STEP).floor() * STEP + STEP / 2.0;
+    let mut xs = Vec::new();
+    while y < hi {
+        xs.clear();
+        for (i, a) in ring.iter().enumerate() {
+            let b = ring[(i + 1) % ring.len()];
+            if (a[1] <= y) != (b[1] <= y) {
+                xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+        }
+        xs.sort_by(f32::total_cmp);
+        let (top, bottom) = (y - STEP / 2.0 - 0.25, y + STEP / 2.0 + 0.25);
+        for span in xs.chunks_exact(2) {
+            s = s.fill(vec![[span[0], top], [span[1], top], [span[1], bottom], [span[0], bottom]], color);
+        }
+        y += STEP;
+    }
+    s
+}
+
+fn copper(board: &Board, f: Frame, layer: u8, color: Color, under: Color, hidden: &[u16]) -> Shape {
+    let zone = under.mix(color, ZONE_ALPHA).alpha(1.0);
     let mut s = Shape::new();
     for z in board.zones.iter().filter(|z| z.layer == layer) {
-        s = s.fill(z.pts.iter().map(|&p| f.pt(p)).collect::<Vec<_>>(), zone);
+        s = scan_fill(s, &z.pts.iter().map(|&p| f.pt(p)).collect::<Vec<_>>(), zone);
     }
     for t in board.tracks.iter().filter(|t| t.layer == layer && !hidden.contains(&t.net)) {
         s = s.stroke(t.pts.iter().map(|&p| f.pt(p)).collect::<Vec<_>>(), f.w(t.width), color);
@@ -278,7 +301,8 @@ pub fn view(board: &Board, doc: &Document, look: &Look, c: &Colors) -> El {
         let Some(o) = visible(id) else { continue };
         let dim = if id == doc.active_layer { 1.0 } else if look.high_contrast { 0.12 } else { INACTIVE };
         let color = p.color(id);
-        plates.push(plate(format!("board.cu{}", id.0), f, (p, look.hidden_nets), o * dim, || copper(board, f, id.0, color, look.hidden_nets)));
+        let under = p.background(c.substrate);
+        plates.push(plate(format!("board.cu{}", id.0), f, (p, under, look.hidden_nets), o * dim, || copper(board, f, id.0, color, under, look.hidden_nets)));
     }
     let hole = p.background(c.ground);
     plates.push(plate("board.vias".into(), f, (p, c.ground), 1.0, || vias_and_holes(board, f, p.via(), hole)));
@@ -332,12 +356,13 @@ fn marker(at: [f32; 2], severity: Severity, selected: bool, c: &Colors) -> El {
         Severity::Error => c.error,
         Severity::Warning => c.warning,
     };
-    let d = if selected { 18.0 } else { 12.0 };
+    let d = if selected { 20.0 } else { 14.0 };
     el().absolute(at[0] - d / 2.0, at[1] - d / 2.0)
         .size(d, d)
         .radius(d / 2.0)
-        .fill(tone.alpha(if selected { 0.22 } else { 0.14 }))
+        .fill(c.ground.alpha(0.88))
         .border(1.5, tone)
+        .shadow(0.0, 6.0, c.ground.alpha(0.6))
         .center()
         .child(el().size(4.0, 4.0).radius(2.0).fill(tone))
 }

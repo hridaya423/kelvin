@@ -320,6 +320,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .on_press(move |s: &mut State| s.run(action))
         .child(icon(glyph, 16.0).color(c.ink_muted))
         .child(text(label).font(ty::LABEL_STRONG).color(c.ink))
+        .child(chrome::caps(c, &s.keymap.caps(action)))
 }
 
 fn canvas(s: &State) -> El {
@@ -350,7 +351,7 @@ fn left(s: &State) -> Option<El> {
 
 fn right(s: &State) -> El {
     let mut column = col().gap(8.0).items_end();
-    if let Some(sel) = &s.doc.selection {
+    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view == View::Board) {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
         } else {

@@ -37,7 +37,7 @@ fn layer_row(s: &State, l: &LayerRow, hovered: bool) -> El {
         .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !l.visible, 16.0, if l.visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }));
     row().key(format!("layer{}", id.0))
         .h(space::ROW_H)
-        .pl(10.0)
+        .pl(8.0)
         .pr(2.0)
         .gap(10.0)
         .items_center()
@@ -68,7 +68,7 @@ fn disclosure(s: &State, open: bool) -> El {
     let count = s.doc.layers.len() - STACKUP;
     row().key("technical")
         .h(space::ROW_H)
-        .pl(10.0)
+        .pl(8.0)
         .pr(8.0)
         .gap(8.0)
         .items_center()

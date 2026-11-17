@@ -27,7 +27,7 @@ fn value(s: &State, p: &Property, c: &Colors) -> El {
             let (v, unit) = length(*nm, s.doc.cursor.units);
             figure(v, unit)
         }
-        PropValue::Angle(deg) => figure(deg.to_string(), "\u{b0}"),
+        PropValue::Angle(deg) => text(format!("{deg}\u{b0}")).font(ty::FIGURE).color(c.ink),
         PropValue::Count(n) => text(n.to_string()).font(ty::FIGURE).color(c.ink),
         PropValue::Flag(on) => text(if *on { "Yes" } else { "No" }).font(ty::LABEL).color(c.ink),
         PropValue::Layer(id) => {

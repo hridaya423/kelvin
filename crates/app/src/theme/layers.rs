@@ -54,7 +54,7 @@ fn kelvin(layer: LayerId) -> Color {
     match layer {
         LayerId::F_CU => copper(25.0),
         LayerId::B_CU => copper(270.0),
-        l if l.is_copper() => copper(INNER_HUES[(l.inner_index() - 1) % INNER_HUES.len()]),
+        l if l.is_copper() => copper(INNER_HUES[usize::from(l.inner_index() - 1) % INNER_HUES.len()]),
         LayerId::F_SILKS => oklch(0.9, 0.014, 95.0),
         LayerId::B_SILKS => oklch(0.8, 0.035, 290.0),
         LayerId::F_MASK => oklcha(0.72, 0.07, 25.0, 0.35),

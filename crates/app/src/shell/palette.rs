@@ -41,17 +41,36 @@ pub struct Group {
     pub hits: Vec<Hit>,
 }
 
+fn word_start(prev: Option<char>, ch: char) -> bool {
+    prev.is_none_or(|p| !p.is_alphanumeric() || (p.is_lowercase() && ch.is_uppercase()))
+}
+
+fn substring(q: &[char], candidate: &str) -> Option<(i32, Vec<usize>)> {
+    let chars: Vec<(usize, char)> = candidate.char_indices().collect();
+    let lower: Vec<char> = chars.iter().map(|&(_, c)| c.to_lowercase().next().unwrap_or(c)).collect();
+    (0..=lower.len().checked_sub(q.len())?)
+        .filter(|&i| lower[i..i + q.len()] == *q)
+        .map(|i| {
+            let start = word_start(i.checked_sub(1).map(|j| chars[j].1), chars[i].1);
+            let score = 100 + if start { 50 } else { 0 } - (i as i32).min(40) / 4 - candidate.len() as i32 / 12;
+            (score, chars[i..i + q.len()].iter().map(|&(b, _)| b).collect())
+        })
+        .max_by_key(|(score, _): &(i32, Vec<usize>)| *score)
+}
+
 pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
     let q: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
     if q.is_empty() {
         return Some((0, Vec::new()));
     }
+    if let Some(hit) = substring(&q, candidate) {
+        return Some(hit);
+    }
     let (mut qi, mut score, mut matched) = (0, 0, Vec::new());
     let (mut prev_hit, mut prev_char): (Option<usize>, Option<char>) = (None, None);
     for (ci, (byte, ch)) in candidate.char_indices().enumerate() {
         if qi < q.len() && ch.to_lowercase().next() == Some(q[qi]) {
-            let word_start = prev_char.is_none_or(|p| !p.is_alphanumeric() || (p.is_lowercase() && ch.is_uppercase()));
-            score += 1 + if word_start { 8 } else { 0 };
+            score += 1 + if word_start(prev_char, ch) { 8 } else { 0 };
             score += match prev_hit {
                 Some(p) if p + 1 == ci => 6,
                 Some(p) => -((ci - p - 1).min(4) as i32),
@@ -213,14 +232,14 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         .child(icon(glyph_for(&hit.target), 16.0).color(c.ink_muted))
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
         .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(200.0).truncate())
-        .children(keys)
+        .children(keys.map(|k| row().w(84.0).justify_end().child(k)))
 }
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
-    let scopes = text("> commands   # nets   @ parts   ! checks").font(ty::MONO).color(c.ink_muted.alpha(0.8));
+    let scopes = s.ui.query.text.is_empty().then(|| text("> commands   # nets   @ parts   ! checks").font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
         .px(12.0)
         .gap(16.0)
@@ -229,7 +248,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .children(selected.map(|h| hint(&["\u{21b5}"], verb(s, h))))
         .child(hint(&["\u{2191}", "\u{2193}"], "Move".into()))
         .child(spacer())
-        .child(scopes)
+        .children(scopes)
 }
 
 pub fn view(s: &State, window_h: f32) -> El {
@@ -278,6 +297,7 @@ pub fn view(s: &State, window_h: f32) -> El {
     let empty = (total == 0).then(|| row().h(ITEM_H * 2.0).px(12.0).items_center().child(text("No matches. Try a net name such as GND, or a part such as U5.").font(ty::BODY).color(c.ink_muted)));
     let query = text_input(&s.ui.query, ty::QUERY)
         .key("query")
+        .label("Search")
         .single_line()
         .autofocus()
         .grow(1.0)

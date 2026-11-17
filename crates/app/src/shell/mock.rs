@@ -42,7 +42,11 @@ fn prop(name: &str, value: PropValue, editable: bool) -> Property {
     Property { name: name.into(), value, editable }
 }
 
-fn selection() -> Selection {
+fn selection(board: &Board) -> Selection {
+    let pads: Vec<_> = board.pads.iter().filter(|p| p.reference == "U5").collect();
+    let mut nets: Vec<u16> = pads.iter().map(|p| p.net).collect();
+    nets.sort_unstable();
+    nets.dedup();
     Selection {
         kind: "Footprint".into(),
         reference: "U5".into(),
@@ -63,8 +67,8 @@ fn selection() -> Selection {
                 props: vec![
                     prop("Library", PropValue::Text("Package_DFN_QFN".into()), false),
                     prop("Name", PropValue::Text("QFN-40-1EP_5x5mm_P0.4mm_EP3.6x3.6mm_ThermalVias".into()), false),
-                    prop("Pads", PropValue::Count(58), false),
-                    prop("Nets", PropValue::Count(17), false),
+                    prop("Pads", PropValue::Count(pads.len() as u32), false),
+                    prop("Nets", PropValue::Count(nets.len() as u32), false),
                     prop("Sheet", PropValue::Text("/Debugger/".into()), false),
                 ],
             },
@@ -78,7 +82,7 @@ fn violations() -> Vec<Violation> {
             id: 1,
             severity: Severity::Error,
             rule: "Clearance".into(),
-            message: "Track on /Debugger/D+ is too close to C21 pad 2".into(),
+            message: "D+ track runs too close to C21 pad 2".into(),
             items: vec!["/Debugger/D+".into(), "C21 pad 2".into()],
             measured: Some(171_000),
             required: Some(203_200),
@@ -188,7 +192,7 @@ pub fn document(board: &Board) -> Document {
         .nets
         .iter()
         .enumerate()
-        .filter(|(_, n)| !n.starts_with("unconnected-"))
+        .filter(|(_, n)| !n.is_empty() && !n.starts_with("unconnected-"))
         .map(|(i, n)| NetEntry {
             name: n.clone(),
             pads: board.pads.iter().filter(|p| p.net as usize == i).count() as u32,
@@ -199,7 +203,7 @@ pub fn document(board: &Board) -> Document {
         project: "RoyalBlue54L-Feather".into(),
         layers: layers(),
         active_layer: LayerId::F_CU,
-        selection: Some(selection()),
+        selection: Some(selection(board)),
         violations: violations(),
         nets,
         components: components(),

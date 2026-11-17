@@ -10,7 +10,7 @@ const HUE: f64 = 258.0;
 const COPPER_L: f64 = 0.72;
 const COPPER_C: f64 = 0.13;
 const INNER_HUES: [f64; 6] = [65.0, 105.0, 145.0, 180.0, 340.0, 305.0];
-pub const ZONE_FILL_MIX: f64 = 0.45;
+pub const ZONE_FILL_MIX: f64 = 0.28;
 
 pub fn oklch(l: f64, c: f64, h: f64) -> Color4d {
     oklcha(l, c, h, 1.0)

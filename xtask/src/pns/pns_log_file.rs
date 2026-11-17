@@ -14,7 +14,7 @@ use kelvin_engine::pcb::pad::PadAttrib;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::router::pns_item::{BoardItemKind, BoardItemRef, Item, ItemRef, NetHandle, SEGMENT_T, VIA_T};
-use kelvin_engine::router::pns_kicad_iface::net_handle;
+use kelvin_engine::router::pns_kicad_iface::{net_code, net_handle};
 use kelvin_engine::router::pns_layerset::PnsLayerRange;
 use kelvin_engine::router::pns_logger::{EventEntry, Logger};
 use kelvin_engine::router::pns_router::RouterMode;
@@ -165,19 +165,50 @@ impl CommitState<'_> {
         }
     }
 
-    pub fn strict_added_matches(&self, other: &CommitState<'_>) -> usize {
+    pub fn strict_compare(&self, expected: &CommitState<'_>) -> Result<(), String> {
+        if let Some(uuid) = expected.removed_ids.difference(&self.removed_ids).next() {
+            return Err(format!("the log removes {uuid}, which the router does not remove"));
+        }
+        if let Some(uuid) = self.removed_ids.difference(&expected.removed_ids).next() {
+            return Err(format!("the router removes {uuid}, which the log does not remove"));
+        }
+
         let mut unmatched = self.added_items.clone();
-        other
-            .added_items
-            .iter()
-            .filter(|expected| match unmatched.iter().position(|item| compare_pns_items(*item, **expected)) {
+        let mut missing = Vec::new();
+        for item in &expected.added_items {
+            match unmatched.iter().position(|router_item| compare_pns_items(*router_item, *item)) {
                 Some(i) => {
                     unmatched.remove(i);
-                    true
                 }
-                None => false,
-            })
-            .count()
+                None => missing.push(*item),
+            }
+        }
+
+        let matched = expected.added_items.len() - missing.len();
+        match (missing.first(), unmatched.first()) {
+            (None, None) => Ok(()),
+            (Some(item), _) => Err(format!(
+                "{matched} of {} added items match; first logged item that the router does not add: {}",
+                expected.added_items.len(),
+                format_item(*item)
+            )),
+            (None, Some(item)) => Err(format!(
+                "all {matched} logged added items match; first router item that the log does not add: {}",
+                format_item(*item)
+            )),
+        }
+    }
+}
+
+pub fn format_item(item: ItemRef<'_>) -> String {
+    let head = format!("net {} layers {} {}", net_code(item.net()), item.layers().start(), item.layers().end());
+    if let Some(seg) = item.as_segment() {
+        let s = seg.seg();
+        format!("segment {head} shape 1 {} {} {} {} {}", s.a.x, s.a.y, s.b.x, s.b.y, seg.width())
+    } else if let Some(via) = item.as_via() {
+        format!("via {head} drill {} shape 3 {} {} {}", via.drill, via.pos.x, via.pos.y, via.diameter(ALL_LAYERS) / 2)
+    } else {
+        format!("{} {head}", item.kind_str())
     }
 }
 

@@ -136,9 +136,11 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert!(text.contains(&start), "{start} is not in {text}");
 
     let board = dir.join("complex_hierarchy.kicad_pcb");
-    let board_original = std::fs::read(&board).unwrap();
     let footprints = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
     let footprint = footprints["items"][0]["id"].as_str().unwrap().to_string();
+    client.call("item_move", json!({ "ids": [footprint], "dx": 0 })).unwrap();
+    assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));
+    let board_original = std::fs::read(&board).unwrap();
     let moved = client.call("item_move", json!({ "ids": [footprint], "dx": 1_000_000 })).unwrap();
     assert_eq!(moved["diff"]["modified"], json!([{ "document": "complex_hierarchy.kicad_pcb", "id": footprint, "kind": "footprint" }]));
     let listed = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();

@@ -35,8 +35,8 @@ fn new_world<'r>(resolver: &'r MockRuleResolver, iface: &'r MockIface<'r>) -> Wo
 
 fn rect_solid(x0: i32, y0: i32, w: i32, h: i32, net: NetHandle) -> Solid {
     let mut s = Solid::default();
-    s.set_shape(Shape::Rect(ShapeRect::new(x0, y0, w, h)));
     s.set_pos(V2::new(x0 + w / 2, y0 + h / 2));
+    s.set_shape(Shape::Rect(ShapeRect::new(x0, y0, w, h)));
     s.base.layers = PnsLayerRange::single(F_CU);
     s.base.net = net;
     s
@@ -183,13 +183,47 @@ fn shove_main_loop_stack_of_three_tracks() {
     assert_drc_clean(&world, node, &[&head]);
 }
 
+fn world_with_wall_under_track<'r>(resolver: &'r MockRuleResolver, iface: &'r MockIface<'r>, x0: i32, x1: i32) -> World<'r> {
+    let mut world = new_world(resolver, iface);
+    track(&mut world, (-3000000, 300000), (7000000, 300000), OBSTACLE_NET);
+    world.add_raw(World::ROOT, Item::Solid(rect_solid(x0, 650000, x1 - x0, 1000000, NetHandle(3))));
+    world
+}
+
 #[test]
-fn shove_on_colliding_solid_fails_against_a_fixed_wall() {
+fn shove_on_colliding_solid_walks_the_far_side_of_a_wall() {
     let resolver = MockRuleResolver::default();
     let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    track(&mut world, (-3000000, 300000), (7000000, 300000), OBSTACLE_NET);
-    world.add_raw(World::ROOT, Item::Solid(rect_solid(-10000000, 650000, 30000000, 1000000, NetHandle(3))));
+    let mut world = world_with_wall_under_track(&resolver, &iface, -10000000, 20000000);
+
+    let head = fixtures::line(&[(0, 0), (4000000, 0)], WIDTH);
+    let mut shove = Shove::new(World::ROOT);
+    assert_eq!(shove_head(&mut world, &mut shove, &head), ShoveStatus::Ok);
+
+    let node = shove.current_node();
+    assert_eq!(
+        net_lines(&world, node, OBSTACLE_NET),
+        [vec![
+            (-3000000, 300000),
+            (-265685, 300000),
+            (-215685, 350000),
+            (-10300000, 350000),
+            (-10300000, 1950000),
+            (20300000, 1950000),
+            (20300000, 350000),
+            (4215685, 350000),
+            (4265685, 300000),
+            (7000000, 300000),
+        ]]
+    );
+    assert_drc_clean(&world, node, &[&head]);
+}
+
+#[test]
+fn shove_on_colliding_solid_fails_against_a_long_wall() {
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = world_with_wall_under_track(&resolver, &iface, -100000000, 100000000);
 
     let head = fixtures::line(&[(0, 0), (4000000, 0)], WIDTH);
     let mut shove = Shove::new(World::ROOT);
@@ -214,7 +248,7 @@ fn shove_on_colliding_via_pushes_it_out() {
         .into_iter()
         .map(|id| world.item(id).as_via().expect("via").pos)
         .collect();
-    assert_eq!(vias, [V2::new(2000000, 550000)]);
+    assert_eq!(vias, [V2::new(2000000, 560000)]);
     assert_drc_clean(&world, node, &[&head]);
 }
 

@@ -80,6 +80,22 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   properties. `issue4257.pro` defines `${stuff}`, which the GenCAD text box width shows.
 - `hash_fp_item` (`export/hash_eda.rs`) is shared by GenCAD and IPC-2581. A footprint copy outside the board, which
   IPC-2581 hashes, is not in `CONNECTIVITY_DATA`: `connectivity::pad_flash_layer` with `is_connected` false.
+  Barcodes and tables are hashed as KiCad does (layer and their own fields), so `drawing_key` is total.
+- IPC-2581 is not deterministic in KiCad. `generateLayerFeatures` sorts the items of a net by footprint heap
+  address, and `m_OEMRef_dict` is a `std::map<FOOTPRINT*>`. Two kicad-cli runs on `complex_hierarchy` differ in
+  18,992 lines, on `CM5_MINIMA_3` in 30,946: the order of pads and sets, and the dictionary entries met first in
+  the layer features (their numbers, and for a `UPOLY` the absolute points of whichever footprint came first).
+  Kelvin uses file order. The gate (`canonical_ipc2581` in `xtask/src/fab_export.rs`) masks the numbers of the
+  first-met ids (`PADSTACK_n`, `LINE_n`, `CIRCLE_n`, `UPOLY_n`, … `VENDOR_n`) and sorts the children of `Step`,
+  `LayerFeature`, `Set`, the dictionaries, `Avl` and `LogisticHeader`. `cargo xtask fab-export-canon <file>` prints
+  the compared text, to check that two KiCad runs become equal.
+- IPC-2581 Kelvin item model: a net code of −1 (no net) is KiCad's 0. `PAD::GetLayer` of a loaded pad is `F_Cu`
+  (only the API sets it), so the package pin shapes get no mask or paste expansion. The solder mask and paste
+  margins (`pcb/pad_margins.rs`) skip the DRC-rule overrides: no gate board has custom rules for them.
+- IPC-2581 compress: `export/archive.rs` writes the zip (deflate from `flate2`, which `png` already pulled into
+  `Cargo.lock`; MIT/Apache-2.0). The gate unzips both archives and compares the entries.
+- The compare gate runs the oracle for any case without a `.done` file, so a plain `fab-export-compare` can start
+  kicad-cli on jetson (over 900 s for one IPC-2581 or ODB++ case, so it times out).
 
 ## Done
 
@@ -141,10 +157,14 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
   text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
   `api_kitchen_sink` differs because of them.
-- IPC-2581 (in progress): `export/ipc2581/` (`xml.rs` is the wxXmlDocument subset). Helpers written for it:
-  `export/hash_eda.rs`, `pcb/footprint_courtyard.rs`, `pcb/footprint_rotate.rs` (`FOOTPRINT::SetOrientation`).
-  KiCad orders the items of one net on a layer by footprint heap address (`generateLayerFeatures`) and the AVL by
-  `std::map<FOOTPRINT*>`; Kelvin uses file order, and the gate must allow for it (see the IPC-2581 decisions).
+- IPC-2581 (in progress): `export/ipc2581/` is complete and builds: `mod.rs` (header, content, logistic, history,
+  ecad), `cad.rs` (CAD header, specs, layers, stackup, backdrill specs), `shapes.rs`, `step.rs` (profile, pads,
+  vias, padstacks), `package.rs`, `features.rs`, `bom.rs` (BOM, AVL), `xml.rs` (the wxXmlDocument subset). First
+  gate run (before the id masking): interf_u, ecc83-pp equal in all 3 cases; ecc83-pp_v2 2 of 3; CM5_MINIMA_3 and
+  complex_hierarchy differ by KiCad's heap order; the other boards had no oracle yet. Not ported, so missing from
+  the output: text boxes (text and border, in packages and layer features), dimensions and targets (KiCad skips
+  them too), and the bounding hull of text boxes, dimensions, tables and barcodes. `FOOTPRINT::Flip` of the
+  package copy does not flip footprint zones.
 - ODB++: not started.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract

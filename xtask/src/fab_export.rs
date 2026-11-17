@@ -407,7 +407,7 @@ fn write_blocks(blocks: &[XmlBlock], out: &mut String) {
     for block in blocks {
         out.push_str(block.head);
         out.push('\n');
-        let sorted = ["<Set", "<LayerFeature", "<Avl ", "<LogisticHeader"].iter().any(|tag| block.head.trim_start().starts_with(tag));
+        let sorted = ["<Set", "<LayerFeature", "<Avl ", "<LogisticHeader", "<Step ", "<DictionaryUser", "<DictionaryStandard", "<DictionaryLineDesc"].iter().any(|tag| block.head.trim_start().starts_with(tag));
         if sorted {
             let mut texts: Vec<String> = block.children.iter().map(|child| {
                 let mut text = String::new();
@@ -426,9 +426,42 @@ fn write_blocks(blocks: &[XmlBlock], out: &mut String) {
     }
 }
 
-/// KiCad's IPC-2581 writer orders the pads of a net, the sets of a layer, the AVL items and the vendors by heap
-/// address. This sorts the children of those elements, so that only their content counts.
+/// The dictionary ids that KiCad numbers in the order it meets the items.
+const IPC2581_NUMBERED_IDS: [&str; 13] =
+    ["PADSTACK", "LINE", "CIRCLE", "RECT", "OVAL", "ROUNDRECT", "RECTCHAMFERED", "TRAPEZOID", "CUSTOM", "UCIRCLE", "URECT", "UPOLY", "VENDOR"];
+
+/// Replaces the number of each `"<ID>_<n>"` attribute value with `#`.
+fn mask_numbered_ids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        out.push_str(&rest[..=start]);
+        rest = &rest[start + 1..];
+        let end = rest.find('"').unwrap_or(rest.len());
+        let value = &rest[..end];
+        let masked = value.rsplit_once('_').filter(|(prefix, number)| {
+            IPC2581_NUMBERED_IDS.contains(prefix) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        });
+        match masked {
+            Some((prefix, _)) => {
+                out.push_str(prefix);
+                out.push_str("_#");
+            }
+            None => out.push_str(value),
+        }
+        out.push_str(&rest[end..(end + 1).min(rest.len())]);
+        rest = &rest[(end + 1).min(rest.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// KiCad's IPC-2581 writer meets the footprints in heap-address order when it writes the layer features: that order
+/// sets the pads of a net, the sets of a layer, the AVL items, the vendors, and the numbers of the dictionary entries
+/// that it meets first there. This masks those numbers and sorts the children of those elements, so that only their
+/// content counts.
 fn canonical_ipc2581(text: &str) -> String {
+    let text = mask_numbered_ids(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut at = 1;
     let blocks = parse_blocks(&lines, &mut at, 0);
@@ -511,4 +544,18 @@ fn mask_dates(text: &str) -> String {
         index += character.len_utf8();
     }
     out
+}
+
+/// `fab-export-canon <file>`: the text that the gate compares for the file.
+pub fn print_normalized(file: &str) -> ExitCode {
+    match fs::read(file) {
+        Ok(bytes) => {
+            print!("{}", normalize(&bytes, &[]));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{file}: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

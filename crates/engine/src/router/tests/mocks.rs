@@ -8,7 +8,7 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::router::pns_debug_decorator::DebugDecorator;
-use crate::router::pns_item::{ItemId, ItemRef, NetHandle, HOLE_T};
+use crate::router::pns_item::{BoardItemRef, ItemId, ItemRef, NetHandle, HOLE_T};
 use crate::router::pns_itemset::ItemSet;
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{Constraint, ConstraintType, NodeId, RuleResolver, World};
@@ -335,4 +335,8 @@ impl RouterIface for MockIface<'_> {
     }
 
     fn remove_board_connected(&self, _joined: &[ItemRef<'_>], _items: &mut BTreeSet<ItemId>) {}
+
+    fn get_zone_name(&self, _zone: &BoardItemRef) -> String {
+        String::new()
+    }
 }

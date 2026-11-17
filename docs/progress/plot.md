@@ -457,6 +457,17 @@ Gates on 012f5b5:
   1533, as on `dev`.
 - `netlist-compare kicadsexpr`: equal 238, different 1 (`nested_groups`), kicad failed 2, kelvin failed 0.
 
+### Gates on 36c45a0 (`dev-next` merged: `dev`, properties-2 slice 1, the parity ledger, pcb-io-2)
+
+The `dev-next` merges had no text conflicts and touched no schematic file. Build directory
+`C:/kelvin-build/target-plot-2`.
+
+- `cargo test -p kelvin-engine -p kelvin-render -p kelvin-cli -p xtask -j 4`: 775 passed, 0 failed (engine library 721).
+- `plot-compare <format> default demos`: SVG 132 Equal, 20 Pixels; PS 152 Equal; DXF 152 Equal; PDF 34 Equal. 0
+  `Order`, 0 `Style`, 0 `Different`.
+- `netlist-compare kicadsexpr`: equal 238, different 1 (`nested_groups`), kicad failed 2, kelvin failed 0.
+- `erc-compare`: ERC_PENDING
+
 ### Remaining (plot-2)
 
 - Tree order on four hierarchical qa roots: `video` (7 pages), `complex_hierarchy` (3), `test_hier_renaming` (2),

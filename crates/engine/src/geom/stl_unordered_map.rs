@@ -146,6 +146,11 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         }
     }
 
+    /// `find`.
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.find_last(key, (self.hasher)(key)).1.map(|node| &self.entries[node - 1].1)
+    }
+
     /// `operator[]`: the value of `key`, made by `make` and inserted when the key is new.
     pub fn entry(&mut self, key: K, make: impl FnOnce() -> V) -> &mut V {
         let hash = (self.hasher)(&key);

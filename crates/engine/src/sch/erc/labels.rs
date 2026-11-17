@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::geom::stl_unordered_map::{StlUnorderedMap, hash_wstring};
 use crate::kiid::Kiid;
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::wx_cmp;
@@ -15,6 +16,11 @@ use super::Erc;
 use super::describe::{item_position, shown_text};
 use super::item::{ErcCode, ErcItem, ItemRef};
 use super::report::item_uuid;
+
+/// `std::hash<wxString>`.
+fn wx_string_hash(text: &String) -> u64 {
+    hash_wstring(text)
+}
 
 /// A label or a power pin with its shown text, on a sheet.
 #[derive(Clone)]
@@ -39,8 +45,8 @@ impl Erc<'_, '_> {
     pub(super) fn test_same_local_global_label(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
-        let mut globals: HashMap<String, Entry> = HashMap::new();
-        let mut locals: HashMap<String, Entry> = HashMap::new();
+        let mut globals: StlUnorderedMap<String, Entry> = StlUnorderedMap::new(wx_string_hash);
+        let mut locals: StlUnorderedMap<String, Entry> = StlUnorderedMap::new(wx_string_hash);
         for (_, subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
@@ -69,13 +75,13 @@ impl Erc<'_, '_> {
                     let entry = self.entry(id, text.clone(), sheet);
                     let map = if global { &mut globals } else { &mut locals };
                     if map.get(&text).is_none_or(|existing| entry.uuid < existing.uuid) {
-                        map.insert(text, entry);
+                        *map.entry(text, || entry.clone()) = entry;
                     }
                 }
             }
         }
         let mut markers = Vec::new();
-        for (text, global) in &globals {
+        for (text, global) in globals.iter() {
             let Some(local) = locals.get(text) else { continue };
             let code = if self.is_pin(global.item) && self.is_pin(local.item) {
                 ErcCode::SameLocalGlobalPower

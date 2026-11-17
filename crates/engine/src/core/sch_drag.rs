@@ -133,8 +133,8 @@ struct Drag<'a> {
 fn item_drag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
-    let drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
-    drag.run(commit, doc, delta)
+    let result = Drag::new(commit.design(), doc, &targets, Mode::Drag).run(doc, delta);
+    result.apply(commit, doc)
 }
 
 fn new_line(layer: LineLayer, start: V2, end: V2) -> Line {
@@ -167,15 +167,17 @@ fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position:
 }
 
 impl<'a> Drag<'a> {
-    /// `initializeMoveOperation` and the first cursor motion of `doMoveSelection`, then `finalizeMoveOperation`.
-    fn run(mut self, commit: &mut Commit, doc: DocId, delta: V2) -> Result<(), CommandError> {
+    /// `initializeMoveOperation` and the first cursor motion of `doMoveSelection`: the items that the drag changed
+    /// and added, and what `finalizeMoveOperation` needs.
+    fn run(mut self, doc: DocId, delta: V2) -> DragResult {
         self.setup_items_for_drag();
         let internal_points = self.setup_items_for_move();
         self.record_redundant_junctions();
         self.store_positions();
         self.perform_item_move(delta);
-        let result = self.result(commit.design(), doc);
-        result.apply(commit, doc, &internal_points)
+        let mut result = self.result(doc);
+        result.internal_points = internal_points;
+        result
     }
 
     fn new(design: &'a Design, doc: DocId, targets: &[Target], mode: Mode) -> Drag<'a> {
@@ -827,8 +829,8 @@ impl<'a> Drag<'a> {
     }
 
     /// The items that the drag changed and added, and what `finalizeMoveOperation` needs of the drag's state.
-    fn result(self, design: &Design, doc: DocId) -> DragResult {
-        let screen = design.screen(doc);
+    fn result(self, doc: DocId) -> DragResult {
+        let screen = self.design.screen(doc);
         let changed = (0..self.original).filter(|&index| self.items[index] != screen.items[index]).map(|index| self.items[index].clone()).collect();
         let added = (self.original..self.items.len()).filter(|&index| !self.removed[index]).map(|index| self.items[index].clone()).collect();
         let new_lines = (self.original..self.items.len())
@@ -858,11 +860,22 @@ impl<'a> Drag<'a> {
             .collect();
         let user_selected = self.user_selection.iter().map(|&node| self.uuid(node)).collect();
         let trim_dangling = self.mode != Mode::Slice;
-        DragResult { changed, added, new_lines, trim_points, junction_ids, hidden_junctions, user_selected, trim_dangling }
+        DragResult {
+            internal_points: Vec::new(),
+            changed,
+            added,
+            new_lines,
+            trim_points,
+            junction_ids,
+            hidden_junctions,
+            user_selected,
+            trim_dangling,
+        }
     }
 }
 
 struct DragResult {
+    internal_points: Vec<V2>,
     trim_dangling: bool,
     changed: Vec<SchItem>,
     added: Vec<SchItem>,
@@ -875,12 +888,12 @@ struct DragResult {
 
 impl DragResult {
     /// `SCH_MOVE_TOOL::finalizeMoveOperation` for a drag.
-    fn apply(self, commit: &mut Commit, doc: DocId, internal_points: &[V2]) -> Result<(), CommandError> {
+    fn apply(self, commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
         sch_edit::apply(commit, doc, self.changed)?;
         for item in self.added {
             commit.add(doc, Item::Sch(item))?;
         }
-        for &point in internal_points {
+        for &point in &self.internal_points {
             let screen = commit.design().screen(doc);
             if wires::is_explicit_junction_needed(&screen.items, &screen.lib_symbols, point) {
                 sch_wire::add_junction(commit, doc, point)?;

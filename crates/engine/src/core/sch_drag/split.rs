@@ -100,5 +100,6 @@ fn split(commit: &mut Commit, args: &Args, mode: Mode) -> Result<(), CommandErro
             drag.flags.insert(added, SELECTED | STARTPOINT | IS_NEW);
         }
     }
-    drag.run(commit, doc, delta)
+    let result = drag.run(doc, delta);
+    result.apply(commit, doc)
 }

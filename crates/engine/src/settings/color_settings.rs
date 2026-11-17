@@ -24,11 +24,12 @@ pub struct ColorSettings {
     pub override_sch_item_colors: bool,
     pub colors: HashMap<i32, Color4d>,
     pub params_enabled: bool,
+    pub read_only: bool,
 }
 
 impl Default for ColorSettings {
     fn default() -> ColorSettings {
-        ColorSettings { display_name: String::new(), override_sch_item_colors: false, colors: HashMap::new(), params_enabled: true }
+        ColorSettings { display_name: String::new(), override_sch_item_colors: false, colors: HashMap::new(), params_enabled: true, read_only: false }
     }
 }
 
@@ -179,7 +180,7 @@ fn migrate_noop(_internals: &mut Value) -> bool {
     true
 }
 
-/// The footprint-editor colours of a version 0 theme moved to a theme of their own. The file split needs the settings manager, which handles it before loading, so only the key removal runs here.
+/// The footprint-editor colours of a version 0 theme moved to a theme of their own. The file split needs the settings manager, which runs it after the load, so only the key removal runs here.
 fn migrate_drop_fpedit(internals: &mut Value) -> bool {
     if let Some(members) = internals.as_object_mut() {
         members.remove("fpedit");
@@ -200,10 +201,10 @@ pub fn new_color_settings(filename: &str, absolute_path: bool) -> ColorSettingsF
 
 /// What `SETTINGS_MANAGER::AddNewColorSettings` is asked for when a version 0 theme carries a `fpedit` section: the footprint theme gets the section as its `board` section.
 pub fn split_footprint_theme(theme: &ColorSettingsFile, filename: &str) -> Option<ColorSettingsFile> {
-    let fpedit = theme.doc.get_json("fpedit")?.clone();
+    let fpedit = json::at(&theme.doc.original, "fpedit")?.clone();
     let mut footprints = new_color_settings(filename, false);
     footprints.location = theme.location;
-    footprints.doc.internals = theme.doc.internals.clone();
+    footprints.doc.internals = theme.doc.original.clone();
     footprints.doc.set("board", fpedit);
     if let Some(members) = footprints.doc.internals.as_object_mut() {
         members.remove("fpedit");

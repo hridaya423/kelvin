@@ -1,5 +1,6 @@
 pub mod app_settings;
 pub mod app_settings_params;
+pub mod bom_settings;
 pub mod builtin_color_themes;
 pub mod color4d;
 pub mod color_settings;
@@ -20,6 +21,7 @@ pub mod params;
 pub mod pcb_calculator_settings;
 pub mod pcbnew_settings;
 pub mod pl_editor_settings;
+pub mod settings_manager;
 pub mod symbol_editor_settings;
 
 #[cfg(test)]

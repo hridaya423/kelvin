@@ -78,6 +78,21 @@ reproducible). `sch-roundtrip`: 689 identical, 0 different.
 - Plot order (`Order`: SVG 103 pages, PS 103, DXF 72 plus the 38 DXF layer pages, all 10 PDF files of those roots): the
   R-tree that KiCad iterates has another shape. By root (SVG pages): vme-wren 62, jetson 15, video 7, royalblue 5,
   multichannel 4, openair 3, complex_hierarchy 2, kit-dev-coldfire 2, tiny_tapeout 2, pic_programmer 1.
+  Evidence so far:
+  - The cause is not yet found. Checked against KiCad and matching: `UpdateAllScreenReferences` (snapshot, then symbols
+    re-inserted; global-label intersheet refs re-insert nothing because `Remove` of a field fails; shapes only update hatching),
+    the plotter loop (`SetCurrentSheet`, `UpdateAllScreenReferences`, `SetSheetNumberAndCount`), `SCHEMATIC::CleanUp` (no
+    holder in `kicad-cli`, so nothing leaves the tree), `RecomputeIntersheetRefs` (only with `intersheets_ref_show`, false in
+    every demo), the connection graph (appends markers only in ERC), and the hierarchical- and local-label body boxes.
+  - A small single-use example: vme-wren `slow_gpio` (27 symbols, 38 hierarchical labels, 11 labels, 5 junctions, 80 wires,
+    a text box, a no-connect). Its first plotted symbol already differs, so the tree shape differs before plotting.
+  - vme-wren and jetson, the two largest `Order` roots, share project settings that the passing demos lack
+    (`label_size_ratio` 0.375, no `default_wire_thickness`, `default_bus_thickness` or `default_junction_size` keys). KiCad 10
+    does not read the missing keys; the label ratio only affects global labels, which `slow_gpio` has none of.
+  - The netlist gives KiCad's load-time order directly: in vme-wren only one line differs, the unit order of the 4-unit
+    TYCO_2149027-1 on `pcie_connector` (KiCad: ea490052, ca3c9517, ff998a25 as extra units; Kelvin swaps the first two), while
+    the `pcie_connector` SVG page is `Equal`. A tool that dumps Kelvin's tree per step, compared on such a small screen,
+    is the next step.
 - Outline fonts (7 cm5 pages): glyph coordinates differ by up to 0.0135 mm; the outline-font stream owns the glyph outlines.
 - PDF net menus (all 23 `Streams` files): the wire, bus and label menus need the connection graph in the plot context.
 - The intersheet-references field menu (needs `RecomputeIntersheetRefs`; intersheet refs are hidden in the demos).

@@ -21,12 +21,6 @@ pub(super) struct SlcCases {
     pub one_point: ShapeLineChain,
     pub two_points: ShapeLineChain,
     pub three_points: ShapeLineChain,
-    pub arc_circle: ShapeArc,
-    pub arc0a: ShapeArc,
-    pub arc0b: ShapeArc,
-    pub arc1: ShapeArc,
-    pub arc2: ShapeArc,
-    pub arc3: ShapeArc,
 }
 
 pub(super) fn arc(a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> ShapeArc {
@@ -93,12 +87,6 @@ impl SlcCases {
             one_point,
             two_points,
             three_points,
-            arc_circle,
-            arc0a,
-            arc0b,
-            arc1,
-            arc2,
-            arc3,
         }
     }
 }

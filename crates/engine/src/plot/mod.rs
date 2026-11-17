@@ -4,6 +4,7 @@ pub mod drawing_sheet;
 pub mod dxf;
 pub mod dxf_colors;
 pub mod fmt;
+pub mod gerber;
 pub mod gerber_metadata;
 pub mod plotter;
 pub mod pdf;

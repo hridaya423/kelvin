@@ -115,7 +115,7 @@ pub fn shape_bbox(shape: &Shape) -> Box2I {
     bbox
 }
 
-fn text_box_bbox(text_box: &TextBox) -> Box2I {
+pub(super) fn text_box_bbox(text_box: &TextBox) -> Box2I {
     let mut shape = Shape::new(ShapeKind::Rectangle, text_box.uuid);
     shape.start = text_box.start;
     shape.end = text_box.end;
@@ -124,7 +124,7 @@ fn text_box_bbox(text_box: &TextBox) -> Box2I {
 }
 
 /// `SCH_TEXT::GetBoundingBox`.
-fn text_bbox(text: &EdaText, shown: &str, ctx: &PlotContext, metrics: &crate::font::Metrics) -> Box2I {
+pub(super) fn text_bbox(text: &EdaText, shown: &str, ctx: &PlotContext, metrics: &crate::font::Metrics) -> Box2I {
     let mut bbox = eda_text::text_box(text, shown, ctx.render.default_font(), -1, metrics);
     if text.angle != 0.0 {
         let pos = rotate_point(bbox.origin(), text.pos, text_angle(text));

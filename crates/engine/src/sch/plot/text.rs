@@ -65,6 +65,9 @@ pub fn plot_text(plotter: &mut dyn Plotter, text: &Text, background: bool, ctx: 
     for (line, position) in lines.iter().zip(positions) {
         plotter.plot_text(position + offset, &color, line, &attributes, Some(font.clone()), &ctx.settings.font_metrics, None);
     }
+    if !text.text.hyperlink.is_empty() {
+        plotter.hyperlink_box(super::bbox::text_bbox(&text.text, &shown, ctx, &ctx.settings.font_metrics), &text.text.hyperlink);
+    }
 }
 
 /// The text of a body item, resolved as `SCH_SYMBOL::Plot` does through a dummy field of the symbol.
@@ -250,6 +253,9 @@ fn plot_text_box_in(plotter: &mut dyn Plotter, text_box: &TextBox, background: b
     attributes.multiline = false;
     for (line, position) in lines.iter().zip(positions) {
         plotter.plot_text(position, &color, line, &attributes, Some(font.clone()), &metrics, None);
+    }
+    if !text.hyperlink.is_empty() {
+        plotter.hyperlink_box(super::bbox::text_box_bbox(text_box), &text.hyperlink);
     }
 }
 

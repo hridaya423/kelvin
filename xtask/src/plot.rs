@@ -30,6 +30,60 @@ fn normalise(text: &str, format: &str) -> String {
         .join("\n")
 }
 
+fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
+}
+
+/// A PDF as text: each object in file order, with its stream inflated, the values of stream-length objects masked and the
+/// creation date masked. The cross-reference table and the trailer carry byte offsets and are dropped.
+fn pdf_text(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(start) = find_bytes(bytes, b" 0 obj\n", at) {
+        let number_start = bytes[..start].iter().rposition(|b| !b.is_ascii_digit()).map_or(0, |p| p + 1);
+        let number = String::from_utf8_lossy(&bytes[number_start..start]);
+        let body_start = start + b" 0 obj\n".len();
+        let Some(end) = find_bytes(bytes, b"endobj\n", body_start) else { break };
+        let body = &bytes[body_start..end];
+        at = end + b"endobj\n".len();
+        out.push_str(&format!("obj {number}\n"));
+        if let Some(stream_at) = find_bytes(body, b"stream\n", 0)
+            && let Some(stream_end) = body.windows(b"endstream".len()).rposition(|window| window == b"endstream")
+        {
+            out.push_str(&String::from_utf8_lossy(&body[..stream_at]).replace("\r", ""));
+            let raw = &body[stream_at + b"stream\n".len()..stream_end];
+            match miniz_oxide::inflate::decompress_to_vec_zlib(raw) {
+                Ok(data) => out.push_str(&String::from_utf8_lossy(&data)),
+                Err(_) => out.push_str(&format!("<{} undecodable bytes>", raw.len())),
+            }
+            out.push_str("\nendstream\n");
+        } else if body.iter().all(|b| b.is_ascii_digit() || b.is_ascii_whitespace()) && !body.is_empty() {
+            out.push_str("<length>\n");
+        } else {
+            for line in String::from_utf8_lossy(body).lines() {
+                if line.starts_with("/CreationDate ") {
+                    out.push_str("/CreationDate <date>\n");
+                } else {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a PDF dump without the colour and width operators, which follow the item order.
+fn pdf_elements(text: &str) -> Vec<String> {
+    let mut elements: Vec<String> = text
+        .lines()
+        .filter(|line| !line.starts_with("obj ") && !line.ends_with(" rg") && !line.ends_with(" RG") && !line.ends_with(" w"))
+        .map(str::to_string)
+        .collect();
+    elements.sort();
+    elements
+}
+
 /// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
 /// width, so a different item order with the same content gives the same elements.
 fn svg_elements(text: &str) -> Vec<String> {
@@ -83,6 +137,7 @@ fn elements(text: &str, format: &str) -> Option<Vec<String>> {
         "svg" => Some(svg_elements(text)),
         "ps" => Some(ps_elements(text)),
         "dxf" => Some(dxf_elements(text)),
+        "pdf" => Some(pdf_elements(text)),
         _ => None,
     }
 }
@@ -132,7 +187,11 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     let (Ok(a), Ok(b)) = (fs::read(ours), fs::read(theirs)) else {
         return (Class::Different, "unreadable".into());
     };
-    let (a, b) = (normalise(&String::from_utf8_lossy(&a), format), normalise(&String::from_utf8_lossy(&b), format));
+    let (a, b) = if format == "pdf" {
+        (pdf_text(&a), pdf_text(&b))
+    } else {
+        (normalise(&String::from_utf8_lossy(&a), format), normalise(&String::from_utf8_lossy(&b), format))
+    };
     if a == b {
         return (Class::Equal, String::new());
     }

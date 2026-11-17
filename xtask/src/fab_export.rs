@@ -363,9 +363,7 @@ fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<St
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
     for path in paths {
-        let forward = path.to_string_lossy().replace('\\', "/");
-        let backward = forward.replace('/', "\\");
-        text = text.replace(&forward, "<PATH>").replace(&backward, "<PATH>");
+        text = replace_path(&text, &path.to_string_lossy());
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
     text = text
@@ -373,6 +371,24 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         .map(|line| if line.starts_with("- Date: ") { "- Date: <DATE>\n" } else { line })
         .collect();
     mask_dates(&text)
+}
+
+/// Replaces `path` with `<PATH>`, where `/` and `\` match each other: KiCad prints a path as it was given.
+fn replace_path(text: &str, path: &str) -> String {
+    let (bytes, pattern) = (text.as_bytes(), path.as_bytes());
+    let same = |a: u8, b: u8| a == b || (matches!(a, b'/' | b'\\') && matches!(b, b'/' | b'\\'));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if !pattern.is_empty() && bytes.len() - index >= pattern.len() && bytes[index..index + pattern.len()].iter().zip(pattern).all(|(a, b)| same(*a, *b)) {
+            out.extend_from_slice(b"<PATH>");
+            index += pattern.len();
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).expect("the text stays UTF-8")
 }
 
 fn mask_dates(text: &str) -> String {

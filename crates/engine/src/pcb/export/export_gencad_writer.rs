@@ -322,8 +322,7 @@ impl GencadExporter<'_> {
     fn create_header_info_data(&mut self) {
         let block = &self.board.title_block;
         let origin = if self.options.store_origin_coords { (self.map_x_to(0), self.map_y_to(0)) } else { ("0".into(), "0".into()) };
-        let path = self.board_file.path.to_string_lossy();
-        let drawing = if cfg!(windows) { path.replace('/', "\\") } else { path.into_owned() };
+        let drawing = self.board_file.path.to_string_lossy();
         let _ = write!(
             self.out,
             "$HEADER\nGENCAD 1.4\nUSER \"KiCad {BUILD_VERSION}\"\nDRAWING \"{drawing}\"\nREVISION \"{} {}\"\nUNITS INCH\nORIGIN {} {}\nINTERTRACK 0\n$ENDHEADER\n\n",

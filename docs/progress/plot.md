@@ -421,6 +421,42 @@ the "before" count. So the oracle changed, not the port. The cause of the suffix
 `sch-roundtrip`: 689 identical, 0 different, 0 errors (2 rejected as newer than KiCad 10).
 `cargo test -p kelvin-engine -p kelvin-cli -p xtask -j 4`: 698 passed, 0 failed.
 
+### Merge of `dev` with ERC pass 2 (012f5b5)
+
+Text conflicts: `sch/netlist/mod.rs` keeps `dev`'s `with_netlist( file, use_netlist )` and `load_trees`, and this
+branch's `new_design`. `load_item_orders( loaded )` (the `Items()` order of each screen, file order for a screen that
+no sheet shows) feeds the fourth argument of `ConnectionGraph::recalculate` in `Netlist::new` and in
+`sch::plot::nets::plot_connectivity`. The `sym export svg` arm of `cli::run` returns `Ok( EXIT_OK )`.
+
+Cause of the 13 ERC test failures after the merge: `sch/erc/screens.rs` had its own `KICAD_T` constants
+(`SCH_MARKER_T` 66, `SCH_LINE_T` 71, `SCH_LABEL_T` 75, `SCH_SYMBOL_T` 80, `SCH_SHEET_T` 83, ...). They matched the old
+Kelvin type axis, which started `SCH_SHAPE_T` at 61. This branch moved the axis to KiCad 10.0.8's values
+(`SCH_SHAPE_T` 51, `SCH_MARKER_T` 56, `SCH_SYMBOL_T` 70), so every ERC walk selected another type:
+
+- `Items().OfType( SCH_MARKER_T )` (66) returned the global labels. Their indices are below the item count, so
+  `Screens::into_markers` subtracted with overflow.
+- `OfType( SCH_SYMBOL_T )` (80), `SCH_SHEET_T` (83) and `SCH_LABEL_T` (75) returned nothing, and `SCH_LINE_T` (71)
+  returned the groups. So the unit, ground-pin, footprint-filter, driver and label checks counted wrong.
+
+Fix: the schematic `KICAD_T` values live once in `sch/bbox.rs`, beside `kicad_type`. `erc/screens.rs` re-exports them,
+and `sch/tree.rs` imports `SCH_SYMBOL_T`. A uniform shift of the type axis leaves every extent and volume of the tree
+the same, so the tree shapes of `dev` and of the plot do not change.
+
+Gates on 012f5b5:
+
+- `cargo test -p kelvin-engine -p kelvin-render -p kelvin-cli -p xtask -j 4`: 756 passed, 0 failed (engine library
+  702, ERC tests 28).
+- `plot-compare <format> default demos`: SVG 132 Equal, 20 Pixels; PS 152 Equal; DXF 152 Equal; PDF 34 Equal. 0
+  `Order`, 0 `Style`, 0 `Different` in every format.
+- `erc-compare`: equal 357, equal apart from KiCad's pointer order 56, different 9, kelvin failed 0, oracle unreadable
+  0, no oracle 2. On `dev`: 357, 55, 10. `demos/vme-wren/vme-wren` moved to pointer order: its `label_multiple_wires`
+  difference (`Overlapping( SCH_LINE_T, pt )` order) closed with this branch's tree. The 9 left are 8 files on the R-tree
+  list of `docs/progress/erc.md` (`fpga-hd-banks`, `fpga-hp-banks`, `test_multiunit_reannotate`,
+  `test_multiunit_reannotate_3`, `erc_test_dynamic_power_symbol_subsheet`, `issue17870`, video `graphic` and `rams`),
+  and `issue25406`. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 /
+  1533, as on `dev`.
+- `netlist-compare kicadsexpr`: equal 238, different 1 (`nested_groups`), kicad failed 2, kelvin failed 0.
+
 ### Remaining (plot-2)
 
 - Tree order on four hierarchical qa roots: `video` (7 pages), `complex_hierarchy` (3), `test_hier_renaming` (2),
@@ -432,12 +468,12 @@ the "before" count. So the oracle changed, not the port. The cause of the suffix
   schematic holder in `kicad-cli`, and the commit is never pushed), the junction size at parse time (`Prj()` is the
   loaded project). Next step: dump Kelvin's tree after each load step for the `RESOLVER` screen, and test one step at a
   time against KiCad's order.
-- Legacy SPICE fields: `MigrateSimModels` is ported on `t3/sim-models-netlist-compare` (`crates/engine/src/sim/migrate.rs`)
-  and is not on this branch. Files: `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`,
-  `potentiometers` (`Different`), `legacy_laser_driver`, `legacy_sallen_key` (`Order`), `legacy_rectifier`, `sources`
-  (`Style`), and the 8 netlist differences of the same files. After the merge, the tree replay must insert the parsed
-  fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from `UpdateAllScreenReferences` on, because
-  `MigrateSimModels` changes fields without a re-insert.
+- Legacy SPICE fields: `MigrateSimModels` came with `dev` (`crates/engine/src/sim/migrate.rs`), and the 8 kicadsexpr
+  netlist differences of these files are closed at 012f5b5. The plots are not measured on the merged head. Files:
+  `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`, `potentiometers` (`Different` at 3cdea26),
+  `legacy_laser_driver`, `legacy_sallen_key` (`Order`), `legacy_rectifier`, `sources` (`Style`). The tree replay must
+  insert the parsed fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from
+  `UpdateAllScreenReferences` on, because `MigrateSimModels` changes fields without a re-insert.
 - Shown text: `ERC_dynamic_power_symbol_test` (a field text of another length), `issue24044` (a text one glyph longer in
   Kelvin), `test_global_promotion_2` (a text 0.095 mm to the right). Not analysed.
 - `project_b` of `shared_by_multiple_projects`: the page of the shared sheet has 64 elements only in Kelvin (`<desc>R`).
@@ -445,10 +481,10 @@ the "before" count. So the oracle changed, not the port. The cause of the suffix
 - PDF `Streams` (annotation objects only): `issue23962` (a `/FitR` link box 3 units wider), `issue24360_project` (KiCad
   takes the bookmark title from the project's top-level sheet name "Custom Display Name"; Kelvin writes "Root"),
   `test_global_promotion` (the `Sheet References` menu entry: KiCad writes it empty, Kelvin writes `[1]`).
-- Netlist: `nested_groups` (the group member order follows heap addresses), the orcadpcb2 suffix above, and the spice
-  formats (sim-models stream).
-- Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Hop-overs are not
-  ported (the `hopover` variant measures them). Unit tests not ported: the stroke and multilingual cases of
+- Netlist: `nested_groups` (the group member order follows heap addresses) and the orcadpcb2 suffix above. The other
+  formats, `spice` and `spicemodel` included, are not measured on the merged head.
+- Hop-overs, in the plot and in the painter: not ported (the `hopover` variant measures them: 101 `Different` pages).
+- Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Unit tests not ported: the stroke and multilingual cases of
   `test_pdf_unicode_plot.cpp` (they need font files that the corpus does not have), `test_gerber_plotter.cpp`
   (board-plot stream), the JSON job test, and the in-memory multi-top-level case of
   `test_issue25198_multi_top_level_plot.cpp`.

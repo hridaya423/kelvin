@@ -115,7 +115,7 @@ fn stem(path: &Path) -> String {
 }
 
 /// `wxFileName::SameAs` on Windows: the absolute names compare without case.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     let key = |path: &Path| {
         std::path::absolute(path).map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>())
     };

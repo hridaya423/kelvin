@@ -27,6 +27,7 @@ use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
 use kelvin_engine::core::{Call, Diff, DocId, Engine};
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
@@ -56,6 +57,7 @@ const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
 const POINTS_PER_INCH: f64 = 96.0;
 const DEFAULT_VIEWPORT: [f64; 2] = [1280.0, 772.0];
+const MARKER_REACH: i32 = 25_400;
 
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -108,9 +110,14 @@ pub struct State {
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
+    /// The highlighted net of the board.
+    pub net: Option<i32>,
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
+    pub erc: Option<checks::ErcRun>,
+    pub checks_ran: bool,
+    waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
 }
@@ -186,9 +193,13 @@ impl State {
             canvases: vec![empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
+            net: None,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
+            erc: None,
+            checks_ran: false,
+            waker: None,
             pending: None,
             first_frame: false,
         }
@@ -203,8 +214,9 @@ pub fn setup(s: &mut State, waker: Waker) {
         }
     }
     if let Some(path) = s.pending.take() {
-        s.opening = open::spawn(path, s.look(), waker);
+        s.opening = open::spawn(path, s.look(), waker.clone());
     }
+    s.waker = Some(waker);
 }
 
 impl State {
@@ -289,6 +301,60 @@ impl State {
         true
     }
 
+    /// Starts the electrical rules check on the open schematic.
+    fn run_erc(&mut self) {
+        if self.erc.is_some() {
+            return;
+        }
+        let Some(loaded) = self.engine.as_ref().and_then(checks::erc_input) else {
+            self.toast("No schematic", "The electrical rules check needs a schematic.", false);
+            return;
+        };
+        self.ui.checks_open = true;
+        self.erc = Some(checks::spawn_erc(loaded, self.waker.clone()));
+    }
+
+    /// Shows the result of a finished check. A headless run waits for it, so that strips are reproducible.
+    fn take_erc(&mut self) -> bool {
+        let Some(run) = &self.erc else { return false };
+        let received = if rune::is_headless() { run.recv().map_err(|_| TryRecvError::Disconnected) } else { run.try_recv() };
+        let result = match received {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("The check stopped before it finished.".into()),
+        };
+        self.erc = None;
+        match result {
+            Ok(violations) => {
+                let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
+                self.toast("Electrical rules checked", format!("{errors} errors, {warnings} warnings."), false);
+                self.doc.violations = violations;
+                self.ui.selected_violation = None;
+                self.checks_ran = true;
+            }
+            Err(message) => self.toast("Not checked", message, false),
+        }
+        true
+    }
+
+    /// Selects the violation, shows its sheet, and frames its items, as `DIALOG_ERC` focuses a marker.
+    pub fn travel_to_violation(&mut self, id: u32) {
+        self.ui.selected_violation = Some(id);
+        self.ui.checks_open = true;
+        let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
+        let Some(sheet) = self.sheets.as_ref().and_then(|s| s.entries.iter().position(|e| e.path == v.sheet)) else { return };
+        self.set_view(View::Schematic);
+        self.go_to_sheet(sheet);
+        self.set_selection(v.ids.iter().copied().collect());
+        match self.selection_bounds() {
+            Some((lo, hi)) => self.probe_to(lo, hi, true),
+            None => {
+                let reach = V2::new(MARKER_REACH, MARKER_REACH);
+                self.probe_to(v.at - reach, v.at + reach, true);
+            }
+        }
+    }
+
     /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
     /// change touched it.
     fn refresh(&mut self, board_changed: bool) {
@@ -317,6 +383,7 @@ impl State {
         doc.active_layer = self.doc.active_layer;
         doc.cursor = self.doc.cursor;
         doc.agent = std::mem::take(&mut self.doc.agent);
+        doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
         self.rebuild_sheet();
         let ids = std::mem::take(&mut self.selected);
@@ -415,10 +482,8 @@ impl State {
         match hit.target {
             Target::Command(a) => self.run(a),
             Target::Part(index) => self.travel_to_component(index, true),
-            Target::Violation(id) => {
-                self.ui.selected_violation = Some(id);
-                self.ui.checks_open = true;
-            }
+            Target::Violation(id) => self.travel_to_violation(id),
+            Target::Net(code) => self.travel_to_net(code),
         }
     }
 
@@ -503,10 +568,16 @@ impl State {
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
             Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
+            Action::RunErc => self.run_erc(),
+            Action::HighlightNet => self.highlight_net_under_pointer(),
+            Action::ClearHighlight => self.set_net(None),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
-            Action::ClearSelection => self.set_selection(HashSet::new()),
+            Action::ClearSelection => {
+                self.net = None;
+                self.set_selection(HashSet::new());
+            }
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -650,6 +721,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
     s.ui.now = now;
     let opened = s.take_opened(now);
+    let checked = s.take_erc();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -662,7 +734,7 @@ pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || checked || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -725,7 +797,7 @@ fn right(s: &State) -> El {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && s.ui.view == View::Board {
+    if matches!(s.opening, Opening::Ready) {
         column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column

@@ -9,14 +9,17 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
-use kelvin_render::{Emphasis, Scene};
+use kelvin_render::{Emphasis, LayerId, LayerStyle, Scene, Shape};
 
 use super::model::LayerRow;
 use super::sheets::{box_of, join};
 
 const REPAINT_ZOOM_STEP: f64 = 0.05;
+/// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
+const CROSS_SIZE: i32 = 200_000;
 
 /// The board view: KiCad's board painter as an incremental scene. The board canvas holds the scene; each change hands it
 /// back to the builder for the call.
@@ -24,23 +27,31 @@ pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
     highlighted: Vec<ItemId>,
+    ratsnest: LayerId,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
 }
 
 impl Pcb {
-    /// Builds the scene for a canvas of `viewport` points that shows the whole board. Connectivity decides which pads and
-    /// vias keep copper on their unconnected layers.
+    /// Builds the scene for a canvas of `viewport` points that shows the whole board. Connectivity, built on a copy of
+    /// the board as `BOARD::BuildConnectivity` builds it after a load, decides which pads and vias keep copper on their
+    /// unconnected layers, and gives the ratsnest.
     pub fn new(board: &Board, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
-        let mut connectivity = ConnectivityData::default();
-        connectivity.algo.build(board);
-        let inputs = Inputs::from_connectivity(board, &connectivity);
+        let mut connected = board.clone();
+        let mut connectivity = ConnectivityData::build(&mut connected);
+        let inputs = Inputs::from_connectivity(&connected, &connectivity);
+        drop(connected);
+        let edges = connectivity.unconnected_edges();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
-        let scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
-        (Pcb { builder, inputs, highlighted: Vec::new(), extent }, scene)
+        let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
+        let ratsnest = scene.add_layer(ratsnest_style(&builder));
+        for edge in edges.iter().filter(|e| e.visible) {
+            draw_ratsnest_edge(&mut scene, ratsnest, edge.source_pos, edge.target_pos);
+        }
+        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
     }
 
     /// Runs `change` on the builder with the canvas scene inside it, then lights the selection again, because a repaint
@@ -73,6 +84,7 @@ impl Pcb {
                 b.set_palette(palette);
             }
         });
+        scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -128,9 +140,37 @@ impl Pcb {
             .reduce(join)
     }
 
-    /// Selected items draw bright and the rest dims; with no selection on the board everything draws as usual.
-    pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>) {
-        let lit: Vec<ItemId> = board_items(board).into_iter().filter(|&item| owner(board, item).is_some_and(|id| selected.contains(&id))).collect();
+    /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
+    pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
+        let hits: HashSet<_> = scene.hit_test(at, slop).into_iter().collect();
+        let mut best: Option<(i128, i32)> = None;
+        for item in board_items(board) {
+            let Some(net) = net_of(board, item).filter(|&n| n > 0) else { continue };
+            let handles = self.builder.handles(item);
+            if !handles.iter().any(|h| hits.contains(h)) {
+                continue;
+            }
+            let Some((lo, hi)) = box_of(scene, handles) else { continue };
+            let area = i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y);
+            if best.is_none_or(|(a, _)| area < a) {
+                best = Some((area, net));
+            }
+        }
+        best.map(|(_, net)| net)
+    }
+
+    /// The box around the items of net `code`.
+    pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {
+        board_items(board).into_iter().filter(|&item| net_of(board, item) == Some(code)).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
+    }
+
+    /// Selected items and the items of the highlighted net draw bright and the rest dims; with neither, everything draws
+    /// as usual.
+    pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
+        let lit: Vec<ItemId> = board_items(board)
+            .into_iter()
+            .filter(|&item| owner(board, item).is_some_and(|id| selected.contains(&id)) || (net.is_some() && net_of(board, item) == net))
+            .collect();
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
         self.with(scene, |b, _| {
@@ -139,6 +179,38 @@ impl Pcb {
             }
         });
         scene.dim_normal = any;
+    }
+}
+
+/// `RATSNEST_VIEW_ITEM::ViewDraw`'s colour for a net without its own: `LAYER_RATSNEST`.
+fn ratsnest_style(builder: &BoardScene) -> LayerStyle {
+    let c = builder.settings().layer_color(LAYER_RATSNEST);
+    let visible = builder.view().visibility.is_view_layer_visible(LAYER_RATSNEST);
+    LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
+}
+
+/// One line of the static ratsnest, or `drawCross` where the two ends meet.
+fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) {
+    if a == b {
+        let (d, e) = (V2::new(CROSS_SIZE, CROSS_SIZE), V2::new(CROSS_SIZE, -CROSS_SIZE));
+        scene.insert(layer, &Shape::Hairline { a: a - d, b: a + d });
+        scene.insert(layer, &Shape::Hairline { a: a - e, b: a + e });
+    } else {
+        scene.insert(layer, &Shape::Hairline { a, b });
+    }
+}
+
+/// The net of a pad, track, via, or zone.
+fn net_of(board: &Board, item: ItemId) -> Option<i32> {
+    match item {
+        ItemId::Track(i) => Some(match &board.tracks[i] {
+            BoardTrack::Track(t) => t.net,
+            BoardTrack::Via(v) => v.net,
+        }),
+        ItemId::Zone(i) => Some(board.zones[i].net),
+        ItemId::FpPad(f, p) => Some(board.footprints[f].pads[p].net),
+        ItemId::FpZone(f, z) => Some(board.footprints[f].zones[z].net),
+        _ => None,
     }
 }
 

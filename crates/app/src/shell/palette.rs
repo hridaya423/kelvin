@@ -25,6 +25,7 @@ pub enum Target {
     Command(Action),
     Part(usize),
     Violation(u32),
+    Net(i32),
 }
 
 #[derive(Clone, Debug)]
@@ -151,12 +152,27 @@ pub fn search(s: &State) -> Vec<Group> {
             .collect();
         groups.push(Group { title: "Parts", hits: ranked(hits, if prefix.is_some() { 12 } else { 5 }) });
     }
-    if wants('!') && !schematic {
+    if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
+        let hits = s
+            .doc
+            .nets
+            .iter()
+            .filter(|n| n.code > 0)
+            .filter_map(|n| {
+                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score })
+            })
+            .collect();
+        groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
+    }
+    if wants('!') {
         let hits = s
             .doc
             .violations
             .iter()
-            .filter_map(|v| fuzzy(q, &v.message).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: v.message.clone(), matched, meta: v.rule.clone(), score }))
+            .filter_map(|v| {
+                let label = v.items.first().unwrap_or(&v.rule);
+                fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score })
+            })
             .collect();
         groups.push(Group { title: "Checks", hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
     }
@@ -180,7 +196,8 @@ fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
-        Target::Violation(_) => "Show on board".into(),
+        Target::Violation(_) => "Show on the schematic".into(),
+        Target::Net(_) => "Highlight on the board".into(),
     }
 }
 
@@ -193,6 +210,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
         },
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
+        Target::Net(_) => &icons::NET,
     }
 }
 
@@ -231,8 +249,9 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
+    let nets = if s.board_drawn() { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
-    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
+    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
         .px(12.0)
         .gap(16.0)

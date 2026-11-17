@@ -13,20 +13,7 @@ impl LayerId {
     pub const B_MASK: LayerId = LayerId(3);
     pub const F_SILKS: LayerId = LayerId(5);
     pub const B_SILKS: LayerId = LayerId(7);
-    pub const F_ADHES: LayerId = LayerId(9);
-    pub const B_ADHES: LayerId = LayerId(11);
-    pub const F_PASTE: LayerId = LayerId(13);
-    pub const B_PASTE: LayerId = LayerId(15);
-    pub const DWGS_USER: LayerId = LayerId(17);
-    pub const CMTS_USER: LayerId = LayerId(19);
-    pub const ECO1_USER: LayerId = LayerId(21);
-    pub const ECO2_USER: LayerId = LayerId(23);
     pub const EDGE_CUTS: LayerId = LayerId(25);
-    pub const MARGIN: LayerId = LayerId(27);
-    pub const B_CRTYD: LayerId = LayerId(29);
-    pub const F_CRTYD: LayerId = LayerId(31);
-    pub const B_FAB: LayerId = LayerId(33);
-    pub const F_FAB: LayerId = LayerId(35);
 
     pub fn is_copper(self) -> bool {
         self.0 % 2 == 0
@@ -86,10 +73,10 @@ pub struct Violation {
     pub id: u32,
     pub severity: Severity,
     pub rule: String,
-    pub message: String,
     pub items: Vec<String>,
-    pub measured: Option<i64>,
-    pub required: Option<i64>,
+    pub ids: Vec<Kiid>,
+    /// The hierarchy path of the sheet that shows the violation.
+    pub sheet: String,
     pub at: V2,
 }
 

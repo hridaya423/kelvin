@@ -132,7 +132,38 @@ impl State {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected);
+            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
+        }
+    }
+
+    pub fn set_net(&mut self, net: Option<i32>) {
+        self.net = net;
+        self.emphasize();
+    }
+
+    /// `BOARD_EDITOR_CONTROL::HighlightNet`: highlights the net under the pointer, or clears the highlight when that net
+    /// is already highlighted or no net is there.
+    pub fn highlight_net_under_pointer(&mut self) {
+        let (Some(point), Some(pcb), Some((_, board))) = (self.ui.pointer, &self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let canvas = &self.canvases[BOARD];
+        let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
+        let net = pcb.net_at(&canvas.scene, board, world(canvas, point), slop);
+        self.set_net(if net == self.net { None } else { net });
+    }
+
+    /// Highlights the net and frames its items on the board.
+    pub fn travel_to_net(&mut self, code: i32) {
+        if !self.board_drawn() {
+            return;
+        }
+        self.set_view(View::Board);
+        self.set_net(Some(code));
+        let bounds = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            (Some(pcb), Some((_, board))) => pcb.net_bounds(&self.canvases[BOARD].scene, board, code),
+            _ => None,
+        };
+        if let Some((lo, hi)) = bounds {
+            self.frame(BOARD, lo, hi, true);
         }
     }
 
@@ -167,7 +198,7 @@ impl State {
         Some(Selection { kind, reference, value, groups })
     }
 
-    fn selection_bounds(&self) -> Option<(V2, V2)> {
+    pub fn selection_bounds(&self) -> Option<(V2, V2)> {
         let board = self.engine.as_ref().and_then(|e| e.design().board.as_ref());
         match (self.ui.view, &self.sheets, &self.pcb, board) {
             (View::Schematic, Some(sheets), _, _) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),

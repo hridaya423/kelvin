@@ -129,3 +129,18 @@ The one Kelvin difference is `issue20480`: the two `mains1` rules have one condi
 - Move up and down and drag in the tree: KiCad does not save the order.
 - "Show Matches": the engine has no `GetItemsMatchingRule` yet.
 - Bitmaps of the overlay panels, and the syntax help window of the custom rule panel.
+
+## Slice 2 merge with dev-next (blocked)
+
+`dev-next` at 4032d06 ("Merge t3/implement-barcode-export … into dev-next") does not compile on its own:
+
+```
+error[E0428]: the name `text_to_poly_set` is defined multiple times
+   --> crates\engine\src\pcb\text_polygons.rs:217:1
+error[E0061]: this function takes 4 arguments but 8 arguments were supplied
+   --> crates\engine\src\pcb\zone_fill\items.rs:115:17
+```
+
+The barcode-export merge added a 4-argument `text_to_poly_set(text, shown, rotation, max_error)` at line 192; zone-fill had added the 8-argument `PCB_TEXT::TransformTextToPolySet` port at line 217, which `zone_fill/items.rs:115` calls. Both are other streams' files, so this stream does not fix them.
+
+The merge of dev-next into this branch, with its three conflicts resolved (`core/commands.rs` import list, `core/commit.rs` `is_drc_rules` beside the now `pub(super)` `target`, `core/mod.rs` `drc_rules` and `footprint_libraries` both loaded in `open`), is kept as branch `drc-rule-editor-merge-523f5ac`. The branch `t3/drc-rule-editor` stays at the pre-merge head; the tests, the gate and the snapshots below ran there. After dev-next compiles again, `git merge dev-next` gives the same three conflicts; take the resolution from 523f5ac.

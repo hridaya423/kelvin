@@ -237,7 +237,7 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             s.ui.palette_index = index;
-            s.activate_hit();
+            s.activate_hit(tx);
         })
         .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted))
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
@@ -335,7 +335,7 @@ pub fn view(s: &State, window_h: f32) -> El {
             }
             Key::Enter => {
                 tx.instant();
-                s.activate_hit();
+                s.activate_hit(tx);
                 true
             }
             _ => false,

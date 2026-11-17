@@ -82,7 +82,8 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         )
 }
 
-pub fn view(s: &State, sel: &Selection) -> El {
+/// The inspector in at most `room` points of height: the property list scrolls when it is longer.
+pub fn view(s: &State, sel: &Selection, room: f32) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Inspector);
     let mut rows = Vec::new();
@@ -90,10 +91,15 @@ pub fn view(s: &State, sel: &Selection) -> El {
         rows.push(group_label(c, &g.title));
         rows.extend(g.props.iter().map(|p| prop_row(s, p, c)));
     }
-    let long = rows.len() as f32 > VISIBLE_ROWS;
+    let chrome = match (rune::memo::layout_size("inspector"), rune::memo::layout_size("inspector-list")) {
+        (Some([_, panel]), Some([_, list])) => panel - list,
+        _ => space::CONTROL,
+    };
+    let most = (room - chrome).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
+    let long = rows.len() as f32 * space::ROW_H > most;
     let list = (!rows.is_empty()).then(|| {
-        let list = col().px(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows.len(), rows, c));
-        if long { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list }
+        let list = col().key("inspector-list").px(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows.len(), rows, c));
+        if long { list.max_h(most).scroll(ScrollSpec { stick_bottom: false }) } else { list }
     });
     let note = row().px(12.0).pt(4.0).pb(12.0).child(text("Read only. This build has no property editor.").font(ty::LABEL).color(c.ink_muted).wrap());
     surface(c)

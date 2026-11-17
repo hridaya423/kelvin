@@ -108,8 +108,7 @@ pub fn severity_mark(severity: Severity, c: &Colors) -> El {
 fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
     let id = v.id;
     let selected = s.ui.selected_violation == Some(id);
-    row().key(format!("violation{id}"))
-        .h(space::ROW_H)
+    row().h(space::ROW_H)
         .px(space::ROW_PAD)
         .gap(10.0)
         .items_center()
@@ -169,13 +168,26 @@ fn note(title: &str, line: String, c: &Colors) -> El {
     col().px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
+pub fn row_key(id: u32) -> String {
+    format!("violation{id}")
+}
+
+fn detail_height(s: &State) -> f32 {
+    s.ui.selected_violation.and_then(|_| rune::memo::layout_size("violation-detail")).map_or(0.0, |[_, h]| h + 4.0)
+}
+
+/// The height the checks panel keeps when the inspector above it is tall: its height, but at most five rows and the detail.
+pub fn floor(s: &State) -> f32 {
+    let five_rows = space::CONTROL + 4.0 + space::ROW_H * 5.0 + detail_height(s);
+    rune::memo::layout_size("checks").map_or(space::CONTROL, |[_, h]| h).min(five_rows)
+}
+
 pub fn view(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Checks);
     let run = s.keymap.binding(Action::RunErc).name.clone();
     let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
-    let detail_h = selected.and_then(|_| rune::memo::layout_size("violation-detail")).map_or(0.0, |[_, h]| h + 4.0);
-    let room = (room - space::CONTROL - 4.0 - detail_h).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
+    let room = (room - space::CONTROL - 4.0 - detail_height(s)).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
     let body = if s.erc.is_some() {
         note("Checking", "The electrical rules check is running.".into(), c)
     } else if !s.checks_ran {
@@ -187,7 +199,7 @@ pub fn view(s: &State, room: f32) -> El {
         let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(
             count,
             space::ROW_H,
-            |s: &State, i| format!("violation{}", s.doc.violations[i].id).into(),
+            |s: &State, i| row_key(s.doc.violations[i].id).into(),
             |s: &State, i| violation_row(s, &s.doc.violations[i], &s.theme.c),
         );
         let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, count, [rows], c));

@@ -169,7 +169,7 @@ impl State {
             theme: Theme::cold(),
             keymap: Keymap::new(Preset::Kelvin),
             ui: Ui {
-                view: View::Schematic,
+                view: View::Board,
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
@@ -503,13 +503,16 @@ impl State {
         }
     }
 
-    fn activate_hit(&mut self) {
+    fn activate_hit(&mut self, tx: &mut Tx) {
         let Some(hit) = palette::hits(self).into_iter().nth(self.ui.palette_index) else { return };
         self.ui.palette_open = false;
         match hit.target {
             Target::Command(a) => self.run(a),
             Target::Part(index) => self.travel_to_component(index, true),
-            Target::Violation(id) => self.travel_to_violation(id),
+            Target::Violation(id) => {
+                self.travel_to_violation(id);
+                tx.scroll_into_view(checks::row_key(id));
+            }
             Target::Net(code) => self.travel_to_net(code),
         }
     }
@@ -764,9 +767,12 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
     let opened = s.take_opened(now);
+    if opened {
+        tx.animated();
+    }
     let connected = s.take_connected();
     let checked = s.take_erc();
     let called = s.agent_events();
@@ -835,11 +841,12 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
 }
 
-fn right(s: &State, mut room: f32) -> El {
+fn right(s: &State, room: f32) -> El {
+    let mut room = room - toasts::LANE;
     let mut column = col().key("right").gap(8.0).items_end();
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel)
+            inspector::view(s, sel, room - checks::floor(s) - 8.0)
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
@@ -872,7 +879,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
-        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + space::CONTROL + 8.0)))
+        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }

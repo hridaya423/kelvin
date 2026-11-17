@@ -131,6 +131,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 - `cargo xtask core-fuzz demos/complex_hierarchy` (2026-11-17, with the schematic commands): 2 files, 100 steps, 3 rejected batches, 13 previews, 0 failures.
 - `cargo xtask core-fuzz demos` (2026-11-17, with rotate and mirror): schematics 13 files, 650 steps, 18 rejected batches, 77 previews, 0 failures; boards 13 files, 650 steps, 0 failures.
 - `cargo xtask sch-build` again with placement autoplace (2026-11-17): passed, the same numbers as above.
+- `cargo test -p kelvin-engine -p kelvin-cli -p xtask -j 4` (2026-11-17, at commit d50f002: with `field.set`, the unit, body style, and sheet commands; before `label.convert` and `item.align`): every suite passed, 0 failures (the engine library 588 tests), 650 s.
 
 ## Remaining
 

@@ -8,7 +8,11 @@ fn main() {
     if argv.get(1).is_some_and(|command| command == "mcp") {
         std::process::exit(session::serve(argv.get(2).map(String::as_str)));
     }
-    let outcome = kelvin_cli::cli::execute(&argv);
+    let outcome = if argv.get(1).is_some_and(|command| command == "render") {
+        kelvin_cli::preview::run(&argv[2..])
+    } else {
+        kelvin_cli::cli::execute(&argv)
+    };
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
     std::process::exit(outcome.code);

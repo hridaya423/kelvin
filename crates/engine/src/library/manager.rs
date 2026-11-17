@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,7 @@ struct Cached<T> {
     result: Result<Arc<T>, LibraryError>,
 }
 
+const LOAD_THREADS: usize = 8;
 pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
 type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
@@ -112,6 +114,23 @@ impl LibraryManager {
     pub fn footprint_library(&self, nickname: &str) -> Result<Arc<FootprintLibrary>, LibraryError> {
         let row = self.enabled_row(LibraryKind::Footprint, nickname)?;
         cached(&self.footprints, row, || directory_stamp(&row.path), FootprintLibrary::load)
+    }
+
+    pub fn load_all(&self, kind: LibraryKind) {
+        let rows: Vec<&LibraryRow> = self.chooser_rows(kind).collect();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..LOAD_THREADS.min(rows.len()) {
+                scope.spawn(|| {
+                    while let Some(row) = rows.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let _ = match kind {
+                            LibraryKind::Symbol => self.symbol_library(&row.nickname).map(drop),
+                            LibraryKind::Footprint => self.footprint_library(&row.nickname).map(drop),
+                        };
+                    }
+                });
+            }
+        });
     }
 
     /// A symbol by `Nickname:Name`, flattened (`LIB_SYMBOL::Flatten`).

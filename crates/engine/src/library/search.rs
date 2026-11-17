@@ -105,6 +105,7 @@ pub fn search(
     limit: usize,
     filter: Option<&FootprintFilter>,
 ) -> SearchResult {
+    manager.load_all(kind);
     let words: Vec<String> = text.split_whitespace().take(MAX_TERMS).map(str::to_lowercase).collect();
     let matchers: Vec<CombinedMatcher> = words.iter().map(|word| CombinedMatcher::new(word)).collect();
     let filter_matchers = filter.map(FootprintFilter::matchers).unwrap_or_default();

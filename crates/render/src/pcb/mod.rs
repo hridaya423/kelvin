@@ -96,7 +96,7 @@ pub fn mirror(shape: &Shape) -> Shape {
     }
 }
 
-fn shape_bounds(shape: &Shape) -> (V2, V2) {
+pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
     let mut lo = V2::new(i32::MAX, i32::MAX);
     let mut hi = V2::new(i32::MIN, i32::MIN);
     let mut add = |p: V2, r: i32| {

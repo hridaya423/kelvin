@@ -13,7 +13,6 @@ use super::pns_diff_pair::{DiffPair, DpGateways, DpPrimitivePair};
 use super::pns_item::{ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, LINE_T, SEGMENT_T, SOLID_T, VIA_T};
 use super::pns_itemset::ItemSet;
 use super::pns_layerset::PnsLayerRange;
-use super::pns_line::Line;
 use super::pns_node::{NodeId, World};
 use super::pns_optimizer::Optimizer;
 use super::pns_router::commit_routing;
@@ -444,7 +443,7 @@ impl DiffPairPlacer {
         let prev_pair = self.prev_pair.as_ref().expect("checked above");
         let restart = match prev_pair.prim_p() {
             None => true,
-            Some(prim_p) => prim_p.of_kind(VIA_T) && prim_p.layers().overlaps(layer),
+            Some(prim_p) => prim_p.of_kind(VIA_T) && prim_p.layers().overlaps_layer(layer),
         };
 
         if restart {

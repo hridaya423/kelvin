@@ -25,3 +25,5 @@ glyph!(BACK, "kelvin-back", r#"<path d="M9.5 4L5.5 8L9.5 12"/>"#);
 glyph!(FORWARD, "kelvin-forward", r#"<path d="M6.5 4L10.5 8L6.5 12"/>"#);
 glyph!(SHEETS, "kelvin-sheets", r#"<rect x="3.5" y="2.5" width="9" height="11" rx="1"/><path d="M5.5 5.5H10.5M5.5 8H10.5M5.5 10.5H8"/>"#);
 glyph!(PANEL_HIDE, "kelvin-panel-hide", r#"<path d="M4 8H12"/>"#);
+glyph!(NEW, "kelvin-new", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);
+glyph!(DEMO, "kelvin-demo", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M7 6.25L9.75 8L7 9.75Z"/>"#);

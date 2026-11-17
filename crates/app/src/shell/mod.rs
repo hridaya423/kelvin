@@ -1,16 +1,16 @@
 mod agent;
 mod attach;
 mod checks;
-mod chrome;
+pub mod chrome;
 mod hierarchy;
 mod history;
 mod hud;
-mod icons;
+pub mod icons;
 mod inspector;
-mod keymap;
+pub mod keymap;
 mod layers_panel;
 pub mod model;
-mod open;
+pub mod open;
 mod palette;
 mod pcb;
 mod probe;
@@ -74,6 +74,9 @@ pub enum List {
     Checks,
     Sheets,
     Palette,
+    Recent,
+    Templates,
+    Files,
 }
 
 pub struct Ui {
@@ -124,6 +127,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub manager: crate::project_manager::Manager,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -149,7 +153,13 @@ pub fn init() -> State {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
-    let Some(path) = path else { return s };
+    let Some(path) = path else {
+        crate::project_manager::start(&mut s);
+        return s;
+    };
+    if !crate::project_manager::claim_at_launch(&mut s, &path) {
+        return s;
+    }
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
@@ -208,6 +218,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            manager: crate::project_manager::Manager::default(),
         }
     }
 }
@@ -472,7 +483,7 @@ impl State {
         }
     }
 
-    fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+    pub fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
         let title = title.into();
@@ -597,6 +608,7 @@ impl State {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
                 self.doc.dirty = false;
+                crate::project_manager::saved(self);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
         }
@@ -711,6 +723,14 @@ impl State {
             }
             Action::AcceptProposal => self.settle_proposal(true),
             Action::RejectProposal => self.settle_proposal(false),
+            Action::ProjectManager
+            | Action::NewProject
+            | Action::OpenProject
+            | Action::CloseProject
+            | Action::OpenDemoProject
+            | Action::ArchiveProject
+            | Action::UnarchiveProject
+            | Action::BrowseProject => crate::project_manager::run(self, a),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -759,7 +779,7 @@ pub fn frame_drawn(s: &mut State) {
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
-    if s.ui.palette_open && a != Action::Palette {
+    if (s.ui.palette_open && a != Action::Palette) || s.manager.prompt.is_some() {
         return false;
     }
     tx.instant();
@@ -775,6 +795,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_erc();
+    let asked = crate::project_manager::poll(s, tx);
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -787,7 +808,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || connected || checked || asked || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -870,7 +891,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(stage::view(s));
-    if s.ui.panels {
+    let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
+    if manager.is_some() {
+        root = root.child(hud::identity(s).pin(Some(e), Some(e), None, None)).child(hud::search_trigger(s).pin(None, Some(e), Some(e), None)).children(manager);
+    } else if s.ui.panels {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
@@ -882,6 +906,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(crate::project_manager::prompt(s))
 }
 
 fn select_first_component(s: &mut State) {
@@ -939,4 +964,35 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">zoom");
     }),
+    ("manager", |s| crate::project_manager::scene(s, "manager")),
+    ("manager-files", |s| crate::project_manager::scene(s, "files")),
+    ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
+    ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
+    ("manager-error", |s| crate::project_manager::scene(s, "error")),
+    ("manager-template", |s| crate::project_manager::scene(s, "template")),
 ];
+
+impl State {
+    /// One window, another project: the editor state starts again, and the keymap, colours, toasts, agents, project
+    /// manager and canvas size stay.
+    pub fn switch_project(&mut self, path: Option<PathBuf>) {
+        let mut fresh = State::blank();
+        std::mem::swap(&mut fresh.keymap, &mut self.keymap);
+        std::mem::swap(&mut fresh.agents, &mut self.agents);
+        std::mem::swap(&mut fresh.manager, &mut self.manager);
+        fresh.waker = self.waker.take();
+        fresh.ui.layer_colors = self.ui.layer_colors;
+        fresh.ui.toasts = std::mem::take(&mut self.ui.toasts);
+        fresh.ui.next_toast = self.ui.next_toast;
+        fresh.ui.now = self.ui.now;
+        for (canvas, old) in fresh.canvases.iter_mut().zip(&self.canvases) {
+            canvas.set_viewport(old.viewport());
+        }
+        *self = fresh;
+        let Some(path) = path else { return };
+        match self.waker.clone() {
+            Some(waker) => self.opening = open::spawn(path, self.look(), waker),
+            None => self.pending = Some(path),
+        }
+    }
+}

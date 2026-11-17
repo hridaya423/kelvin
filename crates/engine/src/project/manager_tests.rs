@@ -50,7 +50,9 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
         eprintln!("KICAD_CLI is not set; the stock templates are unknown");
         return;
     };
-    assert!(templates.len() >= 20, "{} stock templates", templates.len());
+    let stock = stock_data_dir().expect("KICAD_CLI is set").join("template");
+    let folders = std::fs::read_dir(&stock).unwrap().flatten().filter(|e| e.path().join("meta").join("info.html").is_file()).count();
+    assert_eq!(templates.len(), folders);
     let environment = Environment::from_process();
     let root = scratch("templates");
     for template in &templates {
@@ -101,7 +103,7 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
 
 #[test]
 fn the_default_template_and_a_plain_project() {
-    let root = scratch("default");
+    let root = scratch("seeded");
     let template_dir = ensure_default_project_template(&root.join("templates")).unwrap();
     let default = ProjectTemplate::new(&template_dir, Category::System);
     assert_eq!(default.title, "default");
@@ -110,7 +112,8 @@ fn the_default_template_and_a_plain_project() {
     let file = new_project_file(&root.join("made").join("blinky"), true);
     assert_eq!(file, root.join("made").join("blinky").join("blinky.kicad_pro"));
     create_from_template(&default, &file, &environment).unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n");
+    let written = "{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n";
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), if cfg!(windows) { written.replace('\n', "\r\n") } else { written.to_string() });
     let schematic = std::fs::read_to_string(file.with_extension("kicad_sch")).unwrap();
     assert!(schematic.starts_with("(kicad_sch\n\t(version 20260306)\n\t(generator \"eeschema\")\n\t(generator_version \"10.0\")\n\t(uuid "), "{schematic}");
     assert!(schematic.ends_with("\t(paper \"A4\")\n\t(lib_symbols)\n\t(sheet_instances\n\t\t(path \"/\"\n\t\t\t(page \"1\")\n\t\t)\n\t)\n\t(embedded_fonts no)\n)"));

@@ -51,6 +51,14 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    ProjectManager,
+    NewProject,
+    OpenProject,
+    CloseProject,
+    OpenDemoProject,
+    ArchiveProject,
+    UnarchiveProject,
+    BrowseProject,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -133,6 +141,14 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::ProjectManager, "common.Control.showProjectManager", "", "File", Scope::Everywhere, "alt+m"),
+    Row(Action::NewProject, "kicad.Control.newProject", "", "File", Scope::Everywhere, "mod+n"),
+    Row(Action::OpenProject, "kicad.Control.openProject", "", "File", Scope::Everywhere, "mod+o"),
+    Row(Action::CloseProject, "kicad.Control.closeProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::OpenDemoProject, "kicad.Control.openDemoProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::ArchiveProject, "kicad.Control.archiveProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::UnarchiveProject, "kicad.Control.unarchiveProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::BrowseProject, "kicad.Control.OpenProjectDirectory", "", "File", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

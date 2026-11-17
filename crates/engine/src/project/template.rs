@@ -346,6 +346,11 @@ pub fn extract_description(html: &Path) -> String {
     String::new()
 }
 
+/// `wxFFile` with mode `w` writes in text mode, which ends lines with CR LF on Windows.
+fn text_mode(text: &str) -> String {
+    if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
+}
+
 /// `EnsureDefaultProjectTemplate`: the `default` template in `base_dir`, written when it is missing.
 pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     let template = base_dir.join("default");
@@ -357,7 +362,7 @@ pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     }
     let pro = template.join("default.kicad_pro");
     if !pro.is_file() {
-        std::fs::write(&pro, "{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n").ok()?;
+        std::fs::write(&pro, text_mode("{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n")).ok()?;
     }
     Some(template)
 }

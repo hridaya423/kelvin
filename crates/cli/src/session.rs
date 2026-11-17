@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, args};
+use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, args, project_op};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -74,7 +74,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
     let tools: Vec<Tool<Remote>> = tools()
         .into_iter()
-        .filter(|tool| tool.name != "open" && tool.name != "render")
+        .filter(|tool| tool.name != "open" && tool.name != "render" && !PROJECT_OPS.iter().any(|def| tool_name(def.name) == tool.name))
         .map(|tool| {
             let review = if edits.contains(&tool.name) { " In an attached session the change is a proposal: the call returns when the user accepts or rejects it." } else { "" };
             Tool { description: format!("{}{review}", tool.description), name: tool.name, input_schema: tool.input_schema, call: forward }
@@ -173,6 +173,7 @@ pub fn tools() -> Vec<Tool<Session>> {
     tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
     tools.extend(QUERIES.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
+    tools.extend(PROJECT_OPS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), project)));
     tools
 }
 
@@ -236,4 +237,9 @@ fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput,
     let def = COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("command tools come from COMMANDS");
     let call = Call { command: def.name.to_string(), args };
     output(engine(session)?.apply_batch(&[call]).map_err(|error| error.error.to_string())?)
+}
+
+fn project(_: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    let def = PROJECT_OPS.iter().find(|def| tool_name(def.name) == tool).expect("project tools come from PROJECT_OPS");
+    output(project_op(def.name, &args).map_err(|error| error.to_string())?)
 }

@@ -20,6 +20,8 @@ pub(super) enum Picker {
     Nets { other: Vec<String> },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
+    Library { index: usize, file: PathBuf },
 }
 
 impl Picker {
@@ -28,6 +30,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
             Picker::Nets { .. } => DocId::Board,
             Picker::Screen { index, .. } => DocId::Screen(*index),
+            Picker::Library { index, .. } => DocId::SymbolLib(*index),
         }
     }
 
@@ -35,7 +38,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Library { .. } => None,
         }
     }
 
@@ -43,7 +46,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Library { .. } => None,
         }
     }
 
@@ -62,6 +65,7 @@ impl Picker {
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
         }
     }
 }
@@ -273,9 +277,34 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Library { .. } => None,
             })
             .collect()
+    }
+
+    /// The edit buffer of a symbol library by nickname, read on first use.
+    pub fn open_library(&mut self, nickname: &str) -> Result<DocId, CommandError> {
+        self.design.open_library(nickname)
+    }
+
+    /// Puts a library symbol into a symbol library under `name`, or takes the symbol of that name out with `None`. The
+    /// first change of a name in a commit keeps the symbol as it was, as `SaveCopyInUndoList` keeps a copy of the whole
+    /// symbol.
+    pub fn set_library_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
+        let old = self.design.swap_lib_symbol(doc, name, symbol);
+        let captured = self.pickers.iter().any(|picker| matches!(picker, Picker::LibSymbol { doc: d, name: n, .. } if *d == doc && n == name));
+        if !captured {
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: old });
+        }
+    }
+
+    /// Adds the edit buffer of a new symbol library; a save writes its file. Undo takes the library out of the design
+    /// again.
+    pub fn new_library(&mut self, nickname: &str, file: PathBuf, lib: crate::sch::SymbolLib, table_row: Option<PathBuf>) -> DocId {
+        let index = self.design.push_library(nickname, lib, table_row);
+        let other = self.design.swap_library_file(index, file);
+        self.pickers.push(Picker::Library { index, file: other });
+        DocId::SymbolLib(index)
     }
 
     /// Adds an empty screen for a sheet file that the schematic does not hold yet, as `SCH_EDIT_FRAME::InitSheet`
@@ -317,6 +346,40 @@ pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picke
     inverted
 }
 
+/// The library symbols of symbol libraries that the pickers changed, and their draw items by identifier. A symbol
+/// shows as kind `lib_symbol` with its name as the identifier.
+fn library_diff(design: &Design, pickers: &[Picker], diff: &mut Diff) {
+    let mut seen: Vec<(DocId, &str)> = Vec::new();
+    for picker in pickers {
+        let Picker::LibSymbol { doc: doc @ DocId::SymbolLib(_), name, other } = picker else { continue };
+        if seen.contains(&(*doc, name.as_str())) {
+            continue;
+        }
+        seen.push((*doc, name));
+        let document = design.name(*doc);
+        let now = design.lib(*doc).symbol(name);
+        let change = |id: String, kind: &'static str| ItemChange { document: document.clone(), id, kind };
+        match (other, now) {
+            (None, Some(_)) => diff.added.push(change(name.clone(), "lib_symbol")),
+            (Some(_), None) => diff.removed.push(change(name.clone(), "lib_symbol")),
+            (Some(before), Some(after)) if before != after => {
+                diff.modified.push(change(name.clone(), "lib_symbol"));
+                for item in &after.items {
+                    match before.items.iter().find(|old| old.uuid() == item.uuid()) {
+                        None => diff.added.push(change(item.uuid().to_string(), item.kind())),
+                        Some(old) if old != item => diff.modified.push(change(item.uuid().to_string(), item.kind())),
+                        Some(_) => {}
+                    }
+                }
+                for old in before.items.iter().filter(|old| !after.items.iter().any(|item| item.uuid() == old.uuid())) {
+                    diff.removed.push(change(old.uuid().to_string(), old.kind()));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The net effect of pickers in the order they ran. An item present before and after is modified; an item that the
 /// pickers added and removed again does not appear.
 pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
@@ -337,6 +400,7 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
             .or_insert((before, after, kind));
     }
     let mut diff = Diff::default();
+    library_diff(design, pickers, &mut diff);
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };
         match (before, after) {

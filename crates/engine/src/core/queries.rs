@@ -145,6 +145,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::symbol_edit::LIB_SYMBOL_TEXT,
+    super::symbol_edit::LIB_SYMBOL_ITEMS,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

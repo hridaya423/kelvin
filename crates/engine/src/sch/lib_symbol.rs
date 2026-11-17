@@ -72,6 +72,8 @@ pub struct Pin {
     pub alternates: BTreeMap<String, PinAlt>,
     pub unit: i32,
     pub body_style: i32,
+    /// An identifier in memory only: a library file stores none, so the reader gives `Kiid::NIL`.
+    pub uuid: Kiid,
 }
 
 impl Pin {
@@ -90,6 +92,7 @@ impl Pin {
             alternates: BTreeMap::new(),
             unit: 0,
             body_style: 0,
+            uuid: Kiid::NIL,
         }
     }
 
@@ -238,9 +241,57 @@ impl LibItem {
                 t.unit = unit;
                 t.uuid = Kiid::random();
             }
-            LibItem::Pin(p) => p.unit = unit,
+            LibItem::Pin(p) => {
+                p.unit = unit;
+                p.uuid = Kiid::random();
+            }
         }
         item
+    }
+
+    pub fn uuid(&self) -> Kiid {
+        match self {
+            LibItem::Shape(s) => s.uuid,
+            LibItem::Text(t) => t.uuid,
+            LibItem::TextBox(t) => t.uuid,
+            LibItem::Pin(p) => p.uuid,
+        }
+    }
+
+    pub fn set_uuid(&mut self, uuid: Kiid) {
+        match self {
+            LibItem::Shape(s) => s.uuid = uuid,
+            LibItem::Text(t) => t.uuid = uuid,
+            LibItem::TextBox(t) => t.uuid = uuid,
+            LibItem::Pin(p) => p.uuid = uuid,
+        }
+    }
+
+    pub fn set_unit(&mut self, unit: i32) {
+        match self {
+            LibItem::Shape(s) => s.unit = unit,
+            LibItem::Text(t) => t.unit = unit,
+            LibItem::TextBox(t) => t.unit = unit,
+            LibItem::Pin(p) => p.unit = unit,
+        }
+    }
+
+    pub fn set_body_style(&mut self, body_style: i32) {
+        match self {
+            LibItem::Shape(s) => s.body_style = body_style,
+            LibItem::Text(t) => t.body_style = body_style,
+            LibItem::TextBox(t) => t.body_style = body_style,
+            LibItem::Pin(p) => p.body_style = body_style,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            LibItem::Shape(_) => "shape",
+            LibItem::Text(_) => "text",
+            LibItem::TextBox(_) => "text_box",
+            LibItem::Pin(_) => "pin",
+        }
     }
 
     pub fn body_style(&self) -> i32 {

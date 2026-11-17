@@ -33,7 +33,7 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
 
 /// `IncrementString`: the last run of digits steps by `increment` with its width kept; a text without digits stays
 /// as it is. `None` when the number would go below zero or does not fit the 32-bit `long` of MSVC.
-fn increment_string(name: &str, increment: i64) -> Option<String> {
+pub(super) fn increment_string(name: &str, increment: i64) -> Option<String> {
     let chars: Vec<char> = name.chars().collect();
     let suffix_start = chars.iter().rposition(|c| c.is_ascii_digit()).map_or(0, |last| last + 1);
     let digits_start = chars[..suffix_start].iter().rposition(|c| !c.is_ascii_digit()).map_or(0, |other| other + 1);

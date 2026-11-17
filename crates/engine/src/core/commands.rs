@@ -11,7 +11,7 @@ use super::{
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
     sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
-    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol, symbol_edit,
 };
 
 pub struct CommandDef {
@@ -163,6 +163,26 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_dimension::ADD_DIMENSION_ORTHOGONAL,
     pcb_dimension::ADD_DIMENSION_CENTER,
     pcb_dimension::ADD_DIMENSION_RADIAL,
+    symbol_edit::SYMBOL_LIBRARY_CREATE,
+    symbol_edit::LIB_SYMBOL_CREATE,
+    symbol_edit::LIB_SYMBOL_DELETE,
+    symbol_edit::LIB_SYMBOL_RENAME,
+    symbol_edit::LIB_SYMBOL_DUPLICATE,
+    symbol_edit::LIB_SYMBOL_ADD,
+    symbol_edit::LIB_SYMBOL_FLATTEN,
+    symbol_edit::LIB_SYMBOL_MOVE_ANCHOR,
+    symbol_edit::LIB_PIN_ADD,
+    symbol_edit::LIB_PIN_SET,
+    symbol_edit::LIB_PIN_REPEAT,
+    symbol_edit::LIB_PIN_PUSH,
+    symbol_edit::LIB_SHAPE_ADD,
+    symbol_edit::LIB_TEXT_ADD,
+    symbol_edit::LIB_TEXT_BOX_ADD,
+    symbol_edit::LIB_ITEM_MOVE,
+    symbol_edit::LIB_ITEM_ROTATE,
+    symbol_edit::LIB_ITEM_MIRROR,
+    symbol_edit::LIB_ITEM_SWAP,
+    symbol_edit::LIB_ITEM_DELETE,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

@@ -283,7 +283,8 @@ Gate: `cargo xtask sym-compare <variant>` plots the 44 symbol libraries of the c
 `D:/kelvin/oracle/sym_libs.txt`) and compares with `kicad-cli sym export svg` output under
 `D:/kelvin/oracle/sym-<variant>/`. Variants: `default`, `hidden` (both `--include-hidden-*`), `bw`. Before the NC pin and
 library text fixes: default 1732 Equal, 2 Different (`TEST_STACKED`: dangling circle on an NC pin; `MOLEX_PICOBLADE`:
-`${LOCATION}` not resolved).
+`${LOCATION}` not resolved). After them (build of f3c1ca8): default 1734 Equal, hidden 1734 Equal, bw 1734 Equal, 0 KiCad
+or Kelvin failures.
 
 ### KiCad plot unit tests (aba7833)
 
@@ -301,4 +302,25 @@ rustybuzz (`MONOTONE_GRAPHEMES`, the default), CIDs from 1 in first-use order, `
 font whose `OS/2 fsType` forbids embedding takes the phantom-text branch of `PDF_PLOTTER::Text` (invisible `/KicadFont`
 text per word, then `PLOTTER::Text`). `font/outline.rs` gained `face()`, `is_bold()`, `is_italic()`, `is_fake_italic()`,
 `face_is_bold()`, `face_is_italic()` (FreeType `style_flags` from `fsSelection`, else `macStyle`) and
-`get_embedding_permission()`.
+`get_embedding_permission()`. Result: `CM5_MINIMA_3.pdf` is `Equal` (one subset `AAAAAA+Avenir-Black` over
+`NotoSans-Bold.ttf`, 24 glyphs, the `/W` widths and the descriptor values as KiCad writes them).
+
+Decision: KiCad keys and orders the subsets by the `OUTLINE_FONT*` pointer, then italic, then bold. The pointer order of
+two fonts follows heap addresses, so the port orders fonts by first use and keeps the italic and bold order within a font.
+The corpus has one outline font, so the choice does not show in a gate.
+
+### Drawing-sheet and net-class fixes (e443e31)
+
+The `default` variant (with the drawing sheet) on all 192 roots, at f3c1ca8: SVG 3 Equal, 420 Different, 4 Kelvin failed.
+Three causes:
+
+- `${SHEETPATH}` and the title block's `Sheet:` line: `SCH_SHEET_PATH::PathHumanReadable()` defaults to the short root
+  name (`/HDMI/`), and adds the top-level sheet's name only when the schematic has more than one. Kelvin wrote the root
+  file stem (`CM5_MINIMA_3/HDMI/`). 403 of the 420 pages.
+- A net class that the project file stores without `wire_width` or `bus_width` (net settings version 0, as in
+  `test_global_promotion`, `complex_hierarchy`, `video`): `readNetClass` builds it without defaults, so `GetWireWidth()`
+  is -1. KiCad plots those wires with no stroke and sizes the junction from it (`GetJunctionSize` gives 1, radius 1 IU).
+  Kelvin used 6 and 12 mils.
+- A drawing-sheet file that does not exist (4 roots: `issue18092`, `issue19951`, `issue22938`, `issue14494`):
+  `FILENAME_RESOLVER::ResolvePath` returns an empty name, and `LoadDrawingSheet( "" )` loads the default layout without an
+  error, so kicad-cli exits 0. Kelvin reported an error and exited 2.

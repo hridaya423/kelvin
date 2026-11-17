@@ -4,6 +4,7 @@ pub mod commit;
 pub mod design;
 pub mod pcb_item;
 pub mod queries;
+pub mod sch_align;
 pub mod sch_annotate;
 pub mod sch_create;
 pub mod sch_delete;

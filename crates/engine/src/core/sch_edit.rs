@@ -66,7 +66,7 @@ pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
 };
 
 /// The default schematic grid of KiCad's settings: 50 mils.
-fn grid() -> i32 {
+pub(super) fn grid() -> i32 {
     mils_to_iu(50.0)
 }
 
@@ -79,14 +79,14 @@ fn nearest_half_grid(point: V2) -> V2 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Target {
+pub(super) enum Target {
     Item(Kiid),
     SheetPin { sheet: Kiid, pin: Kiid },
 }
 
 /// The selection: items and sheet pins of one screen. A member of a selected group leaves the selection, because a
 /// group is selected in place of its members.
-fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(DocId, Vec<Target>), CommandError> {
+pub(super) fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(DocId, Vec<Target>), CommandError> {
     let design = commit.design();
     let mut doc = None;
     let mut targets: Vec<Target> = Vec::new();
@@ -135,17 +135,17 @@ fn screen_item(screen: &Screen, id: Kiid) -> Option<&SchItem> {
 
 /// The screen as an edit sees it: the items it changed so far, the others as stored, and the text and geometry
 /// settings that bounding boxes read.
-struct Work<'a> {
+pub(super) struct Work<'a> {
     design: &'a Design,
     doc: DocId,
     screen_index: usize,
     texts: TextResolver<'a>,
     sheet: Option<usize>,
-    edited: Vec<SchItem>,
+    pub(super) edited: Vec<SchItem>,
 }
 
 impl<'a> Work<'a> {
-    fn new(design: &'a Design, doc: DocId) -> Work<'a> {
+    pub(super) fn new(design: &'a Design, doc: DocId) -> Work<'a> {
         let DocId::Screen(screen_index) = doc else { unreachable!("a selection is on a screen") };
         let schematic = design.schematic();
         let texts = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
@@ -161,7 +161,7 @@ impl<'a> Work<'a> {
         &self.design.drawing
     }
 
-    fn get(&self, id: Kiid) -> Option<SchItem> {
+    pub(super) fn get(&self, id: Kiid) -> Option<SchItem> {
         self.edited.iter().find(|item| item.uuid() == id).or_else(|| screen_item(self.screen(), id)).cloned()
     }
 
@@ -198,7 +198,7 @@ impl<'a> Work<'a> {
     }
 
     /// `GetBoundingBox` of an item.
-    fn bbox(&self, item: &SchItem) -> Box2I {
+    pub(super) fn bbox(&self, item: &SchItem) -> Box2I {
         let settings = self.settings();
         let max_error = settings.max_error;
         match item {
@@ -350,7 +350,7 @@ fn mirror(work: &mut Work, id: Kiid, centre: i32, direction: FlipDirection) -> R
 }
 
 /// `Move` of a screen item; a group moves its members.
-fn move_by(work: &mut Work, id: Kiid, delta: V2) {
+pub(super) fn move_by(work: &mut Work, id: Kiid, delta: V2) {
     let Some(mut item) = work.get(id) else { return };
     if let SchItem::Group(group) = &item {
         for member in group.members.clone() {
@@ -462,7 +462,7 @@ fn autoplace(work: &Work, symbol: &mut Symbol) {
 }
 
 /// Writes the edited items through the commit, in the order the edit changed them first.
-fn apply(commit: &mut Commit, doc: DocId, edited: Vec<SchItem>) -> Result<(), CommandError> {
+pub(super) fn apply(commit: &mut Commit, doc: DocId, edited: Vec<SchItem>) -> Result<(), CommandError> {
     for item in edited {
         let id = item.uuid();
         commit.modify(doc, id, |slot| *slot = Item::Sch(item))?;
@@ -488,7 +488,7 @@ fn follow_sheet_pins(commit: &mut Commit, doc: DocId, no_connects: &[(Kiid, Kiid
 }
 
 /// `TrimOverLappingWires`, `AddJunctionsIfNeeded`, and `SCHEMATIC::CleanUp` after an edit of the selection.
-fn clean_up_selection(commit: &mut Commit, doc: DocId, targets: &[Target]) -> Result<(), CommandError> {
+pub(super) fn clean_up_selection(commit: &mut Commit, doc: DocId, targets: &[Target]) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let mut points = Vec::new();
     let mut ids = Vec::new();

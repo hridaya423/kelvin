@@ -12,6 +12,7 @@ use super::parser::Parser;
 use super::plot::PlotParams;
 use super::setup::DesignSettings;
 use super::sort::ordered_set_by_less;
+use super::track::{cmp_tracks, BoardTrack};
 
 pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
 pub const MAJOR_MINOR_VERSION: &str = "10.0";
@@ -35,6 +36,7 @@ pub struct Board {
     pub nets: Vec<String>,
     pub footprints: Vec<Footprint>,
     pub drawings: Vec<Drawing>,
+    pub tracks: Vec<BoardTrack>,
     pub embedded_fonts: bool,
 }
 
@@ -71,6 +73,7 @@ impl Default for Board {
             nets: vec![String::new()],
             footprints: Vec::new(),
             drawings: Vec::new(),
+            tracks: Vec::new(),
             embedded_fonts: false,
         }
     }
@@ -116,15 +119,6 @@ impl Board {
 
     pub fn net_name(&self, code: i32) -> &str {
         usize::try_from(code).ok().and_then(|c| self.nets.get(c)).map(String::as_str).unwrap_or("")
-    }
-
-    /// `NETINFO_LIST::FindNet( name )` followed by `AppendNet` for a new name.
-    pub fn find_or_add_net(&mut self, name: &str) -> i32 {
-        if let Some(code) = self.nets.iter().position(|n| n == name) {
-            return code as i32;
-        }
-        self.nets.push(name.to_string());
-        self.nets.len() as i32 - 1
     }
 
     /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
@@ -205,7 +199,9 @@ struct ParsedLayer {
 impl Parser<'_> {
     /// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a board, after `(kicad_pcb`.
     pub fn parse_board_file(&mut self) -> Result<Board> {
-        self.board = Some(Board::default());
+        let board = Board::default();
+        self.net_index = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
+        self.board = Some(board);
         let result = self.parse_board_unchecked();
         if self.too_recent {
             if let Err(error) = result {
@@ -294,12 +290,21 @@ impl Parser<'_> {
                     let footprint = self.parse_footprint_body(Vec::new())?;
                     self.board_mut().footprints.push(footprint);
                 }
+                "segment" | "arc" => {
+                    if let Some(track) = self.parse_track(key == "arc")? {
+                        self.board_mut().tracks.push(BoardTrack::Track(track));
+                    }
+                }
+                "via" => {
+                    let via = self.parse_via()?;
+                    self.board_mut().tracks.push(BoardTrack::Via(via));
+                }
                 "embedded_fonts" => {
                     let embedded = self.parse_bool()?;
                     self.board_mut().embedded_fonts = embedded;
                     self.need_right()?;
                 }
-                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "segment" | "arc" | "group" | "generated" | "via"
+                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated"
                 | "zone" | "target" | "point" | "embedded_files" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
@@ -485,7 +490,7 @@ impl Parser<'_> {
         }
         self.need_right()?;
         if code > 0 {
-            let new_code = self.board_mut().find_or_add_net(&name);
+            let new_code = self.find_or_add_net(&name);
             self.push_value_into_map(code, new_code);
         }
         Ok(())
@@ -557,6 +562,7 @@ impl Out<'_> {
         ));
         let footprints = ordered_set_by_less(board.footprints.iter().collect(), ptr_cmp_footprints);
         let drawings = ordered_set_by_less(board.drawings.iter().collect(), cmp_drawings);
+        let tracks = ordered_set_by_less(board.tracks.iter().collect(), cmp_tracks);
         self.format_general(board);
         self.format_board_layers(board);
         self.format_setup(&board.design, &board.plot_params);
@@ -573,6 +579,9 @@ impl Out<'_> {
                 Drawing::Shape(shape) => self.format_shape(shape, None),
                 Drawing::Text(text) => self.format_text(text, None, false),
             }
+        }
+        for track in tracks {
+            self.format_track(track, &cu_stack);
         }
         self.print(&format!("(embedded_fonts {})", super::out::yes_no(board.embedded_fonts)));
         self.print(")");

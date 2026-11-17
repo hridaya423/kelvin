@@ -1,0 +1,590 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_track.cpp, with parsePCB_TRACK, parseARC, parsePCB_VIA and parseViastack from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TRACK* ) of pcb_io_kicad_sexpr.cpp.
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+
+use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
+use super::layer::*;
+use super::lexer::{Result, Tok};
+use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
+use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
+use super::parser::Parser;
+use super::units::{format_double2str, mm_to_iu};
+
+const UNDEFINED_DRILL_DIAMETER: i32 = -1;
+const DEFAULT_VIA_DRILL: i32 = 300_000;
+const DEFAULT_UVIA_DRILL: i32 = 100_000;
+
+/// A segment or an arc. `mid` is set for an arc.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Track {
+    pub start: V2,
+    pub mid: Option<V2>,
+    pub end: V2,
+    pub width: i32,
+    pub layer: PcbLayerId,
+    pub has_solder_mask: bool,
+    pub local_solder_mask_margin: Option<i32>,
+    pub net: i32,
+    pub locked: bool,
+    pub uuid: Kiid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViaType {
+    Through,
+    Blind,
+    Buried,
+    Micro,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Via {
+    pub pos: V2,
+    pub via_type: ViaType,
+    pub padstack: Padstack,
+    pub net: i32,
+    pub locked: bool,
+    pub is_free: bool,
+    pub flashed_layers: Lset,
+    pub teardrop: Teardrop,
+    pub uuid: Kiid,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BoardTrack {
+    Track(Track),
+    Via(Via),
+}
+
+impl BoardTrack {
+    fn kicad_type(&self) -> i32 {
+        match self {
+            BoardTrack::Track(track) if track.mid.is_some() => PCB_ARC_T,
+            BoardTrack::Track(_) => PCB_TRACE_T,
+            BoardTrack::Via(_) => PCB_VIA_T,
+        }
+    }
+
+    fn layer(&self) -> PcbLayerId {
+        match self {
+            BoardTrack::Track(track) => track.layer,
+            BoardTrack::Via(via) => via.padstack.drill.start,
+        }
+    }
+
+    fn net(&self) -> i32 {
+        match self {
+            BoardTrack::Track(track) => track.net,
+            BoardTrack::Via(via) => via.net,
+        }
+    }
+
+    fn uuid(&self) -> Kiid {
+        match self {
+            BoardTrack::Track(track) => track.uuid,
+            BoardTrack::Via(via) => via.uuid,
+        }
+    }
+}
+
+/// `PCB_TRACK::cmp_tracks`. Equal keys keep file order, where KiCad compares pointers.
+pub fn cmp_tracks(a: &&BoardTrack, b: &&BoardTrack) -> bool {
+    if a.net() != b.net() {
+        return a.net() < b.net();
+    }
+    if a.layer() != b.layer() {
+        return a.layer() < b.layer();
+    }
+    if a.kicad_type() != b.kicad_type() {
+        return a.kicad_type() < b.kicad_type();
+    }
+    a.uuid() < b.uuid()
+}
+
+/// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
+fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
+    if a == b {
+        return false;
+    }
+    if a == B_CU {
+        return true;
+    }
+    if b == B_CU {
+        return false;
+    }
+    a > b
+}
+
+impl Via {
+    fn new() -> Via {
+        let mut padstack = Padstack::new();
+        padstack.drill.size = V2 { x: UNDEFINED_DRILL_DIAMETER, y: UNDEFINED_DRILL_DIAMETER };
+        padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
+        Via {
+            pos: V2::default(),
+            via_type: ViaType::Through,
+            padstack,
+            net: -1,
+            locked: false,
+            is_free: false,
+            flashed_layers: Lset::EMPTY,
+            teardrop: Teardrop::default(),
+            uuid: Kiid::random(),
+        }
+    }
+
+    /// `PCB_VIA::SanitizeLayers`.
+    fn sanitize_layers(&mut self, copper_count: i32) {
+        let drill = &mut self.padstack.drill;
+        if self.via_type == ViaType::Through {
+            drill.start = F_CU;
+            drill.end = B_CU;
+        }
+        if !is_copper_layer_lower_than(drill.end, drill.start) {
+            std::mem::swap(&mut drill.start, &mut drill.end);
+        }
+        let copper = Lset::all_cu_mask(copper_count);
+        for backdrill in [&mut self.padstack.secondary_drill, &mut self.padstack.tertiary_drill] {
+            for layer in [&mut backdrill.start, &mut backdrill.end] {
+                if *layer != UNDEFINED_LAYER && (!layer.is_copper() || (copper_count > 0 && !copper.contains(*layer))) {
+                    *layer = UNDEFINED_LAYER;
+                }
+            }
+            if backdrill.end == UNDEFINED_LAYER {
+                backdrill.size = V2::default();
+            }
+        }
+    }
+
+    /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
+    fn drill_value(&self) -> i32 {
+        match self.padstack.drill.size.x {
+            UNDEFINED_DRILL_DIAMETER if self.via_type == ViaType::Micro => DEFAULT_UVIA_DRILL,
+            UNDEFINED_DRILL_DIAMETER => DEFAULT_VIA_DRILL,
+            drill => drill,
+        }
+    }
+
+    /// `PCB_VIA::LayerPair`.
+    fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
+        if self.via_type == ViaType::Through {
+            return (F_CU, B_CU);
+        }
+        let (mut top, mut bottom) = (self.padstack.drill.start, self.padstack.drill.end);
+        if !is_copper_layer_lower_than(bottom, top) {
+            std::mem::swap(&mut top, &mut bottom);
+        }
+        (top, bottom)
+    }
+}
+
+impl Parser<'_> {
+    fn copper_count(&self) -> i32 {
+        self.board.as_ref().map_or(MAX_CU_LAYERS, |b| b.copper_layer_count)
+    }
+
+    /// `parsePCB_TRACK` and `parseARC`: the current token is `segment` or `arc`. `None` for an item off copper.
+    pub fn parse_track(&mut self, is_arc: bool) -> Result<Option<Track>> {
+        let mut track = Track {
+            start: V2::default(),
+            mid: is_arc.then(V2::default),
+            end: V2::default(),
+            width: mm_to_iu(0.2),
+            layer: F_CU,
+            has_solder_mask: false,
+            local_solder_mask_margin: None,
+            net: -1,
+            locked: false,
+            uuid: Kiid::random(),
+        };
+        loop {
+            let mut tok = self.next()?;
+            if tok == Tok::Right {
+                break;
+            }
+            if self.is("locked") {
+                track.locked = true;
+                tok = self.next()?;
+            }
+            if tok != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            let key = self.text();
+            match key.as_str() {
+                "start" | "end" => {
+                    let point = V2 { x: self.parse_board_units(&key)?, y: self.parse_board_units(&key)? };
+                    if key == "start" {
+                        track.start = point;
+                    } else {
+                        track.end = point;
+                    }
+                    self.need_right()?;
+                }
+                "mid" if is_arc => {
+                    track.mid = Some(V2 { x: self.parse_board_units("mid x")?, y: self.parse_board_units("mid y")? });
+                    self.need_right()?;
+                }
+                "width" => {
+                    track.width = self.parse_board_units("width")?;
+                    self.need_right()?;
+                }
+                "layer" => {
+                    track.layer = self.parse_board_item_layer()?;
+                    self.need_right()?;
+                }
+                "layers" => {
+                    let mask = self.parse_layers_for_cu_item_with_soldermask()?;
+                    for layer in mask.seq() {
+                        if layer.is_copper() {
+                            track.layer = layer;
+                        } else if layer == F_MASK || layer == B_MASK {
+                            track.has_solder_mask = true;
+                        }
+                    }
+                }
+                "solder_mask_margin" => {
+                    track.local_solder_mask_margin = Some(self.parse_board_units("local solder mask margin value")?);
+                    self.need_right()?;
+                }
+                "net" => track.net = self.parse_net()?.unwrap_or(-1),
+                "tstamp" | "uuid" => track.uuid = self.parse_uuid()?,
+                "status" => {
+                    self.lx.parse_hex()?;
+                    self.need_right()?;
+                }
+                "locked" => track.locked = self.parse_maybe_absent_bool(true)?,
+                _ if is_arc => return Err(self.lx.expecting("start, mid, end, width, layer, solder_mask_margin, net, tstamp, uuid or status")),
+                _ => return Err(self.lx.expecting("start, end, width, layer, solder_mask_margin, net, tstamp, uuid or locked")),
+            }
+        }
+        Ok(track.layer.is_copper().then_some(track))
+    }
+
+    /// `parsePCB_VIA`: the current token is `via`.
+    pub fn parse_via(&mut self) -> Result<Via> {
+        let copper_count = self.copper_count();
+        let mut via = Via::new();
+        if self.required_version < 20250228 {
+            let ps = &mut via.padstack;
+            (ps.front_covering, ps.back_covering, ps.front_plugging, ps.back_plugging) = (Some(false), Some(false), Some(false), Some(false));
+            (ps.drill.is_filled, ps.drill.is_capped) = (Some(false), Some(false));
+        }
+        loop {
+            let mut tok = self.next()?;
+            if tok == Tok::Right {
+                break;
+            }
+            if self.is("locked") {
+                via.locked = true;
+                tok = self.next()?;
+            }
+            if tok == Tok::Left {
+                self.next()?;
+            }
+            let key = self.text();
+            match key.as_str() {
+                "blind" | "buried" | "micro" => {
+                    via.via_type = match key.as_str() {
+                        "blind" => ViaType::Blind,
+                        "buried" => ViaType::Buried,
+                        _ => ViaType::Micro,
+                    };
+                    via.sanitize_layers(copper_count);
+                }
+                "at" => {
+                    via.pos = V2 { x: self.parse_board_units("start x")?, y: self.parse_board_units("start y")? };
+                    self.need_right()?;
+                }
+                "size" => {
+                    let width = self.parse_board_units("via width")?;
+                    via.padstack.copper_layer_mut(F_CU).shape.size = V2 { x: width, y: width };
+                    self.need_right()?;
+                }
+                "drill" => {
+                    let drill = self.parse_board_units("drill diameter")?;
+                    via.padstack.drill.size = V2 { x: drill, y: drill };
+                    self.need_right()?;
+                }
+                "layers" => {
+                    let first = self.parse_board_item_layer()?;
+                    let second = self.parse_board_item_layer()?;
+                    via.padstack.drill.start = first;
+                    via.padstack.drill.end = second;
+                    via.sanitize_layers(copper_count);
+                    self.need_right()?;
+                }
+                "net" => via.net = self.parse_net()?.unwrap_or(-1),
+                "remove_unused_layers" => {
+                    if self.parse_maybe_absent_bool(true)? {
+                        via.padstack.set_remove_unconnected(true);
+                    }
+                }
+                "keep_end_layers" => {
+                    if self.parse_maybe_absent_bool(true)? {
+                        via.padstack.set_keep_start_end(true);
+                    }
+                }
+                "start_end_only" => {
+                    if self.parse_maybe_absent_bool(true)? {
+                        via.padstack.unconnected_layer_mode = UnconnectedLayerMode::StartEndOnly;
+                    }
+                }
+                "zone_layer_connections" => {
+                    via.flashed_layers = Lset::EMPTY;
+                    while self.next()? != Tok::Right {
+                        let layer = self.look_up_layer();
+                        if !layer.is_copper() {
+                            return Err(self.lx.expecting("copper layer name"));
+                        }
+                        via.flashed_layers.set(layer);
+                    }
+                }
+                "padstack" => self.parse_viastack(&mut via.padstack)?,
+                "teardrops" => self.parse_teardrop_parameters(&mut via.teardrop)?,
+                "tenting" => (via.padstack.front_mask, via.padstack.back_mask) = self.parse_front_back_opt_bool(true)?,
+                "covering" => (via.padstack.front_covering, via.padstack.back_covering) = self.parse_front_back_opt_bool(false)?,
+                "plugging" => (via.padstack.front_plugging, via.padstack.back_plugging) = self.parse_front_back_opt_bool(false)?,
+                "filling" | "capping" => {
+                    let value = self.parse_opt_bool()?;
+                    if key == "filling" {
+                        via.padstack.drill.is_filled = value;
+                    } else {
+                        via.padstack.drill.is_capped = value;
+                    }
+                    self.need_right()?;
+                }
+                "tstamp" | "uuid" => via.uuid = self.parse_uuid()?,
+                "status" => {
+                    self.lx.parse_hex()?;
+                    self.need_right()?;
+                }
+                "locked" => via.locked = self.parse_maybe_absent_bool(true)?,
+                "free" => via.is_free = self.parse_maybe_absent_bool(true)?,
+                "backdrill" => self.parse_drill_layers(&mut via.padstack.secondary_drill, "backdrill size")?,
+                "tertiary_drill" => self.parse_drill_layers(&mut via.padstack.tertiary_drill, "tertiary drill size")?,
+                "front_post_machining" => self.parse_post_machining(&mut via.padstack.front_post_machining)?,
+                "back_post_machining" => self.parse_post_machining(&mut via.padstack.back_post_machining)?,
+                _ => {
+                    return Err(self.lx.expecting(
+                        "blind, micro, at, size, drill, layers, net, free, tstamp, uuid, status, teardrops, backdrill, tertiary_drill, front_post_machining, or back_post_machining",
+                    ))
+                }
+            }
+        }
+        Ok(via)
+    }
+
+    fn parse_viastack(&mut self, padstack: &mut Padstack) -> Result<()> {
+        while self.next()? != Tok::Right {
+            if self.lx.cur_tok() != Tok::Left {
+                return Err(self.lx.expecting("("));
+            }
+            self.next()?;
+            if self.is("mode") {
+                self.next()?;
+                padstack.mode = if self.is("front_inner_back") {
+                    PadstackMode::FrontInnerBack
+                } else if self.is("custom") {
+                    PadstackMode::Custom
+                } else {
+                    return Err(self.lx.expecting("front_inner_back or custom"));
+                };
+                self.need_right()?;
+            } else if self.is("layer") {
+                self.next()?;
+                let layer = if self.lx.text() == "Inner" {
+                    if padstack.mode != PadstackMode::FrontInnerBack {
+                        return Err(self.lx.error("Invalid padstack layer"));
+                    }
+                    INNER_LAYERS
+                } else {
+                    self.look_up_layer()
+                };
+                if !layer.is_copper() {
+                    return Err(self.lx.error(format!("Invalid padstack layer '{}'", self.lx.text())));
+                }
+                while self.next()? != Tok::Right {
+                    if self.lx.cur_tok() != Tok::Left {
+                        return Err(self.lx.expecting("("));
+                    }
+                    self.next()?;
+                    if !self.is("size") {
+                        return Err(self.lx.expecting("size"));
+                    }
+                    let diameter = self.parse_board_units("via width")?;
+                    padstack.copper_layer_mut(layer).shape.size = V2 { x: diameter, y: diameter };
+                    self.need_right()?;
+                }
+            } else {
+                return Err(self.lx.expecting("mode or layer"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Out<'_> {
+    /// `format( const PCB_TRACK* )`. `board_cu_stack` is the board's enabled copper in stack order.
+    pub fn format_track(&mut self, track: &BoardTrack, board_cu_stack: &[PcbLayerId]) {
+        match track {
+            BoardTrack::Via(via) => self.format_via(via, board_cu_stack),
+            BoardTrack::Track(track) => {
+                match track.mid {
+                    Some(mid) => self.print(&format!(
+                        "(arc (start {}) (mid {}) (end {}) (width {})",
+                        xy(track.start),
+                        xy(mid),
+                        xy(track.end),
+                        iu(track.width)
+                    )),
+                    None => self.print(&format!("(segment (start {}) (end {}) (width {})", xy(track.start), xy(track.end), iu(track.width))),
+                }
+                if track.locked {
+                    self.format_bool("locked", true);
+                }
+                let mut layers = Lset::of(&[track.layer]);
+                if track.has_solder_mask {
+                    if track.layer == F_CU {
+                        layers.set(F_MASK);
+                    } else if track.layer == B_CU {
+                        layers.set(B_MASK);
+                    }
+                }
+                if layers.count() > 1 {
+                    self.format_layers(layers, false, false);
+                } else {
+                    self.format_layer(track.layer, false);
+                }
+                if let Some(margin) = track.local_solder_mask_margin.filter(|_| track.has_solder_mask && track.layer.is_external_copper()) {
+                    self.print(&format!("(solder_mask_margin {})", iu(margin)));
+                }
+                self.format_track_tail(track.net, &track.uuid);
+            }
+        }
+    }
+
+    fn format_track_tail(&mut self, net: i32, uuid: &Kiid) {
+        if self.ctl & CTL_OMIT_PAD_NETS == 0 {
+            let name = quote(self.net_name(net));
+            self.print(&format!("(net {name})"));
+        }
+        self.format_uuid(uuid);
+        self.print(")");
+    }
+
+    fn format_via(&mut self, via: &Via, board_cu_stack: &[PcbLayerId]) {
+        let ps = &via.padstack;
+        self.print("(via");
+        match via.via_type {
+            ViaType::Through => {}
+            ViaType::Blind => self.print(" blind "),
+            ViaType::Buried => self.print(" buried "),
+            ViaType::Micro => self.print(" micro "),
+        }
+        self.print(&format!("(at {}) (size {})", xy(via.pos), iu(ps.copper_layer(F_CU).shape.size.x)));
+        self.print(&format!("(drill {})", iu(via.drill_value())));
+        for (key, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {
+            if drill.size.x > 0 {
+                self.print(&format!(
+                    "({key} (size {}) (layers {} {}))",
+                    iu(drill.size.x),
+                    quote(&drill.start.name()),
+                    quote(&drill.end.name())
+                ));
+            }
+        }
+        for (key, props) in [("front_post_machining", &ps.front_post_machining), ("back_post_machining", &ps.back_post_machining)] {
+            let Some(mode) = props.mode else { continue };
+            let mode = match mode {
+                super::padstack::PostMachiningMode::Counterbore => "counterbore",
+                super::padstack::PostMachiningMode::Countersink => "countersink",
+            };
+            self.print(&format!("({key} {mode}"));
+            if props.size > 0 {
+                self.print(&format!(" (size {})", iu(props.size)));
+            }
+            if props.depth > 0 {
+                self.print(&format!(" (depth {})", iu(props.depth)));
+            }
+            if props.angle > 0 {
+                self.print(&format!(" (angle {})", format_double2str(props.angle as f64 / 10.0)));
+            }
+            self.print(")");
+        }
+        let (top, bottom) = via.layer_pair();
+        self.print(&format!("(layers {} {})", quote(&top.name()), quote(&bottom.name())));
+        match ps.unconnected_layer_mode {
+            UnconnectedLayerMode::RemoveAll => {
+                self.format_bool("remove_unused_layers", true);
+                self.format_bool("keep_end_layers", false);
+            }
+            UnconnectedLayerMode::RemoveExceptStartAndEnd => {
+                self.format_bool("remove_unused_layers", true);
+                self.format_bool("keep_end_layers", true);
+            }
+            UnconnectedLayerMode::StartEndOnly => self.format_bool("start_end_only", true),
+            UnconnectedLayerMode::KeepAll => {}
+        }
+        if via.locked {
+            self.format_bool("locked", true);
+        }
+        if via.is_free {
+            self.format_bool("free", true);
+        }
+        if ps.remove_unconnected() {
+            self.print("(zone_layer_connections");
+            for layer in board_cu_stack {
+                if via.flashed_layers.contains(*layer) {
+                    self.print(&format!(" {}", quote(&layer.name())));
+                }
+            }
+            self.print(")");
+        }
+        for (key, front, back) in [
+            ("tenting", ps.front_mask, ps.back_mask),
+            ("capping", None, None),
+            ("covering", ps.front_covering, ps.back_covering),
+            ("plugging", ps.front_plugging, ps.back_plugging),
+            ("filling", None, None),
+        ] {
+            match key {
+                "capping" | "filling" => {
+                    let value = if key == "capping" { ps.drill.is_capped } else { ps.drill.is_filled };
+                    if value.is_some() {
+                        self.format_opt_bool(key, value);
+                    }
+                }
+                _ if front.is_some() || back.is_some() => {
+                    self.print(&format!(" ({key} "));
+                    self.format_opt_bool("front", front);
+                    self.format_opt_bool("back", back);
+                    self.print(")");
+                }
+                _ => {}
+            }
+        }
+        if ps.mode != PadstackMode::Normal {
+            self.print("(padstack");
+            if ps.mode == PadstackMode::FrontInnerBack {
+                self.print("(mode front_inner_back)");
+                self.print(&format!("(layer \"Inner\"(size {}))", iu(ps.copper_layer(INNER_LAYERS).shape.size.x)));
+                self.print(&format!("(layer \"B.Cu\"(size {}))", iu(ps.copper_layer(B_CU).shape.size.x)));
+            } else {
+                self.print("(mode custom)");
+                for layer in copper_stack(self.copper_layer_count.unwrap_or(MAX_CU_LAYERS)) {
+                    if layer == F_CU {
+                        continue;
+                    }
+                    self.print(&format!("(layer {}(size {}))", quote(&layer.name()), iu(ps.copper_layer(layer).shape.size.x)));
+                }
+            }
+            self.print(")");
+        }
+        if via.teardrop != Teardrop::default() {
+            self.format_teardrop_parameters(&via.teardrop);
+        }
+        self.format_track_tail(via.net, &via.uuid);
+    }
+}

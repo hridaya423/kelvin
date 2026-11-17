@@ -10,7 +10,8 @@ use super::item::*;
 use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
-use super::pad::{Pad, ZONE_CONNECTION_INHERITED};
+use super::pad::Pad;
+use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
 use super::shape::{poly_set_total_vertices, poly_set_vertices, ShapeType};
 use super::sort::{stable_sort_by_less, str_num_cmp};
@@ -720,7 +721,7 @@ fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
     if pa.y != pb.y {
         return pa.y < pb.y;
     }
-    use super::pad::PadstackMode::*;
+    use super::padstack::PadstackMode::*;
     let check = if b.padstack.mode == Custom || (b.padstack.mode == FrontInnerBack && a.padstack.mode == Normal) { b } else { a };
     let mut matches: Option<bool> = None;
     for layer in check.padstack.unique_layers() {

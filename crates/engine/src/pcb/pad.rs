@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/pad.cpp, pcbnew/padstack.cpp, pcbnew/teardrop/teardrop_parameters.h and the pad parts of pcbnew/pcb_io/kicad_sexpr.
+// Port of KiCad 10.0.8 pcbnew/pad.cpp and the pad parts of pcbnew/pcb_io/kicad_sexpr.
 
 use std::collections::BTreeMap;
 
@@ -8,27 +8,16 @@ use crate::kiid::Kiid;
 use super::layer::*;
 use super::lexer::{Lexer, Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
+use super::padstack::*;
 use super::parser::{FpFrame, Parser};
-use super::shape::{FillType, Shape, ShapeType};
+use super::shape::{FillType, ShapeType};
 use super::trigo::{rotate_point, EdaAngle, ANGLE_45, ANGLE_90};
-use super::units::{format_angle, format_double2str, ki_round, mils_to_iu, mm_to_iu};
+use super::units::{format_angle, format_double2str, mils_to_iu, mm_to_iu};
 
-pub const INNER_LAYERS: PcbLayerId = IN1_CU;
 pub const RECT_CHAMFER_TOP_LEFT: i32 = 1;
 pub const RECT_CHAMFER_TOP_RIGHT: i32 = 2;
 pub const RECT_CHAMFER_BOTTOM_LEFT: i32 = 4;
 pub const RECT_CHAMFER_BOTTOM_RIGHT: i32 = 8;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PadShape {
-    Circle,
-    Rectangle,
-    Oval,
-    Trapezoid,
-    RoundRect,
-    ChamferedRect,
-    Custom,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadAttrib {
@@ -51,231 +40,6 @@ pub enum PadProp {
     Pressfit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DrillShape {
-    Undefined,
-    Circle,
-    Oblong,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PadstackMode {
-    Normal,
-    FrontInnerBack,
-    Custom,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PostMachiningMode {
-    Counterbore,
-    Countersink,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct PostMachining {
-    pub mode: Option<PostMachiningMode>,
-    pub size: i32,
-    pub depth: i32,
-    pub angle: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DrillProps {
-    pub size: V2,
-    pub shape: DrillShape,
-    pub start: PcbLayerId,
-    pub end: PcbLayerId,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ShapeProps {
-    pub shape: PadShape,
-    pub anchor_shape: PadShape,
-    pub size: V2,
-    pub offset: V2,
-    pub round_rect_radius_ratio: f64,
-    pub chamfered_rect_ratio: f64,
-    pub chamfered_rect_positions: i32,
-    pub trapezoid_delta_size: V2,
-}
-
-impl Default for ShapeProps {
-    fn default() -> ShapeProps {
-        ShapeProps {
-            shape: PadShape::Circle,
-            anchor_shape: PadShape::Rectangle,
-            size: V2::default(),
-            offset: V2::default(),
-            round_rect_radius_ratio: 0.0,
-            chamfered_rect_ratio: 0.0,
-            chamfered_rect_positions: 0,
-            trapezoid_delta_size: V2::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct CopperLayerProps {
-    pub shape: ShapeProps,
-    pub zone_connection: Option<i32>,
-    pub thermal_spoke_width: Option<i32>,
-    pub thermal_spoke_angle: Option<EdaAngle>,
-    pub thermal_gap: Option<i32>,
-    pub clearance: Option<i32>,
-    pub custom_shapes: Vec<Primitive>,
-}
-
-/// A custom pad primitive; `proxy` marks a number box or a thermal spoke template.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Primitive {
-    pub shape: Shape,
-    pub proxy: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Padstack {
-    pub mode: PadstackMode,
-    pub orientation: EdaAngle,
-    pub layer_set: Lset,
-    pub copper_props: BTreeMap<PcbLayerId, CopperLayerProps>,
-    pub front_mask: Option<bool>,
-    pub back_mask: Option<bool>,
-    pub solder_mask_margin: Option<i32>,
-    pub solder_paste_margin: Option<i32>,
-    pub solder_paste_margin_ratio: Option<f64>,
-    pub drill: DrillProps,
-    pub secondary_drill: DrillProps,
-    pub tertiary_drill: DrillProps,
-    pub front_post_machining: PostMachining,
-    pub back_post_machining: PostMachining,
-    pub custom_shape_in_zone_convexhull: bool,
-}
-
-impl Padstack {
-    fn new() -> Padstack {
-        let all = CopperLayerProps {
-            zone_connection: Some(ZONE_CONNECTION_INHERITED),
-            thermal_spoke_angle: Some(ANGLE_45),
-            ..CopperLayerProps::default()
-        };
-        let undefined_drill = DrillProps { size: V2::default(), shape: DrillShape::Undefined, start: UNDEFINED_LAYER, end: UNDEFINED_LAYER };
-        Padstack {
-            mode: PadstackMode::Normal,
-            orientation: EdaAngle(0.0),
-            layer_set: Lset::EMPTY,
-            copper_props: BTreeMap::from([(F_CU, all)]),
-            front_mask: None,
-            back_mask: None,
-            solder_mask_margin: None,
-            solder_paste_margin: None,
-            solder_paste_margin_ratio: None,
-            drill: DrillProps { size: V2::default(), shape: DrillShape::Circle, start: F_CU, end: B_CU },
-            secondary_drill: undefined_drill,
-            tertiary_drill: undefined_drill,
-            front_post_machining: PostMachining::default(),
-            back_post_machining: PostMachining::default(),
-            custom_shape_in_zone_convexhull: false,
-        }
-    }
-
-    /// `PADSTACK::CopperLayer`, the non-const form that creates a missing entry.
-    pub fn copper_layer_mut(&mut self, layer: PcbLayerId) -> &mut CopperLayerProps {
-        let key = match self.mode {
-            PadstackMode::Normal => F_CU,
-            PadstackMode::FrontInnerBack if is_front_layer(layer) => F_CU,
-            PadstackMode::FrontInnerBack if layer.is_back() => B_CU,
-            PadstackMode::FrontInnerBack => INNER_LAYERS,
-            PadstackMode::Custom => layer,
-        };
-        self.copper_props.entry(key).or_default()
-    }
-
-    /// `PADSTACK::CopperLayer`, the const form with its fallbacks.
-    pub fn copper_layer(&self, layer: PcbLayerId) -> &CopperLayerProps {
-        let props = &self.copper_props;
-        match self.mode {
-            PadstackMode::FrontInnerBack => {
-                if is_front_layer(layer) && props.contains_key(&F_CU) {
-                    return &props[&F_CU];
-                } else if layer.is_back() && props.contains_key(&B_CU) {
-                    return &props[&B_CU];
-                } else if let Some(inner) = props.get(&INNER_LAYERS) {
-                    return inner;
-                }
-            }
-            PadstackMode::Custom => {
-                if is_front_layer(layer) && props.contains_key(&F_CU) {
-                    return &props[&F_CU];
-                } else if layer.is_back() && props.contains_key(&B_CU) {
-                    return &props[&B_CU];
-                }
-                if let Some(found) = props.get(&layer).or_else(|| props.get(&F_CU)) {
-                    return found;
-                }
-                return props.values().next().expect("a padstack has a copper layer");
-            }
-            PadstackMode::Normal => {}
-        }
-        &props[&F_CU]
-    }
-
-    pub fn unique_layers(&self) -> Vec<PcbLayerId> {
-        match self.mode {
-            PadstackMode::Normal => vec![F_CU],
-            PadstackMode::FrontInnerBack => vec![F_CU, INNER_LAYERS, B_CU],
-            PadstackMode::Custom => self.copper_props.keys().copied().collect(),
-        }
-    }
-
-    pub fn thermal_spoke_angle(&self, layer: PcbLayerId) -> EdaAngle {
-        let props = self.copper_layer(layer);
-        props.thermal_spoke_angle.unwrap_or_else(|| default_spoke_angle(&props.shape))
-    }
-}
-
-fn default_spoke_angle(shape: &ShapeProps) -> EdaAngle {
-    if shape.shape == PadShape::Circle || (shape.shape == PadShape::Custom && shape.anchor_shape == PadShape::Circle) {
-        ANGLE_45
-    } else {
-        ANGLE_90
-    }
-}
-
-pub fn is_front_layer(layer: PcbLayerId) -> bool {
-    matches!(layer, F_CU | F_ADHES | F_PASTE | F_SILKS | F_MASK | F_CRTYD | F_FAB)
-}
-
-pub const ZONE_CONNECTION_INHERITED: i32 = -1;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Teardrop {
-    pub max_len: i32,
-    pub max_width: i32,
-    pub best_length_ratio: f64,
-    pub best_width_ratio: f64,
-    pub filter_ratio: f64,
-    pub curved_edges: bool,
-    pub enabled: bool,
-    pub allow_two_tracks: bool,
-    pub on_pads_in_zones: bool,
-}
-
-impl Default for Teardrop {
-    fn default() -> Teardrop {
-        Teardrop {
-            max_len: mm_to_iu(1.0),
-            max_width: mm_to_iu(2.0),
-            best_length_ratio: 0.5,
-            best_width_ratio: 1.0,
-            filter_ratio: 0.9,
-            curved_edges: false,
-            enabled: false,
-            allow_two_tracks: true,
-            on_pads_in_zones: false,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pad {
     pub number: String,
@@ -288,8 +52,6 @@ pub struct Pad {
     pub pin_type: String,
     pub pad_to_die_length: i32,
     pub pad_to_die_delay: i32,
-    pub remove_unconnected: bool,
-    pub keep_top_bottom: bool,
     pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
@@ -328,8 +90,6 @@ impl Pad {
             pin_type: String::new(),
             pad_to_die_length: 0,
             pad_to_die_delay: 0,
-            remove_unconnected: false,
-            keep_top_bottom: false,
             zone_layer_overrides: copper_stack(board_copper_layers).into_iter().map(|l| (l, ZoneLayerOverride::None)).collect(),
             teardrop: Teardrop::default(),
             uuid: Kiid::random(),
@@ -426,138 +186,6 @@ fn parse_pad_shape(text: &str) -> Option<PadShape> {
 }
 
 impl Parser<'_> {
-    /// `parseTEARDROP_PARAMETERS`: the current token is `teardrops`.
-    pub fn parse_teardrop_parameters(&mut self, td: &mut Teardrop) -> Result<()> {
-        td.enabled = false;
-        td.allow_two_tracks = false;
-        td.on_pads_in_zones = true;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() == Tok::Left {
-                self.next()?;
-            }
-            let token = self.text();
-            match token.as_str() {
-                "enabled" => td.enabled = self.parse_maybe_absent_bool(true)?,
-                "allow_two_segments" => td.allow_two_tracks = self.parse_maybe_absent_bool(true)?,
-                "prefer_zone_connections" => td.on_pads_in_zones = !self.parse_maybe_absent_bool(false)?,
-                "best_length_ratio" => {
-                    td.best_length_ratio = self.parse_double("teardrop best length ratio")?;
-                    self.need_right()?;
-                }
-                "max_length" => {
-                    td.max_len = self.parse_board_units("teardrop max length")?;
-                    self.need_right()?;
-                }
-                "best_width_ratio" => {
-                    td.best_width_ratio = self.parse_double("teardrop best width ratio")?;
-                    self.need_right()?;
-                }
-                "max_width" => {
-                    td.max_width = self.parse_board_units("teardrop max width")?;
-                    self.need_right()?;
-                }
-                "curve_points" => {
-                    td.curved_edges = self.parse_int("teardrop curve points count")? > 0;
-                    self.need_right()?;
-                }
-                "curved_edges" => td.curved_edges = self.parse_maybe_absent_bool(true)?,
-                "filter_ratio" => {
-                    td.filter_ratio = self.parse_double("teardrop filter ratio")?;
-                    self.need_right()?;
-                }
-                _ => return Err(self.lx.expecting("enabled, allow_two_segments, prefer_zone_connections, best_length_ratio, max_length, best_width_ratio, max_width, curve_points or filter_ratio")),
-            }
-        }
-        Ok(())
-    }
-
-    /// `parseFrontBackOptBool`.
-    pub fn parse_front_back_opt_bool(&mut self, allow_legacy: bool) -> Result<(Option<bool>, Option<bool>)> {
-        let mut tok = self.next()?;
-        let (mut front, mut back) = (None, None);
-        if tok != Tok::Left && allow_legacy {
-            while tok != Tok::Right {
-                if self.is("front") {
-                    front = Some(true);
-                } else if self.is("back") {
-                    back = Some(true);
-                } else if self.is("none") {
-                    front = None;
-                    back = None;
-                } else {
-                    return Err(self.lx.expecting("front, back or none"));
-                }
-                tok = self.next()?;
-            }
-            return Ok((front, back));
-        }
-        while tok != Tok::Right {
-            if tok != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
-            if self.is("front") {
-                front = self.parse_opt_bool()?;
-            } else if self.is("back") {
-                back = self.parse_opt_bool()?;
-            } else {
-                return Err(self.lx.expecting("front or back"));
-            }
-            self.need_right()?;
-            tok = self.next()?;
-        }
-        Ok((front, back))
-    }
-
-    fn parse_drill_layers(&mut self, drill: &mut DrillProps, what: &str) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
-            if self.is("size") {
-                let size = self.parse_board_units(what)?;
-                drill.size = V2 { x: size, y: size };
-                self.need_right()?;
-            } else if self.is("layers") {
-                drill.start = self.parse_board_item_layer()?;
-                drill.end = self.parse_board_item_layer()?;
-                self.need_right()?;
-            } else {
-                return Err(self.lx.expecting("size or layers"));
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_post_machining(&mut self, props: &mut PostMachining) -> Result<()> {
-        self.next()?;
-        props.mode = Some(if self.is("counterbore") {
-            PostMachiningMode::Counterbore
-        } else if self.is("countersink") {
-            PostMachiningMode::Countersink
-        } else {
-            return Err(self.lx.expecting("counterbore or countersink"));
-        });
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
-            if self.is("size") {
-                props.size = self.parse_board_units("post machining size")?;
-            } else if self.is("depth") {
-                props.depth = self.parse_board_units("post machining depth")?;
-            } else if self.is("angle") {
-                props.angle = ki_round(self.parse_double("post machining angle")? * 10.0);
-            } else {
-                return Err(self.lx.expecting("size, depth, or angle"));
-            }
-            self.need_right()?;
-        }
-        Ok(())
-    }
-
     fn parse_chamfer_positions(&mut self) -> Result<i32> {
         let mut chamfers = 0;
         loop {
@@ -704,13 +332,13 @@ impl Parser<'_> {
                     if self.required_version < 20210606 {
                         name = super::overbar::convert_to_new_overbar_notation(&name);
                     }
-                    if let Some(board) = self.board.as_mut() {
+                    if let Some(board) = &self.board {
                         if found_netcode {
                             if board.net_name(pad.net) != name {
                                 pad.net = -1;
                             }
                         } else {
-                            pad.net = board.find_or_add_net(&name);
+                            pad.net = self.find_or_add_net(&name);
                         }
                     }
                     self.need_right()?;
@@ -820,8 +448,14 @@ impl Parser<'_> {
                     let primitives = self.parse_primitives()?;
                     pad.padstack.copper_layer_mut(F_CU).custom_shapes.extend(primitives);
                 }
-                "remove_unused_layers" => pad.remove_unconnected = self.parse_maybe_absent_bool(true)?,
-                "keep_end_layers" => pad.keep_top_bottom = self.parse_maybe_absent_bool(true)?,
+                "remove_unused_layers" => {
+                    let remove = self.parse_maybe_absent_bool(true)?;
+                    pad.padstack.set_remove_unconnected(remove);
+                }
+                "keep_end_layers" => {
+                    let keep = self.parse_maybe_absent_bool(true)?;
+                    pad.padstack.set_keep_start_end(keep);
+                }
                 "tenting" => {
                     let (front, back) = self.parse_front_back_opt_bool(true)?;
                     pad.padstack.front_mask = front;
@@ -1083,22 +717,6 @@ fn anchor_name(shape: PadShape) -> &'static str {
 }
 
 impl Out<'_> {
-    pub fn format_teardrop_parameters(&mut self, td: &Teardrop) {
-        self.print(&format!(
-            "(teardrops (best_length_ratio {}) (max_length {}) (best_width_ratio {}) (max_width {})",
-            format_double2str(td.best_length_ratio),
-            iu(td.max_len),
-            format_double2str(td.best_width_ratio),
-            iu(td.max_width)
-        ));
-        self.format_bool("curved_edges", td.curved_edges);
-        self.print(&format!("(filter_ratio {})", format_double2str(td.filter_ratio)));
-        self.format_bool("enabled", td.enabled);
-        self.format_bool("allow_two_segments", td.allow_two_tracks);
-        self.format_bool("prefer_zone_connections", !td.on_pads_in_zones);
-        self.print(")");
-    }
-
     fn format_corner_properties(&mut self, props: &ShapeProps) {
         if matches!(props.shape, PadShape::RoundRect | PadShape::ChamferedRect) {
             self.print(&format!("(roundrect_rratio {})", format_double2str(props.round_rect_radius_ratio)));
@@ -1279,9 +897,9 @@ impl Out<'_> {
         }
         self.format_layers(ps.layer_set, false, false);
         if pad.attribute == PadAttrib::Pth {
-            self.format_bool("remove_unused_layers", pad.remove_unconnected);
-            if pad.remove_unconnected {
-                self.format_bool("keep_end_layers", pad.keep_top_bottom);
+            self.format_bool("remove_unused_layers", ps.remove_unconnected());
+            if ps.remove_unconnected() {
+                self.format_bool("keep_end_layers", ps.keep_start_end());
                 if let Some(stack) = board_cu_stack {
                     self.print("(zone_layer_connections");
                     for layer in stack {

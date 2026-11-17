@@ -8,6 +8,7 @@ pub mod lexer;
 pub mod out;
 pub mod overbar;
 pub mod pad;
+pub mod padstack;
 pub mod page;
 pub mod parser;
 pub mod plot;
@@ -17,6 +18,7 @@ pub mod setup;
 pub mod shape;
 pub mod sort;
 pub mod text;
+pub mod track;
 pub mod trigo;
 pub mod units;
 

@@ -28,6 +28,7 @@ pub struct Parser<'a> {
     pub layer_indices: HashMap<String, PcbLayerId>,
     pub layer_masks: HashMap<String, Lset>,
     pub net_codes: Vec<i32>,
+    pub net_index: HashMap<String, i32>,
     pub undefined_layers: BTreeSet<String>,
     pub board: Option<Board>,
 }
@@ -60,6 +61,7 @@ impl<'a> Parser<'a> {
             layer_indices,
             layer_masks,
             net_codes: Vec::new(),
+            net_index: HashMap::new(),
             undefined_layers: BTreeSet::new(),
             board: None,
         }
@@ -250,7 +252,7 @@ impl<'a> Parser<'a> {
         Ok(id)
     }
 
-    fn look_up_layer(&mut self) -> PcbLayerId {
+    pub(super) fn look_up_layer(&mut self) -> PcbLayerId {
         let layer = self.layer_indices.get(self.lx.text()).copied().unwrap_or(RESCUE);
         if layer == RESCUE {
             self.undefined_layers.insert(self.lx.text().to_string());
@@ -328,9 +330,21 @@ impl<'a> Parser<'a> {
         if self.required_version < 20210606 {
             name = super::overbar::convert_to_new_overbar_notation(&name);
         }
-        let code = self.board.as_mut().map(|b| b.find_or_add_net(&name));
+        let code = self.board.is_some().then(|| self.find_or_add_net(&name));
         self.need_right()?;
         Ok(code)
+    }
+
+    /// `NETINFO_LIST::FindNet( name )` followed by `AppendNet` for a new name.
+    pub fn find_or_add_net(&mut self, name: &str) -> i32 {
+        if let Some(&code) = self.net_index.get(name) {
+            return code;
+        }
+        let nets = &mut self.board_mut().nets;
+        nets.push(name.to_string());
+        let code = nets.len() as i32 - 1;
+        self.net_index.insert(name.to_string(), code);
+        code
     }
 
     pub fn max_error(&self) -> i32 {

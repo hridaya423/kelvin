@@ -44,7 +44,7 @@ Done:
 
 ## Slice 3: the menu bar in the palette
 
-Done (code; build pending):
+Done:
 
 - The `/` scope lists the menu bar of the view's editor: every item of KiCad's menus in KiCad's order, one group per menu, a submenu item labelled with its path (`Export › STEP/…`). A query filters it and keeps the order. A handled item runs (a keymap row, or an engine command that opens its form); the others are disabled with a reason. Keys: the keymap's for a handled item; KiCad's default for the rest, under the KiCad preset only.
 - The rows are virtual (`virtual_rows`, about 165 rows on the board).
@@ -61,10 +61,44 @@ Done (code; build pending):
 
 ## Gates
 
-Pending: test numbers, snapshot list, bench.
+Tests on the head after `git merge dev-next`: see the report line at the end of this section.
+
+- Reachability: `palette::tests::every_command_and_handled_action_is_reachable` (every keymap row and every `COMMANDS` row by title and by name, in one of the two views), `palette::tests::the_menu_tree_keeps_kicads_bar_and_runs_what_is_handled`, `menubar::tests::every_menu_item_is_a_kicad_action` (158 board items, 126 schematic items, every name in `ACTIONS`).
+- Key conflicts: `keymap::tests::no_two_rows_of_one_view_share_a_key`, both presets, Windows and Mac, both views, with KiCad's exception for context actions of different tools.
+- Hotkey file: `keymap::editor::tests::the_written_file_is_kicads`. The editor's file for a set of changes equals `write_hot_key_config`'s sorted output of every action, which is the file KiCad writes for the same changes.
+- Argument kinds: `form::tests::every_argument_kind_takes_text_that_the_engine_parses` (every `ArgKind` on dev-next: Id, Ids, Text, Text with values, Integer, length Integer, Box, Json, Bool, Point, Points, Anchors, Angle, FieldEdits, through `Args::parse`).
+
+Snapshots in `D:/kelvin/snaps/ui-palette/`, judged by eye. The shell has one theme (`Theme::cold`), so there is one theme per picture.
+
+| File | Shows |
+| --- | --- |
+| `pic-palette-recent-1x.png` | empty query: Recent (3) above Suggested |
+| `pic-palette-engine-1x.png` | `>item`: five engine commands with their names |
+| `pic-palette-disabled-1x.png` | `>undo`: a disabled row, "Nothing to undo." |
+| `pic-palette-form-1x.png` | item.move with ids prefilled from the selection, dx 2.54 mm, the preview "1 changed · footprint" |
+| `pic-palette-form-error-1x.png` | dx "two": the engine's error at the field, Apply muted |
+| `pic-palette-form-missing-1x.png` | item.set with nothing filled: "Fill id, property, value to preview." |
+| `pic-palette-form-failed-1x.png` | item.set with an unknown property: the engine's refusal in the footer |
+| `pic-hotkeys-1x.png` | the hotkey editor filtered on "zoom": sections, keys, descriptions |
+| `pic-hotkeys-conflict-1x.png` | Ctrl+S on Redo Last Zoom: KiCad's conflict question |
+| `pic-hotkeys-capture-1x.png` | the key capture prompt |
+| `pic-hotkeys-changed-1x.png` | a changed row with `*` and its new key |
+| `pic-context-menu-1x.png` | board canvas menu on C1 |
+| `pic-context-grid-1x.png` | the Grid submenu with the current grid checked |
+| `pic-palette-menus-1x.png` | `/`: the board menu bar from File, the reason of the selected disabled row in the footer |
+| `pic-palette-menus-search-1x.png` | `/export`: the Export submenu items with their path |
+| `narrow-*-1x.png` | 720×700: the form, the hotkey editor (row actions wrap), the menu tree, the context menu kept inside the window |
+| `strip-form_apply.png` | travel to R1, `>move items`, Tab, 2.54, Enter: R1 moves 2.54 mm and History shows the step |
+| `strip-form_error.png` | item.set with a bad id, Escape back to the list, Escape out |
+| `strip-hotkeys_edit.png` | open the editor from the palette, filter, capture, Ctrl+S conflict, Escape answers No, Escape closes |
+| `strip-menus.png` | `/`, arrow keys over the tree, `zoom fit`, Enter runs View › Zoom to Fit |
+
+Bench (`scripts/bench.json` on jetson-agx-thor-baseboard, 1,100 frames at 120 fps, scale 0.5, build of `6799753`): frame CPU p50 34.5 ms, p95 117.4 ms; at-rest forced p50 35.6 ms, p95 71.7 ms; 531 layout nodes. The machine ran the builds of other streams during the run (29 rustc processes counted after the run; connectivity took 37.6 s against the 6.0 s in app-wire's progress file), so these numbers measure the load more than the palette. The palette builds no rows outside the window: the menu tree and the hotkey list are `virtual_rows`, and the palette closes during the bench's canvas work.
+
+Design audit (`design-slop`, audit mode) on the pictures above: no slop pattern. Defects found and fixed: the disabled reason repeated on every menu row (now once, in the footer), the row actions of the hotkey editor overflowed a narrow window (now wrap), the command description stopped at one line (`truncate` overrode `max_lines`), a length note said "nanometres" beside a field in mm.
 
 ## Remains
 
-- Build, tests, snapshots of every scene in both themes and a narrow window, the script strips, the bench.
-- Context menus on panel rows.
-- The `docs/parity/14-unassigned.md` rows for ui-palette.
+- Context menus on panel rows. The panels whose KiCad counterparts have context menus belong to other streams: the checks list (ui-checks slice 2 owns its right-click actions), the layers panel (ui-layers slice 2), the inspector (ui-inspector). The hierarchy pane's KiCad menu (`HIERARCHY_PANE::onRightClick`: Edit Page Number, Rename, Delete Top-Level Sheet, New Top-Level Sheet, Expand All, Collapse All) has no engine command except `sheet.set_page_number`, which works on the current sheet path only, not on a clicked row. The canvas menu (`palette::menu`) takes rows and a point, so a panel can open one with its own rows.
+- Check states of `CHECK` items in the menu tree.
+- `docs/parity/14-unassigned.md` has no row for ui-palette.

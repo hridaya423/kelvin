@@ -115,9 +115,16 @@ pub fn available(cx: &Cx, item: &ItemRef) -> Vec<Listed> {
     properties(item.kind()).into_iter().filter(|listed| core::is_available(class, listed, cx, item)).collect()
 }
 
+/// A name can occur twice in a class (a dimension's "Text" and the text's "Text"): the one that is available for the item wins, else the first.
+fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
+    let class = class_of(item.kind())?;
+    let named: Vec<Listed> = properties(item.kind()).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect();
+    named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())
+}
+
 /// The value of a property of an item.
 pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
-    let listed = find(item.kind(), name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
+    let listed = find_for(cx, item, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
     let class = class_of(item.kind()).expect("a listed property has a class");
     if !core::is_available(class, &listed, cx, item) {
         return Err(PropError::NotAvailable);
@@ -132,10 +139,10 @@ pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
 /// value has the property's type, is one of the choices, and passes the validator.
 pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), PropError> {
     let kind = item.kind();
-    let listed = find(kind, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
+    let view = item.as_ref();
+    let listed = find_for(cx, &view, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
     let class = class_of(kind).expect("a listed property has a class");
     let prop = listed.prop;
-    let view = item.as_ref();
     if !core::is_available(class, &listed, cx, &view) {
         return Err(PropError::NotAvailable);
     }

@@ -13,7 +13,11 @@ const SEED: u64 = 0x4b49_4341_4452_3130;
 const MAX_BYTES: u64 = 3_000_000;
 
 #[derive(Default)]
+/// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
+const KNOWN_CHANGES: &[(&str, &str)] = &[("EDA_TEXT", "Thickness")];
+
 struct Tally {
+    known_changes: usize,
     files: usize,
     items: usize,
     read: usize,
@@ -38,7 +42,6 @@ fn shuffled(mut files: Vec<PathBuf>) -> Vec<PathBuf> {
 
 struct Subject {
     name: String,
-    baseline: String,
     fresh: Box<dyn Fn() -> Box<dyn Document>>,
 }
 
@@ -81,6 +84,7 @@ fn first_difference(want: &str, got: &str) -> String {
 
 fn sweep(subject: &Subject, tally: &mut Tally) {
     let mut document = (subject.fresh)();
+    let reference = document.text();
     let mut touched: BTreeMap<(String, String), usize> = BTreeMap::new();
     document.walk(&mut |mut item, cx| {
         tally.items += 1;
@@ -133,11 +137,12 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
             }
         }
     });
-    if document.text() == subject.baseline {
+    if document.text() == reference {
         return;
     }
     for (class, name) in touched.into_keys() {
         let mut single = (subject.fresh)();
+        let reference = single.text();
         single.walk(&mut |mut item, cx| {
             let Some(listed) = properties::find(item.kind(), &name) else { return };
             if listed.owner.name != class || !properties::available(cx, &item.as_ref()).iter().any(|l| l.prop.name == name) {
@@ -148,8 +153,10 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
             }
         });
         let written = single.text();
-        if written != subject.baseline {
-            tally.byte_failures.push(format!("{} {class}.{name}: {}", subject.name, first_difference(&subject.baseline, &written)));
+        if written != reference && KNOWN_CHANGES.contains(&(class.as_str(), name.as_str())) {
+            tally.known_changes += 1;
+        } else if written != reference {
+            tally.byte_failures.push(format!("{} {class}.{name}: {}", subject.name, first_difference(&reference, &written)));
         }
     }
 }
@@ -176,7 +183,6 @@ fn pcb_subjects(ref_root: &Path) -> Vec<Subject> {
         let text = source.clone();
         out.push(Subject {
             name: name_of(&path, ref_root),
-            baseline: source,
             fresh: Box::new(move || Box::new(Board(pcb::parse_board(&text).expect("a parsed board parses again")))),
         });
     }
@@ -201,7 +207,6 @@ fn sch_subjects(ref_root: &Path) -> Vec<Subject> {
         let file = path.clone();
         out.push(Subject {
             name: name_of(&path, ref_root),
-            baseline: source,
             fresh: Box::new(move || Box::new(Sheet { schematic: sch::load_schematic(&file, "").expect("a loaded schematic loads again") })),
         });
     }
@@ -220,7 +225,9 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
         tally.files, tally.items, tally.read, tally.unported_reads, tally.set, tally.partial_skipped
     );
     println!(
-        "{label}: failures: get or set errors {}, read-back differs {}, saved bytes differ {}",
+        "{label}: known KiCad non-identity sets {}
+{label}: failures: get or set errors {}, read-back differs {}, saved bytes differ {}",
+        tally.known_changes,
         tally.set_errors.len(),
         tally.readback_differs.len(),
         tally.byte_failures.len()

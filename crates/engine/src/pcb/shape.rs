@@ -629,7 +629,7 @@ impl Parser<'_> {
                 }
                 "locked" => shape.locked = self.parse_maybe_absent_bool(true)?,
                 "net" => {
-                    if let Some(code) = self.parse_net()? {
+                    if let Some(code) = self.parse_net(shape.layer.is_copper())? {
                         shape.net = code;
                     }
                 }

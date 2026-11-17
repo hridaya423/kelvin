@@ -315,10 +315,11 @@ impl<'a> Parser<'a> {
     }
 
     /// `parseNet`: returns the net code; the current token is `net`. Consumes the closing parenthesis.
-    pub fn parse_net(&mut self) -> Result<Option<i32>> {
+    /// A legacy net number on an item off copper becomes net 0, as `SetNetCode` does.
+    pub fn parse_net(&mut self, on_copper: bool) -> Result<Option<i32>> {
         let tok = self.next()?;
         if tok == Tok::Number {
-            let code = self.get_net_code(self.lx.parse_int_cur()).max(0);
+            let code = if on_copper { self.get_net_code(self.lx.parse_int_cur()).max(0) } else { 0 };
             self.need_right()?;
             let valid = self.board.as_ref().is_some_and(|b| (code as usize) < b.nets.len());
             return Ok(if valid { Some(code) } else { None });

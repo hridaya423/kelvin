@@ -358,6 +358,7 @@ impl Parser<'_> {
     /// `parseZoneDefaults`. The parser stores these in the default zone settings, which the board writer never
     /// reads: it writes `m_ZoneLayerProperties`, which a load leaves empty. So they are read and dropped.
     fn parse_zone_defaults(&mut self) -> Result<()> {
+        let mut dropped = std::collections::BTreeMap::new();
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
@@ -366,21 +367,7 @@ impl Parser<'_> {
             if !self.is("property") {
                 return Err(self.lx.unexpected());
             }
-            while self.next()? != Tok::Right {
-                if self.lx.cur_tok() != Tok::Left {
-                    return Err(self.lx.expecting("("));
-                }
-                self.next()?;
-                if self.is("layer") {
-                    self.parse_board_item_layer()?;
-                    self.need_right()?;
-                } else if self.is("hatch_position") {
-                    self.parse_xy()?;
-                    self.need_right()?;
-                } else {
-                    return Err(self.lx.unexpected());
-                }
-            }
+            self.parse_zone_layer_property(&mut dropped)?;
         }
         Ok(())
     }

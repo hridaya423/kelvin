@@ -248,7 +248,7 @@ impl Parser<'_> {
                     track.local_solder_mask_margin = Some(self.parse_board_units("local solder mask margin value")?);
                     self.need_right()?;
                 }
-                "net" => track.net = self.parse_net()?.unwrap_or(-1),
+                "net" => track.net = self.parse_net(track.layer.is_copper())?.unwrap_or(-1),
                 "tstamp" | "uuid" => track.uuid = self.parse_uuid()?,
                 "status" => {
                     self.lx.parse_hex()?;
@@ -315,7 +315,7 @@ impl Parser<'_> {
                     via.sanitize_layers(copper_count);
                     self.need_right()?;
                 }
-                "net" => via.net = self.parse_net()?.unwrap_or(-1),
+                "net" => via.net = self.parse_net(true)?.unwrap_or(-1),
                 "remove_unused_layers" => {
                     if self.parse_maybe_absent_bool(true)? {
                         via.padstack.set_remove_unconnected(true);

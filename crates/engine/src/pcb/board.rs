@@ -12,6 +12,7 @@ use super::page::{PageInfo, TitleBlock};
 use super::parser::Parser;
 use super::plot::PlotParams;
 use super::point::{cmp_points, Point};
+use super::zone::{ptr_cmp_zones, Zone};
 use super::setup::DesignSettings;
 use super::sort::{ordered_set_by_less, stable_sort_by_less};
 use super::track::{cmp_tracks, BoardTrack};
@@ -42,6 +43,7 @@ pub struct Board {
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
     pub points: Vec<Point>,
+    pub zones: Vec<Zone>,
 }
 
 impl Default for Board {
@@ -81,6 +83,7 @@ impl Default for Board {
             embedded_fonts: false,
             embedded_files: EmbeddedFiles::new(),
             points: Vec::new(),
+            zones: Vec::new(),
         }
     }
 }
@@ -331,8 +334,13 @@ impl Parser<'_> {
                     let point = self.parse_point()?;
                     self.board_mut().points.push(point);
                 }
-                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated"
-                | "zone" | "target" => {
+                "zone" => {
+                    let zone = self.parse_zone()?;
+                    if zone.total_vertices() > 0 {
+                        self.board_mut().zones.push(zone);
+                    }
+                }
+                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated" | "target" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -347,6 +355,12 @@ impl Parser<'_> {
             )));
         }
         let mut board = self.board.take().expect("a board is being parsed");
+        for zone in &mut board.zones {
+            let layers = zone.layers.and(board.enabled_layers);
+            if layers.any() {
+                zone.layers = layers;
+            }
+        }
         board.fixup_embedded_data();
         Ok(board)
     }
@@ -618,6 +632,11 @@ impl Out<'_> {
         }
         for track in tracks {
             self.format_track(track, &cu_stack);
+        }
+        let mut zones: Vec<&Zone> = board.zones.iter().collect();
+        stable_sort_by_less(&mut zones, &ptr_cmp_zones);
+        for zone in zones {
+            self.format_zone(zone);
         }
         let mut files_to_write: BTreeMap<&str, &EmbeddedFile> = BTreeMap::new();
         let board_files = board.embedded_files.values().filter(|file| board.embedded_fonts || file.file_type != EmbeddedFileType::Font);

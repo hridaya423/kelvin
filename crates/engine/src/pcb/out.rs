@@ -24,6 +24,7 @@ pub struct Out<'b> {
     pub w: Writer,
     pub ctl: u32,
     pub copper_layer_count: Option<i32>,
+    pub board_layers: Option<Lset>,
     pub nets: &'b [String],
 }
 
@@ -65,7 +66,7 @@ pub fn yes_no(value: bool) -> &'static str {
 
 impl<'b> Out<'b> {
     pub fn new(ctl: u32, copper_layer_count: Option<i32>, nets: &'b [String]) -> Out<'b> {
-        Out { w: Writer::new(), ctl, copper_layer_count, nets }
+        Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets }
     }
 
     pub fn print(&mut self, text: &str) {

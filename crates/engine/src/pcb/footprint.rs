@@ -13,6 +13,7 @@ use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_FOR_BOARD, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
 use super::pad::Pad;
 use super::point::{cmp_points, Point};
+use super::zone::{cmp_footprint_zones, Zone};
 use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
 use super::shape::{poly_set_total_vertices, poly_set_vertices, ShapeType};
@@ -116,6 +117,7 @@ pub struct Footprint {
     pub embedded_files: EmbeddedFiles,
     pub component_classes: Vec<String>,
     pub points: Vec<Point>,
+    pub zones: Vec<Zone>,
 }
 
 impl Footprint {
@@ -171,6 +173,7 @@ impl Footprint {
             embedded_files: EmbeddedFiles::new(),
             component_classes: Vec::new(),
             points: Vec::new(),
+            zones: Vec::new(),
         }
     }
 
@@ -474,6 +477,12 @@ impl Parser<'_> {
                 }
                 "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
                 "point" => fp.points.push(self.parse_point()?),
+                "zone" => {
+                    let zone = self.parse_zone()?;
+                    if zone.total_vertices() > 0 {
+                        fp.zones.push(zone);
+                    }
+                }
                 "component_classes" => {
                     let mut names = BTreeSet::new();
                     while self.next()? != Tok::Right {
@@ -933,6 +942,11 @@ impl Out<'_> {
         }
         for pad in pads {
             self.format_pad(pad, Some(&frame), board_cu_stack);
+        }
+        let mut zones: Vec<&Zone> = fp.zones.iter().collect();
+        stable_sort_by_less(&mut zones, &cmp_footprint_zones);
+        for zone in zones {
+            self.format_zone(zone);
         }
         self.format_bool("embedded_fonts", fp.embedded_fonts);
         let for_board = self.ctl & CTL_FOR_BOARD != 0;

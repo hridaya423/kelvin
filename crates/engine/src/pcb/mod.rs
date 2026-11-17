@@ -23,6 +23,7 @@ pub mod text;
 pub mod track;
 pub mod trigo;
 pub mod units;
+pub mod zone;
 
 use crate::sexpr::FormatMode;
 
@@ -70,6 +71,7 @@ pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
 /// `PCB_IO_KICAD_SEXPR::SaveBoard`.
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

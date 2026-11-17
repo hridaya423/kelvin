@@ -579,7 +579,6 @@ impl ConnectionGraph<'_> {
                     run.screens.advance(screen, &mut cursor);
                 }
             }
-            let items = &design.screen(screen).items;
             let mut cursor = run.screens.of_type(screen, SCH_SHEET_T);
             while let Some(index) = run.screens.current(screen, &cursor) {
                 let index = index.expect("OfType gives no marker");

@@ -75,7 +75,8 @@ impl Erc<'_, '_> {
                     let entry = self.entry(id, text.clone(), sheet);
                     let map = if global { &mut globals } else { &mut locals };
                     if map.get(&text).is_none_or(|existing| entry.uuid < existing.uuid) {
-                        *map.entry(text, || entry.clone()) = entry;
+                        let slot = map.entry(text, || entry.clone());
+                        *slot = entry;
                     }
                 }
             }

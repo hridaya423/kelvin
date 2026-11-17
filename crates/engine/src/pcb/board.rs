@@ -343,7 +343,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::Target(target));
                 }
                 "gr_text_box" => {
-                    let textbox = self.parse_text_box()?;
+                    let textbox = self.parse_text_box(None)?;
                     self.board_mut().drawings.push(Drawing::TextBox(textbox));
                 }
                 "image" => {
@@ -351,7 +351,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::ReferenceImage(image));
                 }
                 "table" => {
-                    let table = self.parse_table()?;
+                    let table = self.parse_table(None)?;
                     self.board_mut().drawings.push(Drawing::Table(table));
                 }
                 "barcode" => {
@@ -692,6 +692,7 @@ impl Out<'_> {
         stable_sort_by_less(&mut tracks, &cmp_tracks);
         let mut points: Vec<&Point> = board.points.iter().collect();
         stable_sort_by_less(&mut points, &cmp_points);
+        self.group_locked = board.group_locked_items();
         self.format_board_header(board);
         for (name, value) in &board.properties {
             self.print(&format!("(property {} {})", quote(name), quote(value)));
@@ -709,7 +710,7 @@ impl Out<'_> {
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, None),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
-                Drawing::Table(table) => self.format_table(table),
+                Drawing::Table(table) => self.format_table(table, None),
                 Drawing::Barcode(barcode) => self.format_barcode(barcode),
             }
         }

@@ -235,7 +235,7 @@ pub(crate) fn move_zone(zone: &mut Zone, delta: V2) {
 }
 
 /// `EDA_TEXT::Offset`: the render cache moves with the text.
-fn offset(text: &mut EdaText, delta: V2) {
+pub(super) fn offset(text: &mut EdaText, delta: V2) {
     if delta == V2::ZERO {
         return;
     }
@@ -271,7 +271,7 @@ pub fn position(item: BoardRef) -> Option<V2> {
 }
 
 /// `EDA_SHAPE::getPosition`.
-fn shape_position(shape: &EdaShape) -> Option<V2> {
+pub(super) fn shape_position(shape: &EdaShape) -> Option<V2> {
     match shape.shape {
         ShapeType::Arc => Some(shape.arc_center),
         ShapeType::Poly => shape.poly.iter().flatten().find_map(|chain| chain.points.first().copied()),
@@ -373,7 +373,7 @@ pub fn write_item(board: &Board, item: BoardRef) -> String {
             Drawing::Target(target) => out.format_target(target),
             Drawing::TextBox(text_box) => out.format_text_box(text_box, None),
             Drawing::ReferenceImage(image) => out.format_reference_image(image),
-            Drawing::Table(table) => out.format_table(table),
+            Drawing::Table(table) => out.format_table(table, None),
             Drawing::Barcode(barcode) => out.format_barcode(barcode),
         },
         BoardRef::Track(track) => out.format_track(track, &cu_stack),

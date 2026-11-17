@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
-use crate::sch::netlist::with_loaded_netlist;
+use crate::sch::netlist::with_loaded;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::ngspice::Ngspice;
@@ -50,7 +50,7 @@ fn run_simulation(engine: &Engine, args: &Args) -> Result<Simulation, CommandErr
     let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
-    with_loaded_netlist(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, timeout).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, timeout).map_err(|error| error.0))
         .map_err(CommandError::Text)
 }
 

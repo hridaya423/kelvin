@@ -75,23 +75,84 @@ Result: 26 of the 30 rows were right. The other 4 were property rows. Their stat
 
 ## Decisions and caveats
 
-- The property rows (360) are all `partial`. The list `properties::incomplete()` holds 216 unfinished getters and setters of 375 properties. I tried a static parse of the `match` arms in `crates/engine/src/properties/acc_*.rs`. The nested arms made the parse unreliable, so I dropped it. A later run should map the list to the rows (see "What a later run must repeat").
+- First pass: the property rows (360) were all `partial`, because `properties::incomplete()` held 216 unfinished accessors and nothing mapped them to rows. Pass 2 maps the 26 that remain (see "Pass 2").
 - The streams `drc-clearance`, `drc-misc`, `zones` and others count as running only because `dev`'s handoff at 17:55 names them as running.
 - BOM rows go to `cli-jobs`. Netlist generator and pin layout cache rows go to `sch-edit`. Library adapter and manager rows go to `library`.
 - The 21 CvPcb rows of `sch-edit` go to the new stream `footprint-assignment`. Two rows of back-annotation and netlist import go to `sync`. `pcb-edit` gives two multichannel rows to `sync`.
 - ERC annotation rows move from `erc` to `sch-edit`. Shell rows all go to `app-wire`, as its brief says.
 - The brief counts of `sch-edit` and `pcb-edit` no longer match the table. `docs/parity.md`, section "Decisions of the ledger run", gives the new numbers.
 
-## Streams to create
+## Streams to create (first pass; replaced in pass 2)
 
-Row counts, from `docs/parity.md`: `editors` 127, `3d-viewer` 59, `project-manager` 52, `gerbview-ui` 46, `drc-rule-editor` 35, `calculator-ui` 34, `design-blocks` 29, `setup-panels` 27, `drawing-sheet-editor` 22, `footprint-assignment` 21, `sch-scene-2` 11, `app-tools` 4, `text-vars` 2. None has a brief. The orchestrator must write the briefs before it starts them.
+Row counts of 17:55, from `docs/parity.md`: `editors` 127, `3d-viewer` 59, `project-manager` 52, `gerbview-ui` 46, `drc-rule-editor` 35, `calculator-ui` 34, `design-blocks` 29, `setup-panels` 27, `drawing-sheet-editor` 22, `footprint-assignment` 21, `sch-scene-2` 11, `app-tools` 4, `text-vars` 2. None had a brief then. All have one now (`docs/briefs/ui.md`, `docs/briefs/wave6.md`), and the list is empty. `docs/parity.md` shows where each group went.
+
+## Pass 2 (20:16 on 2026-11-17)
+
+Order of the orchestrator: merge `dev`, update the rows that three slices changed, move the rows to the streams of `docs/briefs/ui.md` and `docs/briefs/wave6.md`, recompute every count. The order said to touch only `docs/parity.md`. The row statuses live in `docs/parity/01-cli.md` to `13-core.md` and `14-unassigned.md`, and `docs/parity.md` holds only the counts. So this pass edits those files too, and this file. No other file changed.
+
+### Merge
+
+`git merge dev` brought `dev` at `0570520` (the head `d4fd246` and the record commit after it): sch-edit slice 1, app-wire slice 1, pcb-io-2, and the properties-2 slice. The merge had no conflict.
+
+### Rules of the pass
+
+1. A row changes status only after a check in the code: the command name in `crates/engine/src/core/*.rs` (all 35 schematic commands are there), the handler of each app action in `crates/app/src/shell/mod.rs` and `keymap.rs` (all 34 are there), and the accessor arms in `crates/engine/src/properties/acc_*.rs`.
+2. `done` needs code on `dev` and a gate number or a test. An app row has snapshots only (gate 4), so it is `partial`: "built on `dev`, shown in a snapshot, no test or number". The statement is in `docs/parity.md`, section "Reading the tables".
+3. A schematic action that one `sch-edit` command performs completely is `done`. A placement or drawing action is `partial`: the command is done, and the tool loop is `app-tools`.
+4. A row that is not done follows its stream: `in progress` when the stream runs, `not started` when it does not. This pass applies the rule to every such row. At the first pass a row with a note from a progress file could stay `not started` while its stream ran.
+5. Running streams are the 39 of 19:50 in `docs/handoff.md`, plus `sch-scene-2`. Waiting: `sync`, `ui-checks`, `footprint-assignment`, `symbol-editor`, `footprint-editor`, `dialogs-pcb`, `dialogs-sch`, `3d-viewer`, `design-blocks`, `generators`, `cleanup`.
+
+### Evidence and changes
+
+| Source | Evidence on `dev` | Rows changed |
+| --- | --- | --- |
+| properties-2 | `properties::incomplete()` lists 26 (216 before); the 26 are `acc_*.rs` arms that call `partial` or `partial_read_only` (all 26 found by `grep`); `properties-check` 375, 0 missing; `properties-sweep` 422 schematics, 299 boards, 44 libraries, 0 errors | 333 `done`, 27 `partial` (26 accessors and `Net Class`, which reads empty in the command core) |
+| sch-edit | 35 commands in `COMMANDS`; 817 tests pass; `core-fuzz` 0 failures; `sch-edit-oracle` 723 of 749 sequences equal; `sch-build` passes | 22 action rows `done`, 32 action rows and 5 ERC rows `partial`, 6 core rows updated |
+| app-wire | handlers of 34 actions in the shell; snapshots in `docs/progress/app-wire.md` | 34 rows `partial` |
+| pcb-io-2 | `pcb-roundtrip` 597 identical of 652 files, 5 different; 344 of 344 footprints identical; fixture `footprint_text_box.kicad_pcb` equals `kicad-cli pcb upgrade` | 4 item rows `done`, 5 dimension rows and 4 format rows `partial` with new notes |
+| streams | briefs of `ui.md` and `wave6.md` | 250 rows changed stream only; `editors` (127 rows) split into `symbol-editor` 70 and `footprint-editor` 62, with the library-tree rows in both |
+
+Evidence that I did not use: the `drc-compare` count of `pcb-io-2` (301 boards equal against 300). The DRC rows keep the 300-board numbers in their notes, because the marker counts for the extra board are not in any progress file.
+
+### Counts
+
+| Area | Rows | done / partial / in progress / not started before | after |
+| --- | ---: | --- | --- |
+| 01-cli | 42 | 2 / 18 / 9 / 13 | 2 / 18 / 21 / 1 |
+| 02-actions-pcb | 353 | 0 / 26 / 255 / 72 | 0 / 37 / 264 / 52 |
+| 03-actions-sch | 226 | 0 / 5 / 127 / 94 | 22 / 45 / 105 / 54 |
+| 04-actions-common | 189 | 0 / 7 / 162 / 20 | 0 / 18 / 155 / 16 |
+| 05-actions-apps | 124 | 0 / 0 / 8 / 116 | 0 / 0 / 67 / 57 |
+| 06-drc | 186 | 51 / 15 / 89 / 31 | 51 / 15 / 120 / 0 |
+| 07-erc | 79 | 60 / 14 / 0 / 5 | 60 / 19 / 0 / 0 |
+| 08-formats | 96 | 12 / 33 / 10 / 41 | 12 / 33 / 48 / 3 |
+| 09-items | 59 | 47 / 11 / 1 / 0 | 51 / 7 / 1 / 0 |
+| 10-properties | 360 | 0 / 360 / 0 / 0 | 333 / 27 / 0 / 0 |
+| 11-dialogs | 258 | 0 / 0 / 132 / 126 | 0 / 0 / 117 / 141 |
+| 12-programs | 190 | 0 / 24 / 5 / 161 | 0 / 24 / 142 / 24 |
+| 13-core | 137 | 56 / 48 / 23 / 10 | 57 / 54 / 23 / 3 |
+| **Total** | **2299** | **228 / 561 / 821 / 689** | **588 / 297 / 1063 / 351** |
+
+Totals: done 228 to 588 (9.9 % to 25.6 %), partial 561 to 297, not done (in progress and not started) 1510 to 1414. Most of the move in `in progress` comes from rule 4 and from the 11 streams that run now. Of the 360 new `done` rows, 333 are property rows.
+
+### Sample check of pass 2
+
+30 rows with the seed 20261117: 18 with a changed status, 6 with a changed stream only, 6 unchanged. Each was checked against the progress file and, for a status change to `done` or `partial`, against the code (for example `"Via Type"` and `"Keep Out Pads"` in `acc_board.rs` and `acc_pcb.rs`, `shape.add` in `core/sch_draw.rs`, the `Action::Find` handler in `shell/mod.rs`). 30 of the 30 were right. A sample of 30 cannot show an error rate under 10 %.
+
+### Open points
+
+- The 333 `done` property rows rest on the sweep. The sweep skips the four boards over 8 MB, and its "known non-identity sets" (655 on schematics, 555 on boards) are KiCad's own behaviour as the progress file reports it; I did not check them.
+- The oracle sequences of `sch-edit` (2,000 planned, 749 run) are not complete. The `done` action rows rest on the 749 and on the fuzz.
+- `check_annotation` is not called by `sch erc`. The five ERC annotation rows are `partial` until a stream wires it.
+- The notes of 02 rows that say "app-wire owns the ratsnest drawing" now name rows of `ui-layers`. The note quotes `pcb-scene.md`, so I left it.
 
 ## What a later run must repeat
 
 1. Merge `dev` into the branch first. Read the new `docs/handoff.md`, `progress.md` and every changed file in `docs/progress/`.
-2. Update the lists of running, finished and waiting streams. Re-run the rules. The script must read the rows from a clean checkout of `docs/parity` and `docs/parity.md`: it rewrites the tables to six columns, so a second run on written files fails. Run `git checkout docs/parity docs/parity.md` first, or edit the script to read six columns.
-3. Map `properties::incomplete()` to the 360 property rows and mark the complete properties `done`. Check that the mapped count equals the count of the function.
+2. Update the lists of running, finished and waiting streams. The scripts live in the scratchpad (`update2.py` for the rows, `mkparity2.py` for `docs/parity.md`) and are not in the repository. A new script must read the six-column tables that this pass wrote: `update2.py` reads a saved copy of the first pass instead, so it cannot run again on the written files.
+3. Re-check the 26 property rows after each merge of `properties-2`: a stream that finishes an accessor makes its row `done`. Compare the count with `properties::incomplete()`.
 4. Re-measure the `kicadxml` and `pythonbom` netlists. The 210 of 239 value is old.
 5. Re-check a new sample of 30 rows by hand and record the result here.
-6. Update the counts in `docs/parity.md` and in this file. Check that no row is `unassigned` and that every stream in the table has a brief or is in the list "Streams to create".
-7. When a stream from the list "Streams to create" gets a brief, remove it from that list and write the brief name in the stream table.
+6. Update the counts in `docs/parity.md` and in this file. Check that no row is `unassigned` and that every stream in the table has a brief.
+7. When `ui-checks`, `generators`, or another waiting stream starts, change its state in the stream table and move its rows from `not started` to `in progress`.
+8. Repeat the DRC counts for 301 boards when a stream reports the marker counts.

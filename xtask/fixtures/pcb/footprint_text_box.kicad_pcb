@@ -1,0 +1,278 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(21 "Eco1.User" user "User.Eco1")
+		(23 "Eco2.User" user "User.Eco2")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(footprint "Test:Upright"
+		(layer "F.Cu")
+		(uuid "00000000-0000-4000-8000-000000000001")
+		(at 100 100)
+		(property "Reference" "U1"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000011")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Upright"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "00000000-0000-4000-8000-000000000012")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(fp_text_box "Box A"
+			(start -3 -2)
+			(end 3 2)
+			(margins 0.75 0.75 0.75 0.75)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000013")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+				(justify left top)
+			)
+			(border yes)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(knockout no)
+		)
+	)
+	(footprint "Test:Turned"
+		(layer "F.Cu")
+		(uuid "00000000-0000-4000-8000-000000000002")
+		(at 120 100 90)
+		(property "Reference" "U2"
+			(at 0 -3 90)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000021")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Turned"
+			(at 0 3 90)
+			(layer "F.Fab")
+			(uuid "00000000-0000-4000-8000-000000000022")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(fp_text_box "Box B"
+			(start -3 -2)
+			(end 3 2)
+			(margins 0.75 0.75 0.75 0.75)
+			(angle 90)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000023")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+				(justify left top)
+			)
+			(border yes)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(knockout no)
+		)
+	)
+	(footprint "Test:Diagonal"
+		(layer "F.Cu")
+		(uuid "00000000-0000-4000-8000-000000000003")
+		(at 140 100 45)
+		(property "Reference" "U3"
+			(at 0 -3 45)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000031")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Diagonal"
+			(at 0 3 45)
+			(layer "F.Fab")
+			(uuid "00000000-0000-4000-8000-000000000032")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(fp_text_box "Box C"
+			(start -3 -2)
+			(end 3 2)
+			(margins 0.75 0.75 0.75 0.75)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000033")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+				(justify left top)
+			)
+			(border yes)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(knockout no)
+		)
+		(fp_text_box "Box D"
+			(pts
+				(xy 0 0) (xy 4 4) (xy 2 6) (xy -2 2)
+			)
+			(margins 0.75 0.75 0.75 0.75)
+			(angle 45)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000034")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+				(justify left top)
+			)
+			(border yes)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(knockout no)
+		)
+	)
+	(footprint "Test:Table"
+		(layer "F.Cu")
+		(uuid "00000000-0000-4000-8000-000000000004")
+		(at 160 100 90)
+		(property "Reference" "U4"
+			(at 0 -3 90)
+			(layer "F.SilkS")
+			(uuid "00000000-0000-4000-8000-000000000041")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Table"
+			(at 0 3 90)
+			(layer "F.Fab")
+			(uuid "00000000-0000-4000-8000-000000000042")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(table
+			(column_count 2)
+			(uuid "00000000-0000-4000-8000-000000000043")
+			(layer "F.SilkS")
+			(border
+				(external yes)
+				(header yes)
+				(stroke
+					(width 0.15)
+					(type solid)
+				)
+			)
+			(separators
+				(rows yes)
+				(cols yes)
+				(stroke
+					(width 0.1)
+					(type solid)
+				)
+			)
+			(column_widths 6 6)
+			(row_heights 3)
+			(cells
+				(table_cell "One"
+					(start 0 0)
+					(end 6 3)
+					(margins 0.5 0.5 0.5 0.5)
+					(span 1 1)
+					(layer "F.SilkS")
+					(uuid "00000000-0000-4000-8000-000000000044")
+					(effects
+						(font
+							(size 1 1)
+							(thickness 0.15)
+						)
+						(justify left)
+					)
+				)
+				(table_cell "Two"
+					(start 6 0)
+					(end 12 3)
+					(margins 0.5 0.5 0.5 0.5)
+					(span 1 1)
+					(layer "F.SilkS")
+					(uuid "00000000-0000-4000-8000-000000000045")
+					(effects
+						(font
+							(size 1 1)
+							(thickness 0.15)
+						)
+						(justify left)
+					)
+				)
+			)
+		)
+	)
+)

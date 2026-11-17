@@ -1,5 +1,8 @@
-// Port of KiCad 10.0.8 libs/kimath/src/geometry/roundrect.cpp (ROUNDRECT::TransformToPolygon for a square-cornered rectangle).
+// Port of KiCad 10.0.8 libs/kimath/src/geometry/roundrect.cpp (ROUNDRECT::TransformToPolygon).
 
+use crate::geom::roundrect::RoundRect;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
 
 use super::polyline::LineChain;
@@ -25,4 +28,30 @@ pub fn rect_to_polygon(p0: V2, width: i32, height: i32) -> PolySet {
     }
     outline.set_closed(true);
     vec![vec![outline]]
+}
+
+/// `ROUNDRECT( SHAPE_RECT( p0, width, height ), radius ).TransformToPolygon( poly, max_error )`.
+pub fn rounded_rect_to_polygon(p0: V2, width: i32, height: i32, radius: i32, max_error: i32) -> PolySet {
+    if radius <= 0 {
+        return rect_to_polygon(p0, width, height);
+    }
+    let round_rect = RoundRect::new(ShapeRect::new(p0.x, p0.y, width, height), radius, false);
+    let mut set = ShapePolySet::new();
+    round_rect.transform_to_polygon(&mut set, max_error);
+    set.cpolygons()
+        .iter()
+        .map(|polygon| {
+            polygon
+                .iter()
+                .map(|contour| {
+                    let mut chain = LineChain::default();
+                    for point in contour.cpoints() {
+                        chain.append(*point);
+                    }
+                    chain.set_closed(true);
+                    chain
+                })
+                .collect()
+        })
+        .collect()
 }

@@ -92,7 +92,7 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         flip_item(&mut item, position, FlipDirection::LeftRight, &context);
     }
     let BoardItem::Footprint(footprint) = &mut item else { unreachable!("the item is a footprint") };
-    set_footprint_orientation(footprint, ANGLE_0);
+    set_footprint_orientation(footprint, ANGLE_0, context.max_error);
     let delta = at - footprint.pos;
     move_item(&mut item, delta);
     commit.add(DocId::Board, Item::Board(item))

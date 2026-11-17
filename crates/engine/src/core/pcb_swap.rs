@@ -110,7 +110,7 @@ fn swap_pair(commit: &mut Commit, context: &FlipContext, a: Kiid, b: Kiid) -> Re
         for (id, angle) in [(a, b_angle), (b, a_angle)] {
             modify_board(commit, id, |item| {
                 if let BoardItem::Footprint(footprint) = item {
-                    set_footprint_orientation(footprint, angle);
+                    set_footprint_orientation(footprint, angle, context.max_error);
                 }
             })?;
         }

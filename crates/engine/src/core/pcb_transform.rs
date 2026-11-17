@@ -91,6 +91,8 @@ impl Opposites {
 /// What a flip reads from the board: the layer pairs, the copper layer count, and the type of each layer.
 pub struct FlipContext {
     pub opposites: Opposites,
+    /// `getMaxError`: the board's maximum arc error.
+    pub max_error: i32,
     copper_layer_count: i32,
     layer_types: Vec<LayerType>,
 }
@@ -99,6 +101,7 @@ impl FlipContext {
     pub fn new(board: &Board) -> FlipContext {
         FlipContext {
             opposites: Opposites::new(board),
+            max_error: board.design.max_error,
             copper_layer_count: board.copper_layer_count,
             layer_types: (0..PCB_LAYER_ID_COUNT).map(|layer| board.layer_type(PcbLayerId(layer))).collect(),
         }
@@ -298,8 +301,8 @@ pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] 
 }
 
 /// `PCB_TEXTBOX::Rotate`: a box whose text turns to a cardinal angle becomes a rectangle again.
-fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle) {
-    text_box.shape.rotate(centre, angle);
+fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle, max_error: i32) {
+    text_box.shape.rotate(centre, angle, max_error);
     let angle = (text_box.text.angle + angle).normalized();
     set_angle(&mut text_box.text, angle);
     if angle.is_cardinal() && text_box.shape.shape != ShapeType::Rectangle {
@@ -468,7 +471,7 @@ fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
 }
 
 /// `FOOTPRINT::SetOrientation`: every child turns about the footprint's position.
-pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) {
+pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
     footprint.orient.normalize180();
@@ -483,7 +486,7 @@ pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAng
         rotate_zone(zone, centre, change);
     }
     for drawing in &mut footprint.drawings {
-        rotate_drawing(drawing, centre, change);
+        rotate_drawing(drawing, centre, change, max_error);
     }
     for point in &mut footprint.points {
         point.pos = rotate_point_about(point.pos, centre, change);
@@ -491,13 +494,13 @@ pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAng
 }
 
 /// `FOOTPRINT::Rotate`.
-fn rotate_footprint(footprint: &mut Footprint, centre: V2, angle: EdaAngle) {
+fn rotate_footprint(footprint: &mut Footprint, centre: V2, angle: EdaAngle, max_error: i32) {
     if angle == ANGLE_0 {
         return;
     }
     let orientation = footprint.orient + angle;
     move_footprint(footprint, rotate_point_about(footprint.pos, centre, angle) - footprint.pos);
-    set_footprint_orientation(footprint, orientation);
+    set_footprint_orientation(footprint, orientation, max_error);
     for field in &mut footprint.fields {
         keep_upright(&mut field.text);
     }
@@ -537,7 +540,7 @@ fn flip_footprint(footprint: &mut Footprint, centre: V2, direction: FlipDirectio
         point.layer = context.opposites.flip(point.layer);
     }
     if direction == FlipDirection::LeftRight {
-        rotate_footprint(footprint, centre, ANGLE_180);
+        rotate_footprint(footprint, centre, ANGLE_180, context.max_error);
     }
 }
 
@@ -586,13 +589,13 @@ fn flip_zone(zone: &mut Zone, centre: V2, direction: FlipDirection, context: &Fl
     }
 }
 
-fn rotate_drawing(drawing: &mut Drawing, centre: V2, angle: EdaAngle) {
+fn rotate_drawing(drawing: &mut Drawing, centre: V2, angle: EdaAngle, max_error: i32) {
     match drawing {
-        Drawing::Shape(shape) => shape.base.rotate(centre, angle),
+        Drawing::Shape(shape) => shape.base.rotate(centre, angle, max_error),
         Drawing::Text(text) => rotate_text(text, centre, angle),
         Drawing::Dimension(dimension) => rotate_dimension(dimension, centre, angle),
         Drawing::Target(target) => target.pos = rotate_point_about(target.pos, centre, angle),
-        Drawing::TextBox(text_box) => rotate_text_box(text_box, centre, angle),
+        Drawing::TextBox(text_box) => rotate_text_box(text_box, centre, angle, max_error),
         Drawing::Barcode(barcode) => {
             barcode.pos = rotate_point_about(barcode.pos, centre, angle);
             barcode.angle = barcode.angle + angle;
@@ -686,10 +689,10 @@ fn track_points(track: &mut Track) -> impl Iterator<Item = &mut V2> {
 
 /// `BOARD_ITEM::Rotate` of each item kind. A group's or a generator's members are items of their own; the caller
 /// turns them.
-pub fn rotate_item(item: &mut BoardItem, centre: V2, angle: EdaAngle) {
+pub fn rotate_item(item: &mut BoardItem, centre: V2, angle: EdaAngle, max_error: i32) {
     match item {
-        BoardItem::Footprint(footprint) => rotate_footprint(footprint, centre, angle),
-        BoardItem::Drawing(drawing) => rotate_drawing(drawing, centre, angle),
+        BoardItem::Footprint(footprint) => rotate_footprint(footprint, centre, angle, max_error),
+        BoardItem::Drawing(drawing) => rotate_drawing(drawing, centre, angle, max_error),
         BoardItem::Track(BoardTrack::Track(track)) => {
             for point in track_points(track) {
                 *point = rotate_point_about(*point, centre, angle);

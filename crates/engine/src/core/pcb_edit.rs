@@ -173,10 +173,11 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         _ => false,
     };
     let centre = centre(commit, args, at_center)?;
+    let max_error = commit.design().pcb().design.max_error;
     for id in ids {
         let top = named.contains(&id);
         modify_board(commit, id, |item| {
-            pcb_transform::rotate_item(item, centre, angle);
+            pcb_transform::rotate_item(item, centre, angle, max_error);
             if top {
                 pcb_transform::normalize_item(item);
             }
@@ -483,6 +484,7 @@ fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         "selection_center" if !ids.is_empty() => selection_center(commit, &ids)? + translation,
         _ => commit.design().pcb().design.aux_origin,
     };
+    let max_error = commit.design().pcb().design.max_error;
     for &id in &ids {
         let members = expanded(commit, &[id])?;
         for &member in &members {
@@ -491,7 +493,7 @@ fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         let centre = if anchor == "item" { position(commit.design(), id)? } else { centre };
         for member in members {
             if pcb_transform::refusal(&board_item(commit, member)?, Some(angle)).is_none() {
-                modify_board(commit, member, |item| pcb_transform::rotate_item(item, centre, angle))?;
+                modify_board(commit, member, |item| pcb_transform::rotate_item(item, centre, angle, max_error))?;
             }
         }
     }

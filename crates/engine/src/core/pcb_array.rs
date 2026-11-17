@@ -165,10 +165,11 @@ fn transform_item(commit: &mut Commit, options: &ArrayOptions, index: i32, id: K
         modify_board(commit, member, |item| pcb_item::move_item(item, offset))?;
     }
     let centre = if rotation.0 != 0.0 { position(commit.design(), id)? } else { position(commit.design(), id).unwrap_or_default() };
+    let max_error = commit.design().pcb().design.max_error;
     for member in members {
         let item = board_item(commit, member)?;
         if pcb_transform::refusal(&item, Some(rotation)).is_none() {
-            modify_board(commit, member, |item| pcb_transform::rotate_item(item, centre, rotation))?;
+            modify_board(commit, member, |item| pcb_transform::rotate_item(item, centre, rotation, max_error))?;
         }
     }
     Ok(())

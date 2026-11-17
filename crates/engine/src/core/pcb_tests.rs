@@ -142,7 +142,7 @@ fn board_item_transforms_are_identities() {
                 transform(&mut twice);
                 assert_eq!(compared(&twice), compared(&once), "{kind} at {at:?}: {cycle} about {reference:?}, twice");
             };
-            check("four turns", &|item| (0..4).for_each(|_| rotate_item(item, reference, EdaAngle(90.0))));
+            check("four turns", &|item| (0..4).for_each(|_| rotate_item(item, reference, EdaAngle(90.0), board.design.max_error)));
             for direction in [FlipDirection::LeftRight, FlipDirection::TopBottom] {
                 check(&format!("two flips {direction:?}"), &|item| {
                     flip_item(item, reference, direction, &context);

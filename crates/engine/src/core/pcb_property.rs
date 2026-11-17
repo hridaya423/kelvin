@@ -279,7 +279,7 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
             let (BoardItem::Footprint(footprint), Value::Double(degrees) | Value::Angle(degrees)) = (&mut *owner, value) else {
                 unreachable!("a footprint orientation is a number")
             };
-            pcb_transform::set_footprint_orientation(footprint, EdaAngle(*degrees));
+            pcb_transform::set_footprint_orientation(footprint, EdaAngle(*degrees), context.max_error);
             true
         }
         "Layer" if is_footprint => {

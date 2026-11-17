@@ -237,10 +237,11 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
         }
         _ => {
             let id = pick(rng).to_string();
+            let last = if rng.below(3) == 0 { json!({ "ids": [rng.uuid()] }) } else { json!({ "ids": some(rng) }) };
             vec![
                 call("item.move", json!({ "ids": [id], "dx": 1_270_000 })),
                 call("item.move", json!({ "ids": [id], "dy": -1_270_000 })),
-                call("item.delete", json!({ "ids": some(rng) })),
+                call("item.delete", last),
             ]
         }
     };

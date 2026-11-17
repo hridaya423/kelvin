@@ -266,3 +266,39 @@ PDF: the intersheet-reference menus and the outline group action (214ae2c) close
 `tools/gate.sh` now exports the `[env]` values. The 2 `Different` files: `CM5_MINIMA_3.pdf` (KiCad embeds the outline
 font, see "Not ported") and `vme-wren.pdf` (KiCad writes heap bytes into the stroke-font `ToUnicode` streams, see "Kept
 KiCad bugs").
+
+### `sym export svg` (865f333, eabcaed)
+
+`kelvin sym export svg <lib.kicad_sym> -o <dir> [--symbol <name>] [--theme <name>] [--black-and-white]
+[--include-hidden-pins] [--include-hidden-fields]` ports `EESCHEMA_JOBS_HANDLER::JobSymExportSvg` and
+`doSymExportSvg`. Public API: `sch::plot::sym_export::run_sym_export_svg(&SymExportSvg) -> Result<Vec<PathBuf>,
+SymExportError>`. It writes one file per unit and body style, named `<name>_unit<N>[_demorgan|_<body style>].svg`
+(`*?\/:"<>|` become spaces). Shared code it added: `SymbolLib::flatten` (`LIB_SYMBOL::Flatten`), `sch::bbox::lib_unit_bbox`
+(`LIB_SYMBOL::GetUnitBoundingBox` with `aIgnoreLabelsOnInvisiblePins`), pin boxes with names and numbers
+(`PIN_LAYOUT_CACHE::GetPinBoundingBox`), and `PlotContext::lib_text_shown_text` (a library text with no schematic
+resolves through `LIB_SYMBOL::ResolveTextVar`). Pins of type `no_connect` and `not_internally_connected` get no
+dangling circle in the box (`SCH_PIN::IsDangling`).
+
+Gate: `cargo xtask sym-compare <variant>` plots the 44 symbol libraries of the corpus (list:
+`D:/kelvin/oracle/sym_libs.txt`) and compares with `kicad-cli sym export svg` output under
+`D:/kelvin/oracle/sym-<variant>/`. Variants: `default`, `hidden` (both `--include-hidden-*`), `bw`. Before the NC pin and
+library text fixes: default 1732 Equal, 2 Different (`TEST_STACKED`: dangling circle on an NC pin; `MOLEX_PICOBLADE`:
+`${LOCATION}` not resolved).
+
+### KiCad plot unit tests (aba7833)
+
+`crates/engine/tests/plot_unit.rs` ports `test_pdf_circle_plot.cpp` (6 cases), the two dash cases of
+`test_pdf_unicode_plot.cpp`, `test_dxf_plotter.cpp` (R2000 handles and table skeleton), `test_issue24760_plot_page_numbers`
+and the file cases of `test_issue25198_multi_top_level_plot`. The tests that need `KELVIN_REF` skip without it.
+
+### PDF outline-font embedding (f3c1ca8)
+
+`plot/pdf_outline_font.rs` ports `pdf_outline_font.cpp`: one subset per font, italic and bold request; glyphs shaped with
+rustybuzz (`MONOTONE_GRAPHEMES`, the default), CIDs from 1 in first-use order, `/W`, `ToUnicode` and `CIDToGIDMap`.
+`PdfPlotter::render_word` writes the outline branch of `renderWord` (baseline adjustment, synthetic italic shear and
+`% syn-italic` comment, synthetic bold widening). `emit_outline_fonts` writes the TrueType file, the CID map, the CMap,
+`FontDescriptor`, `CIDFontType2` and `Type0` before the stroke fonts; the font dictionary lists outline subsets first. A
+font whose `OS/2 fsType` forbids embedding takes the phantom-text branch of `PDF_PLOTTER::Text` (invisible `/KicadFont`
+text per word, then `PLOTTER::Text`). `font/outline.rs` gained `face()`, `is_bold()`, `is_italic()`, `is_fake_italic()`,
+`face_is_bold()`, `face_is_italic()` (FreeType `style_flags` from `fsSelection`, else `macStyle`) and
+`get_embedding_permission()`.

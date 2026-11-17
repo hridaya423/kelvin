@@ -21,3 +21,6 @@ pub mod pns_topology;
 pub mod pns_utils;
 pub mod pns_via;
 pub mod time_limit;
+
+#[cfg(test)]
+mod tests;

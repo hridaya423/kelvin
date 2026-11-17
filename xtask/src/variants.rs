@@ -281,27 +281,28 @@ fn outputs(dir: &Path) -> Vec<String> {
     found
 }
 
+/// The allegro exporter of `kicad-cli` also writes one device file per part type into `devices/`; the netlist port
+/// writes the netlist alone, and the netlist stream owns the device files.
+const ALLEGRO_DEVICES: &str = "devices/";
+
+fn read_text(dir: &Path, name: &str) -> String {
+    let text = fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
+    normalize(&text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "10.0.8"), dir)
+}
+
 fn compare_outputs(case: &Case, ours: &Path, theirs: &Path) -> Result<(), String> {
-    let (our_files, their_files) = (outputs(ours), outputs(theirs));
+    let listed = |dir: &Path| outputs(dir).into_iter().filter(|name| !name.starts_with(ALLEGRO_DEVICES)).collect::<Vec<_>>();
+    let (our_files, their_files) = (listed(ours), listed(theirs));
     if our_files != their_files {
         return Err(format!("files: kicad {their_files:?}, kelvin {our_files:?}"));
     }
     for name in &their_files {
         let result = match case.output {
-            Output::Text => {
-                let read = |dir: &Path| fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
-                first_difference(&normalize(&read(ours), ours), &normalize(&read(theirs), theirs))
-            }
-            Output::Dir(extension) if name.ends_with(&format!(".{extension}")) && extension == "svg" => {
-                match compare_file(&ours.join(name), &theirs.join(name), extension) {
-                    (Class::Equal, _) => None,
-                    (class, detail) => Some(format!("{class:?} {detail}")),
-                }
-            }
-            Output::Dir(_) => {
-                let read = |dir: &Path| fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
-                first_difference(&normalize(&read(ours), ours), &normalize(&read(theirs), theirs))
-            }
+            Output::Dir("svg") if name.ends_with(".svg") => match compare_file(&ours.join(name), &theirs.join(name), "svg") {
+                (Class::Equal, _) => None,
+                (class, detail) => Some(format!("{class:?} {detail}")),
+            },
+            Output::Text | Output::Dir(_) => first_difference(&read_text(ours, name), &read_text(theirs, name)),
         };
         if let Some(reason) = result {
             return Err(format!("{name}: {reason}"));

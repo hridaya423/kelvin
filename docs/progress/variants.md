@@ -90,3 +90,12 @@ Numbers: not run yet.
 - `SCH_SHEET::ResolveTextVar` looks the sheet's own instance up by the path that includes the sheet and finds none, so the sheet's own flag counts for `${DNP}` and the exclusions whatever the variant. The port keeps that.
 
 ## Remaining
+
+- BOM `--variant`: `sch export bom` is on `t3/cli-jobs`, not on `dev-next`. The gate runs the cases and counts them under "waiting for cli-jobs". After the merge: pass `GetSelectedVariant` to the fields data model, read the field and attribute values through `Symbol::get_field_text` and `get_attribute`.
+- Board plot `--variant` (DNP marks on fab layers, field text): `pcb export svg/gerbers/pdf/…` with a variant belong to board-plot; the gate counts them under "waiting for board-plot". After the merge: `Board::set_current_variant( job.variant )` and `PCB_FIELD::GetShownText` with the current variant.
+- Position file `--variant`: the engine part on `dev-next` takes the variant; the CLI part is on `t3/implement-fab-exporters`. The gate compares it now; its numbers show what `dev-next` does.
+- IPC-2581, ODB++, STEP, VRML, IDF, `pcb render`: owned by fab-export and the 3D streams, none on `dev-next` with a variant argument.
+- SPICE netlist with a variant: sim-models owns `netlist --format spice`.
+- `SCH_ITEM::ResolveDNP` through a rule area that holds the item: rule areas are not ported in any stream.
+- Update PCB from schematic (symbol variants to footprint variants): sync stream.
+- sch-edit's item commands (`item.set` on a field) edit the item's own text; the variant setters are the `variant.*` commands. The UI streams take the variant selector.

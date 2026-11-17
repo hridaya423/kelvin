@@ -10,6 +10,7 @@ use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, str_num_cmp, str_num_cmp_ignore_case};
 use crate::sch::lib_write::pin_type_token;
 use crate::sch::screen::SchItem;
+use crate::sch::std_sort;
 use crate::sch::symbol::Symbol;
 
 use super::Netlist;
@@ -560,11 +561,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 }
             }
             let xfields = part.add(XNode::new("fields", ""));
-            for field in &lib.fields {
+            for field in lib.ordered_fields() {
                 xfields.add(XNode::new("field", &field.text.text)).attr("name", &field.canonical_name(FieldParent::LibSymbol));
             }
             let mut pins: Vec<&Pin> = lib_pins(lib, 0);
-            pins.sort_by(|a, b| str_num_cmp_ignore_case(&a.number, &b.number));
+            std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.number, &b.number).is_lt());
             pins.dedup_by(|b, a| a.number == b.number);
             if pins.is_empty() {
                 continue;
@@ -619,16 +620,16 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             }
             nets.push(record);
         }
-        nets.sort_by(|a, b| str_num_cmp(&a.name, &b.name));
+        std_sort::sort_by(&mut nets, |a, b| str_num_cmp(&a.name, &b.name).is_lt());
         let pin_ref = |&(item, sheet): &(usize, usize)| {
             let g = graph.item(item);
             d.symbol_ref(g.screen, d.symbol(g.screen, g.index), sheet, false)
         };
         let number = |&(item, _): &(usize, usize)| graph.item(item).pin.as_ref().expect("a pin item has pin data").number.clone();
         for (i, record) in nets.iter_mut().enumerate() {
-            record.nodes.sort_by(|a, b| {
+            std_sort::sort_by(&mut record.nodes, |a, b| {
                 let (ra, rb) = (pin_ref(a), pin_ref(b));
-                if ra == rb { wx_cmp(&number(a), &number(b)) } else { wx_cmp(&ra, &rb) }
+                if ra == rb { wx_cmp(&number(a), &number(b)).is_lt() } else { wx_cmp(&ra, &rb).is_lt() }
             });
             record.nodes.dedup_by(|b, a| pin_ref(a) == pin_ref(b) && number(a) == number(b));
             let all_stacked = record.nodes.len() <= 1 || {
@@ -699,7 +700,7 @@ pub fn unit_pin_info(lib: &LibSymbol) -> Vec<(String, Vec<String>)> {
         .map(|unit| {
             let name = lib.unit_display_names.get(&unit).cloned().unwrap_or_else(|| crate::sch::connectivity::design::letter_sub_reference(unit, 'A' as u32));
             let mut pins = lib_pins(lib, unit);
-            pins.sort_by(|a, b| a.position.x.cmp(&b.position.x).then(a.position.y.cmp(&b.position.y)));
+            std_sort::sort_by(&mut pins, |a, b| if a.position.x != b.position.x { a.position.x < b.position.x } else { a.position.y < b.position.y });
             let mut seen = HashSet::new();
             let mut numbers = Vec::new();
             for pin in pins {

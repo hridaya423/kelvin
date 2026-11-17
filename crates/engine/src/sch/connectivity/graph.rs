@@ -8,6 +8,7 @@ use crate::geom::V2;
 use crate::sch::label::{LabelKind, LabelShape};
 use crate::sch::lib_symbol::PinType;
 use crate::sch::screen::SchItem;
+use crate::sch::std_sort;
 
 use super::connection::{ConnId, ConnectionType, Connections, DriverKind, escape_net_name};
 use super::design::Design;
@@ -398,7 +399,7 @@ impl<'a> ConnectionGraph<'a> {
             }
         }
         let mut by_pos = ends.clone();
-        by_pos.sort_by_key(|&(_, _, p)| (p.y, p.x));
+        std_sort::sort_by(&mut by_pos, |a, b| if a.2.y != b.2.y { a.2.y < b.2.y } else { a.2.x < b.2.x });
         ends.sort_by_key(|&(ty, _, _)| ty);
         for label in labels {
             let position = self.table.items[label].start;
@@ -692,7 +693,7 @@ impl<'a> ConnectionGraph<'a> {
                 }
             }
             let sheet = self.subgraphs[sg].sheet;
-            candidates.sort_by(|&a, &b| less_to_ordering(|x, y| self.candidate_less(sg, sheet, x, y), a, b));
+            std_sort::sort_by(&mut candidates, |&a, &b| self.candidate_less(sg, sheet, a, b));
             self.subgraphs[sg].driver = candidates.first().copied();
         }
         if strong_drivers.len() > 1 {
@@ -997,16 +998,6 @@ impl<'a> ConnectionGraph<'a> {
         self.generate_bus_alias_members();
         self.process_subgraphs();
         self.finish_connection_graph();
-    }
-}
-
-pub fn less_to_ordering<T: Copy>(less: impl Fn(T, T) -> bool, a: T, b: T) -> std::cmp::Ordering {
-    if less(a, b) {
-        std::cmp::Ordering::Less
-    } else if less(b, a) {
-        std::cmp::Ordering::Greater
-    } else {
-        std::cmp::Ordering::Equal
     }
 }
 

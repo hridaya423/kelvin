@@ -8,6 +8,7 @@ pub mod pcb_item;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
+pub mod sch_bus;
 pub mod sch_connection;
 pub mod sch_create;
 pub mod sch_delete;

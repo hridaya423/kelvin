@@ -122,6 +122,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_annotate::ANNOTATION_INCREMENT,
     super::sch_point_editor::SHAPE_ADD_CORNER,
     super::sch_point_editor::SHAPE_REMOVE_CORNER,
+    super::sch_bus::BUS_UNFOLD,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

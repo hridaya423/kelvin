@@ -565,7 +565,7 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
 
 /// `startSegments`: a line that starts on a line of its layer is a duplicate of the first such line that
 /// `SCH_SCREEN::GetLine` finds, so it takes that line's stroke; the segments after it duplicate the one before.
-fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
+pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
     let start = points[0];
     let stroke = design
         .screen(doc)

@@ -10,6 +10,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 use kelvin_engine::sch::eeschema_helpers::{load_schematic, loaded_from};
 use kelvin_engine::sch::netlist::export_loaded;
+use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
@@ -270,12 +271,24 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             let dy = (below(5) as i64 - 2) * GRID_NM;
             let lines: Vec<String> =
                 screen.items.iter().filter(|item| matches!(item, SchItem::Line(_))).map(|item| item.uuid().to_string()).collect();
-            match below(3) {
+            let buses: Vec<String> = screen
+                .items
+                .iter()
+                .filter(|item| matches!(item, SchItem::Line(line) if line.layer == LineLayer::Bus))
+                .map(|item| item.uuid().to_string())
+                .collect();
+            match below(4) {
                 0 if !lines.is_empty() => {
                     let command = ["wire.break", "wire.slice"][below(2)];
                     let id = &lines[below(lines.len())];
                     let at = if below(2) == 0 { point(below) } else { Value::Null };
                     vec![call(command, json!({ "ids": [id], "at": at, "dx": dx, "dy": dy }))]
+                }
+                1 if !buses.is_empty() => {
+                    let bus = &buses[below(buses.len())];
+                    let member = ["D0", "A1", "FUZZ"][below(3)];
+                    let points: Vec<Value> = (0..1 + below(2)).map(|_| point(below)).collect();
+                    vec![call("bus.unfold", json!({ "bus": bus, "member": member, "at": point(below), "points": points }))]
                 }
                 _ => vec![call("item.drag", json!({ "ids": some, "dx": dx, "dy": dy }))],
             }

@@ -10,7 +10,7 @@ Brief: `docs/briefs/app-wire.md`.
 
 | Step | State |
 | --- | --- |
-| 1. Open off the UI thread, shell at once, canvas fades in | built; the board scene builds on the open thread too; release numbers to do |
+| 1. Open off the UI thread, shell at once, canvas fades in | built: the board scene builds on the open thread, connectivity on its own thread beside it; release numbers under Measurements |
 | 2. Canvas in the shell; delete the mock and the placeholders | built: `shell/board.rs`, `shell/sheet.rs`, `shell/mock.rs`, `shell/placeholder/` deleted |
 | 3. Layers panel on the board layer table and `.kicad_prl` | built: rows drive `BoardScene` visibility, active layer (drawn on top) and palette; opacity keys step the layer alpha as `PCB_CONTROL::LayerAlphaInc` does (`shell/pcb.rs`) |
 | 4. Palette and keys from `COMMANDS` and `engine::action` | built (`shell/keymap.rs`) |
@@ -18,18 +18,35 @@ Brief: `docs/briefs/app-wire.md`.
 | 6. Search: nets, parts, violations; travel | built: `#` nets highlight and frame the net on the board, `@` parts cross-probe, `!` violations travel to their sheet |
 | 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`); cross-probe uses the board's `ZoomFitCrossProbeBBox` table on the board |
 | 8. Checks panel | ERC built (`shell/checks.rs`, "Electrical Rules Checker" command); DRC is not on `dev` |
-| 12. Ratsnest | KiCad's static ratsnest (`RATSNEST_VIEW_ITEM::ViewDraw`) from `ConnectivityData::build`; per-net and net-class colours not drawn |
+| 12. Ratsnest | KiCad's static ratsnest (`RATSNEST_VIEW_ITEM::ViewDraw`) from `ConnectivityData::build` on the connectivity thread; per-net and net-class colours not drawn |
 | 9. History: author and label, history query, scrubber | built (`shell/history.rs`) |
 | 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); end-to-end check to do |
 | 11. Status strip | built: live cursor, grid, zoom |
 
 ## Measurements
 
-Debug build, Intel UHD 770 (wgpu picked the low-power adapter), headless `--snap`, `demos/royalblue54L_feather`:
+### Open
 
-- engine open 189 ms, first sheet scene 134 ms, first full frame 945 ms after process start (first frame 540 ms of that, canvas encode 445 ms).
+Release build, RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`), headless `--snap` at 1440x900, commit `cbe3a84`. "Engine" is `Engine::open` (parse and load) plus the view-models; the board scene and connectivity run in parallel on two threads after it.
 
-Release numbers on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`) are to do.
+| Board | Engine | First sheet scene | Board scene | Connectivity | First full frame (headless) |
+| --- | --- | --- | --- | --- | --- |
+| `pic_programmer` | 24 ms | 42 ms | 15 ms | 59 ms | 900 ms (GPU init 309 ms) |
+| `jetson-agx-thor-baseboard` | 1,712 ms | 51 ms | 3,929 ms | 5,990 ms | 9,287 ms |
+| `vme-wren` | 2,994 ms | 68 ms | 7,425 ms | 23,919 ms | 26,358 ms |
+
+A headless run waits for connectivity before its first frame, so that snaps are reproducible; a window draws the board as soon as the scene is ready and adds the ratsnest later. In a window the first board frame comes after engine + sheet scene + board scene + the first upload (about 1.1 s on jetson, measured before the split): about 6.8 s on jetson and 11.5 s on vme-wren.
+
+Before the split (commit `a2e9908`), connectivity ran inside the board scene step: jetson board scene 8.7 to 10.6 s and first full frame 12.1 to 14.2 s; vme-wren board scene 26.0 to 29.1 s.
+
+Where the time goes, against the plan's 500 ms target for the largest board:
+
+- Connectivity: 6.0 s on jetson and 23.9 s on vme-wren, in `ConnectivityData::build` (engine, `connectivity` stream). `docs/progress/connectivity.md` shows that the zone fills cost most of it: `qa/data/pcbnew/vme-wren` without fills takes 0.37 s.
+- The board scene: 3.9 s on jetson (2.5 M primitives in 99 scene layers, `BoardScene::build`, `pcb-scene` stream), 7.4 s on vme-wren, both slower while connectivity runs beside them.
+- Parse: 1.7 s on jetson, 3.0 s on vme-wren (`pcb-io` reported 1.2 to 2.3 s and 0.7 to 0.9 s for the board file alone).
+- GPU init and the first upload: about 0.3 to 1 s for init, about 1 s to upload jetson's scene.
+
+The small board meets the target except for GPU init: 81 ms of engine and scenes.
 
 ## Engine and render additions
 
@@ -54,6 +71,9 @@ Release numbers on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`) are to do.
 - The tool strip is gone until `app-tools` gives the tools handlers. Commands without a handler are not in the keymap: route, place, move, rotate, flip, lock, property edit, the design rules check, next and previous violation, high contrast.
 - Checks: "Electrical Rules Checker" (`eeschema.InspectionTool.runERC`) runs `sch::erc::run` on a thread, on the schematic as `EESCHEMA_HELPERS::LoadSchematic` leaves it, and reads the violations back from `report::json_report` (errors and warnings, mm), the same report `kicad-cli sch erc` writes. A row names the first item and the rule title (`ErcCode::title`); the detail under the list shows the rule, the message and every item. A row travels to the violation's sheet, selects its items and frames them.
 - Surprise: `KICAD_CLI` is not set on this machine, neither for the user nor for the machine, although `AGENTS.md` says it is. The engine finds KiCad's stock symbol and footprint folders only through that variable (`project::env_vars::stock_data_dir`). Without it the ERC of `pic_programmer` gives 61 warnings: the oracle's 49 `footprint_link_issues` plus 12 `lib_symbol_issues`, because the `KICAD10_SYMBOL_DIR` library table entries do not resolve. `kicad-cli` knows its own install folder, so it never sees this. The snap scripts set `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`.
+- The board scene builds before connectivity is known (`Inputs::default()`); `kelvin-connectivity` builds it on a copy of the board from the moment the engine has opened. `Pcb::connect` then paints the pads and vias whose copper connectivity removes from a layer again and draws the ratsnest. Until then those pads and vias show their copper on every layer, as a board with no connectivity paints them. A board rebuild after an edit starts the thread again.
+- Zoom-to-fit and cross-probe frame the box in the part of the canvas that the open panels leave free (`Canvas::framing` with `Insets`), as the accepted shell snapshots place the board between the panels.
+- An agent proposal that changes schematic items switches to the schematic view, because the ghost draws on the sheet canvas only. A proposal that changes only board items shows the card but no ghost: see Remains.
 - Net highlight replaces a net hover. `Scene::hit_test` is linear over all primitives, so a hover test on every pointer move of jetson is too slow for 8.33 ms; KiCad also has no net hover, only `highlightNet` on a key. Backquote highlights the net under the pointer and dims the rest; shift+backquote clears it.
 - Grids are KiCad's default grid lists (`default_grid_size_list`) with KiCad's default index: 50 mil in the schematic, 0.5 mm on the board.
 - `render` MCP tool (`cli/src/render.rs`): `view` is `schematic` (one sheet by page number) or `board`; a region in mm and a zoom in pixels per mm; a PNG in KiCad's default colours. The board draws with every layer visible, F.Cu active and no ratsnest, framed on the board outline. An attached session (`kelvin mcp --attach`) does not offer it yet, because the app holds the design and the attach protocol carries JSON only.

@@ -15,7 +15,7 @@ use crate::sch::screen::{SchItem, Screen};
 
 use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
 
-pub(super) fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
+pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     match drawing {
         Drawing::Shape(s) => ItemMut::PcbShape(s),
         Drawing::Text(t) => ItemMut::PcbText(t),

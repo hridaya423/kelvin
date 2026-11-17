@@ -788,3 +788,6 @@ pub fn check_annotation(list: &mut [Reference], settings: &AnnotationSettings) -
     }
     errors
 }
+
+#[cfg(test)]
+mod tests;

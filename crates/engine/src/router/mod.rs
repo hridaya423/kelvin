@@ -15,6 +15,7 @@ pub mod pns_meander;
 pub mod pns_meander_placer_base;
 pub mod pns_node;
 pub mod pns_optimizer;
+pub mod pns_optimizer_dp;
 pub mod pns_router;
 pub mod pns_routing_settings;
 pub mod pns_segment;

@@ -248,18 +248,12 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let e = space::EDGE;
     let top = e + space::CONTROL + 8.0;
     let height = (window[1] - top - space::STATUS_H - e * 2.0).clamp(360.0, 720.0);
-    let narrow = window[0] < SIDE_W + 560.0;
-    let body = if narrow {
-        let shown = if s.manager.pane == Pane::Files && s.manager.files.is_some() { main_pane(s, height) } else { col().w_full().gap(8.0).child(side(s, 220.0).w_full()).child(main_pane(s, height - 228.0)) };
-        col().w_full().child(shown)
-    } else {
-        row().w_full().max_w(MAX_W).gap(12.0).items_start().child(side(s, height)).child(main_pane(s, height))
-    };
+    let body = row().w_full().max_w(MAX_W).gap(12.0).items_start().child(side(s, height)).child(main_pane(s, height));
     el().key("manager")
         .pin(Some(0.0), Some(top), Some(0.0), Some(space::STATUS_H))
         .fill(Color::TRANSPARENT)
         .px(e)
-        .pt(if narrow { 0.0 } else { ((window[1] - top - space::STATUS_H - height) * 0.35).max(0.0) })
+        .pt(((window[1] - top - space::STATUS_H - height) * 0.35).max(0.0))
         .justify_center()
         .items_start()
         .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))

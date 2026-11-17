@@ -26,7 +26,13 @@ const CASES: &[Case] = &[
     Case { command: "gerbers", name: "common-edge", args: &["--layers", "F.Cu,B.Cu,F.SilkS", "--common-layers", "Edge.Cuts"], reuse: None, boards: Some(&["interf_u", "tinytapeout-demo"]), single_file: false },
     Case { command: "svg", name: "multi", args: &["--mode-multi", "--layers", ALL_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "svg", name: "single-bw", args: &["--mode-single", "--black-and-white", "--exclude-drawing-sheet", "--layers", "F.Cu,F.SilkS,F.Mask,Edge.Cuts"], reuse: None, boards: None, single_file: true },
+    Case { command: "ps", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "dxf", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "pdf", name: "separate", args: &["--mode-separate", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "pdf", name: "multipage", args: &["--mode-multipage", "--include-border-title", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: true },
 ];
+
+const SOME_LAYERS: &str = "F.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Fab";
 
 const QA_BOARDS: &[&str] = &[];
 
@@ -93,6 +99,19 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     fs::write(out.join(".done"), format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}")).expect("mark oracle run done");
     println!("oracle {} {}-{}: exit {code_text}, {:.1} s", board.key, case.command, case.name, started.elapsed().as_secs_f64());
     out
+}
+
+/// A PDF as the dump of its objects, a PostScript file without its creation date, other files as they are.
+fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
+    if name.ends_with(".pdf") {
+        crate::plot::pdf_text(&bytes).into_bytes()
+    } else if name.ends_with(".ps") {
+        let text = String::from_utf8_lossy(&bytes).replace('', "");
+        text.lines().filter(|line| !line.starts_with("%%CreationDate: ")).map(|line| format!("{line}
+")).collect::<String>().into_bytes()
+    } else {
+        bytes
+    }
 }
 
 #[derive(Default)]
@@ -162,7 +181,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
                         let problem = match (left.contains(name), right.contains(name)) {
                             (true, false) => Some(format!("{name}: missing in kelvin output")),
                             (false, true) => Some(format!("{name}: only in kelvin output")),
-                            _ => compare_file(name, &fs::read(expected.join(name)).unwrap_or_default(), &fs::read(actual.join(name)).unwrap_or_default(), &paths),
+                            _ => compare_file(name, &comparable(name, fs::read(expected.join(name)).unwrap_or_default()), &comparable(name, fs::read(actual.join(name)).unwrap_or_default()), &paths),
                         };
                         match problem {
                             Some(problem) => {

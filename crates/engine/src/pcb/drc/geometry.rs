@@ -15,14 +15,13 @@ use crate::geom::vector2d::V2L;
 use crate::properties::ItemRef;
 
 use super::super::board::Board;
-use super::super::board_bbox::shape_bbox;
 use super::super::board_connected_item::ItemRef as ConnRef;
 use super::super::board_outline::convert_outline_to_polygon;
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
-use super::super::item_polygons::geom_angle;
+use super::super::shape_geom::geom_angle;
 use super::super::layer::{PcbLayerId, B_CRTYD, F_CRTYD, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
@@ -223,12 +222,12 @@ impl ExprBoard<'_> {
         match item.view(board) {
             ItemRef::Track(track) => track.bounding_box(board),
             ItemRef::Via(via) => via.bounding_box(),
-            ItemRef::PcbShape(shape) => shape_bbox(&shape.base, self.design.max_error),
+            ItemRef::PcbShape(shape) => shape.base.bounding_box(self.design.max_error),
             ItemRef::Zone(zone) => zone_bbox(zone),
             ItemRef::PcbText(text) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), text),
             ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), &field.text),
-            ItemRef::PcbTextBox(textbox) => shape_bbox(&textbox.shape, self.design.max_error),
-            ItemRef::PcbTableCell(cell) => shape_bbox(&cell.textbox.shape, self.design.max_error),
+            ItemRef::PcbTextBox(textbox) => textbox.shape.bounding_box(self.design.max_error),
+            ItemRef::PcbTableCell(cell) => cell.textbox.shape.bounding_box(self.design.max_error),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
             _ => Box2I::default(),
         }
@@ -370,7 +369,7 @@ impl ExprBoard<'_> {
     pub fn transform_shape_to_polygon(&self, item: ItemId, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
         let board = self.board;
         match item.view(board) {
-            ItemRef::Pad(pad) => pad.transform_shape_to_polygon(buffer, layer, clearance, error, error_loc),
+            ItemRef::Pad(pad) => pad.transform_shape_to_polygon(buffer, layer, clearance, error, error_loc, self.design.max_error),
             ItemRef::Via(via) => transform_circle_to_polygon(buffer, via.pos, via.width(layer) / 2 + clearance, error, error_loc),
             ItemRef::Track(track) => {
                 let mut width = track.width + 2 * clearance;

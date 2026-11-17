@@ -11,7 +11,6 @@ use crate::geom::vector2d::V2;
 
 use super::super::expr::item::ItemId;
 use super::super::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
-use super::super::item_polygons::merge_primitives_as_polygon;
 use super::super::layer::{Lset, PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
 use super::super::pad::{Pad, PadAttrib, PadProp};
 use super::super::padstack::{DrillShape, PadShape};
@@ -85,7 +84,7 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
             errors.push((DrcCode::PadstackInvalid, msg));
         }
         let mut pad_outline = ShapePolySet::new();
-        pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside);
+        pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
         if pad.attribute == PadAttrib::Pth {
             let hole = pad.effective_hole_shape();
             let mut hole_outline = ShapePolySet::new();
@@ -159,7 +158,7 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
         }
         _ => {}
     }
-    if props.shape == PadShape::Custom && merge_primitives_as_polygon(pad, layer, max_error, ErrorLoc::Inside).outline_count() > 1 {
+    if props.shape == PadShape::Custom && pad.merge_primitives_as_polygon(layer, max_error, ErrorLoc::Inside).outline_count() > 1 {
         errors.push((DrcCode::PadstackInvalid, "(custom pad shape must resolve to a single polygon)".to_string()));
     }
 }

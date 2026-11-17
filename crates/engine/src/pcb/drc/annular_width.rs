@@ -89,7 +89,7 @@ fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, 
     if !handled || !overlapping.is_empty() {
         let slot = pad.effective_hole_shape();
         let mut pad_outline = ShapePolySet::new();
-        pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside);
+        pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
         let outline = if same_num_pads.is_empty() {
             Some(pad_outline)
         } else if value.has_min() {
@@ -97,7 +97,7 @@ fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, 
             let mut other_pad_holes = ShapePolySet::new();
             for &p in same_num_pads {
                 let same_num_pad = &fp.pads[p as usize];
-                same_num_pad.transform_shape_to_polygon(&mut aggregate, layer, 0, max_error, ErrorLoc::Outside);
+                same_num_pad.transform_shape_to_polygon(&mut aggregate, layer, 0, max_error, ErrorLoc::Outside, max_error);
                 transform_hole_to_polygon(same_num_pad, &mut other_pad_holes, 0, max_error, ErrorLoc::Inside);
             }
             aggregate.boolean_subtract(&other_pad_holes);

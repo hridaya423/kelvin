@@ -415,6 +415,8 @@ mod tests {
         let engine = Engine::empty();
         let mut form = Form::new(&PANEL);
         (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
+        assert_eq!(form.choices[SOLVE], 0);
+        form.choices[SOLVE] = 2;
         on(&mut form, &engine, Event::Press(CALCULATE));
         assert_eq!(form.text(VOUT[1]), "5.036");
         assert_eq!(form.text(R1[1]), "0.24");

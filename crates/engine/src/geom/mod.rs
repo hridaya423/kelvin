@@ -24,6 +24,7 @@ pub mod oval;
 pub mod point_types;
 pub mod poly_containment_index;
 pub mod polygon_triangulation;
+pub mod rectpack2d;
 pub mod roundrect;
 pub mod rtree;
 pub mod seg;

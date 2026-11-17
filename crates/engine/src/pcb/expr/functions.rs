@@ -20,7 +20,7 @@ use super::super::item::{Drawing, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZON
 use super::super::layer::{Lset, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::track::{Via, ViaType};
-use super::item::{find_by_uuid, ItemId};
+use super::item::ItemId;
 use super::memo::CourtyardSide;
 use super::resolver::object_of;
 use super::{ExprBoard, PcbContext, PcbExpr};
@@ -323,7 +323,7 @@ fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<Opti
     match selector {
         "A" => vec![zone_in(0)],
         "B" => vec![zone_in(1)],
-        _ if sniff_kiid(selector) => match Kiid::parse(selector).and_then(|uuid| find_by_uuid(board.board, &uuid)) {
+        _ if sniff_kiid(selector) => match Kiid::parse(selector).and_then(|uuid| board.item_by_uuid(&uuid)) {
             Some(item) if item.kicad_type(board.board) == PCB_ZONE_T => vec![Some(item)],
             _ => Vec::new(),
         },

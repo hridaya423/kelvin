@@ -16,7 +16,7 @@ use crate::properties::units::message_text_from_value;
 use crate::properties::ItemRef;
 
 use super::super::board::Board;
-use super::super::expr::item::{find_by_uuid, ItemId};
+use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
@@ -271,7 +271,7 @@ pub fn item_position(board: &ExprBoard, item: ItemId) -> V2 {
         ItemRef::Zone(zone) => zone.outline.first().and_then(|outline| outline.points.first()).copied().unwrap_or_default(),
         ItemRef::Dimension(dimension) => dimension.start,
         ItemRef::PcbGroup(group) => {
-            let mut boxes = group.members.iter().filter_map(|uuid| find_by_uuid(board.board, uuid)).map(|member| board.bounding_box(member));
+            let mut boxes = group.members.iter().filter_map(|uuid| board.item_by_uuid(uuid)).map(|member| board.bounding_box(member));
             let mut bbox: Box2I = boxes.next().unwrap_or_default();
             for member in boxes {
                 bbox.merge(&member);

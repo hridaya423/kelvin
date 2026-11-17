@@ -13,7 +13,7 @@ use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::{message_text_from_value, to_user_unit};
 
 use super::super::design_settings::BoardDesignSettings;
-use super::super::expr::item::{find_by_uuid, ItemId};
+use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::layer::{PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::code::DrcCode;
@@ -235,7 +235,7 @@ pub fn effective_exclusions(board: &ExprBoard) -> BTreeMap<String, String> {
     let mut recorded = BTreeMap::new();
     for serialized in &design.drc_exclusions {
         let Some(marker) = Violation::deserialize(serialized) else { continue };
-        if marker.items.iter().any(|uuid| *uuid != Kiid::NIL && find_by_uuid(board.board, uuid).is_none()) {
+        if marker.items.iter().any(|uuid| *uuid != Kiid::NIL && board.item_by_uuid(uuid).is_none()) {
             continue;
         }
         let comment = design.drc_exclusion_comments.get(serialized).cloned().unwrap_or_default();

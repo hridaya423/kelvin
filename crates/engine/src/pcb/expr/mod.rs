@@ -16,6 +16,7 @@ use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
 use crate::geom::rtree::RTree;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::kiid::Kiid;
 use crate::libeval::vm::{Context, EnvFamily, Resolver};
 
 use super::board::Board;
@@ -90,6 +91,7 @@ pub struct ExprBoard<'a> {
     pub(crate) net_ties: Vec<OnceCell<NetTieCache>>,
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
+    items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -120,7 +122,20 @@ impl<'a> ExprBoard<'a> {
             net_ties: board.footprints.iter().map(|_| OnceCell::new()).collect(),
             memo: RefCell::default(),
             courtyard_index: OnceCell::new(),
+            items_by_uuid: OnceCell::new(),
         }
+    }
+
+    /// `BOARD::GetItemByIdCache` lookup: the first item with `uuid` in board order.
+    pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {
+        let map = self.items_by_uuid.get_or_init(|| {
+            let mut map = HashMap::new();
+            for item in item::all_items(self.board) {
+                map.entry(item.uuid(self.board)).or_insert(item);
+            }
+            map
+        });
+        map.get(uuid).copied()
     }
 
     /// `BOARD_CONNECTED_ITEM::GetEffectiveNetClass`: the class of the item's net, the default class for an item

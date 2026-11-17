@@ -229,6 +229,13 @@ fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     keys
 }
 
+/// The keycaps of a KiCad action's default hotkey, for a menu item that has no row here.
+pub fn kicad_caps(name: &str) -> Vec<String> {
+    let platform = KeyPlatform::current();
+    let Some(chord) = find_action(name).and_then(|a| kicad_chord(a.get_default_hot_key())) else { return Vec::new() };
+    Keybind::new(&chord).chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
+}
+
 pub struct Keymap {
     pub preset: Preset,
     pub binds: Vec<Binding>,

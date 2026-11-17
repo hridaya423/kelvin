@@ -2,12 +2,13 @@ mod enable;
 pub mod form;
 pub mod hotkeys;
 pub mod menu;
+pub mod menubar;
 
 use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
 use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::chrome::caps;
-use super::keymap::{Action, Binding, Scope, command_scope};
+use super::keymap::{Action, Binding, Preset, Scope, command_scope, kicad_caps};
 use super::model::ComponentEntry;
 use super::{List, State, View, checks, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -33,6 +34,7 @@ const SUGGESTED: [Action; 8] = [
 pub enum Target {
     Command(Action),
     Engine(&'static str),
+    Menu(&'static str),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -150,7 +152,7 @@ pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
 
 fn scope_of(query: &str) -> (Option<char>, &str) {
     match query.chars().next() {
-        Some(p @ ('>' | '#' | '@' | '!')) => (Some(p), query[1..].trim_start()),
+        Some(p @ ('>' | '/' | '#' | '@' | '!')) =>(Some(p), query[1..].trim_start()),
         _ => (None, query.trim()),
     }
 }
@@ -163,6 +165,9 @@ fn ranked(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
 
 pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
+    if prefix == Some('/') {
+        return menubar::groups(s, q);
+    }
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
     let in_view = |scope: Scope| match scope {
@@ -263,6 +268,7 @@ fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Engine(_) => "Fill in the arguments".into(),
+        Target::Menu(_) => String::new(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(_) => "Show on the schematic".into(),
         Target::Net(_) => "Highlight on the board".into(),
@@ -276,7 +282,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -285,6 +291,10 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
 
 fn label(hit: &Hit, c: &Colors) -> El {
     let mut spans = Vec::new();
+    let path = hit.label.rfind(menubar::STEP).map_or(0, |i| i + menubar::STEP.len());
+    if hit.matched.is_empty() && path > 0 {
+        spans.push(Span { start: 0, end: path as u32, color: Some(c.ink_muted), ..Span::default() });
+    }
     for &b in &hit.matched {
         let len = hit.label[b..].chars().next().map_or(1, char::len_utf8);
         spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(c.ink), ..Span::default() });
@@ -296,6 +306,7 @@ fn label(hit: &Hit, c: &Colors) -> El {
 fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
     let keys = match &hit.target {
         Target::Command(a) => Some(caps(c, &s.keymap.caps(*a))),
+        Target::Menu(name) if s.keymap.preset == Preset::KiCad => Some(caps(c, &kicad_caps(name))),
         _ => None,
     };
     let off = hit.disabled.is_some();
@@ -337,7 +348,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
             s.palette.remember(hit.target);
             s.run(a);
         }
-        Target::Engine(_) => {}
+        Target::Engine(_) | Target::Menu(_) => {}
         Target::Part(index) => s.travel_to_component(index, true),
         Target::Violation(id) => {
             s.travel_to_violation(id);
@@ -360,7 +371,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let selected = selected.filter(|h| h.disabled.is_none());
     let nets = if s.board_drawn() { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
-    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
+    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   / menus   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
         .px(12.0)
         .gap(16.0)
@@ -372,11 +383,63 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .children(scopes)
 }
 
+enum Line {
+    Title(&'static str),
+    Hit(Hit, usize),
+}
+
+/// The menu tree: every item of the menu bar, too many rows to lay out at once, so they are virtual.
+fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
+    let mut lines = Vec::new();
+    let mut n = 0;
+    for g in groups {
+        lines.push(Line::Title(g.title));
+        for hit in g.hits {
+            lines.push(Line::Hit(hit, n));
+            n += 1;
+        }
+    }
+    let selected = lines.iter().find_map(|l| match l {
+        Line::Hit(hit, i) if *i == index => Some(hit.clone()),
+        _ => None,
+    });
+    let version = (s.ui.query.text.clone(), index, s.keymap.preset, lines.iter().map(|l| matches!(l, Line::Hit(h, _) if h.disabled.is_some())).collect::<Vec<_>>());
+    let window_h = rune::memo::layout_size("shell").map_or(900.0, |[_, h]| h);
+    let room = (window_h * 0.6).min(lines.len() as f32 * ITEM_H);
+    let count = lines.len();
+    let lines = std::rc::Rc::new(lines);
+    let keys = lines.clone();
+    let rows = col()
+        .key("palette-tree-rows")
+        .w_full()
+        .virtual_rows(
+            count,
+            ITEM_H,
+            move |_: &State, i| match &keys[i] {
+                Line::Title(title) => format!("menu-{title}").into(),
+                Line::Hit(_, n) => format!("hit{n}").into(),
+            },
+            move |s: &State, i| {
+                let c = &s.theme.c;
+                match &lines[i] {
+                    Line::Title(title) => row().h(GROUP_H).px(12.0).items_end().pb(4.0).child(text(*title).font(ty::MICRO).color(c.ink_muted)),
+                    Line::Hit(hit, n) => item(s, hit, *n, c).radius(radius::SHEET_ROW).fill(if *n == index { c.active } else { rune::Color::TRANSPARENT }).hover(c.hover),
+                }
+            },
+        )
+        .virtual_rows_version(version);
+    (col().key("palette-tree").w_full().h(room).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows), selected)
+}
+
 fn list(s: &State) -> El {
     let c = &s.theme.c;
     let groups = search(s);
     let total: usize = groups.iter().map(|g| g.hits.len()).sum();
     let index = s.ui.palette_index.min(total.saturating_sub(1));
+    if scope_of(&s.ui.query.text).0 == Some('/') {
+        let (results, selected) = tree(s, groups, index);
+        return frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected.as_ref());
+    }
     let mut rows = Vec::new();
     let mut slots: Vec<(f32, f32, usize)> = Vec::new();
     let (mut y, mut n) = (0.0, 0);
@@ -415,14 +478,22 @@ fn list(s: &State) -> El {
             }
             _ => tx.live_only(),
         });
-    let empty = (total == 0).then(|| {
-        let hint = match scope_of(&s.ui.query.text) {
-            (Some('>'), q) => format!("No command of the {} view matches \u{201c}{q}\u{201d}.", if s.ui.view == View::Schematic { "schematic" } else { "board" }),
-            (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
-            _ => "No matches.".to_owned(),
-        };
-        row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(c.ink_muted))
-    });
+    frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected)
+}
+
+fn empty(s: &State) -> El {
+    let view = if s.ui.view == View::Schematic { "schematic" } else { "board" };
+    let hint = match scope_of(&s.ui.query.text) {
+        (Some('>'), q) => format!("No command of the {view} view matches \u{201c}{q}\u{201d}."),
+        (Some('/'), q) => format!("No item of the {view} editor\u{2019}s menus matches \u{201c}{q}\u{201d}."),
+        (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
+        _ => "No matches.".to_owned(),
+    };
+    row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(s.theme.c.ink_muted))
+}
+
+fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> El {
+    let c = &s.theme.c;
     let query = text_input(&s.ui.query, ty::QUERY)
         .key("query")
         .label("Search")
@@ -434,12 +505,9 @@ fn list(s: &State) -> El {
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, _| s.ui.palette_index = 0)
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
-            Key::Down => {
-                s.step_palette(1);
-                true
-            }
-            Key::Up => {
-                s.step_palette(-1);
+            Key::Down | Key::Up => {
+                s.step_palette(if ev.key == Key::Down { 1 } else { -1 });
+                tx.scroll_into_view_in("palette-tree", format!("hit{}", s.ui.palette_index));
                 true
             }
             Key::Enter => {
@@ -453,7 +521,7 @@ fn list(s: &State) -> El {
         .w_full()
         .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
         .child(el().h(0.5).fill(c.rule).my(2.0))
-        .child(results.py(2.0))
+        .child(results)
         .children(empty)
         .child(footer(s, selected, c).mt(2.0))
 }
@@ -561,6 +629,14 @@ pub mod scenes {
         }
     }
 
+    pub fn menus(s: &mut State) {
+        query(s, "/");
+    }
+
+    pub fn menus_search(s: &mut State) {
+        query(s, "/export");
+    }
+
     pub fn form_failed(s: &mut State) {
         form_for(s, "item.set", true);
         fill(s, "property", "Colour of the moon");
@@ -572,6 +648,7 @@ pub mod scenes {
 mod tests {
     use rune::TextEdit;
 
+    use super::super::keymap::Action;
     use super::super::{State, View};
     use super::{COMMANDS, Target, fuzzy, hits};
 
@@ -592,6 +669,23 @@ mod tests {
             });
             assert!(reached, "{label} is not reachable from the palette");
         }
+    }
+
+    #[test]
+    fn the_menu_tree_keeps_kicads_bar_and_runs_what_is_handled() {
+        let mut s = State::blank();
+        s.ui.query = TextEdit::new("/");
+        for (view, bar) in [(View::Board, ["File", "Edit", "View", "Place", "Route", "Inspect", "Tools", "Preferences", "Help"].as_slice()), (View::Schematic, &["File", "Edit", "View", "Place", "Inspect", "Tools", "Preferences", "Help"])] {
+            s.ui.view = view;
+            let groups = super::search(&s);
+            assert_eq!(groups.iter().map(|g| g.title).collect::<Vec<_>>(), bar);
+            assert!(groups[1].hits.iter().any(|h| h.label == "Undo" && h.target == Target::Command(Action::Undo)));
+            assert!(groups.iter().flat_map(|g| &g.hits).any(|h| h.target == Target::Command(Action::Hotkeys)));
+        }
+        s.ui.query = TextEdit::new("/export step");
+        s.ui.view = View::Board;
+        let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
+        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL..."));
     }
 
     #[test]

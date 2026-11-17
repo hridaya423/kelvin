@@ -174,7 +174,7 @@ pub struct Menu {
 }
 
 /// The palette target that runs a KiCad action here: a keymap row, else an engine command of the view.
-fn target_of(s: &State, name: &str) -> Option<Target> {
+pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
     }

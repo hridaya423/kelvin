@@ -942,4 +942,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
     ("context-grid", palette::scenes::context_grid),
+    ("palette-menus", palette::scenes::menus),
+    ("palette-menus-search", palette::scenes::menus_search),
 ];

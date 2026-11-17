@@ -18,6 +18,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let action = match target {
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
+        Target::Menu(_) => return Some("Kelvin does not have this command yet."),
         _ => return None,
     };
     let engine = s.engine.as_ref();

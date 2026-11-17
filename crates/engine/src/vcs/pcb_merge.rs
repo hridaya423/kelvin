@@ -64,16 +64,12 @@ fn item_set(board: &Board) -> Vec<Item<'_>> {
     items
 }
 
-fn angle_equal(a: crate::geom::EdaAngle, b: crate::geom::EdaAngle) -> bool {
-    a.as_degrees() == b.as_degrees()
-}
-
 /// `EDA_TEXT::operator==`: `Compare` is zero.
 fn text_equal(a: &EdaText, b: &EdaText) -> bool {
     a.font_name == b.font_name
         && a.size == b.size
         && a.stroke_width == b.stroke_width
-        && angle_equal(a.angle, b.angle)
+        && a.angle == b.angle
         && a.line_spacing == b.line_spacing
         && a.h_align == b.h_align
         && a.v_align == b.v_align
@@ -218,6 +214,13 @@ fn field_equal(a: &Field, b: &Field) -> bool {
         && text_equal(&a.text.base, &b.text.base)
 }
 
+/// `FOOTPRINT::GetFields` with all fields: sorted by ordinal.
+fn fields_by_ordinal(footprint: &Footprint) -> Vec<&Field> {
+    let mut fields: Vec<&Field> = footprint.fields.iter().collect();
+    fields.sort_by_key(|field| field.ordinal);
+    fields
+}
+
 /// `FOOTPRINT::operator==`: pads, drawings, and zones in order, the number of points, and the fields by ordinal. It
 /// compares no position, orientation, or layer: a moved footprint differs through its pads.
 fn footprint_equal(a: &Footprint, b: &Footprint) -> bool {
@@ -233,12 +236,7 @@ fn footprint_equal(a: &Footprint, b: &Footprint) -> bool {
     if a.points.len() != b.points.len() {
         return false;
     }
-    let ordered = |footprint: &Footprint| {
-        let mut fields: Vec<&Field> = footprint.fields.iter().collect();
-        fields.sort_by_key(|field| field.ordinal);
-        fields
-    };
-    let (fields, other_fields) = (ordered(a), ordered(b));
+    let (fields, other_fields) = (fields_by_ordinal(a), fields_by_ordinal(b));
     fields.len() == other_fields.len() && fields.iter().zip(&other_fields).all(|(x, y)| field_equal(x, y))
 }
 

@@ -40,7 +40,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | Import: EasyEDA (JLCEDA) Std board and library (`.json`, `.zip`) | pcbnew/pcb_io/easyeda/pcb_io_easyeda_plugin.cpp | import-easyeda | none (kicad-cli pcb import has no easyeda format) | in progress |  |
 | Import: EasyEDA (JLCEDA) Pro project (`.epro`, `.elibz`, `.zip`) | pcbnew/pcb_io/easyedapro/pcb_io_easyedapro.cpp | import-easyeda | none | in progress |  |
 | Import: Solidworks PCB `.SWPcbDoc` | pcbnew/pcb_io/altium/pcb_io_solidworks.cpp | import-altium | kicad-cli pcb import --format solidworks | in progress |  |
-| Import: CADSTAR PCB archive `.cpa` | pcbnew/pcb_io/cadstar/pcb_io_cadstar_archive.cpp | import-cadstar-pads | kicad-cli pcb import --format cadstar | in progress | import-cadstar-pads.md: engine import equal 3 of 3 boards and the QA footprint test passes; the kelvin pcb import hookup waits for the import-eagle plugin table |
+| Import: CADSTAR PCB archive `.cpa` | pcbnew/pcb_io/cadstar/pcb_io_cadstar_archive.cpp | import-cadstar-pads | kicad-cli pcb import --format cadstar | done | import-cadstar-pads.md: import-compare cadstar equal 3 of 3 (board, report, stdout, stderr, exit code); import-qa-cadstar 0 failures |
 | Import: Allegro `.brd` | pcbnew/pcb_io/allegro/pcb_io_allegro.cpp | import-misc | none | in progress |  |
 | Import: Fabmaster `.txt`, `.fab` | pcbnew/pcb_io/fabmaster/pcb_io_fabmaster.cpp | import-misc | kicad-cli pcb import --format fabmaster | in progress |  |
 | Import: P-CAD 200x ASCII `.pcb` | pcbnew/pcb_io/pcad/pcb_io_pcad.cpp | import-misc | kicad-cli pcb import --format pcad | in progress |  |

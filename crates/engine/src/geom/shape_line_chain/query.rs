@@ -855,7 +855,7 @@ impl ShapeLineChain {
         if n_arcs > size {
             return false;
         }
-        let mut num = |n: Option<&str>| n.and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
+        let num = |n: Option<&str>| n.and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
         for _ in 0..n_pts {
             let x = num(next()) as i32;
             let y = num(next()) as i32;

@@ -59,7 +59,6 @@ pub struct ShapeLineChain {
     points: Vec<V2>,
     shapes: Vec<(isize, isize)>,
     arcs: Vec<ShapeArc>,
-    accuracy: i32,
     closed: bool,
     width: i32,
     bbox: Box2I,
@@ -228,16 +227,6 @@ impl ShapeLineChain {
         let mut new_arc = ShapeArc::default();
         new_arc.construct_from_start_end_center(new_start, new_end, the_arc.center(), the_arc.is_clockwise(), 0.0);
         self.arcs[arc_index] = new_arc;
-    }
-
-    pub(crate) fn amend_arc_start(&mut self, arc_index: usize, new_start: V2) {
-        let end = self.arcs[arc_index].p1();
-        self.amend_arc(arc_index, new_start, end);
-    }
-
-    pub(crate) fn amend_arc_end(&mut self, arc_index: usize, new_end: V2) {
-        let start = self.arcs[arc_index].p0();
-        self.amend_arc(arc_index, start, new_end);
     }
 
     pub(crate) fn split_arc(&mut self, pt_index: isize, coincident: bool) {
@@ -958,10 +947,6 @@ impl ShapeLineChain {
         &self.arcs[arc]
     }
 
-    pub(crate) fn reversed_arc_index(&self, segment: usize) -> isize {
-        if self.is_shared_pt(segment) { self.shapes[segment].0 } else { self.shapes[segment].1 }
-    }
-
     pub fn is_shared_pt(&self, index: usize) -> bool {
         index < self.shapes.len() && self.shapes[index].0 != SHAPE_IS_PT && self.shapes[index].1 != SHAPE_IS_PT
     }
@@ -1007,18 +992,6 @@ impl ShapeLineChain {
             return true;
         }
         self.arcs[self.arc_index(index) as usize].p1() == self.points[index]
-    }
-
-    pub(crate) fn points_mut(&mut self) -> &mut Vec<V2> {
-        &mut self.points
-    }
-
-    pub(crate) fn shapes_mut(&mut self) -> &mut Vec<(isize, isize)> {
-        &mut self.shapes
-    }
-
-    pub(crate) fn arcs_mut(&mut self) -> &mut Vec<ShapeArc> {
-        &mut self.arcs
     }
 }
 

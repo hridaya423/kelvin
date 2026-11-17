@@ -12,7 +12,7 @@ use super::shape_line_chain::ShapeLineChain;
 use super::shape_poly_set::ShapePolySet;
 use super::trigo::{calc_arc_center, calc_arc_center_angle, rotate_point_around, rotate_point_d_around};
 use super::util::ki_round;
-use super::vector2d::{V2, V2D};
+use super::vector2d::V2;
 
 #[derive(Debug, Clone, Default)]
 pub struct ShapeArc {

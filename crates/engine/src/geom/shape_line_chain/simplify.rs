@@ -177,7 +177,7 @@ impl ShapeLineChain {
     }
 
     pub fn transform_to_polygon(&self, buffer: &mut ShapePolySet, _error: i32, _error_loc: ErrorLoc) {
-        buffer.add_outline(self.clone());
+        buffer.add_outline(self);
     }
 }
 
@@ -185,7 +185,6 @@ pub struct PointInsideTracker {
     point: V2,
     last_point: V2,
     first_point: V2,
-    finished: bool,
     state: i32,
     count: i32,
 }
@@ -196,7 +195,6 @@ impl PointInsideTracker {
             point,
             last_point: V2::ZERO,
             first_point: V2::ZERO,
-            finished: false,
             state: 0,
             count: 0,
         }
@@ -207,7 +205,6 @@ impl PointInsideTracker {
         let d = (ip.x.wrapping_sub(m.x)) as f64 * (ip_next.y.wrapping_sub(m.y)) as f64
             - (ip_next.x.wrapping_sub(m.x)) as f64 * (ip.y.wrapping_sub(m.y)) as f64;
         if d == 0.0 {
-            self.finished = true;
             self.state = -1;
             return false;
         }
@@ -220,7 +217,6 @@ impl PointInsideTracker {
     fn process_vertex(&mut self, ip: V2, ip_next: V2) -> bool {
         let m = self.point;
         if ip_next.y == m.y && (ip_next.x == m.x || (ip.y == m.y && ((ip_next.x > m.x) == (ip.x < m.x)))) {
-            self.finished = true;
             self.state = -1;
             return false;
         }

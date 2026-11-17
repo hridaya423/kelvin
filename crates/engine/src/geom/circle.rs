@@ -19,7 +19,6 @@ impl Circle {
     }
 
     pub fn construct_from_tan_tan_pt(&mut self, line_a: &Seg, line_b: &Seg, p: V2) -> &mut Circle {
-        let mut intersect_point = V2::ZERO;
         let furthest_from_intersect = |ip: V2, p1: V2, p2: V2| {
             if (p1 - ip).euclidean_norm() > (p2 - ip).euclidean_norm() { p1 } else { p2 }
         };
@@ -36,9 +35,8 @@ impl Circle {
             if possible_centers.is_empty() {
                 return self;
             }
-            intersect_point = line_a.a;
             self.center = closest_to_intersect(
-                intersect_point,
+                line_a.a,
                 possible_centers[0],
                 *possible_centers.last().unwrap(),
             );
@@ -47,7 +45,7 @@ impl Circle {
         let Some(ic) = line_a.intersect_lines(line_b) else {
             return self;
         };
-        intersect_point = ic;
+        let intersect_point = ic;
         if p == intersect_point {
             self.center = p;
             self.radius = 0;

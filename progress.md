@@ -16,12 +16,12 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - `engine::libeval` merged: KiCad's expression compiler, virtual machine, numeric evaluator, and `.kicad_dru` rule reader. Evidence: 19 tests pass, 55 KiCad value cases match, 54 of 54 corpus rule files parse. The board-specific resolver is not written yet.
 - `engine::project` merged: `.kicad_pro`, `.kicad_prl`, `.kicad_wks`, `sym-lib-table`, `fp-lib-table`, environment variables, and `Project::open`. Evidence on `dev`: `cargo xtask project-roundtrip` over 447 files reports 323 identical, 123 older-format (each re-reads and re-writes to the same bytes), 1 different (`keepout_disallow.kicad_pro`, which has a key out of sort order that KiCad 10 cannot have written), 0 errors. `Project::open` opens 334 of 334 projects. Not done: schema migration of old project files and default values for missing keys (no oracle).
 - `engine::font` merged: stroke font, outline fonts through `rustybuzz` and `fontdb`, markup, text attributes, `ExpandTextVars`. Evidence: stroke font equals `kicad-cli` output with 0 nm difference (7,441 Gerber segments, 4,841 SVG segments); outline fonts are within 19.6 µm at 2 mm text, horizontal extents exact. The residual comes from TrueType hinting, which the port does not run. Engine tests on `dev` after both merges: 58 pass.
+- `engine::action` merged: KiCad's actions as a generated table (`cargo xtask gen-actions`) with name, label, tooltip, default key, macOS key, flags, and the hotkey logic (key names, user hotkey file, `HotkeyStore`). Evidence on `dev`: 893 rows (pcb 353, sch 226, common 189, gerbview 32, drawing-sheet editor 10, project manager 26, 3D viewer 41, footprint assignment 16), 0 unresolved key expressions, a second generator run changes nothing, engine and xtask tests: 87 pass. The parity inventory says 892: its parser missed `EDA_3D_ACTIONS:: reloadBoard`.
 - Oracle store complete: KiCad's expected DRC results for 301 of 307 corpus boards and ERC results for 422 of 424 schematics are in `D:/kelvin/oracle`. KiCad itself fails on the other 8 files.
 
 ## Running
 
 - Wave 1 streams, listed in `docs/handoff.md`. Six died at 00:15 on 2026-11-17 from memory exhaustion. All are restarted; every stream now builds with `-j 4`.
-- Stream `actions` (started 00:35): KiCad's 892 actions as a generated table, and the hotkey logic, for the command registry.
 - Streams `cli-surface` (every `kicad-cli` command and job definition) and `settings` (KiCad's colour themes and settings files), started 00:50.
 
 ## Known gaps

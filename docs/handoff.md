@@ -37,10 +37,9 @@ Rules since then:
 
 Stream state at 00:55 on 2026-11-17 (commit 118 of 134 GB, drive C 32 GB free):
 
-- Merged into `dev`: parity, libeval, project-io, font. Gate numbers are in `progress.md`.
+- Merged into `dev`: parity, libeval, project-io, font, actions (`engine::action`: 893 KiCad actions and the hotkey logic; engine-core binds handlers by `Action::name`). Gate numbers are in `progress.md`.
 - Alive from wave 1: pcb-io, sch-io, clipper, shapes, canvas, shell, gerber, calc, specctra.
 - Alive, added by the orchestrator because they need nothing that is unmerged:
-  - `actions` (Sonnet 5.5 high, child uuid `a9c0630f-9d2b-4a46-bb70-9787cf094d3b`): `crates/engine/src/action/`, `xtask/src/actions.rs`. KiCad's 892 actions as a generated table plus the hotkey logic, for the engine-core command registry.
   - `cli-surface` (Sonnet 5.5 high, child uuid `06687cb2-1a0e-475d-9039-436584d837b5`): `crates/engine/src/jobs/`, `crates/cli/src/cli/`, `crates/cli/src/main.rs`, `xtask/src/cli.rs`. Every `kicad-cli` command as a table, a parser, the `Job` definitions, the jobset file, and a JSON Schema per command. Gate: `cargo xtask cli-parity` reports 0 differences against `kicad-cli --help`. The later cli-mcp stream only has to connect jobs to the engine.
   - `settings` (Sonnet 5.5 high, child uuid `9860420d-400f-4f19-a399-b9a0e2843bfd`): `crates/engine/src/settings/`. Port of `common/settings/`: colours, built-in colour themes, common and per-editor settings, the settings manager. The scene streams need it for layer colours.
 - The oracle store is complete: `D:/kelvin/oracle/drc` has 301 of 307 boards and `erc` has 422 of 424 schematics. KiCad fails on the other 8 files at once in two runs (`pcbnew/plugins/fakeboard`, `pcbnew/issue24543`, `pcbnew/issue24544` as board and schematic, `eeschema/netlists/legacy_power4`, `eeschema/issue24201`, `eeschema/issue24201_label`). The drc and erc streams must find out what KiCad reports for them and match it.

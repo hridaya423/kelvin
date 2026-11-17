@@ -83,6 +83,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,
     pcb_zone_create::ADD_POLYGON,
+    pcb_zone_create::ADD_ZONE,
+    pcb_zone_create::ADD_RULE_AREA,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

@@ -636,3 +636,31 @@ fn add_bezier_keeps_the_control_points() {
     assert_eq!((bezier.base.stroke.width, bezier.base.stroke.style), (100_000, LineStyle::Default));
     assert!(engine.apply_batch(&[call("board.add_bezier", points([0, 0]))]).is_err());
 }
+
+#[test]
+fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let zone = filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050");
+    let mut engine = board("zone", &format!("{}\n{zone}", footprint(&pad)));
+    let before = engine.design().render(DocId::Board);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let last_zone = |engine: &Engine| engine.design().pcb().zones.last().unwrap().clone();
+    place(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square, "net": "N2", "name": "GND fill" })).unwrap();
+    let copper = last_zone(&engine);
+    assert_eq!((engine.design().pcb().net_name(copper.net), copper.priority, copper.name.as_str()), ("N2", 1, "GND fill"));
+    assert_eq!((copper.clearance, copper.min_thickness, copper.hatch_pitch, copper.is_filled, copper.is_rule_area), (500_000, 250_000, 500_000, false, false));
+    assert_eq!(copper.outline[0].points.len(), 4);
+    place(&mut engine, "board.add_rule_area", json!({ "layer": "F.Cu", "points": square })).unwrap();
+    let keepout = last_zone(&engine);
+    assert_eq!((keepout.is_rule_area, keepout.priority, keepout.net), (true, 2, 0));
+    assert!(keepout.do_not_allow_tracks && keepout.do_not_allow_vias && keepout.do_not_allow_pads && !keepout.do_not_allow_zone_fills);
+    assert!(place(&mut engine, "board.add_zone", json!({ "layer": "F.SilkS", "points": square, "net": "N2" })).is_err());
+    assert!(place(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square, "net": "N9" })).is_err());
+    place(&mut engine, "board.add_zone", json!({ "layer": "F.SilkS", "points": square })).unwrap();
+    assert_eq!((last_zone(&engine).priority, last_zone(&engine).net), (0, 0));
+    for _ in 0..3 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

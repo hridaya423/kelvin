@@ -9,6 +9,7 @@ pub enum ArgKind {
     Id,
     Ids,
     Text,
+    Texts,
     Integer,
     Box,
     Json,
@@ -25,6 +26,8 @@ pub enum ArgKind {
     Angle,
     /// A list of objects `{ "reference", "field", "value" }`, each a string.
     FieldEdits,
+    /// A decimal number, such as an angle in degrees.
+    Number,
 }
 
 /// One edit of the symbol fields table: the value of one field of the symbols with one reference.
@@ -76,6 +79,7 @@ enum ArgValue {
     Id(Kiid),
     Ids(Vec<Kiid>),
     Text(String),
+    Texts(Vec<String>),
     Integer(i64),
     Box([i64; 4]),
     Json(Value),
@@ -85,6 +89,7 @@ enum ArgValue {
     Anchor(Anchor),
     Anchors(Vec<Anchor>),
     FieldEdits(Vec<FieldEdit>),
+    Number(f64),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -149,6 +154,15 @@ impl Args {
         }
     }
 
+    /// The strings of a list argument; empty when the argument is absent.
+    pub fn texts(&self, name: &str) -> &[String] {
+        match self.get(name) {
+            Some(ArgValue::Texts(texts)) => texts,
+            None => &[],
+            other => panic!("argument `{name}` is {other:?}, not a list of text"),
+        }
+    }
+
     pub fn int(&self, name: &str) -> i64 {
         match self.get(name) {
             Some(ArgValue::Integer(value)) => *value,
@@ -157,9 +171,21 @@ impl Args {
     }
 
     pub fn json(&self, name: &str) -> &Value {
+        self.opt_json(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_json(&self, name: &str) -> Option<&Value> {
         match self.get(name) {
-            Some(ArgValue::Json(value)) => value,
+            Some(ArgValue::Json(value)) => Some(value),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
+    pub fn number(&self, name: &str) -> f64 {
+        match self.get(name) {
+            Some(ArgValue::Number(value)) => *value,
+            other => panic!("argument `{name}` is {other:?}, not a number"),
         }
     }
 
@@ -303,6 +329,11 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             }
             Ok(ArgValue::Text(text.to_string()))
         }
+        ArgKind::Texts => {
+            let list = value.as_array().ok_or_else(|| format!("expected an array of strings, found {value}"))?;
+            let text = |value: &Value| value.as_str().map(str::to_string).ok_or_else(|| format!("expected a string, found {value}"));
+            list.iter().map(text).collect::<Result<_, _>>().map(ArgValue::Texts)
+        }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
         ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
@@ -329,6 +360,9 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             let list = value.as_array().filter(|list| !list.is_empty()).ok_or_else(|| format!("expected a list of field edits, found {value}"))?;
             list.iter().map(parse_field_edit).collect::<Result<_, _>>().map(ArgValue::FieldEdits)
         }
+        ArgKind::Number => {
+            value.as_f64().filter(|number| number.is_finite()).map(ArgValue::Number).ok_or_else(|| format!("expected a number, found {value}"))
+        }
     }
 }
 
@@ -340,6 +374,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Id => json!({ "type": "string", "format": "uuid" }),
             ArgKind::Ids => json!({ "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 }),
             ArgKind::Text => json!({ "type": "string" }),
+            ArgKind::Texts => json!({ "type": "array", "items": { "type": "string" } }),
             ArgKind::Integer => json!({ "type": "integer" }),
             ArgKind::Json => json!({}),
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),
@@ -359,6 +394,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
                     "additionalProperties": false
                 }
             }),
+            ArgKind::Number => json!({ "type": "number" }),
         };
         property["description"] = json!(def.description);
         if let Some(default) = def.default {

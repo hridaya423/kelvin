@@ -5,7 +5,7 @@ mod simplify;
 
 use std::collections::BTreeSet;
 
-pub use simplify::PointInsideTracker;
+pub use simplify::{PointInsideTracker, simplify_points};
 
 use super::box2::Box2I;
 use super::clipper::{Path64, Point64};

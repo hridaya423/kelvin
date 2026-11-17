@@ -23,7 +23,7 @@ use super::queries::QueryDef;
 use super::{CommandError, Engine, sch_delete};
 
 pub(super) const CONNECTION_EXPAND: QueryDef = QueryDef {
-    name: "connection.expand",
+    name: "schematic.expand_connection",
     title: "Expand connection",
     description: "Returns what KiCad's Select/Expand Connection (Ctrl+4) selects for a selection of items, symbol pins, \
                   and sheet pins on one sheet: through the connection graph, first up to junctions, labels, and pins, \
@@ -450,7 +450,7 @@ mod tests {
     }
 
     fn expand(engine: &Engine, ids: &[&str]) -> (serde_json::Value, Vec<String>) {
-        let result = engine.query("connection.expand", &json!({ "ids": ids })).unwrap();
+        let result = engine.query("schematic.expand_connection", &json!({ "ids": ids })).unwrap();
         let mut items: Vec<String> = result["items"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect();
         items.sort();
         (result["stop"].clone(), items)

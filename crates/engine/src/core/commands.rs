@@ -1,14 +1,20 @@
 use std::collections::BTreeMap;
 
+use crate::kiid::Kiid;
+use crate::pcb::track::BoardTrack;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_item::BoardItem;
 use super::{
-    CommandError, item_properties, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item,
-    sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
+    pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
+    pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
+    sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
+    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
 };
 
 pub struct CommandDef {
@@ -123,6 +129,61 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_point_editor::SHAPE_ADD_CORNER,
     super::sch_point_editor::SHAPE_REMOVE_CORNER,
     super::sch_bus::BUS_UNFOLD,
+    pcb_edit::ITEM_ROTATE,
+    pcb_edit::ITEM_FLIP,
+    pcb_edit::ITEM_MIRROR,
+    pcb_edit::ITEM_DUPLICATE,
+    pcb_edit::MOVE_EXACT,
+    pcb_property::LOCK,
+    pcb_group::GROUP,
+    pcb_group::UNGROUP,
+    pcb_align::ALIGN,
+    pcb_align::DISTRIBUTE,
+    pcb_swap::SWAP,
+    pcb_edit_attributes::JUSTIFY_TEXT,
+    pcb_edit_attributes::CHANGE_TRACK_WIDTH,
+    pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
+    pcb_shape_edit::HEAL_SHAPES,
+    pcb_shape_edit::SIMPLIFY_POLYGONS,
+    pcb_modify_lines::FILLET_LINES,
+    pcb_modify_lines::CHAMFER_LINES,
+    pcb_modify_lines::DOGBONE_CORNERS,
+    pcb_modify_lines::EXTEND_LINES,
+    pcb_polygon_boolean::MERGE_POLYGONS,
+    pcb_polygon_boolean::SUBTRACT_POLYGONS,
+    pcb_polygon_boolean::INTERSECT_POLYGONS,
+    pcb_delete::DELETE,
+    pcb_fillet_tracks::FILLET_TRACKS,
+    pcb_outset::OUTSET,
+    pcb_array::CREATE_ARRAY,
+    pcb_pack::PACK_FOOTPRINTS,
+    pcb_create::PLACE_FOOTPRINT,
+    pcb_via::ADD_VIA,
+    pcb_draw::ADD_LINE,
+    pcb_draw::ADD_RECTANGLE,
+    pcb_draw::ADD_CIRCLE,
+    pcb_draw::ADD_ARC,
+    pcb_draw::ADD_BEZIER,
+    pcb_text::ADD_TEXT,
+    pcb_track::ADD_TRACK,
+    pcb_track::ADD_TRACK_ARC,
+    pcb_zone_create::ADD_POLYGON,
+    pcb_zone_create::ADD_ZONE,
+    pcb_zone_create::ADD_RULE_AREA,
+    pcb_dimension::ADD_DIMENSION_ALIGNED,
+    pcb_dimension::ADD_DIMENSION_ORTHOGONAL,
+    pcb_dimension::ADD_DIMENSION_CENTER,
+    pcb_dimension::ADD_DIMENSION_RADIAL,
+    CommandDef {
+        name: "zone.fill",
+        title: "Fill all zones",
+        description: "Fills every zone of the board as KiCad's Fill All Zones does, with the rules of the project: \
+                      clearances, thermal reliefs, minimum width, island removal and the flashing of pads and vias \
+                      on layers that remove unconnected copper. Footprint zones keep their fills.",
+        args: &[],
+        kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
+        run: zone_fill,
+    },
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {
@@ -241,4 +302,35 @@ fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut item = commit.design().get(doc, slot);
     item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
     commit.modify(doc, id, |slot| *slot = item)
+}
+
+/// Fills a copy of the board and stages each zone, via and footprint whose fill or pad flashing changed.
+fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+    let Some((path, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let mut filled = board.clone();
+    crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
+    for (old, new) in board.zones.iter().zip(&filled.zones) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Zone(new.clone())));
+        }
+    }
+    for (old, new) in board.tracks.iter().zip(&filled.tracks) {
+        if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
+            && old != new
+        {
+            changes.push((via.uuid, BoardItem::Track(new.clone())));
+        }
+    }
+    for (old, new) in board.footprints.iter().zip(&filled.footprints) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Footprint(new.clone())));
+        }
+    }
+    for (id, item) in changes {
+        commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+    }
+    Ok(())
 }

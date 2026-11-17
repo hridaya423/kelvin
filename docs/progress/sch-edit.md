@@ -16,7 +16,7 @@ Done in slice 2:
 - `annotation.increment` in `core/sch_annotate.rs` (`eeschema.EditorControl.incrementAnnotations`): `SCH_EDIT_FRAME::IncrementAnnotations`. Each reference with the start's prefix and a number at or above the start's number gets the number plus the increment (1 to 64), on the current sheet or on all sheets. The field text changes only on the current sheet, as in KiCad.
 - `core/sch_point_editor.rs`: `shape.add_corner` and `shape.remove_corner` (`eeschema.PointEditor.addCorner`, `removeCorner`), for a graphic polyline (open) and a rule area (closed). Three tests in the file.
 - The legacy-root save loss is fixed (commit d40dc05). Cause: `update_sheet_instance_data`, the initial page numbers, and `repair_page_numbers` in `sch/eeschema_helpers.rs` set the page only in `Schematic::hierarchy`. KiCad's `SCH_SHEET_PATH::SetPageNumber` also gives the last sheet an instance for its parent path (`addInstance`) and sets the page there, and the root sheet gets a root instance. The writer saves those instances, and `build_sheet_list` reads them, so a save lost the pages and a rebuild of the hierarchy lost them in memory too. The port now writes the page into the sheet item (or `root_page` for a top-level sheet). `Engine::save` now writes every screen when one changed or when the root file has an old format, as `SCH_EDIT_FRAME::SaveProject` does, so that the migrated symbol instances of unedited sub-sheets reach their files. Test: `core::tests::a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root`.
-- `core/sch_connection.rs`: the query `connection.expand`, `SCH_SELECTION_TOOL::SelectConnection` with `expandConnectionWithGraph` (the junction, pin, and never stop conditions over the connection graph's connected items) and `expandConnectionGraphically` with `SCH_SCREEN::MarkConnections`. It returns the stop condition, the items, and the pins by symbol and number. Two tests in the file.
+- `core/sch_connection.rs`: the query `schematic.expand_connection`, `SCH_SELECTION_TOOL::SelectConnection` with `expandConnectionWithGraph` (the junction, pin, and never stop conditions over the connection graph's connected items) and `expandConnectionGraphically` with `SCH_SCREEN::MarkConnections`. It returns the stop condition, the items, and the pins by symbol and number. Two tests in the file.
 - core-fuzz: `symbol.place_unit` shares the body style arm; `annotation.increment` shares the annotation arm; the corner commands take half of the shape arm.
 
 Decisions for the drag:
@@ -35,7 +35,7 @@ Decisions for the other slice 2 commands:
 
 - `symbol.place_unit` gives the copy a new uuid. KiCad's `Duplicate` keeps the uuid, and the next load of the file gives the second item a new one.
 - `annotation.increment` refuses a start reference without a number. KiCad's action does nothing then.
-- `connection.expand` builds the connection graph on each call (`ConnectionGraph::recalculate` with the item order of the file, not of the R-tree; the connected-item lists do not depend on it). `SelectNode` is a hit test under the cursor, so it stays with the app.
+- `schematic.expand_connection` builds the connection graph on each call (`ConnectionGraph::recalculate` with the item order of the file, not of the R-tree; the connected-item lists do not depend on it). `SelectNode` is a hit test under the cursor, so it stays with the app.
 - The save fix touches `sch/eeschema_helpers.rs` (sch-io) and the body of `Engine::save` in `core/mod.rs` (engine-core), on the orchestrator's order to fix the loss in the save path.
 - `shape.add_corner` does not enforce `addCornerCondition`'s hit test on the outline: the command names the shape, so the point can be anywhere. `shape.remove_corner` removes the first corner at the point, where KiCad removes the corner under the cursor.
 
@@ -80,7 +80,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 3. The legacy-root save loss: fixed in slice 2 (d40dc05).
 4. Fields as addressable items: field rotate, justification, and the manual field autoplace (`autoplaceFields`).
 5. The point editor (`sch_point_editor.cpp`): corner add and remove are done in slice 2; shape and wire end edits remain.
-6. A query of the items of a connection: `connection.expand`, done in slice 2.
+6. A query of the items of a connection: `schematic.expand_connection`, done in slice 2.
 7. Symbol change and update from the library (`changeSymbols`, `updateSymbols`). `placeNextSymbolUnit` and `incrementAnnotations` are done in slice 2.
 8. Sheet pin sync (`syncSheetPins`, `syncAllSheetsPins`, `autoplaceAllSheetPins`), and pin and label swaps.
 9. Tables, images, rule areas, text and text box conversions, net class assignment, footprint assignment.
@@ -183,13 +183,13 @@ Counts on 2026-11-17, in slice 2: 42 commands edit a schematic (4 generic comman
 | `shape.add_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.addCorner` |
 | `shape.remove_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.removeCorner` |
 
-The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping, and `connection.expand` is what `eeschema.InteractiveSelection.SelectConnection` selects. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
+The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping, and `schematic.expand_connection` is what `eeschema.InteractiveSelection.SelectConnection` selects. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
 The 13 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
-| `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. The query `connection.expand` returns what `SelectConnection` selects; `SelectNode` is a hit test under the cursor. |
+| `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. The query `schematic.expand_connection` returns what `SelectConnection` selects; `SelectNode` is a hit test under the cursor. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
 | `eeschema.InteractiveEdit.symbolProperties` | A dialog (app-tools). `item.set` binds `properties`. `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |

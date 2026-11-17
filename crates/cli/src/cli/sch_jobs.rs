@@ -3,10 +3,12 @@
 use std::fs;
 use std::path::Path;
 
-use kelvin_engine::jobs::{ExportSchNetlist, ExportSchPythonBom, JobBase, SchNetlistFormat};
+use kelvin_engine::jobs::{ExportSchNetlist, ExportSchPythonBom, JobBase, RcFormat, RcUnits, SchErc, SchNetlistFormat};
+use kelvin_engine::sch::erc;
+use kelvin_engine::sch::erc::describe::Units;
 use kelvin_engine::sch::netlist;
 
-use crate::cli::common::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, EXIT_OK};
+use crate::cli::common::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_RC_VIOLATIONS, ERR_UNKNOWN, EXIT_OK};
 use crate::cli::{CliError, Outcome};
 
 pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, CliError> {
@@ -39,8 +41,30 @@ pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<
     Ok(EXIT_OK)
 }
 
-// KiCad opens these files with `wxFopen( name, "wt" )` or a text-mode formatter, so the C runtime
-// of the Windows build writes CRLF. The XML exporters write through a binary stream.
+pub fn erc(job: &SchErc, out: &mut Outcome) -> Result<i32, CliError> {
+    let units = match job.rc.units {
+        RcUnits::Inch => Units::Inch,
+        RcUnits::Mils => Units::Mils,
+        RcUnits::Mm => Units::Mm,
+    };
+    let json = job.rc.format == RcFormat::Json;
+    let file = Path::new(&job.rc.filename);
+    let Ok((report, violations)) = erc::report_file(file, job.rc.severity, units, json) else {
+        out.err("Failed to load schematic");
+        return Ok(ERR_INVALID_INPUT_FILE);
+    };
+    let out_path = output_path(&job.base, &job.rc.filename, "-erc", if json { "json" } else { "rpt" });
+    out.out(&format!("Found {violations} violations"));
+    if let Some(code) = write_output(&out_path, &text_mode(report), out) {
+        return Ok(code);
+    }
+    out.out(&format!("Saved ERC Report to {out_path}"));
+    Ok(if job.rc.exit_code_violations && violations > 0 { ERR_RC_VIOLATIONS } else { EXIT_OK })
+}
+
+// KiCad opens these files with `wxFopen( name, "wt" )`, a text-mode formatter or a text-mode
+// `std::ofstream`, so the C runtime of the Windows build writes CRLF. The XML exporters write
+// through a binary stream.
 fn text_mode(text: String) -> String {
     if cfg!(windows) { text.replace('\n', "\r\n") } else { text }
 }

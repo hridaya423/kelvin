@@ -198,6 +198,66 @@ struct Position {
     y: f64,
 }
 
+/// `formatSeverities` of common/widgets/report_severity.cpp.
+fn format_severities(severities: i32) -> String {
+    let names: Vec<&str> = [(RPT_SEVERITY_ERROR, "Errors"), (RPT_SEVERITY_WARNING, "Warnings"), (RPT_SEVERITY_EXCLUSION, "Exclusions")]
+        .into_iter()
+        .filter(|&(bit, _)| severities & bit != 0)
+        .map(|(_, name)| name)
+        .collect();
+    if names.is_empty() { "None".to_string() } else { names.join(", ") }
+}
+
+/// `ERC_REPORT::GetTextReport` with `RC_ITEM::ShowReport` for each violation.
+pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
+    let design = netlist.design;
+    let (filtered, _) = provider(netlist, settings, markers, severities);
+    let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
+    let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
+    let mut describer = Describer::new(&netlist.graph, labels);
+    let mut text = format!("ERC report ({}, Encoding UTF8)\n", netlist.date);
+    text.push_str(&format!("Report includes: {}\n", format_severities(severities)));
+    let (mut total, mut errors, mut warnings) = (0, 0, 0);
+    for &sheet in &hierarchy {
+        text.push_str(&format!("\n***** Sheet {}\n", design.path_human_readable(sheet, false, false)));
+        for &m in filtered.iter().filter(|&&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet) {
+            let marker = &markers[m];
+            let item = &marker.item;
+            let severity = settings.severity(item.code);
+            total += 1;
+            match severity {
+                RPT_SEVERITY_ERROR => errors += 1,
+                RPT_SEVERITY_WARNING => warnings += 1,
+                _ => {}
+            }
+            let shown_severity = if marker.excluded { format!("{} (excluded)", severity_name(severity)) } else { severity_name(severity).to_string() };
+            text.push_str(&format!("[{}]: {}\n    ; {shown_severity}\n", item.code.key(), item.error_message()));
+            if let Some(main) = item.main {
+                let mut parts = vec![(main, item.main_sheet)];
+                parts.extend(item.aux.map(|aux| (aux, item.aux_sheet)));
+                for (part, part_sheet) in parts {
+                    let position = describer.position(part);
+                    let coordinate = format!("@({}, {})", units.message_text(f64::from(position.x)), units.message_text(f64::from(position.y)));
+                    text.push_str(&format!("    {coordinate}: {}\n", describer.describe(part, part_sheet)));
+                }
+            }
+            if marker.excluded && !marker.comment.is_empty() {
+                text.push_str(&format!("    {}\n", marker.comment));
+            }
+        }
+    }
+    text.push_str(&format!("\n ** ERC messages: {total}  Errors {errors}  Warnings {warnings}\n"));
+    text.push_str("\n ** Ignored checks:\n");
+    let ignored: Vec<ErcCode> = ErcCode::WITH_SEVERITIES.iter().copied().filter(|&code| settings.severity(code) == RPT_SEVERITY_IGNORE).collect();
+    for code in &ignored {
+        text.push_str(&format!("    - {}\n", code.title()));
+    }
+    if ignored.is_empty() {
+        text.push_str("    - None\n");
+    }
+    text
+}
+
 /// `ERC_REPORT::WriteJsonReport`, as `nlohmann::json` prints it with an indent of 4.
 pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
     let design = netlist.design;

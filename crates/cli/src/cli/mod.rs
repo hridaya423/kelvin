@@ -126,6 +126,7 @@ pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
     match job {
         Job::ExportSchNetlist(job) => sch_jobs::export_netlist(job, out),
         Job::ExportSchPythonBom(job) => sch_jobs::export_python_bom(job, out),
+        Job::SchErc(job) => sch_jobs::erc(job, out),
         _ => Err(CliError::NotImplemented(command_path(job))),
     }
 }

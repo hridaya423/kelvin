@@ -36,10 +36,22 @@ pub struct Erc<'n, 'a> {
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
 pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, String> {
+    report_file(file, severities, units, true).map(|(report, _)| report)
+}
+
+/// The part of `JobSchErc` between loading the schematic and writing the file: the JSON or text report and the
+/// number of violations that the severities let through.
+pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Result<(String, usize), String> {
     with_netlist(file, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = run(netlist, &settings);
-        Ok(report::json_report(netlist, &settings, &markers, severities, units))
+        let (shown, _) = report::provider(netlist, &settings, &markers, severities);
+        let text = if json {
+            report::json_report(netlist, &settings, &markers, severities, units)
+        } else {
+            report::text_report(netlist, &settings, &markers, severities, units)
+        };
+        Ok((text, shown.len()))
     })
 }
 

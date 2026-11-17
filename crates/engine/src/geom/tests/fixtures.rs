@@ -202,6 +202,57 @@ pub fn build_polyset(outlines: &[ShapeLineChain]) -> ShapePolySet {
     polyset
 }
 
+pub fn is_outline_valid(chain: &ShapeLineChain) -> bool {
+    let mut prev_arc_idx: isize = -1;
+    let mut tested_arcs = std::collections::BTreeSet::new();
+    if chain.point_count() > 0 && !chain.is_closed() && chain.is_shared_pt(0) {
+        return false;
+    }
+    for i in 0..chain.point_count() as usize {
+        let arc_idx = chain.arc_index(i);
+        if arc_idx >= 0 {
+            if prev_arc_idx != arc_idx && tested_arcs.contains(&arc_idx) {
+                return false;
+            }
+            let arc = chain.arc(arc_idx as usize);
+            if !arc.collide_point(chain.cpoint(i as i32), ShapeArc::default_accuracy_for_pcb(), None, None) {
+                return false;
+            }
+            tested_arcs.insert(arc_idx);
+        }
+        if prev_arc_idx != arc_idx {
+            if prev_arc_idx >= 0 {
+                let point_to_test =
+                    if chain.is_shared_pt(i) { chain.cpoint(i as i32) } else { chain.cpoint(i as i32 - 1) };
+                if chain.arc(prev_arc_idx as usize).p1() != point_to_test {
+                    return false;
+                }
+            }
+            if arc_idx >= 0 && chain.arc(arc_idx as usize).p0() != chain.cpoint(i as i32) {
+                return false;
+            }
+        }
+        prev_arc_idx = arc_idx;
+    }
+    if prev_arc_idx >= 0 {
+        let last_arc = chain.arc(prev_arc_idx as usize);
+        if chain.is_closed() && chain.is_shared_pt(0) {
+            if chain.cshapes()[0].0 != prev_arc_idx || last_arc.p1() != chain.cpoint(0) {
+                return false;
+            }
+        } else if last_arc.p1() != chain.clast_point() {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn is_poly_set_valid(set: &ShapePolySet) -> bool {
+    (0..set.outline_count()).all(|i| {
+        is_outline_valid(set.coutline(i)) && (0..set.hole_count(i)).all(|j| is_outline_valid(set.chole(i, j)))
+    })
+}
+
 pub fn is_close(a: f64, b: f64, percent: f64) -> bool {
     let diff = (a - b).abs();
     if diff == 0.0 {

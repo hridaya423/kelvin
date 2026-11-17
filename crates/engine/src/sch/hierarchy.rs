@@ -52,11 +52,27 @@ pub struct SheetPath {
     pub virtual_page_number: usize,
 }
 
-/// A schematic loaded from its root file, with one top-level sheet.
+/// A top-level sheet: the screen of its file and its identifier, which the project file can set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TopLevel {
+    pub screen: usize,
+    pub uuid: Kiid,
+}
+
+/// An entry of the project file's `schematic.top_level_sheets`. A nil identifier keeps the file's own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TopLevelSheetInfo {
+    pub file_name: String,
+    pub name: String,
+    pub uuid: Kiid,
+}
+
+/// A schematic loaded from its top-level sheet files.
 #[derive(Debug, Clone)]
 pub struct Schematic {
-    /// `screens[0]` belongs to the root sheet. A file used by several sheets has one screen.
+    /// A file used by several sheets has one screen.
     pub screens: Vec<LoadedScreen>,
+    pub top_levels: Vec<TopLevel>,
     /// For each screen, the screen of each sheet item in item order: `sheet_screens[s][k]` serves the `k`-th sheet
     /// of screen `s`.
     pub sheet_screens: Vec<Vec<usize>>,
@@ -69,30 +85,68 @@ pub struct Schematic {
 }
 
 impl Schematic {
-    pub fn root_uuid(&self) -> Kiid {
-        self.screens[0].screen.uuid
-    }
-
     /// The context for saving one screen as the editor saves it.
     pub fn save_context(&self, screen: usize) -> SaveContext {
+        let top_level_sheet = self.top_levels.iter().any(|top| top.screen == screen);
         SaveContext {
             ordinal_path: self.hierarchy.iter().find(|path| path.screen == screen).map(|path| path.path.clone()),
-            current_project_keys: vec![self.root_uuid()],
+            current_project_keys: self.top_levels.iter().map(|top| top.uuid).collect(),
             project_name: self.project_name.clone(),
             sheet_paths: self.hierarchy.iter().map(|path| path.path.clone()).collect(),
-            root_page: if screen == 0 { self.screens[0].screen.root_page.clone() } else { None },
-            embedded: (screen == 0).then(|| (self.embedded_fonts, self.embedded_files.clone())),
+            root_page: if top_level_sheet { self.screens[screen].screen.root_page.clone() } else { None },
+            embedded: (self.top_levels[0].screen == screen).then(|| (self.embedded_fonts, self.embedded_files.clone())),
         }
+    }
+
+    /// The number of sheet paths, which is the sheet count a project reports.
+    pub fn sheet_count(&self) -> usize {
+        self.hierarchy.len()
     }
 }
 
-/// `LoadSchematicFile` for a root file. The project name is the stem of the project file, or empty without one.
+/// `PROJECT_FILE::LoadFromFile` for `schematic.top_level_sheets`: a project without the list has its `<name>.kicad_sch`,
+/// and an entry whose file is missing takes that file when it exists.
+pub fn project_top_level_sheets(project_json: &str, project_dir: &Path, project_name: &str) -> Vec<TopLevelSheetInfo> {
+    let json: serde_json::Value = serde_json::from_str(project_json).unwrap_or_default();
+    let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let mut sheets: Vec<TopLevelSheetInfo> = json
+        .pointer("/schematic/top_level_sheets")
+        .and_then(|list| list.as_array())
+        .map(|list| {
+            list.iter()
+                .filter(|entry| entry.is_object())
+                .map(|entry| TopLevelSheetInfo {
+                    file_name: text(entry, "filename"),
+                    name: text(entry, "name"),
+                    uuid: entry.get("uuid").and_then(|v| v.as_str()).map_or(Kiid::NIL, super::common::kiid_from_string),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let default_file = format!("{project_name}.kicad_sch");
+    if sheets.is_empty() {
+        sheets.push(TopLevelSheetInfo { file_name: default_file.clone(), name: project_name.to_string(), uuid: Kiid::NIL });
+    }
+    for sheet in &mut sheets {
+        if !project_dir.join(&sheet.file_name).exists() && project_dir.join(&default_file).exists() {
+            sheet.file_name = default_file.clone();
+            sheet.name = project_name.to_string();
+        }
+    }
+    sheets
+}
+
+/// `LoadSchematicFile` for one root file. The project name is the stem of the project file, or empty without one.
 pub fn load_schematic(root_file: &Path, project_name: &str) -> Result<Schematic, LoadError> {
-    let root_file = normalize(&std::path::absolute(root_file).map_err(|error| LoadError::Io { file: root_file.into(), error })?);
-    let source = std::fs::read_to_string(&root_file).map_err(|error| LoadError::Io { file: root_file.clone(), error })?;
-    let screen = parse_screen(&source, true).map_err(|error| LoadError::Parse { file: root_file.clone(), error })?;
+    load_top_level_sheets(&[(root_file.to_path_buf(), Kiid::NIL)], project_name)
+}
+
+/// `LoadSchematicFile` for each top-level sheet file, as the editor opens a project. A sheet takes the identifier
+/// given with its file unless that is nil. Sub-sheet screens are shared between the top-level sheets.
+pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> Result<Schematic, LoadError> {
     let mut schematic = Schematic {
         screens: Vec::new(),
+        top_levels: Vec::new(),
         sheet_screens: Vec::new(),
         hierarchy: Vec::new(),
         project_name: project_name.to_string(),
@@ -100,10 +154,23 @@ pub fn load_schematic(root_file: &Path, project_name: &str) -> Result<Schematic,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
     };
-    take_embedded(&mut schematic, &screen);
-    schematic.screens.push(LoadedScreen { file: root_file, screen });
-    schematic.sheet_screens.push(Vec::new());
-    load_children(&mut schematic, 0, &mut vec![0]);
+    for (file, uuid) in files {
+        let file = normalize(&std::path::absolute(file).map_err(|error| LoadError::Io { file: file.clone(), error })?);
+        let index = match schematic.screens.iter().position(|loaded| loaded.file == file) {
+            Some(existing) => existing,
+            None => {
+                let source = std::fs::read_to_string(&file).map_err(|error| LoadError::Io { file: file.clone(), error })?;
+                let mut screen = parse_screen(&source, true).map_err(|error| LoadError::Parse { file: file.clone(), error })?;
+                take_embedded(&mut schematic, &screen);
+                fixup_embedded_data(&mut screen, &schematic.embedded_files);
+                let index = push_screen(&mut schematic, file, screen);
+                load_children(&mut schematic, index, &mut vec![index]);
+                index
+            }
+        };
+        let uuid = if *uuid == Kiid::NIL { schematic.screens[index].screen.uuid } else { *uuid };
+        schematic.top_levels.push(TopLevel { screen: index, uuid });
+    }
     schematic.hierarchy = build_sheet_list(&schematic);
     Ok(schematic)
 }
@@ -184,16 +251,22 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// `BuildSheetListSortedByPageNumbers` for the one top-level sheet.
+/// `BuildSheetListSortedByPageNumbers`: one `BuildSheetList` per top-level sheet, each numbering its own virtual
+/// pages, then one sort.
 fn build_sheet_list(schematic: &Schematic) -> Vec<SheetPath> {
-    let mut list = Vec::new();
-    let root = &schematic.screens[0].screen;
-    let root_page = root.root_page.clone().unwrap_or_default();
-    let root_file = schematic.screens[0].file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    list.push(SheetPath { path: KiidPath(vec![root.uuid]), screen: 0, page_number: root_page, virtual_page_number: 1 });
-    add_children(schematic, 0, &root_file, &KiidPath(vec![root.uuid]), &mut list);
-    sort_by_page_numbers(&mut list);
-    list
+    let mut hierarchy = Vec::new();
+    for top in &schematic.top_levels {
+        let loaded = &schematic.screens[top.screen];
+        let root_page = loaded.screen.root_page.clone().unwrap_or_default();
+        let root_file = loaded.file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let root_path = KiidPath(vec![top.uuid]);
+        let mut list =
+            vec![SheetPath { path: root_path.clone(), screen: top.screen, page_number: root_page, virtual_page_number: 1 }];
+        add_children(schematic, top.screen, &root_file, &root_path, &mut list);
+        hierarchy.extend(list);
+    }
+    sort_by_page_numbers(&mut hierarchy);
+    hierarchy
 }
 
 /// The recursion of `BuildSheetList`, with sheets in `GetSheets` order.
@@ -252,12 +325,5 @@ pub fn compare_page_num(a: &str, b: &str) -> Ordering {
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => str_num_cmp(a, b),
-    }
-}
-
-impl Schematic {
-    /// The number of sheet paths, which is the sheet count a project reports.
-    pub fn sheet_count(&self) -> usize {
-        self.hierarchy.len()
     }
 }

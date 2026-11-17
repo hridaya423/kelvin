@@ -280,8 +280,21 @@ pub fn unescape_string(source: &str) -> String {
     out
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct KiidPath(pub Vec<Kiid>);
+
+/// `KIID_PATH::operator<`: a shorter path sorts first.
+impl Ord for KiidPath {
+    fn cmp(&self, other: &KiidPath) -> std::cmp::Ordering {
+        self.0.len().cmp(&other.0.len()).then_with(|| self.0.cmp(&other.0))
+    }
+}
+
+impl PartialOrd for KiidPath {
+    fn partial_cmp(&self, other: &KiidPath) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 impl KiidPath {
     pub fn parse(text: &str) -> KiidPath {

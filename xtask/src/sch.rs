@@ -4,6 +4,7 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, SchError};
 use kelvin_engine::sexpr;
 
@@ -19,7 +20,8 @@ enum Outcome {
 pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     let mut files = super::corpus(&["kicad_sch", "kicad_sym"]);
     files.extend(stock_libraries());
-    let (mut identical, mut rejected, mut masked) = (0, 0, 0);
+    let (mut identical, mut rejected) = (0, 0);
+    let mut tally = Tally::default();
     let mut projects = Projects::default();
     let (mut different, mut errors) = (Vec::new(), Vec::new());
     for path in files {
@@ -34,7 +36,7 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
         let source = source.replace("\r\n", "\n");
         let outcome = match path.extension().and_then(|e| e.to_str()) {
             Some("kicad_sym") => check_library(&path, &source),
-            _ => check_schematic(&path, &source, &mut projects, &mut masked),
+            _ => check_schematic(&path, &source, &mut projects, &mut tally),
         };
         match outcome {
             Outcome::Identical => identical += 1,
@@ -48,9 +50,10 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
         different.len(),
         errors.len()
     );
-    if masked > 0 {
-        println!("compared with generated identifiers masked and items unordered: {masked}");
-    }
+    println!(
+        "of the identical: {} matched the kicad-cli re-save, {} were compared with generated identifiers masked",
+        tally.resaved, tally.masked
+    );
     if filter.is_none_or(|f| f.starts_with("demos") || "demos".contains(f)) {
         errors.extend(demo_sheet_counts());
     }
@@ -70,25 +73,18 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Prints one schematic as the gate writes it, to compare it with the file or the upgrade oracle by hand.
+/// Prints one schematic as the gate writes it: a current-format file as the editor saves it, an older one as
+/// `kicad-cli sch upgrade` saves it.
 pub fn write_one(path: &Path) -> ExitCode {
-    let Ok(source) = fs::read_to_string(path) else {
-        eprintln!("{}: cannot read", path.display());
-        return ExitCode::FAILURE;
-    };
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let version = file_version(&source).unwrap_or(0);
-    let written = if version == sch::SEXPR_SCHEMATIC_FILE_VERSION {
-        let mut projects = Projects::default();
-        editor_schematic(&path, &mut projects).map(|(s, index)| sch::write_screen(&s.screens[index].screen, &s.save_context(index)))
-    } else {
-        sch::load_schematic(&path, &own_project_name(&path)).map_err(|e| e.to_string()).map(|s| {
-            let mut context = s.save_context(0);
-            context.ordinal_path = None;
-            context.embedded = None;
-            sch::write_screen(&s.screens[0].screen, &context)
-        })
-    };
+    let written = fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|source| {
+        let source = source.replace("\r\n", "\n");
+        if file_version(&source)? == sch::SEXPR_SCHEMATIC_FILE_VERSION {
+            editor_written(&path, &mut Projects::default())
+        } else {
+            upgrade_written(&path, &source)
+        }
+    });
     match written {
         Ok(text) => {
             print!("{text}");
@@ -142,14 +138,22 @@ fn check_library(path: &Path, source: &str) -> Outcome {
     compare(&written, &expected)
 }
 
-/// Loaded schematics by root file, so that each project loads once.
+/// Loaded projects by project file, so that each project loads once.
 #[derive(Default)]
 struct Projects(HashMap<PathBuf, Option<sch::Schematic>>);
 
-/// A file in the current format is saved as the editor saves it from its project. A file in an older format is saved
-/// as `kicad-cli sch upgrade` saves it: from a fresh load that is not part of the loaded hierarchy, so no screen has an
-/// ordinal path and none writes the embedded data.
-fn check_schematic(path: &Path, source: &str, projects: &mut Projects, masked: &mut usize) -> Outcome {
+#[derive(Default)]
+struct Tally {
+    /// Files compared with generated identifiers masked.
+    masked: usize,
+    /// Current-format files that KiCad 10.0.8 does not save unchanged, which matched its re-save instead.
+    resaved: usize,
+}
+
+/// A file in the current format must equal its save from the editor. When KiCad 10.0.8 itself would change the file,
+/// it must equal what `kicad-cli sch upgrade --force` writes. A file in an older format must equal what `kicad-cli sch
+/// upgrade` writes.
+fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &mut Tally) -> Outcome {
     let version = match file_version(source) {
         Ok(version) => version,
         Err(error) => return Outcome::Error(error),
@@ -157,44 +161,48 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, masked: &
     if version > sch::SEXPR_SCHEMATIC_FILE_VERSION {
         return Outcome::Rejected;
     }
-    if version == sch::SEXPR_SCHEMATIC_FILE_VERSION {
-        return match editor_schematic(path, projects) {
-            Ok((schematic, index)) => {
-                compare(&sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)), source)
-            }
-            Err(error) => Outcome::Error(error),
-        };
-    }
+    let editor_outcome = if version == sch::SEXPR_SCHEMATIC_FILE_VERSION {
+        match editor_written(path, projects) {
+            Ok(written) => compare(&written, source),
+            Err(error) => return Outcome::Error(error),
+        }
+    } else {
+        Outcome::Different(String::new())
+    };
+    let Outcome::Different(editor_reason) = editor_outcome else {
+        return editor_outcome;
+    };
     let expected = match upgraded_schematic(path) {
         Ok(expected) => expected,
         Err(error) => return Outcome::Error(error),
     };
-    let schematic = match sch::load_schematic(path, &own_project_name(path)) {
-        Ok(schematic) => schematic,
-        Err(error) => return Outcome::Error(error.to_string()),
+    let written = match upgrade_written(path, source) {
+        Ok(written) => written,
+        Err(error) => return Outcome::Error(error),
     };
-    let mut context = schematic.save_context(0);
-    context.ordinal_path = None;
-    context.embedded = None;
-    let written = sch::write_screen(&schematic.screens[0].screen, &context);
-    compare_upgraded(&written, &expected, source, masked)
-}
-
-/// The project name of a file opened as its own root: the stem when a project file sits next to it.
-fn own_project_name(path: &Path) -> String {
-    if path.with_extension("kicad_pro").exists() {
-        path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
-    } else {
-        String::new()
+    match compare_upgraded(&written, &expected, source, tally) {
+        Outcome::Identical if !editor_reason.is_empty() => {
+            tally.resaved += 1;
+            Outcome::Identical
+        }
+        Outcome::Different(reason) if !editor_reason.is_empty() => {
+            Outcome::Different(format!("{editor_reason}; against the kicad-cli re-save: {reason}"))
+        }
+        other => other,
     }
 }
 
-/// The schematic that holds the file: the project in the file's directory or its parent whose hierarchy reaches the
-/// file, or else the file opened as its own root.
-fn editor_schematic<'a>(path: &Path, projects: &'a mut Projects) -> Result<(&'a sch::Schematic, usize), String> {
-    let mut roots = Vec::new();
-    if path.with_extension("kicad_pro").exists() {
-        roots.push(path.to_path_buf());
+fn stem(path: &Path) -> String {
+    path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The file as the editor saves it: from the first project in its directory or the parent directory whose hierarchy
+/// reaches the file, its own project first, or else from the file opened alone.
+fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String> {
+    let own = path.with_extension("kicad_pro");
+    let mut candidates = Vec::new();
+    if own.exists() {
+        candidates.push(own.clone());
     }
     for dir in path.ancestors().skip(1).take(2) {
         let mut found: Vec<PathBuf> = fs::read_dir(dir)
@@ -202,39 +210,72 @@ fn editor_schematic<'a>(path: &Path, projects: &'a mut Projects) -> Result<(&'a 
                 entries
                     .flatten()
                     .map(|entry| entry.path())
-                    .filter(|p| p.extension().is_some_and(|e| e == "kicad_pro"))
-                    .map(|p| p.with_extension("kicad_sch"))
-                    .filter(|p| p.exists() && p != path)
+                    .filter(|p| p.extension().is_some_and(|e| e == "kicad_pro") && *p != own)
                     .collect()
             })
             .unwrap_or_default();
         found.sort();
-        roots.extend(found);
+        candidates.extend(found);
     }
-    let mut chosen = None;
-    for root in roots {
-        let name = root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        let schematic = projects.0.entry(root.clone()).or_insert_with(|| sch::load_schematic(&root, &name).ok());
-        if let Some(index) = schematic.as_ref().and_then(|s| s.screens.iter().position(|loaded| loaded.file == path)) {
-            chosen = Some((root, index));
-            break;
+    for pro in candidates {
+        let schematic = projects.0.entry(pro.clone()).or_insert_with(|| editor_project(&pro));
+        if let Some(schematic) = schematic {
+            if let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path) {
+                return Ok(sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index)));
+            }
         }
     }
-    let (root, index) = match chosen {
-        Some(found) => found,
-        None => {
-            let schematic = sch::load_schematic(path, &own_project_name(path)).map_err(|error| error.to_string())?;
-            projects.0.insert(path.to_path_buf(), Some(schematic));
-            (path.to_path_buf(), 0)
-        }
+    let schematic = sch::load_schematic(path, "").map_err(|error| error.to_string())?;
+    Ok(sch::write_screen(&schematic.screens[0].screen, &schematic.save_context(0)))
+}
+
+/// `SCH_EDIT_FRAME::OpenProjectFiles`: every top-level sheet that the project file lists, with the identifier it gives.
+fn editor_project(pro: &Path) -> Option<sch::Schematic> {
+    let dir = pro.parent()?;
+    let name = stem(pro);
+    let sheets = sch::project_top_level_sheets(&fs::read_to_string(pro).ok()?, dir, &name);
+    let files: Vec<(PathBuf, Kiid)> =
+        sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.exists()).collect();
+    if files.is_empty() {
+        return None;
+    }
+    sch::load_top_level_sheets(&files, &name).ok()
+}
+
+/// What `kicad-cli sch upgrade` writes. `EESCHEMA_HELPERS::LoadSchematic` loads the file's project: every top-level
+/// sheet when the project lists several and the file is one of them, else the file alone. The saved screen is a
+/// second, fresh load of the file, which is in no sheet path, so it has no ordinal path and writes no embedded data.
+fn upgrade_written(path: &Path, source: &str) -> Result<String, String> {
+    let pro = path.with_extension("kicad_pro");
+    let dir = path.parent().ok_or("a file has a directory")?;
+    let alone = vec![(path.to_path_buf(), Kiid::NIL)];
+    let (name, files) = if pro.exists() {
+        let name = stem(path);
+        let sheets = sch::project_top_level_sheets(&fs::read_to_string(&pro).map_err(|e| e.to_string())?, dir, &name);
+        let named = sheets.iter().any(|sheet| dir.join(&sheet.file_name) == path);
+        let files = if sheets.len() > 1 && named {
+            sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.exists()).collect()
+        } else {
+            alone
+        };
+        (name, files)
+    } else {
+        (String::new(), alone)
     };
-    Ok((projects.0[&root].as_ref().expect("the project loaded"), index))
+    let schematic = sch::load_top_level_sheets(&files, &name).map_err(|error| error.to_string())?;
+    let screen = sch::parse_schematic(source).map_err(|error| error.to_string())?;
+    let index = schematic.screens.iter().position(|loaded| loaded.file == path).unwrap_or(0);
+    let mut context = schematic.save_context(index);
+    context.ordinal_path = None;
+    context.embedded = None;
+    context.root_page = screen.root_page.clone();
+    Ok(sch::write_screen(&screen, &context))
 }
 
 /// Identifiers that a load generates, for items an old file stored without one, differ from KiCad's on every run, and
 /// the save orders items by identifier. Such a file is compared with those identifiers masked and with its top-level
 /// items as an unordered set.
-fn compare_upgraded(written: &str, expected: &str, source: &str, masked: &mut usize) -> Outcome {
+fn compare_upgraded(written: &str, expected: &str, source: &str, tally: &mut Tally) -> Outcome {
     if written == expected {
         return Outcome::Identical;
     }
@@ -243,7 +284,7 @@ fn compare_upgraded(written: &str, expected: &str, source: &str, masked: &mut us
     if written_count == 0 && expected_count == 0 {
         return compare(written, expected);
     }
-    *masked += 1;
+    tally.masked += 1;
     let mut written_items = top_level_items(&written_masked);
     let mut expected_items = top_level_items(&expected_masked);
     written_items.sort_unstable();
@@ -327,23 +368,19 @@ fn demo_sheet_counts() -> Vec<(String, String)> {
     let mut failures = Vec::new();
     let (mut checked, mut matched) = (0, 0);
     for pro in super::corpus(&["kicad_pro"]).into_iter().filter(|p| p.starts_with(ref_root().join("demos"))) {
-        let root = pro.with_extension("kicad_sch");
         let Some(expected) = fs::read_to_string(&pro).ok().and_then(|text| project_sheet_count(&text)) else {
             continue;
         };
-        if !root.exists() {
-            continue;
-        }
         checked += 1;
-        let display = root.to_string_lossy().replace('\\', "/");
-        let name = root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        match sch::load_schematic(&root, &name) {
-            Ok(schematic) if schematic.sheet_count() == expected && schematic.errors.is_empty() => matched += 1,
-            Ok(schematic) => failures.push((
+        let display = pro.to_string_lossy().replace('\\', "/");
+        match editor_project(&pro) {
+            Some(schematic) if schematic.sheet_count() == expected && schematic.errors.is_empty() => matched += 1,
+            Some(schematic) => failures.push((
                 display,
                 format!("{} sheets, the project lists {expected}; load errors: {:?}", schematic.sheet_count(), schematic.errors),
             )),
-            Err(error) => failures.push((display, error.to_string())),
+            None if expected == 0 => matched += 1,
+            None => failures.push((display, "the project's top-level sheets did not load".to_string())),
         }
     }
     println!("demo projects: {checked} loaded, {matched} with the sheet count of their project file");

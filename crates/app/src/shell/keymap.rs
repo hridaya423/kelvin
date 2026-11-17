@@ -1,42 +1,38 @@
+use std::collections::HashMap;
+
+use kelvin_engine::action::hotkey_store::HotkeyStore;
+use kelvin_engine::action::hotkeys_basic::*;
+use kelvin_engine::action::{default_bindings, find_action};
+use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Palette,
+    Find,
     TogglePanels,
     ToggleLayers,
     ToggleInspector,
     ToggleChecks,
+    RunErc,
+    HighlightNet,
+    ClearHighlight,
+    ToggleHierarchy,
     ViewBoard,
     ViewSchematic,
-    Select,
-    Route,
-    RouteDiffPair,
-    PlaceFootprint,
-    Measure,
-    DrawWire,
-    PlaceSymbol,
-    PlaceLabel,
-    PlacePower,
-    PlaceNoConnect,
-    Move,
-    Rotate,
-    RotateCw,
-    Flip,
-    Properties,
+    ClearSelection,
+    SelectAll,
     Delete,
-    ToggleLock,
     Undo,
     Redo,
     Save,
     ZoomFit,
+    ZoomSelection,
     ZoomIn,
     ZoomOut,
-    HighContrast,
     ToggleUnits,
     GridNext,
     GridPrev,
-    HighlightNet,
     LayerNext,
     LayerPrev,
     LayerTop,
@@ -45,9 +41,13 @@ pub enum Action {
     OpacityUp,
     OpacityDown,
     CycleLayerColors,
-    RunChecks,
-    NextViolation,
-    PrevViolation,
+    EnterSheet,
+    LeaveSheet,
+    SheetUp,
+    SheetBack,
+    SheetForward,
+    SheetPrevious,
+    SheetNext,
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
@@ -77,75 +77,137 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
-    pub name: &'static str,
+    /// The engine command that the action runs, if any.
+    pub command: Option<&'static str>,
+    pub name: String,
     pub group: &'static str,
     pub scope: Scope,
     pub keys: Keybind,
 }
 
-struct Row(Action, &'static str, &'static str, Scope, &'static str);
+/// One action with a handler: its KiCad action name or `kelvin.` name, its label when KiCad has none, its group, its
+/// scope, and its key in the Kelvin preset.
+struct Row(Action, &'static str, &'static str, &'static str, Scope, &'static str);
 
 const ROWS: &[Row] = &[
-    Row(Action::Palette, "Search or run a command", "General", Scope::Everywhere, "mod+k"),
-    Row(Action::TogglePanels, "Hide or show all panels", "View", Scope::Everywhere, "mod+backslash"),
-    Row(Action::ToggleLayers, "Hide or show the Layers panel", "View", Scope::Board, "alt+l"),
-    Row(Action::ToggleInspector, "Hide or show the Inspector", "View", Scope::Everywhere, "alt+i"),
-    Row(Action::ToggleChecks, "Hide or show Checks", "View", Scope::Board, "alt+c"),
-    Row(Action::ViewBoard, "Show the board", "View", Scope::Everywhere, "mod+1"),
-    Row(Action::ViewSchematic, "Show the schematic", "View", Scope::Everywhere, "mod+2"),
-    Row(Action::Select, "Select", "Tools", Scope::Everywhere, "escape"),
-    Row(Action::Route, "Route a track", "Tools", Scope::Board, "x"),
-    Row(Action::RouteDiffPair, "Route a differential pair", "Tools", Scope::Board, "6"),
-    Row(Action::PlaceFootprint, "Place a footprint", "Tools", Scope::Board, "a"),
-    Row(Action::Measure, "Measure", "Tools", Scope::Board, "mod+shift+m"),
-    Row(Action::DrawWire, "Draw a wire", "Tools", Scope::Schematic, "w"),
-    Row(Action::PlaceSymbol, "Place a symbol", "Tools", Scope::Schematic, "a"),
-    Row(Action::PlaceLabel, "Place a label", "Tools", Scope::Schematic, "l"),
-    Row(Action::PlacePower, "Place a power symbol", "Tools", Scope::Schematic, "p"),
-    Row(Action::PlaceNoConnect, "Place a no-connect flag", "Tools", Scope::Schematic, "q"),
-    Row(Action::Move, "Move", "Edit", Scope::Everywhere, "m"),
-    Row(Action::Rotate, "Rotate counterclockwise", "Edit", Scope::Everywhere, "r"),
-    Row(Action::RotateCw, "Rotate clockwise", "Edit", Scope::Board, "shift+r"),
-    Row(Action::Flip, "Flip to the other side", "Edit", Scope::Board, "f"),
-    Row(Action::Properties, "Edit properties", "Edit", Scope::Everywhere, "e"),
-    Row(Action::Delete, "Delete", "Edit", Scope::Everywhere, "delete"),
-    Row(Action::ToggleLock, "Lock or unlock", "Edit", Scope::Board, "l"),
-    Row(Action::Undo, "Undo", "Edit", Scope::Everywhere, "mod+z"),
-    Row(Action::Redo, "Redo", "Edit", Scope::Everywhere, "mod+shift+z"),
-    Row(Action::Save, "Save", "File", Scope::Everywhere, "mod+s"),
-    Row(Action::ZoomFit, "Zoom to fit", "View", Scope::Everywhere, "shift+1"),
-    Row(Action::ZoomIn, "Zoom in", "View", Scope::Everywhere, "mod+equal"),
-    Row(Action::ZoomOut, "Zoom out", "View", Scope::Everywhere, "mod+minus"),
-    Row(Action::HighContrast, "Cycle high contrast", "View", Scope::Board, "h"),
-    Row(Action::ToggleUnits, "Switch units", "View", Scope::Everywhere, "mod+u"),
-    Row(Action::GridNext, "Next grid size", "View", Scope::Everywhere, "n"),
-    Row(Action::GridPrev, "Previous grid size", "View", Scope::Everywhere, "shift+n"),
-    Row(Action::HighlightNet, "Highlight the net", "View", Scope::Board, "backquote"),
-    Row(Action::LayerNext, "Next copper layer", "Layers", Scope::Board, "plus"),
-    Row(Action::LayerPrev, "Previous copper layer", "Layers", Scope::Board, "minus"),
-    Row(Action::LayerTop, "Make F.Cu active", "Layers", Scope::Board, "pageup"),
-    Row(Action::LayerBottom, "Make B.Cu active", "Layers", Scope::Board, "pagedown"),
-    Row(Action::LayerToggle, "Switch between the two routing layers", "Layers", Scope::Board, "v"),
-    Row(Action::OpacityUp, "Raise the active layer's opacity", "Layers", Scope::Board, "shift+bracketright"),
-    Row(Action::OpacityDown, "Lower the active layer's opacity", "Layers", Scope::Board, "shift+bracketleft"),
-    Row(Action::CycleLayerColors, "Cycle layer colours", "Layers", Scope::Board, "alt+p"),
-    Row(Action::RunChecks, "Run design rule checks", "Checks", Scope::Board, "mod+shift+r"),
-    Row(Action::NextViolation, "Next violation", "Checks", Scope::Board, "bracketright"),
-    Row(Action::PrevViolation, "Previous violation", "Checks", Scope::Board, "bracketleft"),
-    Row(Action::AcceptProposal, "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
-    Row(Action::RejectProposal, "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
-    Row(Action::SwitchKeymap, "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::Palette, "kelvin.Shell.palette", "Search or run a command", "General", Scope::Everywhere, "mod+k"),
+    Row(Action::Find, "common.Interactive.find", "", "General", Scope::Everywhere, "mod+f"),
+    Row(Action::TogglePanels, "kelvin.Shell.panels", "Hide or show all panels", "View", Scope::Everywhere, "mod+backslash"),
+    Row(Action::ToggleLayers, "pcbnew.Control.showLayersManager", "", "View", Scope::Board, "alt+l"),
+    Row(Action::ToggleInspector, "common.Control.showProperties", "", "View", Scope::Everywhere, "alt+i"),
+    Row(Action::ToggleChecks, "kelvin.Shell.checks", "Hide or show Checks", "View", Scope::Everywhere, "alt+c"),
+    Row(Action::RunErc, "eeschema.InspectionTool.runERC", "", "Inspect", Scope::Everywhere, ""),
+    Row(Action::HighlightNet, "pcbnew.EditorControl.highlightNet", "", "Inspect", Scope::Board, "backquote"),
+    Row(Action::ClearHighlight, "pcbnew.EditorControl.clearHighlight", "", "Inspect", Scope::Board, "shift+backquote"),
+    Row(Action::ToggleHierarchy, "eeschema.EditorTool.showHierarchy", "", "View", Scope::Schematic, "alt+h"),
+    Row(Action::ViewBoard, "eeschema.EditorControl.showPcbNew", "", "View", Scope::Schematic, "mod+1"),
+    Row(Action::ViewSchematic, "pcbnew.EditorControl.showEeschema", "", "View", Scope::Board, "mod+2"),
+    Row(Action::ClearSelection, "kelvin.Shell.clearSelection", "Clear the selection", "Edit", Scope::Everywhere, "escape"),
+    Row(Action::SelectAll, "common.Interactive.selectAll", "", "Edit", Scope::Everywhere, "mod+a"),
+    Row(Action::Delete, "common.Interactive.delete", "", "Edit", Scope::Everywhere, "delete"),
+    Row(Action::Undo, "common.Interactive.undo", "", "Edit", Scope::Everywhere, "mod+z"),
+    Row(Action::Redo, "common.Interactive.redo", "", "Edit", Scope::Everywhere, "mod+shift+z"),
+    Row(Action::Save, "common.Control.save", "", "File", Scope::Everywhere, "mod+s"),
+    Row(Action::ZoomFit, "common.Control.zoomFitScreen", "", "View", Scope::Everywhere, "shift+1"),
+    Row(Action::ZoomSelection, "common.Control.zoomFitSelection", "", "View", Scope::Everywhere, "shift+2"),
+    Row(Action::ZoomIn, "common.Control.zoomIn", "", "View", Scope::Everywhere, "mod+equal"),
+    Row(Action::ZoomOut, "common.Control.zoomOut", "", "View", Scope::Everywhere, "mod+minus"),
+    Row(Action::ToggleUnits, "common.Control.toggleUnits", "", "View", Scope::Everywhere, "mod+u"),
+    Row(Action::GridNext, "common.Control.gridNext", "", "View", Scope::Everywhere, "n"),
+    Row(Action::GridPrev, "common.Control.gridPrev", "", "View", Scope::Everywhere, "shift+n"),
+    Row(Action::LayerNext, "pcbnew.Control.layerNext", "", "Layers", Scope::Board, "plus"),
+    Row(Action::LayerPrev, "pcbnew.Control.layerPrev", "", "Layers", Scope::Board, "minus"),
+    Row(Action::LayerTop, "pcbnew.Control.layerTop", "", "Layers", Scope::Board, "pageup"),
+    Row(Action::LayerBottom, "pcbnew.Control.layerBottom", "", "Layers", Scope::Board, "pagedown"),
+    Row(Action::LayerToggle, "pcbnew.Control.layerToggle", "", "Layers", Scope::Board, "v"),
+    Row(Action::OpacityUp, "pcbnew.Control.layerAlphaInc", "", "Layers", Scope::Board, "shift+bracketright"),
+    Row(Action::OpacityDown, "pcbnew.Control.layerAlphaDec", "", "Layers", Scope::Board, "shift+bracketleft"),
+    Row(Action::CycleLayerColors, "kelvin.Shell.layerColors", "Cycle layer colours", "View", Scope::Everywhere, "alt+p"),
+    Row(Action::EnterSheet, "eeschema.NavigateTool.enterSheet", "", "Sheets", Scope::Schematic, "enter"),
+    Row(Action::LeaveSheet, "eeschema.NavigateTool.leaveSheet", "", "Sheets", Scope::Schematic, "alt+backspace"),
+    Row(Action::SheetUp, "eeschema.NavigateTool.up", "", "Sheets", Scope::Schematic, "alt+up"),
+    Row(Action::SheetBack, "eeschema.NavigateTool.back", "", "Sheets", Scope::Schematic, "alt+left"),
+    Row(Action::SheetForward, "eeschema.NavigateTool.forward", "", "Sheets", Scope::Schematic, "alt+right"),
+    Row(Action::SheetPrevious, "eeschema.NavigateTool.previous", "", "Sheets", Scope::Schematic, "pageup"),
+    Row(Action::SheetNext, "eeschema.NavigateTool.next", "", "Sheets", Scope::Schematic, "pagedown"),
+    Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
+    Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
+    Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
 ];
 
-fn kicad(action: Action) -> Option<Keybind> {
-    let mac = KeyPlatform::Mac;
-    Some(match action {
-        Action::ZoomFit => Keybind::new("home").on(mac, "mod+0"),
-        Action::ZoomIn => Keybind::new("f1").on(mac, "mod+plus"),
-        Action::ZoomOut => Keybind::new("f2").on(mac, "mod+minus"),
-        Action::Redo => Keybind::new("mod+y").on(mac, "mod+shift+z"),
-        _ => return None,
-    })
+/// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
+fn command_of(id: &str) -> Option<&'static str> {
+    kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
+}
+
+/// A KiCad key code (`wxKeyCode` with the `MD_` modifier bits) as a Rune chord, or `None` for a key Rune has no name
+/// for. KiCad's Ctrl is Cmd on macOS, as Rune's `mod` is.
+pub fn kicad_chord(code: i32) -> Option<String> {
+    if code <= 0 {
+        return None;
+    }
+    let key = code & !MD_MODIFIER_MASK;
+    let name = match key {
+        WXK_BACK => "backspace".to_owned(),
+        WXK_TAB => "tab".to_owned(),
+        WXK_RETURN | WXK_NUMPAD_ENTER => "enter".to_owned(),
+        WXK_ESCAPE => "escape".to_owned(),
+        WXK_SPACE => "space".to_owned(),
+        WXK_DELETE => "delete".to_owned(),
+        WXK_END => "end".to_owned(),
+        WXK_HOME => "home".to_owned(),
+        WXK_LEFT => "left".to_owned(),
+        WXK_UP => "up".to_owned(),
+        WXK_RIGHT => "right".to_owned(),
+        WXK_DOWN => "down".to_owned(),
+        WXK_INSERT => "insert".to_owned(),
+        WXK_PAGEUP => "pageup".to_owned(),
+        WXK_PAGEDOWN => "pagedown".to_owned(),
+        WXK_F1..=WXK_F24 => format!("f{}", key - WXK_F1 + 1),
+        _ => match u8::try_from(key).ok().map(char::from)? {
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase().to_string(),
+            '+' => "plus".to_owned(),
+            '-' => "minus".to_owned(),
+            '=' => "equal".to_owned(),
+            ',' => "comma".to_owned(),
+            '.' => "period".to_owned(),
+            '/' => "slash".to_owned(),
+            '\\' => "backslash".to_owned(),
+            '`' => "backquote".to_owned(),
+            ';' => "semicolon".to_owned(),
+            '\'' => "quote".to_owned(),
+            '[' => "bracketleft".to_owned(),
+            ']' => "bracketright".to_owned(),
+            '{' => "shift+bracketleft".to_owned(),
+            '}' => "shift+bracketright".to_owned(),
+            '~' => "shift+backquote".to_owned(),
+            _ => return None,
+        },
+    };
+    let mut chord = String::new();
+    for (bit, word) in [(MD_CTRL, "mod+"), (MD_ALT, "alt+"), (MD_SHIFT, "shift+")] {
+        if code & bit != 0 && !name.starts_with(word) {
+            chord.push_str(word);
+        }
+    }
+    chord.push_str(&name);
+    Some(chord)
+}
+
+/// KiCad's hotkeys by action name: the defaults, then the user's `user.hotkeys`, as `HotkeyStore` holds them.
+fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
+    let mut bound = default_bindings();
+    if let Some(dir) = user_settings_dir() {
+        read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
+    }
+    let store = HotkeyStore::init(bound, false);
+    let mut keys = HashMap::new();
+    for hotkey in store.get_sections().iter().flat_map(|section| &section.hot_keys) {
+        if let Some(&index) = hotkey.actions.first() {
+            keys.insert(store.actions[index].action.name, (hotkey.edit_keycode, hotkey.edit_keycode_alt));
+        }
+    }
+    keys
 }
 
 pub struct Keymap {
@@ -155,17 +217,23 @@ pub struct Keymap {
 
 impl Keymap {
     pub fn new(preset: Preset) -> Keymap {
+        let kicad = (preset == Preset::KiCad).then(kicad_hotkeys);
         let binds = ROWS
             .iter()
-            .map(|&Row(action, name, group, scope, spec)| {
+            .map(|&Row(action, id, label, group, scope, spec)| {
+                let kicad_action = find_action(id);
+                let name = kicad_action.map(|a| a.get_friendly_name()).filter(|n| !n.is_empty()).unwrap_or(label).to_owned();
                 let mut keys = Keybind::new(spec);
                 if action == Action::Delete {
                     keys = keys.on(KeyPlatform::Mac, "backspace");
                 }
-                if preset == Preset::KiCad {
-                    keys = kicad(action).unwrap_or(keys);
+                if let (Some(kicad), Some(_)) = (&kicad, kicad_action) {
+                    let (primary, alternate) = kicad.get(id).copied().unwrap_or_default();
+                    let chords: Vec<String> = [primary, alternate].into_iter().filter_map(kicad_chord).collect();
+                    let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
+                    keys = Keybind::new(&spec);
                 }
-                Binding { action, name, group, scope, keys }
+                Binding { action, command: command_of(id), name, group, scope, keys }
             })
             .collect();
         Keymap { preset, binds }
@@ -190,5 +258,29 @@ impl Keymap {
             })
             .find(|b| b.keys.matches_tx(ev, tx))
             .map(|b| b.action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kicad_key_codes_become_chords() {
+        assert_eq!(kicad_chord(MD_CTRL + 'Z' as i32).as_deref(), Some("mod+z"));
+        assert_eq!(kicad_chord(MD_ALT + WXK_LEFT).as_deref(), Some("alt+left"));
+        assert_eq!(kicad_chord(WXK_F1).as_deref(), Some("f1"));
+        assert_eq!(kicad_chord('}' as i32).as_deref(), Some("shift+bracketright"));
+        assert_eq!(kicad_chord('`' as i32).as_deref(), Some("backquote"));
+        assert_eq!(kicad_chord(0), None);
+    }
+
+    #[test]
+    fn every_kicad_row_names_a_kicad_action() {
+        for Row(_, id, label, ..) in ROWS {
+            let named = find_action(id).is_some_and(|a| !a.get_friendly_name().is_empty());
+            assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
+        }
+        Keymap::new(Preset::KiCad);
     }
 }

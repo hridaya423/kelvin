@@ -5,6 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
 
 use crate::encode::{self, GpuPrim, GpuTri};
+use crate::hit;
 
 pub type Rgb = [f32; 3];
 
@@ -27,6 +28,8 @@ pub enum Emphasis {
     Normal,
     Highlight,
     Dim,
+    /// Drawn as `Normal` even while `Scene::dim_normal` dims the rest.
+    Keep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -123,7 +126,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: false });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true });
         LayerId(self.layers.len() as u32 - 1)
     }
 
@@ -219,11 +222,33 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
+    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it.
+    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<Handle> {
+        let slop = f64::from(slop);
+        let hit = |slot: &Slot| {
+            let layer = &self.layers[slot.layer as usize];
+            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
+            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
+            layer.style.visible && (prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at)))
+        };
+        self.slots.iter().enumerate().filter(|(_, slot)| hit(slot)).map(|(i, _)| Handle(i as u32)).collect()
+    }
+
+    /// The box that the handle's primitives cover, or `None` for a handle without primitives.
+    pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
+        let slot = &self.slots[handle.0 as usize];
+        let layer = &self.layers[slot.layer as usize];
+        let prims = layer.prims.items[slot.prims.start as usize..slot.prims.end as usize].iter().map(hit::prim_bounds);
+        let tris = layer.tris.items[slot.tris.start as usize..slot.tris.end as usize].iter().map(hit::tri_bounds);
+        prims.chain(tris).reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y))))
+    }
+
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
         let code = match emphasis {
             Emphasis::Normal => 0,
             Emphasis::Highlight => 1,
             Emphasis::Dim => 2,
+            Emphasis::Keep => 3,
         };
         let word = id / 4;
         let shift = (id % 4) * 8;

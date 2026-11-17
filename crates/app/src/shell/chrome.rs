@@ -54,8 +54,7 @@ pub fn swap(a: &'static Icon, b: &'static Icon, show_b: bool, size: f32, color: 
     el().size(size, size).child(swap_face(a, size, color, !show_b)).child(swap_face(b, size, color, show_b))
 }
 
-pub fn glide(id: List, hovered: Option<usize>, row_h: f32, rows: Vec<El>, c: &Colors) -> El {
-    let count = rows.len();
+pub fn glide(id: List, hovered: Option<usize>, row_h: f32, count: usize, rows: impl IntoIterator<Item = El>, c: &Colors) -> El {
     let highlight = hovered.filter(|&i| i < count).map(|i| {
         el().key("glide")
             .pin(Some(0.0), Some(i as f32 * row_h), Some(0.0), None)

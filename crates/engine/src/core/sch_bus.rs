@@ -27,7 +27,7 @@ pub(super) const BUS_UNFOLD: CommandDef = CommandDef {
         ArgDef::new("bus", ArgKind::Id, "The bus line.").required(),
         ArgDef::new("member", ArgKind::Text, "The net name of the member.").required(),
         ArgDef::new("at", ArgKind::Point, "The cursor when the tool starts, in nanometres.").required(),
-        ArgDef::new("points", ArgKind::Points, "The clicks in nanometres: the label's point first, then the wire's corners.")
+        ArgDef::new("points", ArgKind::Anchors, "The clicks, each [x, y] in nanometres or a pin REF:PIN: the label's point first, then the wire's corners.")
             .required(),
     ],
     kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.unfoldBus"],
@@ -48,7 +48,14 @@ fn bus_unfold(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("member", "the member has no name".to_string()));
     }
     let at = sch_create::point_iu("at", args.point("at"))?;
-    let points: Vec<V2> = args.points("points").iter().map(|&point| sch_create::point_iu("points", point)).collect::<Result<_, _>>()?;
+    let mut points = Vec::new();
+    for anchor in args.anchors("points") {
+        let (anchor_doc, point, _) = sch_create::resolve_anchor(design, Some(doc), "points", anchor)?;
+        if anchor_doc != Some(doc) {
+            return Err(CommandError::argument("points", "a pin of another sheet is not on the bus's sheet".to_string()));
+        }
+        points.push(point);
+    }
     let &label_at = points.first().ok_or_else(|| CommandError::argument("points", "the label needs the first click".to_string()))?;
     let origin = Seg::new(bus.start, bus.end).nearest_point(at);
     let reach = mils_to_iu(100.0);

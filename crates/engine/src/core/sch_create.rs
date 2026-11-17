@@ -303,7 +303,7 @@ fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
 }
 
 /// The point of an anchor and the document it fixes: a pin fixes its symbol's document.
-fn resolve_anchor(design: &Design, doc: Option<DocId>, name: &str, anchor: &Anchor) -> Result<(Option<DocId>, V2, Option<PinAt>), CommandError> {
+pub(super) fn resolve_anchor(design: &Design, doc: Option<DocId>, name: &str, anchor: &Anchor) -> Result<(Option<DocId>, V2, Option<PinAt>), CommandError> {
     match anchor {
         Anchor::Point(point) => Ok((doc, point_iu(name, *point)?, None)),
         Anchor::Pin { symbol, pin } => {

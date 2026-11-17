@@ -351,3 +351,47 @@ fn a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root() {
     assert_eq!(pages(&reopened), ["1", "5"]);
     assert!(std::fs::read_to_string(dir.join("sub.kicad_sch")).unwrap().contains(&format!("(version {})", sch::SEXPR_SCHEMATIC_FILE_VERSION)));
 }
+
+#[test]
+fn field_columns_add_rename_and_remove_the_fields_of_every_symbol() {
+    let dir = std::env::temp_dir().join(format!("kelvin-core-field-columns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = "(effects (font (size 1.27 1.27)))";
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Device:R\" \
+             (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {font}) \
+             (property \"Value\" \"R\" (at 0 0 0) {font}))) \
+             (symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) \
+             (dnp no) (uuid \"aaaaaaaa-0000-4000-8000-000000000020\") (property \"Reference\" \"R1\" (at 53.34 50.8 90) {font}) \
+             (property \"Value\" \"10k\" (at 50.8 50.8 90) {font}) (property \"MPN\" \"123\" (at 50.8 50.8 0) {font}) \
+             (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (reference \"R1\") (unit 1))))) \
+             (embedded_fonts no))\n"
+        ),
+    )
+    .unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    let fields = |engine: &Engine| -> Vec<(String, String)> {
+        let table = engine.query("symbol.fields", &json!({})).unwrap();
+        let fields = table["rows"][0]["fields"].as_object().unwrap();
+        fields
+            .iter()
+            .filter(|(name, _)| !["Reference", "Value", "Footprint", "Datasheet", "Description"].contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_string()))
+            .collect()
+    };
+    let mut apply = |command: &str, args: serde_json::Value| engine.apply_batch(&[call(command, args)]).is_ok();
+    assert!(!apply("symbol.add_field", json!({ "name": "value" })));
+    assert!(!apply("symbol.add_field", json!({ "name": "MPN" })));
+    assert!(!apply("symbol.rename_field", json!({ "from": "Value", "to": "Worth" })));
+    assert!(apply("symbol.add_field", json!({ "name": "Fuzz" })));
+    assert!(apply("symbol.rename_field", json!({ "from": "MPN", "to": "PartNo" })));
+    assert_eq!(fields(&engine), [("Fuzz".to_string(), String::new()), ("PartNo".to_string(), "123".to_string())]);
+    let mut apply = |command: &str, args: serde_json::Value| engine.apply_batch(&[call(command, args)]).is_ok();
+    assert!(apply("symbol.rename_field", json!({ "from": "Fuzz", "to": "Gone" })));
+    assert!(apply("symbol.remove_field", json!({ "name": "PartNo" })));
+    assert!(!apply("symbol.remove_field", json!({ "name": "PartNo" })));
+    assert!(fields(&engine).is_empty());
+}

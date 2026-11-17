@@ -304,6 +304,15 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                         "search_all_fields": below(2) == 0, "replace_references": below(2) == 0, "document": document }),
             )]
         }
+        19 if below(3) == 0 => {
+            let name = ["MPN", "FUZZ", "value", "${QUANTITY}", "${FOO}"][below(5)];
+            let other = ["MPN", "Fuzz", "${DNP}", ""][below(4)];
+            vec![match below(3) {
+                0 => call("symbol.add_field", json!({ "name": name })),
+                1 => call("symbol.rename_field", json!({ "from": name, "to": other })),
+                _ => call("symbol.remove_field", json!({ "name": name })),
+            }]
+        }
         19 => {
             let table = engine.query("symbol.fields", &json!({})).ok()?;
             let rows = table["rows"].as_array().filter(|rows| !rows.is_empty())?;

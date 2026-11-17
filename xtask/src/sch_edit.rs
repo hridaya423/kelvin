@@ -264,7 +264,18 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(13) {
+    let calls = match below(14) {
+        13 => {
+            let labels: Vec<String> =
+                screen.items.iter().filter(|item| matches!(item, SchItem::Label(_))).map(|item| item.uuid().to_string()).collect();
+            if labels.is_empty() {
+                return None;
+            }
+            let kind = ["label", "global_label", "hierarchical_label", "netclass_flag"][below(4)];
+            let mut some_labels: Vec<&String> = (0..1 + below(2)).map(|_| &labels[below(labels.len())]).collect();
+            some_labels.dedup();
+            vec![call("label.convert", json!({ "ids": some_labels, "kind": kind }))]
+        }
         11 | 12 if symbols.is_empty() => return None,
         11 => {
             let id = &symbols[below(symbols.len())];

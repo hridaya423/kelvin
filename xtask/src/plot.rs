@@ -283,7 +283,7 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
         if format == "svg"
             && only_kicad.len() == only_kelvin.len()
             && only_kicad.iter().chain(&only_kelvin).all(|e| e.contains("fill-rule:evenodd"))
-            && let Some(max) = only_kicad.iter().zip(&only_kelvin).map(|(k, m)| numeric_difference(k, m)).sum::<Option<Vec<f64>>>()
+            && let Some(max) = only_kicad.iter().zip(&only_kelvin).map(|(k, m)| numeric_difference(k, m)).collect::<Option<Vec<f64>>>()
         {
             let max = max.into_iter().fold(0.0, f64::max);
             return (Class::Outline, format!("{} outline-font glyph paths differ; largest coordinate difference {max:.4} mm", only_kicad.len()));

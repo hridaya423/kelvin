@@ -373,7 +373,7 @@ pub fn write_item(board: &Board, item: BoardRef) -> String {
             Drawing::Target(target) => out.format_target(target),
             Drawing::TextBox(text_box) => out.format_text_box(text_box, None),
             Drawing::ReferenceImage(image) => out.format_reference_image(image),
-            Drawing::Table(table) => out.format_table(table),
+            Drawing::Table(table) => out.format_table(table, None),
             Drawing::Barcode(barcode) => out.format_barcode(barcode),
         },
         BoardRef::Track(track) => out.format_track(track, &cu_stack),

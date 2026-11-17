@@ -2,7 +2,7 @@
 // eeschema/sch_sheet.cpp (SCH_SHEET::ResolveTextVar), eeschema/schematic.cpp (SCHEMATIC::ResolveTextVar),
 // common/title_block.cpp (TITLE_BLOCK::TextVarResolver) and common/project.cpp (PROJECT::TextVarResolver).
 
-use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars};
+use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers};
 use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::symbol::Symbol;
@@ -33,9 +33,10 @@ fn resolve_lib_symbol_var(design: &Design, lib: &LibSymbol, token: &mut String, 
 }
 
 impl<'a> Design<'a> {
-    /// `SCH_FIELD::GetShownText( aPath, false )` for a field outside a symbol: the sheet path resolves the variables.
+    /// `SCH_FIELD::GetShownText( aPath, false )` for a field outside a symbol: the sheet path resolves the variables,
+    /// and the escaped `${` and `@{` come back.
     pub fn field_shown_text(&self, text: &str, sheet: usize) -> String {
-        self.path_text(text, sheet, 0)
+        restore_escaped_markers(&self.path_text(text, sheet, 0))
     }
 
     fn path_text(&self, text: &str, sheet: usize, depth: i32) -> String {
@@ -58,7 +59,7 @@ impl<'a> Design<'a> {
         if field.id == FieldId::Reference {
             return self.symbol_ref(screen, symbol, sheet, true);
         }
-        self.symbol_text(screen, symbol, &field.text.text, sheet, 0)
+        restore_escaped_markers(&self.symbol_text(screen, symbol, &field.text.text, sheet, 0))
     }
 
     /// The text of a symbol field after `SCH_SYMBOL::ResolveTextVar` resolves its variables.

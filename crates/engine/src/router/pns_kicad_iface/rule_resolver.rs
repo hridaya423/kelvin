@@ -37,7 +37,7 @@ pub fn net_code(net: NetHandle) -> i32 {
 }
 
 pub fn net_handle(code: i32) -> NetHandle {
-    NetHandle(code as usize + 2)
+    NetHandle((code + 2) as usize)
 }
 
 fn is_hole(item: Option<ItemRef<'_>>) -> bool {

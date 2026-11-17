@@ -130,6 +130,7 @@ pub fn run(job: &Job) -> Result<(), CliError> {
             if matches!(
                 plot.plot.plot_format,
                 kelvin_engine::jobs::SchPlotFormat::Svg | kelvin_engine::jobs::SchPlotFormat::Post | kelvin_engine::jobs::SchPlotFormat::Dxf
+                    | kelvin_engine::jobs::SchPlotFormat::Pdf
             ) =>
         {
             use kelvin_engine::sch::plot::job::{SchPlotError, run_export};

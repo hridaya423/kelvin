@@ -277,11 +277,63 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
     bbox
 }
 
+/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares.
+pub(super) fn hier_body_bbox(text: &EdaText, shown: &str, ctx: &PlotContext) -> Box2I {
+    let pen = effective_text_pen_width(text, 0);
+    let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
+    let (mut x, mut y) = (text.pos.x, text.pos.y);
+    let height = text.size.y + pen + margin;
+    let length = eda_text::text_box(text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics).width() as i32 + height;
+    let dangling = 12 * MILS;
+    let (dx, dy) = match crate::sch::label::spin_style(text) {
+        crate::sch::label::SpinStyle::Left => {
+            x += dangling;
+            y -= height / 2;
+            (-length, height)
+        }
+        crate::sch::label::SpinStyle::Up => {
+            x -= height / 2;
+            y += dangling;
+            (height, -length)
+        }
+        crate::sch::label::SpinStyle::Right => {
+            x -= dangling;
+            y -= height / 2;
+            (length, height)
+        }
+        crate::sch::label::SpinStyle::Bottom => {
+            x -= height / 2;
+            y -= dangling;
+            (height, length)
+        }
+    };
+    let mut b = Box2I::new(V2::new(x, y), V2L::new(dx as i64, dy as i64));
+    b.normalize();
+    b
+}
+
 /// `SCH_LABEL_BASE::GetBoundingBox`.
 fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
+    let mut bbox = label_body_bbox(label, ctx);
+    for field in &label.fields {
+        if field.text.visible && !field.text.text.is_empty() {
+            let field_shown = ctx.field_shown_text(field, FieldOwner::Label(label), true, 0);
+            let mut field_box = field_bounding_box(field, &field_shown, FieldOwner::Label(label), ctx);
+            if matches!(label.kind, LabelKind::Local | LabelKind::Global) {
+                field_box.offset(super::label::schematic_text_offset(label, ctx));
+            }
+            bbox.merge(&field_box);
+        }
+    }
+    bbox.normalize();
+    bbox
+}
+
+/// `GetBodyBoundingBox` of a label: the label without its fields.
+pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let text = &label.text;
     let shown = super::label::label_shown_text(label, ctx);
-    let mut bbox = match label.kind {
+    match label.kind {
         LabelKind::Local => {
             let mut rect = eda_text::text_box(text, &shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
             rect.offset(V2::new(0, -ki_round(ctx.settings.text_offset_ratio * text.size.y as f64)));
@@ -297,40 +349,7 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
             rect.merge_point(text.pos);
             rect
         }
-        LabelKind::Hierarchical => {
-            let pen = effective_text_pen_width(text, 0);
-            let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
-            let (mut x, mut y) = (text.pos.x, text.pos.y);
-            let height = text.size.y + pen + margin;
-            let length =
-                eda_text::text_box(text, &shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics).width() as i32 + height;
-            let dangling = 12 * MILS;
-            let (dx, dy) = match crate::sch::label::spin_style(text) {
-                crate::sch::label::SpinStyle::Left => {
-                    x += dangling;
-                    y -= height / 2;
-                    (-length, height)
-                }
-                crate::sch::label::SpinStyle::Up => {
-                    x -= height / 2;
-                    y += dangling;
-                    (height, -length)
-                }
-                crate::sch::label::SpinStyle::Right => {
-                    x -= dangling;
-                    y -= height / 2;
-                    (length, height)
-                }
-                crate::sch::label::SpinStyle::Bottom => {
-                    x -= height / 2;
-                    y -= dangling;
-                    (height, length)
-                }
-            };
-            let mut b = Box2I::new(V2::new(x, y), V2L::new(dx as i64, dy as i64));
-            b.normalize();
-            b
-        }
+        LabelKind::Hierarchical => hier_body_bbox(text, &shown, ctx),
         LabelKind::Global | LabelKind::Directive => {
             let mut b = Box2I::default();
             for p in super::label::label_shape_points(label, &shown, ctx) {
@@ -341,23 +360,11 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
             b.normalize();
             b
         }
-    };
-    for field in &label.fields {
-        if field.text.visible && !field.text.text.is_empty() {
-            let field_shown = ctx.field_shown_text(field, FieldOwner::Label(label), true, 0);
-            let mut field_box = field_bounding_box(field, &field_shown, FieldOwner::Label(label), ctx);
-            if matches!(label.kind, LabelKind::Local | LabelKind::Global) {
-                field_box.offset(super::label::schematic_text_offset(label, ctx));
-            }
-            bbox.merge(&field_box);
-        }
     }
-    bbox.normalize();
-    bbox
 }
 
 /// `SCH_SHEET::GetBoundingBox`.
-fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
+pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
     let half = super::sheet::sheet_pen_width(sheet, ctx) / 2;

@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 eeschema/sch_plotter.cpp (createSVGFiles, plotOneSheetSVG, createPSFiles, plotOneSheetPS,
-// createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
+// Port of KiCad 10.0.8 eeschema/sch_plotter.cpp (createPDFFile, plotOneSheetPDF, setupPlotPagePDF, createSVGFiles,
+// plotOneSheetSVG, createPSFiles, plotOneSheetPS, createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
 // InitRenderSettings).
 
 use std::collections::{BTreeMap, HashMap};
@@ -12,6 +12,8 @@ use crate::geom::vector2d::V2D;
 use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat};
 use crate::plot::drawing_sheet::plot_drawing_sheet;
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
+use crate::plot::pdf::PdfPlotter;
+use crate::sch::field::FieldId;
 use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
@@ -24,6 +26,7 @@ use crate::settings::eeschema_settings::new_eeschema_settings;
 use crate::settings::layer_ids::*;
 use crate::settings::settings_manager::SettingsManager;
 
+use super::resolve::FieldOwner;
 use super::{
     Connectivity, EeschemaDrawingDefaults, NetClassStyle, PageSizeSelect, PlotContext, ProjectInfo, SchPlotOpts, SchRenderSettings,
     SchematicSettings, plot_screen,
@@ -99,22 +102,27 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let schematic = match &project {
+    let (schematic, top_level_names) = match &project {
         Some(project) => {
             let dir = project_file.parent().unwrap_or(Path::new(""));
             let json = std::fs::read_to_string(&project_file).unwrap_or_default();
             let sheets = project_top_level_sheets(&json, dir, &project.name);
-            let named = sheets.iter().any(|sheet| dir.join(&sheet.file_name) == root_file);
-            let files: Vec<(PathBuf, crate::kiid::Kiid)> = if sheets.len() > 1 && named {
-                sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.exists()).collect()
+            let named = sheets.iter().find(|sheet| dir.join(&sheet.file_name) == root_file);
+            let (files, names): (Vec<(PathBuf, crate::kiid::Kiid)>, Vec<String>) = if sheets.len() > 1 && named.is_some() {
+                sheets
+                    .iter()
+                    .filter(|sheet| dir.join(&sheet.file_name).exists())
+                    .map(|sheet| ((dir.join(&sheet.file_name), sheet.uuid), sheet.name.clone()))
+                    .unzip()
             } else {
-                vec![(root_file.clone(), crate::kiid::Kiid::NIL)]
+                let name = named.map(|sheet| sheet.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
+                (vec![(root_file.clone(), crate::kiid::Kiid::NIL)], vec![name])
             };
-            load_top_level_sheets(&files, &project.name)
+            (load_top_level_sheets(&files, &project.name), names)
         }
-        None => load_schematic(&root_file, ""),
-    }
-    .map_err(SchPlotError::Load)?;
+        None => (load_schematic(&root_file, ""), vec!["Root".to_string()]),
+    };
+    let schematic = schematic.map_err(SchPlotError::Load)?;
 
     let settings_dir = user_settings_dir();
     let (app_defaults, app_font) = eeschema_defaults(settings_dir.as_deref());
@@ -134,6 +142,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         root_file: root_file.clone(),
         subpart_id_separator: subpart("subpart_id_separator").unwrap_or(0),
         subpart_first_id: subpart("subpart_first_id").unwrap_or('A' as u32),
+        top_level_names,
     };
 
     let variant = if !plot.variant.is_empty() { plot.variant.clone() } else { plot.variant_names.first().cloned().unwrap_or_default() };
@@ -271,10 +280,7 @@ impl SchPlotSession {
         context.page_number = sheet.page_number.clone();
         context.sheet_count = self.schematic.hierarchy.len() as i32;
         context.file_name = self.schematic.screens[sheet.screen].file.to_string_lossy().into_owned();
-        context.sheet_name = match ctx.prefix_sheet(sheet.path.0.len()) {
-            Some(item) => item.name().to_string(),
-            None => String::new(),
-        };
+        context.sheet_name = ctx.sheet_name(sheet.path.0.len());
         context.sheet_path = ctx.path_human_readable();
         context.variant_name = self.opts.variant.clone();
         context.is_first_page = sheet.virtual_page_number == 1;
@@ -378,6 +384,82 @@ impl SchPlotSession {
     }
 }
 
+/// The shown text of the `SHEET_NAME` field of the sheet that ends the path prefix of length `len`.
+fn sheet_shown_name(ctx: &PlotContext, len: usize) -> String {
+    match ctx.prefix_sheet(len) {
+        Some(sheet) => sheet
+            .fields
+            .iter()
+            .find(|field| field.id == FieldId::SheetName)
+            .map(|field| ctx.field_shown_text(field, FieldOwner::Sheet(sheet), false, 0))
+            .unwrap_or_default(),
+        None => ctx.sheet_name(len),
+    }
+}
+
+impl SchPlotSession {
+    fn setup_plot_page_pdf(&self, plotter: &mut PdfPlotter, actual_page: &ds::PageInfo) {
+        let (plot_page, scale) = self.plot_page(actual_page);
+        plotter.set_page_settings(page_settings(&plot_page));
+        plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
+    }
+
+    /// `SCH_PLOTTER::createPDFFile`, returning the file contents.
+    pub fn plot_pdf(&self, file: &Path) -> Vec<u8> {
+        let mut plotter = PdfPlotter::new();
+        plotter.set_render_settings(self.render.base.clone());
+        plotter.set_color_mode(!self.opts.black_and_white);
+        plotter.base.creator = "Eeschema-PDF".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        let root_screen = &self.schematic.screens[self.schematic.top_levels[0].screen].screen;
+        plotter.base.title = self.context(0).expand_project_text(&root_screen.title_block.title);
+        plotter.creation_date = pdf_date(unix_seconds());
+        for (i, index) in self.plot_sheets().into_iter().enumerate() {
+            let ctx = self.context(index);
+            let len = ctx.sheet().path.0.len();
+            let sheet_name = sheet_shown_name(&ctx, len);
+            if self.opts.pdf_metadata {
+                if let Some(author) = ctx.schematic_text_var("AUTHOR") {
+                    plotter.base.author = author;
+                }
+                if let Some(subject) = ctx.schematic_text_var("SUBJECT") {
+                    plotter.base.subject = subject;
+                }
+            }
+            let actual_page = screen_page(ctx.screen());
+            if i == 0 {
+                self.setup_plot_page_pdf(&mut plotter, &actual_page);
+                plotter.start_plot_named(&ctx.sheet().page_number, &sheet_name);
+            } else {
+                plotter.close_page();
+                self.setup_plot_page_pdf(&mut plotter, &actual_page);
+                let parent_len = if len > 1 { len - 1 } else { len };
+                let parent_number = ctx.prefix_entry(parent_len).map(|entry| entry.page_number.clone()).unwrap_or_default();
+                plotter.start_page(&ctx.sheet().page_number, &sheet_name, &parent_number, &sheet_shown_name(&ctx, parent_len));
+            }
+            if self.opts.use_background_color && plotter.color_mode() {
+                plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
+                let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
+                plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
+            }
+            if self.opts.plot_drawing_sheet {
+                self.plot_sheet_frame(&mut plotter, &ctx, &actual_page);
+            }
+            plot_screen(&mut plotter, &ctx);
+        }
+        plotter.end_plot();
+        std::mem::take(&mut plotter.output)
+    }
+}
+
+/// `fmt::format( "D:{:%Y:%m:%d:%H:%M:%S}", tm )`, in UTC.
+fn pdf_date(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let second_of_day = seconds.rem_euclid(86_400);
+    let (year, month, day) = crate::drawing_sheet::civil_from_days(days);
+    format!("D:{year:04}:{month:02}:{day:02}:{:02}:{:02}:{:02}", second_of_day / 3600, second_of_day / 60 % 60, second_of_day % 60)
+}
+
 fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
@@ -407,6 +489,16 @@ pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), Sc
         std::path::absolute(&output).unwrap_or_else(|_| PathBuf::from(&output))
     };
     let mut written = Vec::new();
+    if job.plot.plot_format == SchPlotFormat::Pdf {
+        let file = if output.is_empty() { session.project.root_file.with_extension("pdf") } else { output_dir.clone() };
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| SchPlotError::Write { file: parent.to_path_buf(), error })?;
+        }
+        let data = session.plot_pdf(&file);
+        std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+        written.push(file);
+        return Ok((written, session.errors));
+    }
     let (extension, plot_one): (&str, fn(&SchPlotSession, usize, &Path) -> Vec<u8>) = match job.plot.plot_format {
         SchPlotFormat::Svg => ("svg", SchPlotSession::plot_one_sheet_svg),
         SchPlotFormat::Post => ("ps", SchPlotSession::plot_one_sheet_ps),

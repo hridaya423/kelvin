@@ -26,11 +26,20 @@ pub struct ProjectInfo {
     pub root_file: PathBuf,
     pub subpart_id_separator: u32,
     pub subpart_first_id: u32,
+    /// The name of each top-level sheet, by `Schematic::top_levels` index, as `LoadSchematic` sets it.
+    pub top_level_names: Vec<String>,
 }
 
 impl Default for ProjectInfo {
     fn default() -> ProjectInfo {
-        ProjectInfo { name: String::new(), text_vars: BTreeMap::new(), root_file: PathBuf::new(), subpart_id_separator: 0, subpart_first_id: 'A' as u32 }
+        ProjectInfo {
+            name: String::new(),
+            text_vars: BTreeMap::new(),
+            root_file: PathBuf::new(),
+            subpart_id_separator: 0,
+            subpart_first_id: 'A' as u32,
+            top_level_names: Vec::new(),
+        }
     }
 }
 
@@ -184,10 +193,7 @@ impl PlotContext<'_> {
             "#" => self.sheet().page_number.clone(),
             "##" => self.schematic.hierarchy.len().to_string(),
             "SHEETPATH" => self.path_human_readable(),
-            "SHEETNAME" => {
-                let len = self.sheet().path.0.len();
-                self.prefix_sheet(len).map(|sheet| sheet.name().to_string()).unwrap_or_default()
-            }
+            "SHEETNAME" => self.sheet_name(self.sheet().path.0.len()),
             "FILENAME" => self.project.root_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             "FILEPATH" => self.project.root_file.to_string_lossy().into_owned(),
             "PROJECTNAME" => self.project.name.clone(),
@@ -202,6 +208,27 @@ impl PlotContext<'_> {
         };
         *token = value;
         true
+    }
+
+    /// `SCH_SHEET::GetName` of the sheet that ends the path prefix of length `len`.
+    pub fn sheet_name(&self, len: usize) -> String {
+        if let Some(sheet) = self.prefix_sheet(len) {
+            return sheet.name().to_string();
+        }
+        let top = self.sheet().path.0.first().and_then(|uuid| self.schematic.top_levels.iter().position(|top| top.uuid == *uuid));
+        top.and_then(|index| self.project.top_level_names.get(index)).cloned().unwrap_or_default()
+    }
+
+    /// `SCHEMATIC::ResolveTextVar( &CurrentSheet(), token, 0 )`.
+    pub fn schematic_text_var(&self, token: &str) -> Option<String> {
+        let mut token = token.to_string();
+        self.schematic_var(&mut token).then_some(token)
+    }
+
+    /// `ExpandTextVars( aSource, &Project() )`.
+    pub fn expand_project_text(&self, text: &str) -> String {
+        let resolver = |token: &mut String| project_var(self.project, token);
+        expand_text_vars(text, Some(&resolver), ExpandFlags::default(), 0)
     }
 
     /// The text variables of an item on the current sheet: `SCH_SHEET::ResolveTextVar` of `aPath->Last()`.

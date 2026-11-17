@@ -3,11 +3,11 @@
 use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::plot::Plotter;
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind};
 use crate::sch::symbol::{Symbol, Transform};
 use crate::settings::layer_ids::*;
 
-use super::bbox::symbol_body_bbox;
+use super::bbox::{symbol_bbox, symbol_body_bbox};
 use super::field::plot_field;
 use super::pin::{PlotPin, plot_pin};
 use super::resolve::FieldOwner;
@@ -109,7 +109,24 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
     if dnp {
         plot_dnp(plotter, symbol, lib, ctx);
     }
+    let bbox = symbol_bbox(symbol, Some(lib), plot.unit, ctx);
+    if ctx.opts.pdf_property_popups {
+        let mut properties = Vec::new();
+        for field in &symbol.fields {
+            let text = ctx.field_shown_text(field, FieldOwner::Symbol(symbol), false, 0);
+            if !text.is_empty() {
+                properties.push(format!("!{} = {}", field.display_name(), text));
+            }
+        }
+        if !lib.keywords.is_empty() {
+            properties.push(format!("!Keywords = {}", lib.keywords));
+        }
+        plotter.hyperlink_menu(bbox, &properties);
+    }
     plotter.end_block(None);
+    if lib.power == PowerKind::Normal {
+        plotter.bookmark(bbox, &ctx.symbol_ref(symbol, false), "Symbols");
+    }
 }
 
 /// The second plot of an overlapping symbol's fields and pins in `SCH_SCREEN::Plot`.

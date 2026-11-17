@@ -8,7 +8,7 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 
 - The reader is a port of KiCad's token-stream parser (`PCB_IO_KICAD_SEXPR_PARSER`) on a port of `DSNLEXER`, not a walk over `sexpr::parse`. Reason: KiCad's lexer is line-based and byte-based (escapes, comment lines, `|` bars in embedded files), and the parser's behaviour depends on token kinds. A token stream also keeps the 84 MB board fast.
 - Footprint children hold absolute board coordinates, as in KiCad. The writer converts back with a port of `RotatePoint` (`out::fp_xy`). This matches KiCad's load-and-save rounding. Points are the exception: KiCad parses them with no parent, so their position is kept as written.
-- Each item family is one file that holds its model, its parser (`impl Parser`) and its writer (`impl Out`): `shape.rs`, `text.rs`, `pad.rs`, `padstack.rs`, `track.rs`, `zone.rs`, `group.rs`, `point.rs`, `embedded.rs`, `footprint.rs`, `board.rs`, `setup.rs`, `page.rs`, `plot.rs`.
+- Each item family is one file that holds its model, its parser (`impl Parser`) and its writer (`impl Out`): `shape.rs`, `text.rs`, `textbox.rs`, `table.rs`, `dimension.rs`, `target.rs`, `image.rs`, `barcode.rs`, `pad.rs`, `padstack.rs`, `track.rs`, `zone.rs`, `group.rs`, `generator.rs`, `point.rs`, `embedded.rs`, `footprint.rs`, `footprint_variant.rs`, `board.rs`, `setup.rs`, `page.rs`, `plot.rs`.
 - The writer sorts items with ports of KiCad's comparators. The model keeps file order.
   - A comparator that ends in a pointer compare (`BOARD_ITEM::ptr_cmp`, `cmp_tracks`, `cmp_points`, `FOOTPRINT::cmp_drawings`) never finds two items equal, so it becomes `sort::stable_sort_by_less`; file order stands in for pointer order.
   - `BOARD::cmp_drawings` can return equal for two identical shapes, and the `std::set` then drops one. It becomes `sort::ordered_set_by_less`.
@@ -44,15 +44,21 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - `format_internal_units` uses integer arithmetic. It is exact: see the test `internal_units_match_the_float_formatting`.
 - Dimension text uses '.' as the decimal separator. KiCad uses the locale's separator: `video.kicad_pcb` holds "20,5740 mm" from its author's locale, and kicad-cli on this machine re-saves it as "20.5740 mm". The port's output equals that re-save byte for byte (`D:/kelvin/oracle/upgrade/pcb-io/probe/video`).
 - Footprint text keeps its render cache through the footprint-relative angle fix-up. KiCad clears it there and regenerates it on save; for a file that KiCad 10 wrote, the regenerated cache equals the stored one.
+- Board drawings are ordered as MSVC's `std::set` orders them (`sort::ordered_set_by_less`, a red-black tree insert). `EDA_SHAPE::Compare` has a 2 nm tolerance, so it is not a strict weak order, and a sort gives another order for near-coincident shapes (`reverse_via.kicad_pcb`). libstdc++ and libc++ take another path only when an item is equivalent to a node on the search path but not a duplicate.
+- Targets (`target.rs`), text boxes (`textbox.rs`), tables (`table.rs`, cells reuse the text box reader and writer), reference images (`image.rs`), barcodes (`barcode.rs`), footprint variants (`footprint_variant.rs`).
+  - A reference image keeps its base64 text, as KiCad writes back the bytes it read. The reader checks only that the text is base64; KiCad also decodes the image with wxImage and rejects an image that does not decode.
+  - A barcode keeps only the parameters that the file holds. `AssembleBarcode` builds the symbol polygons, which the file does not hold; it is not ported.
+  - Images, barcodes and footprint variants are read in footprints too. Text boxes and tables in footprints are still errors: no corpus file has one, and a footprint text box needs `PCB_TEXTBOX::Rotate`, which turns a polygon back into a rectangle at a cardinal angle.
+- The gate compares a current-version file that differs from its source with the kicad-cli re-save too ("identical to the kicad-cli re-save only"). Many qa files are hand-edited at version 20260206, so the file itself is not what KiCad writes.
 
 ## Remaining
 
-- Text boxes, tables, images, barcodes, targets, footprint variants. A file with one of these is an error for now. None is in `demos/`.
-- Render-cache regeneration for outline fonts: needs a font engine. Three demo boards differ only inside render caches (checked by stripping the caches from both sides).
+- Text boxes and tables inside footprints (see above).
+- Render-cache regeneration for outline fonts: needs a font engine. Three demo boards and two qa boards differ only inside render caches (checked by stripping the caches from both sides).
+- Net propagation on load: kicad-cli's `LoadBoard` builds connectivity, and `RecalculateRatsnest` calls `PropagateNets`, which can change a track's or via's net. `issue25670` (a via moves from SIG to NET8) and `VCU118` (segments move from VCC1V2_FPGA to GND) differ for this reason. It belongs to the connectivity stream.
 - `FootprintSave` resets the orientation and flips a back-side footprint. Not ported yet.
 - `ROUNDRECT` with a radius above 0, for a rect rotated by a non-cardinal angle.
 - The 3 files that the raw S-expression parser rejects.
-- `qa/data/pcbnew` gate run.
 
 ## Gate numbers
 
@@ -63,4 +69,11 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
   - `complex_hierarchy.kicad_pcb`: KiCad's random teardrop-zone order.
   - `jetson-agx-thor-baseboard.kicad_pcb`, `RoyalBlue54L-Feather.kicad_pcb`, `tinytapeout-demo.kicad_pcb`: only inside outline-font render caches, which KiCad 10 regenerates.
   - `video.kicad_pcb`: the locale's decimal separator in dimension text; equal to kicad-cli's re-save on this machine.
+- `demos/` at 61d276f (after the red-black tree order): 309 identical, 1 identical to the re-save only (`video`), 4 different (the same four as at da22e0e), 0 errors.
+- `qa/data/pcbnew` at 27743bc: 228 identical, 37 identical to the re-save only, 1 rejected by both (`plugins/fakeboard`: kicad-cli crashes, the port reports "Expecting '('"), 7 different, 13 errors (image 6, gr_text_box 5, target 1, footprint variant 1). The 7 differences:
+  - `teardrop_spike`, `issue25580`: KiCad's random teardrop-zone order (the same lines in another order).
+  - `issue25670`, `VCU118`: net propagation on load.
+  - `issue22475`, `issue14549`: only inside render caches.
+  - `reverse_via`: the `std::set` order, fixed at 61d276f.
+- After 7ed986d, filtered runs: every file that was an error at 27743bc passes. `issue7567`, `incorrect_text_mirroring_drc`, `issue24442`, `topology_mismatch`, `keepout_no_clearance`, `group_and_image`, `group_and_image_formatted`, `reference_images_load_save`, `stonehenge`, `variant_test` are identical; `textbox-border`, `api_kitchen_sink`, `issue24525` equal the kicad-cli re-save.
 - Release timing, `jetson-agx-thor-baseboard.kicad_pcb` (84 MB): parse 1.2–2.3 s, write 5.8–8.6 s at da22e0e, varying with the machine's load. `vme-wren.kicad_pcb` (70 MB): parse 0.7–0.9 s, write 1.9–2.3 s.

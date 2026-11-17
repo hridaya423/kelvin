@@ -94,6 +94,29 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   margins (`pcb/pad_margins.rs`) skip the DRC-rule overrides: no gate board has custom rules for them.
 - IPC-2581 compress: `export/archive.rs` writes the zip (deflate from `flate2`, which `png` already pulled into
   `Cargo.lock`; MIT/Apache-2.0). The gate unzips both archives and compares the entries.
+- Project design settings: `BOARD::SetProject` loads the `.kicad_pro` design settings unless the board file set
+  `m_LegacyDesignSettingsLoaded` (the pre-6 `setup` tokens and `max_error`; `pcb/setup.rs` `LEGACY_DESIGN_SETTINGS`).
+  `get_board` in `export/jobs.rs` ports the one value the exporters use, `rules.max_error` (interf_u sets 0.01 mm,
+  which gives its pad circles 24 segments, not 32). This changes every exporter that reads `design.max_error`.
+- ODB++ (`export/odb/`): KiCad is not deterministic. `InitFeatureData` stable-sorts the items of a net by
+  (footprint pointer, type), and symbols, attribute names and texts are numbered on first use. Kelvin uses
+  footprint index order. The gate (`canonical_odb_features`) resolves `$n`, `@n` and `&n` to their text and sorts
+  the records; `mask_odb_feature_ids` masks the `FID` numbers in `eda/data`; `misc/info` dates are masked.
+- ODB++ messages: every KiCad message is `wxLogError` or `wxLogWarning`, which kicad-cli does not print, and the
+  exit code stays 0 (issue4257 and others: "Failed to get board outline" in KiCad's code, empty stderr, exit 0).
+  Kelvin writes nothing for them.
+- ODB++ legal names: `wxString::ToStdString` gives UTF-8 bytes here (`100µF` becomes `100__F`), so net and entity
+  names map each byte; component names map each UTF-16 unit (`wxString` on Windows).
+- ODB++ archive: directory entries are stored, method 0, external attribute 0x10, in the order of a Windows
+  directory walk (names sorted as upper case per directory). The tgz entries get the prefix `odb/`; the gate compares
+  tgz contents only (tar headers carry the user name).
+- ODB++ stephdr keys come from an `unordered_map`; Kelvin writes the order that the oracle shows.
+- Dimension geometry (`pcb/dimension_geom.rs`): `updateGeometry` of the five kinds, `GetShapes`, `GetBoundingBox`.
+  ODB++ draws the lines and circles; stats copper area takes them (as `TransformShapeToPolygon` does, no text);
+  `FOOTPRINT::GetBoundingBox` includes dimensions and points. `Dimension::rotate` and `mirror_top_bottom` port
+  `Rotate` and `Mirror`; `flip_footprint` now flips zones, dimensions and points.
+- Text boxes (`pcb/textbox_geom.rs`): `GetCornersInSequence`, `GetDrawPos`, `GetShownText` (word wrap). ODB++
+  draws the text through the multiline branch, as KiCad does for every text box.
 - The compare gate runs the oracle for any case without a `.done` file, so a plain `fab-export-compare` can start
   kicad-cli on jetson (over 900 s for one IPC-2581 or ODB++ case, so it times out).
 
@@ -165,7 +188,10 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   the output: text boxes (text and border, in packages and layer features), dimensions and targets (KiCad skips
   them too), and the bounding hull of text boxes, dimensions, tables and barcodes. `FOOTPRINT::Flip` of the
   package copy does not flip footprint zones.
-- ODB++: not started.
+- ODB++: ported (`export/odb/`, 10 files). Not ported: barcodes (zint), tables (borders and cell text), targets
+  (KiCad skips them too), knockout text boxes, hatched fills, the `--check-zones` refill, and the legacy drill-name
+  matching. Outline-font text with a missing font (RoyalBlue54L uses Ubuntu Sans, which this machine lacks) differs
+  by 1 in the last digit and in a few points: that is the outline font fallback, not the ODB++ code.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
   with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →

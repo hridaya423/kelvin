@@ -117,6 +117,18 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   `Rotate` and `Mirror`; `flip_footprint` now flips zones, dimensions and points.
 - Text boxes (`pcb/textbox_geom.rs`): `GetCornersInSequence`, `GetDrawPos`, `GetShownText` (word wrap). ODB++
   draws the text through the multiline branch, as KiCad does for every text box.
+- IPC-2581 `NOREF_` names: a footprint without a reference is named from the first 8 characters of its UUID. A file
+  UUID that is not a valid UUID (the QA files use `0-0-0-0-000000000500`) makes `KIID` take a random one, so KiCad's
+  three runs give three names. The gate masks `NOREF_` plus 8 hex digits.
+- IPC-2581 `URECT` entries: `hash_fp_item( REL_COORD )` turns a footprint rectangle back by the footprint rotation,
+  so one footprint at 0° and at 90° gives one entry, whose width and height come from whichever footprint KiCad met
+  first (heap order). Evidence: `complex_hierarchy` `compress` matched Kelvin while `default` did not. The gate
+  writes the smaller side of a `UserSpecial` `RectRound` as its width.
+- `VECTOR2I / 2` in KiCad divides by `double` and rounds (`KiROUND`), it does not truncate. The IPC-2581 hole circle
+  and the stats hole shape now use it (stats calls `dev`'s `Pad::effective_hole_shape`).
+- IPC-2581 stackup: KiCad writes `GetThickness()` (sublayer 0) for every sublayer of a dielectric.
+- Gate refusal cases: on `basic_test` only, each command gets wrong option values, an unknown option and a missing
+  board. The gate compares the exit code, stdout and stderr (CRLF as LF) and checks that no file is written.
 - The compare gate runs the oracle for any case without a `.done` file, so a plain `fab-export-compare` can start
   kicad-cli on jetson (over 900 s for one IPC-2581 or ODB++ case, so it times out).
 

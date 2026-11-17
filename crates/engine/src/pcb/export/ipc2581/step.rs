@@ -181,7 +181,7 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_padstack_for_via(pad_node, via, &flash);
         self.add_location_node(pad_node, via.pos.x as f64, via.pos.y as f64);
         let mut dummy = Pad::new(V2::ZERO, self.board.copper_layer_count);
-        let hole = via.drill_value();
+        let hole = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
         dummy.padstack.drill.size = V2::new(hole, hole);
         dummy.pos = via.pos;
         let width = via.width(layer);
@@ -255,7 +255,7 @@ impl<'a> Ipc2581Writer<'a> {
         self.last_padstack = Some(def);
         self.add_attribute(def, "name", &name);
         self.ensure_backdrill_specs(&name, &via.padstack);
-        let drill = via.drill_value();
+        let drill = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
         let hole = self.append_node(def, "PadstackHoleDef");
         self.add_attribute(hole, "name", &format!("PH{drill}"));
         let diameter = self.float_val(self.scale * drill as f64);

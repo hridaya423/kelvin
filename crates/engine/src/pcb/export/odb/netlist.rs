@@ -59,7 +59,7 @@ fn init_via_net_points(board: &Board, records: &mut BTreeMap<i32, Vec<NetRecord>
             netname: net_name(board, code),
             side,
             hole: true,
-            drill_radius: via.drill_value(),
+            drill_radius: via.drill_value(&board.legacy, board.net_name(via.net)),
             is_via: true,
             x_location: via.pos.x,
             y_location: -via.pos.y,

@@ -75,7 +75,7 @@ impl Odb<'_> {
 
     fn add_via_drill_hole(&self, features: &mut FeaturesManager, via: &Via, layer: PcbLayerId) {
         let mut pad = Pad::new(V2::ZERO, self.board.copper_layer_count);
-        let hole = via.drill_value();
+        let hole = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
         pad.pos = via.pos;
         pad.padstack.copper_layer_mut(F_CU).shape.size = V2::new(hole, hole);
         let expansion = boardless_mask_expansion(&pad, layer);

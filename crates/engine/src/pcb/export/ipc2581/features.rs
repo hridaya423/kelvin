@@ -390,7 +390,7 @@ impl Ipc2581Writer<'_> {
                     HoleItem::Via(index) => {
                         let BoardTrack::Via(via) = &board.tracks[index] else { unreachable!("a drill item is a via") };
                         let flash = self.via_flash(index);
-                        (self.via_padstack_key(via, flash), via.net, via.drill_value(), "VIA", via.pos)
+                        (self.via_padstack_key(via, flash), via.net, via.drill_value(&self.board.legacy, self.board.net_name(via.net)), "VIA", via.pos)
                     }
                     HoleItem::Pad(fi, pi) => {
                         let fp = &board.footprints[fi];
@@ -468,7 +468,7 @@ impl Ipc2581Writer<'_> {
             let set = self.append_node(layer_node, "Set");
             for &index in vias {
                 let BoardTrack::Via(via) = &board.tracks[index] else { continue };
-                let radius = if hole { ki_round(via.drill_value() as f64 / 2.0) } else { ki_round(via.width(first) as f64 / 2.0) };
+                let radius = if hole { ki_round(via.drill_value(&self.board.legacy, self.board.net_name(via.net)) as f64 / 2.0) } else { ki_round(via.width(first) as f64 / 2.0) };
                 let shape = circle_shape(crate::geom::V2::ZERO, crate::geom::V2::new(radius, 0));
                 let pad = self.append_node(set, "Pad");
                 let flash = self.via_flash(index);

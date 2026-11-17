@@ -199,7 +199,7 @@ pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i
 
 /// `hash_fp_item` of a `PCB_VIA`. `flash_layer` answers `PCB_VIA::FlashLayer` for the via.
 pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> bool) -> String {
-    let mut key = format!("via {} {} {}", via.drill_value(), via.top_layer().0, via.bottom_layer().0);
+    let mut key = format!("via {} {} {}", via.drill_value(&board.legacy, board.net_name(via.net)), via.top_layer().0, via.bottom_layer().0);
     for layer in via.board_layer_set(board).seq() {
         let _ = write!(key, " {} {}", via.width(layer), flash_layer(layer));
     }

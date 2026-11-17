@@ -136,9 +136,9 @@ impl Odb<'_> {
                         }
                         tools.add_drill_tool(&units, "NON_PLATED", diameter, "BLIND");
                     } else if is_non_plated {
-                        tools.add_drill_tool(&units, "NON_PLATED", via.drill_value(), "STANDARD");
+                        tools.add_drill_tool(&units, "NON_PLATED", via.drill_value(&board.legacy, board.net_name(via.net)), "STANDARD");
                     } else {
-                        tools.add_drill_tool(&units, "VIA", via.drill_value(), "STANDARD");
+                        tools.add_drill_tool(&units, "VIA", via.drill_value(&board.legacy, board.net_name(via.net)), "STANDARD");
                     }
                     entity.items.entry(via.net.max(0)).or_default().push(item);
                 }

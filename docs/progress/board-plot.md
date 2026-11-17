@@ -49,7 +49,10 @@ The drill map is left to fab-export.
 - `pcb export gerber` (singular) is not a KiCad 10 command. `kicad/kicad_cli.cpp` registers only
   `PCB_EXPORT_GERBERS_COMMAND`; `PCB_EXPORT_GERBER_COMMAND` exists only as its base class. Kelvin therefore has
   `pcb export gerbers` only.
-- Gerber gate on the demos, run once on the merge of `origin/dev` (`3aef9df`), 19 demo boards (`D:/kelvin/tmp/bp-gbr.txt`):
+- Merged `dev-next` (`f50da3c`); `311622f` moves the plot to `Via::drill_value(legacy, net_name)` of pcb-io-2.
+  `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `311622f`: 760 passed, 0 failed.
+- Gerber gate on the demos at `311622f`, 19 demo boards (`D:/kelvin/tmp/bp-gbr3.txt`), the same files as on the merge of
+  `origin/dev` (`3aef9df`):
 
 | Case | Equal | Different | Causes |
 | --- | --- | --- | --- |
@@ -76,7 +79,8 @@ The drill map is left to fab-export.
 - Footprint SVG: equal on the 7 libraries. Footprints with a position or orientation other than zero are `todo!`.
 - `GenerateLayerPoly` (mask minimum width, clipped silk) compiles, with `DisableArcRadiusCorrection`. No demo board reaches it,
   so no gate checks it yet.
-- Text boxes: knockout and non-cardinal angles are `todo!`. Tables, barcodes, hatched shapes, the DNP cross-out of a
+- Tables: `2da3b64` ports the cell text and `PCB_TABLE::DrawBorders`; not compiled or gated yet (api_kitchen_sink).
+- Text boxes: knockout and non-cardinal angles are `todo!`. Barcodes, hatched shapes, the DNP cross-out of a
   footprint without a courtyard: `todo!` where they occur.
 - The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project text
   variables yet (`project->ApplyTextVars`).
@@ -84,6 +88,9 @@ The drill map is left to fab-export.
 - Outline fonts: tinytapeout-demo uses "Liberation Mono" and "FreeMono", which this machine lacks. KiCad's fontconfig
   substitutes Courier New through `30-metric-aliases.conf` and `40-nonlatin.conf`; `font/fontconfig.rs` only has the
   60-latin preference lists and falls back to sans-serif. That is a font-module fix.
+- Hinting belongs to the stream font-hinting (branch `t3/font-hinting`), which also ports the fontconfig alias rules for
+  tinytapeout-demo. Barcodes belong to the stream barcode (`t3/implement-barcode-export`); after its merge, port `PlotBarCode`
+  and the barcode bounding box here.
 - vme-wren `.gbrjob`: `TrackToRegion` and `RegionToRegion` are 0.1 mm in KiCad from the custom rule `clearance_under_fpga`
   (`intersectsArea`) in `vme-wren.kicad_dru`. That needs the DRC engine (see Decisions).
 - fab-compare (the second, independent Gerber comparison): script `D:/kelvin/tmp/fabcmp.sh`, not run yet.

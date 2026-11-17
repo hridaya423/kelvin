@@ -145,7 +145,8 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
 
 /// The top-level items of a board text, each with its first line's indentation: `BOARD_ITEM::ptr_cmp` ends in a
 /// pointer compare for items with the same type, layers and uuid, and KiCad's order then follows heap addresses. The
-/// texts count as equal when they hold the same items and only footprints and zones stand in another order.
+/// texts count as equal when they hold the same items and only footprints, zones, and tracks stand in another order. An
+/// item that the file gives no uuid gets a random one on load, which orders it at random.
 fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     let blocks = |text: &str| -> Vec<String> {
         let mut blocks: Vec<String> = Vec::new();
@@ -161,7 +162,7 @@ fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     if want.len() != got.len() {
         return false;
     }
-    let reordered = |block: &String| block.starts_with("\t(footprint ") || block.starts_with("\t(zone");
+    let reordered = |block: &String| ["	(footprint ", "	(zone", "	(segment", "	(via", "	(arc"].iter().any(|kind| block.starts_with(kind));
     for (a, b) in want.iter().zip(&got) {
         if a != b && !(reordered(a) && reordered(b)) {
             return false;

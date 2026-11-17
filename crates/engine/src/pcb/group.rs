@@ -37,6 +37,31 @@ impl Group {
     }
 }
 
+impl super::board::Board {
+    /// The items for which the parent-group part of `BOARD_ITEM::IsLocked` holds: every member, at any depth, of a
+    /// locked group or tuning pattern of the board or of a footprint. KiCad's writer prints `IsLocked()`, so it
+    /// saves these items locked.
+    pub fn group_locked_items(&self) -> HashSet<Kiid> {
+        let owners = self.groups.iter().map(|group| (group.uuid, group.locked, &group.members));
+        let owners = owners.chain(self.generators.iter().map(|generator| (generator.uuid, generator.locked, &generator.members)));
+        let footprint_groups = self.footprints.iter().flat_map(|footprint| &footprint.groups);
+        let owners: Vec<(Kiid, bool, &Vec<Kiid>)> =
+            owners.chain(footprint_groups.map(|group| (group.uuid, group.locked, &group.members))).collect();
+        let mut locked = HashSet::new();
+        loop {
+            let before = locked.len();
+            for (uuid, own, members) in &owners {
+                if *own || locked.contains(uuid) {
+                    locked.extend(members.iter().copied());
+                }
+            }
+            if locked.len() == before {
+                return locked;
+            }
+        }
+    }
+}
+
 /// `resolveGroups` for the groups and generators of one owner, groups first. `scope` holds the uuids of the owner's
 /// other items. An item joins one group: a later group takes it from an earlier one, as `EDA_GROUP::AddItem` does.
 pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope: &HashSet<Kiid>) {
@@ -155,7 +180,7 @@ impl Out<'_> {
         }
         self.print(&format!("(group {}", quote(&group.name)));
         self.format_uuid(&group.uuid);
-        if group.locked {
+        if group.locked || self.group_locked.contains(&group.uuid) {
             self.format_bool("locked", true);
         }
         if let Some(lib_id) = &group.lib_id {

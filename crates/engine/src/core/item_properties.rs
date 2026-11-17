@@ -10,7 +10,7 @@ use crate::properties::symbol_view::Owner;
 use crate::properties::value::Rgba;
 use crate::kiid::Kiid;
 use crate::properties::walk::{walk_drawing, walk_footprint, walk_sch_item};
-use crate::properties::{self, Choices, Cx, Display, ItemMut, PropError, Property, Value, ValueKind};
+use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, PropError, Property, Value, ValueKind};
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;

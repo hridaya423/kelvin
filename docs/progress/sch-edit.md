@@ -124,6 +124,9 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 | `SCH_EDIT_TOOL::SetAttribute` | `item.set_attribute` with `ids`, `attribute`, and no `value` (the toggle rule) | Not needed. |
 | `SCH_EDIT_TOOL::EditField`, `DIALOG_FIELD_PROPERTIES` | `field.set` with `id`, `field`, `text`, `at`, `visible` when the dialog closes with OK | Not needed. |
 | Unit menu, `SCH_EDIT_TOOL::CycleBodyStyle` | `symbol.set_unit` with `id`, `unit`, and `swap` from the "unit already placed" dialog; `symbol.set_body_style` with `id` and no `body_style` for the cycle | Not needed. |
+| `SCH_ALIGN_TOOL` (six align actions) | `item.align` with `ids`, `edge`, and `target` set to the item under the cursor | Not needed. |
+| `SCH_EDIT_TOOL::Swap` | `item.swap` with `ids` in selection order; during a move, the loop calls it inside the move's batch | Not needed. |
+| `SCH_EDIT_TOOL::RepeatDrawItem` | `item.repeat` with the ids of the last drawn items, `dx`, `dy`, and `increment` from the user settings | Not needed. |
 | `SCH_EDIT_TOOL::ChangeTextType`, `EditPageNumber`, `CleanupSheetPins` | `label.convert` with `ids`, `kind`; `sheet.set_page_number` with `id`, `page`; `sheet.cleanup_pins` with `id` after the question | Not needed. |
 | `DIALOG_ANNOTATE` | `schematic.annotate` with the dialog's options; `annotation.clear` for the clear button; the query `annotation.check` for the message list | Not needed. |
 | `SCH_MOVE_TOOL` (move) | `item.move` with `ids`, `dx`, `dy` when the move ends | The moved items at the cursor offset. Drag is not ported. |

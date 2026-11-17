@@ -3,7 +3,9 @@ pub mod commands;
 pub mod commit;
 pub mod design;
 mod pcb_commit;
+mod pcb_edit;
 pub mod pcb_item;
+pub mod pcb_transform;
 pub mod queries;
 pub mod sch_item;
 #[cfg(test)]

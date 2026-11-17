@@ -172,7 +172,7 @@ pub fn move_item(item: &mut BoardItem, delta: V2) {
 }
 
 /// `FOOTPRINT::Move`, which is `SetPosition` of the moved position.
-fn move_footprint(footprint: &mut Footprint, delta: V2) {
+pub(super) fn move_footprint(footprint: &mut Footprint, delta: V2) {
     if delta == V2::ZERO {
         return;
     }
@@ -235,7 +235,7 @@ fn move_zone(zone: &mut Zone, delta: V2) {
 }
 
 /// `EDA_TEXT::Offset`: the render cache moves with the text.
-fn offset(text: &mut EdaText, delta: V2) {
+pub(super) fn offset(text: &mut EdaText, delta: V2) {
     if delta == V2::ZERO {
         return;
     }

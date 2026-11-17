@@ -96,7 +96,6 @@ impl<'a> Netlist<'a> {
                 let text = exporter.write_netlist(options);
                 if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
             }
-            other => Err(format!("the {other:?} netlist format is not ported yet")),
         }
     }
 

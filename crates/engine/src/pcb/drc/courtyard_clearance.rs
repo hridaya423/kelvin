@@ -109,7 +109,7 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
                 check_back |= passes(eval(run, a, b, B_CU));
                 check_back |= passes(eval(run, b, a, B_CU));
             }
-            let mut test_pads_against_courtyards = |run: &mut DrcRun, pads_of: usize, courtyard_of: usize| {
+            let test_pads_against_courtyards = |run: &mut DrcRun, pads_of: usize, courtyard_of: usize| {
                 for (p, pad) in pcb.footprints[pads_of].pads.iter().enumerate() {
                     let code = match (pad.property, pad.attribute) {
                         (PadProp::Heatsink, _) => continue,

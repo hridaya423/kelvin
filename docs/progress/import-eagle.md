@@ -6,6 +6,12 @@ Stream: import-eagle. Branch: `t3/import-eagle`. Brief: `docs/briefs/wave5.md`, 
 
 Slice 1 (board) is done. Slice 2 (schematic and libraries) is not started.
 
+## Paused 2026-11-17 20:52 (orchestrator: memory limit)
+
+- Last: slice 1 committed (gate 4 of 4, 6 tests pass on `3b0a627`); `git merge dev-next` hit a conflict in `xtask/src/main.rs` (subcommand arms), and I aborted the merge.
+- Next: merge `dev-next`, keep both sides' arms in `xtask/src/main.rs`, then build, test, and run the gate on the merged head, and write the numbers here.
+- First command: `git merge dev-next`, then `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe CARGO_TARGET_DIR=C:/kelvin-build/target-import-eagle cargo test -j 4 -p kelvin-engine --lib import::`.
+
 ## Gate numbers
 
 Run on the head named in the last commit of this file.

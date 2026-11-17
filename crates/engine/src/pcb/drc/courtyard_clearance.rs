@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_courtyard_clearance.cpp.
 
+use crate::geom::box2::Box2I;
 use crate::geom::shape::ShapeRef;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
@@ -47,6 +48,9 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
     let pcb = board.board;
     let mut footprints: Vec<usize> = (0..pcb.footprints.len()).collect();
     footprints.sort_by_key(|&index| pcb.footprints[index].uuid);
+    let fp_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let front_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, F_CRTYD).bbox(0)).collect();
+    let back_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, B_CRTYD).bbox(0)).collect();
     let no_hole_tests = |run: &DrcRun| run.is_error_limit_exceeded(DrcCode::PthInCourtyard) && run.is_error_limit_exceeded(DrcCode::NpthInCourtyard);
     for (position, &a) in footprints.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::OverlappingFootprints) && no_hole_tests(run) {
@@ -57,24 +61,25 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
         if front_a.outline_count() == 0 && back_a.outline_count() == 0 && no_hole_tests(run) {
             continue;
         }
-        let mut front_a_worst = front_a.bbox(0);
-        let mut back_a_worst = back_a.bbox(0);
+        let mut front_a_worst = front_bboxes[a];
+        let mut back_a_worst = back_bboxes[a];
         front_a_worst.inflate_by(largest);
         back_a_worst.inflate_by(largest);
-        let fp_a_bbox = board.bounding_box(ItemId::Footprint(a as u32));
+        let fp_a_bbox = fp_bboxes[a];
         for &b in &footprints[position + 1..] {
             let front_b = board.courtyard(b, F_CRTYD);
             let back_b = board.courtyard(b, B_CRTYD);
             if front_b.outline_count() == 0 && back_b.outline_count() == 0 && no_hole_tests(run) {
                 continue;
             }
-            let fp_b_bbox = board.bounding_box(ItemId::Footprint(b as u32));
-            for (side_a, side_a_worst, side_b, copper, courtyard_layer) in
-                [(front_a, front_a_worst, front_b, F_CU, F_CRTYD), (back_a, back_a_worst, back_b, B_CU, B_CRTYD)]
-            {
+            let fp_b_bbox = fp_bboxes[b];
+            for (side_a, side_a_worst, side_b, side_b_bbox, copper, courtyard_layer) in [
+                (front_a, front_a_worst, front_b, front_bboxes[b], F_CU, F_CRTYD),
+                (back_a, back_a_worst, back_b, back_bboxes[b], B_CU, B_CRTYD),
+            ] {
                 if side_a.outline_count() > 0
                     && side_b.outline_count() > 0
-                    && side_a_worst.intersects(&side_b.bbox(0))
+                    && side_a_worst.intersects(&side_b_bbox)
                     && !run.is_error_limit_exceeded(DrcCode::OverlappingFootprints)
                 {
                     let constraint = eval(run, a, b, copper);
@@ -98,8 +103,8 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
             }
             let a_reaches_b = (front_a.outline_count() > 0 && front_a_worst.intersects(&fp_b_bbox))
                 || (back_a.outline_count() > 0 && back_a_worst.intersects(&fp_b_bbox));
-            let b_reaches_a = (front_b.outline_count() > 0 && front_b.bbox(0).intersects(&fp_a_bbox))
-                || (back_b.outline_count() > 0 && back_b.bbox(0).intersects(&fp_a_bbox));
+            let b_reaches_a = (front_b.outline_count() > 0 && front_bboxes[b].intersects(&fp_a_bbox))
+                || (back_b.outline_count() > 0 && back_bboxes[b].intersects(&fp_a_bbox));
             let mut check_front = false;
             let mut check_back = false;
             if a_reaches_b || b_reaches_a {

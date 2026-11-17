@@ -1,7 +1,7 @@
 // Getters and setters of PAD, ZONE, PCB_TARGET, PCB_POINT and PCB_BARCODE (pcbnew/pad.cpp, zone.cpp, pcb_target.cpp, pcb_point.cpp, pcb_barcode.cpp).
 
 use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
-use crate::pcb::layer::F_CU;
+use crate::pcb::layer::{F_CU, UNDEFINED_LAYER};
 use crate::pcb::dimension::{ArrowDirection, DimUnits, Dimension, DimensionKind};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape};
@@ -226,6 +226,14 @@ fn connection_from(value: i32) -> ZoneConnection {
 
 fn zone(name: &str) -> Option<Accessor> {
     match name {
+        "Layer" => partial_read_only(
+            |_, i| {
+                let zone = zone_of(i);
+                let layer = if zone.layers.count() == 1 { zone.first_layer() } else { UNDEFINED_LAYER };
+                Ok(Value::Enum(layer.0))
+            },
+            "ZONE::SetLayer",
+        ),
         "Priority" => read_write(|_, i| Ok(Value::Uint(zone_of(i).priority)), |i, v| {
             zone_mut(i).priority = uint(v);
             Ok(())

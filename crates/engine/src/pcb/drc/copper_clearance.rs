@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::geom::box2::Box2I;
+use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{Shape, ShapeRef};
 use crate::geom::shape_segment::ShapeSegment;
@@ -702,6 +704,7 @@ impl Clearance<'_, '_> {
         }
         let mut poly_segments: HashMap<(usize, PcbLayerId), Vec<Seg>> = HashMap::new();
         let mut jobs: Vec<(usize, usize, bool, PcbLayerId)> = Vec::new();
+        let mut poly_boxes: HashMap<(usize, Option<PcbLayerId>), Box2I> = HashMap::new();
         for layer in Lset::all_cu_mask(pcb.copper_layer_count).seq() {
             if !pcb.enabled_layers.contains(layer) {
                 continue;
@@ -737,10 +740,16 @@ impl Clearance<'_, '_> {
                     if zone_a.is_rule_area || zone_b.is_rule_area {
                         continue;
                     }
+                    let mut poly_box = |index: usize, fill_layer: Option<PcbLayerId>| {
+                        *poly_boxes.entry((index, fill_layer)).or_insert_with(|| match fill_layer {
+                            Some(layer) => board.zone_fill(copper_zones[index], layer).bbox(0),
+                            None => board.zone_outline(copper_zones[index]).bbox(0),
+                        })
+                    };
                     let boxes = if same_net {
-                        Some((board.zone_outline(copper_zones[ia]).bbox(0), board.zone_outline(copper_zones[ib]).bbox(0)))
+                        Some((poly_box(ia, None), poly_box(ib, None)))
                     } else if zone_a.fills.contains_key(&layer) && zone_b.fills.contains_key(&layer) {
-                        Some((board.zone_fill(copper_zones[ia], layer).bbox(0), board.zone_fill(copper_zones[ib], layer).bbox(0)))
+                        Some((poly_box(ia, Some(layer)), poly_box(ib, Some(layer))))
                     } else {
                         None
                     };
@@ -752,6 +761,7 @@ impl Clearance<'_, '_> {
                 }
             }
         }
+        let mut segment_trees: HashMap<(usize, PcbLayerId), RTree<u32, i32>> = HashMap::new();
         for (ia, ib, same_net, layer) in jobs {
             let (zone_a, zone_b) = (copper_zones[ia], copper_zones[ib]);
             if same_net && test_intersects {
@@ -769,8 +779,18 @@ impl Clearance<'_, '_> {
                     let empty = Vec::new();
                     let ref_segments = poly_segments.get(&(ia, layer)).unwrap_or(&empty);
                     let test_segments = poly_segments.get(&(ib, layer)).unwrap_or(&empty);
+                    let test_tree = segment_trees.entry((ib, layer)).or_insert_with(|| segment_tree(test_segments));
+                    let mut candidates = Vec::new();
                     'scan: for ref_segment in ref_segments {
-                        for test_segment in test_segments {
+                        candidates.clear();
+                        let (min, max) = segment_box(ref_segment, clearance);
+                        test_tree.search(min, max, |index| {
+                            candidates.push(index);
+                            true
+                        });
+                        candidates.sort_unstable();
+                        for &index in &candidates {
+                            let test_segment = &test_segments[index as usize];
                             if ref_segment.b.x < test_segment.a.x {
                                 break;
                             }
@@ -787,6 +807,25 @@ impl Clearance<'_, '_> {
             }
         }
     }
+}
+
+/// The box of `seg` grown by `margin`, as R-tree corners.
+fn segment_box(seg: &Seg, margin: i32) -> ([i32; 2], [i32; 2]) {
+    let grow = |a: i32, b: i32| (a.min(b).saturating_sub(margin), a.max(b).saturating_add(margin));
+    let (x0, x1) = grow(seg.a.x, seg.b.x);
+    let (y0, y1) = grow(seg.a.y, seg.b.y);
+    ([x0, y0], [x1, y1])
+}
+
+/// An index of `segments` by box. A segment farther than the clearance from the reference segment cannot stop
+/// KiCad's scan, so the scan tests only the segments that the box query returns, in KiCad's order.
+fn segment_tree(segments: &[Seg]) -> RTree<u32, i32> {
+    let mut tree = RTree::new();
+    for (index, seg) in segments.iter().enumerate() {
+        let (min, max) = segment_box(seg, 0);
+        tree.insert(min, max, index as u32);
+    }
+    tree
 }
 
 pub fn run(run: &mut DrcRun) -> bool {

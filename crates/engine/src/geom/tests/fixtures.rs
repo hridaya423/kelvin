@@ -202,6 +202,15 @@ pub fn build_polyset(outlines: &[ShapeLineChain]) -> ShapePolySet {
     polyset
 }
 
+pub fn is_close(a: f64, b: f64, percent: f64) -> bool {
+    let diff = (a - b).abs();
+    if diff == 0.0 {
+        return true;
+    }
+    let tol = percent / 100.0;
+    diff / a.abs() <= tol && diff / b.abs() <= tol
+}
+
 pub fn check_unordered_matches<E: std::fmt::Debug, F: std::fmt::Debug>(
     expected: &[E],
     found: &[F],

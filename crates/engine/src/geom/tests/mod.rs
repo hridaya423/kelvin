@@ -1,4 +1,5 @@
 mod fixtures;
+mod test_arc_chord_params;
 mod test_circle;
 mod test_half_line;
 mod test_roundrect;

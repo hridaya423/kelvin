@@ -54,23 +54,23 @@ Memory rule after the 2026-11-17 crash: `-j 4`, one cargo process at a time, not
 | geometry/eda_angle | geom/eda_angle.rs | test_eda_angle.cpp: 2 |
 | trigo.cpp | geom/trigo.rs | - |
 | geometry/seg | geom/seg.rs | test_segment.cpp: 28 |
-| geometry/circle | geom/circle.rs | pending |
-| geometry/shape_arc | geom/shape_arc.rs | pending |
+| geometry/circle | geom/circle.rs | test_circle.cpp: 7 |
+| geometry/shape_arc | geom/shape_arc.rs | test_shape_arc.cpp: 17 (2 ignored, need Clipper) |
 | geometry/shape_circle.h | geom/shape_circle.rs | - |
-| geometry/shape_line_chain | geom/shape_line_chain/ | pending |
+| geometry/shape_line_chain | geom/shape_line_chain/ | test_shape_line_chain.cpp: 36 (tests/test_shape_line_chain{,_shapes,_queries}.rs) |
 | shape.h base | geom/shape.rs, shape_line_chain_base.rs | - |
 | geometry/shape_poly_set (no Clipper) | geom/shape_poly_set/ | test_shape_poly_set.cpp: 3; test_shape_poly_set_iterator.cpp: 6; test_shape_poly_set_collision.cpp: 8; test_shape_poly_set_distance.cpp: 1 (7 rows) |
-| geometry/arc_chord_params | geom/arc_chord_params.rs | pending |
+| geometry/arc_chord_params | geom/arc_chord_params.rs | test_arc_chord_params.cpp: 10 |
 | geometry_utils | geom/geometry_utils.rs | - |
 | convert_basic_shapes_to_polygon.cpp | geom/convert_basic_shapes_to_polygon.rs | - |
 | mmh3_hash.h | geom/mmh3_hash.rs | - |
 | shape_segment.h, shape_rect.h/.cpp, shape_simple.h, shape_compound.h/.cpp, shape.h `SHAPE_NULL` | geom/shape_segment.rs, shape_rect.rs, shape_simple.rs, shape_compound.rs, shape.rs | via collision tests |
 | shape_collisions.cpp (every pair, compounds, MTV) | geom/shape_collisions.rs | test_shape_line_chain_collision.cpp: 5; test_shape_compound_collision.cpp: 1 |
 | shape_nearest_points.cpp, `SHAPE_ARC::NearestPoints( SHAPE_RECT )` | geom/shape_nearest_points.rs | test_shape_nearest_points.cpp: 34 |
-| direction45.h, line.h/.cpp, half_line.h/.cpp, point_types.h, roundrect.h/.cpp, shape_utils.h/.cpp | geom/direction45.rs, line.rs, half_line.rs, point_types.rs, roundrect.rs, shape_utils.rs | pending |
+| direction45.h, line.h/.cpp, half_line.h/.cpp, point_types.h, roundrect.h/.cpp, shape_utils.h/.cpp | geom/direction45.rs, line.rs, half_line.rs, point_types.rs, roundrect.rs, shape_utils.rs | test_half_line.cpp: 3; test_roundrect.cpp: 5 (6 Rust tests) |
 | test fixtures (fixtures_geometry.h, qa_utils construction helpers) | geom/tests/fixtures.rs | - |
 
-Gate at commit b2e197e: 106 tests pass, 0 fail.
+Gate at commit c61d14a: 183 tests pass, 0 fail, 2 ignored.
 
 ## Clipper-dependent (deferred to the Clipper2 merge)
 
@@ -82,7 +82,8 @@ Callers that reach the stubs at run time: `Fracture( true )`, `TransformOvalToPo
 
 ## Remaining
 
-- Port tests: test_circle, test_shape_arc, test_shape_line_chain, test_arc_chord_params, test_half_line, test_roundrect, test_shape_rect_corner, test_kimath, test_vector_utils.
+- 2026-11-17: Clipper2 is merged into `dev`. Scope grows: merge `dev`, fill the stubs, port every deferred Clipper-dependent method with its KiCad tests.
+- Port tests: test_shape_rect_corner, test_kimath, test_vector_utils.
 - Not portable before Clipper2: test_shape_poly_set_arcs.cpp (Simplify, booleans), test_shape_poly_set_split_outlines.cpp, test_poly_triangulation.cpp (CacheTriangulation).
 - Port polygon_triangulation.h, vertex_set, convex_hull, corner_operations (with SHAPE_POLY_SET::chamferFilletPolygon), intersection, nearest, oval.
 - Port vector3, matrix3x3, transform.cpp, bezier_curves.cpp.

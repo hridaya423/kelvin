@@ -91,6 +91,7 @@ The plot-2 notes say the load-time tree has another shape in KiCad and the cause
 ## Gate numbers
 
 - Gate 10 (cross-sheet pointer-order keys, proof-run match, `FillItemMap`): equal 357, equal apart from KiCad's pointer order 55, different 10, kelvin failed 0, oracle unreadable 0, no oracle 2. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533. Lists: `D:/kelvin/oracle/erc-work/differences-gate10.txt`, `pointer-order-gate10.txt`.
+- Regression on commit 2eabb3d: `cargo test -j 4 -p kelvin-engine -p xtask` 724 passed, 0 failed (engine library 701, with `issue22371_legacy_library`); `netlist-compare kicadsexpr` equal 235, different 4, kicad failed 2, kelvin failed 0; `sch-roundtrip` identical 689, different 0, error 0, rejected as newer 2.
 - Gate 9 (exclusion markers, 7 proven types, `FillItemMap`): equal 357, pointer order 49, different 16.
 
 - Gate 8 (stale R-tree slots, pointer-order class with 3 types): equal 355, equal apart from KiCad's pointer order 27, different 40, kelvin failed 0, oracle unreadable 0, no oracle 2. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1531.

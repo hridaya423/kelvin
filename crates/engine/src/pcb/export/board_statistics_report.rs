@@ -12,6 +12,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
+use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
@@ -428,6 +429,22 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
             }
             Drawing::TextBox(textbox) if textbox.layer == layer => {
                 textbox.shape.transform_shape_to_polygon(buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+            }
+            Drawing::Dimension(dim) if dim.text.layer == layer => {
+                for shape in dimension_shapes(board, footprint, dim) {
+                    match shape {
+                        DimShape::Circle(center, radius) => transform_circle_to_polygon(
+                            buffer,
+                            center,
+                            radius + dim.line_thickness / 2,
+                            ARC_LOW_DEF,
+                            ErrorLoc::Inside,
+                        ),
+                        DimShape::Segment(seg) => {
+                            transform_oval_to_polygon(buffer, seg.a, seg.b, dim.line_thickness, ARC_LOW_DEF, ErrorLoc::Inside, 0)
+                        }
+                    }
+                }
             }
             _ => {}
         };

@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_dimension.cpp (updateGeometry of each dimension, drawAnArrow, segPolyIntersection,
-// segCircleIntersection and CollectKnockedOutSegments).
+// segCircleIntersection, CollectKnockedOutSegments and GetBoundingBox).
 
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::circle::Circle;
 use crate::geom::seg::Seg;
+use crate::geom::shape_circle::ShapeCircle;
+use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2L;
 use crate::geom::V2;
@@ -228,4 +230,27 @@ pub fn dimension_shapes(board: &Board, footprint: Option<&Footprint>, dim: &Dime
         }
     }
     shapes
+}
+
+/// `PCB_DIMENSION_BASE::GetBoundingBox`.
+pub fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimension) -> Box2I {
+    let mut bbox = text_box(board, footprint, dim, 0, 0);
+    let (mut xmin, mut xmax, mut ymin, mut ymax) = (bbox.x(), bbox.right(), bbox.y(), bbox.bottom());
+    for shape in dimension_shapes(board, footprint, dim) {
+        let mut shape_box = match shape {
+            DimShape::Segment(seg) => ShapeSegment::from_seg(seg, 0).bbox(0),
+            DimShape::Circle(center, radius) => ShapeCircle::new(center, radius).bbox(0),
+        };
+        shape_box.inflate_by(dim.line_thickness / 2);
+        xmin = xmin.min(shape_box.origin().x);
+        xmax = xmax.max(shape_box.end().x);
+        ymin = ymin.min(shape_box.origin().y);
+        ymax = ymax.max(shape_box.end().y);
+    }
+    bbox.set_x(xmin);
+    bbox.set_y(ymin);
+    bbox.set_width((xmax - xmin + 1) as i64);
+    bbox.set_height((ymax - ymin + 1) as i64);
+    bbox.normalize();
+    bbox
 }

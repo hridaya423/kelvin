@@ -7,6 +7,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2L;
 
 use super::board::Board;
+use super::dimension_geom::dimension_bbox;
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::layer::*;
@@ -46,7 +47,7 @@ fn zone_bbox(zone: &Zone) -> Box2I {
 }
 
 /// `FOOTPRINT::GetBoundingBox( true )` on a board that shows every layer and element. `None` for a footprint with an
-/// item whose box is not ported: dimensions, targets, text boxes, tables, barcodes and points.
+/// item whose box is not ported: targets, text boxes, tables and barcodes.
 pub(crate) fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box2I> {
     let max_error = board.design.max_error;
     let mut bbox = Box2I::new(footprint.pos, V2L::new(0, 0));
@@ -60,11 +61,11 @@ pub(crate) fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box
             Drawing::Shape(shape) => {
                 bbox.merge(&shape.base.bounding_box(max_error));
             }
+            Drawing::Dimension(dim) => {
+                bbox.merge(&dimension_bbox(board, Some(footprint), dim));
+            }
             _ => return None,
         }
-    }
-    if !footprint.points.is_empty() {
-        return None;
     }
     for field in &footprint.fields {
         if field.id != FieldId::Reference && field.id != FieldId::Value {
@@ -76,6 +77,9 @@ pub(crate) fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box
     }
     for zone in &footprint.zones {
         bbox.merge(&zone_bbox(zone));
+    }
+    for point in &footprint.points {
+        bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
     }
     let no_draw_items = footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty();
     for (text, is_field) in texts {

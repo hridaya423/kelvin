@@ -4,12 +4,12 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{Call, DocId, Engine, sch_item};
 use kelvin_engine::jobs::SchNetlistFormat;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 use kelvin_engine::sexpr;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::netlist::{first_difference, normalize, run_captured};
 
@@ -232,4 +232,58 @@ fn run_build() -> Result<bool, String> {
     }
     println!("sch-build: {}", if passed { "passed" } else { "failed" });
     Ok(passed)
+}
+
+/// One random call of a schematic command for `cargo xtask core-fuzz`, on the items `ids` of the document. Points lie
+/// on the 50 mil grid near an item, and a symbol comes from the document's library cache.
+pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnMut(usize) -> usize) -> Option<Vec<Call>> {
+    const GRID_NM: i64 = 1_270_000;
+    let design = engine.design();
+    let document = design.name(doc);
+    let screen = design.screen(doc);
+    let anchors: Vec<[i64; 2]> = screen
+        .items
+        .iter()
+        .filter_map(sch_item::position)
+        .map(|at| [i64::from(at.x) * 100 / GRID_NM * GRID_NM, i64::from(at.y) * 100 / GRID_NM * GRID_NM])
+        .collect();
+    if anchors.is_empty() {
+        return None;
+    }
+    let mut point = |below: &mut dyn FnMut(usize) -> usize| {
+        let [x, y] = anchors[below(anchors.len())];
+        let step = |below: &mut dyn FnMut(usize) -> usize| (below(7) as i64 - 3) * GRID_NM;
+        json!([x + step(below), y + step(below)])
+    };
+    let some: Vec<String> = (0..1 + below(3)).map(|_| ids[below(ids.len())].to_string()).collect();
+    let call = |command: &str, args: Value| Call { command: command.to_string(), args };
+    let calls = match below(10) {
+        0 | 1 => vec![call("item.rotate", json!({ "ids": some, "clockwise": below(2) == 0 }))],
+        2 | 3 => vec![call("item.mirror", json!({ "ids": some, "flip": ["left_right", "top_bottom"][below(2)] }))],
+        4 => {
+            let names: Vec<&String> = screen.lib_symbols.keys().filter(|name| name.contains(':')).collect();
+            if names.is_empty() {
+                return None;
+            }
+            let lib_id = names[below(names.len())];
+            vec![call("symbol.place", json!({ "document": document, "lib_id": lib_id, "at": point(below), "angle": 90 * below(4) }))]
+        }
+        5 => {
+            let start = point(below);
+            let end = point(below);
+            vec![call("wire.add", json!({ "document": document, "points": [start, [end[0].clone(), start[1].clone()]] }))]
+        }
+        6 => {
+            let kind = ["label", "global_label", "hierarchical_label", "netclass_flag"][below(4)];
+            vec![call("label.add", json!({ "document": document, "kind": kind, "text": format!("FUZZ{}", below(4)), "at": point(below) }))]
+        }
+        7 => {
+            let command = ["junction.add", "no_connect.add"][below(2)];
+            vec![call(command, json!({ "document": document, "at": point(below) }))]
+        }
+        8 => vec![call("wire.connect", json!({ "document": document, "from": point(below), "to": point(below) }))],
+        _ if below(2) == 0 => vec![call("annotate", json!({ "scope": "sheet", "document": document, "reset": below(2) == 0 }))],
+        _ => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
+    };
+    Some(calls)
 }

@@ -323,7 +323,10 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let roll = rng.below(20);
+    let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 30 } else { 20 });
+    if roll >= 20 {
+        return super::sch_edit::fuzz_calls(engine, doc, &ids, &mut |n| rng.below(n));
+    }
     let roll = if ids.len() < 6 && (roll < 4 || roll == 19) { 11 } else { roll };
     let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],

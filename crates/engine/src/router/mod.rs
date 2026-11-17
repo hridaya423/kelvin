@@ -21,6 +21,7 @@ pub mod pns_segment;
 pub mod pns_sizes_settings;
 pub mod pns_solid;
 pub mod pns_topology;
+pub mod pns_topology_dp;
 pub mod pns_utils;
 pub mod pns_via;
 pub mod time_limit;

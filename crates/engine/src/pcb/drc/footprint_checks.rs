@@ -20,7 +20,7 @@ use super::item_props::has_drilled_hole;
 use super::provider::DrcRun;
 
 /// `FOOTPRINT::GetLikelyAttribute`.
-fn likely_attribute(fp: &Footprint) -> i32 {
+pub(crate) fn likely_attribute(fp: &Footprint) -> i32 {
     let (mut smd_count, mut tht_count) = (0, 0);
     for pad in &fp.pads {
         if matches!(pad.property, PadProp::FiducialGlbl | PadProp::FiducialLocal | PadProp::Heatsink | PadProp::Castellated | PadProp::Mechanical) {

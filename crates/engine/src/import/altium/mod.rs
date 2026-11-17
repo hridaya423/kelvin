@@ -1,10 +1,20 @@
 pub mod ascii_parser;
 pub mod binary_parser;
 pub mod compound_file_reader;
+pub mod designer;
 pub mod parser_pcb;
 pub mod parser_pcb_records;
 pub mod parser_utils;
+pub mod pcb;
+pub mod pcb_board;
 pub mod pcb_compound_file;
+pub mod pcb_dimensions;
+pub mod pcb_fold;
+pub mod pcb_pads;
+pub mod pcb_primitives;
+pub mod pcb_regions;
+pub mod pcb_texts;
+pub mod project_variants;
 pub mod props_utils;
 
 use std::fmt;

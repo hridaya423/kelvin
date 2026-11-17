@@ -16,7 +16,10 @@ use crate::pcb::net_settings::NetSettings;
 use crate::pcb::polyline::{LineChain, ShapeArc};
 use crate::pcb::shape::{PolySet, ShapeType};
 use crate::pcb::track::BoardTrack;
-use crate::pcb::trigo::EdaAngle;
+use crate::core::pcb_item::{move_drawing, move_footprint, move_zone};
+use crate::pcb::dimension::DimensionKind;
+use crate::pcb::trigo::calc_arc_center;
+use crate::pcb::zone::ZoneFill;
 use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS};
 
 use super::binary_parser::{format_path, AltiumBinaryParser};
@@ -245,46 +248,6 @@ pub fn file_poly_set(set: &ShapePolySet) -> PolySet {
     set.cpolygons().iter().map(|polygon| polygon.iter().map(file_chain).collect()).collect()
 }
 
-/// A board-file polygon set as a kimath one.
-pub fn geom_poly_set(set: &PolySet) -> ShapePolySet {
-    let mut out = ShapePolySet::new();
-    for polygon in set {
-        let mut chains = polygon.iter();
-        let Some(outline) = chains.next() else { continue };
-        let index = out.add_outline(&geom_chain_full(outline));
-        for hole in chains {
-            out.add_hole(&geom_chain_full(hole), index);
-        }
-    }
-    out
-}
-
-/// A board-file chain as a kimath one, arcs kept.
-pub fn geom_chain_full(chain: &LineChain) -> ShapeLineChain {
-    let mut out = ShapeLineChain::new();
-    let mut index = 0;
-    while index < chain.points.len() {
-        let arc = chain.arc_index(index);
-        if arc >= 0 {
-            let file_arc = &chain.arcs[arc as usize];
-            out.append_arc(&GeomArc::new(file_arc.start, file_arc.mid, file_arc.end, 0));
-            while index < chain.points.len() && chain.arc_index(index) == arc {
-                index += 1;
-            }
-            if index < chain.points.len() && chain.is_shared_pt(index - 1) {
-                index -= 1;
-                if chain.arc_index(index) == arc {
-                    index += 1;
-                }
-            }
-        } else {
-            out.append(chain.points[index], false);
-            index += 1;
-        }
-    }
-    out.set_closed(chain.closed);
-    out
-}
 
 /// `ALTIUM_PCB`.
 pub struct AltiumPcb<'a> {
@@ -314,6 +277,7 @@ pub struct AltiumPcb<'a> {
     pub(super) library: String,
     pub(super) footprint_name: String,
     pub(super) highest_pour_index: i32,
+    pub(super) polygon_fills: BTreeMap<(usize, PcbLayerId), ShapePolySet>,
 }
 
 const PARSER_ORDER: [(bool, AltiumPcbDir); 23] = [
@@ -371,11 +335,12 @@ impl<'a> AltiumPcb<'a> {
             library: library.to_string(),
             footprint_name: footprint_name.to_string(),
             highest_pour_index: 0,
+            polygon_fills: BTreeMap::new(),
         }
     }
 
-    pub(super) fn report(&mut self, message: String, severity: Severity) {
-        self.reporter.report(message, severity);
+    pub(super) fn report(&mut self, message: impl Into<String>, severity: Severity) {
+        self.reporter.report(message.into(), severity);
     }
 
     /// The `wxLogError` messages of the record readers, in the order they were sent.
@@ -555,15 +520,10 @@ impl<'a> AltiumPcb<'a> {
     }
 
     fn fracture_zone_fills(&mut self) {
-        for index in self.polygons.iter().flatten() {
-            let zone = &mut self.board.zones[*index];
-            for layer in zone.layers.seq() {
-                let Some(fill) = zone.fills.get_mut(&layer) else { continue };
-                let polygons: PolySet = fill.outlines.iter().map(|outline| vec![outline.clone()]).collect();
-                let mut set = geom_poly_set(&polygons);
-                set.fracture(true);
-                fill.outlines = file_poly_set(&set).into_iter().flatten().collect();
-            }
+        for ((zone, layer), mut fill) in std::mem::take(&mut self.polygon_fills) {
+            fill.fracture(true);
+            let outlines = fill.cpolygons().iter().filter_map(|polygon| polygon.first()).map(file_chain).collect();
+            self.board.zones[zone].fills.insert(layer, ZoneFill { outlines, islands: Default::default() });
         }
     }
 
@@ -586,9 +546,9 @@ impl<'a> AltiumPcb<'a> {
                 for track in &self.board.tracks {
                     let BoardTrack::Track(arc) = track else { continue };
                     let Some(mid) = arc.mid else { continue };
-                    let center = crate::pcb::trigo::calc_arc_center(arc.start, mid, arc.end);
+                    let center = calc_arc_center(arc.start, mid, arc.end);
                     if center == position {
-                        radius = ki_round(crate::pcb::trigo::euclidean_norm((arc.start.x - center.x) as f64, (arc.start.y - center.y) as f64));
+                        radius = ki_round((arc.start - center).euclidean_norm() as f64);
                         break;
                     }
                 }
@@ -596,23 +556,56 @@ impl<'a> AltiumPcb<'a> {
             let Drawing::Dimension(dim) = &mut self.board.drawings[index] else { continue };
             let radial_line = dim.end - dim.start;
             let total_length = radial_line.euclidean_norm();
-            let radial_line = radial_line.resize(radius.max(2));
-            dim.end = dim.start + radial_line;
-            dim.leader_length = total_length - radius;
-            crate::pcb::dimension::update(dim, &*self.board);
+            dim.end = dim.start + radial_line.resize(radius.max(2));
+            if let DimensionKind::Radial { leader_length } = &mut dim.kind {
+                *leader_length = total_length - radius;
+            }
+            dim.update();
         }
     }
 
     fn center_board(&mut self) {
         let bbox = board_edges_bbox(self.board);
-        let w = (self.board.page.width_mils * IU_PER_MILS) as i32;
-        let h = (self.board.page.height_mils * IU_PER_MILS) as i32;
-        let desired_x = (w - bbox.width() as i32) / 2;
-        let desired_y = (h - bbox.height() as i32) / 2;
-        let movement = V2 { x: desired_x - bbox.x(), y: desired_y - bbox.y() };
-        crate::core::pcb_item::move_board(self.board, movement);
-        self.board.design.aux_origin = self.board.design.aux_origin + movement;
-        self.board.design.grid_origin = self.board.design.grid_origin + movement;
+        let w = (IU_PER_MILS * self.board.page.width_mils) as i32 as i64;
+        let h = (IU_PER_MILS * self.board.page.height_mils) as i32 as i64;
+        let desired_x = ((w - bbox.width()) / 2) as i32;
+        let desired_y = ((h - bbox.height()) / 2) as i32;
+        let delta = V2 { x: desired_x - bbox.x(), y: desired_y - bbox.y() };
+        let board = &mut *self.board;
+        for footprint in &mut board.footprints {
+            move_footprint(footprint, delta);
+        }
+        for drawing in &mut board.drawings {
+            move_drawing(drawing, delta);
+        }
+        for track in &mut board.tracks {
+            match track {
+                BoardTrack::Track(track) => {
+                    track.start += delta;
+                    if let Some(mid) = &mut track.mid {
+                        *mid += delta;
+                    }
+                    track.end += delta;
+                }
+                BoardTrack::Via(via) => via.pos += delta,
+            }
+        }
+        for zone in &mut board.zones {
+            move_zone(zone, delta);
+        }
+        for point in &mut board.points {
+            point.pos += delta;
+        }
+        for generator in &mut board.generators {
+            let pattern = &mut generator.pattern;
+            pattern.origin += delta;
+            pattern.end += delta;
+            for chain in [&mut pattern.base_line, &mut pattern.base_line_coupled].into_iter().flatten() {
+                chain.translate(delta);
+            }
+        }
+        board.design.aux_origin += delta;
+        board.design.grid_origin += delta;
     }
 }
 
@@ -622,8 +615,4 @@ fn shape_position(shape: &crate::pcb::shape::EdaShape) -> V2 {
         ShapeType::Arc => shape.arc_center,
         _ => shape.start,
     }
-}
-
-pub fn eda_angle(degrees: f64) -> EdaAngle {
-    EdaAngle(degrees)
 }

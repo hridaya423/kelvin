@@ -1,0 +1,52 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_io/altium/pcb_io_altium_designer.cpp (LoadBoard).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::pcb::board::Board;
+use crate::pcb::export::Reporter;
+
+use super::pcb::{AltiumPcb, AltiumPcbDir};
+use super::pcb_compound_file::AltiumPcbCompoundFile;
+use super::AltiumError;
+
+/// The stream directories of an Altium Designer board.
+pub fn designer_mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
+    BTreeMap::from([
+        (AltiumPcbDir::FileHeader, "FileHeader"),
+        (AltiumPcbDir::Arcs6, "Arcs6"),
+        (AltiumPcbDir::Board6, "Board6"),
+        (AltiumPcbDir::BoardRegions, "BoardRegions"),
+        (AltiumPcbDir::Classes6, "Classes6"),
+        (AltiumPcbDir::Components6, "Components6"),
+        (AltiumPcbDir::ComponentBodies6, "ComponentBodies6"),
+        (AltiumPcbDir::Dimensions6, "Dimensions6"),
+        (AltiumPcbDir::ExtendPrimitiveInformation, "ExtendedPrimitiveInformation"),
+        (AltiumPcbDir::Fills6, "Fills6"),
+        (AltiumPcbDir::Models, "Models"),
+        (AltiumPcbDir::Nets6, "Nets6"),
+        (AltiumPcbDir::Pads6, "Pads6"),
+        (AltiumPcbDir::Polygons6, "Polygons6"),
+        (AltiumPcbDir::Regions6, "Regions6"),
+        (AltiumPcbDir::Rules6, "Rules6"),
+        (AltiumPcbDir::ShapeBasedRegions6, "ShapeBasedRegions6"),
+        (AltiumPcbDir::SmartUnions, "SmartUnions"),
+        (AltiumPcbDir::Texts6, "Texts6"),
+        (AltiumPcbDir::Tracks6, "Tracks6"),
+        (AltiumPcbDir::UnionNames, "UnionNames"),
+        (AltiumPcbDir::Vias6, "Vias6"),
+        (AltiumPcbDir::WideStrings6, "WideStrings6"),
+    ])
+}
+
+/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard` with no properties, as `kicad-cli pcb import` calls it. The messages go to
+/// `reporter` also when the load fails.
+pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
+    let mut board = Board::default();
+    let mut file = AltiumPcbCompoundFile::open(path)?;
+    let mapping = designer_mapping();
+    let mut pcb = AltiumPcb::new(&mut board, true, "", "");
+    let result = pcb.parse(&mut file, &mapping);
+    reporter.messages.append(&mut pcb.reporter.messages);
+    result.map(|()| board)
+}

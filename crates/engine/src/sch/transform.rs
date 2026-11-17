@@ -598,3 +598,6 @@ pub fn table_normalize(table: &mut Table) {
         cell.end = end;
     }
 }
+
+#[cfg(test)]
+mod tests;

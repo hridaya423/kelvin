@@ -124,23 +124,12 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             })
         })
         .collect();
-    let (sheets, errors) = match &design.schematic {
-        Some(schematic) => (
-            schematic
-                .hierarchy
-                .iter()
-                .map(|path| {
-                    json!({
-                        "path": path.path.as_string(),
-                        "page": path.page_number,
-                        "document": design.name(DocId::Screen(path.screen)),
-                    })
-                })
-                .collect(),
-            schematic.errors.clone(),
-        ),
-        None => (Vec::new(), Vec::new()),
-    };
+    let sheets: Vec<Value> = design
+        .schematic
+        .iter()
+        .flat_map(|schematic| &schematic.hierarchy)
+        .map(|path| json!({ "path": path.path.as_string(), "page": path.page_number, "document": design.name(DocId::Screen(path.screen)) }))
+        .collect();
     Ok(json!({
         "project": engine.project.as_ref().map(|project| project.name.clone()),
         "directory": design.dir.to_string_lossy(),
@@ -149,7 +138,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         "redo": engine.redo.len(),
         "documents": documents,
         "sheets": sheets,
-        "load_errors": errors,
+        "load_errors": engine.load_errors(),
     }))
 }
 

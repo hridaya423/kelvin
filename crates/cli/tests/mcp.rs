@@ -88,7 +88,7 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(summary["project"], "complex_hierarchy");
     assert_eq!(client.call("summary", json!({})).unwrap()["documents"], summary["documents"]);
     let documents: Vec<&str> = summary["documents"].as_array().unwrap().iter().map(|doc| doc["document"].as_str().unwrap()).collect();
-    assert_eq!(documents, ["complex_hierarchy.kicad_sch", "ampli_ht.kicad_sch"]);
+    assert_eq!(documents, ["complex_hierarchy.kicad_sch", "ampli_ht.kicad_sch", "complex_hierarchy.kicad_pcb"]);
 
     let wires = client.call("items", json!({ "document": "complex_hierarchy.kicad_sch", "kind": "wire", "limit": 2 })).unwrap();
     let first = wires["items"][0]["id"].as_str().unwrap().to_string();
@@ -134,6 +134,20 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     let text = reopened["text"].as_str().unwrap();
     let start = format!("(xy {} {})", mm(before["x"].as_i64().unwrap()), mm(before["y"].as_i64().unwrap() - 2_540_000));
     assert!(text.contains(&start), "{start} is not in {text}");
+
+    let board = dir.join("complex_hierarchy.kicad_pcb");
+    let board_original = std::fs::read(&board).unwrap();
+    let footprints = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
+    let footprint = footprints["items"][0]["id"].as_str().unwrap().to_string();
+    let moved = client.call("item_move", json!({ "ids": [footprint], "dx": 1_000_000 })).unwrap();
+    assert_eq!(moved["diff"]["modified"], json!([{ "document": "complex_hierarchy.kicad_pcb", "id": footprint, "kind": "footprint" }]));
+    let listed = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
+    assert_eq!(listed["items"][0]["x"].as_i64().unwrap(), footprints["items"][0]["x"].as_i64().unwrap() + 1_000_000);
+    assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));
+    assert_ne!(std::fs::read(&board).unwrap(), board_original);
+    client.call("undo", json!({})).unwrap();
+    client.call("save", json!({})).unwrap();
+    assert_eq!(std::fs::read(&board).unwrap(), board_original);
 }
 
 fn reference_file(name: &str) -> PathBuf {

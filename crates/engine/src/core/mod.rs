@@ -171,13 +171,17 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     modified: BTreeSet<DocId>,
+    load_errors: Vec<String>,
 }
 
 impl Engine {
     /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
     /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
-    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it.
+    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. A
+    /// project's board that does not read is a load error, and the project opens without it, as the schematic editor
+    /// opens without the board; the board itself, opened by its own path, is an error.
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
+        let mut load_errors = Vec::new();
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
         let path = sch::hierarchy::normalize(&path);
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -194,7 +198,15 @@ impl Engine {
                 sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
             let schematic =
                 if files.is_empty() { None } else { Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?) };
-            let board = project.board_file.clone().map(load_board).transpose()?;
+            let board = match project.board_file.clone().map(load_board) {
+                Some(Ok(board)) => Some(board),
+                Some(Err(error)) if extension == "kicad_pcb" => return Err(error),
+                Some(Err(error)) => {
+                    load_errors.push(error.to_string());
+                    None
+                }
+                None => None,
+            };
             (Some(project), schematic, board)
         } else if !path.is_file() {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
@@ -212,7 +224,14 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             modified: BTreeSet::new(),
+            load_errors,
         })
+    }
+
+    /// Messages for the files of the project that did not load: sub-sheets and the board.
+    pub fn load_errors(&self) -> Vec<String> {
+        let sheets = self.design.schematic.iter().flat_map(|schematic| schematic.errors.iter());
+        sheets.chain(&self.load_errors).cloned().collect()
     }
 
     pub fn revision(&self) -> u64 {

@@ -240,7 +240,9 @@ fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
     let added = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": segment }))]).unwrap();
     assert_eq!(added.diff.added[0].kind, "segment");
     assert_eq!(engine.design.pcb().nets, [nets.clone(), vec!["N9".to_string()]].concat());
-    assert!(text(&engine).contains("(net \"N9\")"));
+    let shown = engine.query("item", &json!({ "id": TRACK })).unwrap();
+    let indented: String = shown["text"].as_str().unwrap().lines().map(|line| format!("\t{line}\n")).collect();
+    assert!(indented.contains("(net \"N9\")") && text(&engine).contains(&indented), "{indented}");
     engine.undo().unwrap();
     assert_eq!((text(&engine), engine.design.pcb().nets.clone()), (before, nets));
     let refused = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": "(net 3 \"N3\")" }))]).unwrap_err();

@@ -298,7 +298,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         if let Some(value) = job.base.var_overrides.get("LAYER") {
             layer_name = value.clone();
         }
-        let plotted = start_plot_board(&ctx, &plot_opts, layer, &layer_name, &page, &date).and_then(|mut plotter| {
+        let plotted = start_plot_board(&ctx, &plot_opts, layer, &layer_name, &path, &page, &date).and_then(|mut plotter| {
             reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
             plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
             plotter.p().end_plot();

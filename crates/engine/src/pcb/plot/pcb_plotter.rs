@@ -306,7 +306,7 @@ fn plot_layers(
             }
             plot_opts.layers_to_export = layers_to_export.clone();
             let page = PlotPage { sheet_name: &sheet_name, sheet_path: &sheet_path, page_name: &page_name, page_number: &page_number, page_count: final_page_count };
-            plotter = start_plot_board(&ctx, plot_opts, layer, &layer_name, &page, &DateTime::now());
+            plotter = start_plot_board(&ctx, plot_opts, layer, &layer_name, &path, &page, &DateTime::now());
         }
         let Some(out) = plotter.as_mut() else {
             reporter.report(format!("Failed to create file '{}'.", native(&path)), Severity::Error);

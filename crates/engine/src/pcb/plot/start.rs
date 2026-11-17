@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (initializePlotter, StartPlotBoard).
 
+use std::path::Path;
+
 use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
 use crate::geom::V2D;
 use crate::pcb::export::{DateTime, BUILD_VERSION};
@@ -108,7 +110,15 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
 
 /// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
 /// `None` for HPGL, which KiCad 10 no longer plots.
-pub fn start_plot_board(ctx: &PlotBoard, opts: &PlotParams, layer: PcbLayerId, layer_name: &str, page: &PlotPage, date: &DateTime) -> Option<BoardPlotter> {
+pub fn start_plot_board(
+    ctx: &PlotBoard,
+    opts: &PlotParams,
+    layer: PcbLayerId,
+    layer_name: &str,
+    full_file_name: &Path,
+    page: &PlotPage,
+    date: &DateTime,
+) -> Option<BoardPlotter> {
     let any = match opts.plot_format() {
         PlotFormat::Dxf => {
             let mut dxf = DxfPlotter::new();
@@ -118,7 +128,11 @@ pub fn start_plot_board(ctx: &PlotBoard, opts: &PlotParams, layer: PcbLayerId, l
         PlotFormat::Post => AnyPlotter::Ps(PsPlotter::new()),
         PlotFormat::Pdf => AnyPlotter::Pdf(PdfPlotter::new()),
         PlotFormat::Gerber => AnyPlotter::Gerber(gerber_plotter(date)),
-        PlotFormat::Svg => AnyPlotter::Svg(SvgPlotter::new()),
+        PlotFormat::Svg => {
+            let mut svg = SvgPlotter::new();
+            svg.date = date.iso8601();
+            AnyPlotter::Svg(svg)
+        }
         PlotFormat::Hpgl => return None,
     };
     let mut plotter = BoardPlotter::new(any);
@@ -136,6 +150,7 @@ pub fn start_plot_board(ctx: &PlotBoard, opts: &PlotParams, layer: PcbLayerId, l
         plot_opts.auto_scale = false;
     }
     initialize_plotter(&mut plotter, ctx, &plot_opts);
+    plotter.p().open_file(&full_file_name.to_string_lossy());
     if let Some(gerber) = plotter.gerber() {
         let use_x2_mode = plot_opts.use_gerber_x2_format;
         gerber.disable_apert_macros = plot_opts.gerber_disable_apert_macros;

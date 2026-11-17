@@ -4,7 +4,7 @@ use kelvin_engine::core::Engine;
 use kelvin_engine::settings::pcb_calculator_settings::PcbCalculatorSettings;
 use serde_json::json;
 
-use crate::calculator::form::{Body, ChoiceSpec, Event, FieldSpec, Form, Panel, Row, ask, number};
+use crate::calculator::form::{Body, ChoiceSpec, Event, FieldSpec, Form, Panel, Row, ask};
 use crate::calculator::format::{g, to_double};
 use crate::calculator::help;
 use crate::calculator::units::Units;

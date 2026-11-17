@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcb_calculator/calculator_panels/panel_wavelength.cpp.
 
-use kelvin_engine::calc::wavelength::SPEED_LIGHT_M_PER_S;
 use kelvin_engine::core::Engine;
 use kelvin_engine::settings::pcb_calculator_settings::PcbCalculatorSettings;
 use serde_json::json;
@@ -109,6 +108,7 @@ pub static PANEL: Panel = Panel { slug: "wavelength", title: "Wavelength", field
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kelvin_engine::calc::wavelength::SPEED_LIGHT_M_PER_S;
 
     #[test]
     fn one_gigahertz_in_a_medium_of_permittivity_4_5_follows_the_codata_speed() {

@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 
 use crate::calculator::form::{Alert, Event, Form, ask, number};
 use crate::calculator::format::g;
-use crate::calculator::units::Units;
 
 pub const ANALYSE: usize = 0;
 pub const SYNTHESIZE: usize = 1;

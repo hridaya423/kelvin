@@ -5,7 +5,7 @@ use kelvin_engine::settings::pcb_calculator_settings::PcbCalculatorSettings;
 use serde_json::json;
 
 use crate::calculator::form::{Access, Body, Event, FieldSpec, Form, Panel, Row, ask, number};
-use crate::calculator::format::{double_from_string, g};
+use crate::calculator::format::g;
 use crate::calculator::lists::{DIELECTRIC_CONSTANTS, RESISTIVITIES};
 use crate::calculator::units::Units;
 
@@ -185,6 +185,7 @@ mod tests {
     use kelvin_engine::core::Engine;
 
     use super::*;
+    use crate::calculator::format::double_from_string;
 
     #[test]
     fn the_default_inputs_give_the_via_numbers_of_the_formulas() {

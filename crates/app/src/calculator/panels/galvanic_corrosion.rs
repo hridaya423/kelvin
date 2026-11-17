@@ -105,7 +105,8 @@ fn matrix(s: &State, form: &Form) -> El {
         }
         grid = grid.child(line);
     }
-    grid.scroll_x().w_full().h(CELL_H * 2.0 + 1.0 + (CELL_H + 1.0) * ENTRY_COUNT as f32 + 12.0)
+    let height = CELL_H * 2.0 + 1.0 + (CELL_H + 1.0) * ENTRY_COUNT as f32 + 12.0;
+    grid.scroll_x().w_full().h(height).min_h(height)
 }
 
 fn view(s: &State, calculator: &Calculator, form: &Form) -> El {

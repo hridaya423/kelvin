@@ -41,6 +41,21 @@ const SELECT_WAVEGUIDE: &[ChoiceSpec] = &[ChoiceSpec { label: "Solve for", tip: 
 
 const MURC_TIP: &str = "Relative permeability (mu) of conductor";
 
+const fn halves(rows: &'static [Row]) -> [&'static [Row]; 2] {
+    let mut at = 0;
+    while at < rows.len() {
+        let electrical = match rows[at] {
+            Row::Section(name) => name.as_bytes()[0] == b'E',
+            _ => false,
+        };
+        if electrical {
+            break;
+        }
+        at += 1;
+    }
+    let (left, right) = rows.split_at(at);
+    [left, right]
+}
 
 mod microstrip {
     use super::*;
@@ -134,7 +149,9 @@ mod microstrip {
         solve: &[],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Microstrip", fields: FIELDS, choices: &[], body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Microstrip", fields: FIELDS, choices: &[], body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod coupled_microstrip {
@@ -258,7 +275,9 @@ mod coupled_microstrip {
         solve: &["width"],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coupled Microstrip", fields: FIELDS, choices: &[], body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coupled Microstrip", fields: FIELDS, choices: &[], body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod stripline {
@@ -347,7 +366,9 @@ mod stripline {
         solve: &[],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Stripline", fields: FIELDS, choices: &[], body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Stripline", fields: FIELDS, choices: &[], body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod coupled_stripline {
@@ -449,7 +470,9 @@ mod coupled_stripline {
         solve: &["width"],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coupled Stripline", fields: FIELDS, choices: &[], body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coupled Stripline", fields: FIELDS, choices: &[], body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod coplanar {
@@ -554,7 +577,9 @@ mod coplanar {
         solve: &["width", "gap"],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&COLUMNS), on, load, save };
     pub static GROUNDED_PANEL: Panel = Panel { slug: GROUNDED_SPEC.slug, title: "Grounded Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&[ROWS]), on, load, save };
 }
 
@@ -644,7 +669,9 @@ mod rect_waveguide {
         solve: &[],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Rectangular Waveguide", fields: FIELDS, choices: SELECT_WAVEGUIDE, body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Rectangular Waveguide", fields: FIELDS, choices: SELECT_WAVEGUIDE, body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod coax {
@@ -730,7 +757,9 @@ mod coax {
         solve: &["inner_diameter", "outer_diameter"],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coaxial Cable", fields: FIELDS, choices: SELECT_DIAMETER, body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coaxial Cable", fields: FIELDS, choices: SELECT_DIAMETER, body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod twisted_pair {
@@ -816,7 +845,9 @@ mod twisted_pair {
         solve: &["inner_diameter", "outer_diameter"],
     };
 
-    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Twisted Pair", fields: FIELDS, choices: SELECT_DIAMETER, body: Body::Rows(&[ROWS]), on, load, save };
+    const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
+
+    pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Twisted Pair", fields: FIELDS, choices: SELECT_DIAMETER, body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 pub const SPECS: &[Spec] = &[

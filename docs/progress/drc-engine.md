@@ -148,5 +148,5 @@ Need part 3 (drc-misc and the rest):
 
 - `CheckNetTies` (footprint checks): not ported. No corpus marker or ported test reaches its report branch (every oracle `shorting_items` marker names nets, and `net_tie_drc` expects 0). It needs `EDA_SHAPE::hitTest`, `TextHitTest` and `ZONE::HitTest`.
 - `refill_zones` and `save_board` of the DRC job: read, not acted on (zones stream).
-- Post-machining checks of the connectivity provider: the stackup distances are not ported.
+- `track_on_post_machined_layer`: `PAD::IsBackdrilledOrPostMachined` and `PCB_VIA::IsBackdrilledOrPostMachined` (`pad_geom.rs`, `track_geom.rs`) test the backdrills only; their `GetPostMachiningKnockout` branch needs the stackup distances, which are not ported. No oracle marker of this type exists.
 - Report time stamps in UTC.

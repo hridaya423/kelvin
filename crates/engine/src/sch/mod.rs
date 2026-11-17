@@ -34,7 +34,7 @@ pub use lib_symbol::{LibSymbol, SymbolLib};
 pub use lib_write::write_symbol_lib;
 pub use hierarchy::{LoadError, Schematic, SheetPath, TopLevelSheetInfo, load_schematic, load_top_level_sheets, project_top_level_sheets};
 pub use sch_read::parse_schematic;
-pub use sch_write::{SaveContext, write_schematic, write_screen};
+pub use sch_write::{SaveContext, write_item, write_schematic, write_screen};
 pub use screen::Screen;
 
 pub const SEXPR_SCHEMATIC_FILE_VERSION: i32 = 20260306;

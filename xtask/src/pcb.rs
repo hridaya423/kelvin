@@ -9,7 +9,7 @@ use kelvin_engine::pcb::{self, footprint::LibId};
 const CURRENT_VERSION: &str = "(version 20260206)";
 const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
 
-enum Outcome {
+pub(crate) enum Outcome {
     Identical,
     Resaved,
     Rejected(String),
@@ -58,7 +58,7 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
+pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     let source = match fs::read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(e) => return Outcome::Error(e.to_string()),

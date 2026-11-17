@@ -1,0 +1,503 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::sch::screen::{SchItem, Screen};
+use crate::sch::sheet::Sheet;
+use crate::sch::{LibSymbol, Schematic};
+
+use super::pcb_item::{self, BoardItem, BoardRef};
+use super::{CommandError, sch_item};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocId {
+    Screen(usize),
+    Board,
+}
+
+/// The list of a document that holds an item. A screen has one list; a board has one per item family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    Screen,
+    Footprints,
+    Drawings,
+    Tracks,
+    Zones,
+    Points,
+    Groups,
+    Generators,
+}
+
+/// Where an item sits in its document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    pub list: List,
+    pub index: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Sch(SchItem),
+    Board(BoardItem),
+}
+
+impl Item {
+    pub fn uuid(&self) -> Kiid {
+        match self {
+            Item::Sch(item) => item.uuid(),
+            Item::Board(item) => item.as_ref().uuid(),
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Item::Sch(item) => sch_item::kind(item),
+            Item::Board(item) => item.as_ref().kind(),
+        }
+    }
+
+    pub fn list(&self) -> List {
+        match self {
+            Item::Sch(_) => List::Screen,
+            Item::Board(BoardItem::Footprint(_)) => List::Footprints,
+            Item::Board(BoardItem::Drawing(_)) => List::Drawings,
+            Item::Board(BoardItem::Track(_)) => List::Tracks,
+            Item::Board(BoardItem::Zone(_)) => List::Zones,
+            Item::Board(BoardItem::Point(_)) => List::Points,
+            Item::Board(BoardItem::Group(_)) => List::Groups,
+            Item::Board(BoardItem::Generator(_)) => List::Generators,
+        }
+    }
+
+    pub fn move_by(&mut self, delta: V2) {
+        match self {
+            Item::Sch(item) => sch_item::move_item(item, delta),
+            Item::Board(item) => pcb_item::move_item(item, delta),
+        }
+    }
+
+    /// The item's own identifier, then those of the items inside it.
+    pub fn ids(&self) -> Vec<Kiid> {
+        match self {
+            Item::Sch(item) => sch_item::reader_ids(item),
+            Item::Board(item) => pcb_item::ids(item.as_ref()),
+        }
+    }
+
+    /// The members of a group, or of a generator, which KiCad makes a kind of group.
+    pub fn members(&self) -> Option<&Vec<Kiid>> {
+        match self {
+            Item::Sch(SchItem::Group(group)) => Some(&group.members),
+            Item::Sch(_) => None,
+            Item::Board(item) => item.members(),
+        }
+    }
+
+    pub fn members_mut(&mut self) -> Option<&mut Vec<Kiid>> {
+        match self {
+            Item::Sch(SchItem::Group(group)) => Some(&mut group.members),
+            Item::Sch(_) => None,
+            Item::Board(item) => item.members_mut(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct SheetLink {
+    parent: usize,
+    uuid: Kiid,
+    file_name: String,
+}
+
+/// The documents of one project. `sheet_links` gives the screen of each sheet that was ever in the design, so that undo
+/// and redo find it again.
+#[derive(Debug)]
+pub struct Design {
+    pub dir: PathBuf,
+    pub schematic: Option<Schematic>,
+    pub board: Option<(PathBuf, Board)>,
+    sheet_links: BTreeMap<SheetLink, usize>,
+}
+
+impl Design {
+    pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Board)>) -> Design {
+        let mut sheet_links = BTreeMap::new();
+        if let Some(schematic) = &schematic {
+            for (parent, loaded) in schematic.screens.iter().enumerate() {
+                for (sheet, &child) in loaded.screen.sheets().zip(&schematic.sheet_screens[parent]) {
+                    sheet_links.insert(link(parent, sheet), child);
+                }
+            }
+        }
+        Design { dir, schematic, board, sheet_links }
+    }
+
+    pub fn documents(&self) -> Vec<DocId> {
+        let screens = self.schematic.iter().flat_map(|schematic| schematic.screens.iter().enumerate());
+        let mut documents: Vec<DocId> =
+            screens.filter(|(_, loaded)| !loaded.file.as_os_str().is_empty()).map(|(index, _)| DocId::Screen(index)).collect();
+        if self.board.is_some() {
+            documents.push(DocId::Board);
+        }
+        documents
+    }
+
+    pub fn file(&self, doc: DocId) -> &Path {
+        match doc {
+            DocId::Screen(index) => &self.schematic().screens[index].file,
+            DocId::Board => &self.board.as_ref().expect("the board document belongs to a loaded board").0,
+        }
+    }
+
+    /// The document's file relative to the project directory, with `/` between the parts.
+    pub fn name(&self, doc: DocId) -> String {
+        let file = self.file(doc);
+        file.strip_prefix(&self.dir).unwrap_or(file).to_string_lossy().replace('\\', "/")
+    }
+
+    pub fn document(&self, name: &str) -> Result<DocId, CommandError> {
+        self.documents().into_iter().find(|&doc| self.name(doc) == name).ok_or_else(|| CommandError::UnknownDocument(name.to_string()))
+    }
+
+    /// The text that a save writes for the document.
+    pub fn render(&self, doc: DocId) -> String {
+        match doc {
+            DocId::Screen(index) => {
+                let schematic = self.schematic();
+                crate::sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index))
+            }
+            DocId::Board => crate::pcb::write_board(self.pcb()),
+        }
+    }
+
+    pub fn schematic(&self) -> &Schematic {
+        self.schematic.as_ref().expect("a screen document belongs to a loaded schematic")
+    }
+
+    pub fn pcb(&self) -> &Board {
+        &self.board.as_ref().expect("the board document belongs to a loaded board").1
+    }
+
+    fn pcb_mut(&mut self) -> &mut Board {
+        &mut self.board.as_mut().expect("the board document belongs to a loaded board").1
+    }
+
+    pub fn screen(&self, doc: DocId) -> &Screen {
+        match doc {
+            DocId::Screen(index) => &self.schematic().screens[index].screen,
+            DocId::Board => panic!("the board is not a screen"),
+        }
+    }
+
+    fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
+        match doc {
+            DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
+            DocId::Board => panic!("the board is not a screen"),
+        }
+    }
+
+    /// The board's items, list by list in file order.
+    pub fn board_items(&self) -> impl Iterator<Item = (Slot, BoardRef<'_>)> {
+        let board = self.pcb();
+        let slots = |list, len| (0..len).map(move |index| Slot { list, index });
+        let footprints = slots(List::Footprints, board.footprints.len()).zip(board.footprints.iter().map(BoardRef::Footprint));
+        let drawings = slots(List::Drawings, board.drawings.len()).zip(board.drawings.iter().map(BoardRef::Drawing));
+        let tracks = slots(List::Tracks, board.tracks.len()).zip(board.tracks.iter().map(BoardRef::Track));
+        let zones = slots(List::Zones, board.zones.len()).zip(board.zones.iter().map(BoardRef::Zone));
+        let points = slots(List::Points, board.points.len()).zip(board.points.iter().map(BoardRef::Point));
+        let groups = slots(List::Groups, board.groups.len()).zip(board.groups.iter().map(BoardRef::Group));
+        let generators = slots(List::Generators, board.generators.len()).zip(board.generators.iter().map(BoardRef::Generator));
+        footprints.chain(drawings).chain(tracks).chain(zones).chain(points).chain(groups).chain(generators)
+    }
+
+    /// The identifier, the kind, and the slot of each item of the document, in file order.
+    pub fn entries(&self, doc: DocId) -> Vec<(Slot, Kiid, &'static str)> {
+        match doc {
+            DocId::Screen(_) => self
+                .screen(doc)
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid(), sch_item::kind(item)))
+                .collect(),
+            DocId::Board => self.board_items().map(|(slot, item)| (slot, item.uuid(), item.kind())).collect(),
+        }
+    }
+
+    /// Every place that holds an item with this identifier. Like KiCad's item cache it covers the whole design; it scans
+    /// the lists, because a change moves the items after it.
+    pub fn find(&self, id: Kiid) -> Vec<(DocId, Slot)> {
+        let mut found = Vec::new();
+        for doc in self.documents() {
+            found.extend(self.entries(doc).into_iter().filter(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| (doc, slot)));
+        }
+        found
+    }
+
+    /// The one place that holds the item. An identifier held twice does not name one item, and an identifier inside
+    /// an item names no item that a command takes.
+    pub fn find_one(&self, id: Kiid) -> Result<(DocId, Slot), CommandError> {
+        match self.find(id).as_slice() {
+            [] => Err(match self.container(id) {
+                Some(parent) => CommandError::InsideItem { id, parent },
+                None => CommandError::UnknownItem(id),
+            }),
+            [found] => Ok(*found),
+            _ => Err(CommandError::AmbiguousItem(id)),
+        }
+    }
+
+    /// The item that holds `id` inside it: the symbol or sheet of a pin, the footprint of a pad, field, or graphic.
+    fn container(&self, id: Kiid) -> Option<Kiid> {
+        let holder = |ids: Vec<Kiid>| ids[1..].contains(&id).then_some(ids[0]);
+        self.documents().into_iter().find_map(|doc| match doc {
+            DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
+            DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
+        })
+    }
+
+    pub fn locate(&self, doc: DocId, id: Kiid) -> Option<Slot> {
+        self.entries(doc).into_iter().find(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| slot)
+    }
+
+    pub fn get(&self, doc: DocId, slot: Slot) -> Item {
+        match doc {
+            DocId::Screen(_) => Item::Sch(self.screen(doc).items[slot.index].clone()),
+            DocId::Board => {
+                let board = self.pcb();
+                let index = slot.index;
+                Item::Board(match slot.list {
+                    List::Footprints => BoardItem::Footprint(board.footprints[index].clone()),
+                    List::Drawings => BoardItem::Drawing(board.drawings[index].clone()),
+                    List::Tracks => BoardItem::Track(board.tracks[index].clone()),
+                    List::Zones => BoardItem::Zone(board.zones[index].clone()),
+                    List::Points => BoardItem::Point(board.points[index].clone()),
+                    List::Groups => BoardItem::Group(board.groups[index].clone()),
+                    List::Generators => BoardItem::Generator(board.generators[index].clone()),
+                    List::Screen => panic!("a board has no screen list"),
+                })
+            }
+        }
+    }
+
+    /// The end of the list that would hold the item.
+    pub fn end_slot(&self, doc: DocId, list: List) -> Slot {
+        let index = match (doc, list) {
+            (DocId::Screen(_), List::Screen) => self.screen(doc).items.len(),
+            (DocId::Board, list) => {
+                let board = self.pcb();
+                match list {
+                    List::Footprints => board.footprints.len(),
+                    List::Drawings => board.drawings.len(),
+                    List::Tracks => board.tracks.len(),
+                    List::Zones => board.zones.len(),
+                    List::Points => board.points.len(),
+                    List::Groups => board.groups.len(),
+                    List::Generators => board.generators.len(),
+                    List::Screen => panic!("a board has no screen list"),
+                }
+            }
+            (DocId::Screen(_), _) => panic!("a screen holds only schematic items"),
+        };
+        Slot { list, index }
+    }
+
+    pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Item) {
+        match (doc, item) {
+            (DocId::Screen(_), Item::Sch(item)) => self.screen_mut(doc).items.insert(index, item),
+            (DocId::Board, Item::Board(item)) => {
+                let board = self.pcb_mut();
+                match item {
+                    BoardItem::Footprint(item) => board.footprints.insert(index, item),
+                    BoardItem::Drawing(item) => board.drawings.insert(index, item),
+                    BoardItem::Track(item) => board.tracks.insert(index, item),
+                    BoardItem::Zone(item) => board.zones.insert(index, item),
+                    BoardItem::Point(item) => board.points.insert(index, item),
+                    BoardItem::Group(item) => board.groups.insert(index, item),
+                    BoardItem::Generator(item) => board.generators.insert(index, item),
+                }
+            }
+            _ => panic!("an item goes into a document of its own format"),
+        }
+    }
+
+    pub(super) fn take(&mut self, doc: DocId, slot: Slot) -> Item {
+        let index = slot.index;
+        match doc {
+            DocId::Screen(_) => Item::Sch(self.screen_mut(doc).items.remove(index)),
+            DocId::Board => {
+                let board = self.pcb_mut();
+                Item::Board(match slot.list {
+                    List::Footprints => BoardItem::Footprint(board.footprints.remove(index)),
+                    List::Drawings => BoardItem::Drawing(board.drawings.remove(index)),
+                    List::Tracks => BoardItem::Track(board.tracks.remove(index)),
+                    List::Zones => BoardItem::Zone(board.zones.remove(index)),
+                    List::Points => BoardItem::Point(board.points.remove(index)),
+                    List::Groups => BoardItem::Group(board.groups.remove(index)),
+                    List::Generators => BoardItem::Generator(board.generators.remove(index)),
+                    List::Screen => panic!("a board has no screen list"),
+                })
+            }
+        }
+    }
+
+    /// Puts the item in the slot, which holds an item of the same list, and returns the item that was there.
+    pub(super) fn swap(&mut self, doc: DocId, slot: Slot, item: Item) -> Item {
+        let index = slot.index;
+        match (doc, item) {
+            (DocId::Screen(_), Item::Sch(item)) => Item::Sch(std::mem::replace(&mut self.screen_mut(doc).items[index], item)),
+            (DocId::Board, Item::Board(item)) => {
+                let board = self.pcb_mut();
+                Item::Board(match item {
+                    BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item)),
+                    BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
+                    BoardItem::Track(item) => BoardItem::Track(std::mem::replace(&mut board.tracks[index], item)),
+                    BoardItem::Zone(item) => BoardItem::Zone(std::mem::replace(&mut board.zones[index], item)),
+                    BoardItem::Point(item) => BoardItem::Point(std::mem::replace(&mut board.points[index], item)),
+                    BoardItem::Group(item) => BoardItem::Group(std::mem::replace(&mut board.groups[index], item)),
+                    BoardItem::Generator(item) => BoardItem::Generator(std::mem::replace(&mut board.generators[index], item)),
+                })
+            }
+            _ => panic!("an item goes into a document of its own format"),
+        }
+    }
+
+    pub fn item_count(&self, doc: DocId) -> usize {
+        match doc {
+            DocId::Screen(_) => self.screen(doc).items.len(),
+            DocId::Board => self.board_items().count(),
+        }
+    }
+
+    pub fn group_members(&self, doc: DocId, slot: Slot) -> Vec<Kiid> {
+        self.get(doc, slot).members().cloned().unwrap_or_default()
+    }
+
+    /// The group, or the generator, that lists the item as a member.
+    pub fn parent_group(&self, doc: DocId, id: Kiid) -> Option<Kiid> {
+        match doc {
+            DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| match item {
+                SchItem::Group(group) if group.members.contains(&id) => Some(group.uuid),
+                _ => None,
+            }),
+            DocId::Board => {
+                let board = self.pcb();
+                let groups = board.groups.iter().map(|group| (group.uuid, &group.members));
+                let generators = board.generators.iter().map(|generator| (generator.uuid, &generator.members));
+                groups.chain(generators).find(|(_, members)| members.contains(&id)).map(|(uuid, _)| uuid)
+            }
+        }
+    }
+
+    /// An offset in nanometres in the document's internal units: 100 nm in a schematic, 1 nm on a board.
+    pub fn offset(&self, doc: DocId, dx: i64, dy: i64) -> Result<V2, CommandError> {
+        let unit = match doc {
+            DocId::Screen(_) => 100,
+            DocId::Board => 1,
+        };
+        let convert = |value: i64, name: &str| {
+            if value % unit != 0 {
+                return Err(CommandError::argument(name, format!("a schematic offset is a multiple of {unit} nm")));
+            }
+            i32::try_from(value / unit).map_err(|_| CommandError::argument(name, "the offset is too large".to_string()))
+        };
+        Ok(V2::new(convert(dx, "dx")?, convert(dy, "dy")?))
+    }
+
+    /// Every identifier in the document, inside items too. A new item may reuse none: the schematic reader would change
+    /// a repeated one (`parseKIID`), and the board's item cache would hold two items under it.
+    pub fn reader_ids(&self, doc: DocId) -> BTreeSet<Kiid> {
+        match doc {
+            DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
+            DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+        }
+    }
+
+    pub fn nets(&self) -> &[String] {
+        &self.pcb().nets
+    }
+
+    pub(super) fn swap_nets(&mut self, nets: Vec<String>) -> Vec<String> {
+        std::mem::replace(&mut self.pcb_mut().nets, nets)
+    }
+
+    pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {
+        self.screen(doc).lib_symbols.get(name)
+    }
+
+    pub(super) fn swap_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) -> Option<LibSymbol> {
+        let cache = &mut self.screen_mut(doc).lib_symbols;
+        let old = cache.remove(name);
+        if let Some(symbol) = symbol {
+            cache.insert(name.to_string(), symbol);
+        }
+        old
+    }
+
+    pub(super) fn update_pins(&mut self, doc: DocId, index: usize) {
+        if doc == DocId::Board {
+            return;
+        }
+        let screen = self.screen_mut(doc);
+        if let SchItem::Symbol(symbol) = &mut screen.items[index] {
+            symbol.update_pins(screen.lib_symbols.get(&symbol.sch_symbol_library_name()));
+        }
+    }
+
+    /// Records the screen of a sheet that `doc` holds, as `loadHierarchy` finds it, and refuses a sheet whose file is not
+    /// loaded or would make the hierarchy recursive (`CheckSheetForRecursion`).
+    pub(super) fn link_sheet(&mut self, doc: DocId, sheet: &Sheet) -> Result<(), CommandError> {
+        let DocId::Screen(parent) = doc else { panic!("a sheet belongs to a screen") };
+        let key = link(parent, sheet);
+        if self.sheet_links.contains_key(&key) {
+            return Ok(());
+        }
+        let schematic = self.schematic();
+        let file = schematic.sheet_file(parent, sheet);
+        let Some(child) = schematic.screens.iter().position(|loaded| loaded.file == file) else {
+            return Err(CommandError::Refused(format!(
+                "sheet file {} is not loaded; a sheet may only use a file of this schematic",
+                file.display()
+            )));
+        };
+        if child == parent || self.reachable(child, parent) {
+            return Err(CommandError::Refused(format!("sheet file {} would make the hierarchy recursive", file.display())));
+        }
+        self.sheet_links.insert(key, child);
+        Ok(())
+    }
+
+    fn reachable(&self, from: usize, to: usize) -> bool {
+        let schematic = self.schematic();
+        let mut pending = vec![from];
+        let mut seen = BTreeSet::new();
+        while let Some(screen) = pending.pop() {
+            if screen == to {
+                return true;
+            }
+            if seen.insert(screen) {
+                pending.extend(schematic.sheet_screens[screen].iter().copied());
+            }
+        }
+        false
+    }
+
+    /// `SCHEMATIC::RefreshHierarchy` after a change to a sheet: every sheet takes its screen from its link.
+    pub(super) fn relink_sheets(&mut self) {
+        let Some(schematic) = &mut self.schematic else { return };
+        for (parent, loaded) in schematic.screens.iter().enumerate() {
+            schematic.sheet_screens[parent] = loaded
+                .screen
+                .sheets()
+                .map(|sheet| *self.sheet_links.get(&link(parent, sheet)).expect("every sheet in the design has a link"))
+                .collect();
+        }
+        schematic.refresh_hierarchy();
+    }
+}
+
+fn link(parent: usize, sheet: &Sheet) -> SheetLink {
+    SheetLink { parent, uuid: sheet.uuid, file_name: sheet.file_name().to_string() }
+}

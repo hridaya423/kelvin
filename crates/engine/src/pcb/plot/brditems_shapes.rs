@@ -43,7 +43,7 @@ impl BrdItemsPlotter<'_> {
             }
             Drawing::Target(target) => self.plot_pcb_target(target),
             Drawing::TextBox(textbox) => self.plot_textbox(textbox, None),
-            Drawing::Table(_) => todo!("PlotBoardGraphicItem for a table needs PCB_TABLE::DrawBorders"),
+            Drawing::Table(table) => self.plot_table(table, None),
             Drawing::Barcode(_) => todo!("PlotBarCode needs the barcode symbol of PCB_BARCODE::AssembleBarcode"),
             Drawing::ReferenceImage(_) => {}
         }
@@ -136,7 +136,7 @@ impl BrdItemsPlotter<'_> {
                 Drawing::Shape(shape) => self.plot_shape(shape, Some(footprint)),
                 Drawing::Dimension(dim) => self.plot_dimension(dim, Some(footprint)),
                 Drawing::TextBox(textbox) => self.plot_textbox(textbox, Some(footprint)),
-                Drawing::Table(_) => todo!("PlotFootprintGraphicItems for a table needs PCB_TABLE::DrawBorders"),
+                Drawing::Table(table) => self.plot_table(table, Some(footprint)),
                 Drawing::Barcode(_) => todo!("PlotBarCode needs the barcode symbol of PCB_BARCODE::AssembleBarcode"),
                 Drawing::Text(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
             }

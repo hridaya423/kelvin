@@ -16,7 +16,7 @@ use super::brditems::BrdItemsPlotter;
 use super::brditems_text::draw_font;
 
 /// `EDA_SHAPE::GetCornersInSequence` for a cardinal angle.
-fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle, max_error: i32) -> [V2; 4] {
+pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle, max_error: i32) -> [V2; 4] {
     let angle = angle.normalized();
     let mut bbox = shape_bbox(shape, max_error);
     bbox.normalize();
@@ -86,9 +86,21 @@ fn textbox_draw_pos(textbox: &TextBox, max_error: i32) -> V2 {
 impl BrdItemsPlotter<'_> {
     /// The `PCB_TEXTBOX_T` case: the text, then the border when it is enabled.
     pub fn plot_textbox(&mut self, textbox: &TextBox, footprint: Option<usize>) {
+        self.out.p().set_text_mode(PlotTextMode::Stroke);
+        self.plot_textbox_text(textbox, footprint);
+        if textbox.border_enabled {
+            let mut shape = Shape::new(textbox.shape.shape);
+            shape.base = textbox.shape.clone();
+            shape.layer = textbox.layer;
+            self.plot_shape(&shape, footprint);
+        }
+        self.out.p().set_text_mode(self.opts.text_mode);
+    }
+
+    /// `PlotText` of a text box or a table cell.
+    pub(super) fn plot_textbox_text(&mut self, textbox: &TextBox, footprint: Option<usize>) {
         let board = self.board;
         let max_error = board.design.max_error;
-        self.out.p().set_text_mode(PlotTextMode::Stroke);
         if textbox.knockout {
             todo!("PlotText of a knockout text box needs PCB_TEXTBOX::TransformTextToPolySet");
         }
@@ -97,13 +109,6 @@ impl BrdItemsPlotter<'_> {
         text.base.multiline = true;
         let shown = textbox_shown_text(textbox, board, footprint.map(|index| &board.footprints[index]), &text, max_error);
         self.plot_shown_text(&text, &shown, textbox.text.angle, false, textbox.layer, false, false);
-        if textbox.border_enabled {
-            let mut shape = Shape::new(textbox.shape.shape);
-            shape.base = textbox.shape.clone();
-            shape.layer = textbox.layer;
-            self.plot_shape(&shape, footprint);
-        }
-        self.out.p().set_text_mode(self.opts.text_mode);
     }
 }
 

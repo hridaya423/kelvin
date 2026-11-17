@@ -219,8 +219,8 @@ fn readout(s: &State, origin: V2, end: V2, at: [f32; 2]) -> El {
     let width = 132.0;
     let height = LINE_PITCH * strings.len() as f32 + 8.0;
     let pref = [if end.y < origin.y { -1 } else { 1 }, if end.x < origin.x { 1 } else { -1 }];
-    let viewport = canvas(s).viewport();
-    let place =|q: [i32; 2]| {
+    let viewport = super::canvas(s).viewport();
+    let place = |q: [i32; 2]| {
         let x = if q[0] < 0 { at[0] + TEXT_OFFSET } else { at[0] - TEXT_OFFSET - width };
         let y = if q[1] > 0 { at[1] - LINE_PITCH - height } else { at[1] + LINE_PITCH };
         [x, y]

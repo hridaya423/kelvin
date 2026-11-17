@@ -10,7 +10,9 @@ mod library;
 mod mismatch;
 mod pins;
 pub mod report;
+pub mod screens;
 pub mod settings;
+mod sim;
 #[cfg(test)]
 mod tests;
 mod texts;
@@ -19,12 +21,14 @@ mod units;
 use std::path::Path;
 
 use crate::geom::V2;
+use crate::geom::rtree::Cursor;
 use crate::sch::connectivity::dangling::Dangling;
 use crate::sch::netlist::{Netlist, with_netlist};
 use crate::sch::screen::SchItem;
 
 use describe::Units;
 use item::{ErcCode, ErcItem, Marker};
+use screens::Screens;
 use library::Libraries;
 use settings::ErcSettings;
 
@@ -33,7 +37,7 @@ pub struct Erc<'n, 'a> {
     pub netlist: &'n mut Netlist<'a>,
     pub settings: &'n ErcSettings,
     pub dangling: Dangling,
-    pub markers: Vec<Marker>,
+    pub screens: Screens,
 }
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
@@ -58,11 +62,14 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Re
 }
 
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
-/// on the screens of the schematic.
+/// on the screens of the schematic, with a marker for each exclusion that no marker matches.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
     let mut erc = Erc::new(netlist, settings);
     erc.run_tests();
-    let mut markers = erc.markers;
+    for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
+        erc.screens.add(marker);
+    }
+    let mut markers = erc.screens.into_markers();
     report::resolve_exclusions(netlist, &mut markers, settings);
     markers
 }
@@ -81,13 +88,14 @@ impl<'n, 'a> Erc<'n, 'a> {
                 }
             }
         }
-        Erc { netlist, settings, dangling, markers: Vec::new() }
+        let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
+        let screens = Screens::new(netlist.load_trees(), item_counts);
+        Erc { netlist, settings, dangling, screens }
     }
 
     /// `CONNECTION_GRAPH::RunERC`.
     fn run_graph_erc(&mut self) {
-        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
-        self.markers.extend(graph_markers);
+        self.netlist.graph.run_erc(self.settings, &self.dangling, &mut self.screens);
     }
 }
 
@@ -98,7 +106,29 @@ impl Erc<'_, '_> {
 
     /// `SCH_SCREEN::Append( new SCH_MARKER( aItem, aPosition ) )` on a screen.
     pub fn add_marker(&mut self, item: ErcItem, position: V2, screen: usize) {
-        self.markers.push(Marker { item, position, screen, excluded: false, comment: String::new() });
+        self.screens.add(Marker { item, position, screen, excluded: false, comment: String::new() });
+    }
+
+    /// `for( SCH_ITEM* item : screen->Items().OfType( aType ) )` with a body that may append markers to the screen.
+    pub fn for_each_of_type(&mut self, screen: usize, kind: i32, body: impl FnMut(&mut Self, usize)) {
+        let cursor = self.screens.of_type(screen, kind);
+        self.walk(screen, cursor, body);
+    }
+
+    /// `for( SCH_ITEM* item : screen->Items() )` with a body that may append markers to the screen. The body sees no
+    /// marker.
+    pub fn for_each_item(&mut self, screen: usize, body: impl FnMut(&mut Self, usize)) {
+        let cursor = self.screens.all(screen);
+        self.walk(screen, cursor, body);
+    }
+
+    fn walk(&mut self, screen: usize, mut cursor: Cursor<i32, 3>, mut body: impl FnMut(&mut Self, usize)) {
+        while let Some(index) = self.screens.current(screen, &cursor) {
+            if let Some(index) = index {
+                body(self, index);
+            }
+            self.screens.advance(screen, &mut cursor);
+        }
     }
 
     /// The screen of a sheet path.
@@ -146,6 +176,9 @@ impl Erc<'_, '_> {
         }
         if self.enabled(ErcCode::FieldNameWhitespace) {
             self.test_field_name_whitespace();
+        }
+        if self.enabled(ErcCode::SimulationModel) {
+            self.test_sim_model_issues();
         }
         if self.enabled(ErcCode::NoconnectConnected) {
             self.test_no_connect_pins();

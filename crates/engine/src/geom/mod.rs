@@ -44,6 +44,7 @@ pub mod shape_segment;
 pub mod shape_simple;
 pub mod shape_utils;
 pub mod stl_sort;
+pub mod stl_unordered_map;
 pub mod transform;
 pub mod trigo;
 pub mod util;

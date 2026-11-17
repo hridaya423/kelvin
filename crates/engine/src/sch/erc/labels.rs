@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::geom::stl_unordered_map::{StlUnorderedMap, hash_wstring};
 use crate::kiid::Kiid;
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::wx_cmp;
@@ -15,6 +16,11 @@ use super::Erc;
 use super::describe::{item_position, shown_text};
 use super::item::{ErcCode, ErcItem, ItemRef};
 use super::report::item_uuid;
+
+/// `std::hash<wxString>`.
+fn wx_string_hash(text: &String) -> u64 {
+    hash_wstring(text)
+}
 
 /// A label or a power pin with its shown text, on a sheet.
 #[derive(Clone)]
@@ -39,9 +45,9 @@ impl Erc<'_, '_> {
     pub(super) fn test_same_local_global_label(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
-        let mut globals: HashMap<String, Entry> = HashMap::new();
-        let mut locals: HashMap<String, Entry> = HashMap::new();
-        for (_, subgraphs) in &graph.net_map {
+        let mut globals: StlUnorderedMap<String, Entry> = StlUnorderedMap::new(wx_string_hash);
+        let mut locals: StlUnorderedMap<String, Entry> = StlUnorderedMap::new(wx_string_hash);
+        for (_, subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &id in &graph.subgraphs[sg].items {
@@ -69,13 +75,14 @@ impl Erc<'_, '_> {
                     let entry = self.entry(id, text.clone(), sheet);
                     let map = if global { &mut globals } else { &mut locals };
                     if map.get(&text).is_none_or(|existing| entry.uuid < existing.uuid) {
-                        map.insert(text, entry);
+                        let slot = map.entry(text, || entry.clone());
+                        *slot = entry;
                     }
                 }
             }
         }
         let mut markers = Vec::new();
-        for (text, global) in &globals {
+        for (text, global) in globals.iter() {
             let Some(local) = locals.get(text) else { continue };
             let code = if self.is_pin(global.item) && self.is_pin(local.item) {
                 ErcCode::SameLocalGlobalPower
@@ -101,11 +108,10 @@ impl Erc<'_, '_> {
         let design = self.netlist.design;
         let settings = self.netlist.loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let defined = |name: &str| name == "Default" || settings.classes.iter().any(|class| class.name == name);
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let netclasses: Vec<String> = match item {
+            self.for_each_item(screen, |erc, index| {
+                let netclasses: Vec<String> = match &design.screen(screen).items[index] {
                     SchItem::Symbol(symbol) => symbol
                         .fields
                         .iter()
@@ -124,19 +130,17 @@ impl Erc<'_, '_> {
                         .filter(|f| f.canonical_name(FieldParent::Label) == "Netclass")
                         .map(|f| shown_text(design, &f.text.text, sheet))
                         .collect(),
-                    _ => continue,
+                    _ => return,
                 };
                 for netclass in netclasses {
                     if !netclass.is_empty() && !defined(&netclass) {
                         let item_ref = ItemRef::whole(screen, index);
-                        let erc = ErcItem::new(ErcCode::UndefinedNetclass).item(item_ref).message(format!("Netclass {netclass} is not defined"));
-                        markers.push((erc, item_position(&self.netlist.graph, item_ref), screen));
+                        let item = ErcItem::new(ErcCode::UndefinedNetclass).item(item_ref).message(format!("Netclass {netclass} is not defined"));
+                        let position = item_position(&erc.netlist.graph, item_ref);
+                        erc.add_marker(item, position, screen);
                     }
                 }
-            }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
+            });
         }
     }
 
@@ -145,7 +149,7 @@ impl Erc<'_, '_> {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
         let mut general: HashMap<String, Vec<Entry>> = HashMap::new();
-        for (_, subgraphs) in &graph.net_map {
+        for (_, subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &id in &graph.subgraphs[sg].items {

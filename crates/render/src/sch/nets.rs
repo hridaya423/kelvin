@@ -53,7 +53,8 @@ pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings
     let default = Connectivity::defaults(settings).default_net;
     let design = Design::new(schematic, top_names, settings.text_vars.iter().cloned().collect());
     let table = build_items(&design, default.wire_width, default.bus_width);
-    let graph = ConnectionGraph::recalculate(&design, table, aliases);
+    let item_orders = schematic.screens.iter().map(|s| (0..s.screen.items.len()).collect()).collect();
+    let graph = ConnectionGraph::recalculate(&design, table, aliases, item_orders);
     let rule_areas: Vec<_> = schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
     let classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
     let mut styles: HashMap<String, NetStyle> = HashMap::new();

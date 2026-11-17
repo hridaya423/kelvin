@@ -14,6 +14,7 @@ mod drawing_sheet;
 mod project;
 mod fab;
 mod sch;
+mod sch_scene;
 mod settings;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
+        ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         _ => {

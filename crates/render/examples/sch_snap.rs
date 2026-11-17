@@ -7,9 +7,9 @@ use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::load_schematic;
 use kelvin_render::sch::{build_sheet_scene, Connectivity, SchRenderSettings, SchematicSettings, SheetContext};
-use kelvin_render::{render_png, Camera};
+use kelvin_render::{render_png, render_rgba, Camera};
 
-const USAGE: &str = "usage: sch_snap <file.kicad_sch> <sheet path | page number> <width>x<height> <scale> <out.png> [--view x0,y0,x1,y1 (mm)] [--plot-bw] [--time]";
+const USAGE: &str = "usage: sch_snap <file.kicad_sch> <sheet path | page number> <width>x<height> <scale> <out.png | out.pbm> [--view x0,y0,x1,y1 (mm)] [--plot-bw] [--time]";
 
 struct Args {
     file: PathBuf,
@@ -23,30 +23,32 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
-    let positional: Vec<&String> = raw.iter().filter(|a| !a.starts_with("--")).collect();
-    if positional.len() < 5 {
-        return Err(USAGE.to_string());
+    let mut positional = Vec::new();
+    let (mut view, mut plot_bw, mut time) = (None, false, false);
+    let mut raw = std::env::args().skip(1);
+    while let Some(arg) = raw.next() {
+        match arg.as_str() {
+            "--view" => {
+                let numbers: Vec<f64> = raw.next().ok_or(USAGE)?.split(',').map(|v| v.parse().map_err(|_| USAGE.to_string())).collect::<Result<_, _>>()?;
+                let [x0, y0, x1, y1] = numbers[..] else { return Err(USAGE.to_string()) };
+                view = Some([x0, y0, x1, y1]);
+            }
+            "--plot-bw" => plot_bw = true,
+            "--time" => time = true,
+            _ => positional.push(arg),
+        }
     }
-    let (w, h) = positional[2].split_once('x').ok_or(USAGE)?;
-    let size = (w.parse().map_err(|_| USAGE)?, h.parse().map_err(|_| USAGE)?);
-    let scale = positional[3].parse().map_err(|_| USAGE)?;
-    let mut view = None;
-    if let Some(k) = raw.iter().position(|a| a == "--view") {
-        let numbers: Vec<f64> = raw.get(k + 1).ok_or(USAGE)?.split(',').map(|v| v.parse().map_err(|_| USAGE.to_string())).collect::<Result<_, _>>()?;
-        let [x0, y0, x1, y1] = numbers[..] else { return Err(USAGE.to_string()) };
-        view = Some([x0, y0, x1, y1]);
-    }
-    let positional: Vec<&String> = positional.into_iter().filter(|a| view.is_none() || !a.contains(',')).collect();
+    let [file, sheet, size, scale, out] = &positional[..] else { return Err(USAGE.to_string()) };
+    let (w, h) = size.split_once('x').ok_or(USAGE)?;
     Ok(Args {
-        file: PathBuf::from(positional[0]),
-        sheet: positional[1].clone(),
-        size,
-        scale,
-        out: PathBuf::from(positional[4]),
+        file: PathBuf::from(file),
+        sheet: sheet.clone(),
+        size: (w.parse().map_err(|_| USAGE)?, h.parse().map_err(|_| USAGE)?),
+        scale: scale.parse().map_err(|_| USAGE)?,
+        out: PathBuf::from(out),
         view,
-        plot_bw: raw.iter().any(|a| a == "--plot-bw"),
-        time: raw.iter().any(|a| a == "--time"),
+        plot_bw,
+        time,
     })
 }
 
@@ -65,6 +67,23 @@ fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>) {
         })
         .flatten();
     (settings, drawing_sheet)
+}
+
+/// A binary PBM of the pixels whose mean channel value is below 128.
+fn pbm(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
+    let row_bytes = w.div_ceil(8) as usize;
+    let mut out = format!("P4\n{w} {h}\n").into_bytes();
+    let header = out.len();
+    out.resize(header + row_bytes * h as usize, 0);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let p = &rgba[(y * w as usize + x) * 4..][..3];
+            if (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3 < 128 {
+                out[header + y * row_bytes + x / 8] |= 0x80 >> (x % 8);
+            }
+        }
+    }
+    out
 }
 
 fn run(args: Args) -> Result<(), String> {
@@ -100,7 +119,12 @@ fn run(args: Args) -> Result<(), String> {
         let items = context.screen.items.len();
         println!("{} items {} primitives build {:.1} ms", items, built.scene.primitive_count(), build_time.as_secs_f64() * 1000.0);
     }
-    std::fs::write(&args.out, render_png(&built.scene, &camera, pixels)).map_err(|e| format!("{}: {e}", args.out.display()))?;
+    let bytes = if args.out.extension().is_some_and(|e| e == "pbm") {
+        pbm(&render_rgba(&built.scene, &camera, pixels), pixels)
+    } else {
+        render_png(&built.scene, &camera, pixels)
+    };
+    std::fs::write(&args.out, bytes).map_err(|e| format!("{}: {e}", args.out.display()))?;
     Ok(())
 }
 

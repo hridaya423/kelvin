@@ -344,6 +344,30 @@ fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
 }
 
+/// A via at the middle of a straight track, at a pad, or at a random point; one in four with a custom size.
+fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
+    let board = engine.design().pcb();
+    let pads: Vec<[i64; 2]> =
+        board.footprints.iter().flat_map(|footprint| &footprint.pads).map(|pad| [pad.pos.x.into(), pad.pos.y.into()]).collect();
+    let middles: Vec<[i64; 2]> = board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            pcb::track::BoardTrack::Track(track) if track.mid.is_none() => Some([
+                (i64::from(track.start.x) + i64::from(track.end.x)) / 2,
+                (i64::from(track.start.y) + i64::from(track.end.y)) / 2,
+            ]),
+            _ => None,
+        })
+        .collect();
+    let at = match rng.below(3) {
+        0 if !middles.is_empty() => middles[rng.below(middles.len())],
+        1 if !pads.is_empty() => pads[rng.below(pads.len())],
+        _ => [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000],
+    };
+    if rng.below(4) == 0 { json!({ "at": at, "diameter": 800_000, "drill": 400_000 }) } else { json!({ "at": at }) }
+}
+
 pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
     let ids = unique_ids(engine, doc);
     if ids.is_empty() {
@@ -362,7 +386,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(6) {
+        let calls = match rng.below(7) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -371,6 +395,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
                 let at = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
                 vec![call("board.place_footprint", json!({ "footprint": footprints[rng.below(footprints.len())], "at": at }))]
             }
+            5 => vec![call("board.add_via", via_args(engine, rng))],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

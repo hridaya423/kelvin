@@ -440,7 +440,7 @@ fn add_via_takes_nets_and_splits_tracks() {
     let mut engine = board("via", &format!("{}\n{}\n{}\n{}", footprint(&pad), track(), zones[0], zones[1]));
     let before = engine.design().render(DocId::Board);
     let mm = |value: i64| value * 1_000_000;
-    let mut place = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.add_via", args)]);
+    let place = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.add_via", args)]);
     let last = |engine: &Engine| {
         let via = the_vias(engine).pop().unwrap();
         (engine.design().pcb().net_name(via.net).to_string(), via.is_free)

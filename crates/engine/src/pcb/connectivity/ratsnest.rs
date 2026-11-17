@@ -363,7 +363,7 @@ impl RnNet {
             }
             let pa = pos(node_a);
             let start = self.nodes.partition_point(|&n| (pos(n).x, pos(n).y) < (pa.x, pa.y));
-            let mut verify = |node_b: AnchorId, best: &mut Option<(V2, V2)>, dist_max_sq: &mut i64| -> bool {
+            let verify = |node_b: AnchorId, best: &mut Option<(V2, V2)>, dist_max_sq: &mut i64| -> bool {
                 if list.anchors[node_b].noline {
                     return true;
                 }

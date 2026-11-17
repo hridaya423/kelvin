@@ -43,6 +43,7 @@ fn main() -> ExitCode {
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
+        ["sch-edit-oracle", rest @ ..] if rest.len() <= 2 => sch_edit::oracle(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

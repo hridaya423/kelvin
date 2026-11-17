@@ -8,10 +8,14 @@ use kelvin_engine::core::{Call, DocId, Engine, sch_item};
 use kelvin_engine::jobs::SchNetlistFormat;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
+use kelvin_engine::sch::eeschema_helpers::{load_schematic, loaded_from};
+use kelvin_engine::sch::netlist::export_loaded;
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
 
+use crate::core::{Rng, random_calls, unique_ids};
 use crate::netlist::{first_difference, normalize, run_captured};
+use crate::sch::{make_writable, ref_root, upgrade_written};
 
 const BUILD_SCRIPT: &str = include_str!("../data/sch-build.json");
 const KICAD_TIMEOUT: Duration = Duration::from_secs(180);
@@ -289,4 +293,242 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
         _ => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
     };
     Some(calls)
+}
+
+const ORACLE_PROJECTS: usize = 30;
+const MAX_BATCHES: usize = 6;
+
+/// A corpus project that the oracle edits in private copies.
+struct OracleProject {
+    /// The project file, relative to the corpus root.
+    name: String,
+    /// The files that a copy holds, relative to the project directory: the project file, every sheet file, the library
+    /// tables and the symbol libraries beside them.
+    files: Vec<PathBuf>,
+    screens: usize,
+    sheets: usize,
+}
+
+#[derive(Default)]
+struct Sequence {
+    batches: Vec<String>,
+    rejected: usize,
+    difference: Option<String>,
+}
+
+/// `cargo xtask sch-edit-oracle [seed] [count]`: `count` random command sequences on private copies of 30 corpus
+/// projects. After each sequence, `kicad-cli sch upgrade --force` must write each saved file as the port predicts the
+/// upgrade writes it, and `kicad-cli sch export netlist` on the saved project must equal the port's netlist of the
+/// schematic in memory.
+pub fn oracle(args: &[&str]) -> ExitCode {
+    let seed = args.first().and_then(|text| text.parse().ok()).unwrap_or(1);
+    let count = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(100);
+    match run_oracle(seed, count) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("sch-edit-oracle: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn sequence_rng(seed: u64, index: usize) -> Rng {
+    Rng::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (index as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9))
+}
+
+fn run_oracle(seed: u64, count: usize) -> Result<bool, String> {
+    let root = work_root().join("oracle");
+    let projects = oracle_projects(&root)?;
+    println!("projects: {}", projects.len());
+    let (mut equal, mut different, mut rejected) = (0, 0, 0);
+    let mut first: Option<(usize, String)> = None;
+    for index in 0..count {
+        let project = &projects[index % projects.len()];
+        let dir = root.join(format!("{seed}-{index}"));
+        let mut rng = sequence_rng(seed, index);
+        let length = 1 + rng.below(MAX_BATCHES);
+        let sequence = run_sequence(project, &dir, &mut rng, length, false)?;
+        rejected += sequence.rejected;
+        match sequence.difference {
+            None => {
+                equal += 1;
+                fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+            }
+            Some(difference) => {
+                different += 1;
+                println!("different {seed}-{index} {}: {difference}", project.name);
+                for batch in &sequence.batches {
+                    println!("  {batch}");
+                }
+                first.get_or_insert((index, difference));
+            }
+        }
+    }
+    println!("sequences: {count}, equal: {equal}, different: {different}, rejected batches: {rejected}");
+    if let Some((index, difference)) = first {
+        let project = &projects[index % projects.len()];
+        let dir = root.join(format!("{seed}-{index}-stepwise"));
+        let mut rng = sequence_rng(seed, index);
+        let length = 1 + rng.below(MAX_BATCHES);
+        let stepwise = run_sequence(project, &dir, &mut rng, length, true)?;
+        println!("first difference: {seed}-{index} {}: {difference}", project.name);
+        match (stepwise.difference, stepwise.batches.last()) {
+            (Some(found), Some(batch)) => println!("  checked after each batch, it appears after batch {}: {batch}\n  {found}", stepwise.batches.len()),
+            _ => println!("  checked after each batch, the difference does not appear again"),
+        }
+    }
+    Ok(different == 0)
+}
+
+/// The oracle's projects: those that `projects.txt` names, or else the first 30 corpus projects, hierarchical ones
+/// first, whose unedited netlist the port computes as `kicad-cli` exports it.
+fn oracle_projects(root: &Path) -> Result<Vec<OracleProject>, String> {
+    let list = root.join("projects.txt");
+    let names: Vec<String> = match fs::read_to_string(&list) {
+        Ok(text) => text.lines().map(str::to_string).collect(),
+        Err(_) => select_projects(root, &list)?,
+    };
+    names.iter().map(|name| oracle_project(name)).collect()
+}
+
+fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
+    let mut log = String::new();
+    let mut candidates = Vec::new();
+    for pro in super::corpus(&["kicad_pro"]) {
+        let name = pro.strip_prefix(ref_root()).map_err(|_| "a corpus file lies under the reference root")?.to_string_lossy().replace('\\', "/");
+        match oracle_project(&name) {
+            Ok(project) => candidates.push(project),
+            Err(reason) => log.push_str(&format!("{name}: not loaded: {reason}\n")),
+        }
+    }
+    candidates.sort_by(|a, b| (b.sheets > b.screens, b.screens).cmp(&(a.sheets > a.screens, a.screens)).then_with(|| a.name.cmp(&b.name)));
+    let mut accepted = Vec::new();
+    for project in &candidates {
+        if accepted.len() == ORACLE_PROJECTS {
+            break;
+        }
+        let dir = root.join("baseline").join(accepted.len().to_string());
+        match run_sequence(project, &dir, &mut Rng::new(1), 0, false) {
+            Ok(Sequence { difference: None, .. }) => {
+                log.push_str(&format!("{}: accepted, {} screens, {} sheets\n", project.name, project.screens, project.sheets));
+                accepted.push(project.name.clone());
+                fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+            }
+            Ok(Sequence { difference: Some(reason), .. }) | Err(reason) => log.push_str(&format!("{}: unedited: {reason}\n", project.name)),
+        }
+    }
+    fs::write(root.join("baseline.txt"), &log).map_err(|error| error.to_string())?;
+    fs::write(list, accepted.join("\n")).map_err(|error| error.to_string())?;
+    Ok(accepted)
+}
+
+fn oracle_project(name: &str) -> Result<OracleProject, String> {
+    let pro = ref_root().join(name);
+    let dir = pro.parent().ok_or("a project file has a directory")?;
+    let engine = Engine::open(&pro).map_err(|error| error.to_string())?;
+    let schematic = engine.design().schematic.as_ref().ok_or("the project has no schematic")?;
+    if let Some(error) = schematic.errors.first() {
+        return Err(error.clone());
+    }
+    let mut files = vec![PathBuf::from(pro.file_name().ok_or("a project file has a name")?)];
+    for loaded in schematic.screens.iter().filter(|loaded| !loaded.file.as_os_str().is_empty()) {
+        let file = std::path::absolute(&loaded.file).map_err(|error| error.to_string())?;
+        let relative = file.strip_prefix(std::path::absolute(dir).map_err(|error| error.to_string())?);
+        files.push(relative.map_err(|_| format!("{} lies outside the project directory", loaded.file.display()))?.to_path_buf());
+    }
+    for entry in fs::read_dir(dir).map_err(|error| error.to_string())?.flatten() {
+        let file = entry.file_name();
+        if file == "sym-lib-table" || file == "fp-lib-table" || entry.path().extension().is_some_and(|extension| extension == "kicad_sym") {
+            files.push(PathBuf::from(file));
+        }
+    }
+    Ok(OracleProject { name: name.to_string(), files, screens: schematic.screens.len(), sheets: schematic.hierarchy.len() })
+}
+
+fn copy_project(project: &OracleProject, dir: &Path) -> Result<PathBuf, String> {
+    if dir.exists() {
+        fs::remove_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    }
+    let pro = ref_root().join(&project.name);
+    let source = pro.parent().ok_or("a project file has a directory")?;
+    for file in &project.files {
+        let to = dir.join(file);
+        fs::create_dir_all(to.parent().ok_or("a file has a directory")?).map_err(|error| error.to_string())?;
+        fs::copy(source.join(file), &to).map_err(|error| format!("{}: {error}", source.join(file).display()))?;
+        make_writable(&to)?;
+    }
+    Ok(dir.join(&project.files[0]))
+}
+
+/// Copies the project to `dir`, applies `length` random batches, saves, and compares with `kicad-cli`: once at the
+/// end, or after each batch when `stepwise` is set.
+fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usize, stepwise: bool) -> Result<Sequence, String> {
+    let pro = copy_project(project, dir)?;
+    let mut engine = Engine::open(&pro).map_err(|error| error.to_string())?;
+    let schematic = engine.design().schematic();
+    let top_names = load_schematic(&schematic.screens[schematic.top_levels[0].screen].file).map_err(|error| error.to_string())?.top_names;
+    let mut sequence = Sequence::default();
+    for _ in 0..length {
+        let screens: Vec<DocId> = engine.design().documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))).collect();
+        let doc = screens[rng.below(screens.len())];
+        let calls = if rng.below(2) == 0 {
+            let ids = unique_ids(&engine, doc);
+            if ids.is_empty() { None } else { fuzz_calls(&engine, doc, &ids, &mut |n| rng.below(n)) }
+        } else {
+            random_calls(&engine, doc, rng)
+        };
+        let Some(calls) = calls else { continue };
+        match engine.apply_batch(&calls) {
+            Ok(_) => sequence.batches.push(serde_json::to_string(&calls).map_err(|error| error.to_string())?),
+            Err(_) => sequence.rejected += 1,
+        }
+        if stepwise {
+            sequence.difference = compare_with_kicad(&mut engine, dir, &top_names)?;
+            if sequence.difference.is_some() {
+                return Ok(sequence);
+            }
+        }
+    }
+    if !stepwise {
+        sequence.difference = compare_with_kicad(&mut engine, dir, &top_names)?;
+    }
+    Ok(sequence)
+}
+
+/// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file.
+fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> Result<Option<String>, String> {
+    let written = engine.save().map_err(|error| error.to_string())?;
+    let schematic = engine.design().schematic();
+    let root = schematic.screens[schematic.top_levels[0].screen].file.to_string_lossy().into_owned();
+    let project = engine.project.as_ref().map(|project| project.file.clone());
+    let loaded = loaded_from(schematic.clone(), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
+    let port = export_loaded(&loaded, SchNetlistFormat::KicadSexpr)?;
+    if let Err(error) = run_kicad(dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "kicad.net", &root], "netlist.log") {
+        return Ok(Some(error));
+    }
+    let kicad = fs::read_to_string(dir.join("kicad.net")).map_err(|error| error.to_string())?.replace("\r\n", "\n");
+    if let Some(difference) = first_difference(&normalize(&port, dir), &normalize(&kicad, dir)) {
+        return Ok(Some(format!("netlist: {difference}")));
+    }
+    let mut expected = Vec::new();
+    for path in &written {
+        let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+        let upgraded = upgrade_written(path, &text)?;
+        expected.push((path, text, upgraded));
+    }
+    for (path, text, upgraded) in expected {
+        let target = path.to_string_lossy().into_owned();
+        let result = run_kicad(dir, &["sch", "upgrade", "--force", &target], "upgrade.log");
+        let theirs = fs::read_to_string(path).map_err(|error| error.to_string())?.replace("\r\n", "\n");
+        fs::write(path, &text).map_err(|error| error.to_string())?;
+        let relative = path.strip_prefix(dir).unwrap_or(path).to_string_lossy().into_owned();
+        if let Err(error) = result {
+            return Ok(Some(format!("upgrade {relative}: {error}")));
+        }
+        if let Some(difference) = first_difference(&upgraded, &theirs) {
+            return Ok(Some(format!("upgrade {relative}: {difference}")));
+        }
+    }
+    Ok(None)
 }

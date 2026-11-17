@@ -367,9 +367,6 @@ impl Shove {
         let settings = ctx.settings;
         let corner_mode = settings.get_corner_mode();
         let mut optimizer = Optimizer::new(node, corner_mode);
-        let mut opt_flags = 0;
-        let mut n_passes = 0;
-
         let mut area = self.total_affected_area();
         let max_width = self.optimizer_queue.iter().map(|l| l.width()).fold(0, i32::max);
 
@@ -378,20 +375,10 @@ impl Shove {
             *a = a.intersect(&ctx.visible_view_area);
         }
 
-        match settings.get_optimizer_effort() {
-            PnsOptimizationEffort::Low => {
-                opt_flags |= MERGE_OBTUSE;
-                n_passes = 1;
-            }
-            PnsOptimizationEffort::Medium => {
-                opt_flags |= MERGE_SEGMENTS;
-                n_passes = 2;
-            }
-            PnsOptimizationEffort::Full => {
-                opt_flags = MERGE_SEGMENTS;
-                n_passes = 2;
-            }
-        }
+        let (mut opt_flags, n_passes) = match settings.get_optimizer_effort() {
+            PnsOptimizationEffort::Low => (MERGE_OBTUSE, 1),
+            PnsOptimizationEffort::Medium | PnsOptimizationEffort::Full => (MERGE_SEGMENTS, 2),
+        };
 
         opt_flags |= LIMIT_CORNER_COUNT;
 

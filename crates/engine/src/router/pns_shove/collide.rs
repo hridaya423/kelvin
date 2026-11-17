@@ -877,7 +877,7 @@ impl Shove {
                     };
                 }
                 SEGMENT_T => {
-                    let mut rev_line = self.assemble_line(ctx.world, ni, None, false);
+                    let rev_line = self.assemble_line(ctx.world, ni, None, false);
 
                     self.pop_line_stack(ctx.world);
                     self.unwind_line_stack_line(ctx.world, &rev_line);

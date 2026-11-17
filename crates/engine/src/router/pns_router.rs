@@ -121,3 +121,40 @@ pub trait RouterIface {
 
     fn remove_board_connected(&self, _joined: &[ItemRef<'_>], _items: &mut BTreeSet<ItemId>) {}
 }
+
+pub fn commit_routing(world: &mut World<'_>, node: NodeId) {
+    let (removed, mut added) = world.get_updated_items(node);
+    let mut changed = Vec::new();
+    let iface = world.iface().expect("router needs an interface");
+
+    for item in removed {
+        let mut is_changed = false;
+        let parent = world.item(item).parent();
+
+        if parent.is_some() {
+            if let Some(pos) = added.iter().position(|a| world.item(*a).parent().is_some() && world.item(*a).parent() == parent) {
+                changed.push(added.remove(pos));
+                is_changed = true;
+            }
+        }
+
+        if !is_changed && !world.item(item).is_virtual() {
+            iface.remove_item(world.item(item));
+        }
+    }
+
+    for item in &added {
+        if !world.item(*item).is_virtual() {
+            iface.add_item(world.item(*item));
+        }
+    }
+
+    for item in &changed {
+        if !world.item(*item).is_virtual() {
+            iface.update_item(world.item(*item));
+        }
+    }
+
+    iface.commit();
+    world.commit(World::ROOT, node);
+}

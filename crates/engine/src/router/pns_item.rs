@@ -46,9 +46,18 @@ impl NetHandle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardItemKind {
+    Pad { npth: bool },
+    Zone { keepout: bool },
+    Text,
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoardItemRef {
     pub uuid: Kiid,
+    pub kind: BoardItemKind,
     pub layer: i32,
     pub net: Option<NetHandle>,
     pub has_solder_mask: bool,

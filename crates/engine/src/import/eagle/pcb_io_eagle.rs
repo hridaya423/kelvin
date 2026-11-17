@@ -28,6 +28,7 @@ use crate::properties::units::string_from_value;
 use super::parser::*;
 use super::pcb_io_eagle_elements::*;
 use super::xml::{parse_document, XmlNode};
+use super::super::common::wx_log::WxLog;
 use super::xpath::Xpath;
 
 pub(super) const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
@@ -169,6 +170,8 @@ pub struct PcbIoEagle {
     pub(super) board: Board,
     pub(super) xpath: Xpath,
     pub(super) library_cache: bool,
+    pub(super) log: WxLog,
+    pub(super) file_name: String,
 }
 
 impl PcbIoEagle {
@@ -187,6 +190,8 @@ impl PcbIoEagle {
             board: Board::default(),
             xpath: Xpath::default(),
             library_cache: false,
+            log: WxLog::default(),
+            file_name: String::new(),
         }
     }
 
@@ -219,6 +224,17 @@ impl PcbIoEagle {
 
     fn eagle_layer_id(&self, name: &str) -> i32 {
         self.eagle_layers_ids.get(name).copied().unwrap_or(-1)
+    }
+
+    /// The `wxLogMessage` of an item on an Eagle layer without a KiCad layer.
+    pub(super) fn log_unmapped(&mut self, item: &str, layer: i32) {
+        let text = format!("Ignoring a {item} since Eagle layer '{}' ({layer}) was not mapped", self.eagle_layer_name(layer));
+        self.log.message(&text);
+    }
+
+    fn log_skipped_polygon(&mut self, layer: i32, reason: &str) {
+        let text = format!("Skipping a polygon on layer '{}' ({layer}): {reason}", self.eagle_layer_name(layer));
+        self.log.message(&text);
     }
 
     /// `loadLayerDefs`.
@@ -571,12 +587,13 @@ impl PcbIoEagle {
     }
 
     /// `loadPolygon`.
-    fn load_polygon(&self, node: &XmlNode) -> Result<Option<Zone>> {
+    fn load_polygon(&mut self, node: &XmlNode) -> Result<Option<Zone>> {
         use super::parser::layer::{BRESTRICT, TRESTRICT, VRESTRICT};
         let p = Epolygon::parse(node)?;
         let layer = self.kicad_layer(p.layer);
         let keepout = p.layer == TRESTRICT || p.layer == BRESTRICT || p.layer == VRESTRICT;
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("polygon", p.layer);
             return Ok(None);
         }
         let mut zone = Zone::new();
@@ -587,6 +604,7 @@ impl PcbIoEagle {
         }
         zone.island_removal_mode = if p.orphans == Some(true) { IslandRemovalMode::Never } else { IslandRemovalMode::Always };
         if p.vertices.len() < 3 {
+            self.log_skipped_polygon(p.layer, "less than 3 vertices");
             return Ok(None);
         }
         let mut polygon = ShapePolySet::new();
@@ -617,6 +635,7 @@ impl PcbIoEagle {
             polygon.inflate(p.width.to_pcb_units() / 2, CornerStrategy::AllowAcuteCorners, ARC_HIGH_DEF, true);
         }
         if polygon.outline_count() != 1 {
+            self.log_skipped_polygon(p.layer, "outline count is not 1");
             return Ok(None);
         }
         add_zone_polygon(&mut zone, polygon.coutline(0));
@@ -955,12 +974,21 @@ pub fn check_header(path: &Path) -> bool {
 }
 
 /// `PCB_IO_EAGLE::LoadBoard`. A board with a clearance matrix writes its rules next to the input file.
-pub fn load_board(path: &Path) -> std::result::Result<Board, String> {
+pub fn load_board(path: &Path, log: &mut WxLog) -> std::result::Result<Board, String> {
     let unreadable = || format!("Unable to read file '{}'", path.display());
     let text = fs::read(path).map_err(|_| unreadable())?;
-    let doc = parse_document(&String::from_utf8_lossy(&text)).map_err(|_| unreadable())?;
+    let doc = match parse_document(&String::from_utf8_lossy(&text)) {
+        Ok(doc) => doc,
+        Err(error) => {
+            log.error(&error.to_string());
+            return Err(unreadable());
+        }
+    };
     let mut io = PcbIoEagle::new();
-    io.load_all_sections(&doc).map_err(|error| match error {
+    io.file_name = path.display().to_string();
+    let loaded = io.load_all_sections(&doc);
+    log.lines.append(&mut io.log.lines);
+    loaded.map_err(|error| match error {
         EagleError::Parser(_) => format!("{error}\n@ {}", io.xpath.contents()),
         EagleError::Io(message) => message,
     })?;

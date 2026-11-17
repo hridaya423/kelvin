@@ -6,6 +6,8 @@ use std::path::Path;
 
 use crate::pcb::footprint::Footprint;
 
+use super::super::common::wx_log::WxLog;
+
 use super::pcb_io_eagle::{check_header, PcbIoEagle};
 use super::pcb_io_eagle_elements::duplicate_footprint;
 use super::xml::parse_document;
@@ -19,6 +21,7 @@ pub fn can_read_library(path: &Path) -> bool {
 fn cache_lib(path: &Path) -> PcbIoEagle {
     let mut io = PcbIoEagle::new();
     io.library_cache = true;
+    io.file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let Ok(bytes) = fs::read(path) else { return io };
     let Ok(doc) = parse_document(&String::from_utf8_lossy(&bytes)) else { return io };
     let drawing = doc.mapped_child("drawing");
@@ -32,12 +35,15 @@ fn cache_lib(path: &Path) -> PcbIoEagle {
     io
 }
 
-/// `FootprintEnumerate`: the package names in key order.
-pub fn footprint_enumerate(path: &Path) -> Vec<String> {
-    cache_lib(path).templates.into_keys().collect()
+/// `FootprintEnumerate`: the package names in key order. It fills KiCad's cache, so it logs the library's messages.
+pub fn footprint_enumerate(path: &Path, log: &mut WxLog) -> Vec<String> {
+    let mut io = cache_lib(path);
+    log.lines.append(&mut io.log.lines);
+    io.templates.into_keys().collect()
 }
 
-/// `FootprintLoad`: a copy of the package with new identifiers.
+/// `FootprintLoad`: a copy of the package with new identifiers. KiCad finds the library in its cache after
+/// `FootprintEnumerate`, so the messages of this second read are not logged.
 pub fn footprint_load(path: &Path, name: &str) -> Option<Footprint> {
     cache_lib(path).templates.get(name).map(duplicate_footprint)
 }

@@ -199,6 +199,21 @@ fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
 }
 
+/// Replaces the local time that wxLog writes in front of each line, `HH:MM:SS: `, with a fixed token.
+fn mask_clock(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let b = line.as_bytes();
+            let clock = b.len() >= 10
+                && [0, 1, 3, 4, 6, 7].iter().all(|&i| b[i].is_ascii_digit())
+                && b[2] == b':'
+                && b[5] == b':'
+                && &b[8..10] == b": ";
+            if clock { format!("<clock>{}", &line[8..]) } else { line.to_string() }
+        })
+        .collect()
+}
+
 fn read_text(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned()
 }
@@ -206,7 +221,7 @@ fn read_text(path: &Path) -> String {
 fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for name in CONSOLE.iter().copied().chain([RULES_FILE]) {
-        let (theirs, mine) = (read_text(&oracle.join(name)).replace("\r\n", "\n"), read_text(&ours.join(name)));
+        let (theirs, mine) = (mask_clock(&read_text(&oracle.join(name)).replace("\r\n", "\n")), mask_clock(&read_text(&ours.join(name))));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
         }

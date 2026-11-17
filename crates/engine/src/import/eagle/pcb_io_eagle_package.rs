@@ -28,7 +28,7 @@ const ZONE_CONNECTION_FULL: i32 = 2;
 
 impl PcbIoEagle {
     /// `makeFootprint`.
-    pub(super) fn make_footprint(&self, package: &XmlNode, pkg_name: &str) -> Result<Footprint> {
+    pub(super) fn make_footprint(&mut self, package: &XmlNode, pkg_name: &str) -> Result<Footprint> {
         let mut footprint = Footprint::new();
         footprint.fpid = LibId::parse(pkg_name);
         field_mut(&mut footprint, FieldId::Value).text.layer = self.kicad_layer(27);
@@ -49,13 +49,14 @@ impl PcbIoEagle {
         Ok(footprint)
     }
 
-    fn package_wire(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_wire(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let w = Ewire::parse(tree)?;
         let layer = self.kicad_layer(w.layer);
         let start = Self::point(w.x1, w.y1);
         let end = Self::point(w.x2, w.y2);
         let mut width = w.width.to_pcb_units();
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("wire", w.layer);
             return Ok(());
         }
         if width <= 0 {
@@ -83,7 +84,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn package_pad(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_pad(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let mut e = Epad::parse(tree)?;
         let rules = &self.rules;
         let mut shape = PAD_UNDEF;
@@ -146,14 +147,18 @@ impl PcbIoEagle {
         let drill = pad.padstack.drill.size;
         if size.x > 0 && size.y > 0 && drill.x > 0 && drill.y > 0 {
             footprint.pads.push(pad);
+        } else {
+            let file = self.file_name.clone();
+            self.log.error(&format!("Invalid zero-sized pad ignored in\nfile: {file}"));
         }
         Ok(())
     }
 
-    fn package_text(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_text(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let t = Etext::parse(tree)?;
         let layer = self.kicad_layer(t.layer);
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("text", t.layer);
             return Ok(());
         }
         let upper = t.text.to_uppercase();
@@ -192,7 +197,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn package_rectangle(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_rectangle(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let r = Erect::parse(tree)?;
         if r.layer == TRESTRICT || r.layer == BRESTRICT || r.layer == VRESTRICT {
             let mut zone = Zone::new();
@@ -207,6 +212,7 @@ impl PcbIoEagle {
         }
         let layer = self.kicad_layer(r.layer);
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("rectangle", r.layer);
             return Ok(());
         }
         let mut shape = filled_poly(layer);
@@ -221,7 +227,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn package_polygon(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_polygon(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let p = Epolygon::parse(tree)?;
         let mut pts = Vec::new();
         let mut vertices = p.vertices.clone();
@@ -259,6 +265,7 @@ impl PcbIoEagle {
             return Ok(());
         }
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("polygon", p.layer);
             return Ok(());
         }
         let mut shape = filled_poly(layer);
@@ -274,7 +281,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn package_circle(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_circle(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let e = Ecircle::parse(tree)?;
         let mut width = e.width.to_pcb_units();
         let mut radius = e.radius.to_pcb_units();
@@ -288,6 +295,7 @@ impl PcbIoEagle {
         }
         let layer = self.kicad_layer(e.layer);
         if layer == UNDEFINED_LAYER {
+            self.log_unmapped("circle", e.layer);
             return Ok(());
         }
         let mut shape = Shape::new(ShapeType::Circle);
@@ -306,7 +314,7 @@ impl PcbIoEagle {
     }
 
     /// `packageHole`. With `center`, the footprint moves onto the hole.
-    pub(super) fn package_hole(&self, footprint: &mut Footprint, tree: &XmlNode, center: bool) -> Result<()> {
+    pub(super) fn package_hole(&mut self, footprint: &mut Footprint, tree: &XmlNode, center: bool) -> Result<()> {
         let e = Ehole::parse(tree)?;
         if e.drill.value == 0 {
             return Ok(());
@@ -329,7 +337,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn package_smd(&self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
+    fn package_smd(&mut self, footprint: &mut Footprint, tree: &XmlNode) -> Result<()> {
         let e = Esmd::parse(tree)?;
         let rules = &self.rules;
         let layer = self.kicad_layer(e.layer);

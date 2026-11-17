@@ -18,6 +18,7 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    BoardVariants { other: Vec<crate::pcb::board::BoardVariant> },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
 }
@@ -26,7 +27,7 @@ impl Picker {
     pub(super) fn doc(&self) -> DocId {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
-            Picker::Nets { .. } => DocId::Board,
+            Picker::Nets { .. } | Picker::BoardVariants { .. } => DocId::Board,
             Picker::Screen { index, .. } => DocId::Screen(*index),
         }
     }
@@ -35,7 +36,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
         }
     }
 
@@ -43,7 +44,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
         }
     }
 
@@ -61,6 +62,9 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::BoardVariants { other } => {
+                Picker::BoardVariants { other: std::mem::replace(&mut design.pcb_mut().variants, other) }
+            }
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
         }
     }
@@ -72,11 +76,17 @@ pub struct Commit<'a> {
     design: &'a mut Design,
     project: Option<&'a Project>,
     pickers: Vec<Picker>,
+    outputs: Vec<serde_json::Value>,
 }
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, pickers: Vec::new() }
+        Commit { design, project, pickers: Vec::new(), outputs: Vec::new() }
+    }
+
+    /// Data that a command returns besides its changes, such as the report of an update.
+    pub fn output(&mut self, value: serde_json::Value) {
+        self.outputs.push(value);
     }
 
     pub fn design(&self) -> &Design {
@@ -235,6 +245,14 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Replaces the board's design variants and their descriptions.
+    pub fn set_board_variants(&mut self, variants: Vec<crate::pcb::board::BoardVariant>) {
+        if variants != self.design.pcb().variants {
+            let other = std::mem::replace(&mut self.design.pcb_mut().variants, variants);
+            self.pickers.push(Picker::BoardVariants { other });
+        }
+    }
+
     /// A symbol needs its library symbol in the cache; a sheet needs a loaded file that keeps the hierarchy a tree.
     fn check_links(&mut self, doc: DocId, item: &Item) -> Result<(), CommandError> {
         match item {
@@ -273,7 +291,7 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
             })
             .collect()
     }
@@ -287,9 +305,9 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
-    pub(super) fn finish(mut self) -> Vec<Picker> {
+    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<serde_json::Value>) {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        self.pickers
+        (self.pickers, self.outputs)
     }
 
     pub(super) fn revert(self) {

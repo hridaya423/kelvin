@@ -42,7 +42,7 @@ pub fn open(s: &mut State) {
     d.import = Some(Import { path: TextEdit::new(""), chosen: vec![false; count], error: None });
 }
 
-fn import(s: &mut State) -> &mut Import {
+fn sheet(s: &mut State) -> &mut Import {
     dialog(s).import.as_mut().expect("the import sheet is open")
 }
 
@@ -104,7 +104,7 @@ pub fn view(s: &State, d: &Dialog, import: &Import) -> El {
         Checkbox::new(import.chosen[i])
             .label(option)
             .on_toggle(move |s: &mut State| {
-                let import = import(s);
+                let import = sheet(s);
                 import.chosen[i] = !import.chosen[i];
             })
             .build(k)
@@ -132,7 +132,7 @@ pub fn view(s: &State, d: &Dialog, import: &Import) -> El {
                     .placeholder(placeholder)
                     .label("Import from")
                     .invalid(import.error.is_some())
-                    .on_edit(|s: &mut State| &mut import(s).path)
+                    .on_edit(|s: &mut State| &mut sheet(s).path)
                     .build(k),
             ),
         )
@@ -145,7 +145,7 @@ pub fn view(s: &State, d: &Dialog, import: &Import) -> El {
                 .child(
                     Button::new(if all { "Deselect All" } else { "Select All" })
                         .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut State| import(s).chosen.iter_mut().for_each(|on| *on = !all))
+                        .on_press(move |s: &mut State| sheet(s).chosen.iter_mut().for_each(|on| *on = !all))
                         .build(k),
                 )
                 .child(spacer())

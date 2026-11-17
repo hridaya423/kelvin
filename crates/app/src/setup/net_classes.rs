@@ -49,6 +49,8 @@ pub struct Draft {
     pub patterns: Vec<Pattern>,
     pub selected: usize,
     pub schematic: bool,
+    /// The schematic colour of each class as the project file has it.
+    saved_colors: Vec<(String, String)>,
 }
 
 fn draft(s: &mut State) -> &mut Draft {
@@ -93,7 +95,8 @@ impl Draft {
             .flatten()
             .map(|p| Pattern { pattern: TextEdit::new(p["pattern"].as_str().unwrap_or_default()), netclass: p["netclass"].as_str().unwrap_or_default().to_owned() })
             .collect();
-        Draft { classes, patterns, selected: 0, schematic }
+        let saved_colors = rows.iter().map(|row| (row.name.clone(), row.schematic_color.clone())).collect();
+        Draft { classes, patterns, selected: 0, schematic, saved_colors }
     }
 
     fn rows(&self, units: EdaUnits) -> Vec<NetClassRow> {
@@ -221,14 +224,29 @@ impl Draft {
                     })
                     .build(k),
             );
+        let help = if self.schematic { "Set color to transparent to use KiCad default color." } else { "Set color to transparent to use layer default color." };
+        let import = (!self.schematic).then(|| {
+            row().child(Button::new("Import colors from schematic").variant(ButtonVariant::Ghost).on_press(|s: &mut State| draft(s).import_colors()).build(k))
+        });
         col()
             .key("netclass-list")
             .w(LIST_W)
             .gap(6.0)
-            .child(text("Net Classes").font(ty::MICRO).color(c.ink_muted))
+            .child(text("Netclasses").font(ty::MICRO).color(c.ink_muted))
             .child(col().p(4.0).radius(radius::PANEL).border(0.5, c.edge).children(rows))
             .child(actions)
-            .child(text("Classes higher in the list take priority over lower ones.").font(ty::LABEL).color(c.ink_muted).wrap())
+            .child(text(help).font(ty::LABEL).color(c.ink_muted).wrap())
+            .children(import)
+    }
+
+    /// `OnImportColorsClick`: each row but the default takes the schematic colour of the saved class of its name.
+    fn import_colors(&mut self) {
+        let last = self.classes.len() - 1;
+        for class in &mut self.classes[..last] {
+            if let Some((_, color)) = self.saved_colors.iter().find(|(name, _)| *name == class.name.text) {
+                class.pcb_color = color.clone();
+            }
+        }
     }
 
     fn form(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, selected: usize, layer: &mut Vec<El>) -> El {
@@ -289,7 +307,7 @@ impl Draft {
                 let key = format!("pattern-class-{i}");
                 let netclass = Select::new(key.clone(), &names)
                     .width(200.0)
-                    .current(Some(&p.netclass))
+                    .current(Some(p.netclass.as_str()))
                     .label("Net Class")
                     .open(menu.as_deref() == Some(key.as_str()))
                     .on_toggle({
@@ -306,7 +324,7 @@ impl Draft {
                     .key(format!("pattern-{i}"))
                     .gap(8.0)
                     .items_center()
-                    .child(input(k, &p.pattern.clone(), format!("pattern-{i}-text"), false, 300.0, move |s: &mut State| &mut draft(s).patterns[i].pattern))
+                    .child(input(k, &p.pattern, format!("pattern-{i}-text"), false, 300.0, move |s: &mut State| &mut draft(s).patterns[i].pattern))
                     .child(netclass)
                     .child(
                         IconButton::new(&icons::REMOVE)

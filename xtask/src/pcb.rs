@@ -133,7 +133,7 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
     if expected == written {
         return Outcome::Identical;
     }
-    if current {
+    if current && env::var_os("KELVIN_PCB_NO_ORACLE").is_none() {
         if let Ok(resave) = upgraded(path, relative, oracle_root, is_board) {
             expected = mask_new_uuids(&resave, &known);
             if expected == written {

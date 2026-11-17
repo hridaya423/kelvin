@@ -2,6 +2,7 @@
 
 mod drc_engine;
 mod eda_shape;
+mod length;
 mod net_settings;
 mod pad_shapes;
 mod rule_resolver;
@@ -12,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::geom::seg::Seg;
-use crate::geom::shape::Shape;
+use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_simple::ShapeSimple;
@@ -29,7 +30,8 @@ use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{PadShape, PadstackMode, UnconnectedLayerMode as PcbUnconnectedLayerMode};
 use crate::pcb::shape::Shape as PcbShape;
 use crate::pcb::track::{BoardTrack, Track, Via as PcbVia, ViaType as PcbViaType};
-use crate::project::project_file::ProjectFile;
+use crate::pcb::length_delay::length_delay_calculation::LengthDelayCalculation;
+use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
 
 use super::pns_arc::Arc;
 use super::pns_debug_decorator::DebugDecorator;
@@ -42,9 +44,11 @@ use super::pns_router::RouterIface;
 use super::pns_segment::Segment;
 use super::pns_sizes_settings::SizesSettings;
 use super::pns_solid::Solid;
+use super::pns_topology_dp::TuningBoardItems;
 use super::pns_via::{UnconnectedLayerMode, Via, ViaType};
 
 pub use drc_engine::{DesignSettings, DrcEngine, EvalItem, ItemType, NetClass};
+pub use length::{length_board, tuning_board_items};
 pub use rule_resolver::{net_code, net_handle, ParentItem, PcbnewRuleResolver};
 
 const DRC_EPSILON: i32 = 500;
@@ -275,6 +279,10 @@ pub struct KicadIface<'b> {
     resolver: PcbnewRuleResolver,
     max_clearance_value: i32,
     start_layer: Cell<i32>,
+    length: LengthDelayCalculation,
+    tuning_items: TuningBoardItems,
+    project_net_classes: Vec<ProjectNetClass>,
+    net_class_names: Vec<String>,
 }
 
 impl<'b> KicadIface<'b> {
@@ -286,9 +294,11 @@ impl<'b> KicadIface<'b> {
         let classes = net_classes(project)?;
         let settings = project.net_settings();
         let mut net_class_indices = Vec::with_capacity(board.nets.len());
+        let mut net_class_names = Vec::with_capacity(board.nets.len());
         for name in &board.nets {
             let class = net_settings::get_effective_net_class(&settings, name)?;
             net_class_indices.push(classes.iter().position(|nc| nc.name == class).unwrap_or(0));
+            net_class_names.push(class);
         }
 
         let drc = DrcEngine::new(design_settings(project), classes, board.nets.clone(), net_class_indices);
@@ -344,11 +354,16 @@ impl<'b> KicadIface<'b> {
             parents.insert(uuid, track_parent(track));
         }
 
+        let max_error = drc.settings.max_error;
         Ok(KicadIface {
             board,
             resolver: PcbnewRuleResolver::new(drc, parents, DRC_EPSILON),
             max_clearance_value,
             start_layer: Cell::new(-1),
+            length: LengthDelayCalculation::new(length::length_board(board, project)),
+            tuning_items: length::tuning_board_items(board, None, max_error),
+            project_net_classes: settings.classes.clone(),
+            net_class_names,
         })
     }
 
@@ -424,7 +439,7 @@ impl<'b> KicadIface<'b> {
         if shapes.len() == 1 {
             solid.set_shape(shapes.remove(0));
         } else {
-            let poly = pad_shapes::effective_polygon(pad, layer, self.design_settings().max_error);
+            let poly = pad_shapes::effective_polygon(pad, layer, self.design_settings().max_error, ErrorLoc::Outside);
             if poly.outline_count() > 0 {
                 solid.set_shape(Shape::Simple(ShapeSimple::from_line_chain(poly.coutline(0))));
             }
@@ -668,8 +683,8 @@ impl RouterIface for KicadIface<'_> {
         KicadIface::import_sizes(self, world, sizes, start_item, start_position)
     }
 
-    fn stackup_height(&self, _first_layer: i32, _second_layer: i32) -> i32 {
-        0
+    fn stackup_height(&self, first_layer: i32, second_layer: i32) -> i32 {
+        self.pns_stackup_height(first_layer, second_layer)
     }
 
     fn erase_view(&self) {}
@@ -698,48 +713,56 @@ impl RouterIface for KicadIface<'_> {
 
     fn calculate_routed_path_length(
         &self,
-        _world: &World<'_>,
-        _line: &ItemSet,
-        _start_pad: Option<&Solid>,
-        _end_pad: Option<&Solid>,
-        _net_class: Option<&str>,
+        world: &World<'_>,
+        line: &ItemSet,
+        start_pad: Option<&Solid>,
+        end_pad: Option<&Solid>,
+        net_class: Option<&str>,
     ) -> i64 {
-        0
+        self.routed_path_length(world, line, start_pad, end_pad, net_class)
     }
 
     fn calculate_routed_path_delay(
         &self,
-        _world: &World<'_>,
-        _line: &ItemSet,
-        _start_pad: Option<&Solid>,
-        _end_pad: Option<&Solid>,
-        _net_class: Option<&str>,
+        world: &World<'_>,
+        line: &ItemSet,
+        start_pad: Option<&Solid>,
+        end_pad: Option<&Solid>,
+        net_class: Option<&str>,
     ) -> i64 {
-        0
+        self.routed_path_delay(world, line, start_pad, end_pad, net_class)
     }
 
     fn calculate_length_for_delay(
         &self,
-        _desired_delay: i64,
-        _width: i32,
-        _is_diff_pair_coupled: bool,
-        _diff_pair_coupling_gap: i32,
-        _pns_layer: i32,
-        _net_class: Option<&str>,
+        desired_delay: i64,
+        width: i32,
+        is_diff_pair_coupled: bool,
+        diff_pair_coupling_gap: i32,
+        pns_layer: i32,
+        net_class: Option<&str>,
     ) -> i64 {
-        0
+        self.length_for_delay(desired_delay, width, is_diff_pair_coupled, diff_pair_coupling_gap, pns_layer, net_class)
     }
 
     fn calculate_delay_for_shape_line_chain(
         &self,
-        _shape: &ShapeLineChain,
-        _width: i32,
-        _is_diff_pair_coupled: bool,
-        _diff_pair_coupling_gap: i32,
-        _pns_layer: i32,
-        _net_class: Option<&str>,
+        shape: &ShapeLineChain,
+        width: i32,
+        is_diff_pair_coupled: bool,
+        diff_pair_coupling_gap: i32,
+        pns_layer: i32,
+        net_class: Option<&str>,
     ) -> i64 {
-        0
+        self.delay_for_shape_line_chain(shape, width, is_diff_pair_coupled, diff_pair_coupling_gap, pns_layer, net_class)
+    }
+
+    fn get_effective_net_class(&self, item: &BoardItemRef) -> Option<String> {
+        self.effective_net_class_name(item)
+    }
+
+    fn tuning_board_items(&self) -> &TuningBoardItems {
+        &self.tuning_items
     }
 
     fn get_board_layer_from_pns_layer(&self, layer: i32) -> i32 {

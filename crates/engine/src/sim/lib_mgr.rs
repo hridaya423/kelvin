@@ -65,7 +65,8 @@ impl SimLibMgr {
         SimLibMgr { project_dir, environment, libraries: BTreeMap::new() }
     }
 
-    fn expand(&self, path: &str) -> String {
+    /// `ExpandEnvVarSubstitutions( aPath, aProject )`.
+    pub fn expand(&self, path: &str) -> String {
         self.environment.expand(path, false)
     }
 

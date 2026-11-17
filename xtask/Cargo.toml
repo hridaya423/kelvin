@@ -7,3 +7,5 @@ publish = false
 
 [dependencies]
 kelvin-engine.workspace = true
+kelvin-cli = { path = "../crates/cli" }
+serde_json.workspace = true

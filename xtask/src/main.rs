@@ -7,6 +7,7 @@ use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
+mod cli;
 mod project;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -19,8 +20,9 @@ fn main() -> ExitCode {
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
         ["project-roundtrip"] => project::roundtrip(),
+        ["cli-parity"] => cli::parity(),
         _ => {
-            eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc | project-roundtrip");
+            eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc | project-roundtrip | cli-parity");
             ExitCode::FAILURE
         }
     }

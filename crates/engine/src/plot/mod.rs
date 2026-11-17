@@ -1,0 +1,28 @@
+// Port of KiCad 10.0.8 include/plotters/plotter.h (shared plot types) and common/plotters/common_plot_functions.cpp.
+
+pub mod fmt;
+pub mod gerber_metadata;
+pub mod plotter;
+pub mod png;
+pub mod ps_font_widths;
+pub mod pslike;
+pub mod render_settings;
+pub mod svg;
+
+pub use plotter::{FillT, PageSettings, PlotData, PlotFormat, PlotTextMode, Plotter, PlotterBase, TextSpec};
+pub use render_settings::RenderSettings;
+
+pub const DO_NOT_SET_LINE_WIDTH: i32 = -2;
+pub const USE_DEFAULT_LINE_WIDTH: i32 = -1;
+
+/// `GetDefaultPlotExtension`.
+pub fn default_plot_extension(format: PlotFormat) -> &'static str {
+    match format {
+        PlotFormat::Dxf => "dxf",
+        PlotFormat::Post => "ps",
+        PlotFormat::Pdf => "pdf",
+        PlotFormat::Gerber => "gbr",
+        PlotFormat::Svg => "svg",
+        PlotFormat::Hpgl => "",
+    }
+}

@@ -31,7 +31,7 @@ pub fn build_default_stackup_list(board: &Board) -> Stackup {
     diel_thickness -= mask_default_thickness() * sm_count;
     diel_thickness /= (copper_count - 1).max(1);
     let mut items = Vec::new();
-    let mut add = |item_type, layer, name: &str| {
+    let add = |item_type, layer, name: &str| {
         let mut item = StackupItem::new(item_type);
         item.layer = layer;
         item.type_name = name.to_string();

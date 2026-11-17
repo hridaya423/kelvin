@@ -185,7 +185,7 @@ fn format_net_attribute(last: &mut String, data: &NetlistMetadata, use_x1: bool)
     if *last == full {
         return Some((String::new(), false));
     }
-    let mut section = |key: &str, current: &str, short: &mut String, clear_dict: &mut bool, refine: bool| {
+    let section = |key: &str, current: &str, short: &mut String, clear_dict: &mut bool, refine: bool| {
         if last.contains(&format!("{key},")) {
             if current.is_empty() {
                 if data.try_keep_previous_attributes {

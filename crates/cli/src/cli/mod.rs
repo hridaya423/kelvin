@@ -258,10 +258,8 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
             target.push_str(message);
-            if !message.ends_with('
-') {
-                target.push('
-');
+            if !message.ends_with('\n') {
+                target.push('\n');
             }
         }
         out.code = result.code;

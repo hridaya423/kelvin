@@ -39,12 +39,15 @@ pub enum PropValue {
     Mixed,
     /// The engine has no getter for the property yet.
     Unavailable,
+    /// A board layer under the board's name for it, with the layer's colour beside it.
+    Layer { id: i32, name: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Property {
     pub name: String,
     pub value: PropValue,
+    pub edit: super::props::Edit,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]

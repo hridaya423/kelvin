@@ -183,8 +183,10 @@ impl State {
         let shown = self.shown_selection();
         let first = *shown.first()?;
         let groups = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
-            (View::Schematic, Some(sheets), Some(schematic), _) => props::groups(&props::screen_items(sheets.screen(schematic), &shown), true),
-            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), false),
+            (View::Schematic, Some(sheets), Some(schematic), _) => {
+                props::groups(&props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path), None)
+            }
+            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), Some(board)),
             _ => Vec::new(),
         };
         if shown.len() > 1 {

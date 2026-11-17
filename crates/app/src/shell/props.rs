@@ -5,10 +5,13 @@ use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::libeval::units::format_g;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::properties::core::{HIDE_DESIGN_EDITORS, HIDE_PROPERTIES_MANAGER};
+use kelvin_engine::properties::core::{HIDE_DESIGN_EDITORS, HIDE_PROPERTIES_MANAGER, accessor_of, is_writable};
+use kelvin_engine::properties::single::Surroundings;
+use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
-use kelvin_engine::sch::common::unescape_string;
+use kelvin_engine::sch::common::{KiidPath, unescape_string};
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
@@ -16,72 +19,112 @@ use super::model::{PropValue, Property, PropertyGroup};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
 
-/// The screen items with these ids, each with the context that `properties::walk::walk_screen` gives it.
-pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid]) -> Vec<(ItemRef<'a>, Cx<'static>)> {
-    let cx = Cx::default();
+/// How the inspector edits a property, or why it cannot.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub enum Edit {
+    /// Read-only; the reason when Kelvin lacks what KiCad's setter does.
+    ReadOnly(Option<String>),
+    /// Typed text: strings, numbers, lengths, areas, angles, times and ratios.
+    Field,
+    Toggle,
+    Choice { list: ChoiceList, current: Option<i32> },
+    Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
+pub enum ChoiceList {
+    Fixed(&'static [(i32, &'static str)]),
+    /// `PCB_PROPERTIES_PANEL::updateLists`: the board's enabled layers, or its copper layers only.
+    Layers { copper: bool },
+    /// `FOOTPRINT_DESC`: a footprint sits on F.Cu or B.Cu.
+    Sides,
+    Nets,
+}
+
+/// One selected item with the context that `item.set` gives it.
+pub struct Picked<'a> {
+    pub item: ItemRef<'a>,
+    around: Surroundings,
+    owner: Owner,
+}
+
+impl Picked<'_> {
+    pub fn cx(&self) -> Cx<'_> {
+        self.around.cx(self.owner)
+    }
+}
+
+/// The screen items with these ids on the sheet at `sheet_path`, as `core::item_properties::surroundings` places them.
+pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath) -> Vec<Picked<'a>> {
     screen
         .items
         .iter()
         .filter(|item| ids.contains(&item.uuid()))
-        .map(|item| match item {
-            SchItem::Symbol(symbol) => {
-                let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
-                let cx = Cx {
-                    has_lib_part: lib.is_some(),
-                    parent_multi_unit: lib.is_some_and(|l| l.unit_count > 1),
-                    parent_multi_body_style: lib.is_some_and(|l| l.is_multi_body_style()),
-                    ..cx
-                };
-                (ItemRef::SchSymbol(symbol), cx)
-            }
-            SchItem::Bitmap(i) => (ItemRef::SchBitmap(i), cx),
-            SchItem::Sheet(i) => (ItemRef::SchSheet(i), cx),
-            SchItem::Junction(i) => (ItemRef::SchJunction(i), cx),
-            SchItem::NoConnect(i) => (ItemRef::SchNoConnect(i), cx),
-            SchItem::BusEntry(i) => (ItemRef::SchBusEntry(i), cx),
-            SchItem::Line(i) => (ItemRef::SchLine(i), cx),
-            SchItem::Shape(i) => (ItemRef::SchShape(i), cx),
-            SchItem::RuleArea(i) => (ItemRef::SchRuleArea(i), cx),
-            SchItem::Text(i) => (ItemRef::SchText(i), cx),
-            SchItem::Label(i) => (ItemRef::SchLabel(i), cx),
-            SchItem::TextBox(i) => (ItemRef::SchTextBox(i), cx),
-            SchItem::Table(i) => (ItemRef::SchTable(i), cx),
-            SchItem::Group(i) => (ItemRef::SchGroup(i), cx),
+        .map(|item| {
+            let (item, part, owner) = match item {
+                SchItem::Symbol(symbol) => (
+                    ItemRef::SchSymbol(symbol),
+                    screen.lib_symbols.get(&symbol.sch_symbol_library_name()),
+                    Owner { position: symbol.position, transform: symbol.transform },
+                ),
+                SchItem::Bitmap(i) => (ItemRef::SchBitmap(i), None, Owner::default()),
+                SchItem::Sheet(i) => (ItemRef::SchSheet(i), None, Owner::default()),
+                SchItem::Junction(i) => (ItemRef::SchJunction(i), None, Owner::default()),
+                SchItem::NoConnect(i) => (ItemRef::SchNoConnect(i), None, Owner::default()),
+                SchItem::BusEntry(i) => (ItemRef::SchBusEntry(i), None, Owner::default()),
+                SchItem::Line(i) => (ItemRef::SchLine(i), None, Owner::default()),
+                SchItem::Shape(i) => (ItemRef::SchShape(i), None, Owner::default()),
+                SchItem::RuleArea(i) => (ItemRef::SchRuleArea(i), None, Owner::default()),
+                SchItem::Text(i) => (ItemRef::SchText(i), None, Owner::default()),
+                SchItem::Label(i) => (ItemRef::SchLabel(i), None, Owner::default()),
+                SchItem::TextBox(i) => (ItemRef::SchTextBox(i), None, Owner::default()),
+                SchItem::Table(i) => (ItemRef::SchTable(i), None, Owner::default()),
+                SchItem::Group(i) => (ItemRef::SchGroup(i), None, Owner::default()),
+            };
+            Picked { item, around: Surroundings::of_screen(part, sheet_path.clone()), owner }
         })
         .collect()
 }
 
-/// The board's top-level items among `ids`, each with the context that `properties::walk::walk_board` gives it.
-pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<(ItemRef<'a>, Cx<'a>)> {
-    let cx = Cx { nets: &board.nets, has_board: true, legacy_teardrops: board.legacy_teardrops, ..Cx::default() };
-    let footprints = board.footprints.iter().filter(|f| ids.contains(&f.uuid)).map(ItemRef::Footprint);
-    let drawings = board.drawings.iter().filter(|d| ids.contains(&d.uuid())).map(|d| match d {
-        Drawing::Shape(s) => ItemRef::PcbShape(s),
-        Drawing::Text(t) => ItemRef::PcbText(t),
-        Drawing::Dimension(d) => ItemRef::Dimension(d),
-        Drawing::Target(t) => ItemRef::Target(t),
-        Drawing::TextBox(t) => ItemRef::PcbTextBox(t),
-        Drawing::ReferenceImage(i) => ItemRef::ReferenceImage(i),
-        Drawing::Table(t) => ItemRef::PcbTable(t),
-        Drawing::Barcode(b) => ItemRef::Barcode(b),
+/// The board's top-level items among `ids`, each with the context of `Surroundings::of_board`.
+pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>> {
+    let footprints = board.footprints.iter().filter(|f| ids.contains(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
+    let drawings = board.drawings.iter().filter(|d| ids.contains(&d.uuid())).map(|d| {
+        let item = match d {
+            Drawing::Shape(s) => ItemRef::PcbShape(s),
+            Drawing::Text(t) => ItemRef::PcbText(t),
+            Drawing::Dimension(d) => ItemRef::Dimension(d),
+            Drawing::Target(t) => ItemRef::Target(t),
+            Drawing::TextBox(t) => ItemRef::PcbTextBox(t),
+            Drawing::ReferenceImage(i) => ItemRef::ReferenceImage(i),
+            Drawing::Table(t) => ItemRef::PcbTable(t),
+            Drawing::Barcode(b) => ItemRef::Barcode(b),
+        };
+        (item, d.uuid())
     });
     let tracks = board.tracks.iter().filter(|t| ids.contains(&t.uuid())).map(|t| match t {
-        BoardTrack::Track(t) => ItemRef::Track(t),
-        BoardTrack::Via(v) => ItemRef::Via(v),
+        BoardTrack::Track(t) => (ItemRef::Track(t), t.uuid),
+        BoardTrack::Via(v) => (ItemRef::Via(v), v.uuid),
     });
-    let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(ItemRef::Zone);
-    let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(ItemRef::Point);
-    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).map(|item| (item, cx)).collect()
+    let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
+    let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
+    footprints
+        .chain(drawings)
+        .chain(tracks)
+        .chain(zones)
+        .chain(points)
+        .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
+        .collect()
 }
 
 /// What `PROPERTIES_PANEL::rebuildProperties` shows in a design editor: the properties that every selected item
 /// offers, grouped in the group display order of the first item's class.
-pub fn groups(items: &[(ItemRef, Cx)], schematic: bool) -> Vec<PropertyGroup> {
-    let Some((first, _)) = items.first() else { return Vec::new() };
-    let mut kinds = vec![first.kind()];
-    for (item, _) in items {
-        if !kinds.contains(&item.kind()) {
-            kinds.push(item.kind());
+pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
+    let Some(first) = items.first() else { return Vec::new() };
+    let mut kinds = vec![first.item.kind()];
+    for picked in items {
+        if !kinds.contains(&picked.item.kind()) {
+            kinds.push(picked.item.kind());
         }
     }
     let mut group_order = properties::groups(kinds[0]);
@@ -103,8 +146,9 @@ pub fn groups(items: &[(ItemRef, Cx)], schematic: bool) -> Vec<PropertyGroup> {
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if let Some(value) = common_value(items, prop, schematic) {
-            shown.push((prop.group, Property { name: prop.name.into(), value }));
+        if let Some((value, current)) = common_value(items, prop, board) {
+            let edit = edit_of(items, prop, &value, current);
+            shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
     group_order
@@ -117,23 +161,72 @@ pub fn groups(items: &[(ItemRef, Cx)], schematic: bool) -> Vec<PropertyGroup> {
         .collect()
 }
 
-/// `extractValueAndWritability`: none when an item does not offer the property, mixed when the items differ.
-fn common_value(items: &[(ItemRef, Cx)], prop: &Prop, schematic: bool) -> Option<PropValue> {
+/// `extractValueAndWritability`: none when an item does not offer the property, mixed when the items differ. The
+/// engine value comes with it when every item has it.
+fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
-    for (item, cx) in items {
-        let own = properties::find(item.kind(), prop.name)?;
+    for picked in items {
+        let own = properties::find(picked.item.kind(), prop.name)?;
         if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) {
             return None;
         }
-        match properties::get(cx, item, prop.name) {
-            Ok(value) if common.as_ref().is_some_and(|c| *c != value) => return Some(PropValue::Mixed),
+        match properties::get(&picked.cx(), &picked.item, prop.name) {
+            Ok(value) if common.as_ref().is_some_and(|c| *c != value) => return Some((PropValue::Mixed, None)),
             Ok(value) => common = Some(value),
             Err(PropError::NotAvailable | PropError::NoSuchProperty(_)) => return None,
-            Err(_) => return Some(PropValue::Unavailable),
+            Err(_) => return Some((PropValue::Unavailable, None)),
         }
     }
-    let cx = &items[0].1;
-    Some(shown(prop, common?, cx, schematic))
+    let value = common?;
+    let cx = items[0].cx();
+    Some((shown(prop, value.clone(), &cx, board, board.is_none()), Some(value)))
+}
+
+/// How every selected item takes a new value: read-only when one of them refuses it, as `IsWriteableFor` and the
+/// accessors of `item.set` decide.
+fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>) -> Edit {
+    if *value == PropValue::Unavailable {
+        return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
+    }
+    for picked in items {
+        let cx = picked.cx();
+        let (Some(listed), Some(class)) = (properties::find_for(&cx, &picked.item, prop.name), properties::class_of(picked.item.kind())) else {
+            return Edit::ReadOnly(None);
+        };
+        let accessor = accessor_of(&listed);
+        if !listed.prop.read_only && accessor.is_some_and(|a| a.set.is_none()) {
+            return Edit::ReadOnly(Some("Kelvin cannot set this property yet: the setter is not ported.".into()));
+        }
+        if listed.prop.read_only || !is_writable(class, &listed, &cx, &picked.item) {
+            return Edit::ReadOnly(None);
+        }
+        if let Some(a) = accessor.filter(|a| !a.incomplete.is_empty()) {
+            return Edit::ReadOnly(Some(format!("Kelvin cannot set this property yet: the setter needs {}.", a.incomplete)));
+        }
+    }
+    let current = current.as_ref().and_then(Value::as_int);
+    match (prop.kind, prop.display) {
+        (_, Display::Net) | (ValueKind::Enum(Choices::Nets), _) => Edit::Choice { list: ChoiceList::Nets, current },
+        (ValueKind::Enum(Choices::Fixed(list)), _) => Edit::Choice { list: ChoiceList::Fixed(list), current },
+        (ValueKind::Enum(Choices::AllLayers), _) => Edit::Choice { list: ChoiceList::Layers { copper: copper_only(prop) }, current },
+        (ValueKind::Enum(Choices::FootprintLayers), _) => Edit::Choice { list: ChoiceList::Sides, current },
+        (ValueKind::Enum(Choices::Dynamic), _) => Edit::ReadOnly(Some("Kelvin has no list of fonts yet.".into())),
+        (ValueKind::Bool, _) => Edit::Toggle,
+        (ValueKind::Color, _) => Edit::Color,
+        _ => Edit::Field,
+    }
+}
+
+/// The layer properties that `PCB_PROPERTIES_PANEL::updateLists` gives the copper layers only.
+fn copper_only(prop: &'static Prop) -> bool {
+    let owner = properties::all_classes().iter().find(|class| class.props.iter().any(|p| std::ptr::eq(p, prop))).map_or("", |class| class.name);
+    matches!(
+        (owner, prop.name),
+        ("BOARD_CONNECTED_ITEM", "Layer")
+            | ("PAD" | "PCB_VIA", "Bottom Backdrill Must-Cut" | "Top Backdrill Must-Cut")
+            | ("PCB_VIA", "Layer Top" | "Layer Bottom")
+            | ("PCB_TUNING_PATTERN", "Layer")
+    )
 }
 
 fn number(value: &Value) -> Option<f64> {
@@ -153,8 +246,8 @@ fn text(value: String) -> PropValue {
 }
 
 /// The text of `PGPropertyFactory`'s property for the display kind.
-fn shown(prop: &Prop, value: Value, cx: &Cx, schematic: bool) -> PropValue {
-    let Some(n) = number(&value) else { return default(prop.kind, value, cx) };
+fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool) -> PropValue {
+    let Some(n) = number(&value) else { return default(prop.kind, value, cx, board) };
     match prop.display {
         Display::Size | Display::Coord => PropValue::Distance { iu: n.round() as i64, schematic, area: false },
         Display::Area => PropValue::Distance { iu: n.round() as i64, schematic, area: true },
@@ -163,18 +256,20 @@ fn shown(prop: &Prop, value: Value, cx: &Cx, schematic: bool) -> PropValue {
         Display::Degree => text(format!("{}\u{b0}", format_g(n, 6))),
         Display::Decidegree => text(format!("{}\u{b0}", format_g(n / 10.0, 6))),
         Display::Ratio => text(format_g(n, 6)),
-        Display::Net => text(cx.nets.get(n as usize).cloned().unwrap_or_default()),
-        Display::Default => default(prop.kind, value, cx),
+        Display::Net => text(cx.nets.get(n as usize).map(|net| unescape_string(net)).unwrap_or_default()),
+        Display::Default => default(prop.kind, value, cx, board),
     }
 }
 
-fn default(kind: ValueKind, value: Value, cx: &Cx) -> PropValue {
+fn default(kind: ValueKind, value: Value, cx: &Cx, board: Option<&Board>) -> PropValue {
     match (kind, value) {
+        (ValueKind::Enum(Choices::AllLayers | Choices::FootprintLayers), Value::Enum(v)) => {
+            PropValue::Layer { id: v, name: board.map_or_else(|| layer_name(v), |b| b.layer_name(PcbLayerId(v))) }
+        }
         (ValueKind::Enum(choices), Value::Enum(v)) => text(match choices {
             Choices::Fixed(list) => list.iter().find(|(c, _)| *c == v).map_or_else(|| v.to_string(), |(_, label)| (*label).to_owned()),
-            Choices::AllLayers | Choices::FootprintLayers => layer_name(v),
-            Choices::Nets => cx.nets.get(v as usize).cloned().unwrap_or_default(),
-            Choices::Dynamic => v.to_string(),
+            Choices::Nets => cx.nets.get(v as usize).map(|net| unescape_string(net)).unwrap_or_default(),
+            _ => v.to_string(),
         }),
         (_, Value::Bool(b)) => PropValue::Flag(b),
         (_, Value::Str(s)) => text(unescape_string(&s)),
@@ -193,7 +288,7 @@ fn default(kind: ValueKind, value: Value, cx: &Cx) -> PropValue {
 }
 
 /// `wxFloatProperty` text: `%f` without trailing zeros.
-fn trimmed(v: f64) -> String {
+pub fn trimmed(v: f64) -> String {
     let text = format!("{v:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

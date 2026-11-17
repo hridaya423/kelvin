@@ -259,7 +259,7 @@ fn svg_size_mm(svg: &Path) -> Option<(f64, f64)> {
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let reference = PathBuf::from("D:/kelvin/ref/kicad");
-    let root = PathBuf::from("D:/kelvin/oracle/sch-scene");
+    let root = PathBuf::from(env::var("SCH_SCENE_ORACLE").unwrap_or_else(|_| "D:/kelvin/oracle/sch-scene".to_string()));
     let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
     let snap = Path::new(&target).join("debug").join("examples").join("sch_snap.exe");
     if !snap.is_file() {

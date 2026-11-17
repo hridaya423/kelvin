@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, pcb_route, sch_item};
+use super::{CommandError, item_properties, pcb_item, pcb_route, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -66,6 +66,18 @@ pub static COMMANDS: &[CommandDef] = &[
         ],
         kicad_actions: &[],
         run: item_replace,
+    },
+    CommandDef {
+        name: "item.set",
+        title: "Set property",
+        description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter.                       The item.properties query lists the properties with type, unit, choices, and whether they are writable.                       A length is in nanometres (a multiple of 100 in a schematic), an angle in degrees, a choice by name or                       number, a colour as {r, g, b, a} between 0 and 1, an optional value as null or a number.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item.").required(),
+            ArgDef::new("property", ArgKind::Text, "The property name, as item.properties lists it.").required(),
+            ArgDef::new("value", ArgKind::Json, "The new value.").required(),
+        ],
+        kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
+        run: item_set,
     },
     pcb_route::ROUTE,
 ];
@@ -168,5 +180,14 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     parsed.items = vec![item];
     stage(commit, doc, &parsed)?;
     let item = parsed.items.remove(0);
+    commit.modify(doc, id, |slot| *slot = item)
+}
+
+fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let doc = commit.find(id)?;
+    let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let mut item = commit.design().get(doc, slot);
+    item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
     commit.modify(doc, id, |slot| *slot = item)
 }

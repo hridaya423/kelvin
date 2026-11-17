@@ -34,6 +34,7 @@ pub mod overbar;
 pub mod pad;
 pub mod pad_geom;
 pub mod padstack;
+pub mod padstack_backdrill;
 pub mod page;
 pub mod parser;
 pub mod plot;

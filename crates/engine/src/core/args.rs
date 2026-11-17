@@ -11,15 +11,9 @@ pub enum ArgKind {
     Text,
     Integer,
     Box,
-    Bool,
+    Json,
     /// `[x, y]` in nanometres.
     Point,
-    /// A list of `[x, y]` points in nanometres.
-    Points,
-    /// A decimal number, such as an angle in degrees.
-    Number,
-    /// Any JSON value; the argument's description says what it holds.
-    Any,
 }
 
 /// One argument of a command or a query. `default` is JSON text.
@@ -58,11 +52,8 @@ enum ArgValue {
     Text(String),
     Integer(i64),
     Box([i64; 4]),
-    Bool(bool),
+    Json(Value),
     Point([i64; 2]),
-    Points(Vec<[i64; 2]>),
-    Number(f64),
-    Any(Value),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -85,7 +76,7 @@ impl Args {
         }
         let mut values = Vec::with_capacity(defs.len());
         for def in defs {
-            let given = object.get(def.name).filter(|value| !value.is_null());
+            let given = object.get(def.name).filter(|value| def.kind == ArgKind::Json || !value.is_null());
             let default = def.default.map(|text| serde_json::from_str(text).expect("a default is valid JSON"));
             let value = match given.or(default.as_ref()) {
                 Some(value) => Some(parse_value(def, value).map_err(|reason| CommandError::argument(def.name, reason))?),
@@ -109,13 +100,8 @@ impl Args {
     }
 
     pub fn ids(&self, name: &str) -> &[Kiid] {
-        self.opt_ids(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_ids(&self, name: &str) -> Option<&[Kiid]> {
         match self.get(name) {
-            Some(ArgValue::Ids(ids)) => Some(ids),
-            None => None,
+            Some(ArgValue::Ids(ids)) => ids,
             other => panic!("argument `{name}` is {other:?}, not a list of ids"),
         }
     }
@@ -144,6 +130,13 @@ impl Args {
         }
     }
 
+    pub fn json(&self, name: &str) -> &Value {
+        match self.get(name) {
+            Some(ArgValue::Json(value)) => value,
+            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
     pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
         match self.get(name) {
             Some(ArgValue::Box(value)) => Some(*value),
@@ -152,61 +145,10 @@ impl Args {
         }
     }
 
-    pub fn bool(&self, name: &str) -> bool {
-        self.opt_bool(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_bool(&self, name: &str) -> Option<bool> {
-        match self.get(name) {
-            Some(ArgValue::Bool(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a boolean"),
-        }
-    }
-
     pub fn point(&self, name: &str) -> [i64; 2] {
-        self.opt_point(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_point(&self, name: &str) -> Option<[i64; 2]> {
         match self.get(name) {
-            Some(ArgValue::Point(value)) => Some(*value),
-            None => None,
+            Some(ArgValue::Point(value)) => *value,
             other => panic!("argument `{name}` is {other:?}, not a point"),
-        }
-    }
-
-    pub fn points(&self, name: &str) -> &[[i64; 2]] {
-        match self.get(name) {
-            Some(ArgValue::Points(value)) => value,
-            other => panic!("argument `{name}` is {other:?}, not a list of points"),
-        }
-    }
-
-    pub fn number(&self, name: &str) -> f64 {
-        match self.get(name) {
-            Some(ArgValue::Number(value)) => *value,
-            other => panic!("argument `{name}` is {other:?}, not a number"),
-        }
-    }
-
-    pub fn any(&self, name: &str) -> &Value {
-        self.opt_any(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_any(&self, name: &str) -> Option<&Value> {
-        match self.get(name) {
-            Some(ArgValue::Any(value)) => Some(value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
-        }
-    }
-
-    pub fn opt_id(&self, name: &str) -> Option<Kiid> {
-        match self.get(name) {
-            Some(ArgValue::Id(id)) => Some(*id),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not an id"),
         }
     }
 }
@@ -243,21 +185,13 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             Ok(ArgValue::Text(text.to_string()))
         }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
+        ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
             let list = value.as_array().filter(|list| list.len() == 4).ok_or_else(|| format!("expected [x1, y1, x2, y2], found {value}"))?;
             let numbers: Vec<i64> = list.iter().map(parse_integer).collect::<Result<_, _>>()?;
             Ok(ArgValue::Box([numbers[0], numbers[1], numbers[2], numbers[3]]))
         }
-        ArgKind::Bool => value.as_bool().map(ArgValue::Bool).ok_or_else(|| format!("expected true or false, found {value}")),
         ArgKind::Point => parse_point(value).map(ArgValue::Point),
-        ArgKind::Points => {
-            let list = value.as_array().ok_or_else(|| format!("expected a list of [x, y], found {value}"))?;
-            list.iter().map(parse_point).collect::<Result<_, _>>().map(ArgValue::Points)
-        }
-        ArgKind::Number => {
-            value.as_f64().filter(|number| number.is_finite()).map(ArgValue::Number).ok_or_else(|| format!("expected a number, found {value}"))
-        }
-        ArgKind::Any => Ok(ArgValue::Any(value.clone())),
     }
 }
 
@@ -270,15 +204,9 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Ids => json!({ "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 }),
             ArgKind::Text => json!({ "type": "string" }),
             ArgKind::Integer => json!({ "type": "integer" }),
+            ArgKind::Json => json!({}),
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),
-            ArgKind::Bool => json!({ "type": "boolean" }),
             ArgKind::Point => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }),
-            ArgKind::Points => json!({
-                "type": "array",
-                "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
-            }),
-            ArgKind::Number => json!({ "type": "number" }),
-            ArgKind::Any => json!({}),
         };
         property["description"] = json!(def.description);
         if let Some(default) = def.default {

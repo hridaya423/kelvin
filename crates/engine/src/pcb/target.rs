@@ -17,6 +17,7 @@ pub struct Target {
     pub size: i32,
     pub width: i32,
     pub layer: PcbLayerId,
+    pub locked: bool,
     pub uuid: Kiid,
 }
 
@@ -24,7 +25,7 @@ impl Parser<'_> {
     /// `parsePCB_TARGET`: the current token is `target`.
     pub fn parse_target(&mut self) -> Result<Target> {
         let mut target =
-            Target { is_x: false, pos: V2::default(), size: mm_to_iu(5.0), width: mm_to_iu(0.2), layer: EDGE_CUTS, uuid: Kiid::random() };
+            Target { is_x: false, pos: V2::default(), size: mm_to_iu(5.0), width: mm_to_iu(0.2), layer: EDGE_CUTS, locked: false, uuid: Kiid::random() };
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;

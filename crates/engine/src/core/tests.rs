@@ -307,3 +307,37 @@ fn item_set_names_why_a_value_is_not_set() {
     assert!(matches!(refuse(json!({ "id": "bbbbbbbb-0000-4000-8000-000000000000", "property": "Text", "value": "x" })), CommandError::UnknownItem(_)));
     assert_eq!(text(&engine), before);
 }
+
+const FIELD: &str = "bbbbbbbb-0000-4000-8000-000000000004";
+
+#[test]
+fn item_set_reaches_a_pad_and_a_field_inside_a_footprint() {
+    let mut engine = board("set-children");
+    let before = text(&engine);
+    let pad = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
+    assert_eq!((pad["kind"].as_str(), pad["holder"].as_str()), (Some("Pad"), Some(FOOTPRINT)));
+    assert_eq!(property(&pad, "Size X")["value"], 1_000_000);
+    engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Size X", "value": 1_500_000 }))]).unwrap();
+    assert!(text(&engine).contains("(size 1.5 1)"));
+    engine.apply_batch(&[call("item.set", json!({ "id": FIELD, "property": "Text", "value": "R9" }))]).unwrap();
+    assert!(text(&engine).contains("\"Reference\" \"R9\""));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(text(&engine), before);
+}
+
+#[test]
+fn a_hierarchical_label_shape_goes_to_the_labels_of_the_same_text_and_undo_gives_it_back() {
+    let mut engine = engine("set-shape");
+    let label = |id: &str, y: i32| {
+        format!("(hierarchical_label \"SIG\" (shape input) (at 1 {y} 0) (effects (font (size 1.27 1.27))) (uuid \"{id}\"))")
+    };
+    let (first, second) = ("aaaaaaaa-0000-4000-8000-000000000011", "aaaaaaaa-0000-4000-8000-000000000012");
+    let added = format!("{} {}", label(first, 1), label(second, 3));
+    engine.apply_batch(&[call("item.add", json!({ "document": "t.kicad_sch", "text": added }))]).unwrap();
+    let before = text(&engine);
+    engine.apply_batch(&[call("item.set", json!({ "id": first, "property": "Shape", "value": "Output" }))]).unwrap();
+    assert_eq!(text(&engine).matches("(shape output)").count(), 2);
+    engine.undo().unwrap();
+    assert_eq!(text(&engine), before);
+}

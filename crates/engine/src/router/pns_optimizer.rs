@@ -309,6 +309,10 @@ impl Optimizer {
         self.world = node;
     }
 
+    pub fn world(&self) -> NodeId {
+        self.world
+    }
+
     pub fn set_effort_level(&mut self, effort: i32) {
         self.effort_level = effort;
     }

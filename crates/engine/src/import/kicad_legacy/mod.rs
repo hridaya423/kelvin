@@ -4,6 +4,8 @@
 pub mod board;
 mod cline;
 mod footprint;
+pub mod schematic;
+mod schematic_symbol;
 
 use std::fmt;
 

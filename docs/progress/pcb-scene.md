@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 13 of 30. Layers: 68 pass, 23 fail.
+Boards run: 14 of 30. Layers: 73 pass, 25 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -122,6 +122,7 @@ Boards run: 13 of 30. Layers: 68 pass, 23 fail.
 | One-Air-Max | 5 | 2 | 0.9642 | 0.239 | B.SilkS, F.Fab |
 | pic_programmer | 6 | 1 | 0.9665 | 0.000 | F.Fab |
 | RoyalBlue54L-Feather | 3 | 4 | 0.7157 | 0.171 | F.SilkS, B.SilkS, F.Fab, Edge.Cuts |
+| sonde xilinx | 5 | 2 | 0.9639 | 0.000 | F.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -218,6 +219,13 @@ Boards run: 13 of 30. Layers: 68 pass, 23 fail.
 | RoyalBlue54L-Feather | B.SilkS | **fail** | 0.7157 | 0.171 at (137.57, 96.17) | 53567 / 58333 |
 | RoyalBlue54L-Feather | F.Fab | **fail** | 0.9674 | 0.000 at (118.90, 93.35) | 211484 / 217872 |
 | RoyalBlue54L-Feather | Edge.Cuts | **fail** | 0.9190 | 0.000 at (118.90, 93.35) | 25314 / 27467 |
+| sonde xilinx | F.Cu | pass | 0.9916 | 0.000 at (103.10, 67.11) | 764584 / 767701 |
+| sonde xilinx | B.Cu | pass | 0.9981 | 0.000 at (103.10, 67.11) | 4248384 / 4253464 |
+| sonde xilinx | F.Mask | pass | 0.9940 | 0.000 at (103.10, 67.11) | 480817 / 480715 |
+| sonde xilinx | F.SilkS | **fail** | 0.9639 | 0.000 at (103.10, 67.11) | 138757 / 143728 |
+| sonde xilinx | B.SilkS | pass | 0.9907 | 0.000 at (103.10, 67.11) | 6404 / 6456 |
+| sonde xilinx | F.Fab | **fail** | 0.9676 | 0.000 at (103.10, 67.11) | 194781 / 200946 |
+| sonde xilinx | Edge.Cuts | pass | 0.9999 | 0.000 at (103.10, 67.11) | 79076 / 79084 |
 
 </details>
 

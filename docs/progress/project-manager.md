@@ -41,23 +41,48 @@ Engine operations (`crates/engine/src/core/project.rs`, table `PROJECT_OPS`, run
 - Headless runs (`--snap`, `--script`) write no lock files, no history and no backups, so that snapshots of reference projects leave their folders as they were.
 - The New pane chooses the last template used, else `default`.
 
+- `CreateProject` renames every folder in the destination path that has the template's base name, so the template test gives each project a folder named `p<index>`.
+- The bench and the snapshots skip the board canvas while the manager covers the window (`stage::view` is left out of the tree).
+
+### Plugin and content manager (slice 3, engine side started)
+
+`crates/engine/src/project/pcm_data.rs` (port of `pcm_data.cpp`) and `pcm.rs` (port of `pcm.cpp` and `pcm_task_manager.cpp`): repository and packages files with SHA-256 checks, the cache under `<cache>/pcm/<id>` with KiCad's `update_timestamp` rule, `PreparePackage` (version tuples, compatibility with 10.0.8 and the platform), package state, update version, search rank, `installed_packages.json` (nlohmann `dump(4)`: sorted keys, four spaces), the fallback entries from package folders, extract into `<3rdparty>/<folder>/<id with _>/`, keep_on_update on updates, install from file, uninstall. Operations: `pcm.repositories`, `pcm.packages`, `pcm.installed`, `pcm.install`, `pcm.install_file`, `pcm.uninstall`, `pcm.pin`. Tests: `pcm_tests.rs` against a repository of `file://` URLs under `D:/kelvin/tmp/project-manager/pcm`.
+
+Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an error until a network client is chosen (a new dependency). The JSON schema validation of `pcm.v1/v2.schema.json` is not ported (it needs a schema validator); malformed files fail at parse instead. Library auto-add (`pcm.lib_auto_add`) after a library install is not ported yet.
+
 ## Gates
 
-Engine tests (`cargo test --release -j 4 -p kelvin-engine --lib project::`): 25 of 27 passed on the first run; the two failures were test faults (the stock install has 19 templates, not 20; the scratch folder was named `default`). Fixed; the rerun is in progress.
+Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):
 
-Template gate: every stock template (19) creates a project; each copied file is byte-equal to its template file; the file sets of Arduino_Uno, STM32_Nucleo-64_Morpho and Edgeberry_Cartridge equal KiCad's rules.
+- `cargo test --release -j 4 --no-fail-fast -p kelvin-app -p kelvin-engine -p kelvin-cli`: 988 passed, 1 failed. The failure was the template test's folder naming (see Decisions); fixed in `4beddcc`.
+- Template gate: every stock template (19) creates a project; each copied file is byte-equal to its template file; the file sets of Arduino_Uno, STM32_Nucleo-64_Morpho and Edgeberry_Cartridge equal KiCad's rules. kicad-cli has no new-project command, so KiCad's rules (`PROJECT_TEMPLATE::CreateProject`) are the reference.
+- Archive gate: the archive file list equals the list from KiCad's rules for a project with every kind of file (plain and extra lists); unarchive gives the same files back and refuses entries that leave the folder.
+- Lock and backup gate: lock file names and JSON content; backup names, dedup, the size limit.
+- Bench (`scripts/bench.json` on jetson, 1,100 frames at 120 fps, scale 0.5; Intel UHD 770 because the adapter was not forced, machine under load from other streams): editor frame CPU p50 34.3 ms, p95 108.0 ms, 531 layout nodes. The manager over jetson (`manager_hover.json`, 600 frames): p50 22.3 ms, p95 51.6 ms, 257 layout nodes, before the canvas was left out; the start screen alone: p50 0.7 ms, p95 1.3 ms.
 
-Archive gate: the archive file list equals the list from KiCad's rules for a project with every kind of file (plain and extra lists); unarchive gives the same files back.
+Snapshots (`D:/kelvin/snaps/project-manager/`), judged by eye:
 
-Lock and backup gate: lock file names and JSON content; backup names, dedup, the size limit.
+| File | State |
+| --- | --- |
+| `start-empty-manager.png` | start screen, no recent projects |
+| `start-one-manager.png` | one recent project |
+| `start-many-manager.png` | nine recent projects, two missing |
+| `start-many-manager-template.png` | Arduino_Uno chosen, a name typed |
+| `start-many-manager-overwrite.png` | the overwrite question |
+| `start-many-manager-error.png` | the form error and the missing-project prompt |
+| `narrow-manager.png`, `narrow-manager-files.png` | 960 x 640, the minimum window |
+| `pic-manager-files.png`, `jetson-manager-files.png` | the files pane: 5 rows; 21 rows |
+| `pic-manager-locked.png` | KiCad's File Open Warning |
+| `strip-new-project.png` | choose Arduino_Uno, type a name, Enter: the project is created and its board opens |
+| `strip-files-tree.png` | open `libs`, then `pic_programmer_fp.pretty` |
 
 ## Remains
 
-- Slice 1: snapshots (start screen empty, one, many; New pane; files tree; lock prompt; error; narrow window), strips, bench on jetson, the full test run, the dev-next merge and the report.
-- Slice 1: a byte comparison of a project made by `kicad-cli` is not possible (kicad-cli has no new-project command); the template gate compares with KiCad's rules instead.
-- Slice 2: the archive and unarchive UI checks, import of non-KiCad projects through the importer streams, the jobset panel after cli-jobs merges, local history (incremental backups) and git status after vcs merges.
-- Slice 3: the plugin and content manager against repository JSON on disk; remote symbol providers if 10.0.8 ships them.
+- Slice 2: import of non-KiCad projects through the importer streams (none merged in dev-next yet), the jobset panel (the jobset file model is in `crates/engine/src/jobs/jobset.rs`; running waits for cli-jobs), local history (incremental backups) and git status after vcs merges, the Unarchive entry on the start screen.
+- Slice 3: the PCM panel in the app; network downloads; schema validation; library auto-add; remote symbol providers if 10.0.8 ships them.
+- Editors that Kelvin lacks (symbol, footprint, drawing sheet, Gerber viewer) open their files with the system's application from the tree.
+- Parity rows owned by project-manager: `docs/parity/05-actions-apps.md` (new, open, close, demo, archive, unarchive, browse: done in slice 1; jobset actions: slice 2), `11-dialogs.md` (template selector: slice 1; jobset dialogs; PCM dialogs; start wizard, maintenance, update notice), `12-programs.md` (tree, templates, PCM, update manager, start wizard, remote providers), `13-core.md` (archiver: done; atomic save and lock: lock done), `08-formats.md` (autosave, backup zip and lock: zip backup and lock done).
 
 ## Snapshot tooling
 
-`D:/kelvin/project-manager/`: `fixture.sh` writes settings homes under `D:/kelvin/tmp/project-manager/home-{empty,one,many}`; `snap.sh` and `strip.sh` set `KICAD_CONFIG_HOME` and `KICAD_DOCUMENTS_HOME` to one of them (`HOME_SET`). Snapshots: `D:/kelvin/snaps/project-manager/`.
+`D:/kelvin/project-manager/`: `fixture.sh` writes settings homes under `D:/kelvin/tmp/project-manager/home-{empty,one,many}`; `snap.sh` and `strip.sh` set `KICAD_CONFIG_HOME` and `KICAD_DOCUMENTS_HOME` to one of them (`HOME_SET`); `snap-all.sh` writes every state and strip; `gate.sh` runs the build, the full tests, the snapshots and the bench; `step.sh` the engine tests, the build, the snapshots and the manager bench.

@@ -238,7 +238,10 @@ impl Renderer {
     ) {
         let size = (size.0.max(1), size.1.max(1));
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&camera.view(size, scene.dim_normal)));
-        let visible: Vec<usize> = (0..scene.layers.len().min(self.layers.len()))
+        let visible: Vec<usize> = scene
+            .draw_order()
+            .into_iter()
+            .filter(|&i| i < self.layers.len())
             .filter(|&i| {
                 let style = scene.layers[i].style;
                 let gpu = &self.layers[i];

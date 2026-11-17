@@ -27,7 +27,7 @@ use crate::router::pns_topology::Topology;
 use crate::router::pns_topology_dp::TuningBoardItems;
 use crate::settings::layer_ids::{B_CU, F_CU};
 
-use super::fixtures::{points, round_pad, segment, through_via, world, NET};
+use super::fixtures::{points, segment, through_via, world, NET};
 use super::mocks::{MockIface, MockRuleResolver};
 
 const PCB_F_CU: PcbLayerId = PcbLayerId(F_CU);
@@ -82,8 +82,18 @@ struct PadViaPad {
     pad_b: ItemId,
 }
 
+fn round_solid(center: (i32, i32), radius: i32) -> Solid {
+    let c = V2::new(center.0, center.1);
+    let mut s = Solid::default();
+    s.set_pos(c);
+    s.set_shape(Shape::Circle(ShapeCircle::new(c, radius)));
+    s.base.layers = PnsLayerRange::single(F_CU);
+    s.base.net = NET;
+    s
+}
+
 fn pad_via_pad(world: &mut World<'_>) -> PadViaPad {
-    let mut a = round_pad((0, 0), 500000, NET);
+    let mut a = round_solid((0, 0), 500000);
     a.base.set_parent(parent(1, F_CU));
     let pad_a = world.add_solid(World::ROOT, a);
 
@@ -95,7 +105,7 @@ fn pad_via_pad(world: &mut World<'_>) -> PadViaPad {
 
     world.add_segment(World::ROOT, segment((3000000, 0), (6000000, 0), B_CU, NET, 200000), false).unwrap();
 
-    let mut b = round_pad((6000000, 0), 500000, NET);
+    let mut b = round_solid((6000000, 0), 500000);
     b.base.layers = PnsLayerRange::single(B_CU);
     b.base.set_parent(parent(3, B_CU));
     let pad_b = world.add_solid(World::ROOT, b);
@@ -175,8 +185,8 @@ fn topology_assemble_tuning_path_starts_from_via() {
 fn rect_solid(center: (i32, i32), w: i32, h: i32, uuid: u8) -> Solid {
     let c = V2::new(center.0, center.1);
     let mut s = Solid::default();
-    s.set_shape(Shape::Rect(ShapeRect::new(c.x - w / 2, c.y - h / 2, w, h)));
     s.set_pos(c);
+    s.set_shape(Shape::Rect(ShapeRect::new(c.x - w / 2, c.y - h / 2, w, h)));
     s.base.layers = PnsLayerRange::single(F_CU);
     s.base.net = NET;
     s.base.set_parent(parent(uuid, F_CU));

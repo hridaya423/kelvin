@@ -34,8 +34,8 @@ fn summaries(gws: &DpGateways) -> Vec<GatewaySummary> {
 fn rect_pad(center: (i32, i32), w: i32, h: i32) -> Solid {
     let c = V2::new(center.0, center.1);
     let mut s = Solid::default();
-    s.set_shape(Shape::Rect(ShapeRect::new(c.x - w / 2, c.y - h / 2, w, h)));
     s.set_pos(c);
+    s.set_shape(Shape::Rect(ShapeRect::new(c.x - w / 2, c.y - h / 2, w, h)));
     s.base.layers = PnsLayerRange::single(F_CU);
     s.base.net = NET;
     s

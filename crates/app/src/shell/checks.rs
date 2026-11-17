@@ -23,6 +23,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub type ErcRun = Receiver<Result<Vec<Violation>, String>>;
 
+const VISIBLE_ROWS: f32 = 12.0;
+
 /// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
 /// schematic has several, else the project's entry for the root file, else `Root`.
 fn top_names(engine: &Engine, schematic: &Schematic) -> Vec<String> {
@@ -116,9 +118,15 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| s.travel_to_violation(id))
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(v.items.first().unwrap_or(&v.message).clone()).font(ty::LABEL).color(c.ink).truncate().shrink())
+        .child(text(v.rule.clone()).font(ty::LABEL).color(c.ink).truncate().shrink())
         .child(spacer())
-        .child(text(v.rule.clone()).font(ty::LABEL).color(c.ink_muted).truncate().max_w(140.0))
+        .child(text(subject(s, v)).font(ty::LABEL).color(c.ink_muted).truncate().max_w(120.0))
+}
+
+/// The reference of the component that the first item belongs to, else the first item's description.
+fn subject(s: &State, v: &Violation) -> String {
+    let component = v.ids.first().and_then(|id| s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == *id)));
+    component.map_or_else(|| v.items.first().cloned().unwrap_or_default(), |c| c.reference.clone())
 }
 
 fn detail(v: &Violation, c: &Colors) -> El {
@@ -166,7 +174,7 @@ pub fn view(s: &State, room: f32) -> El {
     let run = s.keymap.binding(Action::RunErc).name.clone();
     let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
     let detail_h = selected.and_then(|_| rune::memo::layout_size("violation-detail")).map_or(0.0, |[_, h]| h + 4.0);
-    let room = (room - space::CONTROL - 4.0 - detail_h).max(space::ROW_H * 3.0);
+    let room = (room - space::CONTROL - 4.0 - detail_h).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
     let body = if s.erc.is_some() {
         note("Checking", "The electrical rules check is running.".into(), c)
     } else if !s.checks_ran {

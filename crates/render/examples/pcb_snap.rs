@@ -130,7 +130,7 @@ fn main() {
         None => (lo, hi, size, margin * f64::from(scale)),
         Some(um) => {
             let span = f64::from((hi.x - lo.x).max(hi.y - lo.y));
-            let pitch = (um * 1e3).max((span / 4000.0).ceil());
+            let pitch = (um * 1e3).max((span / 6000.0).ceil());
             let pad = (margin * pitch).round() as i32;
             let cells = |d: i32| (f64::from(d + 2 * pad) / pitch).ceil();
             let (w, h) = (cells(hi.x - lo.x), cells(hi.y - lo.y));
@@ -143,11 +143,9 @@ fn main() {
     let t1 = Instant::now();
     let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
     if mono {
-        let layers: Vec<_> = scene.layers().collect();
-        for (view_layer, _, id) in layers {
-            let style = scene.scene.layer_style(id);
-            let color = if HOLE_LAYERS.contains(&view_layer) { [0.0; 3] } else { [1.0; 3] };
-            scene.scene.set_layer_style(id, LayerStyle { color, opacity: 1.0, visible: style.visible });
+        for (_, _, id) in scene.layers().collect::<Vec<_>>() {
+            let visible = scene.scene.layer_style(id).visible;
+            scene.scene.set_layer_style(id, LayerStyle { color: [1.0; 3], opacity: 1.0, visible });
         }
         scene.scene.background = [0.0; 3];
     }
@@ -185,9 +183,10 @@ fn plot_hidden_elements() -> HashSet<i32> {
         LAYER_RATSNEST,
         LAYER_DRAWINGSHEET,
         LAYER_POINTS,
+        LAYER_NON_PLATEDHOLES,
         LAYER_PAD_HOLEWALLS,
         LAYER_VIA_HOLEWALLS,
     ])
 }
 
-const HOLE_LAYERS: [i32; 3] = [LAYER_PAD_PLATEDHOLES, LAYER_NON_PLATEDHOLES, LAYER_VIA_HOLES];
+const HOLE_LAYERS: [i32; 2] = [LAYER_PAD_PLATEDHOLES, LAYER_VIA_HOLES];

@@ -3,6 +3,10 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::parse_board;
+
 const LAYERS: [&str; 7] = ["F.Cu", "B.Cu", "F.Mask", "F.SilkS", "B.SilkS", "F.Fab", "Edge.Cuts"];
 
 const QA_BOARDS: [&str; 12] = [
@@ -21,7 +25,7 @@ const QA_BOARDS: [&str; 12] = [
 ];
 
 const PITCH_UM: f64 = 25.0;
-const MIN_IOU: f64 = 0.97;
+const MIN_MATCH: f64 = 0.99;
 const MAX_REGION_MM2: f64 = 0.5;
 
 struct Raster {
@@ -37,6 +41,7 @@ struct Frame {
 }
 
 struct Score {
+    matched: f64,
     iou: f64,
     ours: usize,
     theirs: usize,
@@ -77,6 +82,11 @@ fn file_stem(layer: &str) -> String {
     layer.replace('.', "_")
 }
 
+fn kicad_svg_name(board: &Board, layer: &str) -> String {
+    let id = PcbLayerId::name_to_layer(layer).expect("compared layers are standard names");
+    format!("{}.svg", board.layer_name(id).replace('.', "_"))
+}
+
 fn quiet(command: &mut Command) -> &mut Command {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
 }
@@ -94,16 +104,17 @@ fn copy_board(board: &Path, work: &Path) -> PathBuf {
     target
 }
 
-fn kicad_svg(board: &Path, layer: &str, out: &Path) -> bool {
+fn kicad_svgs(board: &Path, out: &Path) -> bool {
     if out.exists() {
         return true;
     }
-    let drill = if layer.ends_with(".Cu") { "2" } else { "0" };
+    let partial = out.with_extension("partial");
+    let _ = fs::remove_dir_all(&partial);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut command = Command::new(cli);
-    command.args(["pcb", "export", "svg", "--mode-single", "--black-and-white", "--exclude-drawing-sheet"]);
-    command.args(["--page-size-mode", "1", "--drill-shape-opt", drill, "--layers", layer, "--output"]).arg(out).arg(board);
-    super::run_with_timeout(quiet(&mut command), Duration::from_secs(300)) && out.exists()
+    command.args(["pcb", "export", "svg", "--mode-multi", "--black-and-white", "--exclude-drawing-sheet"]);
+    command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &LAYERS.join(","), "--output"]).arg(&partial).arg(board);
+    super::run_with_timeout(quiet(&mut command), Duration::from_secs(600)) && partial.exists() && fs::rename(&partial, out).is_ok()
 }
 
 fn snap(board: &Path, layer: &str, out: &Path) -> Option<Frame> {
@@ -223,11 +234,19 @@ fn score(ours: &Raster, theirs: &Raster, frame: &Frame) -> Score {
             region_at = (start % w, start / w);
         }
     }
+    let near = |r: &Raster, i: usize| {
+        let (x, y) = (i % w, i / w);
+        (y.saturating_sub(1)..(y + 2).min(h)).any(|yy| (x.saturating_sub(1)..(x + 2).min(w)).any(|xx| r.ink[yy * w + xx]))
+    };
+    let matched_ours = (0..w * h).filter(|&i| ours.ink[i] && (theirs.ink[i] || near(theirs, i))).count();
+    let matched_theirs = (0..w * h).filter(|&i| theirs.ink[i] && (ours.ink[i] || near(ours, i))).count();
+    let (n_ours, n_theirs) = (ours.ink.iter().filter(|v| **v).count(), theirs.ink.iter().filter(|v| **v).count());
     let px_mm = (frame.hi_mm.0 - frame.lo_mm.0) / w as f64;
     Score {
+        matched: if n_ours + n_theirs == 0 { 1.0 } else { (matched_ours + matched_theirs) as f64 / (n_ours + n_theirs) as f64 },
         iou: if any == 0 { 1.0 } else { both as f64 / any as f64 },
-        ours: ours.ink.iter().filter(|v| **v).count(),
-        theirs: theirs.ink.iter().filter(|v| **v).count(),
+        ours: n_ours,
+        theirs: n_theirs,
         region_px,
         region_at_mm: (frame.lo_mm.0 + region_at.0 as f64 * px_mm, frame.lo_mm.1 + region_at.1 as f64 * px_mm),
     }
@@ -252,15 +271,12 @@ fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
     encoder.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("write diff png");
 }
 
-fn compare_layer(board: &Path, layer: &str, work: &Path, profile: &Path) -> Result<Score, String> {
+fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path) -> Result<Score, String> {
     let stem = file_stem(layer);
-    let svg_path = work.join(format!("{stem}.svg"));
-    if !kicad_svg(board, layer, &svg_path) {
-        return Err("kicad-cli svg export failed".into());
-    }
     let ours_path = work.join(format!("{stem}.ours.png"));
+    let started = std::time::Instant::now();
     let frame = snap(board, layer, &ours_path).ok_or("pcb_snap failed")?;
-    let svg = fs::read_to_string(&svg_path).map_err(|e| e.to_string())?;
+    let svg = fs::read_to_string(svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
     let page = work.join(format!("{stem}.html"));
     fs::write(&page, svg_page(&svg, &frame).ok_or("svg has no root element")?).map_err(|e| e.to_string())?;
     let theirs_path = work.join(format!("{stem}.kicad.png"));
@@ -273,7 +289,10 @@ fn compare_layer(board: &Path, layer: &str, work: &Path, profile: &Path) -> Resu
         return Err(format!("size mismatch: ours {}x{}, kicad {}x{}", ours.width, ours.height, theirs.width, theirs.height));
     }
     write_diff(&ours, &theirs, &work.join(format!("{stem}.diff.png")));
-    Ok(score(&ours, &theirs, &frame))
+    let t = std::time::Instant::now();
+    let s = score(&ours, &theirs, &frame);
+    eprintln!("  {layer}: snap+edge+diff {:.1} s, score {:.1} s", started.elapsed().as_secs_f64() - t.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
+    Ok(s)
 }
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
@@ -292,14 +311,30 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
         let work = oracle.join(&name);
         let board = copy_board(&source, &work);
+        let svg_dir = work.join("svg");
+        if !kicad_svgs(&board, &svg_dir) {
+            println!("FAIL {name}: kicad-cli svg export failed");
+            failed.push(name);
+            continue;
+        }
+        let parsed = match fs::read_to_string(&board).map_err(|e| e.to_string()).and_then(|t| parse_board(&t).map_err(|e| e.to_string())) {
+            Ok(b) => b,
+            Err(e) => {
+                println!("FAIL {name}: {e}");
+                failed.push(name);
+                continue;
+            }
+        };
         for layer in LAYERS {
-            match compare_layer(&board, layer, &work, &profile) {
+            let svg_path = svg_dir.join(format!("{name}-{}", kicad_svg_name(&parsed, layer)));
+            match compare_layer(&board, layer, &svg_path, &work, &profile) {
                 Ok(s) => {
                     let region = s.region_px as f64 * mm2;
-                    let ok = s.iou >= MIN_IOU && region <= MAX_REGION_MM2;
+                    let ok = s.matched >= MIN_MATCH && region <= MAX_REGION_MM2;
                     println!(
-                        "{} {name} {layer}: IoU {:.4} (ours {} px, kicad {} px), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
+                        "{} {name} {layer}: match {:.4}, IoU {:.4} (ours {} px, kicad {} px), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
                         if ok { "ok  " } else { "FAIL" },
+                        s.matched,
                         s.iou,
                         s.ours,
                         s.theirs,

@@ -60,7 +60,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("cannot read {svg}");
         return ExitCode::FAILURE;
     };
-    let kicad = svg_element_list(&text.replace('\r', ""));
+    let kicad: Vec<String> = svg_element_list(&text.replace('\r', "")).into_iter().map(|(_, element)| element).collect();
     let mut positions: HashMap<&str, Vec<usize>> = HashMap::new();
     for (at, element) in kicad.iter().enumerate() {
         positions.entry(element.as_str()).or_default().push(at);
@@ -69,7 +69,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let items = &session.schematic.screens[session.schematic.hierarchy[sheet].screen].screen.items;
     let kicad_position = |index: usize| -> Option<usize> {
         let pass = if matches!(items[index], SchItem::Bitmap(_)) { 0 } else { 1 };
-        svg_element_list(&passes[index][pass]).iter().find_map(|element| match positions.get(element.as_str()) {
+        svg_element_list(&passes[index][pass]).iter().find_map(|(_, element)| match positions.get(element.as_str()) {
             Some(found) if found.len() == 1 => Some(found[0]),
             _ => None,
         })

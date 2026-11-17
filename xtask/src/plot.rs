@@ -90,15 +90,25 @@ fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     streams
 }
 
-/// The lines of a PDF dump without the colour and width operators, which follow the item order.
-fn pdf_elements(text: &str) -> Vec<String> {
-    let mut elements: Vec<String> = text
-        .lines()
-        .filter(|line| !line.starts_with("obj ") && !line.ends_with(" rg") && !line.ends_with(" RG") && !line.ends_with(" w"))
-        .map(str::to_string)
-        .collect();
+/// The lines that are not state lines, each with the state lines in force, sorted. The colour, width and dash operators
+/// follow the item order, but each drawing line keeps the state it is drawn in, so a colour change is not an order change.
+fn lines_with_state<'a>(lines: impl Iterator<Item = &'a str>, slot: impl Fn(&str) -> Option<usize>) -> Vec<String> {
+    let mut state = [""; 4];
+    let mut elements = Vec::new();
+    for line in lines {
+        match slot(line) {
+            Some(index) => state[index] = line,
+            None => elements.push(format!("{}|{}|{}|{}|{line}", state[0], state[1], state[2], state[3])),
+        }
+    }
     elements.sort();
     elements
+}
+
+fn pdf_elements(text: &str) -> Vec<String> {
+    lines_with_state(text.lines().filter(|line| !line.starts_with("obj ")), |line| {
+        [" rg", " RG", " w", " d"].iter().position(|operator| line.ends_with(operator))
+    })
 }
 
 /// The SVG with each embedded PNG replaced by its size and a hash of its decoded pixels. wxImage writes other PNG bytes
@@ -130,38 +140,50 @@ fn svg_image_pixels(text: &str) -> String {
     out
 }
 
-/// The drawing elements of an SVG without their style groups, sorted. The groups follow the order in which items set
-/// colour and width, so a different item order with the same content gives the same elements.
+/// The drawing elements of an SVG, each with the style of its group, sorted. The groups follow the order in which items
+/// set colour and width, so a different item order with the same content gives the same elements.
 fn svg_elements(text: &str) -> Vec<String> {
-    let mut elements = svg_element_list(text);
+    let mut elements: Vec<String> = svg_element_list(text).into_iter().map(|(style, element)| format!("{style}|{element}")).collect();
     elements.sort();
     elements
 }
 
-/// The drawing elements of an SVG without their style groups, in file order.
-pub fn svg_element_list(text: &str) -> Vec<String> {
+/// The drawing elements of an SVG in file order, each with the style of the innermost group that has one.
+pub fn svg_element_list(text: &str) -> Vec<(String, String)> {
     let mut elements = Vec::new();
+    let mut groups: Vec<String> = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let Some(len) = rest[start..].find('>') else { break };
         let tag = rest[start..start + len + 1].split_whitespace().collect::<Vec<_>>().join(" ");
         rest = &rest[start + len + 1..];
-        if tag.starts_with("<text") || tag.starts_with("<desc") {
+        let style = || groups.iter().rev().find(|group| group.contains("style=")).cloned().unwrap_or_default();
+        if tag.starts_with("<g") {
+            groups.push(tag);
+        } else if tag == "</g>" {
+            groups.pop();
+        } else if tag.starts_with("<text") || tag.starts_with("<desc") {
             let end = rest.find('<').unwrap_or(rest.len());
-            elements.push(format!("{tag}{}", &rest[..end]));
-        } else if !["</", "<?", "<!", "<svg", "<title", "<g"].iter().any(|prefix| tag.starts_with(prefix)) {
-            elements.push(tag);
+            elements.push((style(), format!("{tag}{}", &rest[..end])));
+        } else if !["</", "<?", "<!", "<svg", "<title"].iter().any(|prefix| tag.starts_with(prefix)) {
+            elements.push((style(), tag));
         }
     }
     elements
 }
 
-/// The drawing lines of a PostScript file without the colour and width lines, which follow the item order.
 fn ps_elements(text: &str) -> Vec<String> {
-    let mut elements: Vec<String> =
-        text.lines().filter(|line| !line.ends_with(" setrgbcolor") && !line.ends_with(" setlinewidth")).map(str::to_string).collect();
-    elements.sort();
-    elements
+    lines_with_state(text.lines(), |line| {
+        if line.ends_with(" setrgbcolor") {
+            Some(0)
+        } else if line.ends_with(" setlinewidth") {
+            Some(1)
+        } else if line.ends_with(" setdash") || line == "solidline" {
+            Some(2)
+        } else {
+            None
+        }
+    })
 }
 
 /// The entities of a DXF file without their handle and owner groups, which follow the item order.

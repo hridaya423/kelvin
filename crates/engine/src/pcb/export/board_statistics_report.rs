@@ -2,7 +2,6 @@
 // and common/eda_units.cpp (MessageTextFromValue).
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
-use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, ShapeRef, ARC_LOW_DEF};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
@@ -24,7 +23,7 @@ use crate::pcb::setup::StackupItemType;
 use crate::pcb::text_polygons::text_to_polygon;
 use crate::pcb::track::{BoardTrack, Via, ViaType};
 use crate::pcb::trigo::rotate_point;
-use crate::pcb::units::{mm_to_iu, IU_PER_MILS, IU_PER_MM};
+use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 
 use super::{DateTime, BUILD_VERSION};
 

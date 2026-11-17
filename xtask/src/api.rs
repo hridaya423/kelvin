@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use std::{env, fs};
 
 use kelvin_api::board::*;
@@ -143,12 +144,17 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             unread.push(format!("{name}: no board"));
             continue;
         };
+        let started = Instant::now();
+        eprintln!("{name}: round trip");
         round_trip_board(&mut tally, &name, board);
         let api = ApiServer::new(Engine::open(&copy).expect("the copy opened once"));
         let (token, board_uuid) = (api.token().to_string(), api.board_uuid().expect("a board has a handler"));
         *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
+        eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
         run_script(&mut tally, &mut client, &name, &engine, board_uuid, &token);
+        eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &engine, board_uuid, &token);
+        eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
     for (kind, counts) in &tally.kinds {
@@ -438,6 +444,7 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn send(&mut self, tally: &mut Tally, label: &str, bytes: Vec<u8>, expected: Option<ApiResponse>) -> ApiResponse {
+        eprintln!("{}:   {label} ({} bytes)", self.name, bytes.len());
         let got = match self.client.request(&bytes) {
             Ok(got) => got,
             Err(error) => {

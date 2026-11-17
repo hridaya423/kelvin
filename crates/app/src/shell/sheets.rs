@@ -33,6 +33,7 @@ pub struct Sheets {
     pub items: Vec<ItemHandles>,
     pub page_size: V2,
     owner: HashMap<u32, usize>,
+    backgrounds: HashSet<Handle>,
     nets: Vec<SheetNets>,
 }
 
@@ -53,7 +54,7 @@ impl Sheets {
             })
             .collect();
         let nets = sheet_nets(schematic, project.map(|p| &p.file), &settings);
-        Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new(), nets }
+        Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new(), backgrounds: HashSet::new(), nets }
     }
 
     /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
@@ -63,6 +64,7 @@ impl Sheets {
         self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
         self.items = built.items;
         self.page_size = built.page_size;
+        self.backgrounds = built.backgrounds;
         built.scene
     }
 
@@ -112,14 +114,15 @@ impl Sheets {
         (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(join)
     }
 
-    /// Selected items draw bright and the rest dims; with no selection everything draws as usual.
+    /// Selected items draw bright and the rest dims; with no selection everything draws as usual. A selected item's fill
+    /// stays as it is, as KiCad keeps it translucent, so it does not cover the item's pins and text.
     pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid));
         scene.dim_normal = any;
         for item in &self.items {
             let emphasis = if selected.contains(&item.uuid) { Emphasis::Highlight } else { Emphasis::Normal };
             for &h in &item.handles {
-                scene.set_emphasis(h, emphasis);
+                scene.set_emphasis(h, if self.backgrounds.contains(&h) { Emphasis::Normal } else { emphasis });
             }
         }
     }

@@ -242,7 +242,7 @@ impl State {
         let Ok((_, Some(mut built))) = built else { return false };
         built.scene.dim_normal = true;
         let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
-        for &h in &changed {
+        for &h in changed.iter().filter(|h| !built.backgrounds.contains(h)) {
             built.scene.set_emphasis(h, Emphasis::Highlight);
         }
         let bounds = box_of(&built.scene, &changed);

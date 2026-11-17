@@ -129,7 +129,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
-            canvas.set_viewport([f64::from(width), f64::from(height)]);
+            canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
     let Some(path) = path else { return s };

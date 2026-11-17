@@ -148,7 +148,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let (token, board_uuid) = (api.token().to_string(), api.board_uuid().expect("a board has a handler"));
         *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
         run_script(&mut tally, &mut client, &name, &engine, board_uuid, &token);
-        run_commit_script(&mut tally, &mut client, &shared, &name, &engine, board_uuid, &token);
+        run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &engine, board_uuid, &token);
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
     for (kind, counts) in &tally.kinds {
@@ -430,6 +430,7 @@ fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
 
 struct Session<'a> {
     client: &'a mut RequestClient,
+    socket: &'a Path,
     name: &'a str,
     token: &'a str,
     header: Option<ct::ItemHeader>,
@@ -437,7 +438,15 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn send(&mut self, tally: &mut Tally, label: &str, bytes: Vec<u8>, expected: Option<ApiResponse>) -> ApiResponse {
-        let got = self.client.request(&bytes).unwrap_or_else(|e| panic!("{}: {label}: {e}", self.name));
+        let got = match self.client.request(&bytes) {
+            Ok(got) => got,
+            Err(error) => {
+                tally.check(self.name, label, false, || format!("{error} ({} bytes sent)", bytes.len()));
+                *self.client = RequestClient::dial(self.socket).unwrap_or_else(|e| panic!("{}: {e}", self.socket.display()));
+                self.client.recv_max_size = 0;
+                return ApiResponse::default();
+            }
+        };
         if let Some(expected) = expected {
             tally.response(self.name, label, &got, &expected);
         }
@@ -461,7 +470,17 @@ impl Session<'_> {
 /// The commit requests of `API_HANDLER_EDITOR`: an update of every item in one commit must leave the saved board as
 /// it was, a dropped commit must change nothing, and the items that no group holds must come back unchanged after a
 /// delete and a create. Then the per-item and request errors.
-fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mutex<Option<ApiServer>>, name: &str, engine: &Engine, board_uuid: Kiid, token: &str) {
+#[allow(clippy::too_many_arguments)]
+fn run_commit_script(
+    tally: &mut Tally,
+    client: &mut RequestClient,
+    socket: &Path,
+    shared: &Mutex<Option<ApiServer>>,
+    name: &str,
+    engine: &Engine,
+    board_uuid: Kiid,
+    token: &str,
+) {
     let (path, board) = engine.design().board.as_ref().expect("the script runs on a board");
     let ctx = BoardCtx::new(board, board_uuid);
     let file_name = path.file_name().expect("a board file").to_string_lossy().into_owned();
@@ -471,7 +490,7 @@ fn run_commit_script(tally: &mut Tally, client: &mut RequestClient, shared: &Mut
         identifier: Some(ct::document_specifier::Identifier::BoardFilename(file_name)),
     };
     let header = Some(ct::ItemHeader { document: Some(document), container: None, field_mask: None });
-    let mut session = Session { client, name, token, header: header.clone() };
+    let mut session = Session { client, socket, name, token, header: header.clone() };
     let original = engine.design().render(DocId::Board);
     let saved = || with_server(shared, |api| api.engine.design().render(DocId::Board));
 

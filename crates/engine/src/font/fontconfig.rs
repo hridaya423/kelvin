@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: family, then style string, slant and weight. The fallback families follow the fontconfig configuration that KiCad ships: the metric aliases of 30-metric-aliases.conf, the generic family of 40-nonlatin.conf, 45-generic.conf and 45-latin.conf, the preference lists of 60-latin.conf, and sans-serif last.
+// Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: family, then style string, slant and weight, with the sans-serif preference list of fontconfig's 60-latin.conf as the fallback.
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -47,177 +47,6 @@ const MONOSPACE: [&str; 11] = [
     "Nimbus Mono",
     "Nimbus Mono PS",
     "Courier",
-];
-
-const METRIC_ALIASES: [(&str, &str); 63] = [
-    ("Helvetica LT Std", "Helvetica"),
-    ("Nimbus Sans L", "Helvetica"),
-    ("Nimbus Sans", "Helvetica"),
-    ("TeX Gyre Heros", "Helvetica"),
-    ("Nimbus Sans Narrow", "Helvetica Narrow"),
-    ("TeX Gyre Heros Cn", "Helvetica Narrow"),
-    ("Nimbus Roman No9 L", "Times"),
-    ("Nimbus Roman", "Times"),
-    ("TeX Gyre Termes", "Times"),
-    ("Nimbus Mono L", "Courier"),
-    ("Nimbus Mono", "Courier"),
-    ("Nimbus Mono PS", "Courier"),
-    ("TeX Gyre Cursor", "Courier"),
-    ("Avant Garde", "ITC Avant Garde Gothic"),
-    ("URW Gothic L", "ITC Avant Garde Gothic"),
-    ("URW Gothic", "ITC Avant Garde Gothic"),
-    ("TeX Gyre Adventor", "ITC Avant Garde Gothic"),
-    ("Bookman", "ITC Bookman"),
-    ("URW Bookman L", "ITC Bookman"),
-    ("Bookman URW", "ITC Bookman"),
-    ("URW Bookman", "ITC Bookman"),
-    ("TeX Gyre Bonum", "ITC Bookman"),
-    ("Bookman Old Style", "ITC Bookman"),
-    ("Zapf Chancery", "ITC Zapf Chancery"),
-    ("URW Chancery L", "ITC Zapf Chancery"),
-    ("Chancery URW", "ITC Zapf Chancery"),
-    ("Z003", "ITC Zapf Chancery"),
-    ("TeX Gyre Chorus", "ITC Zapf Chancery"),
-    ("URW Palladio L", "Palatino"),
-    ("Palladio URW", "Palatino"),
-    ("P052", "Palatino"),
-    ("TeX Gyre Pagella", "Palatino"),
-    ("Palatino Linotype", "Palatino"),
-    ("Century Schoolbook L", "New Century Schoolbook"),
-    ("Century SchoolBook URW", "New Century Schoolbook"),
-    ("C059", "New Century Schoolbook"),
-    ("TeX Gyre Schola", "New Century Schoolbook"),
-    ("Century Schoolbook", "New Century Schoolbook"),
-    ("Arimo", "Arial"),
-    ("Liberation Sans", "Arial"),
-    ("Liberation Sans Narrow", "Arial Narrow"),
-    ("Albany", "Arial"),
-    ("Albany AMT", "Arial"),
-    ("Tinos", "Times New Roman"),
-    ("Liberation Serif", "Times New Roman"),
-    ("Thorndale", "Times New Roman"),
-    ("Thorndale AMT", "Times New Roman"),
-    ("Cousine", "Courier New"),
-    ("Liberation Mono", "Courier New"),
-    ("Cumberland", "Courier New"),
-    ("Cumberland AMT", "Courier New"),
-    ("Gelasio", "Georgia"),
-    ("Caladea", "Cambria"),
-    ("Carlito", "Calibri"),
-    ("SymbolNeu", "Symbol"),
-    ("Helvetica", "Arial"),
-    ("Helvetica Narrow", "Arial Narrow"),
-    ("Times", "Times New Roman"),
-    ("Courier", "Courier New"),
-    ("Arial", "Helvetica"),
-    ("Arial Narrow", "Helvetica Narrow"),
-    ("Times New Roman", "Times"),
-    ("Courier New", "Courier"),
-];
-
-const GENERIC_FAMILIES: [(&str, &str); 102] = [
-    ("Nazli", "serif"),
-    ("Lotoos", "serif"),
-    ("Mitra", "serif"),
-    ("Ferdosi", "serif"),
-    ("Badr", "serif"),
-    ("Zar", "serif"),
-    ("Titr", "serif"),
-    ("Jadid", "serif"),
-    ("Kochi Mincho", "serif"),
-    ("AR PL SungtiL GB", "serif"),
-    ("AR PL Mingti2L Big5", "serif"),
-    ("ＭＳ 明朝", "serif"),
-    ("NanumMyeongjo", "serif"),
-    ("UnBatang", "serif"),
-    ("Baekmuk Batang", "serif"),
-    ("MgOpen Canonica", "serif"),
-    ("Sazanami Mincho", "serif"),
-    ("AR PL ZenKai Uni", "serif"),
-    ("ZYSong18030", "serif"),
-    ("FreeSerif", "serif"),
-    ("SimSun", "serif"),
-    ("Arshia", "sans-serif"),
-    ("Elham", "sans-serif"),
-    ("Farnaz", "sans-serif"),
-    ("Nasim", "sans-serif"),
-    ("Sina", "sans-serif"),
-    ("Roya", "sans-serif"),
-    ("Koodak", "sans-serif"),
-    ("Terafik", "sans-serif"),
-    ("Kochi Gothic", "sans-serif"),
-    ("AR PL KaitiM GB", "sans-serif"),
-    ("AR PL KaitiM Big5", "sans-serif"),
-    ("ＭＳ ゴシック", "sans-serif"),
-    ("NanumGothic", "sans-serif"),
-    ("UnDotum", "sans-serif"),
-    ("Baekmuk Dotum", "sans-serif"),
-    ("MgOpen Modata", "sans-serif"),
-    ("Sazanami Gothic", "sans-serif"),
-    ("AR PL ShanHeiSun Uni", "sans-serif"),
-    ("ZYSong18030", "sans-serif"),
-    ("FreeSans", "sans-serif"),
-    ("NSimSun", "monospace"),
-    ("ZYSong18030", "monospace"),
-    ("NanumGothicCoding", "monospace"),
-    ("FreeMono", "monospace"),
-    ("Bitstream Vera Serif", "serif"),
-    ("Cambria", "serif"),
-    ("Constantia", "serif"),
-    ("DejaVu Serif", "serif"),
-    ("Elephant", "serif"),
-    ("Garamond", "serif"),
-    ("Georgia", "serif"),
-    ("Liberation Serif", "serif"),
-    ("Luxi Serif", "serif"),
-    ("MS Serif", "serif"),
-    ("Nimbus Roman No9 L", "serif"),
-    ("Nimbus Roman", "serif"),
-    ("Palatino Linotype", "serif"),
-    ("Thorndale AMT", "serif"),
-    ("Thorndale", "serif"),
-    ("Times New Roman", "serif"),
-    ("Times", "serif"),
-    ("Albany AMT", "sans-serif"),
-    ("Albany", "sans-serif"),
-    ("Arial Unicode MS", "sans-serif"),
-    ("Arial", "sans-serif"),
-    ("Bitstream Vera Sans", "sans-serif"),
-    ("Britannic", "sans-serif"),
-    ("Calibri", "sans-serif"),
-    ("Candara", "sans-serif"),
-    ("Century Gothic", "sans-serif"),
-    ("Corbel", "sans-serif"),
-    ("DejaVu Sans", "sans-serif"),
-    ("Helvetica LT Std", "sans-serif"),
-    ("Helvetica", "sans-serif"),
-    ("Haettenschweiler", "sans-serif"),
-    ("Liberation Sans", "sans-serif"),
-    ("MS Sans Serif", "sans-serif"),
-    ("Nimbus Sans L", "sans-serif"),
-    ("Nimbus Sans", "sans-serif"),
-    ("Luxi Sans", "sans-serif"),
-    ("Tahoma", "sans-serif"),
-    ("Trebuchet MS", "sans-serif"),
-    ("Twentieth Century", "sans-serif"),
-    ("Verdana", "sans-serif"),
-    ("Andale Mono", "monospace"),
-    ("Bitstream Vera Sans Mono", "monospace"),
-    ("Consolas", "monospace"),
-    ("Courier New", "monospace"),
-    ("Courier Std", "monospace"),
-    ("Courier", "monospace"),
-    ("Cumberland AMT", "monospace"),
-    ("Cumberland", "monospace"),
-    ("DejaVu Sans Mono", "monospace"),
-    ("Fixedsys", "monospace"),
-    ("Inconsolata", "monospace"),
-    ("Liberation Mono", "monospace"),
-    ("Luxi Mono", "monospace"),
-    ("Nimbus Mono L", "monospace"),
-    ("Nimbus Mono", "monospace"),
-    ("Nimbus Mono PS", "monospace"),
-    ("Terminal", "monospace"),
 ];
 
 fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>)> {
@@ -310,30 +139,6 @@ fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic:
     best.map(|candidate| candidate.id)
 }
 
-fn fallback_families(font_name: &str) -> Vec<&'static str> {
-    let mut names = vec![normalised(font_name)];
-    let mut families = Vec::new();
-    for (family, alias) in METRIC_ALIASES {
-        if names.contains(&normalised(family)) && !names.contains(&normalised(alias)) {
-            names.push(normalised(alias));
-            families.push(alias);
-        }
-    }
-    let generic = match normalised(font_name).as_str() {
-        "sans-serif" | "sansserif" | "sans" => Some("sans-serif"),
-        "serif" => Some("serif"),
-        "monospace" | "mono" => Some("monospace"),
-        _ => GENERIC_FAMILIES.iter().find(|(family, _)| names.contains(&normalised(family))).map(|(_, generic)| *generic),
-    };
-    match generic {
-        Some("serif") => families.extend(SERIF),
-        Some("monospace") => families.extend(MONOSPACE),
-        _ => {}
-    }
-    families.extend(SANS_SERIF);
-    families
-}
-
 fn contains_any(text: &str, words: &[&str]) -> bool {
     words.iter().any(|word| text.contains(word))
 }
@@ -343,8 +148,14 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
     let database = database(embedded_files);
     let database = &database.0;
+    let generic: &[&str] = match lower_name.as_str() {
+        "sans-serif" | "sans serif" | "sans" => &SANS_SERIF,
+        "serif" => &SERIF,
+        "monospace" | "mono" => &MONOSPACE,
+        _ => &[],
+    };
     let id = best_in_family(database, font_name, bold, italic)
-        .or_else(|| fallback_families(font_name).into_iter().find_map(|family| best_in_family(database, family, bold, italic)))?;
+        .or_else(|| generic.iter().chain(SANS_SERIF.iter()).find_map(|family| best_in_family(database, family, bold, italic)))?;
     let face = database.face(id)?;
     let file = match &face.source {
         fontdb::Source::File(path) => path.clone(),

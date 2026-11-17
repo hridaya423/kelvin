@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connection_width, connectivity, diff_pair_coupling, disallow, footprint_checks, hole_size, library_parity, matched_length, misc, schematic_parity, sliver_checker, text_dims, text_mirroring, track_angle,
+    annular_width, connection_width, connectivity, creepage, diff_pair_coupling, disallow, footprint_checks, hole_size, library_parity, matched_length, misc, schematic_parity, sliver_checker, text_dims, text_mirroring, track_angle,
     track_segment_length, track_width, via_diameter,
 };
 
@@ -20,7 +20,7 @@ pub struct ProviderEntry {
 pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "annular_width", run: Some(annular_width::run), codes: &[AnnularWidth] },
     ProviderEntry { name: "disallow", run: Some(disallow::run), codes: &[AllowedItems, TextOnEdgecuts] },
-    ProviderEntry { name: "creepage", run: None, codes: &[Creepage] },
+    ProviderEntry { name: "creepage", run: Some(creepage::run), codes: &[Creepage] },
     ProviderEntry {
         name: "connectivity",
         run: Some(connectivity::run),

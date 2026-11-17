@@ -501,42 +501,43 @@ fn barcode(name: &str) -> Option<Accessor> {
             Ok(())
         }),
         "Text Size" => read_write(|_, i| Ok(Value::Int(barcode_of(i).text_size)), |_, i, v| {
-            barcode_mut(i).text_size = int(v);
+            barcode_mut(i).set_text_size(int(v));
             Ok(())
         }),
         "Width" => read_write(|_, i| Ok(Value::Int(barcode_of(i).width)), |_, i, v| {
-            barcode_mut(i).width = int(v);
+            barcode_mut(i).set_barcode_width(int(v));
             Ok(())
         }),
         "Height" => read_write(|_, i| Ok(Value::Int(barcode_of(i).height)), |_, i, v| {
-            barcode_mut(i).height = int(v);
+            barcode_mut(i).set_barcode_height(int(v));
             Ok(())
         }),
         "Orientation" => read_write(|_, i| Ok(Value::Double(barcode_of(i).angle.degrees())), |_, i, v| {
-            barcode_mut(i).angle = EdaAngle(double(v));
+            barcode_mut(i).set_orientation(double(v));
             Ok(())
         }),
         "Barcode Type" => read_write(
             |_, i| Ok(Value::Enum(barcode_of(i).kind as i32)),
             |_, i, v| {
-                barcode_mut(i).kind =
-                    [BarcodeKind::Code39, BarcodeKind::Code128, BarcodeKind::DataMatrix, BarcodeKind::QrCode, BarcodeKind::MicroQrCode][int(v) as usize];
+                barcode_mut(i).set_kind(
+                    [BarcodeKind::Code39, BarcodeKind::Code128, BarcodeKind::DataMatrix, BarcodeKind::QrCode, BarcodeKind::MicroQrCode][int(v) as usize],
+                );
                 Ok(())
             },
         ),
         "Error Correction" => read_write(
             |_, i| Ok(Value::Enum(barcode_of(i).error_correction as i32)),
             |_, i, v| {
-                barcode_mut(i).error_correction = [BarcodeEcc::L, BarcodeEcc::M, BarcodeEcc::Q, BarcodeEcc::H][int(v) as usize - 1];
+                barcode_mut(i).set_error_correction([BarcodeEcc::L, BarcodeEcc::M, BarcodeEcc::Q, BarcodeEcc::H][int(v) as usize - 1]);
                 Ok(())
             },
         ),
         "Margin X" => read_write(|_, i| Ok(Value::Int(barcode_of(i).margin.x)), |_, i, v| {
-            barcode_mut(i).margin.x = int(v);
+            barcode_mut(i).set_margin_x(int(v));
             Ok(())
         }),
         "Margin Y" => read_write(|_, i| Ok(Value::Int(barcode_of(i).margin.y)), |_, i, v| {
-            barcode_mut(i).margin.y = int(v);
+            barcode_mut(i).set_margin_y(int(v));
             Ok(())
         }),
         _ => None,

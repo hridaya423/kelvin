@@ -4,12 +4,15 @@
 mod constraints;
 mod fields;
 mod import;
+mod mask_paste;
 mod net_classes;
 mod severities;
 mod sizes;
+mod teardrops;
 #[cfg(test)]
 mod tests;
 mod text_variables;
+mod tuning;
 
 use kelvin_engine::core::{Author, Call, Transaction};
 use kelvin_engine::libeval::units::EdaUnits;
@@ -51,6 +54,9 @@ pub enum Body {
     Severities(severities::Draft),
     Constraints(constraints::Draft),
     Sizes(sizes::Draft),
+    Teardrops(teardrops::Draft),
+    Tuning(tuning::Draft),
+    MaskPaste(mask_paste::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -102,6 +108,12 @@ fn kit(c: &Colors) -> Kit {
     kit
 }
 
+impl Dialog {
+    pub fn page_index(&self, title: &str) -> usize {
+        self.pages.iter().position(|page| page.title == title).unwrap_or_else(|| panic!("{} has a page {title}", self.kind.title()))
+    }
+}
+
 pub fn dialog(s: &mut State) -> &mut Dialog {
     s.setup.as_mut().expect("the setup dialog is open")
 }
@@ -122,9 +134,12 @@ type Layout = (&'static str, &'static str, &'static str, &'static str, &'static 
 fn layout(kind: Kind) -> Vec<Layout> {
     match kind {
         Kind::Board => vec![
+            ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
             ("Design Rules", "Constraints", "constraints", "Design rule constraints", "constraints.set"),
             ("Design Rules", "Pre-defined Sizes", "predefined_sizes", "Predefined track & via dimensions", "predefined_sizes.set"),
+            ("Design Rules", "Teardrops", "teardrops", "Teardrop defaults", "teardrops.set"),
+            ("Design Rules", "Length-tuning Patterns", "tuning_patterns", "Length-tuning pattern defaults", "tuning_patterns.set"),
             ("Design Rules", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
         ],
@@ -143,6 +158,9 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "board_severities" | "schematic_severities" => Body::Severities(severities::Draft::load(value)),
         "constraints" => Body::Constraints(constraints::Draft::load(value, units)),
         "predefined_sizes" => Body::Sizes(sizes::Draft::load(value, units)),
+        "teardrops" => Body::Teardrops(teardrops::Draft::load(value, units)),
+        "tuning_patterns" => Body::Tuning(tuning::Draft::load(value, units)),
+        "mask_paste" => Body::MaskPaste(mask_paste::Draft::load(value, units)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -155,6 +173,9 @@ impl Body {
             Body::Severities(d) => Ok(d.args()),
             Body::Constraints(d) => d.args(units),
             Body::Sizes(d) => d.args(units),
+            Body::Teardrops(d) => d.args(units),
+            Body::Tuning(d) => d.args(units),
+            Body::MaskPaste(d) => d.args(units),
         }
     }
 }
@@ -166,14 +187,14 @@ impl Page {
         Page { group, title, query, import, command, body, loaded }
     }
 
-    /// The command of a page whose values differ from the ones it opened with. Constraints send only the fields that
-    /// changed, so that a field the user did not touch is not written.
+    /// The command of a page whose values differ from the ones it opened with. Constraints and mask and paste send
+    /// only the fields that changed, so that a field the user did not touch is not written.
     fn call(&self, units: EdaUnits) -> Result<Option<Call>, (String, String)> {
         let mut args = self.body.args(units)?;
         if self.loaded.as_ref() == Some(&args) {
             return Ok(None);
         }
-        if let (Body::Constraints(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
+        if let (Body::Constraints(_) | Body::MaskPaste(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
             fields.retain(|key, value| loaded.get(key) != Some(value));
         }
         Ok(Some(Call { command: self.command.to_owned(), args }))
@@ -251,8 +272,8 @@ impl State {
 pub fn scene_error(s: &mut State) {
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
-    d.current = 1;
-    if let Body::Constraints(draft) = &mut d.pages[1].body
+    d.current = d.page_index("Constraints");
+    if let Body::Constraints(draft) = &mut d.pages[d.current].body
         && let Some(constraints::Field::Length(drill)) = draft.fields.iter_mut().nth(constraints::index_of("rules.min_through_hole_diameter"))
     {
         drill.edit = rune::TextEdit::new("0.01");
@@ -359,6 +380,9 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Severities(draft) => draft.view(),
         Body::Constraints(draft) => draft.view(s, k, fault, d.units),
         Body::Sizes(draft) => draft.view(s, k, fault, d.units),
+        Body::Teardrops(draft) => draft.view(s, k, d.units),
+        Body::Tuning(draft) => draft.view(s, k, d.units),
+        Body::MaskPaste(draft) => draft.view(s, k, d.units),
     };
     col()
         .key(format!("setup-body-{}", d.current))

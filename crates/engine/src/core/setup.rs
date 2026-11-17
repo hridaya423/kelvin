@@ -2,6 +2,7 @@
 // pcbnew/dialogs/panel_setup_constraints.cpp and pcbnew/dialogs/panel_setup_tracks_and_vias.cpp (TransferDataFromWindow
 // and the checks of each), with the writers of pcbnew/board_design_settings.cpp and eeschema/erc/erc_settings.cpp.
 
+mod board_rules;
 mod net_classes;
 
 use std::collections::BTreeMap;
@@ -24,6 +25,7 @@ use super::commit::Commit;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
+pub use board_rules::{MASK_PASTE, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -223,7 +225,17 @@ pub const PREDEFINED_SIZES: CommandDef = CommandDef {
     run: predefined_sizes_set,
 };
 
-pub const PAGES: &[&str] = &["text_variables", "net_classes", "board_severities", "schematic_severities", "constraints", "predefined_sizes"];
+pub const PAGES: &[&str] = &[
+    "text_variables",
+    "net_classes",
+    "board_severities",
+    "schematic_severities",
+    "constraints",
+    "predefined_sizes",
+    "teardrops",
+    "tuning_patterns",
+    "mask_paste",
+];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
     name: "setup",
@@ -255,6 +267,9 @@ pub fn read_page(page: &str, file: &ProjectFile, board: Option<&Board>) -> Optio
         "schematic_severities" => json!({ "rules": schematic_severities(file) }),
         "constraints" => read_constraints(file, board),
         "predefined_sizes" => read_sizes(file),
+        "teardrops" => board_rules::read_teardrops(file),
+        "tuning_patterns" => board_rules::read_tuning(file),
+        "mask_paste" => board_rules::read_mask_paste(file, board),
         _ => return None,
     })
 }

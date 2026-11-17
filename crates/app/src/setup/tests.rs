@@ -23,6 +23,25 @@ fn pages(engine: &Engine, kind: Kind, units: EdaUnits) -> Vec<Page> {
         .collect()
 }
 
+fn index(pages: &[Page], title: &str) -> usize {
+    pages.iter().position(|page| page.title == title).unwrap()
+}
+
+#[test]
+fn a_typed_paste_clearance_splits_into_offset_and_ratio() {
+    let Some(path) = project("pic_programmer") else { return };
+    let engine = Engine::open(&path).unwrap();
+    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
+    let at = index(&pages, "Solder Mask/Paste");
+    let Body::MaskPaste(draft) = &mut pages[at].body else { panic!() };
+    draft.paste.edit = TextEdit::new("-0.1mm - 5%");
+    let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
+    assert_eq!(
+        (call.command.as_str(), call.args),
+        ("mask_paste.set", json!({ "solder_paste_margin": -100_000, "solder_paste_margin_ratio": -0.05 }))
+    );
+}
+
 #[test]
 fn ok_on_pages_that_nobody_touched_sends_no_command() {
     for name in ["pic_programmer", "video", "complex_hierarchy"] {
@@ -44,10 +63,11 @@ fn a_typed_constraint_sends_only_that_field_through_the_evaluator() {
     let Some(path) = project("pic_programmer") else { return };
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let Body::Constraints(draft) = &mut pages[1].body else { panic!("the second board page is Constraints") };
+    let at = index(&pages, "Constraints");
+    let Body::Constraints(draft) = &mut pages[at].body else { panic!() };
     let Some(constraints::Field::Length(clearance)) = draft.fields.get_mut(constraints::index_of("rules.min_clearance")) else { panic!() };
     clearance.edit = TextEdit::new("0.1 + 0.1");
-    let call = pages[1].call(EdaUnits::Mm).unwrap().unwrap();
+    let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
     assert_eq!((call.command.as_str(), call.args), ("constraints.set", json!({ "min_clearance": 200_000 })));
 }
 
@@ -56,13 +76,15 @@ fn a_page_error_names_the_field_with_kicads_message() {
     let Some(path) = project("pic_programmer") else { return };
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let Body::Constraints(draft) = &mut pages[1].body else { panic!() };
+    let at = index(&pages, "Constraints");
+    let Body::Constraints(draft) = &mut pages[at].body else { panic!() };
     let Some(constraints::Field::Length(drill)) = draft.fields.get_mut(constraints::index_of("rules.min_through_hole_diameter")) else { panic!() };
     drill.edit = TextEdit::new("0.01");
-    let error = pages[1].call(EdaUnits::Mm).unwrap_err();
+    let error = pages[at].call(EdaUnits::Mm).unwrap_err();
     assert_eq!(error, ("min_through_hole_diameter".to_owned(), "Minimum drill size must be at least 0.0508 mm.".to_owned()));
-    let Body::NetClasses(draft) = &mut pages[3].body else { panic!("the fourth board page is Net Classes") };
+    let at = index(&pages, "Net Classes");
+    let Body::NetClasses(draft) = &mut pages[at].body else { panic!() };
     draft.classes[0].name = TextEdit::new("default");
-    let error = pages[3].call(EdaUnits::Mm).unwrap_err();
+    let error = pages[at].call(EdaUnits::Mm).unwrap_err();
     assert_eq!(error, ("classes[1].name".to_owned(), "Netclass name already in use.".to_owned()));
 }

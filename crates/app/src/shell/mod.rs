@@ -946,23 +946,26 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">zoom");
     }),
     ("board-setup", |s| s.run(Action::BoardSetup)),
-    ("board-setup-constraints", |s| setup_page(s, Action::BoardSetup, 1)),
-    ("board-setup-sizes", |s| setup_page(s, Action::BoardSetup, 2)),
-    ("board-setup-netclasses", |s| setup_page(s, Action::BoardSetup, 3)),
-    ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, 4)),
+    ("board-setup-constraints", |s| setup_page(s, Action::BoardSetup, "Constraints")),
+    ("board-setup-sizes", |s| setup_page(s, Action::BoardSetup, "Pre-defined Sizes")),
+    ("board-setup-netclasses", |s| setup_page(s, Action::BoardSetup, "Net Classes")),
+    ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
     ("board-setup-error", crate::setup::scene_error),
     ("board-setup-import", crate::setup::scene_import),
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
-    ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, 1)),
-    ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, 2)),
+    ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
+    ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
+    ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
+    ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),
 ];
 
-fn setup_page(s: &mut State, action: Action, page: usize) {
+fn setup_page(s: &mut State, action: Action, title: &str) {
     if action == Action::SchematicSetup {
         s.set_view(View::Schematic);
     }
     s.run(action);
     if let Some(d) = s.setup.as_mut() {
-        d.current = page;
+        d.current = d.page_index(title);
     }
 }

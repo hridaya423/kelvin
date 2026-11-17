@@ -156,19 +156,71 @@ fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_f
     assert_eq!(saved(&mut engine, &pro), before);
 }
 
+fn design_settings(text: &str) -> Value {
+    serde_json::from_str::<Value>(text).unwrap()["board"]["design_settings"].clone()
+}
+
+#[test]
+fn teardrops_and_tuning_patterns_write_whole_lists_as_kicad_does() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "teardrops") else { return };
+    apply(&mut engine, "teardrops.set", json!({ "round": { "max_length": 1_500_000, "length_ratio": 0.4 }, "track": { "curved_edges": true } }));
+    apply(&mut engine, "tuning_patterns.set", json!({ "diff_pair": { "corner_style": "chamfer", "spacing": 800_000 } }));
+    let mut expected = design_settings(&before);
+    expected["teardrop_parameters"][0]["td_maxlen"] = json!(1.5);
+    expected["teardrop_parameters"][0]["td_length_ratio"] = json!(0.4);
+    expected["teardrop_parameters"][2]["td_curve_segcount"] = json!(1);
+    expected["tuning_pattern_settings"]["diff_pair_defaults"]["corner_style"] = json!(0);
+    expected["tuning_pattern_settings"]["diff_pair_defaults"]["spacing"] = json!(0.8);
+    assert_eq!(design_settings(&saved(&mut engine, &pro)), expected);
+    let page = engine.query("setup", &json!({ "page": "teardrops" })).unwrap();
+    assert_eq!((page["round"]["max_length"].as_i64(), page["track"].get("prefer_zone_connection")), (Some(1_500_000), None));
+}
+
+#[test]
+fn mask_and_paste_change_the_board_setup_and_the_project_and_undo_restores_both() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "maskpaste") else { return };
+    let pcb = pro.with_extension("kicad_pcb");
+    let board_before = std::fs::read_to_string(&pcb).unwrap();
+    apply(&mut engine, "mask_paste.set", json!({ "solder_mask_min_width": 100_000, "solder_mask_to_copper_clearance": 50_000 }));
+    let applied = engine.undo().unwrap();
+    let mut ids: Vec<String> = applied.diff.modified.iter().map(|change| change.id.clone()).collect();
+    ids.sort();
+    assert_eq!(ids, ["board.design_settings.rules", "setup"]);
+    engine.redo().unwrap();
+    let written = engine.save().unwrap();
+    assert!(written.contains(&pcb) && written.contains(&pro), "{written:?}");
+    let board = std::fs::read_to_string(&pcb).unwrap();
+    assert_eq!(board, board_before.replacen("(pad_to_mask_clearance 0)\n", "(pad_to_mask_clearance 0)\n\t\t(solder_mask_min_width 0.1)\n", 1));
+    let mut expected = design_settings(&before);
+    expected["rules"]["solder_mask_to_copper_clearance"] = json!(0.05);
+    assert_eq!(design_settings(&std::fs::read_to_string(&pro).unwrap()), expected);
+    engine.undo().unwrap();
+    engine.save().unwrap();
+    assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (board_before, before));
+}
+
 /// Each page's own values written back through its command leave the project file byte-identical, except the leading
 /// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
 /// their map follows the rules of KiCad 10, and these files were written by older versions.
 #[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
-    let pages = [("text_variables", "text_variables.set"), ("net_classes", "net_classes.set"), ("constraints", "constraints.set"), ("predefined_sizes", "predefined_sizes.set")];
+    let pages = [
+        ("text_variables", "text_variables.set"),
+        ("net_classes", "net_classes.set"),
+        ("constraints", "constraints.set"),
+        ("predefined_sizes", "predefined_sizes.set"),
+        ("teardrops", "teardrops.set"),
+        ("tuning_patterns", "tuning_patterns.set"),
+        ("mask_paste", "mask_paste.set"),
+    ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
         for (page, command) in pages {
             let args = engine.query("setup", &json!({ "page": page })).unwrap();
             apply(&mut engine, command, args);
         }
-        engine.save().unwrap();
+        let written = engine.save().unwrap();
+        assert!(written.iter().all(|path| path == &pro), "{project}: only the project file is written: {written:?}");
         let after = std::fs::read_to_string(&pro).unwrap();
         let mut expected: Value = serde_json::from_str(&before).unwrap();
         let sizes = &mut expected["board"]["design_settings"];

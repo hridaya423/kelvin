@@ -7,7 +7,7 @@ use crate::project::project_file::ProjectFile;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
-use super::design::{Design, DocId, Item, Slot};
+use super::design::{BoardSettings, Design, DocId, Item, Slot};
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
@@ -22,13 +22,14 @@ pub(super) enum Picker {
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
     Project { other: ProjectFile },
+    BoardSettings { other: BoardSettings },
 }
 
 impl Picker {
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
-            Picker::Nets { .. } => Some(DocId::Board),
+            Picker::Nets { .. } | Picker::BoardSettings { .. } => Some(DocId::Board),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Project { .. } => None,
         }
@@ -38,7 +39,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } | Picker::BoardSettings { .. } => None,
         }
     }
 
@@ -46,7 +47,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } | Picker::BoardSettings { .. } => None,
         }
     }
 
@@ -69,6 +70,7 @@ impl Picker {
                 let file = project.expect("a project picker belongs to an engine with a project");
                 Picker::Project { other: std::mem::replace(file, other) }
             }
+            Picker::BoardSettings { other } => Picker::BoardSettings { other: design.swap_board_settings(other) },
         }
     }
 }
@@ -110,6 +112,24 @@ impl<'a> Commit<'a> {
 
     pub fn design(&self) -> &Design {
         self.design
+    }
+
+    /// Changes the board's layer table and `setup` section. The first change of a commit keeps the settings before
+    /// it; a change that leaves them as they were records nothing.
+    pub fn edit_board_settings(&mut self, change: impl FnOnce(&mut BoardSettings) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board".to_string()));
+        }
+        let current = self.design.board_settings();
+        let mut edited = current.clone();
+        change(&mut edited)?;
+        if edited != current {
+            let other = self.design.swap_board_settings(edited);
+            if !self.pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
+                self.pickers.push(Picker::BoardSettings { other });
+            }
+        }
+        Ok(())
     }
 
     /// The project that the design was opened with, for its settings.
@@ -302,7 +322,7 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } | Picker::BoardSettings { .. } => None,
             })
             .collect()
     }
@@ -379,6 +399,9 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
         for section in file.changed_sections(before) {
             diff.modified.push(ItemChange { document: document.to_string(), id: section, kind: "settings" });
         }
+    }
+    if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
+        diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
     }
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };

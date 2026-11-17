@@ -143,7 +143,7 @@ pub fn parse_dc_command(cmd: &str) -> Option<(DcParams, DcParams)> {
         return None;
     }
     let mut tokens = tokens(mid(cmd, 3), " \t").into_iter().peekable();
-    let mut read = |tokens: &mut dyn Iterator<Item = &str>| {
+    let read = |tokens: &mut dyn Iterator<Item = &str>| {
         let mut next = || tokens.next().unwrap_or_default();
         DcParams {
             source: next().to_string(),

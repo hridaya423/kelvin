@@ -10,8 +10,11 @@ mod icons;
 mod inputs;
 mod lines;
 mod painter;
+mod pins;
 mod settings;
+mod shapes;
 mod stroke;
+mod symbols;
 mod text;
 
 pub use build::{build_sheet_scene, ItemHandles, SheetScene, SCH_LAYER_ORDER};

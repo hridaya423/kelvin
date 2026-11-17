@@ -22,7 +22,7 @@ use super::context::Owner;
 use super::dangling::transform_coordinate;
 use super::gal::Prim;
 use super::painter::Painter;
-use super::pins::{is_pin_dangling, mirror_pin, pin_draw_orient, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
+use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
 use super::shapes::{mirror_shape, move_shape, rotate_shape_ccw, shape_bounding_box, shape_view_layers};
 use super::text::{is_fields_layer, text_box, text_item, FieldOwner, TextDraw, TextKind};
 
@@ -259,7 +259,7 @@ fn lib_pin_bounding_box(painter: &Painter, pin: &Pin) -> Box2I {
     if let Some(deco_box) = deco_box {
         bbox.merge(&deco_box.with_offset(V2::new(pin.length, 0)));
     }
-    let mut bbox = match pin_draw_orient(pin.orientation, &kelvin_engine::geom::transform::Transform::IDENTITY) {
+    let mut bbox = match pin.orientation {
         PinOrientation::Up | PinOrientation::Down => {
             let up = pin.orientation == PinOrientation::Up;
             let mut c1 = V2::new(bbox.left(), bbox.top());
@@ -557,8 +557,4 @@ impl Painter<'_> {
             gal.draw_curve(left, top, bottom, right, 1.0);
         }
     }
-}
-
-fn to_geom_transform(t: &kelvin_engine::sch::symbol::Transform) -> kelvin_engine::geom::transform::Transform {
-    kelvin_engine::geom::transform::Transform::new(t.x1, t.y1, t.x2, t.y2)
 }

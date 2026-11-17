@@ -17,6 +17,8 @@ use super::gal::Prim;
 use super::inputs::Connectivity;
 use super::painter::Painter;
 use super::settings::{SchRenderSettings, SchematicSettings};
+use super::shapes::shape_view_layers;
+use super::symbols::SYMBOL_LAYERS;
 
 /// `SCH_LAYER_ORDER`: the first layer draws on top.
 pub const SCH_LAYER_ORDER: [i32; 39] = [
@@ -96,6 +98,10 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     let painter = Painter { settings, schematic, conn, sheet, dangling: &dangling };
     let mut prims: Vec<Prim> = Vec::new();
     for (index, item) in sheet.items().iter().enumerate() {
+        if let SchItem::Symbol(symbol) = item {
+            painter.draw_symbol(&mut prims, index, symbol, &SYMBOL_LAYERS);
+            continue;
+        }
         for layer in painter.view_layers(item) {
             painter.draw_item(&mut prims, index, item, layer);
         }
@@ -157,6 +163,8 @@ impl Painter<'_> {
                 LAYER_SELECTION_SHADOWS,
             ],
             SchItem::Label(_) => vec![LAYER_DANGLING, LAYER_DEVICE, LAYER_NETCLASS_REFS, LAYER_FIELDS, LAYER_SELECTION_SHADOWS],
+            SchItem::Shape(shape) => shape_view_layers(shape, LAYER_NOTES),
+            SchItem::RuleArea(_) => vec![LAYER_RULE_AREAS, LAYER_NOTES_BACKGROUND, LAYER_SELECTION_SHADOWS],
             _ => Vec::new(),
         }
     }
@@ -169,6 +177,8 @@ impl Painter<'_> {
             SchItem::NoConnect(no_connect) => self.draw_no_connect(out, index, no_connect, layer),
             SchItem::Text(text) => self.draw_text(out, index, text, layer),
             SchItem::Label(label) => self.draw_label(out, index, label, layer),
+            SchItem::Shape(shape) => self.draw_shape(out, index, shape, shape.uuid, LAYER_NOTES, layer, false),
+            SchItem::RuleArea(area) => self.draw_shape(out, index, &area.polyline, item.uuid(), LAYER_RULE_AREAS, layer, false),
             _ => {}
         }
     }

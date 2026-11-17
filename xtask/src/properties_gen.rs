@@ -223,18 +223,20 @@ pub fn generate() -> ExitCode {
             let bases: Vec<String> = scan.inherits.iter().filter(|(a, _)| a == class).map(|(_, b)| format!("{b:?}")).collect();
             let replaced: Vec<String> = scan.replaced_by.iter().filter(|(c, _, _)| c == class).map(|(_, b, n)| format!("({b:?}, {n:?})")).collect();
             let masked: Vec<String> = scan.masks.iter().filter(|(a, _, _)| a == class).map(|(_, b, n)| format!("({b:?}, {n:?})")).collect();
-            let overrides = |which: u8| -> Vec<String> {
+            let mut overrides = |which: u8, stubs: &mut BTreeSet<String>| -> Vec<String> {
                 let set = if which == 1 { &scan.avail_overrides } else { &scan.write_overrides };
                 set.iter()
                     .filter(|(a, _, _)| a == class)
                     .map(|(a, b, n)| {
                         let raw = scan.override_expr.get(&(which, a.clone(), b.clone(), n.clone())).cloned().unwrap_or_default();
                         let expr = raw.split('\u{1}').nth(1).unwrap_or("");
-                        let f = fn_for(expr, &stem, class, n, if which == 1 { "avail" } else { "writable" }, &mut stubs);
+                        let f = fn_for(expr, &stem, class, n, if which == 1 { "avail" } else { "writable" }, stubs);
                         format!("({b:?}, {n:?}, {f})")
                     })
                     .collect()
             };
+            let avail_list = overrides(1, &mut stubs).join(", ");
+            let write_list = overrides(2, &mut stubs).join(", ");
             let _ = writeln!(body, "pub static {class}: Class = Class {{");
             let _ = writeln!(body, "    name: {class:?},");
             let _ = writeln!(body, "    bases: &[{}],", bases.join(", "));
@@ -245,8 +247,8 @@ pub fn generate() -> ExitCode {
             let _ = writeln!(body, "    ],");
             let _ = writeln!(body, "    replaced: &[{}],", replaced.join(", "));
             let _ = writeln!(body, "    masked: &[{}],", masked.join(", "));
-            let _ = writeln!(body, "    avail_overrides: &[{}],", overrides(1).join(", "));
-            let _ = writeln!(body, "    write_overrides: &[{}],", overrides(2).join(", "));
+            let _ = writeln!(body, "    avail_overrides: &[{}],", avail_list);
+            let _ = writeln!(body, "    write_overrides: &[{}],", write_list);
             let _ = writeln!(body, "}};\n");
             all.push(format!("&{module}::{class}"));
         }

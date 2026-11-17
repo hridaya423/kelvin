@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SetAttribute, editFieldText, EditPageNumber for a
-// selected sheet), with SCH_SHEET_PATH::SetPageNumber (eeschema/sch_sheet_path.cpp), CollectOtherUnits
+// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SetAttribute, editFieldText), with CollectOtherUnits
 // (eeschema/sch_collectors.cpp), SCH_SYMBOL::IsAnnotated, SetFieldText and SetRef (eeschema/sch_symbol.cpp), the
 // attribute getters and setters of SCH_SYMBOL, SCH_SHEET and SCH_RULE_AREA for the default variant,
 // DIALOG_FIELD_PROPERTIES::UpdateField (eeschema/dialogs/dialog_field_properties.cpp), SCHEMATIC::ConvertRefsToKIIDs
@@ -13,7 +12,6 @@ use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::hierarchy::SheetPath;
 use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
-use crate::sch::sheet::SheetInstance;
 use crate::sch::symbol::Symbol;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -65,20 +63,6 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveEdit.editReference", "eeschema.InteractiveEdit.editValue", "eeschema.InteractiveEdit.editFootprint"],
     run: field_set,
-};
-
-pub(super) const SHEET_SET_PAGE_NUMBER: CommandDef = CommandDef {
-    name: "sheet.set_page_number",
-    title: "Set a sheet's page number",
-    description: "Sets the page number of a sheet under the sheet path that the document is edited on, as KiCad's page \
-                  number dialog does for a selected sheet. A page number holds letters and digits only. The root \
-                  sheet's page number is not set by this command.",
-    args: &[
-        ArgDef::new("id", ArgKind::Id, "The sheet.").required(),
-        ArgDef::new("page", ArgKind::Text, "The new page number.").required(),
-    ],
-    kicad_actions: &["eeschema.EditorControl.editPageNumber"],
-    run: sheet_set_page_number,
 };
 
 /// The sheet path that a screen is edited on: KiCad's current sheet, here the first path of the screen.
@@ -180,38 +164,6 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         })?;
     }
     Ok(())
-}
-
-/// `SCH_EDIT_TOOL::EditPageNumber` with a selected sheet: the dialog's `wxFILTER_ALPHANUMERIC`, then
-/// `SCH_SHEET_PATH::SetPageNumber` on the current sheet path with the sheet appended.
-fn sheet_set_page_number(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let id = args.id("id");
-    let page = args.text("page");
-    if let Some(bad) = page.chars().find(|c| !c.is_alphanumeric()) {
-        return Err(CommandError::argument("page", format!("{bad:?} is not a letter or a digit")));
-    }
-    let doc = commit.find(id)?;
-    let design = commit.design();
-    let Some(SchItem::Sheet(sheet)) = (match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board => None,
-    }) else {
-        return Err(CommandError::argument("id", format!("{id} is not a schematic sheet")));
-    };
-    let parent = current_sheet(design, doc).ok_or_else(|| CommandError::Refused("the document is on no sheet path".to_string()))?.path.clone();
-    if sheet.page_number(&parent) == page {
-        return Ok(());
-    }
-    let project_name = design.schematic().project_name.clone();
-    commit.modify(doc, id, |item| {
-        let Item::Sch(SchItem::Sheet(sheet)) = item else { return };
-        if !sheet.instances.iter().any(|instance| instance.path == parent) {
-            sheet.instances.push(SheetInstance { path: parent.clone(), page_number: String::new(), project_name, variants: Default::default() });
-        }
-        if let Some(instance) = sheet.instances.iter_mut().find(|instance| instance.path == parent) {
-            instance.page_number = page.to_string();
-        }
-    })
 }
 
 /// `SCHEMATIC::ConvertRefsToKIIDs`: `${REF:FIELD}` becomes `${/sheet/path/symbol:FIELD}`, from the first symbol of the

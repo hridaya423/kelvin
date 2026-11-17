@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_delete, sch_edit, sch_item, sch_properties, sch_symbol};
+use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_delete, sch_edit, sch_item, sch_properties, sch_sheet, sch_symbol};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -84,7 +84,8 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_edit::ITEM_MIRROR,
     sch_properties::ITEM_SET_ATTRIBUTE,
     sch_properties::FIELD_SET,
-    sch_properties::SHEET_SET_PAGE_NUMBER,
+    sch_sheet::SHEET_SET_PAGE_NUMBER,
+    sch_sheet::SHEET_CLEANUP_PINS,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,
 ];

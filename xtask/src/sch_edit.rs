@@ -280,7 +280,12 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 screen.items.iter().filter(|item| matches!(item, SchItem::Sheet(_))).map(|item| item.uuid().to_string()).collect();
             match below(3) {
                 0 if !sheets.is_empty() => {
-                    vec![call("sheet.set_page_number", json!({ "id": sheets[below(sheets.len())], "page": format!("{}", 2 + below(20)) }))]
+                    let sheet = &sheets[below(sheets.len())];
+                    if below(2) == 0 {
+                        vec![call("sheet.set_page_number", json!({ "id": sheet, "page": format!("{}", 2 + below(20)) }))]
+                    } else {
+                        vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
+                    }
                 }
                 1 => vec![call("symbol.set_body_style", json!({ "id": id, "body_style": [json!(1), json!(2), Value::Null][below(3)] }))],
                 _ => vec![call("symbol.set_unit", json!({ "id": id, "unit": 1 + below(4), "swap": below(2) == 0 }))],

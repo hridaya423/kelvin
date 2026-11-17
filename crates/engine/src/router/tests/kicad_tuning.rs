@@ -42,6 +42,19 @@ fn load(name: &str, with_project: bool) -> (Board, ProjectFile) {
     (board, project)
 }
 
+fn load_issue23550() -> (Board, ProjectFile) {
+    let board = crate::pcb::parse_board(&fixture("issue23550/issue23550.kicad_pcb")).expect("the fixture board parses");
+    let mut json: serde_json::Value = serde_json::from_str(&fixture("issue23550/issue23550.kicad_pro")).unwrap();
+    let classes = json["net_settings"]["classes"].as_array_mut().unwrap();
+    let default = classes.iter().find(|c| c["name"] == "Default").unwrap().clone();
+    for class in classes.iter_mut() {
+        for (key, value) in default.as_object().unwrap() {
+            class.as_object_mut().unwrap().entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
+    (board, ProjectFile::parse(&json.to_string()).unwrap())
+}
+
 fn new_router<'r>(iface: &'r KicadIface<'r>) -> Router<'r> {
     let mut router = Router::new(iface);
     router.load_settings(RoutingSettings::default());
@@ -191,9 +204,8 @@ fn meander_placer_tunes_a_fixture_track_through_the_adapter() {
 }
 
 #[test]
-#[ignore = "issue23550 needs composite netclasses in the board adapter (net_settings.rs): class DP is incomplete"]
 fn diff_pair_tuning_stops_at_track_width_changes() {
-    let (board, project) = load("issue23550/issue23550", true);
+    let (board, project) = load_issue23550();
     let iface = KicadIface::new(&board, &project).expect("the adapter accepts the board");
     let router = new_router(&iface);
     let world = router.get_world();
@@ -212,9 +224,8 @@ fn diff_pair_tuning_stops_at_track_width_changes() {
 }
 
 #[test]
-#[ignore = "issue23550 needs composite netclasses in the board adapter (net_settings.rs): class DP is incomplete"]
 fn diff_pair_through_via_spans_full_stack() {
-    let (board, project) = load("issue23550/issue23550", true);
+    let (board, project) = load_issue23550();
     let start_uuid = Kiid::parse("ac8b01c9-e917-4508-be81-bb61731d5b93").unwrap();
     let start_pad = board.footprints.iter().flat_map(|f| f.pads.iter()).find(|p| p.uuid == start_uuid).unwrap();
 

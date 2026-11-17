@@ -1,8 +1,6 @@
 // Cases for SCH_MOVE_TOOL's DRAG mode, derived from eeschema/tools/sch_move_tool.cpp of KiCad 10.0.8, which no gate
 // reaches because kicad-cli has no drag.
 
-use std::path::PathBuf;
-
 use serde_json::json;
 
 use crate::geom::V2;

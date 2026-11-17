@@ -3,7 +3,6 @@
 use super::footprint::{Footprint, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES};
 use super::footprint_variant::FootprintVariant;
 use super::layer::*;
-use super::text::FieldId;
 
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
 
@@ -12,20 +11,6 @@ fn is_default_variant(name: &str) -> bool {
 }
 
 impl Footprint {
-    fn mandatory_field_text(&self, id: FieldId) -> &str {
-        self.fields.iter().find(|f| f.id == id).map_or("", |f| f.text.base.text.as_str())
-    }
-
-    /// `GetReference`.
-    pub fn reference(&self) -> &str {
-        self.mandatory_field_text(FieldId::Reference)
-    }
-
-    /// `GetValue`.
-    pub fn value(&self) -> &str {
-        self.mandatory_field_text(FieldId::Value)
-    }
-
     /// `GetField( name )->GetText()`, with the canonical names of the mandatory fields.
     pub fn field_text(&self, name: &str) -> Option<&str> {
         self.fields.iter().find(|f| f.name() == name).map(|f| f.text.base.text.as_str())

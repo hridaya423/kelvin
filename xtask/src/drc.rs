@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -12,9 +12,19 @@ use super::connectivity::{anchors, end_match, Match, Ours, Theirs};
 
 const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parity"];
 
+/// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
+/// load; a board of KiCad 5 or older gets its uuids from time stamps.
+fn stored_uuids(source: &str) -> HashSet<&str> {
+    let bytes = source.as_bytes();
+    let is_uuid = |window: &[u8]| {
+        window.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+    };
+    (0..bytes.len().saturating_sub(35)).filter(|&i| is_uuid(&bytes[i..i + 36])).map(|i| &source[i..i + 36]).collect()
+}
+
 /// One marker of a report as the gate compares it: type, severity, description, excluded flag, and each item's
-/// description, position and uuid. The uuid of the board itself is random per load, so it is left out.
-fn marker_key(marker: &Value) -> (String, String) {
+/// description, position and uuid. A uuid that is random per load is left out.
+fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
     let items: Vec<Value> = marker["items"]
         .as_array()
@@ -22,7 +32,10 @@ fn marker_key(marker: &Value) -> (String, String) {
         .flatten()
         .map(|item| {
             let description = item["description"].clone();
-            let uuid = if description == "PCB" { Value::Null } else { item["uuid"].clone() };
+            let uuid = match item["uuid"].as_str() {
+                Some(uuid) if stored.contains(uuid) || uuid.starts_with("00000000-0000-0000-0000-0000") => item["uuid"].clone(),
+                _ => Value::Null,
+            };
             serde_json::json!([description, item["pos"]["x"], item["pos"]["y"], uuid])
         })
         .collect();
@@ -37,11 +50,11 @@ fn marker_key(marker: &Value) -> (String, String) {
 }
 
 /// The markers of the compared types in a report, as a multiset by section.
-fn markers(report: &Value, types: &BTreeSet<String>) -> BTreeMap<String, usize> {
+fn markers(report: &Value, types: &BTreeSet<String>, stored: &HashSet<&str>) -> BTreeMap<String, usize> {
     let mut set = BTreeMap::new();
     for section in SECTIONS {
         for marker in report[section].as_array().into_iter().flatten() {
-            let (ty, key) = marker_key(marker);
+            let (ty, key) = marker_key(marker, stored);
             if types.contains(&ty) {
                 *set.entry(format!("{section} {key}")).or_insert(0) += 1;
             }
@@ -102,7 +115,7 @@ fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<
                 && wanted.len() == 2
                 && [edge.source, edge.target].iter().zip(&wanted).all(|(item, (pos, uuid))| {
                     let p = drc.board.item_position(*item);
-                    drc.board.item_uuid(*item).to_string() == *uuid && (p.x as i64, p.y as i64) == *pos
+                    (uuid.is_empty() || drc.board.item_uuid(*item).to_string() == *uuid) && (p.x as i64, p.y as i64) == *pos
                 })
         });
         let Some(e) = found else { continue };
@@ -194,7 +207,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         if filter.is_some() {
             println!("{shown}: {elapsed:.2} s");
         }
-        let (ours, theirs) = (markers(&ours, &types), markers(&theirs, &types));
+        let source = fs::read_to_string(&path).unwrap_or_default();
+        let stored = stored_uuids(&source);
+        let (ours, theirs) = (markers(&ours, &types, &stored), markers(&theirs, &types, &stored));
         for (set, totals) in [(&ours, &mut ours_by_type), (&theirs, &mut theirs_by_type)] {
             for (key, count) in set {
                 *totals.entry(type_of(key)).or_insert(0) += count;

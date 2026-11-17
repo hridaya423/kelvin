@@ -64,3 +64,9 @@ REMAINING
 ## Gate numbers
 
 NUMBERS
+
+## Paused 2026-11-17 20:52 (memory limit, orchestrator order)
+
+- Last: merged `dev-next`, added `RemoveVCS` as `vcs.remove`, started the engine tests (`vcs-build3.log`) and stopped them when the order came. The earlier merged-head run (`vcs-full1.log`, killed by a T3 restart) showed 4 `tests_remote` failures (`the_first_push_of_a_branch_sets_its_upstream`, `a_merge_with_unstaged_changes_is_refused`, `a_pull_merges_diverged_branches`, `a_conflicting_pull_leaves_the_repository_as_it_was`) with no message read yet; the earlier run before the merge passed all except the first one, which the test fix addresses. No gate numbers for the merged head exist yet.
+- Next: read the failure messages, fix the tests or the code, run the full command from the top of this file on the merged head, write the numbers into "Gate numbers" and the status of the remaining items into "Remaining, with reasons" (both are still placeholders), and send the slice report.
+- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-vcs TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo test -j 4 -p kelvin-engine --lib vcs` (about 10 minutes; read the `---- ... stdout ----` blocks of the failures).

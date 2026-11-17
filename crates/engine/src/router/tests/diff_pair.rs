@@ -303,104 +303,21 @@ fn diff_pair_coupled_length_and_skew() {
     assert_eq!(dp.coupled_length(), 0.0);
 }
 
-struct DpRuleResolver {
-    base: MockRuleResolver,
-}
-
-impl DpRuleResolver {
-    const P: NetHandle = NetHandle(1);
-    const N: NetHandle = NetHandle(2);
-}
-
-impl RuleResolver for DpRuleResolver {
-    fn clearance(&self, a: ItemRef<'_>, b: Option<ItemRef<'_>>, use_clearance_epsilon: bool) -> i32 {
-        self.base.clearance(a, b, use_clearance_epsilon)
-    }
-
-    fn dp_coupled_net(&self, net: NetHandle) -> NetHandle {
-        match net {
-            DpRuleResolver::P => DpRuleResolver::N,
-            DpRuleResolver::N => DpRuleResolver::P,
-            _ => NetHandle::NULL,
-        }
-    }
-
-    fn dp_net_polarity(&self, net: NetHandle) -> i32 {
-        if net == DpRuleResolver::P { 1 } else { -1 }
-    }
-
-    fn dp_net_pair(&self, item: ItemRef<'_>, net_p: &mut NetHandle, net_n: &mut NetHandle) -> bool {
-        let net = item.net();
-        let coupled = self.dp_coupled_net(net);
-        if coupled.is_null() {
-            return false;
-        }
-        if self.dp_net_polarity(net) == 1 {
-            *net_p = net;
-            *net_n = coupled;
-        } else {
-            *net_p = coupled;
-            *net_n = net;
-        }
-        true
-    }
-
-    fn net_code(&self, net: NetHandle) -> i32 {
-        self.base.net_code(net)
-    }
-
-    fn net_name(&self, net: NetHandle) -> String {
-        self.base.net_name(net)
-    }
-
-    fn is_in_net_tie(&self, a: ItemRef<'_>) -> bool {
-        self.base.is_in_net_tie(a)
-    }
-
-    fn is_net_tie_exclusion(&self, item: ItemRef<'_>, collision_pos: V2, colliding_item: ItemRef<'_>) -> bool {
-        self.base.is_net_tie_exclusion(item, collision_pos, colliding_item)
-    }
-
-    fn is_drilled_hole(&self, item: ItemRef<'_>) -> bool {
-        self.base.is_drilled_hole(item)
-    }
-
-    fn is_non_plated_slot(&self, item: ItemRef<'_>) -> bool {
-        self.base.is_non_plated_slot(item)
-    }
-
-    fn is_keepout(&self, obstacle: ItemRef<'_>, item: ItemRef<'_>, enforce: &mut bool) -> bool {
-        self.base.is_keepout(obstacle, item, enforce)
-    }
-
-    fn query_constraint(
-        &self,
-        ty: ConstraintType,
-        item_a: Option<ItemRef<'_>>,
-        item_b: Option<ItemRef<'_>>,
-        layer: i32,
-        constraint: &mut Constraint,
-    ) -> bool {
-        self.base.query_constraint(ty, item_a, item_b, layer, constraint)
-    }
-
-    fn clearance_epsilon(&self) -> i32 {
-        self.base.clearance_epsilon()
-    }
-}
+const DP_P: NetHandle = NetHandle(1);
+const DP_N: NetHandle = NetHandle(2);
 
 #[test]
 fn topology_assemble_diff_pair_gap_and_width() {
-    let resolver = DpRuleResolver { base: MockRuleResolver::default() };
+    let resolver = MockRuleResolver::diff_pair(DP_P, DP_N);
     let mut world = World::new();
     world.set_max_clearance(World::ROOT, 10000000);
     world.set_rule_resolver(&resolver);
 
     let p = world
-        .add_segment(World::ROOT, segment((0, 0), (5000000, 0), F_CU, DpRuleResolver::P, 200000), false)
+        .add_segment(World::ROOT, segment((0, 0), (5000000, 0), F_CU, DP_P, 200000), false)
         .unwrap();
     let n = world
-        .add_segment(World::ROOT, segment((0, 400000), (5000000, 400000), F_CU, DpRuleResolver::N, 200000), false)
+        .add_segment(World::ROOT, segment((0, 400000), (5000000, 400000), F_CU, DP_N, 200000), false)
         .unwrap();
 
     let topo = Topology::new(World::ROOT, None);
@@ -414,7 +331,7 @@ fn topology_assemble_diff_pair_gap_and_width() {
         assert_eq!((pair.gap_constraint().tolerance_plus, pair.gap_constraint().tolerance_minus), (10000, 10000));
         assert_eq!(points(pair.cp()), vec![(0, 0), (5000000, 0)]);
         assert_eq!(points(pair.cn()), vec![(0, 400000), (5000000, 400000)]);
-        assert_eq!((pair.net_p(), pair.net_n()), (DpRuleResolver::P, DpRuleResolver::N));
+        assert_eq!((pair.net_p(), pair.net_n()), (DP_P, DP_N));
     }
 }
 
@@ -432,20 +349,20 @@ fn topology_assemble_diff_pair_needs_a_coupled_net() {
 
 #[test]
 fn topology_assemble_diff_pair_stops_at_track_width_changes() {
-    let resolver = DpRuleResolver { base: MockRuleResolver::default() };
+    let resolver = MockRuleResolver::diff_pair(DP_P, DP_N);
     let mut world = World::new();
     world.set_max_clearance(World::ROOT, 10000000);
     world.set_rule_resolver(&resolver);
 
     let p = world
-        .add_segment(World::ROOT, segment((0, 0), (2000000, 0), F_CU, DpRuleResolver::P, 85000), false)
+        .add_segment(World::ROOT, segment((0, 0), (2000000, 0), F_CU, DP_P, 85000), false)
         .unwrap();
-    world.add_segment(World::ROOT, segment((2000000, 0), (4000000, 0), F_CU, DpRuleResolver::P, 200000), false).unwrap();
+    world.add_segment(World::ROOT, segment((2000000, 0), (4000000, 0), F_CU, DP_P, 200000), false).unwrap();
     world
-        .add_segment(World::ROOT, segment((0, 185000), (2000000, 185000), F_CU, DpRuleResolver::N, 85000), false)
+        .add_segment(World::ROOT, segment((0, 185000), (2000000, 185000), F_CU, DP_N, 85000), false)
         .unwrap();
     world
-        .add_segment(World::ROOT, segment((2000000, 185000), (4000000, 185000), F_CU, DpRuleResolver::N, 200000), false)
+        .add_segment(World::ROOT, segment((2000000, 185000), (4000000, 185000), F_CU, DP_N, 200000), false)
         .unwrap();
 
     let mut pair = DiffPair::default();

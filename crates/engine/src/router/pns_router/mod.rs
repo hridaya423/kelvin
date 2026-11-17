@@ -999,6 +999,10 @@ impl<'r> Router<'r> {
         self.placer.as_ref()
     }
 
+    pub fn placer_mut(&mut self) -> Option<&mut Placer> {
+        self.placer.as_mut()
+    }
+
     pub fn get_interface(&self) -> &'r dyn RouterIface {
         self.iface
     }

@@ -11,6 +11,7 @@ const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
 
 enum Outcome {
     Identical,
+    Resaved,
     Rejected(String),
     Different(String),
     Error(String),
@@ -20,7 +21,7 @@ enum Outcome {
 pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
-    let (mut identical, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new());
+    let (mut identical, mut resaved, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -29,17 +30,22 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
         }
         match check(&path, &relative, &oracle_root) {
             Outcome::Identical => identical += 1,
+            Outcome::Resaved => resaved.push(shown),
             Outcome::Rejected(reason) => rejected.push((shown, reason)),
             Outcome::Different(reason) => different.push((shown, reason)),
             Outcome::Error(reason) => errors.push((shown, reason)),
         }
     }
     println!(
-        "identical: {identical}, rejected by both: {}, different: {}, error: {}",
+        "identical: {identical}, identical to the kicad-cli re-save only: {}, rejected by both: {}, different: {}, error: {}",
+        resaved.len(),
         rejected.len(),
         different.len(),
         errors.len()
     );
+    for path in &resaved {
+        println!("RESAVED {path}");
+    }
     for (path, reason) in &rejected {
         println!("REJECTED {path}: {reason}");
     }
@@ -58,7 +64,8 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
         Err(e) => return Outcome::Error(e.to_string()),
     };
     let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");
-    let expected = if source.contains(CURRENT_VERSION) && source.contains("(generator_version \"10.0\")") {
+    let current = source.contains(CURRENT_VERSION) && source.contains("(generator_version \"10.0\")");
+    let expected = if current {
         source.clone()
     } else {
         match upgraded(path, relative, oracle_root, is_board) {
@@ -96,9 +103,17 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
         }
     };
     let known: HashSet<&str> = uuids(&source).collect();
-    let (expected, written) = (mask_new_uuids(&expected, &known), mask_new_uuids(&written, &known));
+    let (mut expected, written) = (mask_new_uuids(&expected, &known), mask_new_uuids(&written, &known));
     if expected == written {
         return Outcome::Identical;
+    }
+    if current {
+        if let Ok(resave) = upgraded(path, relative, oracle_root, is_board) {
+            expected = mask_new_uuids(&resave, &known);
+            if expected == written {
+                return Outcome::Resaved;
+            }
+        }
     }
     if let Ok(dir) = env::var("KELVIN_PCB_DIFF_DIR") {
         let name = relative.to_string_lossy().replace(['\\', '/'], "__");

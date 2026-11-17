@@ -12,6 +12,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod cli;
 mod core;
 mod drawing_sheet;
+mod erc;
 mod project;
 mod fab;
 mod netlist;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
+        ["erc-compare", rest @ ..] => erc::compare(rest),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),

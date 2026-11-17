@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/connection_graph.cpp and the connection parts of the schematic items.
 
 pub mod connection;
+pub mod dangling;
 pub mod design;
 mod drivers;
 pub mod graph;

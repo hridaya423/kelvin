@@ -9,8 +9,11 @@ use super::layer::*;
 use super::lexer::{Lexer, Result, Tok};
 use super::out::{iu, quote, Out};
 use super::parser::{FpFrame, Parser};
+use super::footprint::Footprint;
 use super::polyline::LineChain;
+use super::render_cache::render_cache_polygons;
 use super::shape::PolySet;
+use super::text_polygons::shown_text;
 use super::trigo::{rotate_point, rotate_point_about, EdaAngle, ANGLE_0, ANGLE_180, ANGLE_90};
 use super::units::{format_angle, format_double2str, ki_round, mils_to_iu, mm_to_iu};
 
@@ -516,7 +519,7 @@ impl Parser<'_> {
 
 impl Out<'_> {
     /// `format( const PCB_TEXT* )`: the body only when `field` is true.
-    pub fn format_text(&mut self, text: &Text, frame: Option<&FpFrame>, field: bool) {
+    pub fn format_text(&mut self, text: &Text, frame: Option<&FpFrame>, footprint: Option<&Footprint>, field: bool) {
         let mut pos = text.base.pos;
         let prefix = if let Some(frame) = frame {
             pos = rotate_point(pos - frame.pos, -frame.orient);
@@ -542,11 +545,28 @@ impl Out<'_> {
         self.format_uuid(&text.uuid);
         text.base.format(self);
         if text.base.is_outline_font() {
-            self.format_render_cache(&text.base, text.draw_rotation(frame));
+            match self.board {
+                Some(board) => {
+                    let shown = shown_text(board, footprint, text, 0);
+                    self.format_generated_render_cache(&text.base, &shown, text.draw_rotation(frame));
+                }
+                None => self.format_render_cache(&text.base, text.draw_rotation(frame)),
+            }
         }
         if !field {
             self.print(")");
         }
+    }
+
+    /// `formatRenderCache` after `GetRenderCache` has rebuilt the glyphs, as every save through `kicad-cli` does.
+    pub fn format_generated_render_cache(&mut self, text: &EdaText, shown: &str, draw_rotation: EdaAngle) {
+        self.print(&format!("(render_cache {} {}", quote(shown), format_angle(draw_rotation.0)));
+        for polygon in render_cache_polygons(text, shown, draw_rotation) {
+            self.print("(polygon");
+            self.format_poly_pts(&polygon, None);
+            self.print(")");
+        }
+        self.print(")");
     }
 
     pub fn format_render_cache(&mut self, text: &EdaText, draw_rotation: EdaAngle) {

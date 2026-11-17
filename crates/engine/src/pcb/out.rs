@@ -27,6 +27,7 @@ pub struct Out<'b> {
     pub board_layers: Option<Lset>,
     pub nets: &'b [String],
     pub legacy: Option<&'b super::legacy_settings::LegacySettings>,
+    pub board: Option<&'b super::board::Board>,
 }
 
 pub fn quote(value: &str) -> String {
@@ -67,7 +68,7 @@ pub fn yes_no(value: bool) -> &'static str {
 
 impl<'b> Out<'b> {
     pub fn new(ctl: u32, copper_layer_count: Option<i32>, nets: &'b [String]) -> Out<'b> {
-        Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets, legacy: None }
+        Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets, legacy: None, board: None }
     }
 
     pub fn print(&mut self, text: &str) {

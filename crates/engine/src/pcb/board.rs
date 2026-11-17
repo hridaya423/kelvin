@@ -704,7 +704,7 @@ impl Out<'_> {
         for drawing in drawings {
             match drawing {
                 Drawing::Shape(shape) => self.format_shape(shape, None),
-                Drawing::Text(text) => self.format_text(text, None, false),
+                Drawing::Text(text) => self.format_text(text, None, None, false),
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, None),

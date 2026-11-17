@@ -302,7 +302,6 @@ pub(crate) fn point_inside(outline: &[V2], point: V2) -> bool {
 struct Scales {
     char_size: i32,
     pixels: i64,
-    outline: i64,
     advance: i64,
     ascender: i32,
     descender: i32,
@@ -372,7 +371,7 @@ impl OutlineFont {
         } else {
             ((ascender + 63) & !63, descender & !63)
         };
-        Scales { char_size, pixels: scaled, outline, advance, ascender: ascender as i32, descender: descender as i32 }
+        Scales { char_size, pixels: scaled, advance, ascender: ascender as i32, descender: descender as i32 }
     }
 
     fn hinting(&self, scales: &Scales) -> Option<&HintingInstance> {

@@ -241,7 +241,7 @@ fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
 /// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file. Every run works on a private copy, because
 /// two KiCad processes on one project wait on its lock file, and the result is cached with a `.done` marker that
 /// holds KiCad's failure, if any.
-fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
+pub(crate) fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
     if is_board {
         let copy = oracle_root.join(relative);
         let mut files = vec![path.to_path_buf()];

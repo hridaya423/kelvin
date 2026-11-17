@@ -362,13 +362,14 @@ pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<Stri
 pub fn write_item(board: &Board, item: BoardRef) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
+    out.board = Some(board);
     let cu_stack = board.enabled_layers.cu_stack();
     out.print("(kicad_pcb");
     match item {
         BoardRef::Footprint(footprint) => out.format_footprint(footprint, Some(&cu_stack)),
         BoardRef::Drawing(drawing) => match drawing {
             Drawing::Shape(shape) => out.format_shape(shape, None),
-            Drawing::Text(text) => out.format_text(text, None, false),
+            Drawing::Text(text) => out.format_text(text, None, None, false),
             Drawing::Dimension(dimension) => out.format_dimension(dimension),
             Drawing::Target(target) => out.format_target(target),
             Drawing::TextBox(text_box) => out.format_text_box(text_box, None),

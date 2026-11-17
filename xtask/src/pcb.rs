@@ -24,8 +24,14 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
     let (mut identical, mut resaved, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut pointer_order = Vec::new();
-    for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
-        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb");
+    let mut files = super::corpus(&["kicad_pcb", "kicad_mod"]);
+    files.extend(fs::read_dir(&fixtures).into_iter().flatten().flatten().map(|entry| entry.path()));
+    for path in files {
+        let relative = match path.strip_prefix(&ref_root) {
+            Ok(relative) => relative.to_path_buf(),
+            Err(_) => PathBuf::from("fixtures").join(path.file_name().expect("a file name")),
+        };
         let shown = relative.to_string_lossy().replace('\\', "/");
         if filter.is_some_and(|f| !shown.contains(f)) {
             continue;

@@ -29,8 +29,8 @@ use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 /// `wxT( "Eeschema " ) + GetBuildVersion()`.
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
-const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
-const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
+pub const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
+pub const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
 
 /// A loaded schematic with its connection graph, as the netlist exporters read it.
 pub struct Netlist<'a> {
@@ -58,6 +58,12 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
 
 fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, String>) -> Result<String, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    let design = new_design(&loaded);
+    write(&Netlist::new(&loaded, &design))
+}
+
+/// The design of a loaded schematic with the project's text variables and unit reference settings.
+pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
     let mut design = Design::new(&loaded.schematic, loaded.top_names.clone(), text_vars);
@@ -70,7 +76,7 @@ fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, Stri
             design.subpart_first_id = first;
         }
     }
-    write(&Netlist::new(&loaded, &design))
+    design
 }
 
 impl<'a> Netlist<'a> {
@@ -193,7 +199,7 @@ impl<'a> Netlist<'a> {
 }
 
 /// `SCHEMATIC::GetAllBusAliases` by name: the project's aliases, then each screen's, a later one replacing an earlier.
-fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
+pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
     let mut aliases: HashMap<String, Vec<String>> = loaded.project.as_ref().map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
     for screen in &loaded.schematic.screens {
         for alias in &screen.screen.bus_aliases {

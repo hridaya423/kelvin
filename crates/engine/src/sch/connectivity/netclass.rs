@@ -204,8 +204,14 @@ impl NetClasses {
 
     /// `NET_SETTINGS::GetEffectiveNetClass( aNetName )->GetName()`.
     pub fn effective_name(&self, net_name: &str) -> String {
+        self.effective_constituents(net_name).join(",")
+    }
+
+    /// The net classes that make up `NET_SETTINGS::GetEffectiveNetClass( aNetName )`: one class, or the constituents of
+    /// the composite class by priority, with `Default` last when `addMissingDefaults` adds it.
+    pub fn effective_constituents(&self, net_name: &str) -> Vec<String> {
         if net_name.is_empty() {
-            return self.default.name.clone();
+            return vec![self.default.name.clone()];
         }
         let mut resolved: Vec<Class> = Vec::new();
         let mut resolve = |name: &str| {
@@ -225,7 +231,7 @@ impl NetClasses {
             }
         }
         if resolved.is_empty() {
-            return self.bus_member_class(net_name).unwrap_or_else(|| self.default.name.clone());
+            return vec![self.bus_member_class(net_name).unwrap_or_else(|| self.default.name.clone())];
         }
         resolved.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(&a.name, &b.name)));
         let missing_parameter = (0..PARAMETERS).any(|i| !resolved.iter().any(|class| class.has[i]));
@@ -233,7 +239,7 @@ impl NetClasses {
         if missing_parameter || missing_tuning_profile {
             resolved.push(self.default.clone());
         }
-        resolved.iter().map(|class| class.name.as_str()).collect::<Vec<_>>().join(",")
+        resolved.into_iter().map(|class| class.name).collect()
     }
 
     fn bus_member_class(&self, net_name: &str) -> Option<String> {

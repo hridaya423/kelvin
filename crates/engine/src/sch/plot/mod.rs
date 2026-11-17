@@ -5,6 +5,7 @@ pub(crate) mod eda_text;
 pub(crate) mod field;
 mod items;
 pub mod job;
+mod nets;
 pub(crate) mod label;
 pub(crate) mod pin;
 pub(crate) mod resolve;
@@ -262,14 +263,19 @@ impl NetClassStyle {
             wire_width: crate::geom::util::ki_round(net_class.wire_width.unwrap_or(6.0) * MILS as f64),
             bus_width: crate::geom::util::ki_round(net_class.bus_width.unwrap_or(12.0) * MILS as f64),
             color,
-            line_style: match net_class.line_style.unwrap_or(0) {
-                1 => LineStyle::Dash,
-                2 => LineStyle::Dot,
-                3 => LineStyle::DashDot,
-                4 => LineStyle::DashDotDot,
-                _ => LineStyle::Solid,
-            },
+            line_style: line_style_of(net_class.line_style.unwrap_or(0)),
         }
+    }
+}
+
+/// A net class `LINE_STYLE` value, without `DEFAULT`.
+fn line_style_of(value: i64) -> LineStyle {
+    match value {
+        1 => LineStyle::Dash,
+        2 => LineStyle::Dot,
+        3 => LineStyle::DashDot,
+        4 => LineStyle::DashDotDot,
+        _ => LineStyle::Solid,
     }
 }
 
@@ -279,17 +285,36 @@ impl Default for NetClassStyle {
     }
 }
 
-/// What the connection graph gives the plot. Until the connectivity port fills `items`, every connected item has the
-/// project's `Default` net class, which is what KiCad gives an item on a net without an assigned class.
+/// What `SCH_ITEM::Connection()` and `GetEffectiveNetClass()` give an item on one sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetInfo {
+    /// `Connection()->Name()`; `None` for an item without a connection.
+    pub net: Option<String>,
+    pub bus: bool,
+    /// The names of the bus members.
+    pub members: Vec<String>,
+    /// `GetEffectiveNetClass()->GetHumanReadableName()`.
+    pub net_class: String,
+    pub style: NetClassStyle,
+    /// A junction on a bus, which `updateItemConnectivity` puts on `LAYER_BUS_JUNCTION`.
+    pub bus_junction: bool,
+}
+
+/// What the connection graph gives the plot, by plotted sheet index and item UUID. An item that the graph does not hold
+/// has the project's `Default` net class.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Connectivity {
     pub default_net_class: NetClassStyle,
-    pub items: HashMap<(usize, Kiid), NetClassStyle>,
+    pub items: HashMap<(usize, Kiid), NetInfo>,
 }
 
 impl Connectivity {
     pub fn net_class(&self, sheet: usize, item: Kiid) -> &NetClassStyle {
-        self.items.get(&(sheet, item)).unwrap_or(&self.default_net_class)
+        self.items.get(&(sheet, item)).map_or(&self.default_net_class, |info| &info.style)
+    }
+
+    pub fn net(&self, sheet: usize, item: Kiid) -> Option<&NetInfo> {
+        self.items.get(&(sheet, item))
     }
 }
 
@@ -320,6 +345,11 @@ impl PlotContext<'_> {
 
     pub fn net_class(&self, item: Kiid) -> &NetClassStyle {
         self.connectivity.net_class(self.sheet_index, item)
+    }
+
+    /// The item's connection on the current sheet.
+    pub fn net(&self, item: Kiid) -> Option<&NetInfo> {
+        self.connectivity.net(self.sheet_index, item)
     }
 
     /// The same context with another current sheet.

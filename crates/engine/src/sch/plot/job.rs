@@ -28,9 +28,10 @@ use crate::settings::eeschema_settings::new_eeschema_settings;
 use crate::settings::layer_ids::*;
 use crate::settings::settings_manager::SettingsManager;
 
+use super::nets::{default_net_class_style, plot_connectivity};
 use super::resolve::FieldOwner;
 use super::{
-    Connectivity, EeschemaDrawingDefaults, NetClassStyle, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
+    Connectivity, EeschemaDrawingDefaults, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
     SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_item,
 };
 
@@ -107,10 +108,13 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         None
     };
     let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let connectivity = plot_connectivity(&loaded);
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
-    Ok(session_for(job, root_file, project, schematic, loaded.top_names))
+    let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
+    session.connectivity = connectivity;
+    Ok(session)
 }
 
 /// The item order of each screen when `LoadSchematic` returns, by screen index of `schematic`: the iteration order of
@@ -190,10 +194,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         drawing_sheet = try_sheet(&name, &mut errors);
     }
 
-    let default_net_class = project
-        .as_ref()
-        .and_then(|project| project.file.net_settings().classes.into_iter().find(|class| class.name == "Default"))
-        .map_or_else(NetClassStyle::default, |class| NetClassStyle::from_net_class(&class));
+    let default_net_class = default_net_class_style(&project.as_ref().map(|project| project.file.net_settings()).unwrap_or_default());
 
     let opts = SchPlotOpts {
         plot_all: plot.plot_all,

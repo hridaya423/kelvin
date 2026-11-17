@@ -36,6 +36,7 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
 /// The setters of `EDA_TEXT` call `ClearRenderCache`, so a saved render cache goes.
 const KNOWN_WITH_RENDER_CACHE: &[(&str, &str)] = &[
     ("EDA_TEXT", "Bold"),
+    ("EDA_TEXT", "Font"),
     ("EDA_TEXT", "Height"),
     ("EDA_TEXT", "Horizontal Justification"),
     ("EDA_TEXT", "Italic"),

@@ -190,3 +190,21 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     }
     Some(FoundFont { file, face_index: face.index, result })
 }
+
+/// `FONTCONFIG::ListFonts`: one family name per family, in byte order, without the names that start with a dot.
+pub fn list_fonts(embedded_files: &[PathBuf]) -> Vec<String> {
+    let database = database(embedded_files);
+    let mut families = std::collections::BTreeSet::new();
+    for face in database.0.faces() {
+        let family = face
+            .families
+            .iter()
+            .find(|(_, language)| *language == fontdb::Language::English_UnitedStates)
+            .or_else(|| face.families.first())
+            .map(|(name, _)| name.clone());
+        if let Some(family) = family.filter(|name| !name.is_empty() && !name.starts_with('.')) {
+            families.insert(family);
+        }
+    }
+    families.into_iter().collect()
+}

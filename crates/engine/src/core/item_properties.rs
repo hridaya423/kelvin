@@ -314,6 +314,9 @@ pub fn describe(design: &Design, doc: DocId, item: &Item, target: Target) -> Opt
                     let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
                     entry["choices"] = json!(offered);
                 }
+                if prop.name == "Font" {
+                    entry["choices"] = json!(crate::font::font_choices(matches!(doc, DocId::Screen(_))));
+                }
                 match properties::get(cx, &view, prop.name) {
                     Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),
                     Err(error) => entry["error"] = json!(error.to_string()),

@@ -27,18 +27,22 @@ Branch `t3/implement-schematic-plotters`. Build directory `D:/kelvin/target-plot
 
 ## Gate numbers
 
-Pages under `demos/` (34 roots, 152 pages), `nosheet` variant, at 673ea8e:
+`demos/` (34 roots), `nosheet` variant, at 58e34b7. SVG, PS and DXF count pages (152); PDF counts files (one per root).
 
-| Format | Equal | Order | Different |
-| --- | --- | --- | --- |
-| SVG | 37 | 88 | 27 |
-| PS | 7 | 136 | 9 |
-| DXF | 0 | 114 | 38 |
-
-DXF was measured before the BLOCK/ENDBLK handle fix in 314e286; most of its `Order` class was that swap. Not re-measured yet.
+| Format | Equal | Streams | Order | Different |
+| --- | --- | --- | --- | --- |
+| SVG | 37 | - | 88 | 27 |
+| PS | 39 | - | 104 | 9 |
+| DXF | 39 | - | 75 | 38 |
+| PDF | 0 | 23 | 0 | 11 |
 
 Classes: `Equal` after dropping CR, date, version and path lines; `Order`: the same multiset of drawing elements in another
 order; `Different`: element counts only in KiCad / only in Kelvin and the first differing line.
+
+PDF comparison: each object in file order with its stream inflated (miniz), stream-length objects masked, `/CreationDate`
+masked, cross-reference table and trailer dropped. `Equal` needs the whole dump equal. `Streams`: every inflated stream (page
+contents, Type3 glyph procedures, images) equal in order, while annotation objects differ. All 23 `Streams` files differ only
+by the wire and label net menus (`Net = ...`, `Resolved netclass = ...`), which need connectivity.
 
 Remaining SVG `Different`: embedded PNG bytes (pixels not compared yet), outline fonts (CM5), a false overlap of U30 in jetson
 "USB Debug, PD".

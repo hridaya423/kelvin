@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_track.cpp, with parsePCB_TRACK, parseARC, parsePCB_VIA and parseViastack from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TRACK* ) of pcb_io_kicad_sexpr.cpp.
 
+use std::collections::BTreeMap;
+
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -7,6 +9,7 @@ use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
 use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
+use super::pad::ZoneLayerOverride;
 use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
 use super::parser::Parser;
 use super::units::{format_double2str, mm_to_iu};
@@ -46,7 +49,7 @@ pub struct Via {
     pub net: i32,
     pub locked: bool,
     pub is_free: bool,
-    pub flashed_layers: Lset,
+    pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
 }
@@ -189,7 +192,7 @@ impl Via {
             net: -1,
             locked: false,
             is_free: false,
-            flashed_layers: Lset::EMPTY,
+            zone_layer_overrides: BTreeMap::new(),
             teardrop: Teardrop::default(),
             uuid: Kiid::random(),
         }
@@ -416,13 +419,15 @@ impl Parser<'_> {
                     }
                 }
                 "zone_layer_connections" => {
-                    via.flashed_layers = Lset::EMPTY;
+                    for layer in via.layer_set(copper_count, false, false).and(Lset::all_cu()).seq() {
+                        via.zone_layer_overrides.insert(layer, ZoneLayerOverride::ForceNoZoneConnection);
+                    }
                     while self.next()? != Tok::Right {
                         let layer = self.look_up_layer();
                         if !layer.is_copper() {
                             return Err(self.lx.expecting("copper layer name"));
                         }
-                        via.flashed_layers.set(layer);
+                        via.zone_layer_overrides.insert(layer, ZoneLayerOverride::ForceFlashed);
                     }
                 }
                 "padstack" => self.parse_viastack(&mut via.padstack)?,
@@ -613,7 +618,7 @@ impl Out<'_> {
         if ps.remove_unconnected() {
             self.print("(zone_layer_connections");
             for layer in board_cu_stack {
-                if via.flashed_layers.contains(*layer) {
+                if via.zone_layer_overrides.get(layer) == Some(&ZoneLayerOverride::ForceFlashed) {
                     self.print(&format!(" {}", quote(&layer.name())));
                 }
             }

@@ -1,20 +1,26 @@
 # Stream `plot`
 
 Branch `t3/implement-schematic-plotters`. Build directory `D:/kelvin/target-plot`. Build `-p kelvin-engine -p kelvin-cli -p xtask -j 4`.
-`dev` with the drawing sheet is merged (fd0fea2); the drawing sheet is connected in `sch/plot/job.rs` (`plot_sheet_frame`).
+`dev` is merged (0456c6a, with `sch-connectivity`). In `geom/rtree.rs` the merge keeps this stream's N-dimensional tree and adds
+`dev`'s `remove_all`.
 
 ## Done
 
 - `crates/engine/src/plot/`: `PLOTTER` base (`plotter.rs`: `Plotter` trait, `PlotterBase` state, base bodies as `base_*` free
   functions), `PSLIKE` helpers (`pslike.rs`), the SVG plotter (`svg.rs`), the PostScript plotter (`ps.rs`, font width tables),
-  the DXF plotter (`dxf.rs`), the PDF plotter (`pdf.rs` drawing and text, `pdf_document.rs` objects, pages, outlines, links,
+  the DXF plotter (`dxf.rs`), the Gerber plotter (`gerber.rs`: apertures, aperture macros, regions, X2 attributes; with
+  `gerber_metadata.rs` FormatNetAttribute and the aperture attributes; unit tests only, no schematic flow plots Gerber), the PDF plotter (`pdf.rs` drawing and text, `pdf_document.rs` objects, pages, outlines, links,
   images, `pdf_stroke_font.rs` Type3 stroke-font subsets), `RENDER_SETTINGS` (`render_settings.rs`), `%g`/`%f` formatting
   (`fmt.rs`), the Gerber metadata data types, a PNG codec for plotted bitmaps (`png.rs`, `miniz_oxide`), `PlotDrawingSheet`
   over the drawing-sheet draw items (`drawing_sheet.rs`).
 - `crates/engine/src/sch/plot/`: `SCH_SCREEN::Plot` (`mod.rs`) and the `Plot` of every item: lines, junctions, no-connects,
   bus entries, bitmaps (`items.rs`), shapes and rule areas (`shape.rs`), text, text boxes, tables (`text.rs`), labels and sheet
   pins (`label.rs`), sheets (`sheet.rs`), symbols and library symbols (`symbol.rs`, with PlotDNP), pins (`pin.rs`), fields
-  (`field.rs`), text variable resolution (`resolve.rs`), bounding boxes (`bbox.rs`), the screen R-tree (`tree.rs`).
+  (`field.rs`), text variable resolution (`resolve.rs`).
+- Shared with the netlist: `sch/tree.rs` (`ScreenTree::at_load`, the `SCH_SCREEN::Items()` order when `LoadSchematic` returns;
+  `at_plot`, that order after the plotter's reference updates) and `sch/bbox.rs` (the load-time bounding boxes).
+  `sch::plot::job::screen_load_orders` gives that order for every screen; `Netlist::sheet_symbols` and the group loop of
+  `make_groups` follow it.
 - PDF hooks: symbol property popups and the "Symbols" bookmark; sheet hyperlink box or property menu; hierarchical label link
   to the parent page, label property menus (fields only), the "Hierarchical Labels" bookmark; sheet pin link to the child page.
 - `sch/plot/job.rs`: `JobExportPlot`, `InitRenderSettings`, `createSVGFiles`, `createPSFiles`, `createDXFFiles`, and
@@ -23,7 +29,8 @@ Branch `t3/implement-schematic-plotters`. Build directory `D:/kelvin/target-plot
 - `geom/rtree.rs` is N-dimensional (the screen tree uses 3: type, x, y) with `Remove` and the iterator order.
 - CLI: `kelvin sch export svg|ps|dxf|pdf` runs the job (`crates/cli/src/cli/mod.rs::run`). HPGL returns ERR_ARGS with KiCad's
   message.
-- `xtask/src/plot.rs`: `cargo xtask plot-compare [format] [variant] [prefix]` for svg, ps, dxf. PDF comparison: not yet.
+- `xtask/src/plot.rs`: `cargo xtask plot-compare [format] [variant] [prefix]` for svg, ps, dxf, pdf.
+- Text and text-box hyperlinks in PDF. Labels and sheet pins set their pen width in both plot passes, as KiCad does.
 
 ## Gate numbers
 
@@ -47,6 +54,13 @@ by the wire and label net menus (`Net = ...`, `Resolved netclass = ...`), which 
 Remaining SVG `Different`: embedded PNG bytes (pixels not compared yet), outline fonts (CM5), a false overlap of U30 in jetson
 "USB Debug, PD".
 
+Netlist gate after the load-order change (at c4bb3df + visibility fix): `netlist-compare kicadsexpr` 227 equal, 12 different,
+2 KiCad failed (241). On `dev` it was 209 equal, 30 different. Remaining 12: 8 legacy Spice fields (`MigrateSimModels`, not
+ported: issue13112, issue13431, issue13591, legacy_laser_driver, legacy_pot, legacy_rectifier, legacy_sallen_key,
+legacy_sources), 3 multi-unit `tstamps` orders (jetson, vme-wren, complex_hierarchy_shared), 1 group member order
+(nested_groups: `SCH_GROUP::GetItems()` is a `std::unordered_set` of pointers, so the order follows heap addresses and is not
+reproducible). `sch-roundtrip`: 689 identical, 0 different.
+
 ## Remaining
 
 - PDF gate in `xtask/src/plot.rs`: object structure and decompressed streams; normalise `/Length`, xref offsets, CreationDate.
@@ -55,11 +69,11 @@ Remaining SVG `Different`: embedded PNG bytes (pixels not compared yet), outline
 - R-tree order: remaining causes of `Order` (load-time bounding boxes of fields that resolve through the current sheet,
   `RecomputeIntersheetRefs` re-inserting root global labels, `RecalculateConnections( GLOBAL_CLEANUP )` wire merges and
   junctions). Any bounding-box mismatch changes the tree shape.
-- PDF hooks still missing: the intersheet-references field menu, text and text-box hyperlinks, wire and bus menus.
+- PDF hooks still missing: the intersheet-references field menu (needs `RecomputeIntersheetRefs`), wire, bus and label net
+  menus (need the connection graph in the plot context; all 23 PDF `Streams` files differ only by these).
 - Hop-overs, hatch fills, the local power icon, operating-point and net-name text variables, embedded fonts.
-- Gerber plotter. `sym export svg` (10 most-used stock libraries). KiCad's plot unit tests.
+- `sym export svg` (10 most-used stock libraries). KiCad's plot unit tests. A Gerber oracle comes with the board-plot stream.
 - Default and B&W variants per format; a PNG pixel class; an outline-font class with the largest coordinate difference.
-- `git merge dev` at a clean point (`python D:/kelvin/bin/resolve_xtask.py xtask/src/main.rs` for that file's conflict).
 
 ## Oracle
 

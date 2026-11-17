@@ -237,11 +237,13 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         if let Some(value) = job.base.var_overrides.get("LAYER") {
             layer_name = value.clone();
         }
-        let mut plotter = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, "1", &date);
-        reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
-        plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
-        plotter.p().end_plot();
-        if fs::write(&path, plotter.take_output()).is_err() {
+        let plotted = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, "1", &date).and_then(|mut plotter| {
+            reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
+            plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
+            plotter.p().end_plot();
+            fs::write(&path, plotter.take_output()).ok()
+        });
+        if plotted.is_none() {
             reporter.report(format!("Failed to plot to '{}'.\n", native(&path)), Severity::Error);
             exit_code = ERR_INVALID_OUTPUT_CONFLICT;
         }

@@ -45,7 +45,7 @@ fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotPa
 }
 
 /// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
-#[allow(clippy::too_many_arguments)]
+/// `None` for HPGL, which KiCad 10 no longer plots.
 pub fn start_plot_board(
     ctx: &PlotBoard,
     board_path: &Path,
@@ -54,7 +54,7 @@ pub fn start_plot_board(
     layer_name: &str,
     page_name: &str,
     date: &DateTime,
-) -> BoardPlotter {
+) -> Option<BoardPlotter> {
     let any = match opts.plot_format() {
         PlotFormat::Dxf => {
             let mut dxf = DxfPlotter::new();
@@ -70,6 +70,7 @@ pub fn start_plot_board(
             AnyPlotter::Gerber(gerber)
         }
         PlotFormat::Svg => AnyPlotter::Svg(SvgPlotter::new()),
+        PlotFormat::Hpgl => return None,
     };
     let mut plotter = BoardPlotter::new(any);
     let mut render_settings = RenderSettings::default();
@@ -100,5 +101,5 @@ pub fn start_plot_board(
     if opts.negative {
         todo!("FillNegativeKnockout over ComputeBoundingBox( false, false )");
     }
-    plotter
+    Some(plotter)
 }

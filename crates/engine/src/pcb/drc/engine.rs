@@ -1,0 +1,509 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (InitEngine, loadImplicitRules, loadRules, compileRules, the
+// constraint queries and the error limits) and pcbnew/drc/drc_engine.h.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::rc::Rc;
+
+use crate::libeval::drc_rule::{
+    DrcConstraint, DrcConstraintType, DrcImplicitSource, DrcRule, DrcRuleCondition, MinOptMax, Reporter, Severity,
+    ZoneConnection, DRC_DISALLOW_FOOTPRINTS, DRC_DISALLOW_PADS, DRC_DISALLOW_TRACKS, DRC_DISALLOW_VIAS, DRC_DISALLOW_ZONES,
+};
+use crate::libeval::drc_rules_parser::DrcRulesParser;
+use crate::libeval::dsn::DsnParseError;
+use crate::kiid::Kiid;
+use crate::libeval::layers::LayerSet;
+
+use super::super::design_settings::BoardDesignSettings;
+use super::super::expr::item::ItemId;
+use super::super::expr::{ExprBoard, PcbExpr, PcbExprHost};
+use super::super::layer::{Lset, PcbLayerId, B_SILKS, F_SILKS};
+use super::super::netclass::NetClass;
+use super::super::units::mm_to_iu;
+use super::super::zone::Zone;
+use super::code::DrcCode;
+use super::item_props::is_keepout_zone;
+
+pub const ERROR_LIMIT: i32 = 199;
+pub const EXTENDED_ERROR_LIMIT: i32 = 499;
+
+const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::SolderMaskSliver as usize + 1;
+const DRC_CODE_COUNT: usize = DrcCode::ALL.len() + 1;
+
+/// `DRC_ENGINE_CONSTRAINT`: one constraint of a compiled rule, by rule index and constraint index.
+pub struct EngineConstraint {
+    pub rule: usize,
+    pub index: usize,
+    pub layer_test: Lset,
+    pub implicit_keepout_zone: Option<ItemId>,
+}
+
+/// `DRC_CONSTRAINT` as `EvalRules` and the queries return it. `parent_rule` indexes `DrcEngine::rules`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Constraint {
+    pub ty: DrcConstraintType,
+    pub value: MinOptMax<i32>,
+    pub disallow_flags: i32,
+    pub zone_connection: ZoneConnection,
+    pub implicit_min: bool,
+    pub parent_rule: Option<usize>,
+    pub name: String,
+    pub options: u8,
+}
+
+impl Constraint {
+    pub fn new(ty: DrcConstraintType) -> Constraint {
+        Constraint {
+            ty,
+            value: MinOptMax::default(),
+            disallow_flags: 0,
+            zone_connection: ZoneConnection::Inherited,
+            implicit_min: false,
+            parent_rule: None,
+            name: String::new(),
+            options: 0,
+        }
+    }
+
+    /// `DRC_CONSTRAINT::GetName`.
+    pub fn name(&self, engine: &DrcEngine) -> String {
+        match self.parent_rule {
+            Some(rule) => engine.rules[rule].constraint_name(),
+            None => self.name.clone(),
+        }
+    }
+
+    /// `DRC_CONSTRAINT::GetSeverity`.
+    pub fn severity(&self, engine: &DrcEngine) -> Severity {
+        self.parent_rule.map_or(Severity::Undefined, |rule| engine.rules[rule].severity)
+    }
+
+    pub fn is_null(&self) -> bool {
+        self.ty == DrcConstraintType::Null
+    }
+}
+
+/// A rule file that `InitEngine` could not use: the parser's error, or a condition that does not compile.
+#[derive(Debug)]
+pub enum RulesError {
+    Parse(DsnParseError),
+    Compile { rule: String, expression: String },
+}
+
+/// `DRC_ENGINE` after `InitEngine`: the implicit and file rules compiled into constraints by type.
+pub struct DrcEngine {
+    pub rules: Vec<DrcRule<PcbExpr>>,
+    constraint_map: Vec<Vec<EngineConstraint>>,
+    pub(crate) has_explicit_clearance_rules: bool,
+    pub(crate) has_diff_pair_clearance_overrides: bool,
+    pub has_geometry_dependent_rules: bool,
+    pub(crate) netclass_clearances: HashMap<String, i32>,
+    pub(crate) own_clearance_cache: RefCell<HashMap<(Kiid, PcbLayerId), i32>>,
+    error_limits: RefCell<[i32; DRC_CODE_COUNT]>,
+    /// `DRC_RULE::m_ImplicitItem` of the keepout rules, by rule index.
+    keepout_zones: HashMap<usize, ItemId>,
+}
+
+impl DrcEngine {
+    /// `DRC_ENGINE::InitEngine` with the rule file at `rules_path`. When the file does not parse or a condition does
+    /// not compile, the engine holds the implicit rules only and the error comes back with it; `LoadBoard` drops it.
+    pub fn new(board: &ExprBoard, rules_path: Option<&Path>) -> (DrcEngine, Option<RulesError>) {
+        let mut engine = DrcEngine {
+            rules: Vec::new(),
+            constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
+            has_explicit_clearance_rules: false,
+            has_diff_pair_clearance_overrides: false,
+            has_geometry_dependent_rules: false,
+            netclass_clearances: HashMap::new(),
+            own_clearance_cache: RefCell::default(),
+            error_limits: RefCell::new([ERROR_LIMIT; DRC_CODE_COUNT]),
+            keepout_zones: HashMap::new(),
+        };
+        engine.load_implicit_rules(board);
+        let loaded = rules_path.map_or(Ok(()), |path| engine.load_rules(path)).and_then(|()| engine.compile_rules());
+        let error = loaded.err();
+        if error.is_some() {
+            engine.rules.clear();
+            engine.keepout_zones.clear();
+            engine.constraint_map.iter_mut().for_each(Vec::clear);
+            engine.load_implicit_rules(board);
+            engine.compile_rules().expect("the implicit rules compile");
+        }
+        (engine, error)
+    }
+
+    /// `DRC_ENGINE::loadImplicitRules`. Tuning profile rules are left out: no corpus project has a tuning profile
+    /// entry with a width.
+    fn load_implicit_rules(&mut self, board: &ExprBoard) {
+        let bds = board.design;
+        let setup = |name: &str, constraints: Vec<DrcConstraint<PcbExpr>>| DrcRule {
+            name: name.to_string(),
+            implicit_source: DrcImplicitSource::BoardSetupConstraint,
+            constraints,
+            ..DrcRule::default()
+        };
+        let silk = LayerSet(Lset::of(&[F_SILKS, B_SILKS]).0);
+        use DrcConstraintType::*;
+        self.rules.push(setup(
+            "board setup constraints",
+            vec![
+                min(TrackWidth, bds.track_min_width),
+                min(ConnectionWidth, bds.min_conn),
+                min(HoleSize, bds.min_through_drill),
+                min(AnnularWidth, bds.vias_min_annular_width),
+                min(ViaDiameter, bds.vias_min_size),
+                min(HoleToHole, bds.hole_to_hole_min),
+            ],
+        ));
+        self.rules.push(setup("board setup constraints zone fill strategy", vec![min(MinResolvedSpokes, bds.min_resolved_spokes)]));
+        for (name, constraint) in [
+            ("board setup constraints silk", min(SilkClearance, bds.silk_clearance)),
+            ("board setup constraints silk text height", min(TextHeight, bds.min_silk_text_height)),
+            ("board setup constraints silk text thickness", min(TextThickness, bds.min_silk_text_thickness)),
+        ] {
+            self.rules.push(DrcRule { layer_condition: silk, ..setup(name, vec![constraint]) });
+        }
+        self.rules.push(setup("board setup constraints hole", vec![min(HoleClearance, bds.hole_clearance)]));
+        self.rules.push(setup("board setup constraints edge", vec![min(EdgeClearance, bds.copper_edge_clearance)]));
+        self.rules.push(setup("board setup constraints courtyard", vec![DrcConstraint::new(CourtyardClearance)]));
+        self.rules.push(DrcRule {
+            condition: Some(DrcRuleCondition::new("A.Via_Type == 'Micro'")),
+            ..setup(
+                "board setup constraints micro-via",
+                vec![min(HoleSize, bds.micro_vias_min_drill), min(ViaDiameter, bds.micro_vias_min_size)],
+            )
+        });
+        self.rules.push(DrcRule {
+            name: "barcode visual separation default".to_string(),
+            implicit_source: DrcImplicitSource::BarcodeDefaults,
+            constraints: vec![min(PhysicalClearance, mm_to_iu(1.0))],
+            condition: Some(DrcRuleCondition::new("A.Type == 'Barcode'")),
+            ..DrcRule::default()
+        });
+
+        let mut netclass_rules = NetclassRules::default();
+        netclass_rules.make(&board.net_settings.default_net_class, bds);
+        for nc in board.net_settings.net_classes.values() {
+            netclass_rules.make(nc, bds);
+        }
+        for nc in composite_net_classes(board).values() {
+            netclass_rules.make(nc, bds);
+        }
+        netclass_rules.clearance.sort_by_key(|rule| rule.constraints[0].value.min());
+        self.rules.append(&mut netclass_rules.clearance);
+        self.rules.append(&mut netclass_rules.item_specific);
+        self.netclass_clearances = netclass_rules.clearances;
+        self.has_diff_pair_clearance_overrides = netclass_rules.diff_pair_clearance_overrides;
+
+        let footprint_zones = board.board.footprints.iter().enumerate().flat_map(|(footprint, fp)| {
+            (0..fp.zones.len()).map(move |zone| ItemId::FpZone { footprint: footprint as u32, zone: zone as u32 })
+        });
+        for item in (0..board.board.zones.len() as u32).map(ItemId::Zone).chain(footprint_zones) {
+            if is_keepout_zone(board.board, item) {
+                let reference = item.parent_footprint().map(|fp| describe_ref(board.board.footprints[fp].reference()));
+                let zone = match item.view(board.board) {
+                    crate::properties::ItemRef::Zone(zone) => zone,
+                    _ => unreachable!("a zone item is a zone"),
+                };
+                self.keepout_zones.insert(self.rules.len(), item);
+                self.rules.push(keepout_rule(zone, reference));
+            }
+        }
+    }
+
+    /// `DRC_ENGINE::loadRules`: the rules of the file follow the implicit rules. KiCad also expands text variables
+    /// in each line; no corpus rule file holds `${` or `@{`, so the lines go to the parser as they are.
+    fn load_rules(&mut self, path: &Path) -> Result<(), RulesError> {
+        let Ok(bytes) = std::fs::read(path) else { return Ok(()) };
+        let text = String::from_utf8_lossy(&bytes);
+        let source = path.to_string_lossy();
+        let mut parser = DrcRulesParser::new(&text, &source, &PcbExprHost);
+        let mut rules = parser.parse(None).map_err(RulesError::Parse)?;
+        self.rules.append(&mut rules);
+        Ok(())
+    }
+
+    /// `DRC_ENGINE::compileRules`.
+    fn compile_rules(&mut self) -> Result<(), RulesError> {
+        let semaphore = Reporter::default();
+        for (index, rule) in self.rules.iter_mut().enumerate() {
+            if let Some(condition) = rule.condition.as_mut().filter(|condition| !condition.expression().is_empty()) {
+                condition.compile(&PcbExprHost, Some(&semaphore), 0, 0);
+            }
+            if semaphore.messages().iter().any(|(severity, _)| *severity == Severity::Error) {
+                let expression = rule.condition.as_ref().map(|c| c.expression().to_string()).unwrap_or_default();
+                return Err(RulesError::Compile { rule: rule.name.clone(), expression });
+            }
+            for (constraint_index, constraint) in rule.constraints.iter().enumerate() {
+                let implicit_keepout_zone = (rule.is_implicit() && constraint.ty == DrcConstraintType::Disallow)
+                    .then(|| self.keepout_zones.get(&index).copied())
+                    .flatten();
+                self.constraint_map[constraint.ty as usize].push(EngineConstraint {
+                    rule: index,
+                    index: constraint_index,
+                    layer_test: Lset(rule.layer_condition.0),
+                    implicit_keepout_zone,
+                });
+            }
+        }
+        self.has_explicit_clearance_rules = false;
+        self.has_geometry_dependent_rules = false;
+        for (ty, constraints) in self.constraint_map.iter().enumerate() {
+            for c in constraints {
+                let rule = &self.rules[c.rule];
+                if rule.is_implicit() {
+                    continue;
+                }
+                if ty == DrcConstraintType::Clearance as usize {
+                    self.has_explicit_clearance_rules = true;
+                }
+                if self.condition(c).is_some_and(DrcRuleCondition::has_geometry_dependent_functions) {
+                    self.has_geometry_dependent_rules = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The engine constraints of `ty` in rule order: `m_constraintMap[ty]`.
+    pub fn constraints(&self, ty: DrcConstraintType) -> &[EngineConstraint] {
+        &self.constraint_map[ty as usize]
+    }
+
+    /// The condition of an engine constraint: the rule's condition when it has an expression.
+    pub fn condition(&self, c: &EngineConstraint) -> Option<&DrcRuleCondition<PcbExpr>> {
+        self.rules[c.rule].condition.as_ref().filter(|condition| !condition.expression().is_empty())
+    }
+
+    pub fn source_constraint(&self, c: &EngineConstraint) -> &DrcConstraint<PcbExpr> {
+        &self.rules[c.rule].constraints[c.index]
+    }
+
+    /// The `DRC_CONSTRAINT` of an engine constraint.
+    pub fn constraint_of(&self, c: &EngineConstraint) -> Constraint {
+        let source = self.source_constraint(c);
+        Constraint {
+            ty: source.ty,
+            value: source.value,
+            disallow_flags: source.disallow_flags,
+            zone_connection: source.zone_connection,
+            implicit_min: source.implicit_min,
+            parent_rule: Some(c.rule),
+            name: source.name().to_string(),
+            options: source.options(),
+        }
+    }
+
+    /// `DRC_ENGINE::HasRulesForConstraintType`.
+    pub fn has_rules_for_constraint_type(&self, ty: DrcConstraintType) -> bool {
+        !self.constraints(ty).is_empty()
+    }
+
+    /// `DRC_ENGINE::QueryWorstConstraint`.
+    pub fn query_worst_constraint(&self, ty: DrcConstraintType, unconditional_only: bool) -> Option<Constraint> {
+        let mut worst = 0;
+        let mut found = None;
+        for c in self.constraints(ty) {
+            if unconditional_only && self.condition(c).is_some() {
+                continue;
+            }
+            let current = self.source_constraint(c).value.min();
+            if current > worst {
+                worst = current;
+                found = Some(self.constraint_of(c));
+            }
+        }
+        found
+    }
+
+    /// `DRC_ENGINE::HasConditionalConstraint`.
+    pub fn has_conditional_constraint(&self, ty: DrcConstraintType) -> bool {
+        self.constraints(ty).iter().any(|c| self.condition(c).is_some() && !self.rules[c.rule].is_implicit())
+    }
+
+    /// `DRC_ENGINE::HasUserDefinedPhysicalConstraint`.
+    pub fn has_user_defined_physical_constraint(&self) -> bool {
+        self.has_conditional_constraint(DrcConstraintType::PhysicalClearance)
+            || self.has_conditional_constraint(DrcConstraintType::PhysicalHoleClearance)
+    }
+
+    /// `DRC_ENGINE::QueryDistinctConstraints`.
+    pub fn query_distinct_constraints(&self, ty: DrcConstraintType) -> std::collections::BTreeSet<i32> {
+        self.constraints(ty).iter().map(|c| self.source_constraint(c).value.min()).collect()
+    }
+
+    /// The error limits that `DRC_ENGINE::RunTests` sets before the providers run.
+    pub fn reset_error_limits(&self, design: &BoardDesignSettings) {
+        let mut limits = self.error_limits.borrow_mut();
+        limits[0] = ERROR_LIMIT;
+        for code in DrcCode::ALL {
+            limits[code as usize] = if design.ignore(code) {
+                0
+            } else if matches!(code, DrcCode::Clearance | DrcCode::UnconnectedItems) {
+                EXTENDED_ERROR_LIMIT
+            } else {
+                ERROR_LIMIT
+            };
+        }
+    }
+
+    /// `DRC_ENGINE::IsErrorLimitExceeded`.
+    pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {
+        self.error_limits.borrow()[code as usize] <= 0
+    }
+
+    /// The limit step of `DRC_ENGINE::ReportViolation`: false when the code has used its limit, else the limit
+    /// drops by one.
+    pub fn take_error_slot(&self, code: DrcCode) -> bool {
+        let mut limits = self.error_limits.borrow_mut();
+        if limits[code as usize] <= 0 {
+            return false;
+        }
+        limits[code as usize] -= 1;
+        true
+    }
+
+    /// `DRC_ENGINE::ClearClearanceCache`.
+    pub fn clear_clearance_cache(&self) {
+        self.own_clearance_cache.borrow_mut().clear();
+    }
+}
+
+fn min(ty: DrcConstraintType, value: i32) -> DrcConstraint<PcbExpr> {
+    let mut constraint = DrcConstraint::new(ty);
+    constraint.value.set_min(value);
+    constraint
+}
+
+fn min_opt(ty: DrcConstraintType, min_value: i32, opt: i32) -> DrcConstraint<PcbExpr> {
+    let mut constraint = min(ty, min_value);
+    constraint.value.set_opt(opt);
+    constraint
+}
+
+/// `NET_SETTINGS::GetCompositeNetclasses` after `BOARD::SynchronizeNetsAndNetClasses`: the effective classes of the
+/// board's nets that join more than one class, by name.
+pub fn composite_net_classes(board: &ExprBoard) -> BTreeMap<String, Rc<NetClass>> {
+    board.net_classes.iter().filter(|nc| nc.constituent_names().len() > 1).map(|nc| (nc.name(), nc.clone())).collect()
+}
+
+/// `DescribeRef`.
+pub fn describe_ref(reference: &str) -> String {
+    if reference.is_empty() { "<i>unannotated footprint </i>".to_string() } else { escape_html(reference) }
+}
+
+/// `EscapeHTML`.
+pub fn escape_html(text: &str) -> String {
+    let mut converted = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => converted.push_str("&quot;"),
+            '\'' => converted.push_str("&apos;"),
+            '&' => converted.push_str("&amp;"),
+            '<' => converted.push_str("&lt;"),
+            '>' => converted.push_str("&gt;"),
+            _ => converted.push(c),
+        }
+    }
+    converted
+}
+
+/// `addKeepoutZoneRule` of `DRC_ENGINE::loadImplicitRules`; `reference` is the described reference of the parent
+/// footprint.
+fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {
+    let name = match (zone.name.is_empty(), reference) {
+        (true, Some(reference)) => format!("keepout area of {reference}"),
+        (true, None) => "keepout area".to_string(),
+        (false, Some(reference)) => format!("keepout area '{}' of {reference}", zone.name),
+        (false, None) => format!("keepout area '{}'", zone.name),
+    };
+    let mut flags = 0;
+    for (set, flag) in [
+        (zone.do_not_allow_tracks, DRC_DISALLOW_TRACKS),
+        (zone.do_not_allow_vias, DRC_DISALLOW_VIAS),
+        (zone.do_not_allow_pads, DRC_DISALLOW_PADS),
+        (zone.do_not_allow_zone_fills, DRC_DISALLOW_ZONES),
+        (zone.do_not_allow_footprints, DRC_DISALLOW_FOOTPRINTS),
+    ] {
+        if set {
+            flags |= flag;
+        }
+    }
+    let mut constraint = DrcConstraint::new(DrcConstraintType::Disallow);
+    constraint.disallow_flags = flags;
+    DrcRule {
+        name,
+        implicit_source: DrcImplicitSource::Keepout,
+        implicit_item_id: zone.uuid,
+        condition: Some(DrcRuleCondition::new(&format!("A.intersectsKeepout('{}')", zone.uuid))),
+        layer_condition: LayerSet(zone.layers.0),
+        constraints: vec![constraint],
+        ..DrcRule::default()
+    }
+}
+
+/// The rules that `makeNetclassRules` of `DRC_ENGINE::loadImplicitRules` collects.
+#[derive(Default)]
+struct NetclassRules {
+    clearance: Vec<DrcRule<PcbExpr>>,
+    item_specific: Vec<DrcRule<PcbExpr>>,
+    clearances: HashMap<String, i32>,
+    diff_pair_clearance_overrides: bool,
+}
+
+impl NetclassRules {
+    fn make(&mut self, nc: &NetClass, bds: &BoardDesignSettings) {
+        use DrcConstraintType::*;
+        let nc_name = nc.name().replace('\'', "\\'");
+        let rule = |name: String, expr: String, constraint: DrcConstraint<PcbExpr>| DrcRule {
+            name,
+            implicit_source: DrcImplicitSource::NetClass,
+            condition: Some(DrcRuleCondition::new(&expr)),
+            constraints: vec![constraint],
+            ..DrcRule::default()
+        };
+        let exact = format!("A.hasExactNetclass('{nc_name}')");
+        let plain = |parent: &str| format!("netclass '{parent}'");
+        if let Some(clearance) = nc.clearance.value {
+            self.clearance.push(rule(plain(&nc.clearance.parent), exact.clone(), min(Clearance, clearance)));
+            self.clearances.insert(nc.name(), clearance);
+        }
+        if let Some(width) = nc.track_width.value {
+            self.clearance.push(rule(plain(&nc.track_width.parent), exact.clone(), min_opt(TrackWidth, bds.track_min_width, width)));
+        }
+        if let Some(width) = nc.diff_pair_width.value {
+            self.item_specific.push(rule(
+                format!("netclass '{}' (diff pair)", nc.diff_pair_width.parent),
+                format!("{exact} && A.inDiffPair('*')"),
+                min_opt(TrackWidth, bds.track_min_width, width),
+            ));
+        }
+        if let Some(gap) = nc.diff_pair_gap.value {
+            let name = format!("netclass '{}' (diff pair)", nc.diff_pair_gap.parent);
+            self.item_specific.push(rule(name.clone(), exact.clone(), min_opt(DiffPairGap, bds.min_clearance, gap)));
+            if gap < nc.clearance.value.unwrap_or(-1) {
+                self.item_specific.push(rule(name, format!("{exact} && AB.isCoupledDiffPair()"), min(Clearance, gap)));
+                self.diff_pair_clearance_overrides = true;
+            }
+        }
+        let not_micro = format!("{exact} && A.Via_Type != 'Micro'");
+        let micro = format!("{exact} && A.Via_Type == 'Micro'");
+        if let Some(diameter) = nc.via_diameter.value {
+            self.item_specific.push(rule(plain(&nc.via_diameter.parent), not_micro.clone(), min_opt(ViaDiameter, bds.vias_min_size, diameter)));
+        }
+        if let Some(drill) = nc.via_drill.value {
+            self.item_specific.push(rule(plain(&nc.via_drill.parent), not_micro, min_opt(HoleSize, bds.min_through_drill, drill)));
+        }
+        if let Some(diameter) = nc.uvia_diameter.value {
+            self.item_specific.push(rule(format!("netclass '{}' (uvia)", nc.uvia_diameter.parent), micro.clone(), min(ViaDiameter, diameter)));
+        }
+        if let Some(drill) = nc.uvia_drill.value {
+            self.item_specific.push(rule(
+                format!("netclass '{}' (uvia)", nc.uvia_drill.parent),
+                micro,
+                min_opt(HoleSize, bds.micro_vias_min_drill, drill),
+            ));
+        }
+    }
+}

@@ -306,6 +306,11 @@ impl<F: EnvFamily> DrcConstraint<F> {
     pub fn get_option(&self, option: ConstraintOption) -> bool {
         self.options >> option as u8 & 1 == 1
     }
+
+    /// The option bits, as `DRC_CONSTRAINT::SetOptionsFromOther` copies them.
+    pub fn options(&self) -> u8 {
+        self.options
+    }
 }
 
 pub struct DrcRule<F: EnvFamily> {

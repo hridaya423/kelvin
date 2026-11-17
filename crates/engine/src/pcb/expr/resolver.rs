@@ -178,7 +178,7 @@ impl VarRef<PcbExpr> for PcbVarRef {
             RefKind::Property => self.property_value(ctx),
             RefKind::NetClass => {
                 let (Some(item), Some(board)) = (self.object(ctx), ctx.env.board) else { return Value::undefined() };
-                if !item.is_connected(board.board) {
+                if !item.is_connected_item(board.board) {
                     return Value::undefined();
                 }
                 net_class_value(board.effective_net_class(item))

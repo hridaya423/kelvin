@@ -2,4 +2,7 @@
 
 pub mod code;
 pub mod dp_suffix;
+pub mod engine;
+pub mod eval;
 pub mod geometry;
+pub mod item_props;

@@ -226,7 +226,8 @@ impl ItemId {
         }
     }
 
-    pub fn is_connected(self, board: &Board) -> bool {
+    /// Whether the item is a `BOARD_CONNECTED_ITEM`, the `dynamic_cast` that rule properties make.
+    pub fn is_connected_item(self, board: &Board) -> bool {
         self.net(board).is_some()
     }
 

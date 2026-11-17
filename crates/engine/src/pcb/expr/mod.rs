@@ -21,6 +21,7 @@ use super::component_class::ComponentClass;
 use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
 use super::drc::geometry::Courtyard;
+use super::drc::item_props::NetTieCache;
 use super::item::{PCB_TRACE_T, PCB_ZONE_T};
 use super::layer::{Lset, PcbLayerId, F_CU, PCB_LAYER_ID_COUNT};
 use super::net_settings::NetSettings;
@@ -84,6 +85,7 @@ pub struct ExprBoard<'a> {
     pub(crate) zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
     pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
     pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
+    pub(crate) net_ties: Vec<OnceCell<NetTieCache>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -111,6 +113,7 @@ impl<'a> ExprBoard<'a> {
             zone_outlines: RefCell::default(),
             deflated_outlines: RefCell::default(),
             zone_fills: RefCell::default(),
+            net_ties: board.footprints.iter().map(|_| OnceCell::new()).collect(),
         }
     }
 

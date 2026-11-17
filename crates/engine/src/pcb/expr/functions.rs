@@ -16,6 +16,7 @@ use crate::properties::ItemRef;
 use super::super::component_class::wx_split;
 use super::super::drc::dp_suffix::match_dp_suffix;
 use super::super::drc::geometry::flash_layer;
+use super::super::drc::item_props::is_connected;
 use super::super::item::{Drawing, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
 use super::super::layer::{Lset, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
@@ -558,7 +559,7 @@ fn is_blind_buried_via(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>)
 fn is_coupled_diff_pair(ctx: &mut PcbContext, _vref: Option<&dyn VarRef<PcbExpr>>) {
     let result = (|| {
         let board = ctx.env.board?;
-        let connected = |slot: usize| ctx.env.item(slot).filter(|item| item.is_connected(board.board));
+        let connected = |slot: usize| ctx.env.item(slot).filter(|item| item.is_connected_item(board.board));
         let net = connected(0)?.net(board.board).filter(|&net| net >= 0)?;
         let (polarity, coupled_net, _) = match_dp_suffix(&board.board.nets[net as usize]);
         if polarity == 0 {
@@ -581,6 +582,9 @@ fn in_diff_pair(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let item = object_of(ctx, vref);
     let Some(arg) = string_argument(ctx, "Missing diff-pair name argument to inDiffPair().") else { return };
     let result = item.zip(ctx.env.board).is_some_and(|(item, board)| {
+        if !is_connected(board.board, item) {
+            return false;
+        }
         let Some(net) = item.net(board.board).filter(|&net| net >= 0) else { return false };
         let (polarity, coupled_net, base_name) = match_dp_suffix(&board.board.nets[net as usize]);
         if polarity == 0 || !board.board.nets.iter().any(|name| *name == coupled_net) {
@@ -610,7 +614,7 @@ fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let Some(name) = string_argument(ctx, "Missing netclass name argument to hasNetclass()") else { return };
     let result = board_and_item(ctx, vref).is_some_and(|(board, item)| {
-        item.is_connected(board.board) && board.effective_net_class(item).contains_netclass_with_name(&name)
+        is_connected(board.board, item) && board.effective_net_class(item).contains_netclass_with_name(&name)
     });
     push_number(ctx, result);
 }
@@ -618,7 +622,7 @@ fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn has_exact_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let Some(name) = string_argument(ctx, "Missing netclass name argument to hasExactNetclass()") else { return };
     let result = board_and_item(ctx, vref)
-        .is_some_and(|(board, item)| item.is_connected(board.board) && board.effective_net_class(item).name() == name);
+        .is_some_and(|(board, item)| is_connected(board.board, item) && board.effective_net_class(item).name() == name);
     push_number(ctx, result);
 }
 

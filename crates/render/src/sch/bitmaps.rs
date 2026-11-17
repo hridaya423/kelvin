@@ -19,7 +19,7 @@ use super::painter::{ColorKey, Painter};
 const IU_PER_INCH: f64 = 254_000.0;
 
 /// The pixels of a PNG as straight-alpha RGBA. In black and white they go through `wxImage::ConvertToGreyscale`.
-fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
+pub(super) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
@@ -49,7 +49,7 @@ fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
 }
 
 /// `DrawBitmap`: the image centred on `center`, each pixel `scaling` world units wide.
-fn draw_centred(gal: &mut Gal, center: V2D, scaling: f64, image: Image) {
+pub(super) fn draw_centred(gal: &mut Gal, center: V2D, scaling: f64, image: Image) {
     let half = V2D::new(f64::from(image.width) * scaling / 2.0, f64::from(image.height) * scaling / 2.0);
     gal.draw_bitmap(center - half, center + half, image);
 }

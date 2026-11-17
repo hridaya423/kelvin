@@ -30,6 +30,10 @@ KiCad source is in `D:/kelvin/ref/kicad`.
 5. The whole-corpus view: the first stream measured `demos/` and `qa/data/pcbnew`. Run the gate over everything. For each file outside those two directories that is not identical, find the cause and fix it. Then the same for footprint files (`.kicad_mod`) of the whole corpus and of the stock libraries in `D:/KiCad/share/kicad/footprints`: report how many the gate covers and its numbers.
 6. Render-cache regeneration for outline fonts: `docs/progress/font.md` describes the outline-font engine that is now on `dev` (`engine::font`), and `progress.md` says its glyphs differ from KiCad's by up to 20 µm without TrueType hinting. Find out whether the five render-cache differences disappear with the font engine as it is. If they need hinting, write down the measured residual per file and stop there; do not add a hinting engine in this stream.
 
+7. From the engine-core stream's report: a debug build of `pcb-roundtrip` panics on an `i32` overflow in `EdaShape::calc_arc_angles` (`crates/engine/src/pcb/shape.rs:239`) on a corpus board. Read what KiCad computes at that place (a wider type, or a C++ signed overflow that wraps in practice) and write the same arithmetic explicitly (`wrapping_sub` or `i64`), so that debug and release builds agree. Do not silence it without reading the source.
+8. `qa/data/pcbnew/teardrop_spike.kicad_pcb` gives `(priority 30000)` in one run and `(priority 30001)` in the next. That is a nondeterminism in Kelvin's code (probably iteration over a hash container, or a sort without a total order). Find it and remove it. Then check whether `complex_hierarchy` and `issue25580` (teardrop-zone order) still differ, and whether the remaining cause is KiCad's random uuid order as the first stream concluded.
+9. The engine-core merge changed `format_board` (`Out::format_board_header` split out), `Parser::parse_board_file` (takes the board to fill), and added `pcb::parse_board_items`. Merge `dev` into your branch first.
+
 ## Gate
 
 - `cargo xtask pcb-roundtrip` over the whole corpus: 0 errors; the count of different files does not rise; report all five numbers.

@@ -18,6 +18,16 @@ Read the progress file of each:
 - `crates/engine/src/pcb/length_delay/` (`docs/progress/router-tuning.md`): the length and delay calculation.
 - `crates/engine/src/core/` (`docs/progress/engine-core.md`): commands, transactions, the preview of a batch. A routing session with a live head (start, move, fix, finish) must fit that model; see "Work", step 4.
 
+State on `dev` since the engine-core merge (2026-11-17), from the orchestrator's review of the interface:
+
+- `docs/progress/engine-core.md` has the types, a worked example (`item.move`), and the sections "How to add a command", "How to add a query", and "How to add an item kind". Follow them. A command is one function `fn noun_verb(commit: &mut Commit, args: &Args) -> Result<(), CommandError>` plus one row in `COMMANDS`; it changes the design only through `Commit`. `core/commands.rs` holds the four generic commands; put your commands in new files of `crates/engine/src/core/` (one file per command family) and add their rows to `COMMANDS`, so that two edit streams do not edit the same file. A new argument type is a new `ArgKind` variant in `core/args.rs`: add the kinds your commands need (layer, net name, reference, point, angle, length, enumeration) with a parse rule and a JSON Schema, so that an agent gets a typed schema and not free text.
+- `Engine` hands out `&Design` through `Engine::design()`. Nothing outside a `Commit` gets `&mut Design`. Keep that.
+- The four commands so far are generic: `item.add` and `item.replace` take the item as S-expression text. Your commands are the semantic ones that the plan asks for.
+- Known limits that your stream meets: no cleanup after an edit (wire merge and junctions on the schematic side are not ported); no drag; `Design::find` scans the lists (the progress file gives the upgrade path: do it when a command needs many lookups); a group has no position; a teardrop zone has no uuid in the file, so it gets a new id at every open, and an agent cannot hold such an id across sessions.
+- `Applied` holds the revision, a description, and the diff. It has no violation delta yet; the check streams add it. `apply_batch` takes no author and no label yet; the app-wire stream adds them when it builds the history and the proposals.
+- `cargo xtask core-fuzz` runs in release and takes 35 minutes over the whole corpus; give it a filter while you work.
+- Set `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`: the core tests write their fixtures to the temp directory.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

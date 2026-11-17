@@ -28,7 +28,7 @@ State on `dev` since the sch-connectivity merge (2026-11-17):
 
 - `crates/engine/src/sch/erc/` (new module)
 - `xtask/src/erc.rs` (plus the smallest edit in `xtask/src/main.rs`)
-- the `sch erc` arm of `kelvin_cli::cli::run`
+- the `sch erc`, `sch export netlist`, and `sch export python-bom` arms of `kelvin_cli::cli::run`. The two export arms are a first small task: `sch::netlist::export_file` and `export_python_bom` return the text; port the output file name, the messages, and the exit codes from `JobExportNetlist` and `JobExportPythonBom` in `eeschema/eeschema_jobs_handler.cpp`, and check three files against `kicad-cli` end to end.
 - `docs/progress/erc.md`
 - You may add methods to `crates/engine/src/sch/connectivity/`; keep `cargo xtask netlist-compare` and `cargo xtask sch-roundtrip` at their numbers and say so in the progress file.
 

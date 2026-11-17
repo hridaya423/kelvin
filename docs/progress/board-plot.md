@@ -28,8 +28,13 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
   - `gerber_jobfile.rs`: `GERBER_JOBFILE_WRITER` (the `.gbrjob` file). `json.rs`: the parts of `nlohmann::ordered_json` that it
     uses, with the `to_chars` number format.
   - `gerber_placefile.rs`: `PLACEFILE_GERBER_WRITER` (`pcb export pos --format gerber`).
-  - `jobs.rs`: `getBoard` (project, drawing sheet, connectivity), `loadOverrideDrawingSheet`, `convertLayerArg`,
-    `JobExportSvg`, `JobExportDxf`, `JobExportPdf`, `JobExportPs`, `JobExportGerbers`, the Gerber part of `JobExportPos`.
+  - `jobs.rs`: `getBoard` (project with `rules.max_error`, drawing sheet, `.kicad_prl` visibility, connectivity),
+    `loadOverrideDrawingSheet`, `convertLayerArg`, `JobExportSvg`, `JobExportDxf`, `JobExportPdf`, `JobExportPs`,
+    `JobExportGerbers`, the Gerber part of `JobExportPos`, `JobExportFpSvg` with `FP_CACHE::Load`.
+  - `layer_outlines.rs`: `PlotLayerOutlines` and `ConvertBrdLayerToPolygonalContours` (DXF polygon mode).
+  - `PlotInteractiveLayer` for PDF (property menus and bookmarks), `PlotPadNumber`.
+- `pcb/footprint_bbox.rs`: `FOOTPRINT::GetBoundingBox`, `BOARD::ComputeBoundingBox`, the board visibility of the
+  `.kicad_prl` (`IsLayerVisible`, `IsElementVisible`).
 - CLI: `finish` runs `pcb::plot::jobs::run` after `pcb::export::jobs::run`.
 - `cargo xtask board-plot-compare [filter] [--format gerbers|svg|ps|dxf|pdf]` in `xtask/src/board_plot.rs`. It reuses the fab
   oracle (`D:/kelvin/oracle/fab/<board>/gerber-x2|gerber-nox2`) for the default and no-X2 runs. Other runs write to
@@ -38,21 +43,20 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
 
 ## Remaining
 
-- PDF: `PlotInteractiveLayer` needs `FOOTPRINT::GetBoundingBox( true/false )` and the board's visible layers and items from
-  the `.kicad_prl` (`BOARD::IsLayerVisible`, `IsElementVisible`). Every PDF job panics there now.
-- DXF: the default is sketch mode, which needs `PlotLayerOutlines` (`ConvertBrdLayerToPolygonalContours`). Every DXF job
-  panics there now.
-- `PlotPadNumber`, `GenerateLayerPoly` (mask minimum width, clipped silk), text boxes, tables, barcodes, hatching, the DNP
-  cross-out of a footprint without a courtyard.
-- `ComputeBoundingBox( false, false )`: A4 output, scaled and autoscaled plots, the negative knockout, and SVG fit to a board
-  without an outline need it.
+- Compile and gate the commits after `80003e8`: `ComputeBoundingBox`, `fp export svg`, and the polygon closing point.
+- `GenerateLayerPoly` (mask minimum width, clipped silk): KiCad wraps it in `DISABLE_ARC_RADIUS_CORRECTION`, a global switch
+  in kimath that `geom::geometry_utils::get_circle_to_poly_correction` does not have. No demo board reaches it.
+- Text boxes, tables, barcodes, hatched footprint shapes, the DNP cross-out of a footprint without a courtyard: `todo!` where
+  they occur. The QA boards show which ones the corpus reaches.
 - The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project text
   variables yet (`project->ApplyTextVars`).
 - `--check-zones` is ignored: the zone filler is not ported, so the stored fills plot.
 - Outline fonts: tinytapeout-demo uses "Liberation Mono" and "FreeMono", which this machine lacks. KiCad's fontconfig
   substitutes Courier New through `30-metric-aliases.conf` and `40-nonlatin.conf`; `font/fontconfig.rs` only has the
   60-latin preference lists and falls back to sans-serif. That is a font-module fix.
-- Footprint SVG export (`fp export svg`). QA boards, the option runs left, fab-compare, cargo test.
+- vme-wren `.gbrjob`: `TrackToRegion` and `RegionToRegion` are 0.1 mm in KiCad from the custom rule `clearance_under_fpga`
+  (`intersectsArea`) in `vme-wren.kicad_dru`. That needs the DRC engine (see Decisions).
+- QA boards, the option runs left, fab-compare, cargo test.
 
 ## Gate numbers
 
@@ -84,5 +88,12 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
   clears the cache. So a board text and a dimension text plot fresh glyphs; footprint texts and fields keep the cache. Kelvin's
   parser keeps the cache for the writer, and `brditems_text.rs` takes a `keeps_cache` flag. Evidence: on jetson, KiCad's SVG
   is the same with and without the render caches in the file, and Kelvin's fresh glyphs match it in x.
+- `max_error` comes from the project's `board.design_settings.rules.max_error`, read as `PARAM_SCALED` reads it (out of
+  0.0001..1 mm gives the 0.005 mm default). Without it, the DXF polygons of pic_programmer (0.01 mm) had more segments.
+- `fp export svg`: KiCad's `PlotJobToPlotOpts` does `static_cast<JOB_EXPORT_PCB_SVG*>` on a `JOB_FP_EXPORT_SVG` and reads
+  `m_precision` from the bytes of `m_libraryPath`. Kelvin uses the clamped value that `kicad-cli` writes
+  (`FP_SVG_PRECISION` in `pcb_plotter.rs`).
+- Shape polygons: KiCad's parser appends the points to a chain that is already closed, so a closing point equal to the first
+  one stays. PDF writes one segment per chain segment, so that point shows (CM5_MINIMA_3 and interf_u silk).
 - Outline-font hinting: not added. plot-2 owns the question (its progress file is not readable from this machine; the brief of
   plot-2 item 5). The residual here is the same 1 µm class that `docs/progress/font.md` describes.

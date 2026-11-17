@@ -1,0 +1,5 @@
+# ipc-api progress
+
+- Last done (paused 2026-11-17 20:52, memory limit): `crates/api` compiles cleanly with the NNG transport, the board item serializers (`board/`), the server dispatch, the common handler (GetVersion, GetKiCadBinaryPath, Ping), and the board handler (GetOpenDocuments, GetItems, GetItemsById). `kelvin api serve` is in `crates/cli/src/cli/api.rs` and is not built yet. Every other registered request answers AS_UNIMPLEMENTED.
+- Next: make `pcb::upgraded` in `xtask/src/pcb.rs` `pub(crate)` and write `xtask/src/api.rs` (`cargo xtask api-compare`): a serializer round trip per item, ported from qa/tests/api/test_api_proto.cpp, on kicad-cli-upgraded copies under `D:/kelvin/oracle/ipc-api`, plus a socket request script. After that: slice 1 report, then slice 2 (commits: Create/Update/Delete through item.add/item.replace/item.delete).
+- First command after the resume: `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe CARGO_TARGET_DIR=C:/kelvin-build/target-ipc-api cargo build -j 4 -p kelvin-api -p kelvin-cli` (this checks the btree_map change in build.rs and the CLI wiring).

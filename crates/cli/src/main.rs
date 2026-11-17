@@ -8,6 +8,9 @@ fn main() {
     if argv.get(1).is_some_and(|command| command == "mcp") {
         std::process::exit(session::serve(argv.get(2).map(String::as_str)));
     }
+    if argv.get(1).is_some_and(|command| command == "api") {
+        std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));
+    }
     let outcome = kelvin_cli::cli::execute(&argv);
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());

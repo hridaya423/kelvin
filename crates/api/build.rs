@@ -24,6 +24,7 @@ fn main() {
     prost_build::Config::new()
         .enable_type_names()
         .type_name_domain(["."], "type.googleapis.com")
+        .btree_map(["."])
         .compile_fds(files)
         .expect("the message code generates");
 }

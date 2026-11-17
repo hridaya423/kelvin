@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 kicad/kicad_cli.cpp (command registration and `PGM_KICAD::OnPgmRun`) and
 // kicad/cli/command_version.cpp.
 
+pub mod api;
 pub mod argparse;
 pub mod common;
 mod export3d;

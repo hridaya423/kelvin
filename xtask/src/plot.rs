@@ -16,6 +16,7 @@ enum Class {
     Streams,
     Outline,
     Order,
+    Style,
     Different,
     Missing,
     Extra,
@@ -90,22 +91,20 @@ fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     streams
 }
 
-/// The lines that are not state lines, each with the state lines in force, sorted. The colour, width and dash operators
-/// follow the item order, but each drawing line keeps the state it is drawn in, so a colour change is not an order change.
-fn lines_with_state<'a>(lines: impl Iterator<Item = &'a str>, slot: impl Fn(&str) -> Option<usize>) -> Vec<String> {
+/// The lines that are not state lines, each with the colour, width and dash lines in force.
+fn lines_with_state<'a>(lines: impl Iterator<Item = &'a str>, slot: impl Fn(&str) -> Option<usize>) -> Vec<(String, String)> {
     let mut state = [""; 4];
     let mut elements = Vec::new();
     for line in lines {
         match slot(line) {
             Some(index) => state[index] = line,
-            None => elements.push(format!("{}|{}|{}|{}|{line}", state[0], state[1], state[2], state[3])),
+            None => elements.push((state.join("|"), line.to_string())),
         }
     }
-    elements.sort();
     elements
 }
 
-fn pdf_elements(text: &str) -> Vec<String> {
+fn pdf_elements(text: &str) -> Vec<(String, String)> {
     lines_with_state(text.lines().filter(|line| !line.starts_with("obj ")), |line| {
         [" rg", " RG", " w", " d"].iter().position(|operator| line.ends_with(operator))
     })
@@ -140,14 +139,6 @@ fn svg_image_pixels(text: &str) -> String {
     out
 }
 
-/// The drawing elements of an SVG, each with the style of its group, sorted. The groups follow the order in which items
-/// set colour and width, so a different item order with the same content gives the same elements.
-fn svg_elements(text: &str) -> Vec<String> {
-    let mut elements: Vec<String> = svg_element_list(text).into_iter().map(|(style, element)| format!("{style}|{element}")).collect();
-    elements.sort();
-    elements
-}
-
 /// The drawing elements of an SVG in file order, each with the style of the innermost group that has one.
 pub fn svg_element_list(text: &str) -> Vec<(String, String)> {
     let mut elements = Vec::new();
@@ -172,7 +163,7 @@ pub fn svg_element_list(text: &str) -> Vec<(String, String)> {
     elements
 }
 
-fn ps_elements(text: &str) -> Vec<String> {
+fn ps_elements(text: &str) -> Vec<(String, String)> {
     lines_with_state(text.lines(), |line| {
         if line.ends_with(" setrgbcolor") {
             Some(0)
@@ -186,34 +177,43 @@ fn ps_elements(text: &str) -> Vec<String> {
     })
 }
 
-/// The entities of a DXF file without their handle and owner groups, which follow the item order.
-fn dxf_elements(text: &str) -> Vec<String> {
+/// The entities of a DXF file without their handle and owner groups, which follow the item order. An entity carries its
+/// colour in its layer, so it has no separate state.
+fn dxf_elements(text: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut elements = Vec::new();
     let mut current = String::new();
     for pair in lines.chunks(2) {
         let (code, value) = (pair[0].trim(), pair.get(1).copied().unwrap_or(""));
         if code == "0" && !current.is_empty() {
-            elements.push(std::mem::take(&mut current));
+            elements.push((String::new(), std::mem::take(&mut current)));
         }
         if code != "5" && code != "330" {
             current.push_str(&format!("{code}={value};"));
         }
     }
-    elements.push(current);
-    elements.sort();
+    elements.push((String::new(), current));
     elements
 }
 
-/// The drawing elements of a plot file, sorted, for the formats whose order the gate can ignore.
-fn elements(text: &str, format: &str) -> Option<Vec<String>> {
+/// The drawing elements of a plot file as pairs of the state they are drawn in (colour, width, dash) and the shape,
+/// for the formats whose order the gate can ignore.
+fn elements(text: &str, format: &str) -> Option<Vec<(String, String)>> {
     match format {
-        "svg" => Some(svg_elements(text)),
+        "svg" => Some(svg_element_list(text)),
         "ps" => Some(ps_elements(text)),
         "dxf" => Some(dxf_elements(text)),
         "pdf" => Some(pdf_elements(text)),
         _ => None,
     }
+}
+
+/// The shapes, or with `styled` the state and shape pairs, sorted.
+fn sorted_elements(elements: &[(String, String)], styled: bool) -> Vec<String> {
+    let mut list: Vec<String> =
+        elements.iter().map(|(state, shape)| if styled { format!("{state}|{shape}") } else { shape.clone() }).collect();
+    list.sort();
+    list
 }
 
 /// The largest difference between the numbers of two texts that are equal outside their numbers; `None` otherwise.
@@ -306,9 +306,16 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     if streams_equal {
         return (Class::Streams, first_difference(&a, &b));
     }
-    if let (Some(ea), Some(eb)) = (elements(&a, format), elements(&b, format)) {
+    if let (Some(pairs_a), Some(pairs_b)) = (elements(&a, format), elements(&b, format)) {
+        let (ea, eb) = (sorted_elements(&pairs_a, false), sorted_elements(&pairs_b, false));
         if ea == eb {
-            return (Class::Order, first_difference(&a, &b));
+            let (sa, sb) = (sorted_elements(&pairs_a, true), sorted_elements(&pairs_b, true));
+            if sa == sb {
+                return (Class::Order, first_difference(&a, &b));
+            }
+            let (only_kicad, _) = multiset_difference(&sb, &sa);
+            let example = only_kicad.first().map(|e| e.chars().take(160).collect::<String>()).unwrap_or_default();
+            return (Class::Style, format!("{} elements drawn in another state; e.g. kicad `{example}`; {}", only_kicad.len(), first_difference(&a, &b)));
         }
         let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
         if format == "svg"

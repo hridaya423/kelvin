@@ -20,9 +20,9 @@ Build with `CARGO_TARGET_DIR=D:/kelvin/target-pcb-scene` and `-j 4`, packages `-
 How it works:
 
 1. Copy the board and its `.kicad_pro` to `D:/kelvin/oracle/pcb-scene/<board>/`.
-2. Run `kicad-cli pcb export svg --mode-single --black-and-white --exclude-drawing-sheet --page-size-mode 1` per layer. Copper layers use `--drill-shape-opt 2`; other layers use `0`. The SVG is cached.
+2. Run `kicad-cli pcb export svg --mode-multi --black-and-white --exclude-drawing-sheet --page-size-mode 1 --drill-shape-opt 0` once per board for all seven layers. The SVG files are kept in `svg/` and reused.
 3. Run `pcb_snap --plot --mono --pitch 25 --margin 8 --layers L`. Copper layers add `--holes`. The pitch is 25 µm, raised so that the long side is at most 4000 px. `pcb_snap` prints the exact view box.
-4. Rewrite the SVG root element to that view box at that pixel size. Screenshot it with headless Edge.
+4. Rewrite the SVG root element to that view box at that pixel size. Screenshot it with headless Edge, with a profile in `%TMP%/edge-pcb-scene` that is deleted after the run. The page and the screenshot are kept; when the page is unchanged, the next run reuses the screenshot.
 5. Threshold both images at 128. Report the IoU of inked pixels, and the largest 4-connected region of differing pixels. Only pixels whose four neighbours also differ count, so 1-pixel boundary slivers from anti-aliasing are not counted as a region.
 6. A layer passes at IoU >= 0.97 and a largest region <= 0.5 mm². A diff PNG is written next to the SVG: red is ours only, blue is KiCad only.
 
@@ -47,8 +47,10 @@ Boards: the 18 demos, plus these QA boards:
 | issue24525 | table, barcode |
 | ipc2581/textbox-border | text box border |
 
-Results: see below.
+Run one board per process: `cargo xtask pcb-scene-compare <board>` (exact board name). `D:/kelvin/tmp/pcb-scene-gate.sh` runs all 30 boards this way, writes each log to `D:/kelvin/oracle/pcb-scene-logs/<board>.log`, and rewrites the results below after each board.
 
-## Remaining
+## Results
 
-See the list at the end of this file.
+<!-- gate:start -->
+<!-- gate:end -->
+

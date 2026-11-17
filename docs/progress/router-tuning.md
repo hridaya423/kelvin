@@ -5,9 +5,9 @@ Build: `CARGO_TARGET_DIR=D:/kelvin/target-router-tuning TMP=D:/kelvin/tmp TEMP=D
 
 ## Status
 
-Part 1 is done and tested. Part 2 waits: `router-placers` is not on `dev` (checked 2026-11-17, `git log dev --oneline | grep -i placer` is empty).
+Part 1 is done. `dev` (router-placers, connectivity, engine-core) is merged in (`4736d3a`). Part 2 placers are done and tested. Next: the board-side length and delay adapter in `router/pns_kicad_iface/`.
 
-Gate, 2026-11-17: `cargo test -p kelvin-engine -j 4` passes 552 lib tests and 21 integration tests, 0 failed, 0 warnings. 32 of the lib tests are this stream's: `router::tests::diff_pair` 13, `router::tests::meander` 11, `router::tests::tuning_path` 8.
+Gate, 2026-11-17, after the placers: `cargo test -p kelvin-engine -j 4` passes 608 lib tests and 12 + 6 + 3 + 0 integration tests, 0 failed, 0 warnings. `cargo check -p xtask` is clean. This stream's lib tests: `router::tests::diff_pair` 13, `meander` 11, `tuning_path` 8, `tuning_placers` 9.
 
 ## Done
 
@@ -31,22 +31,23 @@ Gate, 2026-11-17: `cargo test -p kelvin-engine -j 4` passes 552 lib tests and 21
   - `TOPOLOGY::AssembleTuningPath` through a pad, a via and a pad: without board items, with board items (clipping into pads and via), and starting from the via. The port of `test_pns_tuning_path_through_pad.cpp` `TuningPathWalksThroughInlinePad` on the fixture board's three tracks and three pads, transcribed by hand.
   - `LENGTH_DELAY_CALCULATION` on a four-layer stackup: `StackupHeight` between layer pairs, length and delay of pad, track, via, track, pad with layer detail, a via override, a board without height, and length for delay.
 
-## Waiting for router-placers
+## Part 2 (placers)
 
-Each item names what it needs from `router-placers` (`pns_router`, `pns_line_placer`, `pns_shove`, `pns_walkaround`, `PLACEMENT_ALGO`).
-
-- `MEANDER_PLACER_BASE` constructor, `Clearance`, `SpacingStep`, `lineLength`, `lineDelay`: `PLACEMENT_ALGO` (the base), `ROUTER` (`Router()->GetRuleResolver()`, `Router()->GetInterface()->CalculateRoutedPathLength` and `CalculateRoutedPathDelay`), and the placer's `Traces()` and `CurrentLayer()`. `SpacingStep` also needs `m_currentWidth`, which the placer sets in `Start`.
-- `MEANDER_PLACER` (all of `pns_meander_placer.cpp`: `Start`, `Move`, `doMove`, `FixRoute`, `AbortPlacement`, `CommitPlacement`, `CheckFit`, `Traces`, `TunedPath`, `TuningStatus`, `calculateTimeDomainTargets`, `origPathLength`, `origPathDelay`): `PLACEMENT_ALGO`, `ROUTER` (`GetWorld`, `CommitRouting`, `GetInterface`), `NODE::Branch`. `CheckFit` is already the test mock's `check_fit`.
-- `MEANDER_SKEW_PLACER` (all of `pns_meander_skew_placer.cpp`): `MEANDER_PLACER`, and `ROUTER` for the coupled-net lookup.
-- `DP_MEANDER_PLACER` (all of `pns_dp_meander_placer.cpp`): `PLACEMENT_ALGO`, `ROUTER`, `NODE::Branch`; it calls the ported `assemble_diff_pair`, `assemble_tuning_path`, `MeanderedLine` and `tune_line_length`.
-- `DIFF_PAIR_PLACER` (all of `pns_diff_pair_placer.cpp`): `PLACEMENT_ALGO`, `ROUTER`, `SHOVE` (`rhShoveOnly`), `WALKAROUND` (`attemptWalk`, `tryWalkDp`), `SIZES_SETTINGS` from the router, and `LINE_PLACER` helpers. It calls the ported `DpGateways`, `DiffPair` and `optimize_diff_pair`.
-- `test_pns_diff_pair_tuning_width.cpp` `DiffPairThroughViaSpansFullStack`: `ROUTER::StartRouting`, `Move`, `ToggleViaPlacement`, and `DIFF_PAIR_PLACER`.
+- `router/pns_meander_placer_base.rs`: free functions `amplitude_step`, `spacing_step`, `clearance`, `line_length`, `line_delay`, `pad_to_die`; `MeanderFit` implements `MeanderPlacerBase` for a placer during a move (settings, clearance, and `CheckFit` of `MEANDER_PLACER` or `DP_MEANDER_PLACER` through `FitLines::Single` or `FitLines::Pair`).
+- `router/pns_meander_placer.rs`: `MeanderPlacer` (`MEANDER_PLACER`). `do_move` takes the original length and delay as a parameter, because `origPathLength` and `origPathDelay` are virtual in the C++ and the skew placer overrides them.
+- `router/pns_meander_skew_placer.rs`: `MeanderSkewPlacer` wraps a `MeanderPlacer` in `base`.
+- `router/pns_dp_meander_placer.rs`: `DpMeanderPlacer`.
+- `router/pns_diff_pair_placer.rs`: `DiffPairPlacer`, with `find_dp_primitive_pair` as an associated function, and `get_dangling_anchor`.
+- `router/pns_placement_algo.rs`: `Placer` has the variants `DiffPair`, `Meander`, `MeanderSkew`, `DpMeander`. `toggle_via`, `flip_posture` and `set_ortho_mode` take `ctx`, because the diff-pair placer calls `Move` in them. `current_layer` takes the world, because the meander placers read the layer of their start segment. New meander accessors: `meander_settings`, `update_settings`, `tuned_path`, `tuning_length_result`, `tuning_delay_result`, `tuning_status` (`None` for the line and diff-pair placers). The `PLACEMENT_ALGO` defaults apply where a placer does not override: `UnfixRoute` is `None`, `ToggleVia`, `SetLayer` and `IsPlacingVia` are false, `FlipPosture`, `SetOrthoMode` and `GetModifiedNets` do nothing.
+- `router/pns_router/mod.rs`: `is_starting_point_routable` ports the diff-pair branch (`FindDpPrimitivePair`, the two dummy start lines, the minimum-width retry, `markViolations`). `start_routing` builds the four new placers. `open_point_router_tuning` is gone. New `Router::placer_mut`, the counterpart of the non-const `ROUTER::Placer()`.
+- `router/pns_router/router_iface.rs`: default methods `get_effective_net_class` (`BOARD_CONNECTED_ITEM::GetEffectiveNetClass` of the source item, by name) and `tuning_board_items`.
+- Tests `router/tests/tuning_placers.rs`, through `Router` on the mock interface: the diff-pair placer from two round pads in MarkObstacles, Walkaround and Shove (start, move, trace shape and gap, fix and commit); `find_dp_primitive_pair` messages and P-first ordering with the nearest coupled end; the meander placer to a target length (tuned, then the committed length equals the result); too long and a bad start item; the DP meander placer; the skew placer to a 2 mm skew.
+- Shared test files: `router/tests/mocks.rs` gains `MockRuleResolver::diff_pair` (field `dp_nets`) and a mock `calculate_routed_path_length` that sums the line lengths. `router/tests/diff_pair.rs` uses it in place of its own resolver.
 
 ## Remaining (not router-placers)
 
-- The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board` waits for the board streams that port `PAD::GetEffectivePolygon` and `PCB_VIA::GetEffectiveShape`. The two QA tests then run on their real fixture boards.
-- `OPTIMIZER::Optimize( DIFF_PAIR* )` has no scenario test: no KiCad QA test reaches it and the brief lists none.
-- The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board` waits for the board streams that port `PAD::GetEffectivePolygon` and `PCB_VIA::GetEffectiveShape`.
+- The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board`, and the five `KicadIface` length hooks. In progress.
+- `test_pns_diff_pair_tuning_width.cpp` `DiffPairThroughViaSpansFullStack` and the two QA tests on their real fixture boards through `KicadIface`.
 - `BuildDefaultStackupList` is ported only for copper and dielectric items, which is all that `GetLayerDistance` reads.
 
 ## Decisions
@@ -64,6 +65,15 @@ Each item names what it needs from `router-placers` (`pns_router`, `pns_line_pla
 
 - `router/tests/fixtures.rs` `round_pad` calls `set_shape` and then `set_pos`. `Solid::set_pos` moves the shape by the position change, as `SOLID::SetPos` does, so a pad whose centre is not the origin gets its circle at twice the centre. `router/tests/optimizer.rs` uses it at (500000, 500000). This stream's tests build their pads with `set_pos` first and leave the shared fixture unchanged for its owner to fix.
 
+## Decisions (part 2)
+
+- The meander placers compute the clearance once per move from the origin line at the current layer. The C++ `Clearance()` calls `Traces()` for its item; only the net and layer of that item reach the rule query, and the router calls `traces()` after every move anyway.
+- The meander placers store the sizes from `update_sizes` and read them where the C++ reads `Router()->Sizes()`. The router calls `update_sizes` before `start` and on every size change.
+- `MeanderedLine` is taken out of the placer for a move and stored back after it, so that `MeanderFit` can borrow the settings mutably beside the world.
+- The C++ `CommitRouting` returns early when the router is in `ROUTE_TRACK` and the placer has placed nothing. The placers test `has_placed_anything` before `commit_routing`, as the line placer does.
+- In `DP_MEANDER_PLACER::Move`, `getItem` on an index of -1 or on the last point reads past the chain in the C++ (undefined behaviour); only the start point is used. The port treats such an index as a segment and reads the start point of `GetSegment( index )`.
+- `getDanglingAnchor` and `AllItemsInNet` order: the C++ `std::set<ITEM*>` orders by pointer; the port uses creation order (`BTreeSet<ItemId>`).
+
 ## Kept KiCad bugs
 
 - `DP_GATEWAYS::BuildGeneric` tests `st_p[i].Collinear( st_p[j] )` instead of `st_n[j]`.
@@ -76,3 +86,8 @@ Each item names what it needs from `router-placers` (`pns_router`, `pns_line_pla
 - `CalculateLengthDetails` runs the optimisations only when `OptimiseVias` or `MergeTracks` is set (the C++ tests `MergeTracks` twice).
 - `AssembleDiffPair` collects `pItems` and never reads them; the port leaves the loop out.
 - `AssembleDiffPair` can couple a via whose distance stays at the maximum.
+- `propagateDpHeadForces` returns `aP + force` (the last force), not the total force; the port drops the unused total.
+- `tryWalkDp` starts `bestScore` at 1e14 and tests `bestScore > 0.0`, so it always succeeds: when every attempt fails, the pair takes the empty default shape.
+- `DP_MEANDER_PLACER::origPathDelay` adds `m_padToDieDelayP` to both lanes.
+- `DP_MEANDER_PLACER::Start` sets `m_netClass` but not `m_settings.m_netClass`, which `lineLength` reads; `MEANDER_PLACER::Start` does the same.
+- `DP_MEANDER_PLACER::FixRoute` does not test `m_currentNode` (the port panics where the C++ dereferences null).

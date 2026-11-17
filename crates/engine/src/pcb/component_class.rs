@@ -121,7 +121,7 @@ fn wx_trim(text: &str) -> &str {
 }
 
 /// `wxSplit` with the default escape character.
-fn wx_split(text: &str, separator: char) -> Vec<String> {
+pub fn wx_split(text: &str, separator: char) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
     let mut previous = '\0';

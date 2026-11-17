@@ -1,23 +1,26 @@
 // Port of KiCad 10.0.8 pcbnew/pcbexpr_functions.cpp. The results that KiCad defers with SetDeferredEval are computed
-// when the function runs; the memo caches of BOARD are left out, as they do not change a result.
+// when the function runs; the memo caches of BOARD are left out.
 
 use std::rc::Rc;
 
 use crate::geom::box2::Box2I;
+use crate::geom::shape::{ErrorLoc, ShapeRef};
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::libeval::units::wild_compare_string;
 use crate::libeval::value::Value;
 use crate::libeval::vm::{FuncCall, VarRef};
 use crate::properties::ItemRef;
 
-use super::super::drc::geometry;
-use super::super::drc::rule_match::match_dp_suffix;
-use super::super::footprint::Footprint;
-use super::super::item::{PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
-use super::super::layer::{Lset, PcbLayerId, B_CRTYD, B_CU, B_SILKS, F_CRTYD, F_CU, F_SILKS, UNDEFINED_LAYER};
+use super::super::component_class::wx_split;
+use super::super::drc::dp_suffix::match_dp_suffix;
+use super::super::drc::geometry::flash_layer;
+use super::super::item::{Drawing, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
+use super::super::layer::{Lset, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
-use super::super::track::ViaType;
-use super::item::ItemId;
+use super::super::track::{Via, ViaType};
+use super::item::{find_by_uuid, ItemId};
 use super::resolver::object_of;
 use super::{ExprBoard, PcbContext, PcbExpr};
 
@@ -57,8 +60,7 @@ const FUNCTIONS: &[(&str, Func, bool)] = &[
 ];
 
 pub fn get(lower_name: &str) -> Option<FuncCall<PcbExpr>> {
-    FUNCTIONS.iter().find(|(name, _, _)| *name == lower_name).map(|(_, func, _)| {
-        let func = *func;
+    FUNCTIONS.iter().find(|(name, _, _)| *name == lower_name).map(|&(_, func, _)| {
         Rc::new(move |ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>| func(ctx, vref)) as FuncCall<PcbExpr>
     })
 }
@@ -71,7 +73,7 @@ fn push_number(ctx: &mut PcbContext, value: bool) {
     ctx.push(Rc::new(Value::from_f64(if value { 1.0 } else { 0.0 })));
 }
 
-/// Pops the argument; reports `message` and pushes 0 when it is missing or empty.
+/// Pops the argument; reports `message` and pushes 0 when it is empty.
 fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<String> {
     let arg = ctx.pop().as_string();
     if arg.is_empty() {
@@ -84,12 +86,12 @@ fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<String> {
     Some(arg)
 }
 
-fn board_and_item(ctx: &PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) -> Option<(&'_ ExprBoard<'_>, ItemId)> {
+fn board_and_item<'b>(ctx: &PcbContext<'b>, vref: Option<&dyn VarRef<PcbExpr>>) -> Option<(&'b ExprBoard<'b>, ItemId)> {
     let item = object_of(ctx, vref)?;
     Some((ctx.env.board?, item))
 }
 
-/// `fromTo`: needs `FROM_TO_CACHE`; without one KiCad warns and returns 0.
+/// `fromTo`: it needs the `FROM_TO_CACHE` that only the length tuner builds; without it KiCad warns and gives 0.
 fn from_to(ctx: &mut PcbContext, _vref: Option<&dyn VarRef<PcbExpr>>) {
     ctx.pop();
     ctx.pop();
@@ -111,23 +113,16 @@ fn exists_on_layer(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         return;
     }
     let choices = board.layer_choices.clone();
-    if ctx.has_error_callback() {
-        let mut any_match = false;
-        let mut result = false;
-        let mask = choices.matching(&layer_name);
-        if choices.any_match(&layer_name) {
-            any_match = true;
-            result = mask.seq().into_iter().any(|layer| item.is_on_layer(board.board, layer));
-        }
-        if !any_match {
+    let mask = choices.matching(&layer_name);
+    let result = if ctx.has_error_callback() {
+        if !choices.any_match(&layer_name) {
             ctx.report_error(&format!("Unrecognized layer '{layer_name}'"));
         }
-        push_number(ctx, result);
+        mask.seq().into_iter().any(|layer| item.is_on_layer(board.board, layer))
     } else {
-        let mask = choices.matching(&layer_name);
-        let result = item.layer_set(board.board).and(mask).any();
-        push_number(ctx, result);
-    }
+        item.layer_set(board.board).and(mask).any()
+    };
+    push_number(ctx, result);
 }
 
 fn is_plated(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
@@ -146,32 +141,33 @@ fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) 
         return false;
     }
     if selector.starts_with('$') && selector.ends_with('}') && selector.to_uppercase().starts_with("${CLASS:") {
-        let name: String = selector.chars().skip(8).take(selector.chars().count().saturating_sub(9)).collect();
+        let chars: Vec<char> = selector.chars().collect();
+        let name: String = chars[8..chars.len() - 1].iter().collect();
         board.component_class(footprint).contains_class_name(&name)
-    } else if wild_compare_string(selector, fp.reference(), true) {
+    } else if wild_compare_string(selector, &fp.reference(), true) {
         true
     } else {
         selector.contains(':') && wild_compare_string(selector, &fp.fpid.format(), true)
     }
 }
 
-/// `collidesWithCourtyard`.
+/// `collidesWithCourtyard`. A zone collides by its outline, as rules also serve the zone filler.
 fn collides_with_courtyard(board: &ExprBoard, item: ItemId, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
-    let courtyard = geometry::courtyard(board, footprint, side);
+    let courtyard = board.courtyard(footprint, side);
     if courtyard.outline_count() == 0 {
         return false;
     }
-    if !courtyard.bbox(0).intersects(&geometry::bounding_box(board, item)) {
+    if !courtyard.bbox(0).intersects(&board.bounding_box(item)) {
         return false;
     }
-    let shape = match item.view(board.board) {
-        ItemRef::Zone(_) => geometry::ItemShape::Poly(geometry::zone_outline(board, item)),
-        _ => geometry::effective_shape(board, item, layer),
-    };
-    shape.collides_with_poly(&courtyard)
+    if item.kicad_type(board.board) == PCB_ZONE_T {
+        return courtyard.collide_shape(ShapeRef::PolySet(&board.zone_outline(item)), 0, None, None);
+    }
+    courtyard.collide_shape(board.effective_shape(item, layer).as_ref(), 0, None, None)
 }
 
-/// `searchFootprintsNearItem`, with a scan of all footprints in place of the courtyard index.
+/// `searchFootprintsNearItem`. `FOOTPRINT_COURTYARD_INDEX` holds the footprints with a courtyard, by the box of
+/// their courtyards; a scan of the footprints in board order with the same box test stands in for it.
 fn search_footprints_near_item(
     board: &ExprBoard,
     selector: &str,
@@ -179,19 +175,27 @@ fn search_footprints_near_item(
     item: ItemId,
     mut test: impl FnMut(usize) -> bool,
 ) -> bool {
-    let pick = |slot: usize| match ctx.env.item(slot) {
+    let footprint_in = |slot: usize| match ctx.env.item(slot) {
         Some(ItemId::Footprint(index)) => Some(index as usize),
         _ => None,
     };
     match selector {
-        "A" => return pick(0).is_some_and(&mut test),
-        "B" => return pick(1).is_some_and(&mut test),
+        "A" => return footprint_in(0).is_some_and(&mut test),
+        "B" => return footprint_in(1).is_some_and(&mut test),
         _ => {}
     }
-    let item_box = geometry::bounding_box(board, item);
+    let item_box = board.bounding_box(item);
     for footprint in 0..board.board.footprints.len() {
-        let reach = geometry::courtyard(board, footprint, F_CU).bbox(0).merge(&geometry::courtyard(board, footprint, B_CU).bbox(0));
-        if !overlaps_courtyard_index(&reach, &item_box) {
+        let mut reach = Box2I::default();
+        let mut has_courtyard = false;
+        for side in [F_CU, B_CU] {
+            let courtyard = board.courtyard(footprint, side);
+            if courtyard.outline_count() > 0 {
+                reach.merge(&courtyard.bbox(0));
+                has_courtyard = true;
+            }
+        }
+        if !has_courtyard || !reach.intersects(&item_box) {
             continue;
         }
         if test_footprint_selector(board, footprint, selector) && test(footprint) {
@@ -201,18 +205,9 @@ fn search_footprints_near_item(
     false
 }
 
-/// A footprint whose courtyards are both empty has no entry in `FOOTPRINT_COURTYARD_INDEX`.
-fn overlaps_courtyard_index(reach: &Option<Box2I>, item_box: &Box2I) -> bool {
-    reach.as_ref().is_some_and(|reach| reach.intersects(item_box))
-}
-
-fn courtyard_function(
-    ctx: &mut PcbContext,
-    vref: Option<&dyn VarRef<PcbExpr>>,
-    name: &str,
-    sides: fn(&Footprint) -> &'static [PcbLayerId],
-) {
-    let Some(selector) = string_argument(ctx, &format!("Missing footprint argument (A, B, or reference designator) to {name}.")) else {
+fn courtyard_function(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &str, sides: fn(bool) -> &'static [PcbLayerId]) {
+    let Some(selector) = string_argument(ctx, &format!("Missing footprint argument (A, B, or reference designator) to {name}."))
+    else {
         return;
     };
     let Some((board, item)) = board_and_item(ctx, vref) else {
@@ -221,7 +216,8 @@ fn courtyard_function(
     };
     let layer = ctx.env.layer;
     let result = search_footprints_near_item(board, &selector, ctx, item, |footprint| {
-        sides(&board.board.footprints[footprint]).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side))
+        let flipped = board.board.footprints[footprint].is_flipped();
+        sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side))
     });
     push_number(ctx, result);
 }
@@ -231,105 +227,107 @@ fn intersects_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>
 }
 
 fn intersects_front_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsFrontCourtyard()", |fp| if fp.layer == B_CU { &[B_CU] } else { &[F_CU] });
+    courtyard_function(ctx, vref, "intersectsFrontCourtyard()", |flipped| if flipped { &[B_CU] } else { &[F_CU] });
 }
 
 fn intersects_back_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsBackCourtyard()", |fp| if fp.layer == B_CU { &[F_CU] } else { &[B_CU] });
+    courtyard_function(ctx, vref, "intersectsBackCourtyard()", |flipped| if flipped { &[F_CU] } else { &[B_CU] });
 }
 
-/// `collidesWithArea`.
-fn collides_with_area(ctx: &mut PcbContext, board: &ExprBoard, item: ItemId, layer: PcbLayerId, area: ItemId, for_keepout: bool) -> bool {
-    let area_outline = geometry::deflated_zone_outline(board, area);
-    let area_bbox = geometry::bounding_box(board, area);
+/// `collidesWithArea`, with `area_layers` for the area's layer set as `SCOPED_LAYERSET` leaves it.
+fn collides_with_area(
+    ctx: &mut PcbContext,
+    board: &ExprBoard,
+    item: ItemId,
+    layer: PcbLayerId,
+    area: ItemId,
+    area_layers: Lset,
+    for_keepout: bool,
+) -> bool {
+    let area_bbox = board.bounding_box(area);
+    let area_outline = board.deflated_zone_outline(area);
     let item_type = item.kicad_type(board.board);
+    let collides = |shape: ShapeRef| area_outline.collide_shape(shape, 0, None, None);
     if ctx.env.hole_proxy == Some(item) {
         if item_type == PCB_PAD_T {
-            return geometry::effective_hole_shape(board, item).is_some_and(|hole| area_outline.collides_with_segment(&hole));
+            return board.effective_hole_shape(item).is_some_and(|hole| collides(ShapeRef::Segment(&hole)));
         }
         if item_type == PCB_VIA_T {
-            let overlap = item.layer_set(board.board).and(area.layer_set(board.board));
+            let overlap = item.layer_set(board.board).and(area_layers);
             if overlap.any() && (ctx.env.layer == UNDEFINED_LAYER || overlap.contains(ctx.env.layer)) {
-                return geometry::effective_hole_shape(board, item).is_some_and(|hole| area_outline.collides_with_segment(&hole));
+                return board.effective_hole_shape(item).is_some_and(|hole| collides(ShapeRef::Segment(&hole)));
             }
         }
         return false;
     }
     if let ItemId::Footprint(footprint) = item {
         let footprint = footprint as usize;
-        if geometry::has_malformed_courtyard(board, footprint) {
+        if board.courtyards[footprint].is_malformed() {
             if ctx.has_error_callback() {
                 ctx.report_error("Footprint's courtyard is not a single, closed shape.");
             }
             return false;
         }
-        let area_layers = area.layer_set(board.board);
         for (mask, side, message) in [
-            (Lset::front_mask(), F_CRTYD, "Footprint has no front courtyard."),
-            (Lset::back_mask(), B_CRTYD, "Footprint has no back courtyard."),
+            (Lset::front_mask(), F_CU, "Footprint has no front courtyard."),
+            (Lset::back_mask(), B_CU, "Footprint has no back courtyard."),
         ] {
-            if area_layers.and(mask).any() {
-                let courtyard = geometry::courtyard(board, footprint, if side == F_CRTYD { F_CU } else { B_CU });
-                if courtyard.outline_count() == 0 {
-                    if ctx.has_error_callback() {
-                        ctx.report_error(message);
-                    }
-                } else if area_outline.collides_with_outline(courtyard.coutline(0)) {
-                    return true;
+            if !area_layers.and(mask).any() {
+                continue;
+            }
+            let courtyard = board.courtyard(footprint, side);
+            if courtyard.outline_count() == 0 {
+                if ctx.has_error_callback() {
+                    ctx.report_error(message);
                 }
+            } else if collides(ShapeRef::LineChain(courtyard.coutline(0))) {
+                return true;
             }
         }
         return false;
     }
     if item_type == PCB_ZONE_T {
         if for_keepout {
-            let ItemRef::Zone(zone) = item.view(board.board) else { unreachable!() };
-            if !zone.is_filled {
-                return false;
-            }
-            return geometry::zone_fill_collides(board, item, layer, &area_bbox, &area_outline);
+            let ItemRef::Zone(zone) = item.view(board.board) else { unreachable!("a zone item is a zone") };
+            return zone.is_filled && board.zone_fill_collides(item, layer, &area_bbox, &area_outline);
         }
-        return area_outline.collides_with_poly(&geometry::zone_outline(board, item));
+        return collides(ShapeRef::PolySet(&board.zone_outline(item)));
     }
-    if !area.layer_set(board.board).contains(layer) {
+    if !area_layers.contains(layer) {
         return false;
     }
-    area_outline.collides_with_shape(&geometry::effective_shape(board, item, layer))
+    collides(board.effective_shape(item, layer).as_ref())
 }
 
-/// `searchAreas`.
-fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext, mut test: impl FnMut(Option<ItemId>) -> bool) -> bool {
+/// `KIID::SniffTest`.
+fn sniff_kiid(candidate: &str) -> bool {
+    candidate.chars().count() == 36 && candidate.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// `searchAreas`: the zones that `selector` names, in the order KiCad tests them. `None` stands for an `A` or `B`
+/// that is not a zone.
+fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<Option<ItemId>> {
     let zone_in = |slot: usize| ctx.env.item(slot).filter(|item| item.kicad_type(board.board) == PCB_ZONE_T);
     match selector {
-        "A" => return test(zone_in(0)),
-        "B" => return test(zone_in(1)),
-        _ => {}
+        "A" => vec![zone_in(0)],
+        "B" => vec![zone_in(1)],
+        _ if sniff_kiid(selector) => match Kiid::parse(selector).and_then(|uuid| find_by_uuid(board.board, &uuid)) {
+            Some(item) if item.kicad_type(board.board) == PCB_ZONE_T => vec![Some(item)],
+            _ => Vec::new(),
+        },
+        _ => board.zones_named(selector).into_iter().map(Some).collect(),
     }
-    if crate::kiid::Kiid::sniff_test(selector) {
-        let target = crate::kiid::Kiid::parse(selector);
-        return match geometry::item_by_uuid(board, &target) {
-            Some(item) if item.kicad_type(board.board) == PCB_ZONE_T => test(Some(item)),
-            _ => false,
-        };
-    }
-    for item in geometry::zones_named(board, selector) {
-        if test(Some(item)) {
-            return true;
-        }
-    }
-    false
 }
 
-fn area_parent_is(area: ItemId, item: ItemId) -> bool {
-    match (area, item) {
-        (ItemId::FpZone { footprint, .. }, ItemId::Footprint(index)) => footprint == index,
-        _ => false,
-    }
+/// `aArea == item || aArea->GetParent() == item`.
+fn is_area_of_item(area: ItemId, item: ItemId) -> bool {
+    area == item || matches!((area, item), (ItemId::FpZone { footprint, .. }, ItemId::Footprint(index)) if footprint == index)
 }
 
 fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, for_keepout: bool) {
     let name = if for_keepout { "intersectsKeepout()" } else { "intersectsArea()" };
-    let Some(selector) = string_argument(ctx, &format!("Missing rule-area argument (A, B, or rule-area name) to {name}.")) else {
+    let Some(selector) = string_argument(ctx, &format!("Missing rule-area argument (A, B, or rule-area name) to {name}."))
+    else {
         return;
     };
     let Some((board, item)) = board_and_item(ctx, vref) else {
@@ -337,37 +335,26 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         return;
     };
     let layer = ctx.env.layer;
-    let constraint = ctx.env.constraint;
-    let item_bbox = geometry::bounding_box(board, item);
-    let mut areas = Vec::new();
-    search_areas(board, &selector, ctx, |area| {
-        areas.push(area);
-        false
-    });
+    let item_bbox = board.bounding_box(item);
     let mut result = false;
-    for area in areas {
-        let Some(area) = area else { continue };
-        if area == item || area_parent_is(area, item) {
+    for area in search_areas(board, &selector, ctx).into_iter().flatten() {
+        if is_area_of_item(area, item) {
             continue;
         }
         let mut area_layers = area.layer_set(board.board);
-        if constraint == DrcConstraintType::SilkClearance as i32
-            && ((area.is_on_layer(board.board, F_SILKS) && is_front_layer(layer))
-                || (area.is_on_layer(board.board, B_SILKS) && is_back_layer(layer)))
+        if ctx.env.constraint == DrcConstraintType::SilkClearance as i32
+            && ((area_layers.contains(F_SILKS) && layer.is_front()) || (area_layers.contains(B_SILKS) && layer.is_back()))
         {
             area_layers.set(layer);
         }
         let common = area_layers.and(item.layer_set(board.board));
-        if !common.any() {
-            continue;
-        }
-        if !geometry::bounding_box(board, area).intersects(&item_bbox) {
+        if !common.any() || !board.bounding_box(area).intersects(&item_bbox) {
             continue;
         }
         let test_layers = if layer != UNDEFINED_LAYER { Lset::of(&[layer]) } else { common };
         let mut any = false;
         for test_layer in test_layers.ui_order() {
-            if geometry::with_layer_set(area, area_layers, || collides_with_area(ctx, board, item, test_layer, area, for_keepout)) {
+            if collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout) {
                 any = true;
             }
         }
@@ -387,6 +374,27 @@ fn intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     do_intersects_area(ctx, vref, false);
 }
 
+/// `FOOTPRINT::TransformPadsToPolySet` and `TransformFPShapesToPolySet` for `enclosedByArea`: the flashed pads and the
+/// graphic shapes on `layer`. The mask and paste margins of pads and the footprint texts are not ported.
+fn footprint_to_poly_set(board: &ExprBoard, footprint: u32, layer: PcbLayerId, max_error: i32, buffer: &mut ShapePolySet) {
+    let fp = &board.board.footprints[footprint as usize];
+    for pad in 0..fp.pads.len() as u32 {
+        let item = ItemId::Pad { footprint, pad };
+        if flash_layer(board, item, layer) {
+            board.transform_shape_to_polygon(item, buffer, layer, 0, max_error, ErrorLoc::Outside);
+        }
+    }
+    for (d, drawing) in fp.drawings.iter().enumerate() {
+        if let Drawing::Shape(shape) = drawing {
+            if fp.private_layers.contains(shape.layer) || shape.layer != layer {
+                continue;
+            }
+            let item = ItemId::FpDrawing { footprint, drawing: d as u32 };
+            board.transform_shape_to_polygon(item, buffer, layer, 0, max_error, ErrorLoc::Outside);
+        }
+    }
+}
+
 fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let Some(selector) = string_argument(ctx, "Missing rule-area argument (A, B, or rule-area name) to enclosedByArea().") else {
         return;
@@ -397,34 +405,33 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     };
     let layer = ctx.env.layer;
     let max_error = board.design.max_error;
-    let item_bbox = geometry::bounding_box(board, item);
-    let result = search_areas(board, &selector, ctx, |area| {
-        let Some(area) = area else { return false };
-        if area == item || area_parent_is(area, item) {
+    let item_bbox = board.bounding_box(item);
+    let item_type = item.kicad_type(board.board);
+    let result = search_areas(board, &selector, ctx).into_iter().flatten().any(|area| {
+        if is_area_of_item(area, item) {
             return false;
         }
-        if item.kicad_type(board.board) != PCB_FOOTPRINT_T && !area.layer_set(board.board).and(item.layer_set(board.board)).any() {
+        if item_type != PCB_FOOTPRINT_T && !area.layer_set(board.board).and(item.layer_set(board.board)).any() {
             return false;
         }
-        if !geometry::bounding_box(board, area).intersects(&item_bbox) {
+        if !board.bounding_box(area).intersects(&item_bbox) {
             return false;
         }
-        let mut item_shape = match item {
+        let mut item_shape = ShapePolySet::new();
+        match item {
             ItemId::Footprint(footprint) => {
-                let mut set = crate::geom::shape_poly_set::ShapePolySet::new();
                 for test_layer in area.layer_set(board.board).seq() {
-                    geometry::footprint_pads_and_shapes_to_poly_set(board, footprint as usize, test_layer, max_error, &mut set);
+                    footprint_to_poly_set(board, footprint, test_layer, max_error, &mut item_shape);
                 }
-                set
             }
-            _ if item.kicad_type(board.board) == PCB_ZONE_T => geometry::zone_outline(board, item),
-            _ => geometry::transform_shape_to_polygon(board, item, layer, 0, max_error),
-        };
+            _ if item_type == PCB_ZONE_T => item_shape = board.zone_outline(item).clone_drop_triangulation(),
+            _ => board.transform_shape_to_polygon(item, &mut item_shape, layer, 0, max_error, ErrorLoc::Outside),
+        }
         if item_shape.is_empty() {
             return false;
         }
         item_shape.clear_arcs();
-        item_shape.boolean_subtract(&geometry::zone_outline(board, area));
+        item_shape.boolean_subtract(&board.zone_outline(area));
         item_shape.is_empty()
     });
     push_number(ctx, result);
@@ -446,11 +453,11 @@ fn member_of_group(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let mut result = false;
     while let Some(current) = group {
         let name = match current.view(board) {
-            ItemRef::PcbGroup(g) => g.name.clone(),
-            ItemRef::TuningPattern(g) => g.name.clone(),
-            _ => String::new(),
+            ItemRef::PcbGroup(g) => g.name.as_str(),
+            ItemRef::TuningPattern(g) => g.name.as_str(),
+            _ => "",
         };
-        if wild_compare_string(&pattern, &name, true) {
+        if wild_compare_string(&pattern, name, true) {
             result = true;
             break;
         }
@@ -459,6 +466,7 @@ fn member_of_group(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     push_number(ctx, result);
 }
 
+/// The footprint of the item, or the item when it is a footprint.
 fn footprint_of(item: ItemId) -> Option<usize> {
     match item {
         ItemId::Footprint(index) => Some(index as usize),
@@ -470,50 +478,38 @@ fn trim_trailing_slash(text: &str) -> &str {
     text.strip_suffix('/').unwrap_or(text)
 }
 
-fn member_of_sheet(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    let Some(reference) = string_argument(ctx, "Missing sheet name argument to memberOfSheet().") else { return };
-    let Some((board, item)) = board_and_item(ctx, vref) else {
-        push_number(ctx, false);
-        return;
-    };
-    let Some(footprint) = footprint_of(item) else {
-        push_number(ctx, false);
-        return;
-    };
-    let sheet_name = trim_trailing_slash(&board.board.footprints[footprint].sheetname);
-    let reference = trim_trailing_slash(&reference);
-    let result = wild_compare_string(reference, sheet_name, true)
-        || ((wild_compare_string("/", reference, true) || reference.is_empty()) && sheet_name.is_empty());
+fn sheet_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &str, test: fn(&str, &str) -> bool) {
+    let Some(reference) = string_argument(ctx, &format!("Missing sheet name argument to {name}.")) else { return };
+    let result = board_and_item(ctx, vref).is_some_and(|(board, item)| {
+        footprint_of(item)
+            .is_some_and(|fp| test(trim_trailing_slash(&board.board.footprints[fp].sheetname), trim_trailing_slash(&reference)))
+    });
     push_number(ctx, result);
+}
+
+fn member_of_sheet(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    sheet_test(ctx, vref, "memberOfSheet()", |sheet_name, reference| {
+        wild_compare_string(reference, sheet_name, true) || ((reference == "/" || reference.is_empty()) && sheet_name.is_empty())
+    });
 }
 
 fn member_of_sheet_or_children(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    let Some(reference) = string_argument(ctx, "Missing sheet name argument to memberOfSheetOrChildren().") else { return };
-    let Some((board, item)) = board_and_item(ctx, vref) else {
-        push_number(ctx, false);
-        return;
-    };
-    let Some(footprint) = footprint_of(item) else {
-        push_number(ctx, false);
-        return;
-    };
-    let sheet_name = trim_trailing_slash(&board.board.footprints[footprint].sheetname);
-    let reference = trim_trailing_slash(&reference);
-    let split = |text: &str| -> Vec<String> { if text.is_empty() { Vec::new() } else { text.split('/').map(String::from).collect() } };
-    let sheet_path = split(sheet_name);
-    let ref_path = split(reference);
-    let result = if ref_path.len() > sheet_path.len() {
-        false
-    } else if (wild_compare_string("/", reference, true) || reference.is_empty()) && sheet_name.is_empty() {
-        true
-    } else {
+    sheet_test(ctx, vref, "memberOfSheetOrChildren()", |sheet_name, reference| {
+        let sheet_path = wx_split(sheet_name, '/');
+        let ref_path = wx_split(reference, '/');
+        if ref_path.len() > sheet_path.len() {
+            return false;
+        }
+        if (reference == "/" || reference.is_empty()) && sheet_name.is_empty() {
+            return true;
+        }
         ref_path.iter().zip(&sheet_path).all(|(r, s)| wild_compare_string(r, s, true))
-    };
-    push_number(ctx, result);
+    });
 }
 
 fn member_of_footprint(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    let Some(selector) = string_argument(ctx, "Missing footprint argument (reference designator) to memberOfFootprint().") else {
+    let Some(selector) = string_argument(ctx, "Missing footprint argument (reference designator) to memberOfFootprint().")
+    else {
         return;
     };
     let result = board_and_item(ctx, vref)
@@ -521,7 +517,7 @@ fn member_of_footprint(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>)
     push_number(ctx, result);
 }
 
-fn via_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, test: fn(&super::super::track::Via) -> bool) {
+fn via_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, test: fn(&Via) -> bool) {
     let result = board_and_item(ctx, vref).is_some_and(|(board, item)| match item.view(board.board) {
         ItemRef::Via(via) => test(via),
         _ => false,
@@ -534,16 +530,13 @@ fn is_outer(layer: PcbLayerId) -> bool {
 }
 
 /// `PCB_VIA::IsBlindVia`.
-pub fn via_is_blind(via: &super::super::track::Via) -> bool {
-    matches!(via.via_type, ViaType::Blind | ViaType::Buried)
-        && (is_outer(via.padstack.drill.start) ^ is_outer(via.padstack.drill.end))
+pub fn via_is_blind(via: &Via) -> bool {
+    matches!(via.via_type, ViaType::Blind | ViaType::Buried) && (is_outer(via.padstack.drill.start) ^ is_outer(via.padstack.drill.end))
 }
 
 /// `PCB_VIA::IsBuriedVia`.
-pub fn via_is_buried(via: &super::super::track::Via) -> bool {
-    matches!(via.via_type, ViaType::Blind | ViaType::Buried)
-        && !is_outer(via.padstack.drill.start)
-        && !is_outer(via.padstack.drill.end)
+pub fn via_is_buried(via: &Via) -> bool {
+    matches!(via.via_type, ViaType::Blind | ViaType::Buried) && !is_outer(via.padstack.drill.start) && !is_outer(via.padstack.drill.end)
 }
 
 fn is_micro_via(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
@@ -565,22 +558,20 @@ fn is_blind_buried_via(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>)
 fn is_coupled_diff_pair(ctx: &mut PcbContext, _vref: Option<&dyn VarRef<PcbExpr>>) {
     let result = (|| {
         let board = ctx.env.board?;
-        let a = ctx.env.item(0).filter(|a| a.is_connected(board.board))?;
-        let b = ctx.env.item(1).filter(|b| b.is_connected(board.board));
-        let net = a.net(board.board).filter(|&net| net >= 0)?;
+        let connected = |slot: usize| ctx.env.item(slot).filter(|item| item.is_connected(board.board));
+        let net = connected(0)?.net(board.board).filter(|&net| net >= 0)?;
         let (polarity, coupled_net, _) = match_dp_suffix(&board.board.nets[net as usize]);
         if polarity == 0 {
             return Some(false);
         }
         let constraint = ctx.env.constraint;
-        if (constraint == DrcConstraintType::DiffPairGap as i32
-            || constraint == DrcConstraintType::Length as i32
-            || constraint == DrcConstraintType::Skew as i32)
-            && board.board.find_net_by_name(&coupled_net).is_some()
-        {
+        let pair_constraint = [DrcConstraintType::DiffPairGap, DrcConstraintType::Length, DrcConstraintType::Skew]
+            .iter()
+            .any(|&ty| constraint == ty as i32);
+        if pair_constraint && board.board.nets.iter().any(|name| *name == coupled_net) {
             return Some(true);
         }
-        Some(b.is_some_and(|b| b.net_name(board.board) == coupled_net))
+        Some(connected(1).is_some_and(|b| b.net_name(board.board) == coupled_net))
     })()
     .unwrap_or(false);
     push_number(ctx, result);
@@ -589,33 +580,25 @@ fn is_coupled_diff_pair(ctx: &mut PcbContext, _vref: Option<&dyn VarRef<PcbExpr>
 fn in_diff_pair(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let item = object_of(ctx, vref);
     let Some(arg) = string_argument(ctx, "Missing diff-pair name argument to inDiffPair().") else { return };
-    let result = (|| {
-        let board = ctx.env.board?;
-        let item = item?;
-        let net = item.net(board.board).filter(|&net| net >= 0)?;
+    let result = item.zip(ctx.env.board).is_some_and(|(item, board)| {
+        let Some(net) = item.net(board.board).filter(|&net| net >= 0) else { return false };
         let (polarity, coupled_net, base_name) = match_dp_suffix(&board.board.nets[net as usize]);
-        if polarity != 0 && board.board.find_net_by_name(&coupled_net).is_some() {
-            if wild_compare_string(&arg, &base_name, true) {
-                return Some(true);
-            }
-            if let Some(stripped) = base_name.strip_suffix('_') {
-                let before_last = stripped.rfind('_').map_or("", |at| &base_name[..at]);
-                let before_last = if base_name.ends_with('_') { &base_name[..base_name.rfind('_').unwrap_or(0)] } else { before_last };
-                if wild_compare_string(&arg, before_last, true) {
-                    return Some(true);
-                }
-            }
+        if polarity == 0 || !board.board.nets.iter().any(|name| *name == coupled_net) {
+            return false;
         }
-        Some(false)
-    })()
-    .unwrap_or(false);
+        if wild_compare_string(&arg, &base_name, true) {
+            return true;
+        }
+        base_name.ends_with('_') && wild_compare_string(&arg, &base_name[..base_name.len() - 1], true)
+    });
     push_number(ctx, result);
 }
 
 fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    let item = object_of(ctx, vref);
     let name = ctx.pop().as_string();
-    let text = match board_and_item(ctx, vref) {
-        Some((board, ItemId::Footprint(index))) => {
+    let text = match item.zip(ctx.env.board) {
+        Some((ItemId::Footprint(index), board)) => {
             let fp = &board.board.footprints[index as usize];
             fp.field_by_name(&name).map(|f| fp.fields[f].text.base.text.clone()).unwrap_or_default()
         }
@@ -644,16 +627,4 @@ fn has_component_class(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>)
     let result = board_and_item(ctx, vref)
         .is_some_and(|(board, item)| footprint_of(item).is_some_and(|fp| board.component_class(fp).contains_class_name(&name)));
     push_number(ctx, result);
-}
-
-/// `IsFrontLayer`.
-fn is_front_layer(layer: PcbLayerId) -> bool {
-    use super::super::layer::{F_ADHES, F_CRTYD, F_FAB, F_MASK, F_PASTE};
-    matches!(layer, F_CU | F_MASK | F_SILKS | F_ADHES | F_PASTE | F_CRTYD | F_FAB)
-}
-
-/// `IsBackLayer`.
-fn is_back_layer(layer: PcbLayerId) -> bool {
-    use super::super::layer::{B_ADHES, B_FAB, B_MASK, B_PASTE};
-    matches!(layer, B_CU | B_MASK | B_SILKS | B_ADHES | B_PASTE | B_CRTYD | B_FAB)
 }

@@ -12,6 +12,7 @@ pub mod design_settings;
 pub mod dimension;
 pub mod drc;
 pub mod embedded;
+pub mod expr;
 pub mod export;
 pub mod footprint;
 pub mod footprint_flip;

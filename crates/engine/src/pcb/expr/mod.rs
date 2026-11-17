@@ -5,19 +5,25 @@ pub mod functions;
 pub mod item;
 pub mod resolver;
 
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::libeval::vm::{Context, EnvFamily, Resolver};
 
 use super::board::Board;
 use super::component_class::ComponentClass;
+use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
+use super::drc::geometry::Courtyard;
 use super::item::{PCB_TRACE_T, PCB_ZONE_T};
 use super::layer::{Lset, PcbLayerId, F_CU, PCB_LAYER_ID_COUNT};
 use super::net_settings::NetSettings;
 use super::netclass::NetClass;
+use super::pad_geom::PadShapes;
 use super::zone::TeardropType;
 
 use item::ItemId;
@@ -58,34 +64,51 @@ impl LayerChoices {
     }
 }
 
-/// What rule expressions read besides the board items: the state that `LoadBoard` and `DRC_ENGINE::InitEngine`
-/// leave on the board.
+/// What rule expressions and checks read besides the board items: the state that `LoadBoard`,
+/// `BOARD::BuildConnectivity` and `DRC_ENGINE::InitEngine` leave on the board, and the geometry caches of its items.
 pub struct ExprBoard<'a> {
     pub board: &'a Board,
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
+    pub connectivity: &'a ConnectivityData,
     /// `NETINFO_ITEM::GetNetClass`, by net code.
     pub net_classes: Vec<Rc<NetClass>>,
     /// `FOOTPRINT::GetComponentClass`, by footprint index.
     pub component_classes: Vec<Rc<ComponentClass>>,
     pub layer_choices: Rc<LayerChoices>,
+    /// `FOOTPRINT::GetCourtyard`, by footprint index.
+    pub courtyards: Vec<Courtyard>,
+    pub(crate) pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
+    pub(crate) zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
 }
 
 impl<'a> ExprBoard<'a> {
-    pub fn new(board: &'a Board, design: &'a BoardDesignSettings, net_settings: &'a NetSettings) -> ExprBoard<'a> {
+    pub fn new(
+        board: &'a Board,
+        design: &'a BoardDesignSettings,
+        net_settings: &'a NetSettings,
+        connectivity: &'a ConnectivityData,
+    ) -> ExprBoard<'a> {
         let net_classes = net_settings.synchronize(&board.nets).into_iter().map(Rc::new).collect();
-        let component_classes = board
-            .footprints
-            .iter()
-            .map(|fp| Rc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))
-            .collect();
         ExprBoard {
             board,
             design,
             net_settings,
+            connectivity,
             net_classes,
-            component_classes,
+            component_classes: board
+                .footprints
+                .iter()
+                .map(|fp| Rc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))
+                .collect(),
             layer_choices: Rc::new(LayerChoices::new(board)),
+            courtyards: board.footprints.iter().map(|fp| Courtyard::build(fp, design.max_error)).collect(),
+            pad_shapes: board.footprints.iter().map(|fp| fp.pads.iter().map(|_| OnceCell::new()).collect()).collect(),
+            zone_outlines: RefCell::default(),
+            deflated_outlines: RefCell::default(),
+            zone_fills: RefCell::default(),
         }
     }
 
@@ -121,11 +144,13 @@ pub struct PcbExprEnv<'a> {
     pub layer: PcbLayerId,
     pub constraint: i32,
     pub type_overrides: [Option<(ItemId, i32)>; 2],
+    /// The item that carries the `HOLE_PROXY` flag.
+    pub hole_proxy: Option<ItemId>,
 }
 
 impl<'a> PcbExprEnv<'a> {
     pub fn new(board: Option<&'a ExprBoard<'a>>, constraint: i32, layer: PcbLayerId) -> PcbExprEnv<'a> {
-        PcbExprEnv { board, items: [None, None], layer, constraint, type_overrides: [None, None] }
+        PcbExprEnv { board, items: [None, None], layer, constraint, type_overrides: [None, None], hole_proxy: None }
     }
 
     pub fn item(&self, index: usize) -> Option<ItemId> {
@@ -173,6 +198,7 @@ pub fn evaluate_for(
     b: Option<ItemId>,
     constraint: i32,
     layer: PcbLayerId,
+    hole_proxy: Option<ItemId>,
 ) -> bool {
     if condition.expression().is_empty() {
         return true;
@@ -185,6 +211,7 @@ pub fn evaluate_for(
         }
     }
     env.items = [a, b];
+    env.hole_proxy = hole_proxy;
     let mut ctx = Context::new(env);
     if ucode.run(&mut ctx).as_double() != 0.0 {
         return true;

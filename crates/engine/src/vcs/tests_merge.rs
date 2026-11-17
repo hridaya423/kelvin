@@ -92,7 +92,7 @@ fn a_footprint_differs_through_its_pads_and_not_through_its_own_position() {
     let same_pads = parse(&board(&footprint("10 10", "0 0")));
     assert!(compare_boards(&base, &same_pads).changed.is_empty());
     let moved_pad = parse(&board(&footprint("10 10", "1 0")));
-    assert_eq!(compare_boards(&base, &moved_pad).changed, [uuid(0x50)]);
+    assert_eq!(compare_boards(&base, &moved_pad).changed, [uuid(50)]);
 }
 
 #[test]

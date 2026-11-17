@@ -69,13 +69,17 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 | drill | 7 × 44 | 308 | 0 | 0 | |
 | pos | 6 × 44 | 176 | 88 | 0 | all 88 are the Gerber X3 format (`pos-gerber-*`): not ported, Kelvin exits 70 |
 | ipcd356 | 1 × 44 | 44 | 0 | 0 | |
+| stats | 2 × 44 | 86 | 2 | 0 | both cases of `api_kitchen_sink`: a 42 × 44 mm QR barcode and an orthogonal dimension on F.Cu are not in the copper area (see Remaining) |
 
 ## Remaining
 
-- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): needs courtyard polygons and board-edge plotting.
-- GenCAD, stats, IPC-2581, ODB++: all four need the board outline (`convert_shape_list_to_polygon.cpp`,
-  `BOARD::GetBoardPolygonOutlines`) and item polygons (`TransformShapeToPolygon` for pads, tracks, shapes, text,
-  zones). GenCAD also needs `FOOTPRINT::Flip` for every footprint item, `PAD::Compare`, `hash_fp_item` and text
+- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): needs `BRDITEMS_PLOTTER::PlotShape` for the board
+  edge (Gerber arcs) and `GetFpPadsLocalBbox` (footprint flip and pad bounding boxes). That is plot-stream code.
+- Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library), dimension
+  lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
+  text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
+  `api_kitchen_sink` differs because of them.
+- GenCAD, IPC-2581, ODB++: the board outline and item polygons now exist. GenCAD also needs `FOOTPRINT::Flip` for every footprint item, `PAD::Compare`, `hash_fp_item` and text
   boxes from font metrics. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
   (`pad_geom.rs`, `shape_geom.rs`, `track_geom.rs`); reuse them after that branch merges, do not copy them.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.

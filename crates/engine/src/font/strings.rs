@@ -255,7 +255,7 @@ pub fn printable_char_count(text: &str) -> i32 {
     while i < chars.len() {
         let ch = chars[i];
         let opens_brace = chars.get(i + 1) == Some(&'{');
-        if ch == '	' {
+        if ch == '\t' {
             i += 1;
             continue;
         } else if (ch == '^' || ch == '_') && super_sub_depth == -1 {

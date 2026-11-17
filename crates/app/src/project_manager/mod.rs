@@ -17,7 +17,7 @@ use crate::shell::State;
 use crate::shell::keymap::Action;
 
 pub use files::Files;
-pub use view::{prompt, view};
+pub use view::{identity, prompt, view};
 
 /// What the right side of the project manager shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

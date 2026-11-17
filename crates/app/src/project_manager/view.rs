@@ -4,7 +4,7 @@ use rune_kit::glyphs;
 use super::files::{Files, activate};
 use super::new::{button, pane};
 use super::{Pane, Prompt, Recent};
-use crate::shell::chrome::{caps, face, glide, hovered, surface};
+use crate::shell::chrome::{caps, face, glide, hovered, pill, surface};
 use crate::shell::keymap::Action;
 use crate::shell::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -262,4 +262,10 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
 /// The manager's question over the whole window.
 pub fn prompt(s: &State) -> Option<El> {
     s.manager.prompt.as_ref().map(|p| prompt_card(s, p))
+}
+
+/// The window's identity before a project opens: the mark and the name, without the editor's view switch.
+pub fn identity(s: &State) -> El {
+    let c = &s.theme.c;
+    pill(c).key("identity").px(12.0).gap(10.0).child(icon(&icons::MARK, 16.0).color(c.ink)).child(text("Kelvin").font(ty::LABEL_STRONG).color(c.ink))
 }

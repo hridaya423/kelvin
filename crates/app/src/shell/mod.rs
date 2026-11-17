@@ -893,7 +893,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(stage::view(s));
     let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if manager.is_some() {
-        root = root.child(hud::identity(s).pin(Some(e), Some(e), None, None)).child(hud::search_trigger(s).pin(None, Some(e), Some(e), None)).children(manager);
+        let identity = if s.engine.is_some() { hud::identity(s) } else { crate::project_manager::identity(s) };
+        root = root.child(identity.pin(Some(e), Some(e), None, None)).child(hud::search_trigger(s).pin(None, Some(e), Some(e), None)).children(manager);
     } else if s.ui.panels {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))

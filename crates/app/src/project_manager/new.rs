@@ -83,6 +83,7 @@ fn template_row(s: &State, i: usize, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .role("option")
         .label(t.title.clone())
+        .help(t.title.clone())
         .on_press(move |s: &mut State| {
             s.manager.template = Some(i);
             s.manager.form_error = None;
@@ -151,7 +152,7 @@ pub fn pane(s: &State, height: f32) -> El {
     let rows = col().key("templates").growth(GrowthSpec::default()).virtual_rows(
         count,
         space::ROW_H,
-        |s: &State, i| format!("template-{i}").into(),
+        |_: &State, i| format!("template-{i}").into(),
         |s: &State, i| template_row(s, i, &s.theme.c),
     );
     let list = col()
@@ -186,6 +187,8 @@ pub fn pane(s: &State, height: f32) -> El {
         .label("Folder")
         .single_line()
         .grow(1.0)
+        .shrink()
+        .min_w(0.0)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.manager.folder);
     let browse = button("browse-folder", "Browse\u{2026}", false, c).on_press(|s: &mut State| super::ask_folder(s));
@@ -194,17 +197,22 @@ pub fn pane(s: &State, height: f32) -> El {
         .key("new-form")
         .grow(1.0)
         .shrink()
+        .min_w(0.0)
         .padding(20.0)
         .gap(16.0)
         .child(details(s, c))
         .child(el().h(0.5).fill(c.rule))
         .child(field("Project name", well(c).child(name), c))
-        .child(field("Folder", row().gap(8.0).child(well(c).grow(1.0).child(folder)).child(browse), c))
+        .child(field("Folder", row().gap(8.0).child(well(c).grow(1.0).shrink().min_w(0.0).child(folder)).child(browse), c))
         .child(checkbox(s.manager.new_folder, "Create a new folder for the project", c))
-        .child(location(s, c))
         .children(error)
-        .child(spacer())
-        .child(row().justify_end().child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))));
+        .child(
+            row().gap(12.0)
+                .items_center()
+                .child(location(s, c).shrink().min_w(0.0))
+                .child(spacer())
+                .child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))),
+        );
     face(row(), "pane-new").key("pane-new").h(height).child(list).child(form)
 }
 

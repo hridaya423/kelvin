@@ -227,16 +227,7 @@ impl Text {
 
     /// `PCB_TEXT::GetDrawRotation`.
     pub fn draw_rotation(&self, frame: Option<&FpFrame>) -> EdaAngle {
-        let mut rotation = self.base.angle;
-        if frame.is_some() && self.base.keep_upright {
-            while rotation > ANGLE_90 {
-                rotation = rotation - ANGLE_180;
-            }
-            while rotation <= -ANGLE_90 {
-                rotation = rotation + ANGLE_180;
-            }
-        }
-        rotation
+        super::text_polygons::draw_rotation(&self.base, frame.is_some())
     }
 }
 

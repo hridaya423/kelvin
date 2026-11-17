@@ -50,6 +50,8 @@ Where the time goes, against the plan's 500 ms target for the largest board:
 
 The small board meets the target except for GPU init: 81 ms of engine and scenes.
 
+Release build of `655697f` (after the `dev` merge), second run of each board, while a `cargo test` build ran beside it: `pic_programmer` engine 23 ms, sheet scene 37 ms, board scene 14 ms, connectivity 55 ms, first full frame 757 ms; jetson 1,582 / 41 / 3,974 / 6,118 ms, first full frame 8,947 ms; vme-wren 3,773 / 64 / 7,215 / 24,386 ms, first full frame 26,828 ms.
+
 After the Windows restart at 16:27 the first opens read from a cold disk cache: `Engine::open` took 1,610 ms on `pic_programmer` and 12,088 ms on `royalblue54L_feather` (it reads KiCad's stock library folders through `KICAD_CLI`), against 21 to 24 ms and 51 ms on the next runs.
 
 ### Frame time
@@ -150,6 +152,8 @@ Board gate (`gate.sh`): `gate-<board>-<palette>-z<level>.png` for `pic_programme
 
 Palette review (`board.sh`): `board-<board>-{before,after}-{fit,closeup}.png` for `pic_programmer`, `jetson-agx-thor-baseboard` and `vme-wren` (debug build, before the free-area fit).
 
+Slice 1 (release build of `655697f`, after the `dev` merge): `board-<board>-slice1-{fit,closeup}.png` for `pic_programmer`, `jetson-agx-thor-baseboard` and `vme-wren`; `schematic-pic_programmer-1x.png` and `schematic-royalblue54L_feather-1x.png` (mod+2, root sheet at fit); every `feather-<scene>-{1x,2x}.png` above; `strip-open.png` (a frame every 0.067 s: the opening notice to 0.27 s, then the canvas fades in: board-region red mean 12, 64, 99, 106 at 0.27, 0.33, 0.40, 0.47 s) and `strip-erc.png`.
+
 Strips (`strip.sh`, frames every 0.4 s unless noted, 4 per row):
 
 | Strip | Project | Shows |
@@ -240,6 +244,9 @@ Slice 2, in the orchestrator's order: DRC in the checks panel with markers on th
 - `--tree` of the default scene and `cargo test -p kelvin-app -j 4`.
 
 Open items, each with its reason:
+
+- The toast can still cover the violation detail when a tall inspector sits above the checks panel (`strip-erc.png`, last frames). The split of the right column (`checks::floor`, `inspector::view`) reads the heights of the last layout; a travel's commit is the last one, so the view does not run again with the new detail height. Slice 2 computes the split from row counts.
+- The inspector's scroll can cut its last row against the read-only note (`feather-selection-1x.png`): its height is not a whole number of rows.
 
 - A proposal that changes only board items shows the card but no ghost: the ghost draws on the sheet canvas only (`Engine::preview_batch_with` gives the proposed design; the board needs a second `BoardScene` built from it, which costs seconds on a large board).
 - No net hover: `Scene::hit_test` is linear over all primitives; net highlight on a key replaces it (Decisions). A hover needs a spatial index in `kelvin-render`.

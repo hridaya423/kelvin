@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_viewer/eda_3d_viewer_settings.cpp.
 
+use serde_json::Value;
 use crate::settings_struct;
 use super::color4d::Color4d;
 use super::params::{Param, ParamEnum};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{at_mut, erase, JsonSettings, SettingsLoc};
+use crate::project::json;
 
 settings_struct! {
     pub struct Eda3dViewerSettings {
@@ -132,5 +135,97 @@ settings_struct! {
         param render_show_user43: bool = Param::new("render.show_user43", false),
         param render_show_user44: bool = Param::new("render.show_user44", false),
         param render_show_user45: bool = Param::new("render.show_user45", false),
+        param layer_presets: Value = Param::new("layer_presets", serde_json::json!([])),
     }
+}
+
+pub const VIEWER_3D_SCHEMA_VERSION: i32 = 4;
+
+pub fn new_eda_3d_viewer_settings() -> JsonSettings<Eda3dViewerSettings> {
+    let mut settings = JsonSettings::new("3d_viewer", SettingsLoc::User, VIEWER_3D_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_drop_colors);
+    settings.register_migration(1, 2, migrate_opengl_copper_thickness);
+    settings.register_migration(2, 3, migrate_split_layer_visibility);
+    settings.register_migration(3, 4, migrate_preset_color_names);
+    settings
+}
+
+fn migrate_drop_colors(internals: &mut Value) -> bool {
+    erase(internals, "colors");
+    true
+}
+
+fn migrate_opengl_copper_thickness(internals: &mut Value) -> bool {
+    json::set(internals, "render.opengl_copper_thickness", Value::Bool(false));
+    true
+}
+
+fn migrate_split_layer_visibility(internals: &mut Value) -> bool {
+    let splits = [
+        ("render.show_copper", &["render.show_copper_top", "render.show_copper_bottom"][..]),
+        ("render.show_silkscreen", &["render.show_silkscreen_top", "render.show_silkscreen_bottom"][..]),
+        ("render.show_soldermask", &["render.show_soldermask_top", "render.show_soldermask_bottom"][..]),
+        ("render.show_comments", &["render.show_drawings"][..]),
+        ("render.show_eco", &["render.show_eco1", "render.show_eco2"][..]),
+    ];
+    for (old, new) in splits {
+        if let Some(shown) = json::at(internals, old).and_then(Value::as_bool) {
+            for path in new {
+                json::set(internals, path, Value::Bool(shown));
+            }
+        }
+    }
+    true
+}
+
+fn legacy_color_name(layer: i64) -> &'static str {
+    match layer {
+        142 => "fp_values",
+        143 => "fp_references",
+        130 => "fp_text",
+        466 => "background_bottom",
+        467 => "background_top",
+        468 => "board",
+        469 => "copper",
+        470 => "copper_bottom",
+        471 => "silkscreen_bottom",
+        472 => "silkscreen_top",
+        473 => "soldermask_bottom",
+        474 => "soldermask_top",
+        475 => "solderpaste",
+        476 => "adhesive",
+        477 => "user_comments",
+        478 => "user_drawings",
+        479 => "user_eco1",
+        480 => "user_eco2",
+        481 => "th_models",
+        482 => "smd_models",
+        483 => "virtual_models",
+        484 => "non_pos_file_models",
+        485 => "dnp_models",
+        486 => "3d_navigator",
+        487 => "bounding_boxes",
+        488 => "off_board_silk",
+        _ => "",
+    }
+}
+
+fn migrate_preset_color_names(internals: &mut Value) -> bool {
+    let Some(presets) = at_mut(internals, "layer_presets").and_then(Value::as_array_mut) else {
+        return true;
+    };
+    for preset in presets.iter_mut() {
+        if let Some(colors) = preset.get_mut("colors").and_then(Value::as_array_mut) {
+            for color in colors.iter_mut() {
+                if let Some(layer) = color.get("layer").and_then(Value::as_i64) {
+                    color["layer"] = Value::String(legacy_color_name(layer).to_string());
+                }
+            }
+        }
+        if let Some(layers) = preset.get("layers").and_then(Value::as_array) {
+            let mapped: Vec<Value> = layers.iter().filter_map(Value::as_i64).map(|layer| Value::String(legacy_color_name(layer).to_string())).collect();
+            preset["layers"] = Value::Array(mapped);
+        }
+    }
+    true
 }

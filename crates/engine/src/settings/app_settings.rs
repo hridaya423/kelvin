@@ -4,7 +4,9 @@ use serde_json::Value;
 
 use super::app_settings_params::AppSettingsParams;
 use super::grid_settings::Grid;
-use super::params::{Param, Params, Prefixed, Spec};
+use super::json_settings::erase;
+use super::params::{Param, ParamValue, Params, Prefixed, Spec};
+use crate::project::json;
 
 pub const EDA_UNITS_MM: i32 = 1;
 pub const EDA_UNITS_MILS: i32 = 5;
@@ -342,4 +344,21 @@ impl Params for AppSettingsBase {
         self.params.clear_unknown_key_paths(prefix, out);
         self.window.clear_unknown_key_paths(prefix, out);
     }
+}
+
+pub fn migrate_fix_lib_tree_column_width(internals: &mut Value) -> bool {
+    if let Some(width) = json::at(internals, "lib_tree.column_width").and_then(i32::from_json) {
+        if width < 150 {
+            json::set(internals, "lib_tree.column_width", Value::from(300));
+        }
+    }
+    true
+}
+
+pub fn migrate_lib_tree_width(internals: &mut Value) -> bool {
+    if let Some(width) = json::at(internals, "lib_tree.column_width").and_then(i32::from_json) {
+        json::set(internals, "lib_tree.column_widths", serde_json::json!({ "Item": width }));
+        erase(internals, "lib_tree.column_width");
+    }
+    true
 }

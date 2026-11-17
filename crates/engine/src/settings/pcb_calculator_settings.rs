@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 pcb_calculator/pcb_calculator_settings.cpp.
 
+use std::collections::BTreeMap;
 use crate::settings_struct;
 use super::params::{Param};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct PcbCalculatorSettings {
@@ -85,5 +87,39 @@ settings_struct! {
         param via_size_pulse_rise_time: String = Param::new("via_size.pulse_rise_time", "1".to_string()),
         param corrosion_table_threshold_voltage: String = Param::new("corrosion_table.threshold_voltage", "0".to_string()),
         param corrosion_table_show_symbols: bool = Param::new("corrosion_table.show_symbols", true),
+        param attenuators_att_pi_attenuation: f64 = Param::new("attenuators.att_pi.attenuation", 6.0),
+        param attenuators_att_pi_zin: f64 = Param::new("attenuators.att_pi.zin", 50.0),
+        param attenuators_att_pi_zout: f64 = Param::new("attenuators.att_pi.zout", 50.0),
+        param attenuators_att_tee_attenuation: f64 = Param::new("attenuators.att_tee.attenuation", 6.0),
+        param attenuators_att_tee_zin: f64 = Param::new("attenuators.att_tee.zin", 50.0),
+        param attenuators_att_tee_zout: f64 = Param::new("attenuators.att_tee.zout", 50.0),
+        param attenuators_att_bridge_attenuation: f64 = Param::new("attenuators.att_bridge.attenuation", 6.0),
+        param attenuators_att_bridge_zin: f64 = Param::new("attenuators.att_bridge.zin", 50.0),
+        param attenuators_att_bridge_zout: f64 = Param::new("attenuators.att_bridge.zout", 50.0),
+        param attenuators_att_splitter_attenuation: f64 = Param::new("attenuators.att_splitter.attenuation", 6.0),
+        param attenuators_att_splitter_zin: f64 = Param::new("attenuators.att_splitter.zin", 50.0),
+        param attenuators_att_splitter_zout: f64 = Param::new("attenuators.att_splitter.zout", 50.0),
+        param trans_line_micro_strip_values: BTreeMap<String, f64> = Param::new("trans_line.MicroStrip.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_micro_strip_units: BTreeMap<String, i32> = Param::new("trans_line.MicroStrip.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_co_planar_values: BTreeMap<String, f64> = Param::new("trans_line.CoPlanar.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_co_planar_units: BTreeMap<String, i32> = Param::new("trans_line.CoPlanar.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_gr_co_planar_values: BTreeMap<String, f64> = Param::new("trans_line.GrCoPlanar.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_gr_co_planar_units: BTreeMap<String, i32> = Param::new("trans_line.GrCoPlanar.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_rect_wave_guide_values: BTreeMap<String, f64> = Param::new("trans_line.RectWaveGuide.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_rect_wave_guide_units: BTreeMap<String, i32> = Param::new("trans_line.RectWaveGuide.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_coax_values: BTreeMap<String, f64> = Param::new("trans_line.Coax.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_coax_units: BTreeMap<String, i32> = Param::new("trans_line.Coax.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_coupled_micro_strip_values: BTreeMap<String, f64> = Param::new("trans_line.Coupled_MicroStrip.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_coupled_micro_strip_units: BTreeMap<String, i32> = Param::new("trans_line.Coupled_MicroStrip.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_strip_line_values: BTreeMap<String, f64> = Param::new("trans_line.StripLine.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_strip_line_units: BTreeMap<String, i32> = Param::new("trans_line.StripLine.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
+        param trans_line_twisted_pair_values: BTreeMap<String, f64> = Param::new("trans_line.TwistedPair.values", BTreeMap::<String, f64>::new()).clear_unknown_keys(),
+        param trans_line_twisted_pair_units: BTreeMap<String, i32> = Param::new("trans_line.TwistedPair.units", BTreeMap::<String, i32>::new()).clear_unknown_keys(),
     }
+}
+
+pub const PCB_CALCULATOR_SCHEMA_VERSION: i32 = 0;
+
+pub fn new_pcb_calculator_settings() -> JsonSettings<PcbCalculatorSettings> {
+    JsonSettings::new("pcb_calculator", SettingsLoc::User, PCB_CALCULATOR_SCHEMA_VERSION)
 }

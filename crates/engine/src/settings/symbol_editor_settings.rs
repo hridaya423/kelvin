@@ -5,6 +5,8 @@ use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, lambda_json};
 use super::app_settings::AppSettingsBase;
+use super::app_settings::migrate_lib_tree_width;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct SymbolEditorSettings {
@@ -34,4 +36,12 @@ settings_struct! {
         param pin_table_crossprobe_on_selection: bool = Param::new("pin_table.crossprobe_on_selection", true),
         param selection_filter: Value = lambda_json("selection_filter", serde_json::json!({"lockedItems": false, "symbols": true, "text": true, "wires": true, "labels": true, "pins": true, "graphics": true, "images": true, "otherItems": true})),
     }
+}
+
+pub const SYMBOL_EDITOR_SCHEMA_VERSION: i32 = 1;
+
+pub fn new_symbol_editor_settings() -> JsonSettings<SymbolEditorSettings> {
+    let mut settings = JsonSettings::new("symbol_editor", SettingsLoc::User, SYMBOL_EDITOR_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_lib_tree_width);
+    settings
 }

@@ -3,6 +3,7 @@
 use crate::settings_struct;
 use super::params::{Param};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct PlEditorSettings {
@@ -15,4 +16,10 @@ settings_struct! {
         param last_custom_height: i32 = Param::new("last_custom_height", 11000),
         param last_was_portrait: bool = Param::new("last_was_portrait", false),
     }
+}
+
+pub const PL_EDITOR_SCHEMA_VERSION: i32 = 0;
+
+pub fn new_pl_editor_settings() -> JsonSettings<PlEditorSettings> {
+    JsonSettings::new("pl_editor", SettingsLoc::User, PL_EDITOR_SCHEMA_VERSION)
 }

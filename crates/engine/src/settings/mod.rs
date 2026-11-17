@@ -15,6 +15,7 @@ pub mod json_settings;
 pub mod kicad_settings;
 pub mod layer_id;
 pub mod layer_ids;
+pub mod layer_settings_utils;
 pub mod params;
 pub mod pcb_calculator_settings;
 pub mod pcbnew_settings;

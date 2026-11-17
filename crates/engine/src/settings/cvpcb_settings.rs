@@ -3,6 +3,7 @@
 use crate::settings_struct;
 use super::params::{Param};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct CvpcbSettings {
@@ -19,4 +20,10 @@ settings_struct! {
         param footprint_viewer_show_text_fill: bool = Param::new("footprint_viewer.show_text_fill", true),
         param footprint_viewer_show_graphic_fill: bool = Param::new("footprint_viewer.show_graphic_fill", true),
     }
+}
+
+pub const CVPCB_SCHEMA_VERSION: i32 = 0;
+
+pub fn new_cvpcb_settings() -> JsonSettings<CvpcbSettings> {
+    JsonSettings::new("cvpcb", SettingsLoc::User, CVPCB_SCHEMA_VERSION)
 }

@@ -404,3 +404,18 @@ impl<T: Params + Default> NestedSettings<T> {
         modified
     }
 }
+
+pub fn at_mut<'a>(root: &'a mut Value, path: &str) -> Option<&'a mut Value> {
+    path.split('.').try_fold(root, |node, key| node.get_mut(key))
+}
+
+pub fn erase(root: &mut Value, path: &str) {
+    let (parent, key) = path.rsplit_once('.').map_or((None, path), |(parent, key)| (Some(parent), key));
+    let node = match parent {
+        Some(parent) => at_mut(root, parent),
+        None => Some(root),
+    };
+    if let Some(members) = node.and_then(Value::as_object_mut) {
+        members.remove(key);
+    }
+}

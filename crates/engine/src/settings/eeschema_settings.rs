@@ -6,6 +6,8 @@ use crate::settings_struct;
 use super::color4d::Color4d;
 use super::params::{Param, ParamEnum, Point, Size, lambda_json};
 use super::app_settings::AppSettingsBase;
+use super::app_settings::{migrate_fix_lib_tree_column_width, migrate_lib_tree_width};
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct EeschemaSettings {
@@ -152,4 +154,18 @@ settings_struct! {
         param lib_view_show_pin_electrical_type: bool = Param::new("lib_view.show_pin_electrical_type", true),
         param system_last_symbol_lib_dir: String = Param::new("system.last_symbol_lib_dir", "".to_string()),
     }
+}
+
+pub const EESCHEMA_SCHEMA_VERSION: i32 = 3;
+
+pub fn new_eeschema_settings() -> JsonSettings<EeschemaSettings> {
+    let mut settings = JsonSettings::new("eeschema", SettingsLoc::User, EESCHEMA_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_bom_settings);
+    settings.register_migration(1, 2, migrate_fix_lib_tree_column_width);
+    settings.register_migration(2, 3, migrate_lib_tree_width);
+    settings
+}
+
+fn migrate_bom_settings(_internals: &mut Value) -> bool {
+    true
 }

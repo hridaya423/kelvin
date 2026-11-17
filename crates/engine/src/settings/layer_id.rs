@@ -1,6 +1,36 @@
-// Port of KiCad 10.0.8 common/layer_id.cpp.
+// Port of KiCad 10.0.8 common/layer_id.cpp and LSET::Name from common/lset.cpp.
 
 use super::layer_ids::*;
+
+pub fn lset_name(layer: i32) -> String {
+    let fixed = match layer {
+        F_CU => "F.Cu",
+        B_CU => "B.Cu",
+        B_ADHES => "B.Adhes",
+        F_ADHES => "F.Adhes",
+        B_PASTE => "B.Paste",
+        F_PASTE => "F.Paste",
+        B_SILKS => "B.SilkS",
+        F_SILKS => "F.SilkS",
+        B_MASK => "B.Mask",
+        F_MASK => "F.Mask",
+        DWGS_USER => "Dwgs.User",
+        CMTS_USER => "Cmts.User",
+        ECO1_USER => "Eco1.User",
+        ECO2_USER => "Eco2.User",
+        EDGE_CUTS => "Edge.Cuts",
+        MARGIN => "Margin",
+        F_CRTYD => "F.CrtYd",
+        B_CRTYD => "B.CrtYd",
+        F_FAB => "F.Fab",
+        B_FAB => "B.Fab",
+        RESCUE => "Rescue",
+        _ if layer < 0 => "UNDEFINED",
+        _ if layer & 1 == 1 => return format!("User.{}", (layer - RESCUE) / 2),
+        _ => return format!("In{}.Cu", (layer - B_CU) / 2),
+    };
+    fixed.to_string()
+}
 
 pub fn is_copper_layer(layer: i32) -> bool {
     layer & 1 == 0 && layer < PCB_LAYER_ID_COUNT && layer >= 0

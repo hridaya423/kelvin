@@ -3,6 +3,7 @@
 use crate::settings_struct;
 use super::params::{Param};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct GerbviewSettings {
@@ -25,4 +26,10 @@ settings_struct! {
         param excellon_defaults_inch_integer_len: i32 = Param::new("excellon_defaults.inch_integer_len", 2).limits(2, 6),
         param excellon_defaults_inch_mantissa_len: i32 = Param::new("excellon_defaults.inch_mantissa_len", 4).limits(2, 6),
     }
+}
+
+pub const GERBVIEW_SCHEMA_VERSION: i32 = 0;
+
+pub fn new_gerbview_settings() -> JsonSettings<GerbviewSettings> {
+    JsonSettings::new("gerbview", SettingsLoc::User, GERBVIEW_SCHEMA_VERSION)
 }

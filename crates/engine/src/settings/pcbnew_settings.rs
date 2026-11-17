@@ -4,6 +4,10 @@ use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, lambda_json};
 use super::app_settings::AppSettingsBase;
+use super::app_settings::{migrate_fix_lib_tree_column_width, migrate_lib_tree_width};
+use super::json_settings::{erase, JsonSettings, SettingsLoc};
+use crate::project::json;
+use crate::settings::params::ParamValue;
 
 settings_struct! {
     pub struct PcbnewSettings {
@@ -83,4 +87,29 @@ settings_struct! {
         param drc_crossprobe: bool = Param::new("DRC.crossprobe", true),
         param drc_scroll_on_crossprobe: bool = Param::new("DRC.scroll_on_crossprobe", true),
     }
+}
+
+pub const PCBNEW_SCHEMA_VERSION: i32 = 5;
+
+pub fn new_pcbnew_settings() -> JsonSettings<PcbnewSettings> {
+    let mut settings = JsonSettings::new("pcbnew", SettingsLoc::User, PCBNEW_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_rotation_angle);
+    settings.register_migration(1, 2, migrate_auto_fill_zones);
+    settings.register_migration(2, 3, migrate_fix_lib_tree_column_width);
+    settings.register_migration(3, 4, migrate_lib_tree_width);
+    settings.register_migration(4, 5, migrate_auto_fill_zones);
+    settings
+}
+
+fn migrate_rotation_angle(internals: &mut Value) -> bool {
+    if let Some(angle) = json::at(internals, "pcb_display.rotation_angle").and_then(i32::from_json) {
+        json::set(internals, "editing.rotation_angle", Value::from(angle));
+    }
+    erase(internals, "pcb_display.rotation_angle");
+    true
+}
+
+fn migrate_auto_fill_zones(internals: &mut Value) -> bool {
+    json::set(internals, "editing.auto_fill_zones", Value::Bool(false));
+    true
 }

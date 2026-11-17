@@ -3,6 +3,8 @@
 use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, ParamEnum, lambda_json};
+use super::json_settings::{at_mut, erase, JsonSettings, SettingsLoc};
+use crate::project::json;
 
 settings_struct! {
     pub struct CommonSettings {
@@ -85,4 +87,87 @@ settings_struct! {
         param api_enable_server: bool = Param::new("api.enable_server", false),
         param dialog_controls: Value = lambda_json("dialog.controls", serde_json::json!({})),
     }
+}
+
+pub const COMMON_SCHEMA_VERSION: i32 = 6;
+const WXK_CONTROL: i32 = 308;
+const WXK_SHIFT: i32 = 306;
+const MOUSE_DRAG_ACTION_SELECT: i32 = 0;
+const MOUSE_DRAG_ACTION_DRAG_ANY: i32 = -2;
+const BACKUP_FORMAT_ZIP: i32 = 1;
+
+pub fn new_common_settings() -> JsonSettings<CommonSettings> {
+    let mut settings = JsonSettings::new("kicad_common", SettingsLoc::User, COMMON_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_schema_0_to_1);
+    settings.register_migration(1, 2, migrate_schema_1_to_2);
+    settings.register_migration(2, 3, migrate_schema_2_to_3);
+    settings.register_migration(3, 4, migrate_schema_3_to_4);
+    settings.register_migration(4, 5, migrate_schema_4_to_5);
+    settings.register_migration(5, 6, migrate_schema_5_to_6);
+    settings
+}
+
+fn migrate_schema_0_to_1(internals: &mut Value) -> bool {
+    let mousewheel_pan = json::at(internals, "input.mousewheel_pan").and_then(Value::as_bool);
+    if mousewheel_pan.is_some() {
+        erase(internals, "input.mousewheel_pan");
+    }
+    let (horizontal_pan, pan_h, pan_v, zoom) = if mousewheel_pan == Some(true) { (true, WXK_SHIFT, 0, WXK_CONTROL) } else { (false, WXK_CONTROL, WXK_SHIFT, 0) };
+    json::set(internals, "input.horizontal_pan", Value::Bool(horizontal_pan));
+    json::set(internals, "input.scroll_modifier_pan_h", Value::from(pan_h));
+    json::set(internals, "input.scroll_modifier_pan_v", Value::from(pan_v));
+    json::set(internals, "input.scroll_modifier_zoom", Value::from(zoom));
+    true
+}
+
+fn migrate_schema_1_to_2(internals: &mut Value) -> bool {
+    let prefer_selection = json::at(internals, "input.prefer_select_to_drag").and_then(Value::as_bool);
+    if prefer_selection.is_some() {
+        erase(internals, "input.prefer_select_to_drag");
+    }
+    let action = if prefer_selection == Some(true) { MOUSE_DRAG_ACTION_SELECT } else { MOUSE_DRAG_ACTION_DRAG_ANY };
+    json::set(internals, "input.mouse_left", Value::from(action));
+    true
+}
+
+fn migrate_schema_2_to_3(_internals: &mut Value) -> bool {
+    true
+}
+
+fn shift_columns(list: &str) -> String {
+    list.split_whitespace().filter_map(|token| token.parse::<i64>().ok()).map(|column| if column >= 10 { column + 1 } else { column }.to_string()).collect::<Vec<_>>().join(" ")
+}
+
+fn migrate_schema_3_to_4(internals: &mut Value) -> bool {
+    for path in ["netclass_panel.eeschema_shown_columns", "netclass_panel.pcbnew_shown_columns"] {
+        let Some(old) = json::at(internals, path).and_then(Value::as_str).map(str::to_string) else {
+            return true;
+        };
+        json::set(internals, path, Value::String(shift_columns(&old)));
+    }
+    true
+}
+
+fn migrate_schema_4_to_5(internals: &mut Value) -> bool {
+    let Some(controls) = at_mut(internals, "dialog.controls").and_then(Value::as_object_mut) else {
+        return true;
+    };
+    for dialog in controls.values_mut() {
+        let Some(geometry) = dialog.get_mut("__geometry").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let width = geometry.get("w").and_then(Value::as_i64).unwrap_or(0);
+        let height = geometry.get("h").and_then(Value::as_i64).unwrap_or(0);
+        geometry.insert("w".to_string(), Value::from(width));
+        geometry.insert("h".to_string(), Value::from(height));
+        geometry.remove("dip");
+    }
+    true
+}
+
+fn migrate_schema_5_to_6(internals: &mut Value) -> bool {
+    if json::at(internals, "auto_backup.format").is_none() {
+        json::set(internals, "auto_backup.format", Value::from(BACKUP_FORMAT_ZIP));
+    }
+    true
 }

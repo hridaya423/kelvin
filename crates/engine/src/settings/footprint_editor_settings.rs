@@ -5,6 +5,12 @@ use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, ParamEnum, ParamScaled, lambda_json};
 use super::app_settings::AppSettingsBase;
+use super::app_settings::migrate_lib_tree_width;
+use super::json_settings::{JsonSettings, SettingsLoc};
+use super::layer_settings_utils::{migrate_to_named_render_layers, migrate_to_v9_layers};
+use super::layer_id::lset_name;
+use super::layer_ids::{RESCUE, USER_5};
+use crate::project::json;
 
 settings_struct! {
     pub struct FootprintEditorSettings {
@@ -67,4 +73,50 @@ settings_struct! {
         param design_settings_dimensions_extension_offset: i32 = Param::new("design_settings.dimensions.extension_offset", 500000),
         param editing_selection_filter: Value = lambda_json("editing.selection_filter", serde_json::json!({"lockedItems": false, "footprints": true, "text": true, "tracks": true, "vias": true, "pads": true, "graphics": true, "zones": true, "keepouts": true, "dimensions": true, "points": true, "otherItems": true})),
     }
+}
+
+pub const FOOTPRINT_EDITOR_SCHEMA_VERSION: i32 = 5;
+
+pub fn new_footprint_editor_settings() -> JsonSettings<FootprintEditorSettings> {
+    let mut settings = JsonSettings::new("fpedit", SettingsLoc::User, FOOTPRINT_EDITOR_SCHEMA_VERSION);
+    settings.register_migration(0, 1, migrate_footprint_theme);
+    settings.register_migration(1, 2, migrate_lib_tree_width);
+    settings.register_migration(2, 3, |internals| migrate_layer_presets(internals, migrate_to_v9_layers));
+    settings.register_migration(3, 4, |internals| migrate_layer_presets(internals, migrate_to_named_render_layers));
+    settings.register_migration(4, 5, migrate_default_text_item_layers);
+    settings
+}
+
+fn migrate_footprint_theme(_internals: &mut Value) -> bool {
+    true
+}
+
+fn migrate_layer_presets(internals: &mut Value, migrate: fn(&mut Value)) -> bool {
+    if let Some(presets) = super::json_settings::at_mut(internals, "pcb_display.layer_presets").and_then(Value::as_array_mut) {
+        presets.iter_mut().for_each(migrate);
+    }
+    true
+}
+
+fn default_text_items() -> Value {
+    serde_json::json!([["REF**", true, "F.SilkS"], ["", true, "F.Fab"], ["${REFERENCE}", true, "F.Fab"]])
+}
+
+fn migrate_default_text_item_layers(internals: &mut Value) -> bool {
+    let Some(defaults) = super::json_settings::at_mut(internals, "design_settings.default_footprint_text_items").and_then(Value::as_array_mut) else {
+        return true;
+    };
+    let mut reset = false;
+    for entry in defaults.iter_mut() {
+        let layer = entry.get(2).and_then(Value::as_i64).map(|layer| layer as i32);
+        match layer {
+            Some(layer) if layer == RESCUE || layer >= USER_5 => reset = true,
+            Some(layer) => entry[2] = Value::String(lset_name(layer)),
+            None => {}
+        }
+    }
+    if reset {
+        json::set(internals, "design_settings.default_footprint_text_items", default_text_items());
+    }
+    true
 }

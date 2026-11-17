@@ -4,6 +4,7 @@ use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, Point, Size, lambda_json};
 use super::app_settings::AppSettingsBase;
+use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct KicadSettings {
@@ -30,4 +31,10 @@ settings_struct! {
         param pcm_lib_prefix: String = Param::new("pcm.lib_prefix", "PCM_".to_string()),
         param pcm_last_selected_repo_id: String = Param::new("pcm.last_selected_repo_id", "".to_string()),
     }
+}
+
+pub const KICAD_SCHEMA_VERSION: i32 = 0;
+
+pub fn new_kicad_settings() -> JsonSettings<KicadSettings> {
+    JsonSettings::new("kicad", SettingsLoc::User, KICAD_SCHEMA_VERSION)
 }

@@ -1,0 +1,289 @@
+// Port of KiCad 10.0.8 common/eda_shape.cpp (makeEffectiveShapes, getBoundingBox, computeArcBBox, GetRadius, getCenter, GetRectCorners) and pcbnew/pcb_shape.cpp (GetConnectionPoints, GetEffectiveShape, GetWidth).
+
+use std::collections::BTreeSet;
+
+use crate::font::bezier;
+use crate::geom::box2::Box2I;
+use crate::geom::eda_angle::EdaAngle as GeomAngle;
+use crate::geom::roundrect::RoundRect;
+use crate::geom::shape::Shape as GeomShape;
+use crate::geom::shape_arc::ShapeArc;
+use crate::geom::shape_circle::ShapeCircle;
+use crate::geom::shape_compound::ShapeCompound;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_rect::ShapeRect;
+use crate::geom::shape_segment::ShapeSegment;
+use crate::geom::shape_simple::ShapeSimple;
+use crate::geom::util::ki_round;
+use crate::geom::{V2, V2D};
+
+use super::polyline::LineChain;
+use super::shape::{EdaShape, FillType, Shape, ShapeType};
+use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
+
+pub fn geom_angle(angle: EdaAngle) -> GeomAngle {
+    GeomAngle::degrees(angle.0)
+}
+
+/// The points of a file polyline as a kimath chain. Connectivity reads only the vertices.
+pub fn geom_chain(chain: &LineChain) -> ShapeLineChain {
+    ShapeLineChain::from_points(&chain.points, chain.closed)
+}
+
+impl EdaShape {
+    /// `PCB_SHAPE::GetWidth`: a negative stroke width reads as 0.
+    pub fn width(&self) -> i32 {
+        self.stroke.width.max(0)
+    }
+
+    pub fn is_solid_fill(&self) -> bool {
+        matches!(self.fill, FillType::FilledShape | FillType::FilledWithColor | FillType::FilledWithBgBodyColor)
+    }
+
+    pub fn is_hatched_fill(&self) -> bool {
+        matches!(self.fill, FillType::Hatch | FillType::ReverseHatch | FillType::CrossHatch)
+    }
+
+    /// `EDA_SHAPE::GetRadius`.
+    pub fn radius(&self) -> i32 {
+        let mut radius = match self.shape {
+            ShapeType::Arc => self.arc_center.distance(self.start),
+            ShapeType::Circle => self.start.distance(self.end),
+            _ => 0.0,
+        };
+        if radius > i32::MAX as f64 / 2.0 {
+            radius = i32::MAX as f64 / 2.0;
+        }
+        ki_round(radius).max(1)
+    }
+
+    /// `EDA_SHAPE::getCenter`.
+    pub fn shape_center(&self, max_error: i32) -> V2 {
+        match self.shape {
+            ShapeType::Arc => self.arc_center,
+            ShapeType::Circle => self.start,
+            ShapeType::Segment => (self.start + self.end) / 2.0,
+            ShapeType::Poly | ShapeType::Rectangle | ShapeType::Bezier => self.bounding_box(max_error).centre(),
+        }
+    }
+
+    pub fn rect_corners(&self) -> [V2; 4] {
+        let (top_left, bot_right) = (self.start, self.end);
+        [top_left, V2::new(bot_right.x, top_left.y), bot_right, V2::new(top_left.x, bot_right.y)]
+    }
+
+    /// `EDA_SHAPE::buildBezierToSegmentsPointsList`.
+    pub fn bezier_points(&self, max_error: i32) -> Vec<V2> {
+        let control = [self.start, self.bezier_c1, self.bezier_c2, self.end]
+            .iter()
+            .map(|p| V2D::new(p.x as f64, p.y as f64))
+            .collect();
+        bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
+    }
+
+    /// `EDA_SHAPE::getBoundingBox`. A Bezier uses the curve points that `max_error` gives.
+    pub fn bounding_box(&self, max_error: i32) -> Box2I {
+        let mut bbox = Box2I::default();
+        match self.shape {
+            ShapeType::Rectangle => {
+                for pt in self.rect_corners() {
+                    bbox.merge_point(pt);
+                }
+            }
+            ShapeType::Segment => {
+                bbox.set_origin(self.start);
+                bbox.set_end(self.end);
+            }
+            ShapeType::Circle => {
+                bbox.set_origin(self.start);
+                bbox.inflate_by(self.radius());
+            }
+            ShapeType::Arc => self.compute_arc_bbox(&mut bbox),
+            ShapeType::Poly => {
+                for pt in self.poly.iter().flatten().flat_map(|chain| chain.points.iter()) {
+                    bbox.merge_point(*pt);
+                }
+            }
+            ShapeType::Bezier => {
+                for pt in self.bezier_points(max_error) {
+                    bbox.merge_point(pt);
+                }
+            }
+        }
+        bbox.inflate_by(self.width().max(0) / 2);
+        bbox.normalize();
+        bbox
+    }
+
+    fn compute_arc_bbox(&self, bbox: &mut Box2I) {
+        bbox.set_origin(self.start);
+        bbox.merge_point(self.end);
+        if self.is_any_fill() {
+            bbox.merge_point(self.arc_center);
+        }
+        let radius = self.radius();
+        let (mut t1, mut t2) = self.arc_angles();
+        t1.normalize();
+        t2.normalize();
+        let c = self.arc_center;
+        let right = V2::new(c.x + radius, c.y);
+        let down = V2::new(c.x, c.y + radius);
+        let left = V2::new(c.x - radius, c.y);
+        let up = V2::new(c.x, c.y - radius);
+        if t2 > t1 {
+            if t1 < ANGLE_0 && t2 > ANGLE_0 {
+                bbox.merge_point(right);
+            }
+            if t1 < ANGLE_90 && t2 > ANGLE_90 {
+                bbox.merge_point(down);
+            }
+            if t1 < ANGLE_180 && t2 > ANGLE_180 {
+                bbox.merge_point(left);
+            }
+            if t1 < ANGLE_270 && t2 > ANGLE_270 {
+                bbox.merge_point(up);
+            }
+        } else {
+            if t1 < ANGLE_0 || t2 > ANGLE_0 {
+                bbox.merge_point(right);
+            }
+            if t1 < ANGLE_90 || t2 > ANGLE_90 {
+                bbox.merge_point(down);
+            }
+            if t1 < ANGLE_180 || t2 > ANGLE_180 {
+                bbox.merge_point(left);
+            }
+            if t1 < ANGLE_270 || t2 > ANGLE_270 {
+                bbox.merge_point(up);
+            }
+        }
+    }
+
+    /// `EDA_SHAPE::makeEffectiveShapes( aEdgeOnly, false, false )`.
+    pub fn make_effective_shapes(&self, edge_only: bool, proxy: bool, max_error: i32) -> Vec<GeomShape> {
+        let mut shapes = Vec::new();
+        let width = self.width();
+        let solid_fill = !edge_only && (self.is_solid_fill() || self.is_hatched_fill() || proxy);
+        match self.shape {
+            ShapeType::Arc => {
+                shapes.push(GeomShape::Arc(ShapeArc::from_center(
+                    self.arc_center,
+                    self.start,
+                    geom_angle(self.arc_angle()),
+                    width,
+                )));
+            }
+            ShapeType::Segment => shapes.push(GeomShape::Segment(ShapeSegment::new(self.start, self.end, width))),
+            ShapeType::Rectangle if self.corner_radius > 0 => {
+                let rect = ShapeRect::from_pos_size(self.start, self.end.x - self.start.x, self.end.y - self.start.y);
+                let rr = RoundRect::new(rect, self.corner_radius, false);
+                let mut poly = ShapePolySet::new();
+                rr.transform_to_polygon(&mut poly, max_error);
+                let outline = poly.coutline(0).clone();
+                if solid_fill {
+                    shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&outline)));
+                }
+                if width > 0 || !solid_fill {
+                    let mut arcs_handled = BTreeSet::new();
+                    for ii in 0..outline.segment_count() {
+                        if outline.is_arc_segment(ii as usize) {
+                            let arc_index = outline.arc_index(ii as usize) as usize;
+                            if arcs_handled.insert(arc_index) {
+                                shapes.push(GeomShape::Arc(ShapeArc::with_width(outline.arc(arc_index), width)));
+                            }
+                        } else {
+                            shapes.push(GeomShape::Segment(ShapeSegment::from_seg(outline.csegment(ii), width)));
+                        }
+                    }
+                }
+            }
+            ShapeType::Rectangle => {
+                let pts = self.rect_corners();
+                if solid_fill {
+                    shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&pts, true))));
+                }
+                if width > 0 || !solid_fill {
+                    for i in 0..4 {
+                        shapes.push(GeomShape::Segment(ShapeSegment::new(pts[i], pts[(i + 1) % 4], width)));
+                    }
+                }
+            }
+            ShapeType::Circle => {
+                let center = self.shape_center(max_error);
+                if solid_fill {
+                    shapes.push(GeomShape::Circle(ShapeCircle::new(center, self.radius())));
+                }
+                if width > 0 || !solid_fill {
+                    shapes.push(GeomShape::Arc(ShapeArc::from_center(center, self.end, GeomAngle::degrees(360.0), width)));
+                }
+            }
+            ShapeType::Bezier => {
+                let points = self.bezier_points(max_error);
+                for pair in points.windows(2) {
+                    shapes.push(GeomShape::Segment(ShapeSegment::new(pair[0], pair[1], width)));
+                }
+            }
+            ShapeType::Poly => {
+                for polygon in &self.poly {
+                    let Some(outline) = polygon.first() else { continue };
+                    let l = geom_chain(outline);
+                    if solid_fill {
+                        shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&l)));
+                    }
+                    if width > 0 || !self.is_solid_fill() || edge_only {
+                        for jj in 0..l.segment_count() {
+                            shapes.push(GeomShape::Segment(ShapeSegment::from_seg(l.csegment(jj), width)));
+                        }
+                    }
+                }
+            }
+        }
+        shapes
+    }
+
+    fn arc_angles(&self) -> (EdaAngle, EdaAngle) {
+        let c = self.shape_center_simple();
+        let start = EdaAngle::from_vector((self.start.x - c.x) as f64, (self.start.y - c.y) as f64);
+        let mut end = EdaAngle::from_vector((self.end.x - c.x) as f64, (self.end.y - c.y) as f64);
+        if end == start {
+            end = start + super::trigo::ANGLE_360;
+        }
+        while end < start {
+            end = end + super::trigo::ANGLE_360;
+        }
+        (start, end)
+    }
+
+    fn shape_center_simple(&self) -> V2 {
+        match self.shape {
+            ShapeType::Arc => self.arc_center,
+            _ => self.start,
+        }
+    }
+}
+
+impl Shape {
+    /// `PCB_SHAPE::GetConnectionPoints`.
+    pub fn connection_points(&self, max_error: i32) -> Vec<V2> {
+        let s = &self.base;
+        if s.is_solid_fill() {
+            return vec![s.shape_center(max_error)];
+        }
+        match s.shape {
+            ShapeType::Circle => {
+                let (c, r) = (s.shape_center(max_error), s.radius());
+                vec![V2::new(c.x, c.y + r), V2::new(c.x + r, c.y), V2::new(c.x, c.y - r), V2::new(c.x - r, c.y)]
+            }
+            ShapeType::Arc => vec![s.arc_mid(), s.start, s.end],
+            ShapeType::Segment | ShapeType::Bezier => vec![s.start, s.end],
+            ShapeType::Poly => s.poly.iter().flatten().flat_map(|chain| chain.points.iter().copied()).collect(),
+            ShapeType::Rectangle => s.rect_corners().to_vec(),
+        }
+    }
+
+    /// `PCB_SHAPE::GetEffectiveShape`.
+    pub fn effective_shape(&self, max_error: i32) -> ShapeCompound {
+        ShapeCompound::from_shapes(self.base.make_effective_shapes(false, false, max_error))
+    }
+}

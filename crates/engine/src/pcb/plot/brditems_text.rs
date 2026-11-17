@@ -10,6 +10,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
+use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::PolySet;
 use crate::pcb::text::{EdaText, FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text};
@@ -28,11 +29,22 @@ pub fn poly_set(poly: &PolySet) -> ShapePolySet {
     let mut out = ShapePolySet::new();
     for polygon in poly {
         let Some(outline) = polygon.first() else { continue };
-        out.add_outline(&closed_chain(&outline.points));
+        out.add_outline(&parsed_chain(outline));
         let index = out.outline_count() - 1;
         for hole in &polygon[1..] {
-            out.add_hole(&closed_chain(&hole.points), index);
+            out.add_hole(&parsed_chain(hole), index);
         }
+    }
+    out
+}
+
+/// A file polyline as the parser builds it: points appended to a chain that is already closed, so a closing
+/// point equal to the first one stays.
+fn parsed_chain(chain: &LineChain) -> ShapeLineChain {
+    let mut out = ShapeLineChain::new();
+    out.set_closed(chain.closed);
+    for &point in &chain.points {
+        out.append(point, false);
     }
     out
 }

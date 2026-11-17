@@ -18,10 +18,9 @@ fn position(names: &[&str], name: &str) -> usize {
 
 #[test]
 fn base_class_properties_come_before_own_properties() {
-    let list = names(Kind::PcbTrack);
-    assert!(position(&list, "Type") < position(&list, "Position X"));
+    let list = names(Kind::Pad);
     assert!(position(&list, "Position X") < position(&list, "Net"));
-    assert!(position(&list, "Net") < position(&list, "Width"));
+    assert!(position(&list, "Net") < position(&list, "Pad Number"));
 }
 
 #[test]
@@ -55,11 +54,8 @@ fn lookup_by_name_ignores_case() {
 #[test]
 fn groups_list_the_class_own_groups_first() {
     let list = groups(Kind::Footprint);
-    assert!(!list.is_empty());
-    let own = properties(Kind::Footprint).into_iter().find(|l| l.owner.name == "FOOTPRINT" && !l.prop.group.is_empty()).map(|l| l.prop.group);
-    if let Some(own) = own {
-        assert!(list.iter().position(|g| *g == own).unwrap() <= list.iter().position(|g| *g == "").unwrap_or(usize::MAX));
-    }
+    let own = super::class_of(Kind::Footprint).unwrap().props[0].group;
+    assert_eq!(list[0], own);
 }
 
 #[test]

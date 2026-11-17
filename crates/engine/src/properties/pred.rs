@@ -33,7 +33,7 @@ pub mod board_item {
     use super::*;
 
     pub fn is_not_footprint_holder(cx: &Cx, _: &ItemRef) -> bool {
-        cx.has_board && !cx.footprint_holder
+        !(cx.has_board && cx.footprint_holder)
     }
 }
 

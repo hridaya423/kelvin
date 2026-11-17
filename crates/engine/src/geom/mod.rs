@@ -14,6 +14,7 @@ pub mod ellipse;
 pub mod geometry_utils;
 pub mod half_line;
 pub mod line;
+pub mod matrix3x3;
 pub mod mmh3_hash;
 pub mod oval;
 pub mod point_types;
@@ -38,6 +39,7 @@ pub mod stl_sort;
 pub mod trigo;
 pub mod util;
 pub mod vector2d;
+pub mod vector3;
 pub mod vector_utils;
 pub mod vertex_set;
 

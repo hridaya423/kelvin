@@ -60,14 +60,12 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.GetBoardEditorAppearanceSettings",
     "kiapi.board.commands.SetBoardEditorAppearanceSettings",
     "kiapi.board.commands.InjectDrcError",
-    "kiapi.common.commands.GetVariants",
     "kiapi.common.commands.AddVariant",
     "kiapi.common.commands.DeleteVariant",
     "kiapi.common.commands.RenameVariant",
     "kiapi.common.commands.CopyVariant",
     "kiapi.common.commands.SetVariantDescription",
     "kiapi.common.commands.SetCurrentVariant",
-    "kiapi.common.commands.GetCurrentVariant",
     "kiapi.common.commands.HitTest",
 ];
 
@@ -99,6 +97,8 @@ impl PcbHandler {
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
+            "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),
+            "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
             "kiapi.board.commands.GetBoardEnabledLayers" => {

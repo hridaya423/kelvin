@@ -182,6 +182,22 @@ impl PcbHandler {
         })
     }
 
+    /// `handleGetVariants`: the variant names in the board's order, each with `GetVariantDescription`.
+    pub(super) fn handle_get_variants(&self, engine: &Engine, request: &cmd::GetVariants) -> Result<cmd::VariantsResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let (_, board) = board(engine);
+        let variants =
+            board.variants.iter().map(|variant| ct::DesignVariant { name: variant.name.clone(), description: variant.description.clone() }).collect();
+        Ok(cmd::VariantsResponse { document: request.document.clone(), variants })
+    }
+
+    /// `handleGetCurrentVariant`. The engine keeps no current variant, so the answer is KiCad's for a board just
+    /// opened: none.
+    pub(super) fn handle_get_current_variant(&self, engine: &Engine, request: &cmd::GetCurrentVariant) -> Result<cmd::CurrentVariantResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        Ok(cmd::CurrentVariantResponse { name: None })
+    }
+
     /// `handleSaveDocument`. The engine writes the documents that changed; KiCad's `SaveBoard` also rewrites an
     /// unchanged board.
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {

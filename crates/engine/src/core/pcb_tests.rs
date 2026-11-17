@@ -12,14 +12,14 @@ use super::pcb_item::{BoardItem, move_item, position};
 use super::pcb_transform::{FlipContext, flip_item, refusal, rotate_item};
 use super::*;
 
-const FOOTPRINT: &str = "cccccccc-0000-4000-8000-000000000001";
-const PAD: &str = "cccccccc-0000-4000-8000-000000000002";
+pub(super) const FOOTPRINT: &str = "cccccccc-0000-4000-8000-000000000001";
+pub(super) const PAD: &str = "cccccccc-0000-4000-8000-000000000002";
 
 pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-fn footprint(pads: &str) -> String {
+pub(super) fn footprint(pads: &str) -> String {
     format!(
         "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) \
          (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000004\") (effects (font (size 1 1) (thickness 0.15)))) \

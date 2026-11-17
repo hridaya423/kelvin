@@ -102,7 +102,7 @@ struct Run {
 
 fn new_shape(kind: ShapeType, source: &Shape) -> Shape {
     let mut shape = Shape::new(kind);
-    shape.base.stroke.width = source.base.stroke.width;
+    shape.base.stroke.width = source.base.width();
     shape.set_layer(source.layer);
     shape.locked = source.locked;
     shape

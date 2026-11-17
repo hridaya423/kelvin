@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_align, pcb_create, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_group, pcb_item, pcb_modify_lines, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create, sch_item};
+use super::{CommandError, pcb_align, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_group, pcb_item, pcb_modify_lines, pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -87,6 +87,10 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,
     pcb_modify_lines::EXTEND_LINES,
+    pcb_polygon_boolean::MERGE_POLYGONS,
+    pcb_polygon_boolean::SUBTRACT_POLYGONS,
+    pcb_polygon_boolean::INTERSECT_POLYGONS,
+    pcb_delete::DELETE,
     pcb_create::PLACE_FOOTPRINT,
     pcb_via::ADD_VIA,
     pcb_draw::ADD_LINE,

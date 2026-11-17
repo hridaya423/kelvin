@@ -32,17 +32,17 @@ pub(super) const HEAL_SHAPES: CommandDef = CommandDef {
 
 /// A graphic shape and the top-level item that holds it: itself, or its footprint.
 fn find_shape(design: &Design, id: Kiid) -> Option<(Kiid, &EdaShape)> {
-    let board = design.pcb();
-    let in_drawings = |drawings: &'_ [Drawing]| {
+    fn in_drawings(drawings: &[Drawing], id: Kiid) -> Option<&EdaShape> {
         drawings.iter().find_map(|drawing| match drawing {
             Drawing::Shape(shape) if shape.uuid == id => Some(&shape.base),
             _ => None,
         })
-    };
-    if let Some(shape) = in_drawings(&board.drawings) {
+    }
+    let board = design.pcb();
+    if let Some(shape) = in_drawings(&board.drawings, id) {
         return Some((id, shape));
     }
-    board.footprints.iter().find_map(|footprint| in_drawings(&footprint.drawings).map(|shape| (footprint.uuid, shape)))
+    board.footprints.iter().find_map(|footprint| in_drawings(&footprint.drawings, id).map(|shape| (footprint.uuid, shape)))
 }
 
 fn set_shape(commit: &mut Commit, owner: Kiid, id: Kiid, base: EdaShape) -> Result<(), CommandError> {

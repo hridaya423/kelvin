@@ -423,6 +423,7 @@ const QUERY_ACTIONS: &[(&str, &str)] = &[
 const INTERACTIVE: &str = "a step of an interactive tool; the command takes the final points and values";
 const SIZE_LISTS: &str = "the toolbar's track and via size lists are frame state; the commands take a size or the first entry";
 const LATER: &str = "not ported yet";
+const DRC: &str = "runs the DRC engine's rule resolution; the drc stream is not on dev";
 
 /// Why a board action that pcb-edit owns, or is nearest to, has no command. The first entry whose name is a prefix
 /// of the action's name gives the reason.
@@ -459,7 +460,20 @@ const REASONS: &[(&str, &str)] = &[
     ("pcbnew.InteractiveEdit.moveCorner", "a corner edit of the point editor; not ported yet"),
     ("pcbnew.InteractiveEdit.moveMidpoint", "a corner edit of the point editor; not ported yet"),
     ("pcbnew.PointEditor.", "a corner edit of the point editor; not ported yet"),
-    ("common.Control.magneticSnap", "the magnetic snap settings are frame state; the snap query, not ported yet, takes them as arguments"),
+    ("common.Control.magneticSnap", "the magnetic snap settings are frame state; board.snap takes them as arguments"),
+    ("pcbnew.InspectionTool.InspectClearance", DRC),
+    ("pcbnew.InspectionTool.InspectConstraints", DRC),
+    ("pcbnew.InspectionTool.DiffFootprint", "FOOTPRINT::FootprintNeedsUpdate belongs to the drc stream's library_parity provider, not on dev"),
+    ("pcbnew.EditorControl.highlight", "net highlighting is view state; board.select_net gives the items"),
+    ("pcbnew.EditorControl.toggleLastNetHighlight", "net highlighting is view state; board.select_net gives the items"),
+    ("pcbnew.EditorControl.toggleNetHighlight", "net highlighting is view state; board.select_net gives the items"),
+    ("pcbnew.EditorControl.clearHighlight", "net highlighting is view state"),
+    ("pcbnew.Control.localRatsnestTool", "the local ratsnest is view state; board.ratsnest with footprint gives its edges"),
+    ("pcbnew.Control.hideDynamicRatsnest", "the dynamic ratsnest is view state of a move"),
+    ("pcbnew.Control.updateLocalRatsnest", "the local ratsnest is view state; board.ratsnest with footprint gives its edges"),
+    ("pcbnew.Control.showRatsnest", "ratsnest display is view state"),
+    ("pcbnew.Control.ratsnestLineMode", "ratsnest display is view state"),
+    ("pcbnew.Control.ratsnestModeCycle", "ratsnest display is view state"),
     ("pcbnew.", LATER),
 ];
 

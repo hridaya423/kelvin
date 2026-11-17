@@ -104,3 +104,43 @@ fn extend_lines_meets_at_the_crossing() {
     let crossing = engine.apply_batch(&[call("board_item.extend_lines", json!({ "ids": [line_id(1), line_id(2)] }))]);
     assert!(crossing.is_err());
 }
+
+fn rect_text(id: u32, start: (f64, f64), end: (f64, f64)) -> String {
+    format!(
+        "(gr_rect (start {} {}) (end {} {}) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))",
+        start.0,
+        start.1,
+        end.0,
+        end.1,
+        line_id(id)
+    )
+}
+
+fn polygons(engine: &super::Engine) -> Vec<Vec<V2>> {
+    engine
+        .design()
+        .pcb()
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.base.shape == ShapeType::Poly => Some(shape.base.poly[0][0].points.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn merge_and_subtract_polygons_replace_rectangles() {
+    let text = rect_text(1, (0.0, 0.0), (10.0, 10.0)) + &rect_text(2, (5.0, 5.0), (15.0, 15.0));
+    let mut engine = board("merge", &text);
+    engine.apply_batch(&[call("board_item.merge_polygons", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let merged = polygons(&engine);
+    assert_eq!((shapes(&engine).len(), merged.len(), merged[0].len()), (1, 1, 8), "{merged:?}");
+    assert!(merged[0].contains(&V2::new(15_000_000, 15_000_000)) && merged[0].contains(&V2::new(10_000_000, 5_000_000)));
+
+    let mut engine = board("subtract", &text);
+    engine.apply_batch(&[call("board_item.subtract_polygons", json!({ "ids": [line_id(2), line_id(1)] }))]).unwrap();
+    let rest = polygons(&engine);
+    assert_eq!((shapes(&engine).len(), rest[0].len()), (1, 6), "{rest:?}");
+    assert!(rest[0].contains(&V2::new(5_000_000, 5_000_000)) && !rest[0].contains(&V2::new(15_000_000, 15_000_000)));
+}

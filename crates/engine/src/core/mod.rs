@@ -13,6 +13,8 @@ mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
 mod pcb_modify_lines;
+mod pcb_polygon_boolean;
+mod pcb_delete;
 mod pcb_swap;
 mod pcb_expand;
 mod pcb_net_query;
@@ -33,6 +35,8 @@ mod pcb_connectivity_tests;
 mod pcb_snap_tests;
 #[cfg(test)]
 mod pcb_shape_edit_tests;
+#[cfg(test)]
+mod pcb_delete_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]

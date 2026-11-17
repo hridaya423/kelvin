@@ -1,0 +1,130 @@
+// Port of KiCad 10.0.8 qa/tests/eeschema/test_bus_parsing.cpp and qa/tests/eeschema/test_connectivity_algo.cpp.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use super::connection::{parse_bus_group, parse_bus_vector};
+use super::design::Design;
+use super::items::ItemType;
+use super::netclass::for_each_bus_member;
+use crate::kiid::Kiid;
+use crate::sch::connectivity::items::kiid_hash;
+use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
+use crate::sch::netlist::Netlist;
+use crate::sch::screen::SchItem;
+
+fn parsed(name: &str, members: &[&str]) -> Option<(String, Vec<String>)> {
+    Some((name.to_string(), members.iter().map(|m| m.to_string()).collect()))
+}
+
+fn bus_members(pattern: &str) -> Vec<String> {
+    let mut members = Vec::new();
+    for_each_bus_member(pattern, &mut |member| members.push(member.to_string()));
+    members
+}
+
+#[test]
+fn parses_bus_vectors() {
+    assert_eq!(parse_bus_vector("D_{[1..2]}"), parsed("D", &["D1", "D2"]));
+    assert_eq!(parse_bus_vector("Data Bus[1..4]"), None);
+    assert_eq!(parse_bus_vector("Data\\ Bus[1..2]"), parsed("Data Bus", &["Data Bus1", "Data Bus2"]));
+    assert_eq!(parse_bus_vector("\"Data Bus\"[1..2]"), parsed("Data Bus", &["Data Bus1", "Data Bus2"]));
+    assert_eq!(parse_bus_vector("bus_~{label}[0..2]"), parsed("bus_~{label}", &["bus_~{label}0", "bus_~{label}1", "bus_~{label}2"]));
+    assert_eq!(parse_bus_vector("bus_^{label}[0..2]"), parsed("bus_^{label}", &["bus_^{label}0", "bus_^{label}1", "bus_^{label}2"]));
+    assert_eq!(parse_bus_vector("bus__{label}[0..2]"), parsed("bus__{label}", &["bus__{label}0", "bus__{label}1", "bus__{label}2"]));
+    assert_eq!(parse_bus_vector("I^{2}C[0..1]"), parsed("I^{2}C", &["I^{2}C0", "I^{2}C1"]));
+}
+
+#[test]
+fn parses_bus_groups() {
+    assert_eq!(parse_bus_group("MEM{D_{[1..2]} ~{LATCH}}"), parsed("MEM", &["D_{[1..2]}", "~{LATCH}"]));
+    assert_eq!(parse_bus_group("My Bus{NET1 NET2}"), None);
+    assert_eq!(parse_bus_group("My\\ Bus{NET1 NET2}"), parsed("My Bus", &["NET1", "NET2"]));
+    assert_eq!(parse_bus_group("\"My Bus\"{NET1 NET2}"), parsed("My Bus", &["NET1", "NET2"]));
+    assert_eq!(parse_bus_group("BUS{Net\\ One Net\\ Two}"), parsed("BUS", &["Net\\ One", "Net\\ Two"]));
+    assert_eq!(parse_bus_group("BUS{\"Net One\" \"Net Two\"}"), parsed("BUS", &["Net\\ One", "Net\\ Two"]));
+    assert_eq!(parse_bus_group("BUS{\"Net One\" Net\\ Two PLAIN}"), parsed("BUS", &["Net\\ One", "Net\\ Two", "PLAIN"]));
+    assert_eq!(parse_bus_group("bus_~{label}{net1 net2}"), parsed("bus_~{label}", &["net1", "net2"]));
+    assert_eq!(parse_bus_group("bus_^{label}{net1 net2}"), parsed("bus_^{label}", &["net1", "net2"]));
+    assert_eq!(parse_bus_group("bus__{label}{net1 net2}"), parsed("bus__{label}", &["net1", "net2"]));
+    assert_eq!(parse_bus_group("MEM{~{CAS} ~{RAS} ~{WE} A[2..0]}"), parsed("MEM", &["~{CAS}", "~{RAS}", "~{WE}", "A[2..0]"]));
+    assert_eq!(parse_bus_group("I^{2}C{SDA SCL}"), parsed("I^{2}C", &["SDA", "SCL"]));
+}
+
+#[test]
+fn expands_bus_members() {
+    assert_eq!(bus_members("BUS{\"Data Bus\"[1..2] PLAIN}"), ["Data Bus1", "Data Bus2", "PLAIN"]);
+    assert_eq!(bus_members("BUS{Data\\ Bus[1..2] PLAIN}"), ["Data Bus1", "Data Bus2", "PLAIN"]);
+    assert_eq!(bus_members("MEM{~{CAS} ~{RAS} A[0..1]}"), ["~{CAS}", "~{RAS}", "A0", "A1"]);
+    assert_eq!(bus_members("I^{2}C{SDA SCL}"), ["SDA", "SCL"]);
+}
+
+fn load(file: &str) -> LoadedSchematic {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+    let path: PathBuf = [reference.as_str(), "kicad/qa/data/eeschema", file].iter().collect();
+    load_schematic(&path).expect("the test schematic loads")
+}
+
+#[test]
+fn check_net_counts() {
+    let loaded = load("issue18092/issue18092.kicad_sch");
+    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
+    let netlist = Netlist::new(&loaded, &design);
+    assert_eq!(netlist.graph.net_map.len(), 1);
+}
+
+#[test]
+fn issue17771_implicit_bus_members_connect_across_the_hierarchy() {
+    let loaded = load("issue17771/issue1771.kicad_sch");
+    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
+    let netlist = Netlist::new(&loaded, &design);
+    let graph = &netlist.graph;
+    let mut net_codes: BTreeMap<String, i32> = BTreeMap::new();
+    for ((_, code), subgraphs) in &graph.net_map {
+        for &sg in subgraphs {
+            let sheet = graph.subgraphs[sg].sheet;
+            for &item in &graph.subgraphs[sg].items {
+                let g = graph.item(item);
+                if g.ty == ItemType::Pin {
+                    let reference = design.symbol_ref(g.screen, design.symbol(g.screen, g.index), sheet, false);
+                    if ["TP101", "TP102", "TP401", "TP402"].contains(&reference.as_str()) {
+                        net_codes.insert(reference, *code);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(net_codes.len(), 4);
+    assert_eq!(net_codes["TP101"], net_codes["TP401"]);
+    assert_eq!(net_codes["TP102"], net_codes["TP402"]);
+}
+
+#[test]
+fn issue25086_unannotated_net_names() {
+    let loaded = load("issue25086_unannotated_pins.kicad_sch");
+    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
+    let netlist = Netlist::new(&loaded, &design);
+    let graph = &netlist.graph;
+    let sheet = loaded.hierarchy[0];
+    let screen = design.sheets[sheet].screen;
+    let wire_names: Vec<String> = (0..graph.table.items.len())
+        .filter(|&id| graph.item(id).ty == ItemType::Wire && graph.item(id).screen == screen)
+        .map(|id| graph.conns.name(graph.connection(id, sheet).expect("a wire has a connection"), false).to_string())
+        .collect();
+    assert_eq!(wire_names.len(), 2);
+    assert_ne!(wire_names[0], wire_names[1]);
+    let uuids: Vec<Kiid> = design
+        .screen(screen)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<String> = uuids.iter().map(|uuid| format!("Net-(TP?-{:08x}-Pad1)", kiid_hash(uuid) & 0xFFFF_FFFF)).collect();
+    assert_eq!(expected.len(), 4);
+    for name in &wire_names {
+        assert!(expected.contains(name), "unexpected net name {name}");
+    }
+}

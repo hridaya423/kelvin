@@ -14,3 +14,4 @@ pub mod sch;
 pub mod settings;
 pub mod sexpr;
 pub mod specctra;
+pub mod text_eval;

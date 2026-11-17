@@ -13,6 +13,7 @@ mod cli;
 mod drawing_sheet;
 mod project;
 mod fab;
+mod netlist;
 mod sch;
 mod settings;
 mod pcb;
@@ -35,6 +36,9 @@ fn main() -> ExitCode {
         ["settings"] => settings::corpus(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
+        ["netlist-compare", rest @ ..] => netlist::compare(rest),
+        ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
+        ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

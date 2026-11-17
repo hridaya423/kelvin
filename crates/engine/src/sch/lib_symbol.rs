@@ -134,6 +134,15 @@ impl Default for Pin {
 
 /// `StrNumCmp` without case folding, including its skip of the character after a number.
 pub fn str_num_cmp(a: &str, b: &str) -> Ordering {
+    str_num_compare(a, b, false)
+}
+
+/// `StrNumCmp( a, b, true )`.
+pub fn str_num_cmp_ignore_case(a: &str, b: &str) -> Ordering {
+    str_num_compare(a, b, true)
+}
+
+fn str_num_compare(a: &str, b: &str, ignore_case: bool) -> Ordering {
     let s1: Vec<char> = a.chars().collect();
     let s2: Vec<char> = b.chars().collect();
     let (mut i, mut j) = (0, 0);
@@ -163,6 +172,10 @@ pub fn str_num_cmp(a: &str, b: &str) -> Ordering {
             c1 = s1.get(i).copied().unwrap_or('\0');
             c2 = s2.get(j).copied().unwrap_or('\0');
         }
+        if ignore_case && c1 != c2 {
+            c1 = to_upper(c1);
+            c2 = to_upper(c2);
+        }
         match c1.cmp(&c2) {
             Ordering::Equal => {}
             order => return order,
@@ -178,6 +191,15 @@ pub fn str_num_cmp(a: &str, b: &str) -> Ordering {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
         _ => Ordering::Equal,
+    }
+}
+
+/// `wxToupper`: a character whose upper case is one character.
+fn to_upper(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) => u,
+        _ => c,
     }
 }
 

@@ -99,3 +99,54 @@ Everything below is `kelvin_engine::pcb::drc::*` unless named otherwise.
 **Zones.** `PcbDrc.refill_zones` and `save_board` are read but not acted on: the job needs `FillAllZones` on `DrcBoard.board` before `rebuild_connectivity()`. The `zone_connections` and `sliver_checker` slots are empty.
 
 **Router-board and live clearance.** Build the `ExprBoard` and the `DrcEngine` once per board state (`DrcBoard::expr_board`, `DrcBoard::engine`). After an edit, call `engine.clear_clearance_cache()` (`ClearClearanceCache`) and `ExprBoard::increment_time_stamp()` (clears the function memo caches); the `ExprBoard`'s lazy shape caches hold the old geometry, so rebuild the `ExprBoard` when items move. Clearance queries are `engine.eval_rules(board, DrcConstraintType::Clearance, Some(a), Some(b), layer)`; a live checker inserts the edited items into a `DrcRtree` and calls `query_colliding` with `caches.max_clearance`.
+
+## Boards without oracle JSON
+
+kicad-cli writes no report for six corpus boards. Their stdout, stderr and exit code are in `D:/kelvin/oracle/drc-engine/fail/1..6`; ours (release `kelvin.exe`, same command, same private copies) in `D:/kelvin/oracle/drc-engine/ours/1..6`.
+
+| Case | Board | kicad-cli | Ours |
+| --- | --- | --- | --- |
+| 1, 2 | `eeschema/issue24201*/issue24201.kicad_pcb` | "Failed to load board: KiCad was unable to open this file … version 10.99 or later (file format dated 20260410 or later).", exit 3 | equal |
+| 3 | `eeschema/netlists/legacy_power4` | "HH:MM:SS: Error: Expecting ''('' in '<abs path>\legacy_power4.sch', line 1, offset 1.", exit -1 (127 in Git Bash) | equal after 27680b3 |
+| 4, 5 | `pcbnew/issue24543`, `issue24544` | future-format schematic, dated 20260508 and 20260512, exit -1 | equal |
+| 6 | `pcbnew/plugins/fakeboard.kicad_pcb` | "Failed to load board: Expecting ''('' in 'fakeboard.kicad_pcb', line 1, offset 1.", exit 3 | equal after b7f9072 |
+
+The time stamp of cases 3–5 is `wxLog`'s local time; the port prints UTC (no time zone database). The exit code -1 comes from `APP_KICAD_CLI::OnRun`, which catches the `IO_ERROR` of the schematic read.
+
+## Needs properties-2
+
+Corpus rule files use these properties: `Type`, `NetClass`, `NetName`, `ComponentClass` (KiCad's special references, not properties), and the properties `Net`, `Reference`, `Pad_Type`, `Orientation`, `Layer`, `Position_X`, `Pad_Shape`, `Name`, `Layer_Bottom`, `Component_Class`. Every getter is complete except one:
+
+- `FOOTPRINT` "Component Class" (`properties::incomplete()`: "the component classes that the board's component class rules assign"). The getter reads the classes stored in the file. `qa/data/pcbnew/component_classes_drc.kicad_dru` tests `A.Component_Class` in three assertion rules. Assertions belong to drc-misc (part 3), and the test `test_drc_component_classes.cpp` is not ported.
+
+The other incomplete notes on these properties name setters only.
+
+## KiCad tests
+
+Ported in `pcb/drc/tests.rs` (and `pcb/expr` for libeval): `DRCFalsePositiveRegressions` (20 boards, error-severity markers of the ported providers), `test_drc_via_dangling`, `test_drc_error_limit`, the 3 cases of `test_drc_keepout_disallow`, `test_drc_incorrect_text_mirror`, `test_drc_annular_overlap_issue24340`, `test_drc_issue24525`, `DRCIssue24211ComponentClassesAfterLoad`; `test_libeval_compiler` (17 board-dependent cases, step 2).
+
+GUI tests, not ported: `test_drc_rule_editor` (105 cases), `test_drc_bitmap_overlay_panel` (22).
+
+Need part 2 (drc-clearance) or zone fill:
+- `DRCFalseNegativeRegressions`, `DRCZoneFalsePositiveRegressions` (zone fill), `DRCTeardropOverCopperField` (shorting items), `DRCHoleToHoleReportsRuleValue`.
+- `DRCIssue24211BothCustomRulesFire` (clearance), `test_drc_issue24264` (courtyard overlap), `test_drc_issue23469` (edge and hole clearance).
+- creepage (16 files), `test_drc_copper_conn`, `test_drc_copper_graphics`, `test_drc_courtyard_*`, `test_footprint_courtyard_*`, `test_drc_hole_clearance_issue24355`, `test_drc_physical_clearance`, `test_drc_arc_arc_edge_clearance`, `test_drc_multi_netclasses`, solder mask (5 files), `test_drc_silk_rule_area_issue24177`, `test_drc_starved_thermal`, `test_custom_rule_severities` (edge clearance, zone fill), `test_drc_violation_layers_issue24941`.
+
+Need part 3 (drc-misc and the rest):
+- `test_drc_copper_sliver`, `test_drc_invalid_outline_issue24078`, `test_drc_orientation` (assertions, zone fill), `test_drc_component_classes` (assertions), `test_drc_text_var_issue24442`, `test_drc_lengths`, `test_drc_length_item_order`, `test_drc_skew`, `test_drc_skew_arc`, `test_drc_tuning_profiles`, `test_drc_tuner_agreement`.
+- `test_drc_backdrill_postmachining` (14 cases: post-machining needs the stackup distances of `PAD::GetPostMachining*`).
+- `test_drc_writedrcreport`, `test_drc_unconnected_save`, `test_drc_unconnected_items_exclusion_loss`: the GUI marker frame and project save.
+
+## Kept KiCad behaviour in the providers
+
+- `checkNetTiePadGroups`: the duplicate-pad test compares a set with itself after insertion and never fires; the port keeps it.
+- Annular width fast path reads `PAD::GetSizeX()`, the size of `F_Cu` (`PADSTACK::ALL_LAYERS`), for every layer.
+- Function memo keys ignore `HOLE_PROXY` (see step 2 decisions).
+- `reportTwoPointGeometry` only adds a marker path, which the report does not write; the port reports the marker at the given position.
+
+## Remaining items
+
+- `CheckNetTies` (footprint checks): not ported. No corpus marker or ported test reaches its report branch (every oracle `shorting_items` marker names nets, and `net_tie_drc` expects 0). It needs `EDA_SHAPE::hitTest`, `TextHitTest` and `ZONE::HitTest`.
+- `refill_zones` and `save_board` of the DRC job: read, not acted on (zones stream).
+- Post-machining checks of the connectivity provider: the stackup distances are not ported.
+- Report time stamps in UTC.

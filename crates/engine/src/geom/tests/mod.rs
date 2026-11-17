@@ -1,4 +1,6 @@
 mod fixtures;
+mod test_half_line;
+mod test_roundrect;
 mod test_segment;
 mod test_shape_compound_collision;
 mod test_shape_line_chain_collision;

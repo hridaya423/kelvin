@@ -216,7 +216,10 @@ pub fn compare(rest: &[&str]) -> ExitCode {
             let mut same = a.is_filled == b.is_filled;
             let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
             for layer in fill_layers {
-                let island_list = |zone: &Zone| zone.fills.get(&layer).map(|f| f.islands.clone()).unwrap_or_default();
+                let island_list = |zone: &Zone| -> Vec<usize> {
+                    let outlines = zone.fills.get(&layer).map_or(0, |f| f.outlines.len());
+                    (0..outlines).filter(|&i| zone.is_island(layer, i)).collect()
+                };
                 let place = format!("  zone {index} '{}' net {} {}", a.name, a.net, layer.name());
                 if let Some(diff) = compare_layer(a, b, layer) {
                     same = false;

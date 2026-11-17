@@ -22,7 +22,7 @@ use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
 use super::board_connected_item::ItemRef;
-use super::board_outline::board_polygon_outlines;
+use super::board_outline::board_polygon_outlines_inferred;
 use super::component_class::{combined_component_classes, ComponentClassSettings};
 use super::connectivity::algo::IsolatedIslands;
 use super::connectivity::ConnectivityData;
@@ -277,7 +277,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
         state.worst_clearance = max_clearance_value(&engine, &expr);
         state.biggest_clearance = biggest_clearance_value(&engine, &expr);
-        let (valid, outline) = board_polygon_outlines(board, true);
+        let (valid, outline) = board_polygon_outlines_inferred(board, &|f| expr.bounding_box(ItemId::Footprint(f as u32)));
         state.board_outline_valid = valid;
         state.board_outline = outline;
         let mut filler = Filler::new(&expr, &engine, &mut state);

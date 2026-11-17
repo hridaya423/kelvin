@@ -311,14 +311,12 @@ fn match_texts(design: &Design, doc: DocId, items: &[SchItem], candidate: &Candi
         }
         Candidate::Pin { symbol, number } => {
             let SchItem::Symbol(symbol) = owner_item(items, *symbol) else { return Vec::new() };
-            let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+            if !search.all_pins {
+                return Vec::new();
+            }
             let Some(pin) = symbol.pins.iter().find(|pin| &pin.number == number) else { return Vec::new() };
-            let name = match pin.lib_pin.and_then(|index| lib.and_then(|lib| lib.items.get(index))) {
-                _ if !pin.alt.is_empty() => pin.alt.clone(),
-                Some(LibItem::Pin(lib_pin)) => lib_pin.name.clone(),
-                _ => String::new(),
-            };
-            if search.all_pins { vec![name, number.clone()] } else { Vec::new() }
+            let name = if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() };
+            vec![name, number.clone()]
         }
         Candidate::SheetPin { sheet, index } => match owner_item(items, *sheet) {
             SchItem::Sheet(sheet) => vec![sheet.pins[*index].text.text.clone()],

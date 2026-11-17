@@ -26,7 +26,7 @@ pub fn build(s: &State) -> DrawingSheetScene {
     let color = |layer: i32| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone()).expect("the theme colours every layer");
     let look = DsLook {
         background: color(LAYER_SCHEMATIC_BACKGROUND),
-        line: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink_muted) } else { color(LAYER_SCHEMATIC_DRAWINGSHEET) },
+        line: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink) } else { color(LAYER_SCHEMATIC_DRAWINGSHEET) },
         page_limits: color(LAYER_SCHEMATIC_PAGE_LIMITS),
         default_font: "KiCad Font".to_owned(),
     };

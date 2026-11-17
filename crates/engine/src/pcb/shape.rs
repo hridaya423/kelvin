@@ -311,7 +311,8 @@ impl EdaShape {
         }
     }
 
-    pub fn rotate(&mut self, centre: V2, angle: EdaAngle) {
+    /// `EDA_SHAPE::rotate`. `max_error` is `getMaxError`: the board's, or `ARC_HIGH_DEF` for a footprint alone.
+    pub fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
         let rot = |p: &mut V2| *p = rotate_point_about(*p, centre, angle);
         match self.shape {
             ShapeType::Segment | ShapeType::Circle => {
@@ -335,7 +336,7 @@ impl EdaShape {
                     let width = self.end.x - self.start.x;
                     let height = self.end.y - self.start.y;
                     self.shape = ShapeType::Poly;
-                    self.poly = super::roundrect::rect_to_polygon(self.start, width, height);
+                    self.poly = super::roundrect::rounded_rect_to_polygon(self.start, width, height, self.corner_radius, max_error);
                     poly_set_rotate(&mut self.poly, angle, centre);
                 }
             }
@@ -653,7 +654,8 @@ impl Parser<'_> {
         }
         shape.base.stroke = stroke;
         if let Some(frame) = frame {
-            shape.base.rotate(V2::default(), frame.orient);
+            let max_error = self.max_error();
+            shape.base.rotate(V2::default(), frame.orient, max_error);
             shape.base.move_by(frame.pos);
         }
         Ok(shape)

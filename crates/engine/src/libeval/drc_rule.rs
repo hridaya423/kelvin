@@ -1,0 +1,376 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_rule.h, pcbnew/drc/drc_rule.cpp, pcbnew/drc/drc_rule_condition.cpp, libs/core/include/core/minoptmax.h, include/widgets/report_severity.h, and the evaluator parts of pcbnew/pcbexpr_evaluator.cpp (PCBEXPR_EVALUATOR, PCBEXPR_COMPILER).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::compiler::Compiler;
+use super::layers::LayerSet;
+use super::units::{EdaUnits, PcbUnitResolver, ki_round};
+use super::value::VarType;
+use super::vm::{Context, Resolver, Ucode};
+use crate::kiid::Kiid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Undefined = 0x01,
+    Info = 0x02,
+    Exclusion = 0x04,
+    Action = 0x08,
+    Warning = 0x10,
+    Error = 0x20,
+    Ignore = 0x40,
+    Debug = 0x80,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrcConstraintType {
+    Null,
+    Clearance,
+    Creepage,
+    HoleClearance,
+    HoleToHole,
+    EdgeClearance,
+    HoleSize,
+    CourtyardClearance,
+    SilkClearance,
+    TextHeight,
+    TextThickness,
+    TrackWidth,
+    TrackSegmentLength,
+    AnnularWidth,
+    ZoneConnection,
+    ThermalReliefGap,
+    ThermalSpokeWidth,
+    MinResolvedSpokes,
+    SolderMaskExpansion,
+    SolderPasteAbsMargin,
+    SolderPasteRelMargin,
+    Disallow,
+    ViaDiameter,
+    Length,
+    Skew,
+    DiffPairGap,
+    MaxUncoupled,
+    DiffPairIntraSkew,
+    ViaCount,
+    PhysicalClearance,
+    PhysicalHoleClearance,
+    Assertion,
+    ConnectionWidth,
+    TrackAngle,
+    ViaDangling,
+    BridgedMask,
+    SolderMaskSliver,
+}
+
+pub const DRC_DISALLOW_THROUGH_VIAS: i32 = 1 << 0;
+pub const DRC_DISALLOW_MICRO_VIAS: i32 = 1 << 1;
+pub const DRC_DISALLOW_BLIND_VIAS: i32 = 1 << 2;
+pub const DRC_DISALLOW_BURIED_VIAS: i32 = 1 << 3;
+pub const DRC_DISALLOW_TRACKS: i32 = 1 << 4;
+pub const DRC_DISALLOW_PADS: i32 = 1 << 5;
+pub const DRC_DISALLOW_ZONES: i32 = 1 << 6;
+pub const DRC_DISALLOW_TEXTS: i32 = 1 << 7;
+pub const DRC_DISALLOW_GRAPHICS: i32 = 1 << 8;
+pub const DRC_DISALLOW_HOLES: i32 = 1 << 9;
+pub const DRC_DISALLOW_FOOTPRINTS: i32 = 1 << 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrcImplicitSource {
+    None,
+    BoardSetupConstraint,
+    BarcodeDefaults,
+    Keepout,
+    NetClass,
+    TuningProfile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoneConnection {
+    Inherited,
+    None,
+    Thermal,
+    Full,
+    ThtThermal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstraintOption {
+    SkewWithinDiffPairs,
+    SpaceDomain,
+    TimeDomain,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MinOptMax<T> {
+    is_null: bool,
+    min: T,
+    opt: T,
+    max: T,
+    has_min: bool,
+    has_opt: bool,
+    has_max: bool,
+}
+
+impl Default for MinOptMax<i32> {
+    fn default() -> Self {
+        MinOptMax { is_null: true, min: 0, opt: 0, max: 0, has_min: false, has_opt: false, has_max: false }
+    }
+}
+
+impl MinOptMax<i32> {
+    pub fn min(&self) -> i32 {
+        if self.has_min { self.min } else { 0 }
+    }
+
+    pub fn max(&self) -> i32 {
+        if self.has_max { self.max } else { i32::MAX }
+    }
+
+    pub fn opt(&self) -> i32 {
+        if self.has_opt { self.opt } else { self.min() }
+    }
+
+    pub fn has_min(&self) -> bool {
+        self.has_min
+    }
+
+    pub fn has_max(&self) -> bool {
+        self.has_max
+    }
+
+    pub fn has_opt(&self) -> bool {
+        self.has_opt
+    }
+
+    pub fn set_min(&mut self, v: i32) {
+        self.is_null = false;
+        self.min = v;
+        self.has_min = true;
+    }
+
+    pub fn set_max(&mut self, v: i32) {
+        self.is_null = false;
+        self.max = v;
+        self.has_max = true;
+    }
+
+    pub fn set_opt(&mut self, v: i32) {
+        self.is_null = false;
+        self.opt = v;
+        self.has_opt = true;
+    }
+
+    pub fn is_null(&self) -> bool {
+        self.is_null
+    }
+}
+
+/// What the caller supplies to compile an expression: the item and function resolver, and the environment of the
+/// preflight context. The board resolver of a later task implements it; `PCBEXPR_UCODE::CreateVarRef` and
+/// `CreateFuncCall` are the two methods of `Resolver`.
+pub trait ExprHost<E> {
+    fn resolver(&self) -> Box<dyn Resolver<E>>;
+    fn preflight_env(&self) -> E;
+}
+
+#[derive(Clone, Default)]
+pub struct Reporter(Rc<RefCell<Vec<(Severity, String)>>>);
+
+impl Reporter {
+    pub fn report(&self, message: &str, severity: Severity) {
+        self.0.borrow_mut().push((severity, message.to_string()));
+    }
+
+    pub fn has_message(&self) -> bool {
+        !self.0.borrow().is_empty()
+    }
+
+    pub fn messages(&self) -> Vec<(Severity, String)> {
+        self.0.borrow().clone()
+    }
+}
+
+pub fn split_at_bar(message: &str) -> (&str, &str) {
+    message.split_once('|').unwrap_or((message, ""))
+}
+
+pub struct DrcRuleCondition<E> {
+    expression: String,
+    ucode: Option<Ucode<E>>,
+}
+
+impl<E: 'static> DrcRuleCondition<E> {
+    pub fn new(expression: &str) -> DrcRuleCondition<E> {
+        DrcRuleCondition { expression: expression.to_string(), ucode: None }
+    }
+
+    pub fn expression(&self) -> &str {
+        &self.expression
+    }
+
+    pub fn ucode(&self) -> Option<&Ucode<E>> {
+        self.ucode.as_ref()
+    }
+
+    pub fn compile(&mut self, host: &dyn ExprHost<E>, reporter: Option<&Reporter>, source_line: i32, source_offset: i32) -> bool {
+        let mut compiler: Compiler<E> = Compiler::new(Box::new(PcbUnitResolver));
+
+        if let Some(reporter) = reporter {
+            let reporter = reporter.clone();
+            compiler.set_error_callback(Box::new(move |message, offset| {
+                let (first, rest) = split_at_bar(message);
+                reporter.report(&format!("ERROR: <a href='{}:{}'>{}</a>{}", source_line, source_offset + offset, first, rest), Severity::Error);
+            }));
+        }
+
+        let mut ucode = Ucode::new(host.resolver());
+        let mut preflight = Context::new(host.preflight_env());
+        let ok = compiler.compile(&self.expression, &mut ucode, &mut preflight);
+        self.ucode = Some(ucode);
+        ok
+    }
+
+    pub fn evaluate(&self, ctx: &mut Context<E>) -> bool {
+        if self.expression.is_empty() {
+            return true;
+        }
+        match &self.ucode {
+            Some(ucode) => ucode.run(ctx).as_double() != 0.0,
+            None => false,
+        }
+    }
+}
+
+pub struct DrcConstraint<E> {
+    pub ty: DrcConstraintType,
+    pub value: MinOptMax<i32>,
+    pub disallow_flags: i32,
+    pub zone_connection: ZoneConnection,
+    pub test: Option<DrcRuleCondition<E>>,
+    pub implicit_min: bool,
+    name: String,
+    options: u8,
+}
+
+impl<E> DrcConstraint<E> {
+    pub fn new(ty: DrcConstraintType) -> DrcConstraint<E> {
+        DrcConstraint {
+            ty,
+            value: MinOptMax::default(),
+            disallow_flags: 0,
+            zone_connection: ZoneConnection::Inherited,
+            test: None,
+            implicit_min: false,
+            name: String::new(),
+            options: 0,
+        }
+    }
+
+    pub fn is_null(&self) -> bool {
+        self.ty == DrcConstraintType::Null
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn set_option(&mut self, option: ConstraintOption) {
+        self.options |= 1 << option as u8;
+    }
+
+    pub fn clear_option(&mut self, option: ConstraintOption) {
+        self.options &= !(1 << option as u8);
+    }
+
+    pub fn get_option(&self, option: ConstraintOption) -> bool {
+        self.options >> option as u8 & 1 == 1
+    }
+}
+
+pub struct DrcRule<E> {
+    pub unary: bool,
+    pub implicit_item_id: Kiid,
+    pub name: String,
+    pub layer_source: String,
+    pub layer_condition: LayerSet,
+    pub condition: Option<DrcRuleCondition<E>>,
+    pub constraints: Vec<DrcConstraint<E>>,
+    pub severity: Severity,
+    pub implicit_source: DrcImplicitSource,
+}
+
+impl<E> Default for DrcRule<E> {
+    fn default() -> Self {
+        DrcRule {
+            unary: false,
+            implicit_item_id: Kiid::NIL,
+            name: String::new(),
+            layer_source: String::new(),
+            layer_condition: LayerSet::all_layers_mask(),
+            condition: None,
+            constraints: Vec::new(),
+            severity: Severity::Undefined,
+            implicit_source: DrcImplicitSource::None,
+        }
+    }
+}
+
+impl<E> DrcRule<E> {
+    pub fn is_implicit(&self) -> bool {
+        self.implicit_source != DrcImplicitSource::None
+    }
+
+    pub fn find_constraint(&self, ty: DrcConstraintType) -> Option<&DrcConstraint<E>> {
+        self.constraints.iter().find(|c| c.ty == ty)
+    }
+
+    pub fn constraint_name(&self) -> String {
+        if self.is_implicit() { self.name.clone() } else { format!("rule '{}'", self.name) }
+    }
+}
+
+pub struct ComponentClassAssignmentRule<E> {
+    pub component_class: String,
+    pub condition: Option<DrcRuleCondition<E>>,
+}
+
+pub fn is_component_class_selector(token: &str) -> bool {
+    token.to_uppercase().starts_with("CLASS:")
+}
+
+/// Port of `PCBEXPR_EVALUATOR::Evaluate`. A compile failure leaves the result 0 and the units at `Mm`.
+pub struct ExprEvaluator<E> {
+    pub result: i32,
+    pub units: EdaUnits,
+    compiler: Compiler<E>,
+}
+
+impl<E: 'static> ExprEvaluator<E> {
+    pub fn new(compiler: Compiler<E>) -> ExprEvaluator<E> {
+        ExprEvaluator { result: 0, units: EdaUnits::Mm, compiler }
+    }
+
+    pub fn set_error_callback(&mut self, callback: super::vm::ErrorCallback) {
+        self.compiler.set_error_callback(callback);
+    }
+
+    pub fn evaluate(&mut self, expression: &str, host: &dyn ExprHost<E>) -> bool {
+        let mut ucode = Ucode::new(host.resolver());
+        let mut preflight = Context::new(host.preflight_env());
+
+        if !self.compiler.compile(expression, &mut ucode, &mut preflight) {
+            return false;
+        }
+
+        let mut context = Context::new(host.preflight_env());
+        let result = ucode.run(&mut context);
+
+        if result.var_type() == VarType::Numeric {
+            self.result = ki_round(result.as_double());
+            self.units = result.units();
+        }
+
+        true
+    }
+}

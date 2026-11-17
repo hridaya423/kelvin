@@ -10,13 +10,13 @@ use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90
 
 use super::access::*;
 use super::core::Accessor;
+use super::effects::Effect;
 use super::item::{Cx, ItemMut, ItemRef};
 use super::value::{PropError, Value};
 
 const ALL_UNITS: &str = "All units";
 const ALL_BODY_STYLES: &str = "All body styles";
 const MOVE: &str = "the move of the symbol's fields (SCH_SYMBOL::SetPosition is SCH_SYMBOL::Move)";
-const PART: &str = "the cached library symbol of the schematic, which the placed symbol does not own (m_part)";
 
 fn item_unit(item: &ItemRef) -> i32 {
     match item {
@@ -383,25 +383,27 @@ fn show_pin_names(cx: &Cx, item: &ItemRef) -> bool {
 /// The properties that `SYMBOL` registers, for the library symbol and the placed symbol.
 pub fn symbol_class(name: &str) -> Option<Accessor> {
     match name {
-        "Show Pin Number" | "Pin numbers" => partial(
+        "Show Pin Number" | "Pin numbers" => read_write(
             |cx, i| Ok(Value::Bool(show_pin_numbers(cx, i))),
-            |_, i, v| {
-                if let ItemMut::LibSymbol(s) = i {
+            |cx, i, v| match i {
+                ItemMut::LibSymbol(s) => {
                     s.show_pin_numbers = boolean(v);
+                    Ok(())
                 }
-                Ok(())
+                ItemMut::SchSymbol(symbol) if cx.part.is_some() => cx.emit(Effect::PartShowPinNumbers { lib_name: symbol.sch_symbol_library_name(), show: boolean(v) }),
+                _ => Ok(()),
             },
-            PART,
         ),
-        "Show Pin Name" | "Pin names" => partial(
+        "Show Pin Name" | "Pin names" => read_write(
             |cx, i| Ok(Value::Bool(show_pin_names(cx, i))),
-            |_, i, v| {
-                if let ItemMut::LibSymbol(s) = i {
+            |cx, i, v| match i {
+                ItemMut::LibSymbol(s) => {
                     s.show_pin_names = boolean(v);
+                    Ok(())
                 }
-                Ok(())
+                ItemMut::SchSymbol(symbol) if cx.part.is_some() => cx.emit(Effect::PartShowPinNames { lib_name: symbol.sch_symbol_library_name(), show: boolean(v) }),
+                _ => Ok(()),
             },
-            PART,
         ),
         "Pin Name Position Offset" => read_write(
             |_, i| match i {

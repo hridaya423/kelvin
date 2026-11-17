@@ -12,6 +12,7 @@ pub mod acc_shape;
 pub mod acc_table;
 pub mod access;
 pub mod core;
+pub mod effects;
 pub mod enums;
 pub mod field_justify;
 pub mod item;

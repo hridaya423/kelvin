@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, item_properties, pcb_item, sch_item};
+use super::{CommandError, item_effects, item_properties, pcb_item, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -189,6 +189,7 @@ fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let slot = commit.design().locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
     let target = item_properties::Target { id, field: args.opt_text("field") };
-    item_properties::set_property(commit.design(), doc, &mut item, target, args.text("property"), args.json("value"))?;
-    commit.modify(doc, holder, |slot| *slot = item)
+    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, args.text("property"), args.json("value"))?;
+    commit.modify(doc, holder, |slot| *slot = item)?;
+    item_effects::apply(commit, doc, holder, effects)
 }

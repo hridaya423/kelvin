@@ -13,6 +13,7 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
 use super::symbol_view::{Owner, SymbolView};
 use crate::sch::screen::{SchItem, Screen};
 
+use super::effects::{self, Effect, Sink};
 use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
 
 pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
@@ -28,19 +29,25 @@ pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     }
 }
 
-/// A drawing item; a table's cells come first, each with the column width and row height that the table holds.
+/// A drawing item; a table's cells come first, each with the column width and row height that the table holds, and the width or height that a cell sets goes to the table.
 pub fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
     if let Drawing::Table(table) = item {
         let columns = usize::try_from(table.col_count).unwrap_or(0).max(1);
-        let widths = table.col_widths.clone();
-        let heights = table.row_heights.clone();
-        for (index, cell) in table.cells.iter_mut().enumerate() {
-            let cell_cx = Cx {
-                cell_column_width: widths.get(index % columns).copied().unwrap_or(0),
-                cell_row_height: heights.get(index / columns).copied().unwrap_or(0),
-                ..*cx
-            };
-            visit(ItemMut::PcbTableCell(cell), &cell_cx);
+        for index in 0..table.cells.len() {
+            let cell_cx = Cx { cell_column_width: table.col_width(index % columns), cell_row_height: table.row_height(index / columns), ..*cx };
+            visit(ItemMut::PcbTableCell(&mut table.cells[index]), &cell_cx);
+            let Some(sink) = cx.effects else { continue };
+            let changes = effects::take_table(sink);
+            for effect in &changes {
+                match effect {
+                    Effect::ColumnWidth(width) => table.set_col_width(index % columns, *width),
+                    Effect::RowHeight(height) => table.set_row_height(index / columns, *height),
+                    _ => {}
+                }
+            }
+            if !changes.is_empty() {
+                table.normalize();
+            }
         }
     }
     visit(drawing(item), cx);
@@ -155,8 +162,10 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
         locked.extend(locked_by_group(&fp.groups, &board.groups));
     }
     let parent = Kiid::default().to_string();
+    let sink = Sink::default();
     let board_cx = BoardCx {
         cx: Cx {
+            effects: Some(&sink),
             nets: &nets,
             legacy: Some(&legacy),
             has_board: true,
@@ -191,6 +200,12 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
         let view = generator_view(generator, &members);
         let cx = Cx { generator: view, ..board_cx.of(generator.uuid) };
         visit(ItemMut::TuningPattern(generator), &cx);
+        let changes = sink.take();
+        for effect in changes.iter().filter(|effect| effects::is_member_effect(effect)) {
+            for track in board.tracks.iter_mut().filter(|track| generator.members.contains(&track.uuid())) {
+                effects::apply_to_member(track, effect, nets.len());
+            }
+        }
     }
     for point in &mut board.points {
         { let cx = board_cx.of(point.uuid); visit(ItemMut::Point(point), &cx) };
@@ -260,6 +275,9 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
             }
             for pin in &mut sheet.pins {
                 visit(ItemMut::SchSheetPin(pin), cx);
+                if let Some(sink) = cx.effects {
+                    effects::tag_sheet(sink, sheet.uuid);
+                }
             }
             visit(ItemMut::SchSheet(sheet), cx);
         }
@@ -280,15 +298,26 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
         SchItem::TextBox(i) => visit(ItemMut::SchTextBox(i), cx),
         SchItem::Table(table) => {
             let columns = usize::try_from(table.column_count).unwrap_or(0).max(1);
-            let widths = table.column_widths.clone();
-            let heights = table.row_heights.clone();
-            for (index, cell) in table.cells.iter_mut().enumerate() {
-                let cell_cx = Cx {
-                    cell_column_width: widths.get(&((index % columns) as i32)).copied().unwrap_or(0),
-                    cell_row_height: heights.get(&((index / columns) as i32)).copied().unwrap_or(0),
-                    ..*cx
-                };
-                visit(ItemMut::SchTextBox(cell), &cell_cx);
+            for index in 0..table.cells.len() {
+                let (column, row) = ((index % columns) as i32, (index / columns) as i32);
+                let cell_cx = Cx { cell_column_width: table.column_width(column), cell_row_height: table.row_height(row), ..*cx };
+                visit(ItemMut::SchTextBox(&mut table.cells[index]), &cell_cx);
+                let Some(sink) = cx.effects else { continue };
+                let changes = effects::take_table(sink);
+                for effect in &changes {
+                    match effect {
+                        Effect::ColumnWidth(width) => {
+                            table.column_widths.insert(column, *width);
+                        }
+                        Effect::RowHeight(height) => {
+                            table.row_heights.insert(row, *height);
+                        }
+                        _ => {}
+                    }
+                }
+                if !changes.is_empty() {
+                    table.normalize();
+                }
             }
             visit(ItemMut::SchTable(table), cx);
         }
@@ -296,15 +325,19 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
     }
 }
 
-/// Every item of a schematic screen and of its cached library symbols.
+/// Every item of a schematic screen and of its cached library symbols; what a setter changes in other items of the screen is applied after it returns.
 pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, mut visit: impl FnMut(ItemMut, &Cx)) {
-    let cx = Cx { has_board: false, sheet_path: Some(sheet_path), ..Cx::default() };
-    for item in &mut screen.items {
+    let sink = Sink::default();
+    let cx = Cx { has_board: false, sheet_path: Some(sheet_path), effects: Some(&sink), ..Cx::default() };
+    for index in 0..screen.items.len() {
+        let item = &mut screen.items[index];
         let lib = match item {
             SchItem::Symbol(symbol) => screen.lib_symbols.get(&symbol.sch_symbol_library_name()),
             _ => None,
         };
         walk_sch_item(item, lib, &cx, &mut visit);
+        let changes = sink.take();
+        effects::apply_to_screen(screen, &changes);
     }
     for symbol in screen.lib_symbols.values_mut() {
         walk_lib_symbol(symbol, &cx, &mut visit);

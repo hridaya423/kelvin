@@ -141,6 +141,8 @@ pub struct Cx<'a> {
     pub sheet_path: Option<&'a KiidPath>,
     /// The symbol, sheet, or label that owns a field.
     pub owner: Owner,
+    /// Where a setter sends its changes to other items.
+    pub effects: Option<&'a super::effects::Sink>,
 }
 
 macro_rules! items {

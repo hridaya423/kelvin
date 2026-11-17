@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+mod item_effects;
 mod item_properties;
 pub mod pcb_item;
 pub mod queries;

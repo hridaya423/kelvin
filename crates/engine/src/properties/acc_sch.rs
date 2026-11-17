@@ -7,11 +7,12 @@ use crate::geom::util::ki_round;
 use crate::sch::field::FieldId;
 use crate::sch::format::mils_to_iu;
 use crate::sch::items::{BusEntry, Line, LineLayer, RuleArea};
-use crate::sch::label::{Label, LabelShape};
+use crate::sch::label::{Label, LabelKind, LabelShape};
 
 use super::access::*;
 use super::field_justify;
 use super::core::Accessor;
+use super::effects::{Effect, LabelOrigin};
 use super::acc_sch_symbol::{lib_symbol, sch_item, sch_pin, sch_symbol, symbol_class};
 use super::item::{ItemMut, ItemRef};
 use super::value::{Rgba, Value};
@@ -477,8 +478,6 @@ fn bus_entry(name: &str) -> Option<Accessor> {
     }
 }
 
-const LABEL_PROPAGATION: &str = "the same-text hierarchical labels and sheet pins that SetLabelShape updates: items of the screen and of the sheet";
-
 fn label_shape_value(shape: LabelShape) -> i32 {
     match shape {
         LabelShape::Input => 0,
@@ -523,21 +522,29 @@ fn label_mut<'a>(item: &'a mut ItemMut) -> &'a mut Label {
 
 fn label_base(name: &str) -> Option<Accessor> {
     match name {
-        "Shape" => partial(
+        "Shape" => read_write(
             |_, i| match i {
                 ItemRef::SchLabel(l) => Ok(Value::Enum(label_shape_value(l.shape))),
                 ItemRef::SchSheetPin(p) => Ok(Value::Enum(label_shape_value(p.shape))),
                 _ => wrong_item(),
             },
-            |_, i, v| {
+            |cx, i, v| {
+                let shape = label_shape_from(int(v));
                 match i {
-                    ItemMut::SchLabel(l) => l.shape = label_shape_from(int(v)),
-                    ItemMut::SchSheetPin(p) => p.shape = label_shape_from(int(v)),
+                    ItemMut::SchLabel(l) => {
+                        l.shape = shape;
+                        if l.kind == LabelKind::Hierarchical {
+                            cx.emit(Effect::LabelShape { text: l.text.text.clone(), shape, origin: LabelOrigin::HierLabel })?;
+                        }
+                    }
+                    ItemMut::SchSheetPin(p) => {
+                        p.shape = shape;
+                        cx.emit(Effect::LabelShape { text: p.text.text.clone(), shape, origin: LabelOrigin::SheetPin(None) })?;
+                    }
                     _ => wrong_item(),
                 }
                 Ok(())
             },
-            LABEL_PROPAGATION,
         ),
         _ => None,
     }

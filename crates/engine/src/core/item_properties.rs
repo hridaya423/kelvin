@@ -5,6 +5,7 @@ use crate::pcb::layer::{
     F_FAB, F_MASK, F_PASTE, F_SILKS, MARGIN, PcbLayerId, USER_1, copper_stack,
 };
 use crate::pcb::track::BoardTrack;
+use crate::properties::effects::{Effect, Sink};
 use crate::properties::single::Surroundings;
 use crate::properties::symbol_view::Owner;
 use crate::properties::value::Rgba;
@@ -57,7 +58,8 @@ impl Target<'_> {
 }
 
 /// Runs `run` on the target inside `item` with the context the walkers give it; none when `item` holds no such target.
-fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> Option<R> {
+fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: &Sink, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> Option<R> {
+    let cx_of = || Cx { effects: Some(sink), ..around.cx(Owner::default()) };
     let mut run = Some(run);
     let mut result = None;
     let mut visit = |mut found: ItemMut, cx: &Cx| {
@@ -67,15 +69,15 @@ fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, run: i
     };
     match item {
         Item::Board(BoardItem::Footprint(footprint)) => {
-            let cx = around.cx(Owner::default());
+            let cx = cx_of();
             walk_footprint(&cx, around.locked(), footprint, &mut visit);
         }
         Item::Board(BoardItem::Drawing(item)) => {
-            let cx = around.cx(Owner::default());
+            let cx = cx_of();
             walk_drawing(item, &cx, &mut visit);
         }
         Item::Board(board_item) => {
-            let cx = around.cx(Owner::default());
+            let cx = cx_of();
             let found = match board_item {
                 BoardItem::Track(BoardTrack::Track(i)) => ItemMut::Track(i),
                 BoardItem::Track(BoardTrack::Via(i)) => ItemMut::Via(i),
@@ -88,7 +90,7 @@ fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, run: i
             visit(found, &cx);
         }
         Item::Sch(sch_item) => {
-            let cx = around.cx(Owner::default());
+            let cx = cx_of();
             walk_sch_item(sch_item, around.part(), &cx, &mut visit);
         }
     }
@@ -260,9 +262,10 @@ fn refused(name: &str, error: PropError) -> CommandError {
 }
 
 /// The new state of `item` with the property set, or the reason it is not set.
-pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target, name: &str, json: &Json) -> Result<(), CommandError> {
+pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target, name: &str, json: &Json) -> Result<Vec<Effect>, CommandError> {
     let around = surroundings(design, doc, item);
-    with_target(item, target, &around, |item, cx| {
+    let sink = Sink::default();
+    with_target(item, target, &around, &sink, |item, cx| {
         let view = item.as_ref();
         let listed = properties::find_for(cx, &view, name).ok_or_else(|| CommandError::UnknownProperty(name.to_string()))?;
         let class = properties::class_of(view.kind()).expect("a listed property has a class");
@@ -280,14 +283,15 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
         let value = json_to_value(prop, json, doc, cx).map_err(|reason| CommandError::argument("value", reason))?;
         properties::set(cx, item, prop.name, value).map_err(|error| refused(prop.name, error))
     })
-    .unwrap_or(Err(CommandError::UnknownItem(target.id)))
+    .unwrap_or(Err(CommandError::UnknownItem(target.id)))?;
+    Ok(sink.take())
 }
 
 /// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
 pub fn describe(design: &Design, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
     let around = surroundings(design, doc, item);
     let mut item = item.clone();
-    with_target(&mut item, target, &around, |item, cx| {
+    with_target(&mut item, target, &around, &Sink::default(), |item, cx| {
         let view = item.as_ref();
         let class = properties::class_of(view.kind());
         let kind = view.variant_name();

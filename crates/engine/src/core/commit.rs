@@ -205,6 +205,13 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Replaces an entry of the screen's cache with a changed library symbol.
+    pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
+        if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: Some(old) });
+        }
+    }
+
     /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
     pub fn set_nets(&mut self, nets: Vec<String>) {
         if nets.as_slice() != self.design.nets() {

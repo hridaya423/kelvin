@@ -11,6 +11,8 @@ pub mod pns_line;
 pub mod pns_link_holder;
 pub mod pns_linked_item;
 pub mod pns_logger;
+pub mod pns_meander;
+pub mod pns_meander_placer_base;
 pub mod pns_node;
 pub mod pns_optimizer;
 pub mod pns_router;

@@ -427,7 +427,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("back-layer", |s| s.doc.active_layer = LayerId::B_CU),
     ("schematic", |s| s.ui.view = View::Schematic),
     ("bare", |s| s.ui.panels = false),
-    ("kicad-keys", |s| s.keymap = Keymap::new(Preset::KiCad)),
+    ("kicad-keys", |s| {
+        s.keymap = Keymap::new(Preset::KiCad);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">zoom");
+    }),
     ("toast", |s| {
         with_proposal(s);
         s.run(Action::AcceptProposal);

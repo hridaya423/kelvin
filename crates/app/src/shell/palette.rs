@@ -69,10 +69,12 @@ pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
     let (mut qi, mut score, mut matched) = (0, 0, Vec::new());
     let (mut prev_hit, mut prev_char): (Option<usize>, Option<char>) = (None, None);
     for (ci, (byte, ch)) in candidate.char_indices().enumerate() {
-        if qi < q.len() && ch.to_lowercase().next() == Some(q[qi]) {
-            score += 1 + if word_start(prev_char, ch) { 8 } else { 0 };
+        let start = word_start(prev_char, ch);
+        let follows = prev_hit.is_some_and(|p| p + 1 == ci);
+        if qi < q.len() && (start || follows) && ch.to_lowercase().next() == Some(q[qi]) {
+            score += 1 + if start { 8 } else { 0 };
             score += match prev_hit {
-                Some(p) if p + 1 == ci => 6,
+                Some(_) if follows => 6,
                 Some(p) => -((ci - p - 1).min(4) as i32),
                 None => -(ci.min(6) as i32),
             };
@@ -189,14 +191,14 @@ fn verb(s: &State, hit: &Hit) -> String {
     }
 }
 
-fn glyph_for(target: &Target) -> &'static Icon {
+fn glyph_for(s: &State, target: &Target) -> &'static Icon {
     match target {
-        Target::Command(a) => match a {
-            Action::Route | Action::RouteDiffPair => &icons::ROUTE,
-            Action::PlaceFootprint => &icons::PLACE,
-            Action::Measure => &icons::MEASURE,
-            Action::RunChecks | Action::NextViolation | Action::PrevViolation => &icons::CHECKS,
-            Action::CycleLayerColors | Action::LayerNext | Action::LayerPrev => &icons::LAYERS,
+        Target::Command(a) => match (a, s.keymap.binding(*a).group) {
+            (Action::Route | Action::RouteDiffPair, _) => &icons::ROUTE,
+            (Action::PlaceFootprint, _) => &icons::PLACE,
+            (Action::Measure, _) => &icons::MEASURE,
+            (_, "Layers") => &icons::LAYERS,
+            (_, "Checks") => &icons::CHECKS,
             _ => &icons::COMMAND,
         },
         Target::Net(_) => &icons::NET,
@@ -229,7 +231,7 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
             s.ui.palette_index = index;
             s.activate_hit();
         })
-        .child(icon(glyph_for(&hit.target), 16.0).color(c.ink_muted))
+        .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted))
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
         .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(200.0).truncate())
         .children(keys.map(|k| row().w(84.0).justify_end().child(k)))
@@ -341,4 +343,17 @@ pub fn view(s: &State, window_h: f32) -> El {
         .fill(c.scrim)
         .modal(true, |s: &mut State| s.ui.palette_open = false)
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fuzzy;
+
+    #[test]
+    fn subsequence_takes_word_starts_and_runs_only() {
+        assert!(fuzzy("lay", "Switch between Kelvin and KiCad keys").is_none());
+        assert!(fuzzy("necl", "Next copper layer").is_some());
+        assert!(fuzzy("nxcl", "Next copper layer").is_none());
+        assert_eq!(fuzzy("lay", "Next copper layer").map(|h| h.1), Some(vec![12, 13, 14]));
+    }
 }

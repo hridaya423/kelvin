@@ -17,6 +17,7 @@ mod sch;
 mod settings;
 mod pcb;
 mod properties;
+mod properties_gen;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -36,6 +37,7 @@ fn main() -> ExitCode {
         ["settings"] => settings::corpus(),
         ["properties-check"] => properties::check(),
         ["properties-dump"] => properties::dump(),
+        ["properties-gen"] => properties_gen::generate(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         _ => {

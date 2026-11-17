@@ -32,7 +32,9 @@ pub struct Property {
     pub validator: Option<Validator>,
     /// `None`: the getter needs data that the model does not hold; `incomplete` says what.
     pub get: Option<GetFn>,
-    /// `None`: KiCad registers `NO_SETTER`.
+    /// KiCad registers `NO_SETTER`.
+    pub read_only: bool,
+    /// The setter, when `read_only` is false.
     pub set: Option<SetFn>,
     /// Empty when the getter and the setter are complete; otherwise what is missing.
     pub incomplete: &'static str,
@@ -52,6 +54,7 @@ impl Property {
         validator: None,
         get: None,
         set: None,
+        read_only: false,
         incomplete: "",
     };
 

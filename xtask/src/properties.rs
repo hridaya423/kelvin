@@ -16,6 +16,9 @@ pub struct Registration {
     pub setter: String,
     pub group: String,
     pub chain: String,
+    pub ty: String,
+    pub is_enum: bool,
+    pub all_args: String,
 }
 
 #[derive(Debug, Default)]
@@ -25,8 +28,12 @@ pub struct Scan {
     pub avail_overrides: BTreeSet<(String, String, String)>,
     pub write_overrides: BTreeSet<(String, String, String)>,
     pub replaced: BTreeSet<(String, String)>,
-    pub inherits: BTreeSet<(String, String)>,
+    pub inherits: Vec<(String, String)>,
     pub classes: BTreeSet<String>,
+    pub override_expr: BTreeMap<(u8, String, String, String), String>,
+    pub enum_maps: Vec<(String, Vec<(String, String)>)>,
+    pub class_files: BTreeMap<String, BTreeSet<String>>,
+    pub replaced_by: Vec<(String, String, String)>,
 }
 
 fn strip_comments(text: &str) -> String {
@@ -174,6 +181,7 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
     while let Some(at) = text[from..].find("new PROPERTY") {
         let at = from + at;
         from = at + 12;
+        let is_enum = text[from..].starts_with("_ENUM");
         let mut cursor = from;
         if text[cursor..].starts_with("_ENUM") {
             cursor += 5;
@@ -191,6 +199,9 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
             class: targs[0].clone(),
             base: targs.get(2).cloned().unwrap_or_else(|| targs[0].clone()),
             file: file.to_string(),
+            ty: targs.get(1).cloned().unwrap_or_default(),
+            is_enum,
+            all_args: args_text.to_string(),
             ..Registration::default()
         };
         reg.name = args.first().and_then(|a| string_literal(a));
@@ -209,11 +220,36 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
             if let Some(rest) = group_arg {
                 let token: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
                 let resolved = groups.iter().rev().find(|(pos, var, _)| *pos < at && *var == token).map(|(_, _, v)| v.clone());
-                reg.group = resolved.unwrap_or(token);
+                reg.group = if token == "_HKI" || token == "wxS" || token == "wxT" { string_literal(rest).unwrap_or_default() } else { resolved.unwrap_or(token) };
             }
         }
         reg.chain = tail.split_whitespace().collect::<Vec<_>>().join(" ");
         scan.registrations.push(reg);
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find("ENUM_MAP<") {
+        let at = from + at;
+        from = at + 9;
+        let Some((ty, ty_end)) = balanced(&text, at + 8, b'<', b'>') else { continue };
+        if !text[ty_end + 1..].trim_start().starts_with("::Instance()") {
+            continue;
+        }
+        let stmt_end = text[ty_end..].find(';').map(|p| ty_end + p).unwrap_or(text.len());
+        let stmt = &text[ty_end..stmt_end];
+        let mut entries = Vec::new();
+        let mut pos = 0;
+        while let Some(m) = stmt[pos..].find(".Map(") {
+            let open = pos + m + 4;
+            let Some((args_text, close)) = balanced(stmt, open, b'(', b')') else { break };
+            let args = split_top(args_text);
+            if args.len() == 2 {
+                entries.push((args[0].clone(), string_literal(&args[1]).unwrap_or_else(|| args[1].clone())));
+            }
+            pos = close;
+        }
+        if !entries.is_empty() {
+            scan.enum_maps.push((ty.trim().to_string(), entries));
+        }
     }
     for (needle, which) in [("Mask(", 0), ("OverrideAvailability(", 1), ("OverrideWriteability(", 2), ("ReplaceProperty(", 3), ("InheritsAfter(", 4), ("REGISTER_TYPE(", 5)] {
         let mut from = 0;
@@ -230,6 +266,10 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
             match which {
                 0 | 1 | 2 if args.len() >= 3 && args[0].starts_with("TYPE_HASH") => {
                     let key = (type_hash(&args[0]), type_hash(&args[1]), string_literal(&args[2]).unwrap_or_else(|| args[2].clone()));
+                    if which != 0 {
+                        let expr = args.get(3).cloned().unwrap_or_default();
+                        scan.override_expr.insert((which as u8, key.0.clone(), key.1.clone(), key.2.clone()), format!("{file}\u{1}{expr}"));
+                    }
                     match which {
                         0 => scan.masks.insert(key),
                         1 => scan.avail_overrides.insert(key),
@@ -237,10 +277,25 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
                     };
                 }
                 3 if args.len() >= 2 && args[0].starts_with("TYPE_HASH") => {
-                    scan.replaced.insert((type_hash(&args[0]), string_literal(&args[1]).unwrap_or_else(|| args[1].clone())));
+                    let base = type_hash(&args[0]);
+                    let name = string_literal(&args[1]).unwrap_or_else(|| args[1].clone());
+                    let new_expr = args.get(2).cloned().unwrap_or_default();
+                    let owner_text = if new_expr.contains("new PROPERTY") {
+                        Some(new_expr.clone())
+                    } else {
+                        let decl = format!("{} = new PROPERTY", new_expr.trim());
+                        text[..at].rfind(&decl).map(|p| text[p..].chars().take(80).collect::<String>())
+                    };
+                    if let Some(owner_text) = owner_text {
+                        if let Some(lt) = owner_text.find('<') {
+                            let owner: String = owner_text[lt + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                            scan.replaced_by.push((owner, base.clone(), name.clone()));
+                        }
+                    }
+                    scan.replaced.insert((base, name));
                 }
                 4 if args.len() == 2 && args[0].starts_with("TYPE_HASH") => {
-                    scan.inherits.insert((type_hash(&args[0]), type_hash(&args[1])));
+                    scan.inherits.push((type_hash(&args[0]), type_hash(&args[1])));
                 }
                 5 if args.len() == 1 => {
                     scan.classes.insert(args[0].clone());
@@ -284,7 +339,16 @@ pub fn scan_source() -> Scan {
         if rel.contains("property_mgr") || rel.contains("properties_panel") || rel.contains("/properties/") {
             continue;
         }
+        let before = (scan.registrations.len(), scan.classes.clone(), scan.inherits.len());
         scan_text(&raw, &rel, &mut scan);
+        let mut names: Vec<String> = scan.registrations[before.0..].iter().map(|r| r.class.clone()).collect();
+        names.extend(scan.classes.difference(&before.1).cloned());
+        for (a, _) in &scan.inherits[before.2..] {
+            names.push(a.clone());
+        }
+        for name in names {
+            scan.class_files.entry(name).or_default().insert(rel.clone());
+        }
     }
     scan
 }
@@ -404,11 +468,12 @@ pub fn check() -> ExitCode {
         rules += 1;
         println!("ReplaceProperty extra in Kelvin: {key:?}");
     }
-    for key in scan.inherits.difference(&rust_inherits) {
+    let cxx_inherits: BTreeSet<(String, String)> = scan.inherits.iter().cloned().collect();
+    for key in cxx_inherits.difference(&rust_inherits) {
         rules += 1;
         println!("InheritsAfter missing in Kelvin: {key:?}");
     }
-    for key in rust_inherits.difference(&scan.inherits) {
+    for key in rust_inherits.difference(&cxx_inherits) {
         rules += 1;
         println!("InheritsAfter extra in Kelvin: {key:?}");
     }

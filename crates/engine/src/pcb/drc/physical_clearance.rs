@@ -233,7 +233,7 @@ impl Physical<'_, '_> {
                             continue;
                         }
                         let hole = board.effective_hole_shape(item).expect("a pad hole");
-                        item_shape = Shape::Segment(ShapeSegment::from_seg(*hole.get_seg(), hole.get_width()));
+                        item_shape = Shape::Segment(ShapeSegment::from_seg(*hole.get_seg(), hole.width()));
                     }
                 }
                 if let Some((actual, pos)) = collide(item_shape.as_ref(), clearance) {

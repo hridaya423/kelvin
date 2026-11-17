@@ -96,11 +96,14 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {
         Ok(mut board) => {
-            let connectivity = build_connectivity(&mut board);
             let board_file = BoardFile::new(&absolute(file));
             let project = fs::read_to_string(board_file.path.with_extension("kicad_pro"))
                 .ok()
                 .and_then(|text| ProjectFile::parse(&text).ok());
+            if let Some(project) = &project {
+                board.design.max_error = project_max_error(project);
+            }
+            let connectivity = build_connectivity(&mut board);
             let fab_line_width = project_fab_line_width(project.as_ref());
             let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
             let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &sheet_name) };
@@ -116,6 +119,16 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
             None
         }
     }
+}
+
+/// `rules.max_error` of the project's board design settings, read as `PARAM_SCALED` reads it.
+fn project_max_error(project: &ProjectFile) -> i32 {
+    const ARC_HIGH_DEF: i32 = 5000;
+    let Some(mm) = project.get("board.design_settings.rules.max_error").and_then(|v| v.as_f64()) else {
+        return ARC_HIGH_DEF;
+    };
+    let value = (mm * 1e6).round() as i32;
+    if !(100..=1_000_000).contains(&value) { ARC_HIGH_DEF } else { value }
 }
 
 /// `m_LineThickness[ LAYER_CLASS_FAB ]` of the project's board design settings.

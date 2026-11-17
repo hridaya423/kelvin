@@ -59,14 +59,29 @@ Test command: `CARGO_TARGET_DIR=C:/kelvin-build/target-vcs TMP=D:/kelvin/tmp TEM
 
 ## Remaining, with reasons
 
-REMAINING
+- UI rows (dialogs, project tree menus, history pane, manager actions): they need the Rune UI. The commands and queries above are the model behind each.
+- Credential storage: the system credential helper, the SSH agent, and the SSH configuration answer a login. KiCad's own store of passwords and key paths (`GIT_CONFIG_HANDLER`, `KIGIT_COMMON::GetUsername/GetPassword`) has no port, because it feeds libgit2 callbacks. `is_private_key_encrypted` is ported for the UI to use.
+- Periodic status and remote update (`panel_git_repos` interval, `GIT_SYNC_HANDLER`): the handler is a stub in KiCad and the timer belongs to the UI.
+- Local history: the saver registry and the autosave files, and `EnforceSizeLimit` (see the row above).
+- `kigit_pcb_merge` (board merge): needs the board model of the PCB streams.
+- `xtask/src/vcs.rs`: not written. The unit tests are the gate, as the brief allows, and no corpus file exists for a repository.
 
 ## Gate numbers
 
-NUMBERS
+Head `866d893` (merge of `dev-next` at `a24ac4c`, pcb-edit slice 1 and drc-rule-editor slice 1 included). Command: the full test command at the top. Result: exit 0, 1,023 tests passed, 0 failed.
 
-## Paused 2026-11-17 20:52 (memory limit, orchestrator order)
+| Binary | Passed |
+| --- | --- |
+| `kelvin-cli` lib | 14 |
+| `kelvin` main | 1 |
+| `kelvin-cli` tests/mcp | 1 |
+| `kelvin-engine` lib | 984 |
+| engine tests/font_expand_text_vars | 12 |
+| engine tests/font_kicad_tests | 6 |
+| engine tests/font_oracle | 3 |
+| `xtask` | 2 |
 
-- Last: merged `dev-next`, added `RemoveVCS` as `vcs.remove`, started the engine tests (`vcs-build3.log`) and stopped them when the order came. The earlier merged-head run (`vcs-full1.log`, killed by a T3 restart) showed 4 `tests_remote` failures (`the_first_push_of_a_branch_sets_its_upstream`, `a_merge_with_unstaged_changes_is_refused`, `a_pull_merges_diverged_branches`, `a_conflicting_pull_leaves_the_repository_as_it_was`) with no message read yet; the earlier run before the merge passed all except the first one, which the test fix addresses. No gate numbers for the merged head exist yet.
-- Next: read the failure messages, fix the tests or the code, run the full command from the top of this file on the merged head, write the numbers into "Gate numbers" and the status of the remaining items into "Remaining, with reasons" (both are still placeholders), and send the slice report.
-- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-vcs TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo test -j 4 -p kelvin-engine --lib vcs` (about 10 minutes; read the `---- ... stdout ----` blocks of the failures).
+The vcs share of the 984 engine tests: 54 (`vcs::tests` 27, `vcs::tests_remote` 16, `vcs::tests_history` 8, `core::vcs_tests` 3; run `cargo test -p kelvin-engine --lib vcs`). The vcs run alone took 882 s on the loaded machine, because each test starts many `git` processes. Each query test compares the engine result with plain `git` output on a repository under `D:/kelvin/tmp/vcs`; remotes are bare repositories there.
+
+History of the run: three earlier runs found test-expectation errors only (a wrong leap-day timestamp, a file count, a message split, CRLF from the global `core.autocrlf=true` of this machine, a bare repository HEAD, a 60 s limit on a clone). One code change followed from them: the history repository sets `core.autocrlf=false`, so a restore returns the bytes that a snapshot took.
+

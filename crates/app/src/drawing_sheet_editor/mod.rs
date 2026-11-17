@@ -14,6 +14,7 @@ use rune::{Cx, Drag, El, KeyEvent, Phase, Tx, el};
 use serde_json::{Value, json};
 
 use super::{Action, Opening, SHEET, State, palette, space, toasts};
+use crate::theme::LayerPalette;
 use panel::{Rows, Tab};
 
 const DRAG_SLOP: f32 = 4.0;
@@ -238,6 +239,12 @@ pub fn run(s: &mut State, action: Action) -> bool {
         Action::ClearSelection => select(s, Vec::new()),
         Action::ZoomFit => fit(s, true),
         Action::ZoomSelection => zoom_selection(s),
+        Action::CycleLayerColors => {
+            let all = LayerPalette::ALL;
+            let at = all.iter().position(|&p| p == s.ui.layer_colors).unwrap_or(0);
+            s.ui.layer_colors = all[(at + 1) % all.len()];
+            rebuild(s);
+        }
         Action::ToggleInspector => editor(s).inspector_open = !editor(s).inspector_open,
         Action::DsInspector => editor(s).tree_open = !editor(s).tree_open,
         Action::DsPreviewSettings => {
@@ -261,6 +268,48 @@ fn save(s: &mut State) {
             s.doc.dirty = false;
         }
         Err(error) => s.toast("Not saved", error.to_string(), false),
+    }
+}
+
+/// The states of the snapshot scenes: the item of a kind selected, a tab shown, a refused edit.
+pub fn scene(s: &mut State, name: &str) {
+    if s.ds.is_none() {
+        return;
+    }
+    let first = |s: &State, kind: &str| s.ds.as_ref().and_then(|ed| ed.tree.iter().find(|r| r.kind == kind).and_then(|r| r.index));
+    match name {
+        "page" => {
+            run(s, Action::DsPreviewSettings);
+        }
+        "options" => editor(s).tab = Tab::Options,
+        "all" => {
+            run(s, Action::SelectAll);
+        }
+        "palette" => {
+            run(s, Action::CycleLayerColors);
+        }
+        "empty" => {
+            let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+            select(s, (0..count).collect());
+            delete_selection(s);
+        }
+        "error" => {
+            if let Some(index) = first(s, "Line") {
+                select(s, vec![index]);
+                panel::type_into(s, Tab::Item, "line_width", "11");
+            }
+        }
+        "choice" => {
+            if let Some(index) = first(s, "Text") {
+                select(s, vec![index]);
+                panel::open_choice(s, Tab::Item, "h_justify");
+            }
+        }
+        kind => {
+            if let Some(index) = first(s, kind) {
+                select(s, vec![index]);
+            }
+        }
     }
 }
 

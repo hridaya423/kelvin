@@ -9,7 +9,8 @@ use kelvin_app::canvas;
 use rune::{Cursor, Drag, El, Tx};
 
 use crate::shell::{SHEET, State, canvases};
-use crate::theme::schematic::sheet_colors;
+use crate::theme::schematic::{sheet_colors, to_color4d};
+use crate::theme::LayerPalette;
 
 const IU_PER_MM: f64 = 1e4;
 const DEFAULT_PEN_WIDTH: i32 = 100_000;
@@ -25,7 +26,7 @@ pub fn build(s: &State) -> DrawingSheetScene {
     let color = |layer: i32| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone()).expect("the theme colours every layer");
     let look = DsLook {
         background: color(LAYER_SCHEMATIC_BACKGROUND),
-        line: color(LAYER_SCHEMATIC_DRAWINGSHEET),
+        line: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink_muted) } else { color(LAYER_SCHEMATIC_DRAWINGSHEET) },
         page_limits: color(LAYER_SCHEMATIC_PAGE_LIMITS),
         default_font: "KiCad Font".to_owned(),
     };

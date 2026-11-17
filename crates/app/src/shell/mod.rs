@@ -957,6 +957,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
+    ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
+    ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
+    ("ds-bitmap", |s| drawing_sheet_editor::scene(s, "Image")),
+    ("ds-all", |s| drawing_sheet_editor::scene(s, "all")),
+    ("ds-empty", |s| drawing_sheet_editor::scene(s, "empty")),
+    ("ds-error", |s| drawing_sheet_editor::scene(s, "error")),
+    ("ds-choice", |s| drawing_sheet_editor::scene(s, "choice")),
+    ("ds-options", |s| drawing_sheet_editor::scene(s, "options")),
+    ("ds-page", |s| drawing_sheet_editor::scene(s, "page")),
+    ("ds-light", |s| drawing_sheet_editor::scene(s, "palette")),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;

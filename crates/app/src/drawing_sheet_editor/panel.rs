@@ -534,3 +534,14 @@ pub fn status(s: &State) -> El {
                 .child(text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)),
         )
 }
+
+pub fn type_into(s: &mut State, tab: Tab, name: &str, text: &str) {
+    let Some(i) = rows_mut(s, tab).fields.iter().position(|f| f.row.name == name) else { return };
+    rows_mut(s, tab).fields[i].edit.replace_text(text);
+    commit(s, tab, i);
+}
+
+pub fn open_choice(s: &mut State, tab: Tab, name: &str) {
+    let Some(i) = rows_mut(s, tab).fields.iter().position(|f| f.row.name == name) else { return };
+    s.ds.as_mut().expect("the editor is open").open_choice = Some((tab, i));
+}

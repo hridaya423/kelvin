@@ -1,0 +1,78 @@
+// Port of KiCad 10.0.8 eeschema/eeschema_jobs_handler.cpp (JobExportNetlist, JobExportPythonBom, JobSchErc).
+
+use std::fs;
+use std::path::Path;
+
+use kelvin_engine::jobs::{ExportSchNetlist, ExportSchPythonBom, JobBase, SchNetlistFormat};
+use kelvin_engine::sch::netlist;
+
+use crate::cli::common::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, EXIT_OK};
+use crate::cli::{CliError, Outcome};
+
+pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, CliError> {
+    let extension = match job.format {
+        SchNetlistFormat::KicadSexpr => "net",
+        SchNetlistFormat::OrcadPcb2 => "net",
+        SchNetlistFormat::Cadstar => "frp",
+        SchNetlistFormat::KicadXml => "xml",
+        SchNetlistFormat::Pads => "asc",
+        SchNetlistFormat::Allegro => "txt",
+        SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => return Err(CliError::NotImplemented("sch export netlist --format spice")),
+    };
+    let Some(text) = load(&job.filename, out, |file| netlist::export_file(file, job.format)) else {
+        return Ok(ERR_INVALID_INPUT_FILE);
+    };
+    let out_path = output_path(&job.base, &job.filename, "", extension);
+    Ok(write_output(&out_path, &text, out).unwrap_or(EXIT_OK))
+}
+
+pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<i32, CliError> {
+    let Some(text) = load(&job.filename, out, netlist::export_python_bom) else {
+        return Ok(ERR_INVALID_INPUT_FILE);
+    };
+    let out_path = output_path(&job.base, &job.filename, "-bom", "xml");
+    if let Some(code) = write_output(&out_path, &text, out) {
+        return Ok(code);
+    }
+    out.out(&format!("Wrote bill of materials to '{out_path}'."));
+    Ok(EXIT_OK)
+}
+
+fn load(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<String, String>) -> Option<String> {
+    match export(Path::new(file)) {
+        Ok(text) => Some(text),
+        Err(_) => {
+            out.err("Failed to load schematic");
+            None
+        }
+    }
+}
+
+/// `JOB::GetFullOutputPath` after the handler set the default name: the configured path with
+/// backslashes made forward, or the schematic's name with `suffix` and `extension`, relative to
+/// the working directory.
+pub fn output_path(base: &JobBase, schematic: &str, suffix: &str, extension: &str) -> String {
+    let configured = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
+    if !configured.is_empty() {
+        return configured.replace('\\', "/");
+    }
+    let stem = Path::new(schematic).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("{stem}{suffix}.{extension}")
+}
+
+/// `PATHS::EnsurePathExists` and the formatter's write; the exit code of a failure.
+pub fn write_output(path: &str, text: &str, out: &mut Outcome) -> Option<i32> {
+    if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty())
+        && fs::create_dir_all(parent).is_err()
+    {
+        out.err("Failed to create output directory");
+        return Some(ERR_INVALID_OUTPUT_CONFLICT);
+    }
+    match fs::write(path, text) {
+        Ok(()) => None,
+        Err(error) => {
+            out.err(&error.to_string());
+            Some(ERR_UNKNOWN)
+        }
+    }
+}

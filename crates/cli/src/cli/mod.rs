@@ -7,6 +7,7 @@ mod export3d;
 mod misc;
 mod pcb;
 mod sch;
+mod sch_jobs;
 pub mod schema;
 #[cfg(test)]
 mod tests;
@@ -121,8 +122,12 @@ pub fn command_path(job: &Job) -> &'static str {
     }
 }
 
-pub fn run(job: &Job) -> Result<(), CliError> {
-    Err(CliError::NotImplemented(command_path(job)))
+pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
+    match job {
+        Job::ExportSchNetlist(job) => sch_jobs::export_netlist(job, out),
+        Job::ExportSchPythonBom(job) => sch_jobs::export_python_bom(job, out),
+        _ => Err(CliError::NotImplemented(command_path(job))),
+    }
 }
 
 pub fn tree() -> Command {
@@ -254,8 +259,8 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
-    match run(job) {
-        Ok(()) => out.code = EXIT_OK,
+    match run(job, &mut out) {
+        Ok(code) => out.code = code,
         Err(error) => {
             out.err(&error.to_string());
             out.code = error.code();

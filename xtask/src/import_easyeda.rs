@@ -55,8 +55,12 @@ fn safe_name(key: &str) -> String {
     key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
 }
 
-fn oracle_path(key: &str) -> PathBuf {
-    work_root().join("kicad").join(format!("{}.kicad_pcb", safe_name(key)))
+/// KiCad's `ConnectBoardShapes` walks a `std::set<PCB_SHAPE*>`, so the order of its start shapes, and with it a
+/// board outline corner, changes from run to run. The oracle keeps several runs, and a match with any one passes.
+const ORACLE_RUNS: usize = 3;
+
+fn oracle_path(key: &str, run: usize) -> PathBuf {
+    work_root().join("kicad").join(format!("{}.run{run}.kicad_pcb", safe_name(key)))
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
@@ -82,14 +86,19 @@ fn oracle(filter: Option<&str>) -> ExitCode {
         fs::create_dir_all(&private).expect("create a private directory");
         let copy = private.join(file.file_name().expect("a corpus file has a name"));
         fs::copy(&file, &copy).expect("copy the corpus file");
-        let out = oracle_path(&key);
-        let _ = fs::remove_file(&out);
-        let log = out.with_extension("log");
-        let mut command = Command::new(kicad_cli());
-        command.args(["pcb", "import", "-o"]).arg(&out).arg(&copy);
-        command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
-        let finished = crate::run_with_timeout(&mut command, Duration::from_secs(900));
-        println!("{key}: {}", if !finished { "timeout" } else if out.exists() { "imported" } else { "not imported" });
+        for run in 0..ORACLE_RUNS {
+            let out = oracle_path(&key, run);
+            let _ = fs::remove_file(&out);
+            let log = out.with_extension("log");
+            let mut command = Command::new(kicad_cli());
+            command.args(["pcb", "import", "-o"]).arg(&out).arg(&copy);
+            command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
+            let finished = crate::run_with_timeout(&mut command, Duration::from_secs(900));
+            println!("{key} run {run}: {}", if !finished { "timeout" } else if out.exists() { "imported" } else { "not imported" });
+            if !out.exists() {
+                break;
+            }
+        }
     }
     ExitCode::SUCCESS
 }
@@ -166,6 +175,9 @@ fn canonical(tree: &Tree, owners: &HashMap<String, String>) -> Tree {
             if tree.name() == Some("uuid") {
                 return Tree::List(vec![Tree::Atom("uuid".into()), Tree::Atom("_".into())]);
             }
+            if tree.name() == Some("render_cache") {
+                return Tree::List(items.iter().take(3).cloned().collect());
+            }
             if tree.name() == Some("members") {
                 let mut members: Vec<Tree> = items[1..]
                     .iter()
@@ -189,12 +201,71 @@ fn canonical(tree: &Tree, owners: &HashMap<String, String>) -> Tree {
     }
 }
 
-fn canonical_board(text: &str) -> Result<Tree, String> {
+fn canonical_board(text: &str) -> Result<(Tree, Vec<RenderCache>), String> {
     let list = sexpr::parse(text).map_err(|error| error.to_string())?;
     let tree = Tree::from_node(&Node::List(list));
     let mut owners = HashMap::new();
     collect_owners(&tree, &mut owners);
-    Ok(canonical(&tree, &owners))
+    let mut caches = Vec::new();
+    collect_render_caches(&tree, &mut caches);
+    caches.sort_by(|a, b| {
+        let first = |c: &RenderCache| c.points.first().map(|p| (p.0.round() as i64, p.1.round() as i64));
+        a.header.cmp(&b.header).then(first(a).cmp(&first(b))).then(a.points.len().cmp(&b.points.len()))
+    });
+    Ok((canonical(&tree, &owners), caches))
+}
+
+/// The glyph points of an outline-font text, which the font engine computes.
+struct RenderCache {
+    header: String,
+    points: Vec<(f64, f64)>,
+}
+
+fn collect_render_caches(tree: &Tree, out: &mut Vec<RenderCache>) {
+    let Tree::List(items) = tree else { return };
+    if tree.name() == Some("render_cache") {
+        let header = items.iter().take(3).map(Tree::text).collect::<Vec<_>>().join(" ");
+        let mut points = Vec::new();
+        collect_xy(tree, &mut points);
+        out.push(RenderCache { header, points });
+        return;
+    }
+    for item in items {
+        collect_render_caches(item, out);
+    }
+}
+
+fn collect_xy(tree: &Tree, out: &mut Vec<(f64, f64)>) {
+    let Tree::List(items) = tree else { return };
+    if tree.name() == Some("xy") {
+        if let (Some(Tree::Atom(x)), Some(Tree::Atom(y))) = (items.get(1), items.get(2)) {
+            out.push((x.parse().unwrap_or(f64::NAN), y.parse().unwrap_or(f64::NAN)));
+        }
+        return;
+    }
+    for item in items {
+        collect_xy(item, out);
+    }
+}
+
+/// The render caches of equal headers compared point by point: (identical, same vertex count, other, largest
+/// distance in mm among those of the same count).
+fn compare_render_caches(ours: &[RenderCache], theirs: &[RenderCache]) -> (usize, usize, usize, f64) {
+    let (mut identical, mut same_count, mut other, mut largest) = (0, 0, 0, 0.0f64);
+    for (a, b) in ours.iter().zip(theirs) {
+        if a.header != b.header || a.points.len() != b.points.len() {
+            other += 1;
+        } else if a.points == b.points {
+            identical += 1;
+        } else {
+            same_count += 1;
+            for (p, q) in a.points.iter().zip(&b.points) {
+                largest = largest.max(((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt());
+            }
+        }
+    }
+    other += ours.len().abs_diff(theirs.len());
+    (identical, same_count, other, largest)
 }
 
 /// The children of the two boards that differ, as counts by kind and the first few texts.
@@ -207,28 +278,32 @@ fn describe_difference(ours: &Tree, theirs: &Tree) -> Vec<String> {
     for item in &theirs[1..] {
         *counts.entry(item.text()).or_default() -= 1;
     }
-    let mut by_kind: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-    let mut examples = Vec::new();
+    let mut by_kind: BTreeMap<String, (Vec<&String>, Vec<&String>)> = BTreeMap::new();
     for (text, count) in &counts {
-        if *count == 0 {
-            continue;
-        }
         let kind = text.trim_start_matches('(').split([' ', ')']).next().unwrap_or("").to_string();
         let entry = by_kind.entry(kind).or_default();
-        if *count > 0 {
-            entry.0 += count;
-        } else {
-            entry.1 -= count;
-        }
-        if examples.len() < 6 {
-            let side = if *count > 0 { "ours" } else { "KiCad" };
-            let shown: String = text.chars().take(600).collect();
-            examples.push(format!("    only in {side}: {shown}"));
+        for _ in 0..count.abs() {
+            if *count > 0 { entry.0.push(text) } else { entry.1.push(text) }
         }
     }
-    let mut lines: Vec<String> =
-        by_kind.iter().map(|(kind, (ours, theirs))| format!("  {kind}: {ours} only in ours, {theirs} only in KiCad")).collect();
-    lines.extend(examples);
+    let mut lines = Vec::new();
+    for (kind, (ours, theirs)) in &by_kind {
+        if ours.is_empty() && theirs.is_empty() {
+            continue;
+        }
+        lines.push(format!("  {kind}: {} only in ours, {} only in KiCad", ours.len(), theirs.len()));
+        for (a, b) in ours.iter().zip(theirs.iter()).take(4) {
+            let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+            let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+            let from = common.saturating_sub(160);
+            let show = |s: &[char]| s[from..(common + 160).min(s.len())].iter().collect::<String>();
+            lines.push(format!("    ours:  ...{}", show(&a)));
+            lines.push(format!("    KiCad: ...{}", show(&b)));
+        }
+        for text in ours.iter().skip(theirs.len()).chain(theirs.iter().skip(ours.len())).take(2) {
+            lines.push(format!("    unpaired: {}", text.chars().take(300).collect::<String>()));
+        }
+    }
     lines
 }
 
@@ -250,7 +325,8 @@ fn compare(filter: Option<&str>) -> ExitCode {
         if filter.is_some_and(|f| !key.contains(f)) {
             continue;
         }
-        let oracle = fs::read_to_string(oracle_path(&key)).ok();
+        let runs: Vec<String> = (0..ORACLE_RUNS).filter_map(|run| fs::read_to_string(oracle_path(&key, run)).ok()).collect();
+        let oracle = if runs.is_empty() { None } else { Some(runs) };
         let ours = load_board(&file);
         match (ours, oracle) {
             (Err(error), None) => {
@@ -265,24 +341,36 @@ fn compare(filter: Option<&str>) -> ExitCode {
                 failed += 1;
                 println!("{key}: FAIL: KiCad refuses, Kelvin imports");
             }
-            (Ok(board), Some(oracle)) => {
+            (Ok(board), Some(runs)) => {
                 let text = kelvin_engine::pcb::write_board(&board);
                 fs::write(out_dir.join(format!("{}.kicad_pcb", safe_name(&key))), &text).expect("write our board");
-                match (canonical_board(&text), canonical_board(&oracle)) {
-                    (Ok(ours), Ok(theirs)) if ours == theirs => {
+                let ours = match canonical_board(&text) {
+                    Ok(ours) => ours,
+                    Err(error) => {
+                        failed += 1;
+                        println!("{key}: FAIL: our output does not parse: {error}");
+                        continue;
+                    }
+                };
+                let theirs: Vec<_> = runs.iter().filter_map(|run| canonical_board(run).ok()).collect();
+                match theirs.iter().position(|(tree, _)| *tree == ours.0) {
+                    Some(run) => {
                         equal += 1;
-                        println!("{key}: equal");
+                        let (identical, same_count, other, largest) = compare_render_caches(&ours.1, &theirs[run].1);
+                        println!(
+                            "{key}: equal to KiCad run {run} of {}; render caches: {identical} identical, {same_count} with \
+                             the same vertex count (largest distance {largest:.6} mm), {other} with another vertex count",
+                            theirs.len()
+                        );
                     }
-                    (Ok(ours), Ok(theirs)) => {
+                    None => {
                         failed += 1;
-                        println!("{key}: FAIL: the boards differ");
-                        for line in describe_difference(&ours, &theirs) {
-                            println!("{line}");
+                        println!("{key}: FAIL: the boards differ from each of {} KiCad runs", theirs.len());
+                        if let Some((first, _)) = theirs.first() {
+                            for line in describe_difference(&ours.0, first) {
+                                println!("{line}");
+                            }
                         }
-                    }
-                    (ours, theirs) => {
-                        failed += 1;
-                        println!("{key}: FAIL: unreadable output: {:?} {:?}", ours.err(), theirs.err());
                     }
                 }
             }

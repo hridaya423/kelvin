@@ -1,0 +1,356 @@
+// Port of KiCad 10.0.8 kicad/kicad_cli.cpp (command registration and `PGM_KICAD::OnPgmRun`) and
+// kicad/cli/command_version.cpp.
+
+pub mod argparse;
+pub mod common;
+mod export3d;
+mod misc;
+mod pcb;
+mod sch;
+pub mod schema;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+
+use kelvin_engine::jobs::{Export3dFormat, Job};
+
+use argparse::{Action, Arg, Command, Parsed};
+pub use common::{Args, Failure};
+use common::{ERR_ARGS, ERR_NOT_IMPLEMENTED, EXIT_OK};
+
+/// The function that turns the parsed arguments of one command into its `Job`: `doPerform` without the call to
+/// the kiway.
+pub type JobBuilder = fn(&mut Args) -> Result<Job, Failure>;
+
+pub const PROGRAM_NAME: &str = "kicad-cli";
+const HELP_DESCRIPTION: &str = "Shows help message and exits";
+
+/// What one run of the command line writes and returns.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Outcome {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Outcome {
+    fn out(&mut self, text: &str) {
+        self.stdout.push_str(text);
+        if !text.ends_with('\n') {
+            self.stdout.push('\n');
+        }
+    }
+
+    fn err(&mut self, text: &str) {
+        self.stderr.push_str(text);
+        self.stderr.push('\n');
+    }
+}
+
+/// A job that parsed correctly but that no stream has implemented yet.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CliError {
+    NotImplemented(&'static str),
+}
+
+impl CliError {
+    pub fn code(&self) -> i32 {
+        match self {
+            CliError::NotImplemented(_) => ERR_NOT_IMPLEMENTED,
+        }
+    }
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CliError::NotImplemented(path) => write!(f, "not implemented yet: {path}"),
+        }
+    }
+}
+
+impl std::error::Error for CliError {}
+
+/// The command path that a job belongs to, as the command line spells it.
+pub fn command_path(job: &Job) -> &'static str {
+    match job {
+        Job::PcbDrc(_) => "pcb drc",
+        Job::PcbImport(_) => "pcb import",
+        Job::PcbRender(_) => "pcb render",
+        Job::PcbUpgrade(_) => "pcb upgrade",
+        Job::ExportPcbDrill(_) => "pcb export drill",
+        Job::ExportPcbDxf(_) => "pcb export dxf",
+        Job::ExportPcbGerbers(_) => "pcb export gerbers",
+        Job::ExportPcbHpgl(_) => "pcb export hpgl",
+        Job::ExportPcbGencad(_) => "pcb export gencad",
+        Job::ExportPcbIpc2581(_) => "pcb export ipc2581",
+        Job::ExportPcbIpcd356(_) => "pcb export ipcd356",
+        Job::ExportPcbOdb(_) => "pcb export odb",
+        Job::ExportPcbPdf(_) => "pcb export pdf",
+        Job::ExportPcbPos(_) => "pcb export pos",
+        Job::ExportPcbPs(_) => "pcb export ps",
+        Job::ExportPcbStats(_) => "pcb export stats",
+        Job::ExportPcbSvg(_) => "pcb export svg",
+        Job::ExportPcb3d(job) => match job.format {
+            Export3dFormat::Pdf => "pcb export 3dpdf",
+            Export3dFormat::Brep => "pcb export brep",
+            Export3dFormat::Glb => "pcb export glb",
+            Export3dFormat::Ply => "pcb export ply",
+            Export3dFormat::Step => "pcb export step",
+            Export3dFormat::Stl => "pcb export stl",
+            Export3dFormat::Stpz => "pcb export stpz",
+            Export3dFormat::U3d => "pcb export u3d",
+            Export3dFormat::Vrml => "pcb export vrml",
+            Export3dFormat::Xao => "pcb export xao",
+            Export3dFormat::Unknown => "pcb export",
+        },
+        Job::SchErc(_) => "sch erc",
+        Job::SchUpgrade(_) => "sch upgrade",
+        Job::ExportSchBom(_) => "sch export bom",
+        Job::ExportSchNetlist(_) => "sch export netlist",
+        Job::ExportSchPythonBom(_) => "sch export python-bom",
+        Job::ExportSchPlot(job) => match job.plot.plot_format {
+            kelvin_engine::jobs::SchPlotFormat::Dxf => "sch export dxf",
+            kelvin_engine::jobs::SchPlotFormat::Hpgl => "sch export hpgl",
+            kelvin_engine::jobs::SchPlotFormat::Pdf => "sch export pdf",
+            kelvin_engine::jobs::SchPlotFormat::Post => "sch export ps",
+            kelvin_engine::jobs::SchPlotFormat::Svg => "sch export svg",
+        },
+        Job::FpExportSvg(_) => "fp export svg",
+        Job::FpUpgrade(_) => "fp upgrade",
+        Job::SymExportSvg(_) => "sym export svg",
+        Job::SymUpgrade(_) => "sym upgrade",
+        Job::JobsetRun(_) => "jobset run",
+        Job::SpecialCopyFiles(_) | Job::SpecialExecute(_) | Job::Unknown(_) => "jobset run",
+    }
+}
+
+/// The single place where a parsed job reaches the code that does the work. No stream has implemented any job yet.
+pub fn run(job: &Job) -> Result<(), CliError> {
+    Err(CliError::NotImplemented(command_path(job)))
+}
+
+/// The tree of `kicad-cli` commands, with the root as `OnPgmRun` builds it.
+pub fn tree() -> Command {
+    let (drc, import, pcb_upgrade) = pcb::pcb_commands();
+    let mut export = pcb::export_commands();
+    export.extend(export3d::export_3d_commands());
+    let pcb = Command::group(
+        "pcb",
+        "PCB",
+        vec![
+            drc,
+            Command::group("export", "Export utilities (Gerbers, drill, position files, etc)", export),
+            import,
+            misc::render(),
+            pcb_upgrade,
+        ],
+    );
+    let (erc, sch_export, sch_upgrade) = sch::sch_commands();
+    let sch = Command::group("sch", "Schematics", vec![erc, sch_export, sch_upgrade]);
+    let (fp_export, fp_upgrade) = misc::fp_commands();
+    let fp = Command::group("fp", "Footprint and Footprint Libraries", vec![fp_export, fp_upgrade]);
+    let (sym_export, sym_upgrade) = misc::sym_commands();
+    let sym = Command::group("sym", "Symbol and Symbol Libraries", vec![sym_export, sym_upgrade]);
+    let jobset = Command::group("jobset", "Jobset", misc::jobset_commands());
+    Command {
+        name: PROGRAM_NAME,
+        description: String::new(),
+        arguments: vec![
+            Arg::flag(&["-v", "--version"], "prints version information and exits"),
+            Arg::flag(&["-h", "--help"], HELP_DESCRIPTION),
+        ],
+        subcommands: vec![jobset, fp, pcb, sch, sym, misc::version()],
+        action: Action::Group,
+    }
+}
+
+/// The text that `argparse` shows as the name of the command: the name of its parent and its own name.
+fn parser_path(chain: &[&Command], depth: usize) -> String {
+    if depth == 0 { chain[0].name.to_string() } else { format!("{} {}", chain[depth - 1].name, chain[depth].name) }
+}
+
+/// `looksLikeNegativeVectorValue`
+fn looks_like_negative_vector_value(value: &str) -> bool {
+    value.starts_with('-') && value.contains(',') && value[1..].chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'))
+}
+
+/// `preprocessArgs`: wraps a negative vector value so that the parser does not take it for an option.
+fn preprocess_args(argv: &[String]) -> Vec<String> {
+    let mut result = Vec::with_capacity(argv.len());
+    let mut index = 0;
+    while index < argv.len() {
+        let current = &argv[index];
+        if matches!(current.as_str(), "--rotate" | "--pan" | "--pivot") && index + 1 < argv.len() {
+            let next = &argv[index + 1];
+            if looks_like_negative_vector_value(next) {
+                result.push(format!("{current}='{next}'"));
+                index += 2;
+                continue;
+            }
+        }
+        result.push(current.clone());
+        index += 1;
+    }
+    result
+}
+
+fn is_used(command: &Command, parsed: &Parsed, name: &str) -> bool {
+    command.arguments.iter().position(|a| a.names.contains(&name)).is_some_and(|index| parsed.states[index].used)
+}
+
+fn print_version(format: &str, out: &mut Outcome) {
+    match format {
+        "plain" => out.out(env!("CARGO_PKG_VERSION")),
+        "commit" => out.out(option_env!("KELVIN_COMMIT_HASH").unwrap_or("unknown")),
+        "about" => out.out(&format!(
+            "Application: kelvin\nVersion: {}\nPort of: KiCad 10.0.8\nLicence: GPL-3.0-or-later",
+            env!("CARGO_PKG_VERSION")
+        )),
+        _ => {
+            out.err("Invalid format");
+            out.code = ERR_ARGS;
+            return;
+        }
+    }
+    out.code = EXIT_OK;
+}
+
+/// `COMMAND::Perform` up to the job: resolves the common arguments and builds the job. The notices that the
+/// command prints go to `out`.
+fn perform(command: &Command, parsed: &Parsed, path: &str, out: &mut Outcome) -> Result<Job, Failure> {
+    let mut args = Args::resolve(command, parsed, path)?;
+    let Action::Job(build) = command.action else {
+        unreachable!("only job commands are performed")
+    };
+    let result = build(&mut args);
+    for line in &args.stdout {
+        out.out(line);
+    }
+    for line in &args.stderr {
+        out.err(line);
+    }
+    result
+}
+
+fn fail(failure: &Failure, out: &mut Outcome) {
+    if let Some(message) = &failure.message {
+        out.err(message);
+    }
+    out.code = failure.code;
+}
+
+fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, out: &mut Outcome) {
+    let requested_help = argv.iter().any(|arg| arg == "-h" || arg == "--help");
+    if !requested_help {
+        out.out(&error.message);
+    }
+    let mut command = root;
+    let mut path = PROGRAM_NAME.to_string();
+    for name in error.chain.iter().skip(1) {
+        let parent = command.name;
+        command = command.find(name).expect("a parse error names commands of the tree");
+        path = format!("{parent} {}", command.name);
+    }
+    out.out(&command.help(&path));
+    out.code = if requested_help { EXIT_OK } else { ERR_ARGS };
+}
+
+/// `PGM_KICAD::OnPgmRun` for one command line. `argv[0]` is the program name.
+pub fn execute(argv: &[String]) -> Outcome {
+    let (outcome, job) = execute_to_job(argv);
+    match job {
+        Some(job) => finish(outcome, &job),
+        None => outcome,
+    }
+}
+
+fn finish(mut out: Outcome, job: &Job) -> Outcome {
+    match run(job) {
+        Ok(()) => out.code = EXIT_OK,
+        Err(error) => {
+            out.err(&error.to_string());
+            out.code = error.code();
+        }
+    }
+    out
+}
+
+/// Everything that `execute` does before the job runs. The job is `None` when the command line asked for help or
+/// the version, or failed.
+pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
+    let root = tree();
+    let mut out = Outcome::default();
+    let processed = preprocess_args(argv);
+    let result = match argparse::parse(&root, &processed) {
+        Ok(result) => result,
+        Err(error) => {
+            parse_failure(&root, argv, error, &mut out);
+            return (out, None);
+        }
+    };
+    if is_used(&root, &result.parsed[0], "--help") {
+        out.out(&root.help(PROGRAM_NAME));
+        return (out, None);
+    }
+    if is_used(&root, &result.parsed[0], "--version") {
+        print_version("plain", &mut out);
+        return (out, None);
+    }
+    let depth = result.chain.len() - 1;
+    if depth == 0 {
+        out.out(&root.help(PROGRAM_NAME));
+        out.code = ERR_ARGS;
+        return (out, None);
+    }
+    let command = result.chain[depth];
+    let parsed = &result.parsed[depth];
+    let path = parser_path(&result.chain, depth);
+    if is_used(command, parsed, "--help") {
+        out.out(&command.help(&path));
+        return (out, None);
+    }
+    match command.action {
+        Action::Group => {
+            out.out(&command.help(&path));
+            (out, None)
+        }
+        Action::Version => {
+            let format = command.arguments.iter().position(|a| a.key() == "--format").map(|i| &parsed.states[i]);
+            print_version(format.and_then(|state| state.values.first()).map_or("plain", String::as_str), &mut out);
+            (out, None)
+        }
+        Action::Job(_) => match perform(command, parsed, &path, &mut out) {
+            Ok(job) => (out, Some(job)),
+            Err(failure) => {
+                fail(&failure, &mut out);
+                (out, None)
+            }
+        },
+    }
+}
+
+/// The same command line as `execute_to_job`, with the failure as a value. For callers that build jobs without a
+/// terminal: the notices that the command prints are dropped.
+pub fn job_from_argv(argv: &[String]) -> Result<Job, Failure> {
+    let (out, job) = execute_to_job(argv);
+    job.ok_or_else(|| Failure { code: out.code, message: Some(format!("{}{}", out.stdout, out.stderr).trim_end().to_string()) })
+}
+
+/// Every command that builds a job, as its path words.
+pub fn job_command_paths() -> Vec<Vec<&'static str>> {
+    fn walk(command: &Command, prefix: &mut Vec<&'static str>, paths: &mut Vec<Vec<&'static str>>) {
+        for sub in &command.subcommands {
+            prefix.push(sub.name);
+            if matches!(sub.action, Action::Job(_)) {
+                paths.push(prefix.clone());
+            }
+            walk(sub, prefix, paths);
+            prefix.pop();
+        }
+    }
+    let mut paths = Vec::new();
+    walk(&tree(), &mut Vec::new(), &mut paths);
+    paths
+}

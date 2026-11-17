@@ -11,9 +11,9 @@ json_enum! {
     pub enum RcFormat { Report = "report", Json = "json" }
 }
 
-pub const RPT_SEVERITY_ERROR: i32 = 1 << 3;
-pub const RPT_SEVERITY_WARNING: i32 = 1 << 4;
-pub const RPT_SEVERITY_EXCLUSION: i32 = 1 << 5;
+pub const RPT_SEVERITY_ERROR: i32 = 0x20;
+pub const RPT_SEVERITY_WARNING: i32 = 0x10;
+pub const RPT_SEVERITY_EXCLUSION: i32 = 0x04;
 
 job_params! {
     /// `JOB_RC`

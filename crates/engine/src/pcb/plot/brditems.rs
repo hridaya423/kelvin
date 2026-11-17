@@ -150,7 +150,7 @@ impl<'a> BrdItemsPlotter<'a> {
             attrs.angle = Angle::from_degrees(90.0);
             padsize = V2::new(padsize.y, padsize.x);
         }
-        let mut tsize = ki_round(padsize.x as f64 / printable_char_count(&pad_number).max(3) as f64);
+        let mut tsize = padsize.x / printable_char_count(&pad_number).max(3);
         tsize = tsize.min(padsize.y);
         tsize = tsize.min(mm_to_iu(5.0));
         attrs.size = V2::new(tsize, tsize);

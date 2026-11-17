@@ -92,6 +92,7 @@ pub fn mirror(shape: &Shape) -> Shape {
         },
         Shape::Polygon { outline, holes } => Shape::Polygon { outline: outline.iter().map(|&p| m(p)).collect(), holes: holes.iter().map(|h| h.iter().map(|&p| m(p)).collect()).collect() },
         Shape::Polyline { points, width } => Shape::Polyline { points: points.iter().map(|&p| m(p)).collect(), width: *width },
+        Shape::Image { .. } => unreachable!("the board painter draws no images"),
     }
 }
 
@@ -119,6 +120,10 @@ fn shape_bounds(shape: &Shape) -> (V2, V2) {
         }
         Shape::Polygon { outline, .. } => outline.iter().for_each(|&p| add(p, 0)),
         Shape::Polyline { points, width } => points.iter().for_each(|&p| add(p, width / 2)),
+        Shape::Image { min, max, .. } => {
+            add(*min, 0);
+            add(*max, 0);
+        }
     }
     (lo, hi)
 }

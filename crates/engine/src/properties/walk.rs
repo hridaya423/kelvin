@@ -29,7 +29,7 @@ pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
 }
 
 /// A drawing item; a table's cells come first, each with the column width and row height that the table holds.
-fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
+pub fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
     if let Drawing::Table(table) = item {
         let columns = usize::try_from(table.col_count).unwrap_or(0).max(1);
         let widths = table.col_widths.clone();
@@ -135,6 +135,11 @@ fn footprint(board: &BoardCx, footprint: &mut Footprint, visit: &mut impl FnMut(
     { let cx = board.of(footprint.uuid); visit(ItemMut::Footprint(footprint), &cx) };
 }
 
+/// The children of a footprint and the footprint itself, each with its context; `locked` holds the items whose parent group is locked.
+pub fn walk_footprint(cx: &Cx, locked: &HashSet<Kiid>, item: &mut Footprint, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    footprint(&BoardCx { cx: *cx, locked: locked.clone() }, item, visit);
+}
+
 /// Every item of a board, children before the item that holds them, each with its context.
 pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
     walk_board_with(board, &[], visit);
@@ -223,73 +228,81 @@ pub fn walk_symbol_lib(lib: &mut SymbolLib, mut visit: impl FnMut(ItemMut, &Cx))
     }
 }
 
+/// The item of a schematic screen and the items it holds, with their contexts. `lib` is the cached library symbol of a symbol.
+pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    match item {
+        SchItem::Symbol(symbol) => {
+            let view = lib.map(SymbolView::of);
+            let cx = Cx {
+                symbol: view.as_ref(),
+                part: lib,
+                owner: Owner { position: symbol.position, transform: symbol.transform },
+                has_lib_part: lib.is_some(),
+                parent_multi_unit: lib.is_some_and(|l| l.unit_count > 1),
+                parent_multi_body_style: lib.is_some_and(|l| l.is_multi_body_style()),
+                ..*cx
+            };
+            for field in &mut symbol.fields {
+                visit(ItemMut::SchField(field), cx);
+            }
+            for pin in &mut symbol.pins {
+                visit(ItemMut::SchSymbolPin(pin), cx);
+            }
+            visit(ItemMut::SchSymbol(symbol), cx);
+        }
+        SchItem::Bitmap(i) => visit(ItemMut::SchBitmap(i), cx),
+        SchItem::Sheet(sheet) => {
+            let field_cx = Cx { owner: Owner { position: sheet.position, ..Owner::default() }, ..*cx };
+            for field in &mut sheet.fields {
+                visit(ItemMut::SchField(field), &field_cx);
+            }
+            for pin in &mut sheet.pins {
+                visit(ItemMut::SchSheetPin(pin), cx);
+            }
+            visit(ItemMut::SchSheet(sheet), cx);
+        }
+        SchItem::Junction(i) => visit(ItemMut::SchJunction(i), cx),
+        SchItem::NoConnect(i) => visit(ItemMut::SchNoConnect(i), cx),
+        SchItem::BusEntry(i) => visit(ItemMut::SchBusEntry(i), cx),
+        SchItem::Line(i) => visit(ItemMut::SchLine(i), cx),
+        SchItem::Shape(i) => visit(ItemMut::SchShape(i), cx),
+        SchItem::RuleArea(i) => visit(ItemMut::SchRuleArea(i), cx),
+        SchItem::Text(i) => visit(ItemMut::SchText(i), cx),
+        SchItem::Label(label) => {
+            let field_cx = Cx { owner: Owner { position: label.text.pos, ..Owner::default() }, ..*cx };
+            for field in &mut label.fields {
+                visit(ItemMut::SchField(field), &field_cx);
+            }
+            visit(ItemMut::SchLabel(label), cx);
+        }
+        SchItem::TextBox(i) => visit(ItemMut::SchTextBox(i), cx),
+        SchItem::Table(table) => {
+            let columns = usize::try_from(table.column_count).unwrap_or(0).max(1);
+            let widths = table.column_widths.clone();
+            let heights = table.row_heights.clone();
+            for (index, cell) in table.cells.iter_mut().enumerate() {
+                let cell_cx = Cx {
+                    cell_column_width: widths.get(&((index % columns) as i32)).copied().unwrap_or(0),
+                    cell_row_height: heights.get(&((index / columns) as i32)).copied().unwrap_or(0),
+                    ..*cx
+                };
+                visit(ItemMut::SchTextBox(cell), &cell_cx);
+            }
+            visit(ItemMut::SchTable(table), cx);
+        }
+        SchItem::Group(i) => visit(ItemMut::SchGroup(i), cx),
+    }
+}
+
 /// Every item of a schematic screen and of its cached library symbols.
 pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, mut visit: impl FnMut(ItemMut, &Cx)) {
     let cx = Cx { has_board: false, sheet_path: Some(sheet_path), ..Cx::default() };
     for item in &mut screen.items {
-        match item {
-            SchItem::Symbol(symbol) => {
-                let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
-                let view = lib.map(SymbolView::of);
-                let cx = Cx {
-                    symbol: view.as_ref(),
-                    part: lib,
-                    owner: Owner { position: symbol.position, transform: symbol.transform },
-                    has_lib_part: lib.is_some(),
-                    parent_multi_unit: lib.is_some_and(|l| l.unit_count > 1),
-                    parent_multi_body_style: lib.is_some_and(|l| l.is_multi_body_style()),
-                    ..cx
-                };
-                for field in &mut symbol.fields {
-                    visit(ItemMut::SchField(field), &cx);
-                }
-                for pin in &mut symbol.pins {
-                    visit(ItemMut::SchSymbolPin(pin), &cx);
-                }
-                visit(ItemMut::SchSymbol(symbol), &cx);
-            }
-            SchItem::Bitmap(i) => visit(ItemMut::SchBitmap(i), &cx),
-            SchItem::Sheet(sheet) => {
-                let field_cx = Cx { owner: Owner { position: sheet.position, ..Owner::default() }, ..cx };
-                for field in &mut sheet.fields {
-                    visit(ItemMut::SchField(field), &field_cx);
-                }
-                for pin in &mut sheet.pins {
-                    visit(ItemMut::SchSheetPin(pin), &cx);
-                }
-                visit(ItemMut::SchSheet(sheet), &cx);
-            }
-            SchItem::Junction(i) => visit(ItemMut::SchJunction(i), &cx),
-            SchItem::NoConnect(i) => visit(ItemMut::SchNoConnect(i), &cx),
-            SchItem::BusEntry(i) => visit(ItemMut::SchBusEntry(i), &cx),
-            SchItem::Line(i) => visit(ItemMut::SchLine(i), &cx),
-            SchItem::Shape(i) => visit(ItemMut::SchShape(i), &cx),
-            SchItem::RuleArea(i) => visit(ItemMut::SchRuleArea(i), &cx),
-            SchItem::Text(i) => visit(ItemMut::SchText(i), &cx),
-            SchItem::Label(label) => {
-                let field_cx = Cx { owner: Owner { position: label.text.pos, ..Owner::default() }, ..cx };
-                for field in &mut label.fields {
-                    visit(ItemMut::SchField(field), &field_cx);
-                }
-                visit(ItemMut::SchLabel(label), &cx);
-            }
-            SchItem::TextBox(i) => visit(ItemMut::SchTextBox(i), &cx),
-            SchItem::Table(table) => {
-                let columns = usize::try_from(table.column_count).unwrap_or(0).max(1);
-                let widths = table.column_widths.clone();
-                let heights = table.row_heights.clone();
-                for (index, cell) in table.cells.iter_mut().enumerate() {
-                    let cell_cx = Cx {
-                        cell_column_width: widths.get(&((index % columns) as i32)).copied().unwrap_or(0),
-                        cell_row_height: heights.get(&((index / columns) as i32)).copied().unwrap_or(0),
-                        ..cx
-                    };
-                    visit(ItemMut::SchTextBox(cell), &cell_cx);
-                }
-                visit(ItemMut::SchTable(table), &cx);
-            }
-            SchItem::Group(i) => visit(ItemMut::SchGroup(i), &cx),
-        }
+        let lib = match item {
+            SchItem::Symbol(symbol) => screen.lib_symbols.get(&symbol.sch_symbol_library_name()),
+            _ => None,
+        };
+        walk_sch_item(item, lib, &cx, &mut visit);
     }
     for symbol in screen.lib_symbols.values_mut() {
         walk_lib_symbol(symbol, &cx, &mut visit);

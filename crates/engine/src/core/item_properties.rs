@@ -8,68 +8,91 @@ use crate::pcb::track::BoardTrack;
 use crate::properties::single::Surroundings;
 use crate::properties::symbol_view::Owner;
 use crate::properties::value::Rgba;
-use crate::properties::walk::drawing;
+use crate::kiid::Kiid;
+use crate::properties::walk::{walk_drawing, walk_footprint, walk_sch_item};
 use crate::properties::{self, Choices, Cx, Display, ItemMut, PropError, Property, Value, ValueKind};
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
 use super::{CommandError, Design, DocId, Item};
 
-fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
-    match (doc, item) {
-        (DocId::Screen(index), Item::Sch(sch_item)) => {
-            let part = match sch_item {
-                SchItem::Symbol(symbol) => design.lib_symbol(doc, &symbol.sch_symbol_library_name()),
-                _ => None,
-            };
-            let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
-            Surroundings::of_screen(part, path)
-        }
-        (_, item) => Surroundings::of_board(design.pcb(), Vec::new(), item.uuid()),
+/// The document and the top-level item that holds `id`: the item itself, or the item that it is inside.
+pub fn holder(design: &Design, id: Kiid) -> Result<(DocId, Kiid), CommandError> {
+    match design.find_one(id) {
+        Ok((doc, _)) => Ok((doc, id)),
+        Err(CommandError::InsideItem { parent, .. }) => design.find_one(parent).map(|(doc, _)| (doc, parent)),
+        Err(error) => Err(error),
     }
 }
 
-fn with_item<R>(item: &mut Item, surroundings: &Surroundings, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> R {
+fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
+    match (doc, item) {
+        (DocId::Screen(index), Item::Sch(_)) => {
+            let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
+            let part = match item {
+                Item::Sch(SchItem::Symbol(symbol)) => design.lib_symbol(doc, &symbol.sch_symbol_library_name()),
+                _ => None,
+            };
+            Surroundings::of_screen(part, path)
+        }
+        (_, item) => Surroundings::of_board(design.pcb(), design.net_class_names(), item.uuid()),
+    }
+}
+
+/// Which part of an item a call names: the item, an item it holds by identifier, or a schematic field by name.
+#[derive(Debug, Clone, Copy)]
+pub struct Target<'a> {
+    pub id: Kiid,
+    pub field: Option<&'a str>,
+}
+
+impl Target<'_> {
+    fn hits(&self, item: &ItemRef) -> bool {
+        match (self.field, item) {
+            (Some(name), ItemRef::SchField(field)) => field.display_name().eq_ignore_ascii_case(name),
+            (Some(_), _) => false,
+            (None, item) => item.uuid() == Some(self.id),
+        }
+    }
+}
+
+/// Runs `run` on the target inside `item` with the context the walkers give it; none when `item` holds no such target.
+fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> Option<R> {
+    let mut run = Some(run);
+    let mut result = None;
+    let mut visit = |mut found: ItemMut, cx: &Cx| {
+        if result.is_none() && target.hits(&found.as_ref()) {
+            result = run.take().map(|run| run(&mut found, cx));
+        }
+    };
     match item {
+        Item::Board(BoardItem::Footprint(footprint)) => {
+            let cx = around.cx(Owner::default());
+            walk_footprint(&cx, around.locked(), footprint, &mut visit);
+        }
+        Item::Board(BoardItem::Drawing(item)) => {
+            let cx = around.cx(Owner::default());
+            walk_drawing(item, &cx, &mut visit);
+        }
         Item::Board(board_item) => {
-            let cx = surroundings.cx(Owner::default());
-            let mut item = match board_item {
-                BoardItem::Footprint(i) => ItemMut::Footprint(i),
-                BoardItem::Drawing(i) => drawing(i),
+            let cx = around.cx(Owner::default());
+            let found = match board_item {
                 BoardItem::Track(BoardTrack::Track(i)) => ItemMut::Track(i),
                 BoardItem::Track(BoardTrack::Via(i)) => ItemMut::Via(i),
                 BoardItem::Zone(i) => ItemMut::Zone(i),
                 BoardItem::Point(i) => ItemMut::Point(i),
                 BoardItem::Group(i) => ItemMut::PcbGroup(i),
                 BoardItem::Generator(i) => ItemMut::TuningPattern(i),
+                BoardItem::Footprint(_) | BoardItem::Drawing(_) => unreachable!("matched above"),
             };
-            run(&mut item, &cx)
+            visit(found, &cx);
         }
         Item::Sch(sch_item) => {
-            let owner = match sch_item {
-                SchItem::Symbol(symbol) => Owner { position: symbol.position, transform: symbol.transform },
-                _ => Owner::default(),
-            };
-            let cx = surroundings.cx(owner);
-            let mut item = match sch_item {
-                SchItem::Symbol(i) => ItemMut::SchSymbol(i),
-                SchItem::Bitmap(i) => ItemMut::SchBitmap(i),
-                SchItem::Sheet(i) => ItemMut::SchSheet(i),
-                SchItem::Junction(i) => ItemMut::SchJunction(i),
-                SchItem::NoConnect(i) => ItemMut::SchNoConnect(i),
-                SchItem::BusEntry(i) => ItemMut::SchBusEntry(i),
-                SchItem::Line(i) => ItemMut::SchLine(i),
-                SchItem::Shape(i) => ItemMut::SchShape(i),
-                SchItem::RuleArea(i) => ItemMut::SchRuleArea(i),
-                SchItem::Text(i) => ItemMut::SchText(i),
-                SchItem::Label(i) => ItemMut::SchLabel(i),
-                SchItem::TextBox(i) => ItemMut::SchTextBox(i),
-                SchItem::Table(i) => ItemMut::SchTable(i),
-                SchItem::Group(i) => ItemMut::SchGroup(i),
-            };
-            run(&mut item, &cx)
+            let cx = around.cx(Owner::default());
+            walk_sch_item(sch_item, around.part(), &cx, &mut visit);
         }
     }
+    result
 }
 
 /// Nanometres in one internal unit of the document.
@@ -237,9 +260,9 @@ fn refused(name: &str, error: PropError) -> CommandError {
 }
 
 /// The new state of `item` with the property set, or the reason it is not set.
-pub fn set_property(design: &Design, doc: DocId, item: &mut Item, name: &str, json: &Json) -> Result<(), CommandError> {
+pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target, name: &str, json: &Json) -> Result<(), CommandError> {
     let around = surroundings(design, doc, item);
-    with_item(item, &around, |item, cx| {
+    with_target(item, target, &around, |item, cx| {
         let view = item.as_ref();
         let listed = properties::find_for(cx, &view, name).ok_or_else(|| CommandError::UnknownProperty(name.to_string()))?;
         let class = properties::class_of(view.kind()).expect("a listed property has a class");
@@ -257,16 +280,18 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, name: &str, js
         let value = json_to_value(prop, json, doc, cx).map_err(|reason| CommandError::argument("value", reason))?;
         properties::set(cx, item, prop.name, value).map_err(|error| refused(prop.name, error))
     })
+    .unwrap_or(Err(CommandError::UnknownItem(target.id)))
 }
 
 /// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
-pub fn describe(design: &Design, doc: DocId, item: &Item) -> Vec<Json> {
+pub fn describe(design: &Design, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
     let around = surroundings(design, doc, item);
     let mut item = item.clone();
-    with_item(&mut item, &around, |item, cx| {
+    with_target(&mut item, target, &around, |item, cx| {
         let view = item.as_ref();
         let class = properties::class_of(view.kind());
-        properties::available(cx, &view)
+        let kind = view.variant_name();
+        let listed = properties::available(cx, &view)
             .into_iter()
             .map(|listed| {
                 let prop = listed.prop;
@@ -298,6 +323,7 @@ pub fn describe(design: &Design, doc: DocId, item: &Item) -> Vec<Json> {
                 }
                 entry
             })
-            .collect()
+            .collect::<Vec<Json>>();
+        (kind, listed)
     })
 }

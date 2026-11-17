@@ -94,7 +94,10 @@ pub static QUERIES: &[QueryDef] = &[
         name: "item.properties",
         title: "Show properties",
         description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
-        args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item, or an item that it holds: a pad, a footprint field, a symbol pin, a sheet pin, a table cell.").required(),
+            ArgDef::new("field", ArgKind::Text, "The name of a field of the item (a symbol, sheet, or label) when the properties are the field's."),
+        ],
         run: item_properties_query,
     },
 ];
@@ -238,12 +241,19 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    let (doc, slot) = design.find_one(id)?;
+    let (doc, holder) = item_properties::holder(design, id)?;
+    let slot = design.locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let item = design.get(doc, slot);
+    let target = item_properties::Target { id, field: args.opt_text("field") };
+    let (kind, listed) = item_properties::describe(design, doc, &item, target).ok_or_else(|| match target.field {
+        Some(name) => CommandError::argument("field", format!("the item has no field {name:?}")),
+        None => CommandError::UnknownItem(id),
+    })?;
     Ok(json!({
         "document": design.name(doc),
         "id": id.to_string(),
-        "kind": item.kind(),
-        "properties": item_properties::describe(design, doc, &item),
+        "kind": kind,
+        "holder": holder.to_string(),
+        "properties": listed,
     }))
 }

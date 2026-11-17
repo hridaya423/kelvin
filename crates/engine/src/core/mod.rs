@@ -229,8 +229,10 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
+        let mut design = Design::new(dir, schematic, board);
+        design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         Ok(Engine {
-            design: Design::new(dir, schematic, board),
+            design,
             project,
             undo: Vec::new(),
             redo: Vec::new(),

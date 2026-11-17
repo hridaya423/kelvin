@@ -254,6 +254,49 @@ impl ItemRef<'_> {
     }
 }
 
+impl ItemRef<'_> {
+    /// The identifier of the item; a schematic field and a library pin have none.
+    pub fn uuid(&self) -> Option<crate::kiid::Kiid> {
+        Some(match self {
+            ItemRef::Footprint(i) => i.uuid,
+            ItemRef::Pad(i) => i.uuid,
+            ItemRef::PcbShape(i) => i.uuid,
+            ItemRef::PcbText(i) => i.uuid,
+            ItemRef::PcbField(i) => i.text.uuid,
+            ItemRef::PcbTextBox(i) => i.uuid,
+            ItemRef::PcbTableCell(i) => i.uuid,
+            ItemRef::PcbTable(i) => i.uuid,
+            ItemRef::Track(i) => i.uuid,
+            ItemRef::Via(i) => i.uuid,
+            ItemRef::Zone(i) => i.uuid,
+            ItemRef::Dimension(i) => i.text.uuid,
+            ItemRef::PcbGroup(i) => i.uuid,
+            ItemRef::ReferenceImage(i) => i.uuid,
+            ItemRef::Barcode(i) => i.uuid,
+            ItemRef::Target(i) => i.uuid,
+            ItemRef::TuningPattern(i) => i.uuid,
+            ItemRef::Point(i) => i.uuid,
+            ItemRef::SchSymbol(i) => i.uuid,
+            ItemRef::SchSymbolPin(i) => i.uuid,
+            ItemRef::SchLabel(i) => i.uuid,
+            ItemRef::SchLine(i) => i.uuid,
+            ItemRef::SchJunction(i) => i.uuid,
+            ItemRef::SchNoConnect(i) => i.uuid,
+            ItemRef::SchBusEntry(i) => i.uuid,
+            ItemRef::SchShape(i) => i.uuid,
+            ItemRef::SchText(i) => i.uuid,
+            ItemRef::SchTextBox(i) => i.uuid,
+            ItemRef::SchTable(i) => i.uuid,
+            ItemRef::SchSheet(i) => i.uuid,
+            ItemRef::SchSheetPin(i) => i.uuid,
+            ItemRef::SchBitmap(i) => i.uuid,
+            ItemRef::SchRuleArea(i) => i.polyline.uuid,
+            ItemRef::SchGroup(i) => i.uuid,
+            ItemRef::SchField(_) | ItemRef::SchPin(_) | ItemRef::LibSymbol(_) => return None,
+        })
+    }
+}
+
 impl ItemMut<'_> {
     pub fn kind(&self) -> Kind {
         self.as_ref().kind()

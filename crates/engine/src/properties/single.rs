@@ -1,5 +1,7 @@
 // The context of one item of a document, owned, for the callers that hold an item and not a whole document walk.
 
+use std::collections::HashSet;
+
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::sch::common::KiidPath;
@@ -17,6 +19,7 @@ pub struct Surroundings {
     legacy_teardrops: bool,
     copper_layer_count: i32,
     in_locked_group: bool,
+    locked: HashSet<Kiid>,
     generator: GeneratorView,
     parent: String,
     sheet_path: Option<KiidPath>,
@@ -44,6 +47,7 @@ impl Surroundings {
             legacy_teardrops: board.legacy_teardrops,
             copper_layer_count: board.copper_layer_count,
             in_locked_group: locked.contains(&id),
+            locked,
             generator,
             parent: Kiid::default().to_string(),
             ..Surroundings::default()
@@ -53,6 +57,16 @@ impl Surroundings {
     /// What `walk_screen` gives an item of the screen at `sheet_path`; `part` is the cached library symbol of a symbol.
     pub fn of_screen(part: Option<&LibSymbol>, sheet_path: KiidPath) -> Surroundings {
         Surroundings { sheet_path: Some(sheet_path), part: part.cloned(), view: part.map(SymbolView::of), ..Surroundings::default() }
+    }
+
+    /// The cached library symbol of a symbol.
+    pub fn part(&self) -> Option<&LibSymbol> {
+        self.part.as_ref()
+    }
+
+    /// The items whose parent group is locked.
+    pub fn locked(&self) -> &HashSet<Kiid> {
+        &self.locked
     }
 
     pub fn cx(&self, owner: Owner) -> Cx<'_> {

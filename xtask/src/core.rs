@@ -400,13 +400,18 @@ fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
     Call { command: "board.add_zone".to_string(), args }
 }
 
-/// A lock, unlock or toggle of up to three items, a group of two or three items, or an ungroup of a group.
-fn lock_or_group_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
+/// A lock, unlock or toggle, a group, an ungroup, an align, a distribution or a swap of the picked items.
+fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     let groups: Vec<String> = engine.design().pcb().groups.iter().map(|group| group.uuid.to_string()).collect();
     let mode = ["lock", "unlock", "toggle"][rng.below(3)];
-    let (command, args) = match rng.below(3) {
+    let edge = ["left", "right", "top", "bottom", "center_x", "center_y"][rng.below(6)];
+    let (axis, spacing) = (["horizontal", "vertical"][rng.below(2)], ["gaps", "centers"][rng.below(2)]);
+    let (command, args) = match rng.below(6) {
         0 => ("board_item.lock", json!({ "ids": picked, "mode": mode })),
         1 if !groups.is_empty() => ("board_item.ungroup", json!({ "ids": [groups[rng.below(groups.len())]] })),
+        2 => ("board_item.align", json!({ "ids": picked, "edge": edge })),
+        3 => ("board_item.distribute", json!({ "ids": picked, "axis": axis, "spacing": spacing })),
+        4 => ("board_item.swap", json!({ "ids": picked })),
         _ => ("board_item.group", json!({ "ids": picked })),
     };
     Call { command: command.to_string(), args }
@@ -499,7 +504,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             7 => vec![text_call(rng)],
             8 => vec![track_call(engine, rng)],
             9 => vec![zone_call(engine, rng)],
-            10 => vec![lock_or_group_call(engine, some(rng), rng)],
+            10 => vec![arrange_call(engine, some(rng), rng)],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

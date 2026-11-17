@@ -426,7 +426,6 @@ impl World<'_> {
                         None => (false, None),
                     };
                     if prev_w < 0 {
-                        prev_w = w;
                         prev_mask = mask;
                         prev_mask_margin = mask_margin;
                     } else if w != prev_w || mask != prev_mask || mask_margin != prev_mask_margin {

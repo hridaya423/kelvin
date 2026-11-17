@@ -13,6 +13,7 @@ use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
+use crate::settings::color4d::EdaColor;
 
 use super::pns_debug_decorator::DebugDecorator;
 use super::pns_item::ItemRef;
@@ -379,10 +380,10 @@ pub fn node_stats(dbg: Option<&dyn DebugDecorator>, label: &str, world: &World<'
         0,
     );
     for item in &added {
-        dbg.add_item(world.get(*item), "added-item");
+        dbg.add_item(world.item(*item), EdaColor::Blue, 10000, "added-item");
     }
     for item in &removed {
-        dbg.add_item(world.get(*item), "removed-item");
+        dbg.add_item(world.item(*item), EdaColor::Red, 10000, "removed-item");
     }
     dbg.end_group();
 }

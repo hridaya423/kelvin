@@ -1,0 +1,318 @@
+// Port of KiCad 10.0.8 pcbnew/zone_filler.cpp: ZONE_FILLER::buildHatchZoneThermalRings, addHatchFillTypeOnZone and
+// refillZoneFromCache.
+
+use std::collections::HashMap;
+
+use crate::geom::convert_basic_shapes_to_polygon::transform_ring_to_polygon;
+use crate::geom::corner_strategy::CornerStrategy;
+use crate::geom::eda_angle::EdaAngle;
+use crate::geom::mmh3_hash::Mmh3Hash;
+use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_line_chain::{Intersection, ShapeLineChain};
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::V2;
+use crate::libeval::drc_rule::DrcConstraintType;
+use crate::properties::ItemRef;
+
+use super::super::expr::item::ItemId;
+use super::super::layer::PcbLayerId;
+use super::super::padstack::PadShape;
+use super::super::units::{ki_round, mm_to_iu};
+use super::super::zone::ZoneFillMode;
+use super::copper::drop_sub_resolution_outlines;
+use super::{Filler, FillKey, EXTRA_CLEARANCE};
+
+/// `SMOOTH_MIN_VAL_MM` and `SMOOTH_SMALL_VAL_MM`.
+const SMOOTH_MIN_VAL_MM: f64 = 0.02;
+const SMOOTH_SMALL_VAL_MM: f64 = 0.04;
+
+/// The seed of the refill result hash.
+const REFILL_HASH_SEED: u32 = 0xA9917E5D;
+
+fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
+    for word in poly.get_hash().value64 {
+        hash.add(word as u32 as i32);
+        hash.add((word >> 32) as u32 as i32);
+    }
+}
+
+impl Filler<'_, '_> {
+    /// `ZONE_FILLER::buildHatchZoneThermalRings`: a ring of spoke width around each thermally connected pad or via of
+    /// a hatched zone, which the webbing connects to.
+    pub(super) fn build_hatch_zone_thermal_rings(
+        &self,
+        zone: usize,
+        layer: PcbLayerId,
+        smoothed_outline: &ShapePolySet,
+        thermal_pads: &[ItemId],
+        fill: &mut ShapePolySet,
+        thermal_rings: &mut ShapePolySet,
+    ) {
+        let board = self.board();
+        let info = &self.zones[zone];
+        for &item in thermal_pads {
+            if !item.is_on_layer(board, layer) {
+                continue;
+            }
+            let eval = |ty| self.engine.eval_rules(self.expr, ty, Some(item), Some(info.item), layer);
+            let thermal_gap = eval(DrcConstraintType::ThermalReliefGap).value.min();
+            let mut spoke_width = eval(DrcConstraintType::ThermalSpokeWidth).value.opt();
+            let mut pad_radius = 0;
+            let (pad, position, circular) = match item.view(board) {
+                ItemRef::Pad(pad) => {
+                    let shape = &pad.padstack.copper_layer(layer).shape;
+                    let size = shape.size;
+                    let circular = shape.shape == PadShape::Circle || (shape.shape == PadShape::Oval && size.x == size.y);
+                    if circular {
+                        pad_radius = size.x.max(size.y) / 2;
+                    }
+                    spoke_width = spoke_width.min(size.x.min(size.y));
+                    (Some(pad), pad.shape_pos(layer), circular)
+                }
+                ItemRef::Via(via) => {
+                    pad_radius = via.width(layer) / 2;
+                    spoke_width = spoke_width.min(pad_radius * 2);
+                    (None, via.pos, true)
+                }
+                _ => continue,
+            };
+            if spoke_width < info.zone.min_thickness {
+                continue;
+            }
+            let mut thermal_ring = ShapePolySet::new();
+            if circular {
+                let ring_inner_radius = pad_radius + thermal_gap;
+                transform_ring_to_polygon(&mut thermal_ring, position, ring_inner_radius + spoke_width / 2, spoke_width, self.max_error, ErrorLoc::Outside);
+            } else {
+                let pad = pad.expect("a non-circular thermal item is a pad");
+                let mut outer = ShapePolySet::new();
+                let mut inner = ShapePolySet::new();
+                pad.transform_shape_to_polygon(&mut outer, layer, thermal_gap + spoke_width, self.max_error, ErrorLoc::Outside);
+                pad.transform_shape_to_polygon(&mut inner, layer, thermal_gap, self.max_error, ErrorLoc::Outside);
+                thermal_ring = outer;
+                thermal_ring.boolean_subtract(&inner);
+            }
+            thermal_ring.boolean_intersection(smoothed_outline);
+            fill.boolean_add(&thermal_ring);
+            thermal_rings.boolean_add(&thermal_ring);
+        }
+    }
+
+    /// `ZONE_FILLER::addHatchFillTypeOnZone`: the grid of holes cut into the deflated fill.
+    pub(super) fn add_hatch_fill_type_on_zone(&self, zone: usize, layer: PcbLayerId, fill: &mut ShapePolySet, thermal_rings: &ShapePolySet) {
+        let z = self.zones[zone].zone;
+        let thickness = z.hatch_thickness.max(z.min_thickness + mm_to_iu(0.001));
+        let gridsize = thickness + z.hatch_gap;
+        let mut max_error = self.max_error;
+        let orientation = EdaAngle::degrees(z.hatch_orientation);
+        let mut filled_polys = fill.clone_drop_triangulation();
+        if !orientation.is_zero() {
+            filled_polys.rotate(-orientation, V2::default());
+        }
+        let bbox = filled_polys.bbox(0);
+
+        let mut hole_base = ShapeLineChain::new();
+        let hole_size = z.hatch_gap + z.min_thickness;
+        let mut corner = V2::new(0, 0);
+        hole_base.append(corner, false);
+        corner.x += hole_size;
+        hole_base.append(corner, false);
+        corner.y += hole_size;
+        hole_base.append(corner, false);
+        corner.x = 0;
+        hole_base.append(corner, false);
+        hole_base.set_closed(true);
+        let minimal_hole_area = hole_base.area(true) * z.hatch_hole_min_area;
+
+        if z.hatch_smoothing_level > 0 {
+            let mut smooth_value = ki_round(z.hatch_gap as f64 * z.hatch_smoothing_value / 2.0);
+            if smooth_value > mm_to_iu(SMOOTH_MIN_VAL_MM) {
+                let mut smooth_hole = ShapePolySet::new();
+                smooth_hole.add_outline(&hole_base);
+                let mut smooth_level = z.hatch_smoothing_level;
+                if smooth_value < mm_to_iu(SMOOTH_SMALL_VAL_MM) && smooth_level > 1 {
+                    smooth_level = 1;
+                }
+                smooth_value += z.min_thickness / 2;
+                smooth_value = smooth_value.min(z.hatch_gap / 2);
+                max_error = (max_error * 2).max(smooth_value / 20);
+                match smooth_level {
+                    0 => {}
+                    1 => hole_base = smooth_hole.chamfer(smooth_value).coutline(0).clone(),
+                    _ => {
+                        if z.hatch_smoothing_level > 2 {
+                            max_error /= 2;
+                        }
+                        hole_base = smooth_hole.fillet(smooth_value, max_error).coutline(0).clone();
+                    }
+                }
+            }
+        }
+
+        let mut holes = ShapePolySet::new();
+        let offset = z.layer_properties.get(&layer).copied().flatten().unwrap_or_default();
+        let x_offset = bbox.x() - bbox.x() % gridsize - gridsize;
+        let y_offset = bbox.y() - bbox.y() % gridsize - gridsize;
+        let mut xx = x_offset;
+        while xx <= bbox.right() {
+            let mut yy = y_offset;
+            while yy <= bbox.bottom() {
+                let mut hole = hole_base.clone();
+                hole.move_by(V2::new(xx, yy));
+                if !orientation.is_zero() {
+                    hole.rotate(orientation, V2::default());
+                }
+                hole.move_by(V2::new(offset.x % gridsize, offset.y % gridsize));
+                holes.add_outline(&hole);
+                yy += gridsize;
+            }
+            xx += gridsize;
+        }
+        holes.clear_arcs();
+
+        let deflated_thickness = (z.hatch_thickness - z.min_thickness).max(max_error * 2);
+        let mut deflated_filled_polys = fill.clone_drop_triangulation();
+        deflated_filled_polys.clear_arcs();
+        deflated_filled_polys.deflate(deflated_thickness, CornerStrategy::ChamferAllCorners, max_error);
+        holes.boolean_intersection(&deflated_filled_polys);
+
+        let mut deflated_outline = self.zones[zone].outline().clone_drop_triangulation();
+        deflated_outline.clear_arcs();
+        deflated_outline.deflate(z.min_thickness, CornerStrategy::ChamferAllCorners, max_error);
+        holes.boolean_intersection(&deflated_outline);
+
+        let mut ii = 0;
+        while ii < holes.outline_count() {
+            if holes.coutline(ii).area(true) < minimal_hole_area {
+                holes.delete_polygon(ii);
+            } else {
+                ii += 1;
+            }
+        }
+
+        if thermal_rings.outline_count() > 0 {
+            let thermal_bbox = thermal_rings.bbox(0);
+            for hole_idx in (0..holes.outline_count()).rev() {
+                let hole = holes.coutline(hole_idx);
+                let hole_bbox = hole.bbox(0);
+                if !hole_bbox.intersects(&thermal_bbox) {
+                    continue;
+                }
+                let mut drop = false;
+                for ring_idx in 0..thermal_rings.outline_count() {
+                    let ring = thermal_rings.coutline(ring_idx);
+                    let ring_bbox = ring.bbox(0);
+                    if !hole_bbox.contains_box(&ring_bbox) || !hole.point_inside(ring_bbox.centre(), 0, false) {
+                        continue;
+                    }
+                    if ring.point_count() == 0 || !hole.point_inside(ring.cpoint(0), 0, false) {
+                        continue;
+                    }
+                    let mut intersections: Vec<Intersection> = Vec::new();
+                    ring.intersect_chain(hole, &mut intersections, false, None);
+                    if intersections.is_empty() {
+                        drop = true;
+                        break;
+                    }
+                }
+                if drop {
+                    holes.delete_polygon(hole_idx);
+                }
+            }
+        }
+
+        fill.boolean_subtract(&holes);
+    }
+
+    /// `ZONE_FILLER::refillZoneFromCache` with a snapshot: the fill before the zone knockouts, less the fills of the
+    /// higher-priority zones as the snapshot holds them. `None` when the first pass cached no fill.
+    pub(super) fn refill_zone_from_cache(&mut self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<ShapePolySet> {
+        let key = (zone, layer);
+        let mut fill = self.state.pre_knockout_fill.get(&key)?.clone();
+        let this = &self.zones[zone];
+        let mut zone_bbox = this.bbox;
+        zone_bbox.inflate_by(self.state.worst_clearance + EXTRA_CLEARANCE);
+
+        let mut knockouts_applied = false;
+        let mut diff_net_knockouts = ShapePolySet::new();
+        let mut same_net_knockouts = ShapePolySet::new();
+        for other in 0..self.zones.len() {
+            let other_info = &self.zones[other];
+            let o = other_info.zone;
+            if other == zone || !o.layers.contains(layer) {
+                continue;
+            }
+            let same_net = o.net == this.zone.net;
+            if (o.is_teardrop_area() && same_net) || !super::higher_priority(o, this.zone) {
+                continue;
+            }
+            if same_net {
+                if !other_info.bbox.intersects(&zone_bbox) {
+                    continue;
+                }
+            } else if !self.zone_knockout_may_interact(zone, other) {
+                continue;
+            }
+            let Some(other_fill) = snapshot.get(&(other, layer)) else { continue };
+            if other_fill.outline_count() == 0 {
+                continue;
+            }
+            if same_net {
+                let owns_outline = o.fill_mode == ZoneFillMode::HatchPattern && o.priority > this.zone.priority;
+                if owns_outline {
+                    same_net_knockouts.append_set(&super::copper::outline_without_arcs(other_info.outline()));
+                } else {
+                    same_net_knockouts.append_set(other_fill);
+                }
+            } else {
+                let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, this.item, other_info.item, layer).max(0);
+                gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, this.item, other_info.item, layer));
+                let mut inflated = other_fill.clone();
+                inflated.inflate(gap + EXTRA_CLEARANCE + self.max_error, CornerStrategy::RoundAllCorners, self.max_error, false);
+                diff_net_knockouts.append_set(&inflated);
+                knockouts_applied = true;
+            }
+        }
+
+        let mut hash = Mmh3Hash::new(REFILL_HASH_SEED);
+        add_hash(&mut hash, &diff_net_knockouts);
+        add_hash(&mut hash, &same_net_knockouts);
+        let digest = hash.digest();
+        let knockout_hash = (digest.value64[0] as u128) | ((digest.value64[1] as u128) << 64);
+        if let Some((cached_hash, cached)) = self.state.refill_results.get(&key) {
+            if *cached_hash == knockout_hash {
+                return Some(cached.clone());
+            }
+        }
+
+        if diff_net_knockouts.outline_count() > 0 {
+            fill.boolean_subtract(&diff_net_knockouts);
+        }
+        if knockouts_applied {
+            let mut apron = self.state.same_net_apron.get(&key).cloned().unwrap_or_default();
+            if apron.outline_count() > 0 && diff_net_knockouts.outline_count() > 0 {
+                apron.boolean_subtract(&diff_net_knockouts);
+            }
+            self.post_knockout_min_width_prune(zone, &mut fill, &apron);
+        }
+        if same_net_knockouts.outline_count() > 0 {
+            fill.boolean_subtract(&same_net_knockouts);
+        }
+        if self.zones[zone].zone.fill_mode == ZoneFillMode::HatchPattern {
+            let solid_extent = self.state.pre_hatch_solid_fill.get(&key).cloned().unwrap_or_default();
+            let mut knockouts = diff_net_knockouts.clone();
+            knockouts.append_set(&same_net_knockouts);
+            if solid_extent.outline_count() > 0 && knockouts.outline_count() > 0 {
+                let mut border = knockouts.clone();
+                border.inflate(self.zones[zone].zone.min_thickness, CornerStrategy::RoundAllCorners, self.max_error, false);
+                border.boolean_subtract(&knockouts);
+                border.boolean_intersection(&solid_extent);
+                fill.boolean_add(&border);
+            }
+        }
+        drop_sub_resolution_outlines(&mut fill, self.max_error);
+        fill.fracture(true);
+        self.state.refill_results.insert(key, (knockout_hash, fill.clone()));
+        Some(fill)
+    }
+}

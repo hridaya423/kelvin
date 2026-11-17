@@ -237,9 +237,19 @@ impl Design {
     pub fn find(&self, id: Kiid) -> Vec<(DocId, Slot)> {
         let mut found = Vec::new();
         for doc in self.documents() {
-            found.extend(self.entries(doc).into_iter().filter(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| (doc, slot)));
+            found.extend(self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| (doc, slot)));
         }
         found
+    }
+
+    /// The slot and identifier of each item of the document, in file order.
+    fn uuids(&self, doc: DocId) -> Box<dyn Iterator<Item = (Slot, Kiid)> + '_> {
+        match doc {
+            DocId::Screen(_) => {
+                Box::new(self.screen(doc).items.iter().enumerate().map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid())))
+            }
+            DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
+        }
     }
 
     /// The one place that holds the item. An identifier held twice does not name one item, and an identifier inside
@@ -265,7 +275,7 @@ impl Design {
     }
 
     pub fn locate(&self, doc: DocId, id: Kiid) -> Option<Slot> {
-        self.entries(doc).into_iter().find(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| slot)
+        self.uuids(doc).find(|(_, uuid)| *uuid == id).map(|(slot, _)| slot)
     }
 
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {

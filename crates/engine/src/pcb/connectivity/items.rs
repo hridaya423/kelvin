@@ -542,7 +542,7 @@ impl CnCluster {
             conflicting: false,
             origin_net: -1,
             origin_pad: None,
-            items: Vec::with_capacity(64),
+            items: Vec::new(),
             net_ranks: HashMap::new(),
         }
     }
@@ -576,11 +576,10 @@ impl CnCluster {
         self.items.iter().any(|&i| items[i].valid && items[i].parent == parent)
     }
 
-    /// `CN_CLUSTER::Add`.
-    pub fn add(&mut self, id: ItemId, items: &[CnItem], board: &Board) {
+    /// `CN_CLUSTER::Add`; `net_code` is the item's net.
+    pub fn add(&mut self, id: ItemId, net_code: i32, items: &[CnItem], board: &Board) {
         self.items.push(id);
         let item = &items[id];
-        let net_code = item.net(board);
         if net_code <= 0 {
             return;
         }

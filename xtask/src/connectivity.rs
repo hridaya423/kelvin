@@ -115,7 +115,7 @@ fn ignored(oracle: &Value) -> bool {
 /// Our unconnected edges, and the anchor positions of every item in connectivity by uuid.
 fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
-    let mut data = ConnectivityData::build(board);
+    let data = ConnectivityData::build(board);
     let mut anchors: Anchors = HashMap::new();
     for item in data.algo.list.items.iter().filter(|i| i.valid()) {
         let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();

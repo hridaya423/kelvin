@@ -370,14 +370,15 @@ impl ConnectivityAlgo {
     fn collect_clusters(&mut self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
         let within_any_net = mode != ClusterSearchMode::Propagate;
         let items = &self.list.items;
-        let item_set: BTreeSet<ItemId> = self
+        let nets: Vec<i32> = items.iter().map(|item| item.net(board)).collect();
+        let item_set: Vec<ItemId> = self
             .list
             .order
             .iter()
             .copied()
             .filter(|&id| {
                 let item = &items[id];
-                let net = item.net(board);
+                let net = nets[id];
                 !(within_any_net && net <= 0)
                     && item.valid()
                     && !(single_net >= 0 && net != single_net)
@@ -394,14 +395,14 @@ impl ConnectivityAlgo {
             let mut cluster = CnCluster::new(self.next_cluster_serial);
             self.next_cluster_serial += 1;
             visited[root] = true;
-            let root_net = items[root].net(board);
+            let root_net = nets[root];
             queue.clear();
             queue.push_back(root);
             while let Some(current) = queue.pop_front() {
-                cluster.add(current, items, board);
+                cluster.add(current, nets[current], items, board);
                 for &n in items[current].connected_items() {
                     let ni = &items[n];
-                    if within_any_net && ni.net(board) != root_net {
+                    if within_any_net && nets[n] != root_net {
                         continue;
                     }
                     if exclude_zones && ni.kicad_type == PCB_ZONE_T {
@@ -465,6 +466,10 @@ impl ConnectivityAlgo {
                 continue;
             }
             let ItemRef::Pad { footprint, .. } = item.parent else { continue };
+            let fp = &board.footprints[footprint as usize];
+            if !fp.duplicate_pad_numbers_are_jumpers && fp.jumper_pad_groups.is_empty() {
+                continue;
+            }
             let Item::Pad(pad) = board.item(item.parent) else { continue };
             pads_by_footprint.entry(footprint as usize).or_default().entry(pad.number.clone()).or_default().push(id);
         }

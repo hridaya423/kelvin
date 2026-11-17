@@ -54,6 +54,35 @@ pub fn bench(path: &str) -> ExitCode {
     }
     report("move one footprint", &mut moves);
     report("undo", &mut undos);
+    let (mut finds, mut recalcs) = (Vec::new(), Vec::new());
+    let mut board = engine.design().pcb().clone();
+    let mut data = ConnectivityData::build(&mut board);
+    for (fi, id) in ids.iter().enumerate() {
+        let at = Instant::now();
+        engine.design().find_one(kelvin_engine::kiid::Kiid::parse(id).unwrap()).unwrap();
+        finds.push(at.elapsed());
+        let at = Instant::now();
+        for pad in 0..board.footprints[fi].pads.len() {
+            data.update(&board, kelvin_engine::pcb::board_connected_item::ItemRef::Pad { footprint: fi as u32, pad: pad as u32 });
+        }
+        data.recalculate_ratsnest(&mut board);
+        recalcs.push(at.elapsed());
+    }
+    report("find_one", &mut finds);
+    report("update pads and recalculate", &mut recalcs);
+    use kelvin_engine::pcb::connectivity::algo::ClusterSearchMode;
+    let (mut props, mut clusters) = (Vec::new(), Vec::new());
+    for _ in 0..10 {
+        let at = Instant::now();
+        data.propagate_nets(&mut board);
+        props.push(at.elapsed());
+        let at = Instant::now();
+        data.algo.search_clusters(&mut board, ClusterSearchMode::Ratsnest);
+        clusters.push(at.elapsed());
+    }
+    report("propagate_nets", &mut props);
+    report("search_clusters", &mut clusters);
+    println!("items {}, anchors {}", data.algo.list.items.len(), data.algo.list.anchors.len());
     let calls: Vec<Call> = ids.iter().map(|id| Call { command: "item.move".to_string(), args: json!({ "ids": [id], "dy": 2_000_000 }) }).collect();
     engine.apply_batch(&calls).expect("the footprints move");
     let kept = edge_set(engine.design().connectivity().expect("a board has connectivity"));

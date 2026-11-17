@@ -16,7 +16,11 @@ use std::{env, fs};
 use kelvin_engine::import::cadstar::archive::{Log, Severity};
 use kelvin_engine::import::cadstar::pcb_io;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::{write_board, write_footprint};
+use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::layer::{Lset, F_CU};
+use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
+use kelvin_engine::pcb::{parse_footprint, write_board};
 use kelvin_engine::sexpr::{self, List, Node};
 
 const PLUGIN_DIRS: [&str; 1] = ["qa/data/pcbnew/plugins/cadstar"];
@@ -323,6 +327,64 @@ fn cache_report(kicad: &[(String, Vec<Vec<(f64, f64)>>)], ours: &[(String, Vec<V
     format!("{} caches, {within} within {RENDER_CACHE_TOLERANCE} mm, {shape_differs} with other text or polygon counts, largest point delta {max_delta:.4} mm", kicad.len())
 }
 
+fn shape_key(shape: &EdaShape, layers: Lset, locked: bool) -> String {
+    let geometry = if shape.shape == ShapeType::Arc { format!("mid {:?}", shape.arc_mid()) } else { format!("centre {:?}", shape.arc_center) };
+    format!(
+        "{:?} locked {locked} start {:?} end {:?} {geometry} bezier {:?} {:?} poly {:?} layers {:?} width {} style {:?} fill {:?}",
+        shape.shape, shape.start, shape.end, shape.bezier_c1, shape.bezier_c2, shape.poly, layers, shape.stroke.width, shape.stroke.style, shape.fill
+    )
+}
+
+/// The properties that `KI_TEST::CheckFootprint`, `CheckFpPad`, `CheckFpShape` and `CheckFpZone` compare, one
+/// string per item, so that two footprints pass when the strings are equal as multisets.
+fn check_footprint_keys(fp: &Footprint) -> Vec<String> {
+    let mut keys = vec![format!(
+        "footprint pos {:?} orient {:?} ref {:?} value {:?} descr {:?} keywords {:?} attributes {} fields {} pads {} drawings {} zones {} groups {} models {}",
+        fp.pos, fp.orient, fp.reference(), fp.value(), fp.lib_description, fp.keywords, fp.attributes, fp.fields.len(), fp.pads.len(),
+        fp.drawings.len(), fp.zones.len(), fp.groups.len(), fp.models.len()
+    )];
+    for pad in &fp.pads {
+        let ps = &pad.padstack;
+        let cu = ps.copper_layer(F_CU);
+        let primitives: Vec<String> = cu.custom_shapes.iter().map(|p| shape_key(&p.shape.base, Lset::EMPTY, false)).collect();
+        keys.push(format!(
+            "pad {:?} {:?} {:?} {:?} pos {:?} size {:?} orient {:?} delta {:?} offset {:?} drill {:?} {:?} layers {:?} net {} pinfn {:?} pintype {:?} die {} {} \
+             margins {} {} {} clearance {} zone {:?} spoke {} {:?} gap {} rr {} chamfer {} {} unconnected {} {} anchor {:?} hull {} primitives {primitives:?}",
+            pad.number, pad.attribute, pad.property, cu.shape.shape, pad.pos, cu.shape.size, ps.orientation, cu.shape.trapezoid_delta_size, cu.shape.offset,
+            ps.drill.size, ps.drill.shape, ps.layer_set, pad.net.max(0), pad.pin_function, pad.pin_type, pad.pad_to_die_length, pad.pad_to_die_delay,
+            ps.solder_mask_margin.unwrap_or(0), ps.solder_paste_margin.unwrap_or(0), ps.solder_paste_margin_ratio.unwrap_or(0.0),
+            cu.clearance.unwrap_or(0), cu.zone_connection, cu.thermal_spoke_width.unwrap_or(0), ps.thermal_spoke_angle(F_CU), cu.thermal_gap.unwrap_or(0),
+            cu.shape.round_rect_radius_ratio, cu.shape.chamfered_rect_ratio, cu.shape.chamfered_rect_positions, ps.remove_unconnected(), ps.keep_start_end(),
+            cu.shape.anchor_shape, ps.custom_shape_in_zone_convexhull
+        ));
+    }
+    for drawing in &fp.drawings {
+        match drawing {
+            Drawing::Shape(shape) => keys.push(format!("shape {}", shape_key(&shape.base, shape.layer_set(), shape.locked))),
+            Drawing::Text(text) => {
+                let t = &text.base;
+                keys.push(format!(
+                    "text locked {} {:?} pos {:?} angle {:?} upright {} layer {:?} visible {} size {:?} thickness {} bold {} italic {} {:?} {:?} mirrored {} font {:?}",
+                    text.locked, t.text, t.pos, t.angle, t.keep_upright, text.layer, t.visible, t.size, t.stroke_width, t.bold, t.italic, t.h_align, t.v_align, t.mirrored, t.font_name
+                ));
+            }
+            other => keys.push(format!("drawing type {}", other.kicad_type())),
+        }
+    }
+    for zone in &fp.zones {
+        keys.push(format!(
+            "zone locked {} net {} priority {} {:?} clearance {} min {} layers {:?} filled {} {:?} hatch {} {} {} {} {} {} {} thermal {} {} corner {:?} {} \
+             islands {:?} {} rule {} keepout {} {} {} {} {} name {:?} teardrop {:?} outline {:?}",
+            zone.locked, zone.net, zone.priority, zone.pad_connection, zone.clearance, zone.min_thickness, zone.layers, zone.is_filled, zone.fill_mode,
+            zone.hatch_thickness, zone.hatch_gap, zone.hatch_orientation, zone.hatch_smoothing_level, zone.hatch_smoothing_value, zone.hatch_border_algorithm,
+            zone.hatch_hole_min_area, zone.thermal_gap, zone.thermal_spoke_width, zone.corner_smoothing, zone.corner_radius, zone.island_removal_mode,
+            zone.min_island_area, zone.is_rule_area, zone.do_not_allow_zone_fills, zone.do_not_allow_vias, zone.do_not_allow_tracks, zone.do_not_allow_pads,
+            zone.do_not_allow_footprints, zone.name, zone.teardrop_type, zone.outline.iter().map(|c| &c.points).collect::<Vec<_>>()
+        ));
+    }
+    keys
+}
+
 /// The checks of `qa/tests/pcbnew/pcb_io/cadstar/test_cadstar_footprints.cpp`.
 fn qa_checks(ref_root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
@@ -338,14 +400,21 @@ fn qa_checks(ref_root: &Path) -> Vec<String> {
                     failures.push(format!("library footprint {} has no reference file", footprint.fpid.item));
                     continue;
                 };
-                let ours = write_footprint(footprint);
-                match (canonical_file(&expected), canonical_file(&ours)) {
-                    (Ok(k), Ok(o)) => {
-                        let items = multiset_differences(&format!("footprint {}", footprint.fpid.item), &k.items, &o.items);
-                        failures.extend(items);
+                let expected = match parse_footprint(&expected) {
+                    Ok(expected) => expected,
+                    Err(e) => {
+                        failures.push(format!("footprint {} reference does not parse: {e:?}", footprint.fpid.item));
+                        continue;
                     }
-                    _ => failures.push(format!("footprint {} does not parse", footprint.fpid.item)),
+                };
+                if footprint.reference() != "REF**" || footprint.value() != footprint.fpid.item {
+                    failures.push(format!("footprint {}: reference {:?}, value {:?}", footprint.fpid.item, footprint.reference(), footprint.value()));
                 }
+                let name = format!("footprint {}", footprint.fpid.item);
+                failures.extend(multiset_differences(&name, &check_footprint_keys(&expected), &check_footprint_keys(footprint)));
+            }
+            if footprints.is_empty() {
+                failures.push("library has no footprints".into());
             }
         }
     }

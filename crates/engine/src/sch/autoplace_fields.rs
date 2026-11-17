@@ -56,10 +56,6 @@ fn round_n(value: i32, n: i32, round_up: bool) -> i32 {
     if value % n != 0 { n * (value / n + if round_up { 1 } else { 0 }) } else { value }
 }
 
-fn field_padding() -> i32 {
-    mils_to_iu(15.0)
-}
-
 fn wire_v_spacing() -> i32 {
     mils_to_iu(100.0)
 }

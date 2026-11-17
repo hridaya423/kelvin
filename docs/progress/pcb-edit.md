@@ -5,8 +5,8 @@ Branch `t3/pcb-edit-commands`. Build directory `D:/kelvin/target-pcb-edit`. Ever
 ## Order of work
 
 1. Live connectivity after a commit. Done.
-2. Item operations (`Rotate`, `Flip`, `Mirror`, hit tests, bounding boxes) and the commands move, rotate, flip, delete, duplicate, property edits. In progress: rotate, flip, mirror, duplicate, property edits done; bounding boxes and hit tests remain.
-3. Selection and connectivity queries.
+2. Item operations (`Rotate`, `Flip`, `Mirror`, hit tests, bounding boxes) and the commands move, rotate, flip, delete, duplicate, property edits. Done.
+3. Selection and connectivity queries. In progress.
 4. Creation commands, footprint placement from a library first.
 5. `cargo xtask pcb-edit-oracle`.
 6. The rest of the brief.
@@ -52,8 +52,11 @@ Known gaps:
 - Padstack local margins: a flip moves front margins to the back fields of the model (`back_solder_mask_margin` and two others, added to `pcb/padstack.rs`); KiCad's file writes front margins only, so a flipped pad with local margins loses them in the file as in KiCad.
 - Teardrop update after a commit (`BOARD_COMMIT::Push` calls the teardrop manager when teardrops are enabled) is not ported; it belongs with the zone filler (`zones` stream).
 - `pcb/footprint_flip.rs` on `dev` (from the fab stream) is a smaller top-bottom flip for exports; `core/pcb_transform.rs` covers it. The `cleanup` stream can route its callers here.
+- A dimension's uuid in the model is `dimension.text.uuid`: a dimension whose nested `gr_text` has its own `uuid` takes that uuid, so the dimension and its text cannot be told apart by id. The group test file in `pcb_tests.rs` has no inner uuid for that reason. pcb-io-2 owns the model.
 
-Tests: `board_item_transforms_are_identities` ports `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp` over every item of `qa/data/pcbnew/api_kitchen_sink.kicad_pcb` (KiCad builds default items; the kitchen sink holds each kind with real data), at the 81 positions and references of `IterateOverPositionsAndReferences`. KiCad compares position and bounding box; the test compares the position after one cycle and the whole item after a second cycle (a field that `KeepUpright` turns differs after the first cycle, as in KiCad). `custom_padstack_flip_keeps_a_shape` ports `Issue23234_CustomPadstackFlip`. `duplicate_gives_new_uuids_and_keeps_the_original`, `set_property_edits_as_the_properties_panel`, `command_names_are_unique`.
+Bounding boxes and hit tests (`pcb/item_bbox.rs`, `pcb/item_hit.rs`): `GetBoundingBox` of footprint (`aIncludeText`), pad (effective shapes and hole), text and field (`GetTextBox`, knockout margin, draw rotation), shape, text box, table, target, point, track, arc, via, zone; `HitTest( point, accuracy )` and `HitTest( box, contained, accuracy )` of the same kinds, with KiCad's flattened zone vertex ring and a hatched fill that hits on its outline only. Every layer is taken as visible (an agent has no view state; KiCad's footprint box reads layer visibility only for a footprint holder board). Not ported, so `None`: a dimension's lines and arrows, a barcode's symbol, a reference image's pixels; a footprint with such a drawing on a counted layer has no box. `KeepoutBBoxTracksFootprintTransform` of `test_footprint.cpp` is not ported: it checks that a cached box is invalidated, and the port caches no box.
+
+Tests: `board_item_transforms_are_identities` ports `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp` over every item of `qa/data/pcbnew/api_kitchen_sink.kicad_pcb` (KiCad builds default items; the kitchen sink holds each kind with real data), at the 81 positions and references of `IterateOverPositionsAndReferences`. KiCad compares position and bounding box; the test compares the position after one cycle and the whole item after a second cycle (a field that `KeepUpright` turns differs after the first cycle, as in KiCad). `custom_padstack_flip_keeps_a_shape` ports `Issue23234_CustomPadstackFlip`. `duplicate_gives_new_uuids_and_keeps_the_original`, `set_property_edits_as_the_properties_panel`, `command_names_are_unique`. `qa/tests/pcbnew/test_group_mirror.cpp` (three cases) as `group_with_footprint_is_left_intact`, `group_without_footprint_still_mirrors`, `group_with_dimension_still_mirrors`; `FootprintBoxWithoutMandatoryFields` of `test_footprint.cpp` as `footprint_box_without_mandatory_fields`. 10 of 10 pass.
 
 ## Decisions
 
@@ -64,3 +67,4 @@ Tests: `board_item_transforms_are_identities` ports `Move`, `Rotate`, `FlipLeftR
 
 - `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask` (debug) after milestone 1: all pass (engine 548 unit tests, 12, 6, 3 integration; cli 14 + 1 + MCP e2e; xtask 2).
 - `xtask core-fuzz kicad_pcb` (release) after milestone 1 with live connectivity, first run: 215 files, 10,646 steps, 4 failures (the four boards above). After the two fixes: boards: files 216, steps 10,800, rejected batches 193, previews 1,178, failures 0; not fuzzed: 28 without items, 54 not identical in pcb-roundtrip, 9 over 4,000,000 bytes. (engine-core's run had 216 files, 79 not identical: pcb-io-2 work since then changed which boards qualify.)
+- `xtask core-fuzz` on `demos` after milestone 2, with rotate, flip, mirror, duplicate and property edits among the random board calls: boards 13 files, 650 steps, 6 rejected batches, 71 previews, 0 failures; schematics 13, 650, 11, 71, 0.

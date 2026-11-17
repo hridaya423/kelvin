@@ -3,6 +3,8 @@
 mod drag;
 mod walkaround;
 
+pub(in crate::router) use drag::{MAX_TANGENT_ANGLE_DEVIATION, MAX_TRACK_LENGTH_TO_KEEP, PCB_IU_PER_MM};
+
 use crate::geom::box2::Box2I;
 use crate::geom::direction45::{CornerMode, Direction45};
 use crate::geom::seg::Seg;

@@ -1,6 +1,9 @@
 pub mod pns_algo_base;
 pub mod pns_arc;
+pub mod pns_component_dragger;
 pub mod pns_debug_decorator;
+pub mod pns_drag_algo;
+pub mod pns_dragger;
 pub mod pns_hole;
 pub mod pns_index;
 pub mod pns_item;
@@ -13,6 +16,7 @@ pub mod pns_link_holder;
 pub mod pns_linked_item;
 pub mod pns_logger;
 pub mod pns_mouse_trail_tracer;
+pub mod pns_multi_dragger;
 pub mod pns_node;
 pub mod pns_optimizer;
 pub mod pns_placement_algo;

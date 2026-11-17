@@ -5,14 +5,14 @@
 use crate::geom::V2;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
-use crate::geom::util::{ki_round, sign};
+use crate::geom::util::sign;
 use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 use crate::sch::sheet::{Sheet, SheetSide};
 use crate::sch::wires;
 
 use super::super::{sch_edit, sch_item};
-use super::{Drag, ENDPOINT, IS_NEW, Kind, Node, SELECTED_BY_DRAG, STARTPOINT, line_angle, new_line, sheet_border_arc};
+use super::{Drag, ENDPOINT, IS_NEW, Kind, Mode, Node, SELECTED_BY_DRAG, STARTPOINT, line_angle, mid_point, new_line, sheet_border_arc};
 
 /// The rank of `SCH_SHEET_PIN_T` among the item types that `SchItem::type_rank` numbers.
 const SHEET_PIN_RANK: u8 = 21;
@@ -41,7 +41,8 @@ fn sheet_border_pos(sheet: &Sheet, arc: i64) -> (V2, SheetSide) {
 
 impl Drag<'_> {
     /// `SCH_MOVE_TOOL::performItemMove` for the first motion of a drag, which starts at a zero offset: the X part of
-    /// the offset, then the Y part, each over the selection sorted by type and position.
+    /// the offset, then the Y part, each over the selection sorted by type and position. Only the DRAG mode bends
+    /// lines.
     pub(super) fn perform_item_move(&mut self, delta: V2) {
         let (mut x_bends, mut y_bends) = (1, 1);
         for split in [V2::new(delta.x, 0), V2::new(0, delta.y)] {
@@ -55,6 +56,7 @@ impl Drag<'_> {
                     continue;
                 }
                 if let Node::Item(line) = node
+                    && self.mode == Mode::Drag
                     && self.is_line(node)
                     && self.has(node, STARTPOINT) != self.has(node, ENDPOINT)
                     && !self.has(node, SELECTED_BY_DRAG | IS_NEW)
@@ -74,10 +76,7 @@ impl Drag<'_> {
             Node::Item(index) => {
                 let item = &self.items[index];
                 let position = match item {
-                    SchItem::Line(line) => {
-                        let half = |a: i32, b: i32| ki_round((f64::from(a) + f64::from(b)) / 2.0);
-                        V2::new(half(line.start.x, line.end.x), half(line.start.y, line.end.y))
-                    }
+                    SchItem::Line(line) => mid_point(line),
                     item => sch_item::position(item).unwrap_or(V2::ZERO),
                 };
                 (item.type_rank(), position, item.uuid())

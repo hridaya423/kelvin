@@ -116,6 +116,8 @@ pub static COMMANDS: &[CommandDef] = &[
         run: item_set,
     },
     super::sch_drag::ITEM_DRAG,
+    super::sch_drag::WIRE_BREAK,
+    super::sch_drag::WIRE_SLICE,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

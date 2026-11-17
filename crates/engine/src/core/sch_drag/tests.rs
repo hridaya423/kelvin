@@ -100,6 +100,34 @@ fn wire_in_the_move_direction_slides() {
     assert_eq!(line_ends(&engine, W3), ((6, 4), (8, 4)));
 }
 
+fn split(engine: &mut Engine, command: &str, at: (i32, i32), dx: i32, dy: i32) {
+    let nm = |grid: i32| i64::from(grid * G) * 100;
+    let args = json!({ "ids": [W1], "at": [nm(at.0), nm(at.1)], "dx": nm(dx), "dy": nm(dy) });
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
+#[test]
+fn break_moves_the_corner() {
+    let mut engine = engine("break", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.break", (2, 0), 0, 2);
+    assert_eq!(line_ends(&engine, W1), ((0, 0), (2, 2)));
+    assert_eq!(wires(&engine), vec![((0, 0), (2, 2)), ((2, 2), (4, 0))]);
+}
+
+#[test]
+fn break_in_place_merges_again() {
+    let mut engine = engine("break-zero", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.break", (2, 0), 0, 0);
+    assert_eq!(wires(&engine), vec![((0, 0), (4, 0))]);
+}
+
+#[test]
+fn slice_leaves_a_gap() {
+    let mut engine = engine("slice", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.slice", (2, 0), -1, 0);
+    assert_eq!(wires(&engine), vec![((0, 0), (1, 0)), ((2, 0), (4, 0))]);
+}
+
 #[test]
 fn label_off_a_junction_gets_a_wire() {
     let label = format!("(label \"N1\" (at {} 0 0) (effects (font (size 1.27 1.27))) (uuid \"{LABEL}\"))", mm(4 * G));

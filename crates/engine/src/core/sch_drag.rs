@@ -5,8 +5,11 @@
 // wires that the drag adds.
 
 mod motion;
+mod split;
 #[cfg(test)]
 mod tests;
+
+pub(super) use split::{WIRE_BREAK, WIRE_SLICE};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,6 +58,14 @@ const ENDPOINT: u32 = 1 << 2;
 const SELECTED_BY_DRAG: u32 = 1 << 3;
 const IS_NEW: u32 = 1 << 4;
 
+/// `SCH_MOVE_TOOL::m_mode` of the drag-like modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Drag,
+    Break,
+    Slice,
+}
+
 /// An item of the drag's screen, or a pin of a sheet on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Node {
@@ -96,6 +107,7 @@ struct HiddenJunction {
 }
 
 struct Drag<'a> {
+    mode: Mode,
     work: Work<'a>,
     design: &'a Design,
     lib_symbols: &'a BTreeMap<String, LibSymbol>,
@@ -121,18 +133,18 @@ struct Drag<'a> {
 fn item_drag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
-    let mut drag = Drag::new(commit.design(), doc, &targets);
-    drag.setup_items_for_drag();
-    let internal_points = drag.setup_items_for_move();
-    drag.record_redundant_junctions();
-    drag.store_positions();
-    drag.perform_item_move(delta);
-    let result = drag.result(commit.design(), doc);
-    result.apply(commit, doc, &internal_points)
+    let drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
+    drag.run(commit, doc, delta)
 }
 
 fn new_line(layer: LineLayer, start: V2, end: V2) -> Line {
     Line { layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() }
+}
+
+/// `SCH_LINE::GetMidPoint`.
+fn mid_point(line: &Line) -> V2 {
+    let half = |a: i32, b: i32| crate::geom::util::ki_round((f64::from(a) + f64::from(b)) / 2.0);
+    V2::new(half(line.start.x, line.end.x), half(line.start.y, line.end.y))
 }
 
 fn line_angle(line: &Line) -> EdaAngle {
@@ -155,7 +167,18 @@ fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position:
 }
 
 impl<'a> Drag<'a> {
-    fn new(design: &'a Design, doc: DocId, targets: &[Target]) -> Drag<'a> {
+    /// `initializeMoveOperation` and the first cursor motion of `doMoveSelection`, then `finalizeMoveOperation`.
+    fn run(mut self, commit: &mut Commit, doc: DocId, delta: V2) -> Result<(), CommandError> {
+        self.setup_items_for_drag();
+        let internal_points = self.setup_items_for_move();
+        self.record_redundant_junctions();
+        self.store_positions();
+        self.perform_item_move(delta);
+        let result = self.result(commit.design(), doc);
+        result.apply(commit, doc, &internal_points)
+    }
+
+    fn new(design: &'a Design, doc: DocId, targets: &[Target], mode: Mode) -> Drag<'a> {
         let screen = design.screen(doc);
         let items = screen.items.clone();
         let index_of = |id: Kiid| items.iter().position(|item| item.uuid() == id).expect("a selected item is on the screen");
@@ -193,6 +216,7 @@ impl<'a> Drag<'a> {
             .collect();
         let count = items.len();
         let mut drag = Drag {
+            mode,
             work: Work::new(design, doc),
             design,
             lib_symbols: &screen.lib_symbols,
@@ -409,6 +433,9 @@ impl<'a> Drag<'a> {
 
     /// `SCH_MOVE_TOOL::setupItemsForDrag`.
     fn setup_items_for_drag(&mut self) {
+        if self.mode == Mode::Slice {
+            return;
+        }
         let mut connected: Vec<Node> = Vec::new();
         let mut stage_two = Vec::new();
         for node in self.selection.clone() {
@@ -830,11 +857,13 @@ impl<'a> Drag<'a> {
             .map(|hidden| (self.items[hidden.junction].uuid(), self.items[hidden.line].uuid(), hidden.at_line_start))
             .collect();
         let user_selected = self.user_selection.iter().map(|&node| self.uuid(node)).collect();
-        DragResult { changed, added, new_lines, trim_points, junction_ids, hidden_junctions, user_selected }
+        let trim_dangling = self.mode != Mode::Slice;
+        DragResult { changed, added, new_lines, trim_points, junction_ids, hidden_junctions, user_selected, trim_dangling }
     }
 }
 
 struct DragResult {
+    trim_dangling: bool,
     changed: Vec<SchItem>,
     added: Vec<SchItem>,
     new_lines: BTreeMap<Kiid, (bool, bool)>,
@@ -863,8 +892,10 @@ impl DragResult {
         let present: Vec<Kiid> = self.junction_ids.into_iter().filter(|&id| screen.items.iter().any(|item| item.uuid() == id)).collect();
         let ids: Vec<Kiid> = commit.expand_groups(&present)?.into_iter().map(|(_, id)| id).collect();
         sch_create::add_junctions_if_needed(commit, doc, &ids)?;
-        sch_wire::clean_up(commit, doc)?;
-        trim_dangling_lines(commit, doc, &self.new_lines, &self.user_selected)?;
+        if self.trim_dangling {
+            sch_wire::clean_up(commit, doc)?;
+            trim_dangling_lines(commit, doc, &self.new_lines, &self.user_selected)?;
+        }
         sch_wire::clean_up(commit, doc)
     }
 }

@@ -93,7 +93,7 @@ pub fn load(dir: &Path) -> Result<BTreeMap<String, Entry>, String> {
             continue;
         }
         let bytes = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        if !gerber::is_excellon(&bytes) && !gerber::is_rs274(&bytes) {
+        if !super::is_fab_file(&path, &bytes) {
             println!("skip {name}: neither Gerber nor Excellon");
             continue;
         }

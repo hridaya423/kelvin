@@ -44,7 +44,7 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
     let started = Instant::now();
     for path in &files {
         let Ok(bytes) = fs::read(path) else { continue };
-        if !gerber::is_excellon(&bytes) && !gerber::is_rs274(&bytes) {
+        if !is_fab_file(path, &bytes) {
             skipped += 1;
             continue;
         }
@@ -154,4 +154,10 @@ fn copy_project(board: &Path, work: &Path) -> PathBuf {
         }
     }
     work.join(board.file_name().expect("a board has a name"))
+}
+
+const FAB_EXTENSIONS: [&str; 15] = ["gbr", "drl", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "gml", "exc", "xln"];
+
+fn is_fab_file(path: &Path, bytes: &[u8]) -> bool {
+    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| FAB_EXTENSIONS.iter().any(|known| extension.eq_ignore_ascii_case(known))) || gerber::is_excellon(bytes) || gerber::is_rs274(bytes)
 }

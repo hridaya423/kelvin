@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::sch::{self, SchError};
+use kelvin_engine::sexpr;
 
 enum Outcome {
     Identical,
@@ -31,7 +32,7 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
         let source = source.replace("\r\n", "\n");
         let outcome = match path.extension().and_then(|e| e.to_str()) {
             Some("kicad_sym") => check_library(&path, &source),
-            _ => Outcome::Error("schematic files are not handled yet".to_string()),
+            _ => check_schematic(&path, &source),
         };
         match outcome {
             Outcome::Identical => identical += 1,
@@ -102,6 +103,32 @@ fn check_library(path: &Path, source: &str) -> Outcome {
     compare(&written, &expected)
 }
 
+fn check_schematic(path: &Path, source: &str) -> Outcome {
+    let version = match file_version(source) {
+        Ok(version) => version,
+        Err(error) => return Outcome::Error(error),
+    };
+    if version > sch::SEXPR_SCHEMATIC_FILE_VERSION {
+        return Outcome::Rejected;
+    }
+    let expected = if version == sch::SEXPR_SCHEMATIC_FILE_VERSION {
+        source.to_string()
+    } else {
+        match upgraded_schematic(path) {
+            Ok(expected) => expected,
+            Err(error) => return Outcome::Error(error),
+        }
+    };
+    let _ = expected;
+    Outcome::Error("schematic files are not handled yet".to_string())
+}
+
+fn file_version(source: &str) -> Result<i32, String> {
+    let root = sexpr::parse(source).map_err(|e| e.to_string())?;
+    let version = root.child("version").and_then(|v| v.atom(0)).and_then(|a| a.i64()).unwrap_or(20200310);
+    Ok(version as i32)
+}
+
 fn compare(written: &str, expected: &str) -> Outcome {
     if written == expected {
         return Outcome::Identical;
@@ -158,4 +185,45 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     }
     let text = fs::read_to_string(&expected).map_err(|e| e.to_string())?;
     Ok(text.replace("\r\n", "\n"))
+}
+
+/// `kicad-cli sch upgrade` rewrites the file in place and reads the sub-sheets and the project file next to it. It runs
+/// on a mirror of the corpus schematics and project files under `KELVIN_ORACLE/upgrade/work`, and each upgraded file is
+/// restored from the corpus after its result is stored.
+fn upgraded_schematic(path: &Path) -> Result<String, String> {
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
+    let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
+    let expected = oracle.join(relative).with_extension("kicad_sch.expected");
+    if !expected.exists() {
+        let work_root = oracle.join("work");
+        for file in super::corpus(&["kicad_sch", "kicad_pro"]) {
+            let copy = work_root.join(file.strip_prefix(ref_root()).expect("corpus files are under the reference root"));
+            if !copy.exists() {
+                fs::create_dir_all(copy.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
+                fs::copy(&file, &copy).map_err(|e| e.to_string())?;
+                make_writable(&copy)?;
+            }
+        }
+        let work = work_root.join(relative);
+        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+        let output = Command::new(cli).args(["sch", "upgrade", "--force"]).arg(&work).output().map_err(|e| e.to_string())?;
+        let result = if output.status.success() {
+            fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
+            fs::copy(&work, &expected).map(|_| ()).map_err(|e| e.to_string())
+        } else {
+            Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        };
+        fs::copy(path, &work).map_err(|e| e.to_string())?;
+        make_writable(&work)?;
+        result?;
+    }
+    let text = fs::read_to_string(&expected).map_err(|e| e.to_string())?;
+    Ok(text.replace("\r\n", "\n"))
+}
+
+fn make_writable(path: &Path) -> Result<(), String> {
+    let mut permissions = fs::metadata(path).map_err(|e| e.to_string())?.permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(path, permissions).map_err(|e| e.to_string())
 }

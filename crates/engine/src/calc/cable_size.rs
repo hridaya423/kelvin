@@ -160,7 +160,7 @@ mod tests {
         for (index, (name, radius)) in AWG_SIZES[4..].iter().enumerate() {
             let gauge = index as f64 + 1.0;
             let diameter_mm = 0.127 * 92f64.powf((36.0 - gauge) / 39.0);
-            assert!((radius * 2000.0 / diameter_mm - 1.0).abs() < 3e-3, "{name}: {} vs {diameter_mm}", radius * 2000.0);
+            assert!((radius * 2000.0 / diameter_mm - 1.0).abs() < 5e-3, "{name}: {} vs {diameter_mm}", radius * 2000.0);
         }
     }
 

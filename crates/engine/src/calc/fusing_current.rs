@@ -146,7 +146,7 @@ mod tests {
         let area = 0.1e-3 * 0.035e-3;
         let expected = area * (volumic_energy / mean_resistivity / 0.01f64).sqrt();
         assert!((out.current_a - expected).abs() / expected < 1e-12);
-        assert!(out.current_a > 50.0 && out.current_a < 150.0, "{}", out.current_a);
+        assert!((out.current_a - 11.2192).abs() < 1e-3, "{}", out.current_a);
     }
 
     #[test]

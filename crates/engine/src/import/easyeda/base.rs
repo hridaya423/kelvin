@@ -7,7 +7,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::pcb::text::EdaText;
-use crate::pcb::trigo::rotate_point;
+use crate::pcb::trigo::{rotate_point, EdaAngle};
 
 use super::IoError;
 
@@ -244,7 +244,11 @@ pub fn to_v2(value: V2D) -> V2 {
 
 /// `TransformTextToBaseline`.
 pub fn transform_text_to_baseline(text: &mut EdaText, baseline_align: &str) {
-    let size_y = text.size.y;
+    text.pos = text.pos + baseline_offset(text.size.y, text.angle, baseline_align);
+}
+
+/// The move of `TransformTextToBaseline` for a text of height `size_y` at `angle`.
+pub fn baseline_offset(size_y: i32, angle: EdaAngle, baseline_align: &str) -> V2 {
     let up_offset = match baseline_align {
         "" | "auto" | "use-script" | "no-change" | "reset-size" | "alphabetic" | "inherit" => size_y,
         "ideographic" | "text-after-edge" => (f64::from(size_y) * 1.2) as i32,
@@ -253,6 +257,5 @@ pub fn transform_text_to_baseline(text: &mut EdaText, baseline_align: &str) {
         "mathematical" => (f64::from(size_y) * 0.1) as i32,
         _ => 0,
     };
-    let offset = rotate_point(V2::new(0, -up_offset), text.angle);
-    text.pos = text.pos + offset;
+    rotate_point(V2::new(0, -up_offset), angle)
 }

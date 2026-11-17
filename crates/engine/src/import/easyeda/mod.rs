@@ -5,6 +5,8 @@ pub mod base;
 pub mod common;
 pub mod pcb;
 pub mod pcb_parser;
+pub mod sch;
+pub mod sch_parser;
 pub mod structs;
 pub mod zip;
 

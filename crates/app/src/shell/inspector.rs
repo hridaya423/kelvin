@@ -9,7 +9,7 @@ use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 296.0;
-const NAME_WIDTH: f32 = 112.0;
+const NAME_WIDTH: f32 = 144.0;
 const SWATCH: f32 = 12.0;
 const VISIBLE_ROWS: f32 = 20.0;
 

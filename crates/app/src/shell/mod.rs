@@ -12,6 +12,7 @@ mod layers_panel;
 pub mod model;
 mod open;
 mod palette;
+mod probe;
 mod props;
 mod sheets;
 mod stage;
@@ -126,6 +127,11 @@ pub fn init() -> State {
     let args = rune::tooling::Args::parse();
     let path = rune::extra_args().first().map(PathBuf::from);
     let mut s = State::blank();
+    if let (true, Some((width, height))) = (args.headless(), args.size) {
+        for canvas in &mut s.canvases {
+            canvas.set_viewport([f64::from(width), f64::from(height)]);
+        }
+    }
     let Some(path) = path else { return s };
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
@@ -349,7 +355,7 @@ impl State {
             self.go_to_sheet(sheet);
         }
         self.set_selection(ids);
-        self.zoom_to_selection(animate);
+        self.cross_probe(animate);
     }
 
     fn set_view(&mut self, view: View) {

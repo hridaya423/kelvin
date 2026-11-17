@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::model::Selection;
 use super::open::Opening;
+use super::probe::zoom_fit_cross_probe_bbox;
 use super::sheets::is_sheet;
 use super::{BOARD, SHEET, State, View, props};
 use crate::theme::{motion, radius, space, text as ty};
@@ -150,17 +151,30 @@ impl State {
         Some(Selection { kind, reference, value, groups })
     }
 
-    /// Frames the selection, or the whole page when nothing on this view is selected.
-    pub fn zoom_to_selection(&mut self, animate: bool) {
-        let index = index_of(self.ui.view);
-        let bounds = match (self.ui.view, &self.sheets) {
+    fn selection_bounds(&self) -> Option<(V2, V2)> {
+        match (self.ui.view, &self.sheets) {
             (View::Schematic, Some(sheets)) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
             _ => None,
-        };
-        match bounds {
-            Some((lo, hi)) => self.frame(index, lo, hi, animate),
+        }
+    }
+
+    /// Frames the selection, or the whole page when nothing on this view is selected.
+    pub fn zoom_to_selection(&mut self, animate: bool) {
+        match self.selection_bounds() {
+            Some((lo, hi)) => self.frame(index_of(self.ui.view), lo, hi, animate),
             None => self.zoom_fit(animate),
         }
+    }
+
+    /// Centres the selection and zooms as KiCad's cross-probe does, so a small part shows with the circuit around it.
+    pub fn cross_probe(&mut self, animate: bool) {
+        let Some((lo, hi)) = self.selection_bounds().filter(|(lo, hi)| hi.x > lo.x && hi.y > lo.y) else { return };
+        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let viewport = canvas.viewport();
+        let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
+        let scale = zoom_fit_cross_probe_bbox(lo, hi, screen).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
+        let target = ([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], scale);
+        if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
 
     pub fn zoom_fit(&mut self, animate: bool) {

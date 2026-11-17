@@ -25,6 +25,8 @@ pub enum ArgKind {
     Angle,
     /// A list of objects `{ "reference", "field", "value" }`, each a string.
     FieldEdits,
+    /// A decimal number, such as an angle in degrees.
+    Number,
 }
 
 /// One edit of the symbol fields table: the value of one field of the symbols with one reference.
@@ -85,6 +87,7 @@ enum ArgValue {
     Anchor(Anchor),
     Anchors(Vec<Anchor>),
     FieldEdits(Vec<FieldEdit>),
+    Number(f64),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -157,9 +160,21 @@ impl Args {
     }
 
     pub fn json(&self, name: &str) -> &Value {
+        self.opt_json(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_json(&self, name: &str) -> Option<&Value> {
         match self.get(name) {
-            Some(ArgValue::Json(value)) => value,
+            Some(ArgValue::Json(value)) => Some(value),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
+    pub fn number(&self, name: &str) -> f64 {
+        match self.get(name) {
+            Some(ArgValue::Number(value)) => *value,
+            other => panic!("argument `{name}` is {other:?}, not a number"),
         }
     }
 
@@ -329,6 +344,9 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             let list = value.as_array().filter(|list| !list.is_empty()).ok_or_else(|| format!("expected a list of field edits, found {value}"))?;
             list.iter().map(parse_field_edit).collect::<Result<_, _>>().map(ArgValue::FieldEdits)
         }
+        ArgKind::Number => {
+            value.as_f64().filter(|number| number.is_finite()).map(ArgValue::Number).ok_or_else(|| format!("expected a number, found {value}"))
+        }
     }
 }
 
@@ -359,6 +377,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
                     "additionalProperties": false
                 }
             }),
+            ArgKind::Number => json!({ "type": "number" }),
         };
         property["description"] = json!(def.description);
         if let Some(default) = def.default {

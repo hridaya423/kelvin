@@ -2,7 +2,7 @@
 
 Part of [docs/parity.md](../parity.md). Violation codes from `pcbnew/drc/drc_item.cpp`, test providers `pcbnew/drc/drc_test_provider_*.cpp`, constraint types and disallow flags from `pcbnew/drc/drc_rule.h`, and engine and rule-editor features. 186 rows.
 
-Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file.
+Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:16 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file and code on `dev`.
 
 | Feature | KiCad source | Kelvin stream | Oracle | Status | Note |
 | --- | --- | --- | --- | --- | --- |
@@ -161,34 +161,34 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | DRC engine: Interactive courtyard clearance (live during move) | pcbnew/drc/drc_interactive_courtyard_clearance.cpp | drc | kicad-cli pcb drc --format json | in progress |  |
 | DRC engine: DRC marker items: placement, navigation, exclusion toggle | pcbnew/pcb_marker.cpp, pcbnew/tools/drc_tool.cpp | drc | kicad-cli pcb drc --format json | in progress |  |
 | DRC engine: Length report (length and delay of selected nets) | pcbnew/drc/drc_length_report.h | drc | kicad-cli pcb drc --format json | in progress |  |
-| DRC rule editor: dialog drc rule editor | pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: abs length two overlay panel | pcbnew/drc/rule_editor/drc_re_abs_length_two_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: allowed orientation overlay panel | pcbnew/drc/rule_editor/drc_re_allowed_orientation_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: bitmap overlay panel | pcbnew/drc/rule_editor/drc_re_bitmap_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: bool input overlay panel | pcbnew/drc/rule_editor/drc_re_bool_input_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: condition group panel | pcbnew/drc/rule_editor/drc_re_condition_group_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: condition row panel | pcbnew/drc/rule_editor/drc_re_condition_row_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: custom rule panel | pcbnew/drc/rule_editor/drc_re_custom_rule_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: matched length diff pair overlay panel | pcbnew/drc/rule_editor/drc_re_matched_length_diff_pair_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: min txt ht th overlay panel | pcbnew/drc/rule_editor/drc_re_min_txt_ht_th_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: numeric input overlay panel | pcbnew/drc/rule_editor/drc_re_numeric_input_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: object selector panel | pcbnew/drc/rule_editor/drc_re_object_selector_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: overlay field | pcbnew/drc/rule_editor/drc_re_overlay_field.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: panel matcher | pcbnew/drc/rule_editor/drc_re_panel_matcher.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: permitted layers overlay panel | pcbnew/drc/rule_editor/drc_re_permitted_layers_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: routing width overlay panel | pcbnew/drc/rule_editor/drc_re_routing_width_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: rtg diff pair overlay panel | pcbnew/drc/rule_editor/drc_re_rtg_diff_pair_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: rule loader | pcbnew/drc/rule_editor/drc_re_rule_loader.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: rule saver | pcbnew/drc/rule_editor/drc_re_rule_saver.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: validator checkbox list | pcbnew/drc/rule_editor/drc_re_validator_checkbox_list.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: validator combo ctrl | pcbnew/drc/rule_editor/drc_re_validator_combo_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: validator min max ctrl | pcbnew/drc/rule_editor/drc_re_validator_min_max_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: validator min preferred max ctrl | pcbnew/drc/rule_editor/drc_re_validator_min_preferred_max_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: validator numeric ctrl | pcbnew/drc/rule_editor/drc_re_validator_numeric_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: via style overlay panel | pcbnew/drc/rule_editor/drc_re_via_style_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: vias under smd overlay panel | pcbnew/drc/rule_editor/drc_re_vias_under_smd_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: drc rule editor utils | pcbnew/drc/rule_editor/drc_rule_editor_utils.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: panel drc group header | pcbnew/drc/rule_editor/panel_drc_group_header.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: panel drc group header base | pcbnew/drc/rule_editor/panel_drc_group_header_base.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: panel drc rule editor | pcbnew/drc/rule_editor/panel_drc_rule_editor.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
-| DRC rule editor: panel drc rule editor base | pcbnew/drc/rule_editor/panel_drc_rule_editor_base.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | not started |  |
+| DRC rule editor: dialog drc rule editor | pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: abs length two overlay panel | pcbnew/drc/rule_editor/drc_re_abs_length_two_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: allowed orientation overlay panel | pcbnew/drc/rule_editor/drc_re_allowed_orientation_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: bitmap overlay panel | pcbnew/drc/rule_editor/drc_re_bitmap_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: bool input overlay panel | pcbnew/drc/rule_editor/drc_re_bool_input_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: condition group panel | pcbnew/drc/rule_editor/drc_re_condition_group_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: condition row panel | pcbnew/drc/rule_editor/drc_re_condition_row_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: custom rule panel | pcbnew/drc/rule_editor/drc_re_custom_rule_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: matched length diff pair overlay panel | pcbnew/drc/rule_editor/drc_re_matched_length_diff_pair_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: min txt ht th overlay panel | pcbnew/drc/rule_editor/drc_re_min_txt_ht_th_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: numeric input overlay panel | pcbnew/drc/rule_editor/drc_re_numeric_input_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: object selector panel | pcbnew/drc/rule_editor/drc_re_object_selector_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: overlay field | pcbnew/drc/rule_editor/drc_re_overlay_field.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: panel matcher | pcbnew/drc/rule_editor/drc_re_panel_matcher.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: permitted layers overlay panel | pcbnew/drc/rule_editor/drc_re_permitted_layers_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: routing width overlay panel | pcbnew/drc/rule_editor/drc_re_routing_width_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: rtg diff pair overlay panel | pcbnew/drc/rule_editor/drc_re_rtg_diff_pair_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: rule loader | pcbnew/drc/rule_editor/drc_re_rule_loader.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: rule saver | pcbnew/drc/rule_editor/drc_re_rule_saver.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: validator checkbox list | pcbnew/drc/rule_editor/drc_re_validator_checkbox_list.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: validator combo ctrl | pcbnew/drc/rule_editor/drc_re_validator_combo_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: validator min max ctrl | pcbnew/drc/rule_editor/drc_re_validator_min_max_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: validator min preferred max ctrl | pcbnew/drc/rule_editor/drc_re_validator_min_preferred_max_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: validator numeric ctrl | pcbnew/drc/rule_editor/drc_re_validator_numeric_ctrl.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: via style overlay panel | pcbnew/drc/rule_editor/drc_re_via_style_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: vias under smd overlay panel | pcbnew/drc/rule_editor/drc_re_vias_under_smd_overlay_panel.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: drc rule editor utils | pcbnew/drc/rule_editor/drc_rule_editor_utils.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: panel drc group header | pcbnew/drc/rule_editor/panel_drc_group_header.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: panel drc group header base | pcbnew/drc/rule_editor/panel_drc_group_header_base.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: panel drc rule editor | pcbnew/drc/rule_editor/panel_drc_rule_editor.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |
+| DRC rule editor: panel drc rule editor base | pcbnew/drc/rule_editor/panel_drc_rule_editor_base.cpp | drc-rule-editor | KiCad QA qa/tests/pcbnew/drc/test_drc_rule_editor.cpp | in progress |  |

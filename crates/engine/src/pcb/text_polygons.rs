@@ -17,7 +17,7 @@ use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
 
-fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
+pub(crate) fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
     let field_shown = |id: Option<FieldId>, name: &str| {
         footprint
             .fields
@@ -205,35 +205,36 @@ pub fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
     ki_round(thickness as f64 / 2.0).max(ki_round(size.y as f64 / 9.0))
 }
 
-/// `PCB_TEXT::TransformTextToPolySet`: the rendered strokes, or the knockout box around them.
-pub fn transform_text_to_poly_set(
+/// `PCB_TEXT::TransformTextToPolySet`, with `knockout` standing for `IsKnockout()`.
+#[allow(clippy::too_many_arguments)]
+pub fn text_to_poly_set(
     board: &Board,
     footprint: Option<&Footprint>,
     text: &Text,
+    knockout: bool,
     buffer: &mut ShapePolySet,
-    clearance: i32,
+    mut clearance: i32,
     max_error: i32,
     error_loc: ErrorLoc,
 ) {
     let shown = shown_text(board, footprint, text, 0);
     let rotation = draw_rotation(&text.base, footprint.is_some());
-    let mut text_shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
-    text_shape.simplify();
-    if text.knockout {
+    let mut shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
+    shape.simplify();
+    if knockout {
         let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
-        let mut final_poly = ShapePolySet::new();
-        build_bounding_hull(&mut final_poly, &text_shape, margin + clearance, rotation, text.base.pos);
-        final_poly.boolean_subtract(&text_shape);
-        buffer.append_set(&final_poly);
+        let mut hull = ShapePolySet::new();
+        build_bounding_hull(&mut hull, &shape, margin + clearance, rotation, text.base.pos);
+        hull.boolean_subtract(&shape);
+        buffer.append_set(&hull);
     } else {
-        let mut clearance = clearance;
         if clearance > 0 || error_loc == ErrorLoc::Outside {
             if error_loc == ErrorLoc::Outside {
                 clearance += max_error;
             }
-            text_shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+            shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
         }
-        buffer.append_set(&text_shape);
+        buffer.append_set(&shape);
     }
 }
 

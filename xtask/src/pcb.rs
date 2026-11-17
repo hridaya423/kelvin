@@ -211,7 +211,7 @@ fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     want == got
 }
 
-fn uuids(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn uuids(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("(uuid \"").map(move |(at, m)| {
         let rest = &text[at + m.len()..];
         &rest[..rest.find('"').unwrap_or(0)]
@@ -219,7 +219,7 @@ fn uuids(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Replaces each UUID that the source does not contain: KiCad makes those at random while it loads.
-fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
+pub(crate) fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("(uuid \"") {
@@ -306,7 +306,7 @@ fn read(path: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
-fn run_with_timeout(mut command: Command) -> Result<(), String> {
+pub(crate) fn run_with_timeout(mut command: Command) -> Result<(), String> {
     let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     let started = Instant::now();
     loop {

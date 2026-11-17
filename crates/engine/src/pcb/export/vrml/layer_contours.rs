@@ -15,7 +15,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::Pad;
 use crate::pcb::padstack::{is_back_layer, is_front_layer, PadShape};
-use crate::pcb::text_polygons::transform_text_to_poly_set;
+use crate::pcb::text_polygons::text_to_poly_set;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::track_geom::is_solder_mask_layer;
 use crate::pcb::units::ki_round;
@@ -131,7 +131,7 @@ fn transform_fp_shapes_to_poly_set(
             continue;
         }
         match item {
-            Drawing::Text(text) => transform_text_to_poly_set(board, Some(footprint), text, buffer, 0, error, error_loc),
+            Drawing::Text(text) => text_to_poly_set(board, Some(footprint), text, text.knockout, buffer, 0, error, error_loc),
             Drawing::Shape(shape) if shape.base.is_hatched_fill() => return Err(unported("A hatched footprint shape", board, layer)),
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(buffer, 0, error, error_loc, false),
             Drawing::TextBox(_) => return Err(unported("A footprint text box", board, layer)),
@@ -141,7 +141,7 @@ fn transform_fp_shapes_to_poly_set(
     }
     for field in &footprint.fields {
         if field.text.layer == layer && field.text.base.visible {
-            transform_text_to_poly_set(board, Some(footprint), &field.text, buffer, 0, error, error_loc);
+            text_to_poly_set(board, Some(footprint), &field.text, field.text.knockout, buffer, 0, error, error_loc);
         }
     }
     Ok(())
@@ -194,7 +194,7 @@ pub fn convert_brd_layer_to_polygonal_contours(
         }
         match item {
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(outlines, 0, max_error, error_loc, false),
-            Drawing::Text(text) => transform_text_to_poly_set(board, None, text, outlines, 0, max_error, error_loc),
+            Drawing::Text(text) => text_to_poly_set(board, None, text, text.knockout, outlines, 0, max_error, error_loc),
             Drawing::TextBox(_) => return Err(unported("A text box", board, layer)),
             Drawing::Table(_) => return Err(unported("A table", board, layer)),
             Drawing::Dimension(_) => return Err(unported("A dimension", board, layer)),

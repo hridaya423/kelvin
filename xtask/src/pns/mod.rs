@@ -10,26 +10,30 @@ use std::{env, fs};
 use kelvin_engine::router::pns_kicad_iface::KicadIface;
 
 use pns_log_file::PnsLogFile;
+use pns_log_player::Comparison;
 
-fn replay_and_compare(log: &PnsLogFile) -> Result<(), String> {
-    let iface = KicadIface::new(&log.board, &log.project).map_err(|e| e.to_string())?;
+fn replay_and_compare(log: &PnsLogFile) -> Comparison {
+    let iface = match KicadIface::new(&log.board, &log.project) {
+        Ok(iface) => iface,
+        Err(e) => return Comparison { kicad: Err(e.to_string()), strict: Err(e.to_string()) },
+    };
     let mut router = pns_log_player::replay_log(log, &iface);
     pns_log_player::compare_results(&mut router, log)
 }
 
-fn run_test(path: &PathBuf) -> Result<(), String> {
+fn run_test(path: &PathBuf) -> Result<Comparison, String> {
     let mut log = PnsLogFile::load(path)?;
     let result = replay_and_compare(&log);
 
-    if result.is_err() && log.reinterpret_legacy_events() {
+    if result.kicad.is_err() && log.reinterpret_legacy_events() {
         println!("  diagnostic replay with the events read as the older single-uuid format:");
-        match replay_and_compare(&log) {
+        match replay_and_compare(&log).kicad {
             Ok(()) => println!("  diagnostic replay: PASS"),
             Err(difference) => println!("  diagnostic replay: FAIL: {difference}"),
         }
     }
 
-    result
+    Ok(result)
 }
 
 pub fn regressions() -> ExitCode {
@@ -47,9 +51,16 @@ pub fn regressions() -> ExitCode {
     println!("Loaded {} test cases from '{}'.", names.len(), list.display());
 
     let mut passed = 0;
+    let mut strict_passed = 0;
     for name in &names {
         println!("{name}:");
-        match run_test(&root.join(name).join("pns")) {
+        let result = run_test(&root.join(name).join("pns"));
+        let (kicad, strict) = match result {
+            Ok(Comparison { kicad, strict }) => (kicad, strict.is_ok()),
+            Err(e) => (Err(e), false),
+        };
+        strict_passed += usize::from(strict);
+        match kicad {
             Ok(()) => {
                 passed += 1;
                 println!("{name}: PASS");
@@ -59,5 +70,6 @@ pub fn regressions() -> ExitCode {
     }
 
     println!("SUMMARY: {passed}/{} tests cases PASSED", names.len());
+    println!("STRICT SUMMARY: {strict_passed}/{} commits equal the log", names.len());
     if passed == names.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

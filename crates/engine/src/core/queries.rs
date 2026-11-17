@@ -135,10 +135,20 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    super::pcb_select::SELECT_BOX,
+    super::pcb_select::SELECT_NET,
+    super::pcb_select::SELECT_SHEET,
+    super::pcb_snap::SNAP,
+    super::pcb_inspect::STATISTICS,
+    super::pcb_inspect::MEASURE,
+    super::pcb_expand::EXPAND_CONNECTION,
+    super::pcb_net_query::NETS,
+    super::pcb_net_query::NET_ITEMS,
+    super::pcb_net_query::RATSNEST,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
-    QUERIES.iter().find(|def| def.name == name)
+    QUERIES.iter().chain(super::vcs::VCS_QUERIES).find(|def| def.name == name)
 }
 
 /// A position in nanometres: schematic units are 100 nm, board units 1 nm.

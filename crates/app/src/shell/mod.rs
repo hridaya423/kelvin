@@ -216,7 +216,7 @@ impl State {
 }
 
 pub fn setup(s: &mut State, waker: Waker) {
-    if !rune::is_headless() {
+    if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
         match attach::listen(attach::port(), waker.clone()) {
             Ok(events) => s.agents.events = Some(events),
             Err(error) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),

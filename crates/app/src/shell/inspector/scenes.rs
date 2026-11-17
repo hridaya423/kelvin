@@ -4,6 +4,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::track::BoardTrack;
+use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use rune::Tx;
 
@@ -27,19 +28,26 @@ fn drawing(board: &Board, wanted: fn(&Drawing) -> bool) -> Option<Kiid> {
     board.drawings.iter().find(|d| wanted(d)).map(Drawing::uuid)
 }
 
-/// The first item of `kind` on the board; for "mixed", two tracks of different widths and a via.
-fn on_board(board: &Board, kind: &str) -> Vec<Kiid> {
+/// The first footprint whose id no schematic item shares: KiCad 5 gave a footprint its symbol's time stamp, and the
+/// engine refuses such an id as ambiguous.
+pub fn lone_footprint(board: &Board, schematic: Option<&Schematic>) -> Option<Kiid> {
+    let on_sheets: HashSet<Kiid> = schematic.into_iter().flat_map(|s| &s.screens).flat_map(|s| &s.screen.items).map(SchItem::uuid).collect();
+    board.footprints.iter().map(|f| f.uuid).find(|id| !on_sheets.contains(id))
+}
+
+/// The first item of `kind` on the board; for "mixed", two tracks of different widths.
+fn on_board(board: &Board, schematic: Option<&Schematic>, kind: &str) -> Vec<Kiid> {
     let first = tracks(board).next();
     match kind {
-        "track" | "error" => first.map(|t| t.0).into_iter().collect(),
+        "track" => first.map(|t| t.0).into_iter().collect(),
         "via" => via(board).into_iter().collect(),
-        "footprint" => board.footprints.first().map(|f| f.uuid).into_iter().collect(),
-        "zone" => board.zones.first().map(|z| z.uuid).into_iter().collect(),
+        "footprint" => lone_footprint(board, schematic).into_iter().collect(),
+        "zone" | "error" => board.zones.first().map(|z| z.uuid).into_iter().collect(),
         "dimension" => drawing(board, |d| matches!(d, Drawing::Dimension(_))).into_iter().collect(),
         "text" => drawing(board, |d| matches!(d, Drawing::Text(_))).into_iter().collect(),
         "mixed" => {
             let other = first.and_then(|(_, w)| tracks(board).find(|t| t.1 != w));
-            first.into_iter().chain(other).map(|t| t.0).chain(via(board)).collect()
+            first.into_iter().chain(other).map(|t| t.0).collect()
         }
         _ => Vec::new(),
     }
@@ -59,7 +67,7 @@ fn on_screen(screen: &Screen, kind: &str) -> Vec<Kiid> {
 fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
     Some(match kind {
         "track" | "mixed" => ("Width", None),
-        "error" => ("Width", Some("5000 mm")),
+        "error" => ("Minimum Width", Some("0.01")),
         "via" => ("Net", None),
         "footprint" => ("Orientation", None),
         "zone" => ("Fill Mode", None),
@@ -78,7 +86,7 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
     s.set_view(if schematic { View::Schematic } else { View::Board });
     let ids = match (&s.engine, &s.sheets) {
         (Some(engine), Some(sheets)) if schematic => engine.design().schematic.as_ref().map(|sch| on_screen(sheets.screen(sch), kind)),
-        (Some(engine), _) => engine.design().board.as_ref().map(|(_, board)| on_board(board, kind)),
+        (Some(engine), _) => engine.design().board.as_ref().map(|(_, board)| on_board(board, engine.design().schematic.as_ref(), kind)),
         _ => None,
     };
     s.set_selection(ids.unwrap_or_default().into_iter().collect::<HashSet<_>>());

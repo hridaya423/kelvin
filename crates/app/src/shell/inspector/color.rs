@@ -10,7 +10,7 @@ use crate::theme::{Colors, radius, text as ty};
 
 const ALPHA_MAX: f64 = 100.0;
 const TABLE_ROW_COUNT: usize = 7;
-pub const WIDTH: f32 = 272.0;
+pub const WIDTH: f32 = 288.0;
 const SWATCH: f32 = 20.0;
 const FIELD_W: f32 = 52.0;
 
@@ -187,7 +187,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
         .label(channel.label())
         .single_line()
         .px(6.0)
-        .h(24.0)
+        .py(4.0)
         .radius(radius::KEYCAP)
         .fill(c.well)
         .border(0.5, c.edge)
@@ -246,13 +246,18 @@ pub fn view(picker: &Picker, c: &Colors) -> El {
     let mut cells: Vec<El> = Vec::new();
     for (n, (ii, color)) in defined_colors().enumerate() {
         let picked = color.clone();
+        let label = COLOR_REFS[ii].color_name;
         cells.push(
-            swatch(&color, SWATCH, c)
+            el().h(SWATCH)
+                .grow(1.0)
+                .radius(radius::KEYCAP)
+                .fill(shown(&color))
+                .border(0.5, c.edge)
                 .key(format!("defined-{ii}"))
                 .cursor(Cursor::Pointer)
-                .help(COLOR_REFS[ii].color_name.to_owned())
+                .help(label)
                 .role("button")
-                .label(COLOR_REFS[ii].color_name.to_owned())
+                .label(label)
                 .on_press(move |s: &mut State| {
                     if let Some(picker) = picker_mut(s) {
                         picker.take(picked.clone());

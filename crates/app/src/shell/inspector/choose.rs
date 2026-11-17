@@ -154,7 +154,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
             .key("choose-search")
             .label("Filter nets")
             .single_line()
-            .h(space::ROW_H)
+            .py(6.0)
             .px(space::ROW_PAD)
             .radius(radius::ROW)
             .fill(c.well)

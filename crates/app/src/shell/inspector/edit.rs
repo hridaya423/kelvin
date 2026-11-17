@@ -3,6 +3,7 @@
 use kelvin_engine::core::{Author, Call, CommandError, Transaction};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::properties::value::Rgba;
 use kelvin_engine::properties::{self, Property as Prop, Value};
 use rune::{TextEdit, Tx};
 use serde_json::{Value as Json, json};
@@ -171,7 +172,7 @@ impl State {
                 self.ui.inspect = draft;
                 let color = match self.front_value(&p.name) {
                     Some(Value::Color(c)) if p.value != PropValue::Mixed => c,
-                    _ => kelvin_engine::properties::value::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                    _ => Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
                 };
                 self.ui.inspect.popup = Some(Popup::Color(Picker::new(color)));
             }

@@ -41,13 +41,19 @@ fn cases(engine: &Engine) -> Vec<Case> {
     let (_, board) = engine.design().board.as_ref().unwrap();
     let (track, net, layer) = first_track(engine);
     let via = board.tracks.iter().find_map(|t| if let BoardTrack::Via(v) = t { Some(v.uuid) } else { None }).unwrap();
-    let footprint = board.footprints[0].uuid;
+    let footprint = super::scenes::lone_footprint(board, engine.design().schematic.as_ref()).unwrap();
     let zone = board.zones[0].uuid;
     let text = board.drawings.iter().find(|d| matches!(d, Drawing::Text(_))).map(Drawing::uuid).unwrap();
     let schematic = engine.design().schematic.as_ref().unwrap();
     let screen = &schematic.screens[schematic.hierarchy[0].screen].screen;
     let on_screen = |wanted: fn(&SchItem) -> bool| screen.items.iter().find(|i| wanted(i)).map(SchItem::uuid).unwrap();
-    let symbol = on_screen(|i| matches!(i, SchItem::Symbol(s) if !s.prefix.starts_with('#')));
+    let footprints: HashSet<Kiid> = board.footprints.iter().map(|f| f.uuid).collect();
+    let symbol = screen
+        .items
+        .iter()
+        .find(|i| matches!(i, SchItem::Symbol(s) if !s.prefix.starts_with('#') && !footprints.contains(&s.uuid)))
+        .map(SchItem::uuid)
+        .unwrap();
     let label = on_screen(|i| matches!(i, SchItem::Label(_)));
     let sheet = on_screen(|i| matches!(i, SchItem::Sheet(_)));
     let new_net = if net == 1 { 2 } else { 1 };

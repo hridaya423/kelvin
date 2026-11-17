@@ -122,7 +122,8 @@ impl BoardDesignSettings {
     }
 
     /// The design settings of `board` after `BOARD::SetProject`: a board file of KiCad 5 or older keeps its own rule
-    /// values, any other board loads them from the project, resetting each missing one to its parameter default.
+    /// values, any other board loads them from the project; `m_resetParamsIfMissing` is false, so a missing one keeps its
+    /// constructor value.
     pub fn load(project: Option<&ProjectFile>, board: &Board) -> BoardDesignSettings {
         let mut bds = BoardDesignSettings::from_board(board);
         let legacy = &board.legacy;
@@ -184,35 +185,37 @@ impl BoardDesignSettings {
     fn read(&mut self, json: &Map<String, Value>) {
         let rules = json.get("rules");
         let rule = |key: &str| rules.and_then(|rules| rules.get(key)).and_then(Value::as_f64);
-        let scaled = |key: &str, default: i32, min_mm: f64, max_mm: f64| -> i32 {
-            let value = rule(key).unwrap_or(default as f64 / IU_PER_MM);
+        let scaled = |key: &str, current: i32, default: i32, min_mm: f64, max_mm: f64| -> i32 {
+            let Some(value) = rule(key) else { return current };
             let value = ki_round(value * IU_PER_MM);
             if value > mm_to_iu(max_mm) || value < mm_to_iu(min_mm) { default } else { value }
         };
-        self.use_height_for_length_calcs =
-            rules.and_then(|r| r.get("use_height_for_length_calcs")).and_then(Value::as_bool).unwrap_or(true);
-        self.min_clearance = scaled("min_clearance", 0, 0.0, 25.0);
-        self.min_conn = scaled("min_connection", 0, 0.0, 100.0);
-        self.track_min_width = scaled("min_track_width", mm_to_iu(0.2), 0.0, 25.0);
-        self.vias_min_annular_width = scaled("min_via_annular_width", mm_to_iu(0.5), 0.0, 25.0);
-        self.vias_min_size = scaled("min_via_diameter", mm_to_iu(0.5), 0.0, 25.0);
-        self.min_through_drill = scaled("min_through_hole_diameter", mm_to_iu(0.3), 0.0, 25.0);
-        self.micro_vias_min_size = scaled("min_microvia_diameter", mm_to_iu(0.2), 0.0, 10.0);
-        self.micro_vias_min_drill = scaled("min_microvia_drill", mm_to_iu(0.1), 0.0, 10.0);
-        self.hole_to_hole_min = scaled("min_hole_to_hole", mm_to_iu(0.25), 0.0, 10.0);
-        self.hole_clearance = scaled("min_hole_clearance", mm_to_iu(0.25), 0.0, 100.0);
-        self.silk_clearance = scaled("min_silk_clearance", 0, -10.0, 100.0);
-        self.min_groove_width = scaled("min_groove_width", 0, 0.0, 25.0);
-        self.min_resolved_spokes = match rule("min_resolved_spokes").map(|value| value as i32) {
-            Some(value) if (0..=99).contains(&value) => value,
-            _ => 2,
-        };
-        self.min_silk_text_height = scaled("min_text_height", mm_to_iu(DEFAULT_SILK_TEXT_SIZE * 0.8), 0.0, 100.0);
-        self.min_silk_text_thickness = scaled("min_text_thickness", mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
-        self.copper_edge_clearance = scaled("min_copper_edge_clearance", mm_to_iu(0.5), -0.01, 25.0);
-        self.max_error = scaled("max_error", ARC_HIGH_DEF, 0.0001, 1.0);
-        self.solder_mask_to_copper_clearance = scaled("solder_mask_to_copper_clearance", 0, 0.0, 25.0);
-        self.zone_keep_external_fillets = json.get("zones_allow_external_fillets").and_then(Value::as_bool).unwrap_or(false);
+        if let Some(value) = rules.and_then(|r| r.get("use_height_for_length_calcs")).and_then(Value::as_bool) {
+            self.use_height_for_length_calcs = value;
+        }
+        self.min_clearance = scaled("min_clearance", self.min_clearance, 0, 0.0, 25.0);
+        self.min_conn = scaled("min_connection", self.min_conn, 0, 0.0, 100.0);
+        self.track_min_width = scaled("min_track_width", self.track_min_width, mm_to_iu(0.2), 0.0, 25.0);
+        self.vias_min_annular_width = scaled("min_via_annular_width", self.vias_min_annular_width, mm_to_iu(0.5), 0.0, 25.0);
+        self.vias_min_size = scaled("min_via_diameter", self.vias_min_size, mm_to_iu(0.5), 0.0, 25.0);
+        self.min_through_drill = scaled("min_through_hole_diameter", self.min_through_drill, mm_to_iu(0.3), 0.0, 25.0);
+        self.micro_vias_min_size = scaled("min_microvia_diameter", self.micro_vias_min_size, mm_to_iu(0.2), 0.0, 10.0);
+        self.micro_vias_min_drill = scaled("min_microvia_drill", self.micro_vias_min_drill, mm_to_iu(0.1), 0.0, 10.0);
+        self.hole_to_hole_min = scaled("min_hole_to_hole", self.hole_to_hole_min, mm_to_iu(0.25), 0.0, 10.0);
+        self.hole_clearance = scaled("min_hole_clearance", self.hole_clearance, mm_to_iu(0.25), 0.0, 100.0);
+        self.silk_clearance = scaled("min_silk_clearance", self.silk_clearance, 0, -10.0, 100.0);
+        self.min_groove_width = scaled("min_groove_width", self.min_groove_width, 0, 0.0, 25.0);
+        if let Some(value) = rule("min_resolved_spokes").map(|value| value as i32) {
+            self.min_resolved_spokes = if (0..=99).contains(&value) { value } else { 2 };
+        }
+        self.min_silk_text_height = scaled("min_text_height", self.min_silk_text_height, mm_to_iu(DEFAULT_SILK_TEXT_SIZE * 0.8), 0.0, 100.0);
+        self.min_silk_text_thickness = scaled("min_text_thickness", self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
+        self.copper_edge_clearance = scaled("min_copper_edge_clearance", self.copper_edge_clearance, mm_to_iu(0.5), -0.01, 25.0);
+        self.max_error = scaled("max_error", self.max_error, ARC_HIGH_DEF, 0.0001, 1.0);
+        self.solder_mask_to_copper_clearance = scaled("solder_mask_to_copper_clearance", self.solder_mask_to_copper_clearance, 0, 0.0, 25.0);
+        if let Some(value) = json.get("zones_allow_external_fillets").and_then(Value::as_bool) {
+            self.zone_keep_external_fillets = value;
+        }
         if let Some(Value::Object(severities)) = json.get("rule_severities") {
             if let Some(value) = severities.get("hole_near_hole") {
                 self.drc_severities.insert(DrcCode::DrilledHolesTooClose, severity_from_string(value));

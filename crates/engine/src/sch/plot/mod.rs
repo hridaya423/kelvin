@@ -9,7 +9,7 @@ pub(crate) mod label;
 pub(crate) mod pin;
 pub(crate) mod resolve;
 pub(crate) mod shape;
-mod sheet;
+pub(crate) mod sheet;
 mod symbol;
 mod text;
 
@@ -34,7 +34,7 @@ use super::symbol::Transform;
 
 pub use resolve::ProjectInfo;
 
-const MILS: i32 = 254;
+pub(crate) const MILS: i32 = 254;
 pub(super) const DEFAULT_LINE_WIDTH_MILS: i32 = 6;
 const DEFAULT_TEXT_SIZE: i32 = 50;
 const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;

@@ -1,0 +1,398 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+use crate::fab::compare;
+
+const TIMEOUT: Duration = Duration::from_secs(900);
+
+struct Case {
+    command: &'static str,
+    name: &'static str,
+    args: &'static [&'static str],
+    output: Output,
+    reuse: Option<&'static str>,
+}
+
+#[derive(Clone, Copy)]
+enum Output {
+    Dir,
+    File(&'static str),
+    Tree(&'static str),
+}
+
+const fn case(command: &'static str, name: &'static str, args: &'static [&'static str], output: Output) -> Case {
+    Case { command, name, args, output, reuse: None }
+}
+
+const CASES: &[Case] = &[
+    Case { command: "drill", name: "merged", args: &[], output: Output::Dir, reuse: Some("drill-merged") },
+    Case { command: "drill", name: "separate", args: &["--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-separate") },
+    Case { command: "drill", name: "gerber", args: &["--format", "gerber", "--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-gerber") },
+    case("drill", "inch-lz-route-report", &["-u", "in", "--excellon-zeros-format", "suppressleading", "--excellon-oval-format", "route", "--generate-report"], Output::Dir),
+    case("drill", "tz-mirror-plot-separate-report", &["--excellon-zeros-format", "suppresstrailing", "--excellon-mirror-y", "--drill-origin", "plot", "--excellon-separate-th", "--generate-report"], Output::Dir),
+    case("drill", "inch-keep-minheader", &["-u", "in", "--excellon-zeros-format", "keep", "--excellon-min-header"], Output::Dir),
+    case("drill", "gerber5-plot-tenting-report", &["--format", "gerber", "--gerber-precision", "5", "--drill-origin", "plot", "--generate-tenting", "--generate-report"], Output::Dir),
+    case("pos", "default", &[], Output::File("pos")),
+    case("pos", "csv-mm-front-nodnp", &["--format", "csv", "--units", "mm", "--side", "front", "--exclude-dnp"], Output::File("csv")),
+    case("pos", "back-negx-origin-smd", &["--side", "back", "--bottom-negate-x", "--use-drill-file-origin", "--smd-only", "--units", "mm"], Output::File("pos")),
+    case("pos", "csv-noth", &["--format", "csv", "--exclude-fp-th"], Output::File("csv")),
+    case("pos", "gerber-front-edge", &["--format", "gerber", "--side", "front", "--gerber-board-edge"], Output::File("gbr")),
+    case("pos", "gerber-back", &["--format", "gerber", "--side", "back"], Output::File("gbr")),
+    case("ipcd356", "default", &[], Output::File("d356")),
+    case("gencad", "default", &[], Output::File("cad")),
+    case("gencad", "all-options", &["--flip-bottom-pads", "--unique-pins", "--unique-footprints", "--use-drill-origin", "--store-origin-coord"], Output::File("cad")),
+    case("stats", "default", &[], Output::File("rpt")),
+    case("stats", "json-in-subtract", &["--format", "json", "--units", "in", "--exclude-footprints-without-pads", "--subtract-holes-from-board", "--subtract-holes-from-copper"], Output::File("json")),
+    case("ipc2581", "default", &[], Output::File("xml")),
+    case("ipc2581", "b-inch-p3-bom", &["--version", "B", "--units", "in", "--precision", "3", "--bom-col-mfg-pn", "Value", "--bom-col-mfg", "Footprint", "--bom-col-dist", "ACME", "--bom-rev", "R7"], Output::File("xml")),
+    case("ipc2581", "compress", &["--compress"], Output::File("zip")),
+    case("odb", "default", &[], Output::File("zip")),
+    case("odb", "none-inch-p4", &["--compression", "none", "--units", "in", "--precision", "4"], Output::Tree("odb")),
+    case("odb", "tgz", &["--compression", "tgz"], Output::File("tgz")),
+];
+
+const QA_BOARDS: &[&str] = &[
+    "cli/basic_test/basic_test.kicad_pcb",
+    "pcbnew/api_kitchen_sink.kicad_pcb",
+    "pcbnew/custom_pads.kicad_pcb",
+    "pcbnew/padstacks.kicad_pcb",
+    "pcbnew/issue10697.kicad_pcb",
+    "pcbnew/issue3812.kicad_pcb",
+    "pcbnew/issue4257.kicad_pcb",
+    "pcbnew/issue14130.kicad_pcb",
+    "pcbnew/issue18142.kicad_pcb",
+    "pcbnew/issue22536.kicad_pcb",
+    "pcbnew/time_calculations.kicad_pcb",
+    "pcbnew/issue16658/issue16658.kicad_pcb",
+    "pcbnew/issue19325/issue19325.kicad_pcb",
+    "pcbnew/issue23451/3Rs_bv.kicad_pcb",
+    "pcbnew/issue25021/backdrill.kicad_pcb",
+    "pcbnew/issue25089/odb_circles.kicad_pcb",
+    "pcbnew/issue25089/odb_circle_edge_cases.kicad_pcb",
+    "pcbnew/variant_test/variant_test.kicad_pcb",
+    "pcbnew/ipc2581/dielectric-sublayer.kicad_pcb",
+    "pcbnew/ipc2581/edgecuts-circles-only.kicad_pcb",
+    "pcbnew/ipc2581/filled-silk-circle.kicad_pcb",
+    "pcbnew/ipc2581/filled-tented-via.kicad_pcb",
+    "pcbnew/ipc2581/textbox-border.kicad_pcb",
+    "pcbnew/ipc2581/thirty-copper-layers.kicad_pcb",
+    "pcbnew/ipc2581/whitespace-text.kicad_pcb",
+];
+
+struct Board {
+    key: String,
+    source: PathBuf,
+}
+
+fn boards() -> Vec<Board> {
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let mut boards: Vec<Board> = super::corpus(&["kicad_pcb"])
+        .into_iter()
+        .filter(|path| path.to_string_lossy().replace('\\', "/").contains("/demos/"))
+        .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source })
+        .collect();
+    for relative in QA_BOARDS {
+        let key = format!("qa-{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
+        boards.push(Board { key, source: root.join("qa/data").join(relative) });
+    }
+    boards
+}
+
+fn oracle_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"))
+}
+
+fn kelvin_root() -> PathBuf {
+    oracle_root().parent().expect("the oracle directory has a parent").join("fab-export")
+}
+
+fn selected<'a>(args: &[&str]) -> (Vec<&'a Case>, Vec<Board>) {
+    let command = args.first().copied().filter(|c| *c != "all");
+    let filter = args.get(1).copied();
+    let cases = CASES.iter().filter(|c| command.is_none_or(|command| c.command == command)).collect();
+    let boards = boards().into_iter().filter(|b| filter.is_none_or(|f| b.key.contains(f))).collect();
+    (cases, boards)
+}
+
+/// The private copy of a board's project: the files that share the board's stem, and the library tables.
+fn private_copy(board: &Board) -> PathBuf {
+    let work = oracle_root().join("fab-export/work").join(&board.key);
+    let target = work.join(board.source.file_name().expect("a board has a name"));
+    if target.exists() {
+        return target;
+    }
+    fs::create_dir_all(&work).expect("create work directory");
+    let stem = board.source.file_stem().expect("a board has a name");
+    let dir = board.source.parent().expect("a file has a parent");
+    for entry in fs::read_dir(dir).expect("read project directory").flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let same_stem = path.file_stem() == Some(stem);
+        if path.is_file() && !name.starts_with('~') && (same_stem || name == "fp-lib-table" || name == "sym-lib-table") {
+            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
+        }
+    }
+    target
+}
+
+fn output_argument(case: &Case, out: &Path, stem: &str) -> PathBuf {
+    match case.output {
+        Output::Dir => {
+            let mut text = out.to_string_lossy().into_owned();
+            text.push('/');
+            PathBuf::from(text)
+        }
+        Output::File(extension) => out.join(format!("{stem}.{extension}")),
+        Output::Tree(name) => out.join(name),
+    }
+}
+
+fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
+    let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
+    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
+    argv.extend(case.args.iter().map(|s| s.to_string()));
+    argv.push("-o".into());
+    argv.push(output_argument(case, out, &stem).to_string_lossy().into_owned());
+    argv.push(board.to_string_lossy().into_owned());
+    argv
+}
+
+fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
+    if let Some(variant) = case.reuse {
+        let reused = oracle_root().join("fab").join(&board.key).join(variant);
+        if reused.join(".done").exists() {
+            return reused;
+        }
+    }
+    oracle_root().join("fab-export").join(&board.key).join(format!("{}-{}", case.command, case.name))
+}
+
+/// Runs kicad-cli for one case unless its `.done` marker exists. The marker holds the exit code, stdout and stderr.
+fn run_oracle(board: &Board, case: &Case) -> PathBuf {
+    let out = oracle_dir(board, case);
+    if out.join(".done").exists() {
+        return out;
+    }
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(&out).expect("create oracle directory");
+    let input = private_copy(board);
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
+    let mut command = Command::new(cli);
+    command.args(arguments(case, &out, &input));
+    command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
+    let started = Instant::now();
+    let code = run(&mut command);
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = fs::remove_file(&stdout_path);
+    let _ = fs::remove_file(&stderr_path);
+    let code_text = code.map_or("timeout".to_string(), |c| c.to_string());
+    fs::write(out.join(".done"), format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}")).expect("mark oracle run done");
+    println!("oracle {} {}-{}: exit {code_text}, {:.1} s", board.key, case.command, case.name, started.elapsed().as_secs_f64());
+    out
+}
+
+fn run(command: &mut Command) -> Option<i32> {
+    let mut child = command.spawn().ok()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status.code().unwrap_or(-1)),
+            Ok(None) if started.elapsed() < TIMEOUT => thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+fn oracle_exit_code(dir: &Path) -> Option<i32> {
+    let done = fs::read_to_string(dir.join(".done")).ok()?;
+    if done.is_empty() {
+        return Some(0);
+    }
+    done.lines().next().and_then(|line| line.trim().parse().ok())
+}
+
+pub fn oracle(args: &[&str]) -> ExitCode {
+    let (cases, boards) = selected(args);
+    for board in &boards {
+        for case in &cases {
+            run_oracle(board, case);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+#[derive(Default)]
+struct Tally {
+    equal: usize,
+    different: usize,
+    kicad_failed: usize,
+    first_differences: Vec<String>,
+}
+
+pub fn compare_all(args: &[&str]) -> ExitCode {
+    let (cases, boards) = selected(args);
+    let mut tallies: Vec<(&str, Tally)> = Vec::new();
+    for case in &cases {
+        if !tallies.iter().any(|(c, _)| *c == case.command) {
+            tallies.push((case.command, Tally::default()));
+        }
+    }
+    for board in &boards {
+        for case in &cases {
+            let expected = run_oracle(board, case);
+            let tally = &mut tallies.iter_mut().find(|(c, _)| *c == case.command).expect("each command has a tally").1;
+            let label = format!("{} {}-{}", board.key, case.command, case.name);
+            if oracle_exit_code(&expected) != Some(0) {
+                tally.kicad_failed += 1;
+                println!("KICAD-FAILED {label}");
+                continue;
+            }
+            let actual = kelvin_root().join("kelvin").join(&board.key).join(format!("{}-{}", case.command, case.name));
+            let input = private_copy(board);
+            let _ = fs::remove_dir_all(&actual);
+            fs::create_dir_all(&actual).expect("create kelvin output directory");
+            let mut argv = vec!["kicad-cli".to_string()];
+            argv.extend(arguments(case, &actual, &input));
+            let started = Instant::now();
+            let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+            let elapsed = started.elapsed().as_secs_f64();
+            let problems = match outcome {
+                Err(_) => vec!["kelvin panicked".to_string()],
+                Ok(outcome) if outcome.code != 0 => vec![format!("kelvin exit {}: {}", outcome.code, outcome.stderr.trim_end())],
+                Ok(_) => compare_trees(&expected, &actual, case, &[&input.parent().expect("a file has a parent").to_path_buf(), &expected, &actual]),
+            };
+            if problems.is_empty() {
+                tally.equal += 1;
+                println!("ok   {label} ({elapsed:.1} s)");
+            } else {
+                tally.different += problems.len();
+                for problem in &problems {
+                    println!("DIFF {label}: {problem}");
+                }
+                tally.first_differences.push(format!("{label}: {}", problems[0]));
+            }
+        }
+    }
+    let mut failing = false;
+    println!();
+    for (command, tally) in &tallies {
+        println!("{command}: equal {}, different {}, kicad failed {}", tally.equal, tally.different, tally.kicad_failed);
+        failing |= tally.different > 0;
+    }
+    if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn files_under(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_under(root, &path, out);
+        } else if !entry.file_name().to_string_lossy().starts_with('.') {
+            out.insert(path.strip_prefix(root).expect("below the root").to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+fn compare_trees(expected: &Path, actual: &Path, case: &Case, paths: &[&PathBuf]) -> Vec<String> {
+    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
+    files_under(expected, expected, &mut left);
+    files_under(actual, actual, &mut right);
+    let mut problems = Vec::new();
+    for name in left.union(&right) {
+        match (left.contains(name), right.contains(name)) {
+            (true, false) => problems.push(format!("{name}: missing in kelvin output")),
+            (false, true) => problems.push(format!("{name}: only in kelvin output")),
+            _ => {
+                let (a, b) = (fs::read(expected.join(name)).unwrap_or_default(), fs::read(actual.join(name)).unwrap_or_default());
+                if let Some(problem) = compare_file(name, &a, &b, paths) {
+                    problems.push(problem);
+                }
+            }
+        }
+    }
+    if case.command == "drill" && problems.is_empty() {
+        problems.extend(compare_holes(expected, actual));
+    }
+    problems
+}
+
+fn compare_holes(expected: &Path, actual: &Path) -> Vec<String> {
+    let (left, right) = match (compare::load(expected), compare::load(actual)) {
+        (Ok(left), Ok(right)) => (left, right),
+        (Err(error), _) | (_, Err(error)) => return vec![format!("fab-compare: {error}")],
+    };
+    let mut problems = Vec::new();
+    for (key, entry) in &left {
+        let Some(other) = right.get(key) else {
+            problems.push(format!("fab-compare: {key} has no partner"));
+            continue;
+        };
+        let (missing, extra, _) = compare::compare_holes(&entry.image.holes(), &other.image.holes(), 0.0);
+        if !missing.is_empty() || !extra.is_empty() {
+            problems.push(format!("fab-compare: {key}: {} holes missing, {} extra", missing.len(), extra.len()));
+        }
+    }
+    problems
+}
+
+fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<String> {
+    if a == b {
+        return None;
+    }
+    let (left, right) = (normalize(a, paths), normalize(b, paths));
+    if left == right {
+        return None;
+    }
+    let (left_lines, right_lines): (Vec<&str>, Vec<&str>) = (left.lines().collect(), right.lines().collect());
+    let index = left_lines.iter().zip(&right_lines).position(|(x, y)| x != y).unwrap_or(left_lines.len().min(right_lines.len()));
+    let shown = |lines: &[&str]| lines.get(index).map_or("<end of file>".to_string(), |line| line.chars().take(160).collect());
+    Some(format!("{name}: line {}: kicad `{}` kelvin `{}` ({} vs {} lines)", index + 1, shown(&left_lines), shown(&right_lines), left_lines.len(), right_lines.len()))
+}
+
+/// Line ends become LF; dates, the tool version and the private paths become placeholders.
+fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
+    let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    for path in paths {
+        let forward = path.to_string_lossy().replace('\\', "/");
+        let backward = forward.replace('/', "\\");
+        text = text.replace(&forward, "<PATH>").replace(&backward, "<PATH>");
+    }
+    text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    mask_dates(&text)
+}
+
+fn mask_dates(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    let digits = |at: usize, count: usize| bytes.len() >= at + count && bytes[at..at + count].iter().all(u8::is_ascii_digit);
+    while index < bytes.len() {
+        let is_date = digits(index, 4) && bytes.get(index + 4) == Some(&b'-') && digits(index + 5, 2) && bytes.get(index + 7) == Some(&b'-') && digits(index + 8, 2);
+        if is_date && (index == 0 || !bytes[index - 1].is_ascii_digit()) {
+            let mut end = index + 10;
+            if matches!(bytes.get(end), Some(b'T' | b' ')) && digits(end + 1, 2) && bytes.get(end + 3) == Some(&b':') {
+                end += 1;
+                while end < bytes.len() && (bytes[end].is_ascii_digit() || matches!(bytes[end], b':' | b'+' | b'-' | b'.')) {
+                    end += 1;
+                }
+            }
+            out.push_str("<DATE>");
+            index = end;
+            continue;
+        }
+        let character = text[index..].chars().next().expect("index is on a character boundary");
+        out.push(character);
+        index += character.len_utf8();
+    }
+    out
+}

@@ -2,9 +2,12 @@
 
 pub mod barcode;
 pub mod board;
+pub mod board_stackup;
 pub mod dimension;
 pub mod embedded;
+pub mod export;
 pub mod footprint;
+pub mod footprint_query;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;

@@ -254,6 +254,19 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
+    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job) {
+        for (severity, message) in &result.reporter.messages {
+            let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
+            target.push_str(message);
+            if !message.ends_with('
+') {
+                target.push('
+');
+            }
+        }
+        out.code = result.code;
+        return out;
+    }
     match run(job) {
         Ok(()) => out.code = EXIT_OK,
         Err(error) => {

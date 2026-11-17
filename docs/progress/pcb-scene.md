@@ -56,14 +56,15 @@ Module `kelvin_render::pcb`. `crates/render/examples/pcb_snap.rs` is a complete 
 ### Build a scene for a board
 
 ```rust
-let inputs = Inputs::default();                       // or from connectivity, see below
+let connectivity = build_connectivity(&mut board);     // kelvin_engine::pcb::connectivity
+let inputs = Inputs::from_connectivity(&board, &connectivity);
 let view = ViewOptions::default();                    // Kelvin palette, all layers, F.Cu active
 let camera = Camera::fit(lo, hi, (w, h), margin_px);  // kelvin_render::Camera
 let mut bs = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
 ```
 
 - `board: &kelvin_engine::pcb::board::Board`, as the parser returns it.
-- `inputs: &Inputs` holds what KiCad computes outside the painter. All three fields may stay empty:
+- `inputs: &Inputs` holds what KiCad computes outside the painter. `Inputs::from_connectivity(&board, &kelvin_engine::pcb::connectivity::build_connectivity(&mut board))` fills `unconnected`; without it, pads and vias that remove unconnected layers keep all their copper. The fields:
   - `unconnected: HashSet<(Kiid, PcbLayerId)>`: pad and via copper that `IsConnectedOnLayer` removes (unconnected-layer removal).
   - `clearance: HashMap<(Kiid, PcbLayerId), i32>`: `GetOwnClearance` per item and copper layer, for the clearance outlines.
   - `net_names: HashMap<i32, String>`: `GetDisplayNetname` by net code.
@@ -370,6 +371,8 @@ Every failing layer so far is a thin-line layer (silkscreen, fab, edge cuts). On
 3. **Features below the raster's resolution.** `microwave` F.SilkS (IoU 0.0000, ours 0 px, KiCad 54 px, largest region 0.001 mm²): the layer holds only four footprints' fields `POLY` and `VAL**`, 0.0762 mm high, with the pen clamped to 0.019 mm. The board spans 293 mm, so the pitch is 48.7 µm: the strokes are 0.39 pixels wide and the glyphs 1.6 pixels high. Our coverage stays under 50 % in every pixel, and Skia's pushes 54 pixels over it. At a 25 µm pitch (`pcb_snap --view 202.95,116.95,203.45,117.45 --pitch 25 --plot --mono --layers F.SilkS`) we draw the text, with coverage up to 76 %, and a close view shows both fields.
 5. **Outline-font text that KiCad re-renders with a substitute font.** `RoyalBlue54L-Feather` B.SilkS (match 0.9290) and F.SilkS (match 0.9665): text in the font "Ubuntu Sans", which is not installed on this machine. The two-line text `Guide at:
 lordsboards.com/royalblue54l` at (140.1, 96.02) carries a `render_cache`. Its cached glyphs span x = 136.029 to 140.048 mm (line 1) and 126.398 to 140.028 mm (line 2). Our ink spans 136.025 to 140.05 and 126.45 to 140.025, which is the cache. KiCad's plot spans 135.75 to 140.05 and 125.55 to 140.025: `EDA_TEXT::GetRenderCache` regenerated the glyphs with the substitute font, which is wider. The single-line text `BAT` beside it uses the cache in both and matches.
+6. **Barcodes are not drawn.** `api_kitchen_sink` F.Cu (region 43.776 mm², a QR code) and F.SilkS (region 233.694 mm², a 2D code), and `issue24525` Edge.Cuts (region 15.825 mm², a QR code and its text). The engine parses `PCB_BARCODE` (`crates/engine/src/pcb/barcode.rs`), but `paint/misc.rs` skips `Drawing::Barcode`: KiCad makes the symbol with libzint (QR, Micro QR, Data Matrix, Code 39, Code 128), which is a third-party library, not KiCad source. Everything else on these layers matches.
+7. **Unconnected-layer removal needs connectivity.** `padstacks` B.Cu (match 0.9524, region 0.240 mm² at (121.92, 78.83) mm): a via at (122, 79.1) with `remove_unused_layers yes` and `keep_end_layers no`. KiCad drops its copper on B.Cu, where it connects to nothing; the gate gave the painter empty `Inputs`, so we drew the ring. Fixed in 5bec24b: `Inputs::from_connectivity` fills `unconnected` from `ConnectivityData::flash_layer`, and `pcb_snap` uses it.
 4. The coarser pitch on large boards widens cause 1: on `jetson-agx-thor-baseboard` (30 µm pitch) F.SilkS, B.SilkS, and F.Fab have IoU 0.84 to 0.87, but match 0.9999 or higher and regions of 0.003 mm² or less.
 
 The thresholds stay at IoU >= 0.97 and region <= 0.5 mm².

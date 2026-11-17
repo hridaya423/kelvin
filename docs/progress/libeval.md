@@ -84,7 +84,38 @@ The later board task implements `Resolver` (A, B, L, `AB`, null, `NetClass`, `Co
 
 ## Tests
 
-See the "Evidence" section, filled in at the end of the stream.
+## Evidence
+
+`cargo test -p kelvin-engine libeval`: 19 passed, 0 failed (2026-11-17).
+
+KiCad test cases ported with values, all passing: 55.
+
+- `test_libeval_compiler.cpp` `SimpleExpressions`: 19 of 19.
+- `test_numeric_evaluator.cpp`: `Basic` 1, `SetVar` 1, `Results` 20 cases, `UnicodeDegree` 1, `ResultsInvalid` 13 cases: 36 of 36.
+- Not ported with values (need a board): `IntrospectedProperties` 11 and `RenamedProperties` 6, so 17. 13 of those expressions compile with the test host (`board_expressions_of_the_kicad_tests_compile`); the compile return value is all KiCad's test checks for the 11 introspection expressions, and `A.Netclass + 1.0` reports "Missing units" through the error status while `Compile` still returns true, as in KiCad.
+
+Extra pins, written from the C++ source and not from an oracle (no tool evaluates expressions): error positions (`error_positions_follow_the_lexer_position_before_whitespace`), `||` binding tighter than `&&`, empty expression is true, string comparison rules, DRC parser errors and values.
+
+Corpus, `.kicad_dru` files, reporter mode and throwing mode both:
+
+- `demos` and `qa/data`: 54 of 54 parse with no error.
+- `qa/tools/drc_proto/test_cases`: 2 more files that the stated corpus does not name; both fail, correctly. `basic_clearance/board.kicad_dru` uses the function `onlayer`, which KiCad 10 does not register ("Unrecognized function 'onlayer'", 5:58). `basic_edge_clearance/board.kicad_dru` uses 6 constraint names that do not exist (`silk_pad_clearance`, `silk_silk_clearance`, `diff_pair_width`, `diff_pair_via_gap`, `diff_pair_matched_length`, `max_skew`): "Unrecognized item", lines 7 to 16. They are prototype inputs.
+
+No file in the corpus is one that KiCad's tests expect to fail, so there is no expected-failure position to match.
+
+Rule examples in `panel_setup_rules_help_*.md` (each `(rule ...)` in an indented code block, parsed with `(version 1)` in front): 31 of 34 parse. The three failures are errors in the help text, and KiCad reports the same:
+
+1. `help_1clauses.md`: `(rule <rule_name> <rule_clause> ...)` is a syntax template, not a rule.
+2. `help_9more_examples.md` `front_mechanical_board_edge_clearance`: `(layer "F.Courtyard")`. The layer is named `F.CrtYd`. "Unrecognized layer 'F.Courtyard'." at 3:13.
+3. `help_9more_examples.md` `no mask expansion on vias`: `(condition "A.type == via")`. `via` is not quoted, so it is an item name. "Unrecognized item 'via'" at 4:27.
+
+The test host accepts any property on `A`, `B`, `AB`, `L`, so a bad property name is not detected here (see Known deviations).
+
+## What remains
+
+- The board resolver (task above): property lookup, the 28 built-in functions, `PCBEXPR_CONTEXT`, value tests for the 17 board-dependent KiCad cases, `DRC_RULE_CONDITION::EvaluateFor` (item setup and the commutative second run).
+- `DRC_RULE_CONDITION::HasGeometryDependentFunctions` needs a hook on the resolver; add it with the board resolver.
+- Per-function preflight messages (for example a missing argument to `hasNetclass()`) live in `pcbexpr_functions.cpp` and come with the board task.
 
 ## Board-dependent KiCad tests, left for the board resolver task
 

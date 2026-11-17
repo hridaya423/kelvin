@@ -159,30 +159,28 @@ fn set_angle(text: &mut EdaText, angle: EdaAngle) {
     }
 }
 
-/// `EDA_TEXT::SetMirrored`, `SetHorizJustify` and `SetVertJustify` clear the render cache.
-fn set_mirrored(text: &mut EdaText, mirrored: bool) {
-    text.mirrored = mirrored;
+/// `EDA_TEXT::SetMirrored( !IsMirrored() )`, which clears the render cache.
+fn toggle_mirrored(text: &mut EdaText) {
+    text.mirrored = !text.mirrored;
     text.render_cache = None;
 }
 
-fn negated_h(align: HAlign) -> HAlign {
-    match align {
+/// `SetHorizJustify( -GetHorizJustify() )`, which clears the render cache.
+fn negate_h_align(text: &mut EdaText) {
+    text.h_align = match text.h_align {
         HAlign::Left => HAlign::Right,
         HAlign::Center => HAlign::Center,
         HAlign::Right => HAlign::Left,
-    }
+    };
+    text.render_cache = None;
 }
 
-fn negated_v(align: VAlign) -> VAlign {
-    match align {
+fn negate_v_align(text: &mut EdaText) {
+    text.v_align = match text.v_align {
         VAlign::Top => VAlign::Bottom,
         VAlign::Center => VAlign::Center,
         VAlign::Bottom => VAlign::Top,
-    }
-}
-
-fn set_h_align(text: &mut EdaText, align: HAlign) {
-    text.h_align = align;
+    };
     text.render_cache = None;
 }
 
@@ -193,57 +191,62 @@ fn set_text_pos(text: &mut EdaText, pos: V2) {
 
 /// `PCB_TEXT::Rotate`.
 fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
-    set_text_pos(&mut text.base, rotate_point_about(text.base.pos, centre, angle));
-    set_angle(&mut text.base, (text.base.angle + angle).normalized());
+    let text = &mut text.base;
+    let (pos, turned) = (rotate_point_about(text.pos, centre, angle), (text.angle + angle).normalized());
+    set_text_pos(text, pos);
+    set_angle(text, turned);
 }
 
 /// `PCB_TEXT::KeepUpright`.
 fn keep_upright(text: &mut Text) {
-    if !text.base.keep_upright {
+    let text = &mut text.base;
+    if !text.keep_upright {
         return;
     }
-    let angle = text.base.angle.normalized();
+    let angle = text.angle.normalized();
     if angle >= ANGLE_180 {
-        set_h_align(&mut text.base, negated_h(text.base.h_align));
-        text.base.v_align = negated_v(text.base.v_align);
-        set_angle(&mut text.base, (angle + ANGLE_180).normalized());
+        negate_h_align(text);
+        negate_v_align(text);
+        set_angle(text, (angle + ANGLE_180).normalized());
     }
 }
 
 /// `PCB_TEXT::Flip`.
 fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, context: &FlipContext) {
-    let pos = text.base.pos;
+    let base = &mut text.base;
+    let (pos, angle) = (base.pos, base.angle);
     match direction {
         FlipDirection::LeftRight => {
-            set_text_pos(&mut text.base, V2::new(mirror_val(pos.x, centre.x), pos.y));
-            set_angle(&mut text.base, -text.base.angle);
+            set_text_pos(base, V2::new(mirror_val(pos.x, centre.x), pos.y));
+            set_angle(base, -angle);
         }
         FlipDirection::TopBottom => {
-            set_text_pos(&mut text.base, V2::new(pos.x, mirror_val(pos.y, centre.y)));
-            set_angle(&mut text.base, ANGLE_180 - text.base.angle);
+            set_text_pos(base, V2::new(pos.x, mirror_val(pos.y, centre.y)));
+            set_angle(base, ANGLE_180 - angle);
         }
     }
     text.layer = context.opposites.flip(text.layer);
     if context.is_side_specific(text.layer) {
-        set_mirrored(&mut text.base, !text.base.mirrored);
+        toggle_mirrored(&mut text.base);
     }
 }
 
 /// `PCB_TEXT::Mirror`: the position and the justification are mirrored, not the text.
 fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection) {
-    let pos = text.base.pos;
+    let text = &mut text.base;
+    let pos = text.pos;
     match direction {
         FlipDirection::TopBottom => {
-            if text.base.angle == ANGLE_90 {
-                set_h_align(&mut text.base, negated_h(text.base.h_align));
+            if text.angle == ANGLE_90 {
+                negate_h_align(text);
             }
-            set_text_pos(&mut text.base, V2::new(pos.x, mirror_val(pos.y, centre.y)));
+            set_text_pos(text, V2::new(pos.x, mirror_val(pos.y, centre.y)));
         }
         FlipDirection::LeftRight => {
-            if text.base.angle == ANGLE_0 {
-                set_h_align(&mut text.base, negated_h(text.base.h_align));
+            if text.angle == ANGLE_0 {
+                negate_h_align(text);
             }
-            set_text_pos(&mut text.base, V2::new(mirror_val(pos.x, centre.x), pos.y));
+            set_text_pos(text, V2::new(mirror_val(pos.x, centre.x), pos.y));
         }
     }
 }
@@ -305,8 +308,8 @@ fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
 /// `PCB_TEXTBOX::Rotate`: a box whose text turns to a cardinal angle becomes a rectangle again.
 fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle) {
     text_box.shape.rotate(centre, angle);
-    set_angle(&mut text_box.text, (text_box.text.angle + angle).normalized());
-    let angle = text_box.text.angle;
+    let angle = (text_box.text.angle + angle).normalized();
+    set_angle(&mut text_box.text, angle);
     if angle.is_cardinal() && text_box.shape.shape != ShapeType::Rectangle {
         let mut probe = text_box.shape.clone();
         probe.stroke.width = 0;
@@ -335,7 +338,7 @@ fn flip_text_box(text_box: &mut TextBox, centre: V2, direction: FlipDirection, c
     let angle = text_box.text.angle;
     set_angle(&mut text_box.text, if direction == FlipDirection::LeftRight { -angle } else { ANGLE_180 - angle });
     if context.is_side_specific(text_box.layer) {
-        set_mirrored(&mut text_box.text, !text_box.text.mirrored);
+        toggle_mirrored(&mut text_box.text);
     }
 }
 
@@ -396,7 +399,7 @@ fn mirror_dimension(dimension: &mut Dimension, centre: V2, direction: FlipDirect
     mirror(&mut dimension.start, centre, direction);
     mirror(&mut dimension.end, centre, direction);
     if context.is_side_specific(dimension.text.layer) {
-        set_mirrored(&mut dimension.text.base, !dimension.text.base.mirrored);
+        toggle_mirrored(&mut dimension.text.base);
     }
     dimension.update();
 }

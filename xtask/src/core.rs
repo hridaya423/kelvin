@@ -323,6 +323,16 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
+    if doc == DocId::Board && rng.below(4) == 0 {
+        let (ids, center) = if rng.below(2) == 0 { (vec![pick(rng).to_string()], Value::Null) } else { (some(rng), json!([rng.below(200_000_000), rng.below(200_000_000)])) };
+        let direction = ["left_right", "top_bottom"][rng.below(2)];
+        let calls = match rng.below(3) {
+            0 => vec![call("item.rotate", json!({ "ids": ids, "angle": [90.0, -90.0, 180.0, 45.0, 30.5][rng.below(5)], "center": center }))],
+            1 => vec![call("item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
+            _ => vec![call("item.mirror", json!({ "ids": ids, "direction": direction, "center": center }))],
+        };
+        return Some(calls);
+    }
     let roll = rng.below(20);
     let roll = if ids.len() < 6 && (roll < 4 || roll == 19) { 11 } else { roll };
     let calls = match roll {

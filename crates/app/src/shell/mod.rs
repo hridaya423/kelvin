@@ -877,6 +877,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.view = View::Board;
         s.ui.technical_open = true;
     }),
+    ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);

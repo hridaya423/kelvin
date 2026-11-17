@@ -170,7 +170,7 @@ pub fn tools() -> Vec<Tool<Session>> {
             preview_batch,
         ),
     ];
-    tools.push(tool("render", render::DESCRIPTION, render::schema(), render_sheet));
+    tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
     tools.extend(QUERIES.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
     tools
@@ -201,7 +201,7 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     output(json!({ "written": names }))
 }
 
-fn render_sheet(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+fn render(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     render::render(engine(session)?, &args)
 }
 

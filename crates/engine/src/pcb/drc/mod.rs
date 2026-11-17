@@ -18,6 +18,7 @@ pub mod provider;
 pub mod registry;
 pub mod report;
 pub mod rtree;
+pub mod rule_editor;
 pub mod run;
 pub mod text_dims;
 pub mod text_mirroring;

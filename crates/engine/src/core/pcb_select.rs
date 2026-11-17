@@ -1,0 +1,729 @@
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (SelectMultiple, Selectable, itemPassesFilter,
+// FilterCollectorForHierarchy, SelectAllItemsOnNet, selectAllItemsOnSheet, selectSameSheet, selectConnections),
+// include/project/board_project_settings.h (PCB_SELECTION_FILTER_OPTIONS) and pcbnew/pcb_group.cpp (GetBoundingBox,
+// TopLevelGroup, WithinScope), for the board editor with every layer that the board enables visible.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Value as Json, json};
+
+use crate::geom::V2;
+use crate::geom::box2::Box2I;
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::items::zone_bbox;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T};
+use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, point_bbox, track_bbox};
+use crate::pcb::item_hit::{
+    Area, drawing_hit_area, footprint_hit_area, pad_hit_area, point_hit_area, text_hit_area, track_hit_area, zone_hit_area,
+};
+use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::text::Field;
+use crate::pcb::track::BoardTrack;
+use crate::pcb::units::mm_to_iu;
+use crate::pcb::zone::{TeardropType, Zone};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_expand::{Selection, StopCondition, select_all_connected_tracks};
+use super::pcb_item::{self, BoardRef};
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
+
+pub(super) const FILTER_DOC: &str = "The selection filter, as an object of booleans that are all true by default: \
+     locked_items, footprints, text, tracks, vias, pads, graphics, zones, keepouts, dimensions, points, other_items.";
+
+pub(super) const ENTERED_DOC: &str = "A group to work inside, as after KiCad's Enter Group: items outside it are left \
+     out, and its members are returned in place of the group.";
+
+pub(super) const SELECT_BOX: QueryDef = QueryDef {
+    name: "board.select_box",
+    title: "Select by box",
+    description: "Returns the ids that KiCad's selection tool selects with a box. window takes the items inside the box \
+                  (KiCad's drag to the right), crossing the items that touch it (drag to the left). A group comes in \
+                  place of its members, and pads only when nothing else is hit. The ids are sorted by position, y and \
+                  then x. untested lists items whose geometry is not ported: dimensions, barcodes, reference images, \
+                  and the footprints, groups and tuning patterns that hold them.",
+    args: &[
+        ArgDef::new("box", ArgKind::Box, "[x1, y1, x2, y2] in nanometres.").required(),
+        ArgDef::new("mode", ArgKind::Text, "window or crossing.").values(&["window", "crossing"]).default("\"window\""),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
+        ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
+    ],
+    run: select_box,
+};
+
+pub(super) const SELECT_NET: QueryDef = QueryDef {
+    name: "board.select_net",
+    title: "Select a net",
+    description: "Returns the tracks, arcs, vias and copper shapes of one net that pass the selection filter, as \
+                  KiCad's Select All Tracks in Net does.",
+    args: &[
+        ArgDef::new("net", ArgKind::Text, "The net name; an empty name is the unconnected net 0.").required(),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
+    ],
+    run: select_net,
+};
+
+pub(super) const SELECT_SHEET: QueryDef = QueryDef {
+    name: "board.select_sheet",
+    title: "Select a sheet",
+    description: "Returns the footprints of one schematic sheet with their connections, as KiCad's Select Items on \
+                  Sheet and Select Same Sheet do: the footprints, the tracks that leave their pads up to another pad, \
+                  and the tracks, vias and copper shapes of every net whose pads all belong to these footprints. Name \
+                  the sheet by its path, or by a footprint on it.",
+    args: &[
+        ArgDef::new("sheet", ArgKind::Text, "The sheet path of the footprints, such as / or /<sheet uuid>."),
+        ArgDef::new("footprint", ArgKind::Id, "A footprint on the sheet."),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
+    ],
+    run: select_sheet,
+};
+
+/// `PCB_SELECTION_FILTER_OPTIONS`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SelectionFilter {
+    pub locked_items: bool,
+    pub footprints: bool,
+    pub text: bool,
+    pub tracks: bool,
+    pub vias: bool,
+    pub pads: bool,
+    pub graphics: bool,
+    pub zones: bool,
+    pub keepouts: bool,
+    pub dimensions: bool,
+    pub points: bool,
+    pub other_items: bool,
+}
+
+impl SelectionFilter {
+    const ALL: SelectionFilter = SelectionFilter {
+        locked_items: true,
+        footprints: true,
+        text: true,
+        tracks: true,
+        vias: true,
+        pads: true,
+        graphics: true,
+        zones: true,
+        keepouts: true,
+        dimensions: true,
+        points: true,
+        other_items: true,
+    };
+
+    fn from_args(args: &Args) -> Result<SelectionFilter, CommandError> {
+        let mut filter = SelectionFilter::ALL;
+        let Some(value) = args.opt_json("filter").filter(|value| !value.is_null()) else { return Ok(filter) };
+        let object = value
+            .as_object()
+            .ok_or_else(|| CommandError::argument("filter", format!("expected an object of booleans, found {value}")))?;
+        for (name, flag) in object {
+            let flag = flag.as_bool().ok_or_else(|| CommandError::argument("filter", format!("{name}: expected true or false, found {flag}")))?;
+            let field = match name.as_str() {
+                "locked_items" => &mut filter.locked_items,
+                "footprints" => &mut filter.footprints,
+                "text" => &mut filter.text,
+                "tracks" => &mut filter.tracks,
+                "vias" => &mut filter.vias,
+                "pads" => &mut filter.pads,
+                "graphics" => &mut filter.graphics,
+                "zones" => &mut filter.zones,
+                "keepouts" => &mut filter.keepouts,
+                "dimensions" => &mut filter.dimensions,
+                "points" => &mut filter.points,
+                "other_items" => &mut filter.other_items,
+                _ => return Err(CommandError::argument("filter", format!("{name:?} is not an option of the selection filter"))),
+            };
+            *field = flag;
+        }
+        Ok(filter)
+    }
+}
+
+/// An item that the board editor's view holds: a board item, or a footprint's field, pad or text. The other children
+/// of a footprint are not selectable in the board editor.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Candidate<'a> {
+    Item(BoardRef<'a>),
+    Field(&'a Footprint, &'a Field),
+    Pad(&'a Footprint, &'a Pad),
+    Text(&'a Footprint, &'a Drawing),
+}
+
+impl<'a> Candidate<'a> {
+    pub fn uuid(self) -> Kiid {
+        match self {
+            Candidate::Item(item) => item.uuid(),
+            Candidate::Field(_, field) => field.text.uuid,
+            Candidate::Pad(_, pad) => pad.uuid,
+            Candidate::Text(_, drawing) => drawing.uuid(),
+        }
+    }
+
+    fn footprint(self) -> Option<&'a Footprint> {
+        match self {
+            Candidate::Item(_) => None,
+            Candidate::Field(footprint, _) | Candidate::Pad(footprint, _) | Candidate::Text(footprint, _) => Some(footprint),
+        }
+    }
+
+    /// The item whose group decides the hierarchy: the footprint of a child, else the item.
+    fn start(self) -> Kiid {
+        self.footprint().map_or_else(|| self.uuid(), |footprint| footprint.uuid)
+    }
+}
+
+/// The board with the lookups that the selection needs, the selection filter, and the entered group.
+pub(super) struct Scope<'a> {
+    pub board: &'a Board,
+    pub connectivity: &'a ConnectivityData,
+    items: HashMap<Kiid, BoardRef<'a>>,
+    parents: HashMap<Kiid, Kiid>,
+    locked_groups: HashSet<Kiid>,
+    generators: HashSet<Kiid>,
+    pub filter: SelectionFilter,
+    pub entered: Option<Kiid>,
+}
+
+impl<'a> Scope<'a> {
+    pub fn new(engine: &'a Engine, args: &Args, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
+        let design = engine.design();
+        let connectivity = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+        let board = design.pcb();
+        let items: HashMap<Kiid, BoardRef> = design.board_items().map(|(_, item)| (item.uuid(), item)).collect();
+        let mut parents = HashMap::new();
+        let mut locked_groups = HashSet::new();
+        let footprint_groups = board.footprints.iter().flat_map(|footprint| footprint.groups.iter());
+        for group in board.groups.iter().chain(footprint_groups) {
+            parents.extend(group.members.iter().map(|member| (*member, group.uuid)));
+            if group.locked {
+                locked_groups.insert(group.uuid);
+            }
+        }
+        for generator in &board.generators {
+            parents.extend(generator.members.iter().map(|member| (*member, generator.uuid)));
+            if generator.locked {
+                locked_groups.insert(generator.uuid);
+            }
+        }
+        if let Some(id) = entered
+            && !board.groups.iter().any(|group| group.uuid == id)
+        {
+            return Err(CommandError::argument("entered_group", format!("{id} is not a group of the board")));
+        }
+        let generators = board.generators.iter().map(|generator| generator.uuid).collect();
+        let filter = SelectionFilter::from_args(args)?;
+        Ok(Scope { board, connectivity, items, parents, locked_groups, generators, filter, entered })
+    }
+
+    fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
+        members.iter().filter_map(|id| self.items.get(id).copied())
+    }
+
+    pub fn item(&self, id: Kiid) -> Option<BoardRef<'a>> {
+        self.items.get(&id).copied()
+    }
+
+    /// The candidate of a connected item.
+    pub fn connected(&self, item: ItemRef) -> Candidate<'a> {
+        let board = self.board;
+        match item {
+            ItemRef::Pad { footprint, pad } => {
+                let footprint = &board.footprints[footprint as usize];
+                Candidate::Pad(footprint, &footprint.pads[pad as usize])
+            }
+            ItemRef::Track(index) => Candidate::Item(BoardRef::Track(&board.tracks[index as usize])),
+            ItemRef::Zone(index) => Candidate::Item(BoardRef::Zone(&board.zones[index as usize])),
+            ItemRef::Shape(index) => Candidate::Item(BoardRef::Drawing(&board.drawings[index as usize])),
+        }
+    }
+
+    /// The items of the view in the order that stands for KiCad's view query: each footprint with its fields, pads
+    /// and texts, then the board's graphics, tracks, zones, points and tuning patterns. Groups are not hit.
+    fn candidates(&self) -> Vec<Candidate<'a>> {
+        let board = self.board;
+        let mut list = Vec::new();
+        for footprint in &board.footprints {
+            list.push(Candidate::Item(BoardRef::Footprint(footprint)));
+            list.extend(footprint.fields.iter().map(|field| Candidate::Field(footprint, field)));
+            list.extend(footprint.pads.iter().map(|pad| Candidate::Pad(footprint, pad)));
+            list.extend(
+                footprint.drawings.iter().filter(|drawing| matches!(drawing, Drawing::Text(_))).map(|drawing| Candidate::Text(footprint, drawing)),
+            );
+        }
+        list.extend(board.drawings.iter().map(|drawing| Candidate::Item(BoardRef::Drawing(drawing))));
+        list.extend(board.tracks.iter().map(|track| Candidate::Item(BoardRef::Track(track))));
+        list.extend(board.zones.iter().map(|zone| Candidate::Item(BoardRef::Zone(zone))));
+        list.extend(board.points.iter().map(|point| Candidate::Item(BoardRef::Point(point))));
+        list.extend(board.generators.iter().map(|generator| Candidate::Item(BoardRef::Generator(generator))));
+        list
+    }
+
+    /// The item of the view with this id.
+    pub fn find(&self, id: Kiid) -> Option<Candidate<'a>> {
+        if let Some(item) = self.item(id) {
+            return Some(Candidate::Item(item));
+        }
+        self.board.footprints.iter().find_map(|footprint| {
+            if let Some(field) = footprint.fields.iter().find(|field| field.text.uuid == id) {
+                return Some(Candidate::Field(footprint, field));
+            }
+            if let Some(pad) = footprint.pads.iter().find(|pad| pad.uuid == id) {
+                return Some(Candidate::Pad(footprint, pad));
+            }
+            footprint
+                .drawings
+                .iter()
+                .find(|drawing| matches!(drawing, Drawing::Text(_)) && drawing.uuid() == id)
+                .map(|drawing| Candidate::Text(footprint, drawing))
+        })
+    }
+
+    /// The groups and generators that hold `id`, innermost first.
+    fn ancestors(&self, id: Kiid) -> Vec<Kiid> {
+        let mut list = Vec::new();
+        let mut current = id;
+        while let Some(&parent) = self.parents.get(&current) {
+            if list.len() == self.parents.len() {
+                break;
+            }
+            list.push(parent);
+            current = parent;
+        }
+        list
+    }
+
+    /// Everything that holds the item: its groups, then its footprint and the footprint's groups.
+    pub fn holders(&self, candidate: Candidate) -> Vec<Kiid> {
+        let mut list = self.ancestors(candidate.uuid());
+        if let Some(footprint) = candidate.footprint() {
+            list.push(footprint.uuid);
+            list.extend(self.ancestors(footprint.uuid));
+        }
+        list
+    }
+
+    /// `IsLocked` of the item, or of its footprint.
+    fn locked(&self, candidate: Candidate) -> bool {
+        let own = match candidate {
+            Candidate::Item(BoardRef::Footprint(footprint)) => return footprint.locked,
+            Candidate::Item(item) => item_flag_locked(item),
+            Candidate::Field(_, field) => field.text.locked,
+            Candidate::Pad(..) => false,
+            Candidate::Text(_, drawing) => drawing_flag_locked(drawing),
+        };
+        own || self.ancestors(candidate.uuid()).iter().any(|group| self.locked_groups.contains(group))
+            || candidate.footprint().is_some_and(|footprint| footprint.locked)
+    }
+
+    /// `getNestedGroup`: the outermost group that holds `start` below `scope`, or none when `start` sits directly in
+    /// `scope`.
+    fn top_level_group(&self, start: Kiid, scope: Option<Kiid>) -> Option<Kiid> {
+        let mut group = *self.parents.get(&start)?;
+        if Some(group) == scope {
+            return None;
+        }
+        for _ in 0..self.parents.len() {
+            match self.parents.get(&group) {
+                Some(&parent) if Some(parent) != scope => group = parent,
+                _ => break,
+            }
+        }
+        Some(group)
+    }
+
+    /// `PCB_GROUP::WithinScope`.
+    fn within_scope(&self, start: Kiid, scope: Kiid) -> bool {
+        if self.parents.get(&start) == Some(&scope) {
+            return true;
+        }
+        self.top_level_group(start, Some(scope)).is_some_and(|nested| self.parents.get(&nested) == Some(&scope))
+    }
+
+    fn in_entered_group(&self, candidate: Candidate) -> bool {
+        self.entered.is_none_or(|entered| self.within_scope(candidate.start(), entered))
+    }
+
+    /// `isWithinEnteredGroup`: without an entered group, only items outside every group.
+    pub fn within_entered_group(&self, candidate: Candidate) -> bool {
+        match self.entered {
+            Some(entered) => self.within_scope(candidate.start(), entered),
+            None => !self.parents.contains_key(&candidate.uuid()),
+        }
+    }
+
+    pub fn parent_generator(&self, id: Kiid) -> Option<Kiid> {
+        self.parents.get(&id).copied().filter(|parent| self.generators.contains(parent))
+    }
+
+    /// `PCB_SELECTION_TOOL::Selectable` in the board editor, with every enabled layer and every element visible and
+    /// no high-contrast mode.
+    pub fn selectable(&self, candidate: Candidate<'a>) -> bool {
+        let board = self.board;
+        match candidate {
+            Candidate::Item(BoardRef::Footprint(footprint)) => footprint_selectable(board, footprint),
+            Candidate::Item(BoardRef::Group(group)) => self.members(&group.members).any(|member| self.selectable(Candidate::Item(member))),
+            _ if self.parent_generator(candidate.uuid()).is_some() => false,
+            Candidate::Item(item) => match item {
+                BoardRef::Drawing(drawing) => drawing_visible(board, drawing),
+                BoardRef::Track(BoardTrack::Track(track)) => board.is_layer_enabled(track.layer),
+                BoardRef::Track(BoardTrack::Via(via)) => via.board_layer_set(board).and(board.enabled_layers).any(),
+                BoardRef::Zone(zone) => zone_visible(board, zone),
+                BoardRef::Point(point) => board.is_layer_enabled(point.layer),
+                BoardRef::Footprint(_) | BoardRef::Group(_) | BoardRef::Generator(_) => true,
+            },
+            Candidate::Field(_, field) => field.text.base.visible && board.is_layer_enabled(field.text.layer),
+            Candidate::Pad(_, pad) => pad_visible(board, pad),
+            Candidate::Text(_, drawing) => drawing_visible(board, drawing),
+        }
+    }
+
+    /// `PCB_SELECTION_TOOL::itemPassesFilter`.
+    pub fn passes(&self, candidate: Candidate<'a>, multi_select: bool) -> bool {
+        let filter = &self.filter;
+        if !filter.locked_items && self.locked(candidate) && (multi_select || !matches!(candidate, Candidate::Pad(..))) {
+            return false;
+        }
+        self.kind_passes(candidate)
+    }
+
+    fn kind_passes(&self, candidate: Candidate<'a>) -> bool {
+        let filter = &self.filter;
+        match candidate {
+            Candidate::Item(item) => match item {
+                BoardRef::Footprint(_) => filter.footprints,
+                BoardRef::Drawing(drawing) => drawing_passes(filter, drawing, false),
+                BoardRef::Track(BoardTrack::Track(_)) => filter.tracks,
+                BoardRef::Track(BoardTrack::Via(_)) => filter.vias,
+                BoardRef::Zone(zone) if zone.is_rule_area => filter.keepouts,
+                BoardRef::Zone(_) => filter.zones,
+                BoardRef::Point(_) => filter.points,
+                BoardRef::Group(_) => filter.other_items,
+                BoardRef::Generator(generator) => match self.members(&generator.members).next() {
+                    Some(first) => self.kind_passes(Candidate::Item(first)),
+                    None => filter.other_items,
+                },
+            },
+            Candidate::Field(..) => filter.text,
+            Candidate::Pad(..) => filter.pads,
+            Candidate::Text(_, drawing) => drawing_passes(filter, drawing, true),
+        }
+    }
+
+    /// `PCB_SELECTION_TOOL::FilterCollectorForHierarchy`: an item in a group gives way to its outermost group below the
+    /// entered group, and a footprint child to its footprint when the footprint is also collected.
+    fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
+        let candidates: HashSet<Kiid> = if multiselect { collector.iter().map(|candidate| candidate.uuid()).collect() } else { HashSet::new() };
+        let mut to_add: Vec<Kiid> = Vec::new();
+        collector.retain(|candidate| {
+            if !self.in_entered_group(*candidate) {
+                return false;
+            }
+            if let Some(top) = self.top_level_group(candidate.start(), self.entered)
+                && top != candidate.uuid()
+            {
+                if !to_add.contains(&top) {
+                    to_add.push(top);
+                }
+                return false;
+            }
+            !candidate.footprint().is_some_and(|footprint| candidates.contains(&footprint.uuid))
+        });
+        for top in to_add {
+            if !collector.iter().any(|candidate| candidate.uuid() == top)
+                && let Some(item) = self.item(top)
+            {
+                collector.push(Candidate::Item(item));
+            }
+        }
+    }
+
+    /// `HitTest( const BOX2I&, bool aContained, 0 )`. `None` when the item's geometry is not ported.
+    fn hit_area(&self, candidate: Candidate<'a>, area: Area) -> Option<bool> {
+        let board = self.board;
+        match candidate {
+            Candidate::Item(item) => match item {
+                BoardRef::Footprint(footprint) => footprint_hit_area(board, footprint, area, 0),
+                BoardRef::Drawing(drawing) => drawing_hit_area(board, None, drawing, area, 0),
+                BoardRef::Track(track) => Some(track_hit_area(track, area, 0)),
+                BoardRef::Zone(zone) => Some(zone_hit_area(zone, area, 0)),
+                BoardRef::Point(point) => Some(point_hit_area(point, area, 0)),
+                BoardRef::Group(_) => Some(false),
+                BoardRef::Generator(generator) => {
+                    let mut any_items = false;
+                    for member in self.members(&generator.members) {
+                        any_items = true;
+                        let hit = self.hit_area(Candidate::Item(member), area)?;
+                        if hit != area.contained {
+                            return Some(hit);
+                        }
+                    }
+                    any_items.then_some(area.contained)
+                }
+            },
+            Candidate::Field(footprint, field) => Some(text_hit_area(board, Some(footprint), &field.text, area, 0)),
+            Candidate::Pad(_, pad) => Some(pad_hit_area(pad, area, 0, board.design.max_error)),
+            Candidate::Text(footprint, drawing) => drawing_hit_area(board, Some(footprint), drawing, area, 0),
+        }
+    }
+
+    fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
+        group_bbox(self.board, &|id| self.item(id), members)
+    }
+
+    /// `GetPosition`: a group's is the centre of its box.
+    fn position(&self, candidate: Candidate<'a>) -> Option<V2> {
+        match candidate {
+            Candidate::Item(BoardRef::Group(group)) => self.group_bbox(&group.members).map(|bbox| bbox.centre()),
+            Candidate::Item(item) => pcb_item::position(item),
+            Candidate::Field(_, field) => Some(field.text.base.pos),
+            Candidate::Pad(_, pad) => Some(pad.pos),
+            Candidate::Text(_, drawing) => pcb_item::position(BoardRef::Drawing(drawing)),
+        }
+    }
+}
+
+/// `PCB_GROUP::GetBoundingBox`, with `lookup` finding the members. `None` when a member's box is not ported.
+pub(super) fn group_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, members: &[Kiid]) -> Option<Box2I> {
+    let mut bbox = Box2I::default();
+    for member in members.iter().filter_map(|id| lookup(*id)) {
+        bbox.merge(&item_bbox(board, lookup, member)?);
+    }
+    bbox.inflate_by(mm_to_iu(0.25));
+    Some(bbox)
+}
+
+/// `GetBoundingBox` of a top-level board item. `None` when its box is not ported.
+pub(super) fn item_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, item: BoardRef<'a>) -> Option<Box2I> {
+    match item {
+        BoardRef::Footprint(footprint) => footprint_bbox(board, footprint, true),
+        BoardRef::Drawing(drawing) => drawing_bbox(board, None, drawing),
+        BoardRef::Track(track) => Some(track_bbox(board, track)),
+        BoardRef::Zone(zone) => Some(zone_bbox(zone)),
+        BoardRef::Point(point) => Some(point_bbox(point)),
+        BoardRef::Group(group) => group_bbox(board, lookup, &group.members),
+        BoardRef::Generator(_) => None,
+    }
+}
+
+fn item_flag_locked(item: BoardRef) -> bool {
+    match item {
+        BoardRef::Footprint(footprint) => footprint.locked,
+        BoardRef::Drawing(drawing) => drawing_flag_locked(drawing),
+        BoardRef::Track(BoardTrack::Track(track)) => track.locked,
+        BoardRef::Track(BoardTrack::Via(via)) => via.locked,
+        BoardRef::Zone(zone) => zone.locked,
+        BoardRef::Point(_) => false,
+        BoardRef::Group(group) => group.locked,
+        BoardRef::Generator(generator) => generator.locked,
+    }
+}
+
+fn drawing_flag_locked(drawing: &Drawing) -> bool {
+    match drawing {
+        Drawing::Shape(shape) => shape.locked,
+        Drawing::Text(text) => text.locked,
+        Drawing::Dimension(dimension) => dimension.text.locked,
+        Drawing::Target(_) => false,
+        Drawing::TextBox(text_box) => text_box.locked,
+        Drawing::ReferenceImage(image) => image.locked,
+        Drawing::Table(table) => table.locked,
+        Drawing::Barcode(barcode) => barcode.locked,
+    }
+}
+
+fn drawing_passes(filter: &SelectionFilter, drawing: &Drawing, in_footprint: bool) -> bool {
+    match drawing {
+        Drawing::Shape(_) | Drawing::Target(_) => filter.graphics,
+        Drawing::ReferenceImage(_) => filter.graphics && !in_footprint,
+        Drawing::Text(_) | Drawing::TextBox(_) | Drawing::Table(_) => filter.text,
+        Drawing::Dimension(_) => filter.dimensions,
+        Drawing::Barcode(_) => filter.other_items,
+    }
+}
+
+fn drawing_visible(board: &Board, drawing: &Drawing) -> bool {
+    match drawing {
+        Drawing::Target(_) => true,
+        _ => board.is_layer_enabled(drawing.layer()),
+    }
+}
+
+fn zone_visible(board: &Board, zone: &Zone) -> bool {
+    !(zone.teardrop_type != TeardropType::None && !board.legacy_teardrops) && zone.layers.and(board.enabled_layers).any()
+}
+
+/// `isPadVisible`: a plated or unplated hole shows on any visible physical layer, and the board always enables both
+/// outer copper layers.
+fn pad_visible(board: &Board, pad: &Pad) -> bool {
+    matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) || pad.padstack.layer_set.and(board.enabled_layers).any()
+}
+
+/// `Selectable` of a footprint: any child visible, or, without children but fields, the footprint's side visible.
+fn footprint_selectable(board: &Board, footprint: &Footprint) -> bool {
+    if footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty() && footprint.points.is_empty() {
+        return true;
+    }
+    footprint.drawings.iter().any(|drawing| drawing_visible(board, drawing))
+        || footprint.pads.iter().any(|pad| pad_visible(board, pad))
+        || footprint.zones.iter().any(|zone| zone_visible(board, zone))
+        || footprint.points.iter().any(|point| board.is_layer_enabled(point.layer))
+}
+
+fn ids_json(ids: impl IntoIterator<Item = Kiid>) -> Json {
+    json!(ids.into_iter().map(|id| id.to_string()).collect::<Vec<_>>())
+}
+
+fn to_i32(value: i64) -> Result<i32, CommandError> {
+    i32::try_from(value).map_err(|_| CommandError::argument("box", format!("{value} is outside the board's coordinate range")))
+}
+
+/// `PCB_SELECTION_TOOL::SelectMultiple` with a rectangle, neither subtractive nor exclusive-or, on an empty selection.
+fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
+    let [x1, y1, x2, y2] = args.opt_box("box").expect("box is required");
+    let rect = Box2I::by_corners(V2::new(to_i32(x1)?, to_i32(y1)?), V2::new(to_i32(x2)?, to_i32(y2)?));
+    let contained = args.text("mode") == "window";
+    let area = Area { rect, contained };
+    let mut collector = Vec::new();
+    let mut pads = Vec::new();
+    let mut group_items = HashSet::new();
+    let mut untested = Vec::new();
+    for group in &scope.board.groups {
+        if scope.entered == Some(group.uuid) {
+            continue;
+        }
+        let members: Vec<BoardRef> = scope.members(&group.members).collect();
+        if contained && !members.is_empty() {
+            match scope.group_bbox(&group.members) {
+                Some(bbox) if rect.contains_box(&bbox) => {
+                    for &member in &members {
+                        if scope.selectable(Candidate::Item(member)) {
+                            collector.push(Candidate::Item(members[0]));
+                        }
+                    }
+                }
+                Some(_) => {}
+                None => untested.push(group.uuid),
+            }
+        }
+        group_items.extend(group.members.iter().copied());
+    }
+    for candidate in scope.candidates() {
+        if !scope.selectable(candidate) || (contained && group_items.contains(&candidate.uuid())) {
+            continue;
+        }
+        match scope.hit_area(candidate, area) {
+            Some(true) if matches!(candidate, Candidate::Pad(..)) => pads.push(candidate),
+            Some(true) => collector.push(candidate),
+            Some(false) => {}
+            None => untested.push(candidate.uuid()),
+        }
+    }
+    collector.retain(|candidate| scope.passes(*candidate, true));
+    scope.filter_for_hierarchy(&mut collector, true);
+    if collector.is_empty() {
+        collector = pads;
+        collector.retain(|candidate| scope.passes(*candidate, true));
+        scope.filter_for_hierarchy(&mut collector, true);
+    }
+    let mut keyed: Vec<(Option<V2>, Candidate)> = collector.into_iter().map(|candidate| (scope.position(candidate), candidate)).collect();
+    keyed.sort_by(|(a, _), (b, _)| match (a, b) {
+        (Some(a), Some(b)) => (a.y, a.x).cmp(&(b.y, b.x)),
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    });
+    let mut selection = Selection::default();
+    for (_, candidate) in keyed {
+        selection.select(&scope, candidate);
+    }
+    Ok(json!({ "ids": ids_json(selection.ids), "untested": ids_json(untested) }))
+}
+
+fn net_code(board: &Board, name: &str) -> Result<i32, CommandError> {
+    board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("the board has no net {name:?}")))
+}
+
+/// `PCB_SELECTION_TOOL::SelectAllItemsOnNet`.
+fn select_net(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let scope = Scope::new(engine, args, None)?;
+    let net = net_code(scope.board, args.text("net"))?;
+    let mut selection = Selection::default();
+    for item in scope.connectivity.net_items(net, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_SHAPE_T]) {
+        let candidate = scope.connected(item);
+        if scope.passes(candidate, true) {
+            selection.select(&scope, candidate);
+        }
+    }
+    Ok(json!({ "ids": ids_json(selection.ids) }))
+}
+
+/// `KIID_PATH::AsString().BeforeLast( '/' )`, with `/` for the root sheet.
+fn sheet_path(footprint: &Footprint) -> &str {
+    match footprint.path.rfind('/') {
+        Some(0) | None => "/",
+        Some(end) => &footprint.path[..end],
+    }
+}
+
+/// `selectSameSheet` and `selectAllItemsOnSheet`, then `selectConnections`.
+fn select_sheet(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let scope = Scope::new(engine, args, None)?;
+    let board = scope.board;
+    let sheet = match (args.opt_text("sheet"), args.opt_id("footprint")) {
+        (Some(sheet), None) => sheet.to_string(),
+        (None, Some(id)) => {
+            let footprint = board
+                .footprints
+                .iter()
+                .find(|footprint| footprint.uuid == id)
+                .ok_or_else(|| CommandError::argument("footprint", format!("{id} is not a footprint of the board")))?;
+            if footprint.path.is_empty() {
+                return Ok(json!({ "ids": [] }));
+            }
+            sheet_path(footprint).to_string()
+        }
+        _ => return Err(CommandError::argument("sheet", "name either sheet or footprint".to_string())),
+    };
+    let footprints: Vec<usize> = (0..board.footprints.len()).filter(|&index| sheet_path(&board.footprints[index]) == sheet).collect();
+    let mut selection = Selection::default();
+    for &index in &footprints {
+        selection.select(&scope, Candidate::Item(BoardRef::Footprint(&board.footprints[index])));
+    }
+    select_connections(&scope, &mut selection, &footprints)?;
+    Ok(json!({ "ids": ids_json(selection.ids) }))
+}
+
+/// `PCB_SELECTION_TOOL::selectConnections` for footprints.
+fn select_connections(scope: &Scope, selection: &mut Selection, footprints: &[usize]) -> Result<(), CommandError> {
+    let board = scope.board;
+    let mut pads: Vec<ItemRef> = Vec::new();
+    let mut nets: Vec<i32> = Vec::new();
+    for &index in footprints {
+        for (pad, item) in board.footprints[index].pads.iter().enumerate() {
+            pads.push(ItemRef::Pad { footprint: index as u32, pad: pad as u32 });
+            nets.push(item.net);
+        }
+    }
+    pads.sort();
+    nets.sort();
+    nets.dedup();
+    select_all_connected_tracks(scope, selection, &pads, StopCondition::StopAtPad)?;
+    let data = scope.connectivity;
+    nets.retain(|&net| data.net_items(net, &[PCB_PAD_T]).iter().all(|pad| pads.binary_search(pad).is_ok()));
+    let mut local: Vec<ItemRef> = Vec::new();
+    for net in nets {
+        for item in data.net_items(net, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_SHAPE_T]) {
+            if !local.contains(&item) {
+                local.push(item);
+            }
+        }
+    }
+    for item in local {
+        selection.select(scope, scope.connected(item));
+    }
+    Ok(())
+}

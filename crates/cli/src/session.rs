@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, args};
+use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES, args, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -171,7 +171,8 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
     ];
     tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
-    tools.extend(QUERIES.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
+    tools.extend(QUERIES.iter().chain(VCS_QUERIES).map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
+    tools.extend(VCS_COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), vcs_command)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
     tools
 }
@@ -228,7 +229,7 @@ fn preview_batch(session: &mut Session, _: &str, args: Value) -> Result<ToolOutp
 }
 
 fn query(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
-    let def = QUERIES.iter().find(|def| tool_name(def.name) == tool).expect("query tools come from QUERIES");
+    let def = QUERIES.iter().chain(VCS_QUERIES).find(|def| tool_name(def.name) == tool).expect("query tools come from QUERIES");
     output(engine(session)?.query(def.name, &args).map_err(|error| error.to_string())?)
 }
 
@@ -236,4 +237,9 @@ fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput,
     let def = COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("command tools come from COMMANDS");
     let call = Call { command: def.name.to_string(), args };
     output(engine(session)?.apply_batch(&[call]).map_err(|error| error.error.to_string())?)
+}
+
+fn vcs_command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    let def = VCS_COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("Git command tools come from VCS_COMMANDS");
+    output(run_vcs_command(session.engine.as_ref(), def.name, &args).map_err(|error| error.to_string())?)
 }

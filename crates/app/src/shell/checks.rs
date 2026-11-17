@@ -2,7 +2,7 @@ use rune::{Color, Cursor, El, col, el, row, spacer, text};
 
 use super::chrome::{caps, face, glide, hovered, icon_button, surface};
 use super::keymap::Action;
-use super::model::{Severity, Violation, format_mm};
+use super::model::{Severity, Violation, length};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -33,14 +33,15 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
 }
 
 fn detail(s: &State, v: &Violation, c: &Colors) -> El {
+    let units = s.doc.cursor.units;
     let measure = match (v.measured, v.required) {
         (Some(m), Some(r)) => Some(
             row().gap(6.0)
                 .items_center()
-                .child(text(format_mm(m)).font(ty::FIGURE).color(c.error))
+                .child(text(length(m, units).0).font(ty::FIGURE).color(c.error))
                 .child(text(if m < r { "<" } else { ">" }).font(ty::LABEL).color(c.ink_muted))
-                .child(text(format_mm(r)).font(ty::FIGURE).color(c.ink))
-                .child(text("mm").font(ty::LABEL).color(c.ink_muted)),
+                .child(text(length(r, units).0).font(ty::FIGURE).color(c.ink))
+                .child(text(length(r, units).1).font(ty::LABEL).color(c.ink_muted)),
         ),
         _ => None,
     };

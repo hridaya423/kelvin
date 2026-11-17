@@ -3,7 +3,7 @@ use rune_kit::glyphs;
 
 use super::chrome::{caps, pill, swap};
 use super::keymap::Action;
-use super::model::{Severity, Units};
+use super::model::{Severity, length};
 use super::{State, View, checks, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -126,11 +126,8 @@ fn field(label: &str, value: String, c: &Colors) -> El {
 pub fn status(s: &State) -> El {
     let c = &s.theme.c;
     let cur = &s.doc.cursor;
-    let (scale, unit) = match cur.units {
-        Units::Mm => (1e6, "mm"),
-        Units::Mil => (25_400.0, "mil"),
-    };
-    let fmt = |nm: i32| if cur.units == Units::Mm { format!("{:.3}", nm as f64 / scale) } else { format!("{:.1}", nm as f64 / scale) };
+    let fmt = |nm: i32| length(nm, cur.units).0;
+    let unit = length(0, cur.units).1;
     let active = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
     let zoom = (s.ui.zoom as f32 / 1000.0 / (96.0 / 25.4) * 100.0).round();
     let count = |n: usize, severity: Severity| row().gap(6.0).items_center().child(checks::severity_mark(severity, c)).child(text(n.to_string()).font(ty::FIGURE).color(c.ink));

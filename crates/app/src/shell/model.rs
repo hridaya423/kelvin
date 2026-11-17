@@ -60,7 +60,6 @@ pub enum PropValue {
 pub struct Property {
     pub name: String,
     pub value: PropValue,
-    pub editable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -93,7 +92,6 @@ pub struct Violation {
     pub measured: Option<i32>,
     pub required: Option<i32>,
     pub at: V2,
-    pub layer: LayerId,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -175,6 +173,9 @@ impl Document {
     }
 }
 
-pub fn format_mm(nm: i32) -> String {
-    format!("{:.3}", nm as f64 / 1e6)
+pub fn length(nm: i32, units: Units) -> (String, &'static str) {
+    match units {
+        Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
+        Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),
+    }
 }

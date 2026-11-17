@@ -3,18 +3,11 @@ use rune_kit::glyphs;
 
 use super::chrome::{face, glide, group_label, hovered, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, Units};
+use super::model::{PropValue, Property, Selection, length};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 296.0;
-
-fn length(nm: i32, units: Units) -> (String, &'static str) {
-    match units {
-        Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
-        Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),
-    }
-}
 
 fn value(s: &State, p: &Property, c: &Colors) -> El {
     let figure = |v: String, unit: &str| {

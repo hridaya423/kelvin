@@ -38,8 +38,8 @@ fn layers() -> Vec<LayerRow> {
     rows
 }
 
-fn prop(name: &str, value: PropValue, editable: bool) -> Property {
-    Property { name: name.into(), value, editable }
+fn prop(name: &str, value: PropValue) -> Property {
+    Property { name: name.into(), value }
 }
 
 fn selection(board: &Board) -> Selection {
@@ -55,21 +55,21 @@ fn selection(board: &Board) -> Selection {
             PropertyGroup {
                 title: "Placement".into(),
                 props: vec![
-                    prop("X", PropValue::Length(136_880_000), true),
-                    prop("Y", PropValue::Length(108_130_000), true),
-                    prop("Rotation", PropValue::Angle(180), true),
-                    prop("Side", PropValue::Layer(LayerId::F_CU), true),
-                    prop("Locked", PropValue::Flag(false), true),
+                    prop("X", PropValue::Length(136_880_000)),
+                    prop("Y", PropValue::Length(108_130_000)),
+                    prop("Rotation", PropValue::Angle(180)),
+                    prop("Side", PropValue::Layer(LayerId::F_CU)),
+                    prop("Locked", PropValue::Flag(false)),
                 ],
             },
             PropertyGroup {
                 title: "Footprint".into(),
                 props: vec![
-                    prop("Library", PropValue::Text("Package_DFN_QFN".into()), false),
-                    prop("Name", PropValue::Text("QFN-40-1EP_5x5mm_P0.4mm_EP3.6x3.6mm_ThermalVias".into()), false),
-                    prop("Pads", PropValue::Count(pads.len() as u32), false),
-                    prop("Nets", PropValue::Count(nets.len() as u32), false),
-                    prop("Sheet", PropValue::Text("/Debugger/".into()), false),
+                    prop("Library", PropValue::Text("Package_DFN_QFN".into())),
+                    prop("Name", PropValue::Text("QFN-40-1EP_5x5mm_P0.4mm_EP3.6x3.6mm_ThermalVias".into())),
+                    prop("Pads", PropValue::Count(pads.len() as u32)),
+                    prop("Nets", PropValue::Count(nets.len() as u32)),
+                    prop("Sheet", PropValue::Text("/Debugger/".into())),
                 ],
             },
         ],
@@ -87,7 +87,6 @@ fn violations() -> Vec<Violation> {
             measured: Some(171_000),
             required: Some(203_200),
             at: at_um(13_200, 14_190),
-            layer: LayerId::F_CU,
         },
         Violation {
             id: 2,
@@ -98,7 +97,6 @@ fn violations() -> Vec<Violation> {
             measured: Some(254_000),
             required: Some(203_200),
             at: at_um(8_900, 12_400),
-            layer: LayerId::F_CU,
         },
         Violation {
             id: 3,
@@ -109,7 +107,6 @@ fn violations() -> Vec<Violation> {
             measured: None,
             required: None,
             at: at_um(41_110, 16_070),
-            layer: LayerId::B_CU,
         },
         Violation {
             id: 4,
@@ -120,7 +117,6 @@ fn violations() -> Vec<Violation> {
             measured: None,
             required: None,
             at: at_um(23_780, 11_430),
-            layer: LayerId::F_SILKS,
         },
         Violation {
             id: 5,
@@ -131,7 +127,6 @@ fn violations() -> Vec<Violation> {
             measured: None,
             required: None,
             at: at_um(41_160, 5_880),
-            layer: LayerId::F_CRTYD,
         },
     ]
 }

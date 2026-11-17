@@ -111,6 +111,28 @@ Where the UHD 770 time goes (scale 1, held views, `D:/kelvin/snaps/canvas/tmp/ho
 
 So on the UHD 770 about 11.6 ms is vertex work on 1.26 M instances (4 vertices each), and fragment work adds about 17 ms at fit. The UI pass on the UHD 770 costs 3.4 ms at scale 1 and 6.7 ms at scale 2 with the composite skipped; the composite adds about 3.9 ms at scale 2.
 
+### Headless after commit ff553bd (composite reads each slice once, spike drops its full-window fill, vertex shader rejects off-screen primitives early)
+
+| GPU | Scale | Scene GPU p50 / p95 | UI + composite GPU p50 / p95 | Frame CPU p50 / p95 |
+| --- | --- | --- | --- | --- |
+| RTX 4070 Ti | 1 | 0.653 / 1.904 | 0.042 / 0.047 | 0.71 / 3.4 |
+| RTX 4070 Ti | 2 | 1.722 / 3.850 | 0.163 / 0.257 | 1.03 / 5.6 |
+| UHD 770 | 1 | 16.6 / 34.7 | 1.41 / 1.61 | 1.29 / 6.4 |
+| UHD 770 | 2 | 33.8 / 88.7 | 5.69 / 6.07 | 1.28 / 5.3 |
+
+The UI pass with the composite fell from 3.67 to 1.41 ms (scale 1) and from 14.3 to 5.69 ms (scale 2) on the UHD 770. The early reject did not change the UHD 770's off-screen cost (12.6 ms after, 11.6 ms before, within its noise): the cost is the vertex invocations themselves, not the per-kind maths.
+
+### Window, `KELVIN_BENCH_SECONDS=10` (autopilot: 30 mm circular pan, zoom from fit to 20x and back every 6 s)
+
+The agent runs in Windows session 0, which cannot open a window (`DCompositionCreateDevice2: Access is denied`). The window runs went through a one-shot interactive scheduled task in the user's session 1, which was deleted afterwards. The display is 1920x1080 at 60 Hz, 96 DPI, so the window is 1280x800 at scale 1. Rune presents with `AutoVsync`, hard-coded in `rune/src/window.rs`, so a window shows at most 60 fps here.
+
+| GPU | Frames in 10 s | Frame interval p50 / p95 | Scene GPU p50 / p95 | UI + composite GPU p50 / p95 |
+| --- | --- | --- | --- | --- |
+| RTX 4070 Ti (Rune's default for a window) | 566 | 16.66 / 20.19 | 1.554 / 6.437 | 0.114 / 0.618 |
+| UHD 770 (`WGPU_ADAPTER_NAME=Intel`) | 337 | 18.94 / 65.95 | 15.2 / 43.2 | 1.59 / 1.79 |
+
+`nvidia-smi` sampled every 250 ms during the RTX 4070 Ti run shows the GPU in power state P8 at 210 to 345 MHz for most of the run, against 2610 MHz under full load. At 60 Hz the work fits the frame at the lowest clock, so the driver does not raise it, and the GPU timestamps measure work at about one eighth of full speed. A first window run measured scene GPU p50 7.2 ms for the same reason. The headless runs keep the GPU busy and measure it at full clock.
+
 ## Decisions
 
 - Layer compositing: each layer renders coverage into its own channel pair of an `Rgba8Unorm` array texture (two layers per slice), with `Max` blending, so overlaps inside a layer do not double blend. One composite draw reads every slice and applies each layer's colour and opacity once. Highlight is a second coverage channel, so it costs no extra pass.

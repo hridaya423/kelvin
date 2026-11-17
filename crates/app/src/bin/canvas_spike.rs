@@ -6,7 +6,7 @@ use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Corners, Emphasis, LayerId, LayerStyle, Scene, Shape};
 use rune::compose::{Compositor, Frame};
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, LiveText, col, el, text};
+use rune::{AppSpec, Cx, Drag, El, LiveText, Tx, col, el, text};
 
 const MM: i32 = 1_000_000;
 const BOARD_MIN: V2 = V2::new(20 * MM, 20 * MM);
@@ -196,7 +196,16 @@ fn view(s: &Spike, _: &mut Cx<Spike>) -> El {
         .child(text(format!("{} primitives on {} layers", group(s.primitives), s.layers)).font(type_::BODY).color(t.text_secondary))
         .child(text("scene 00.000 ms · ui 00.000 ms").live_text(&s.timing).font(type_::MONO_CAPTION).color(t.text_secondary))
         .absolute(16.0, 16.0);
-    el().w_full().h_full().child(canvas::slot(|s: &mut Spike| &mut s.canvas)).child(panel)
+    el().w_full().h_full().child(canvas::slot(0, canvases, pan)).child(panel)
+}
+
+fn canvases(s: &mut Spike) -> &mut [Canvas] {
+    std::slice::from_mut(&mut s.canvas)
+}
+
+fn pan(s: &mut Spike, d: &Drag, tx: &mut Tx) {
+    s.canvas.drag(d, tx.clock());
+    tx.live_only();
 }
 
 fn group(n: usize) -> String {
@@ -297,6 +306,6 @@ fn main() {
         intervals_ms: Vec::new(),
         fit_points_per_nm: fit((WINDOW.0 as u32, WINDOW.1 as u32)).pixels_per_nm,
     });
-    let compositor = SpikeCompositor { inner: CanvasCompositor::new(|s: &mut Spike| &mut s.canvas), bench, readings: 0 };
+    let compositor = SpikeCompositor { inner: CanvasCompositor::new(canvases), bench, readings: 0 };
     rune::App::new(AppSpec::new("Kelvin canvas spike", WINDOW, init, view)).compositor(compositor).run();
 }

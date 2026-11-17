@@ -1,6 +1,7 @@
 mod camera;
 mod encode;
 mod headless;
+mod hit;
 pub mod pcb;
 mod renderer;
 mod scene;

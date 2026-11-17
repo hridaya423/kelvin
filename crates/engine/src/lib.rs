@@ -6,6 +6,7 @@ pub mod font;
 pub mod geom;
 pub mod import;
 pub mod gerber;
+pub mod import;
 pub mod jobs;
 pub mod kiid;
 pub mod libeval;

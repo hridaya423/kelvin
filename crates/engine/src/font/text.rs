@@ -162,22 +162,22 @@ impl TextItem {
         }
         font.draw(&self.shown_text, draw_pos, V2::ZERO, &attributes, metrics)
     }
-    pub fn plot_glyphs(&self, metrics: &Metrics) -> Vec<Glyph> {
+    pub fn plot_glyphs(&self, default_pen_width: i32, offset: V2, metrics: &Metrics) -> Vec<Glyph> {
         if self.shown_text.is_empty() {
             return Vec::new();
         }
         let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic);
         let mut attributes = self.attributes.clone();
-        attributes.stroke_width = self.effective_pen_width(0);
+        attributes.stroke_width = self.effective_pen_width(default_pen_width);
         attributes.angle = self.attributes.angle.normalized();
         attributes.multiline = false;
         let mut item = self.clone();
         item.attributes = attributes.clone();
         if !self.attributes.multiline {
-            return font.draw(&self.shown_text, self.draw_pos, V2::ZERO, &attributes, metrics);
+            return font.draw(&self.shown_text, self.draw_pos + offset, V2::ZERO, &attributes, metrics);
         }
         let lines = split_lines(&self.shown_text);
         let positions = item.line_positions(lines.len() as i32, metrics);
-        lines.iter().zip(positions).flat_map(|(line, position)| font.draw(line, position, V2::ZERO, &attributes, metrics)).collect()
+        lines.iter().zip(positions).flat_map(|(line, position)| font.draw(line, position + offset, V2::ZERO, &attributes, metrics)).collect()
     }
 }

@@ -121,8 +121,8 @@ const BOARD_HEAD: &str = r#"(kicad_pcb
 	(net 0 "")
 "#;
 
-fn mm_to_nm(mm: f64) -> i32 {
-    (mm * 1e6).round() as i32
+fn scaled(mm: f64, scale: f64) -> i32 {
+    (mm * 1e6 * scale).round() as i32
 }
 
 fn cell_center_nm(index: usize) -> (i32, i32) {
@@ -204,8 +204,9 @@ fn cell_of(point: (i64, i64)) -> usize {
     (row * 5 + column) as usize
 }
 
-fn item_for(case: &Case, index: usize) -> TextItem {
+fn item_for(case: &Case, index: usize, scale: f64) -> TextItem {
     let (x, y) = cell_center_nm(index);
+    let (x, y) = ((x as f64 * scale) as i32, (y as f64 * scale) as i32);
     let halign = match case.halign {
         "left" => HAlign::Left,
         "right" => HAlign::Right,
@@ -225,11 +226,11 @@ fn item_for(case: &Case, index: usize) -> TextItem {
             valign,
             angle: Angle::from_degrees(case.angle),
             line_spacing: case.spacing,
-            stroke_width: mm_to_nm(case.thickness),
+            stroke_width: scaled(case.thickness, scale),
             italic: case.italic,
             bold: case.bold,
             mirrored: case.mirror,
-            size: V2::new(mm_to_nm(case.size.0), mm_to_nm(case.size.1)),
+            size: V2::new(scaled(case.size.0, scale), scaled(case.size.1, scale)),
             ..TextAttributes::default()
         },
     }
@@ -248,33 +249,10 @@ struct Outcome {
     failures: Vec<String>,
 }
 
-fn compare_cases(cases: &[Case], name: &str) -> Option<Outcome> {
-    let cli = std::env::var("KICAD_CLI").ok()?;
-    let dir = work_dir(name);
-    let board_path = dir.join("test.kicad_pcb");
-    fs::write(&board_path, board_for(cases)).expect("write board");
-    let output = Command::new(cli)
-        .args(["pcb", "export", "gerbers", "--layers", "F.SilkS", "--no-protel-ext", "--no-x2", "--output"])
-        .arg(dir.join("gerber"))
-        .arg(&board_path)
-        .output()
-        .expect("run kicad-cli");
-    assert!(output.status.success(), "kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr));
-    let gerber = fs::read_to_string(dir.join("gerber").join("test-F_Silkscreen.gbr")).expect("read gerber");
-    let mut by_cell: Vec<Vec<Segment>> = vec![Vec::new(); cases.len()];
-    for segment in parse_gerber(&gerber) {
-        let cell = cell_of(segment.0);
-        by_cell[cell].push(segment);
-    }
-    let metrics = Metrics::DEFAULT;
+fn compare(cases: &[Case], by_cell: &[Vec<Segment>], ours: impl Fn(&Case, usize) -> Vec<Segment>) -> Outcome {
     let mut outcome = Outcome { compared: 0, max_difference: 0, failures: Vec::new() };
     for (index, case) in cases.iter().enumerate() {
-        let ours: Vec<Segment> = item_for(case, index)
-            .plot_glyphs(&metrics)
-            .iter()
-            .flat_map(|glyph| glyph.stroke_segments())
-            .map(|s| ((s.start.x as i64, -(s.start.y as i64)), (s.end.x as i64, -(s.end.y as i64))))
-            .collect();
+        let ours = ours(case, index);
         let theirs = &by_cell[index];
         let label = format!("#{index} {:?}", case.text);
         if ours.len() != theirs.len() {
@@ -290,21 +268,137 @@ fn compare_cases(cases: &[Case], name: &str) -> Option<Outcome> {
         outcome.compared += ours.len();
         outcome.max_difference = outcome.max_difference.max(case_max);
         if case_max != 0 {
-            outcome.failures.push(format!("{label}: max difference {case_max} nm over {} segments", ours.len()));
+            outcome.failures.push(format!("{label}: max difference {case_max} over {} segments", ours.len()));
         }
     }
-    Some(outcome)
+    outcome
 }
 
-#[test]
-fn stroke_font_matches_kicad_gerber() {
-    let Some(outcome) = compare_cases(&cases(), "stroke") else {
-        eprintln!("KICAD_CLI is not set: skipping");
-        return;
-    };
-    eprintln!("stroke font: {} segments compared, maximum coordinate difference {} nm", outcome.compared, outcome.max_difference);
+fn report(name: &str, unit: &str, outcome: &Outcome) {
+    eprintln!("{name}: {} segments compared, maximum coordinate difference {} {unit}", outcome.compared, outcome.max_difference);
     for failure in &outcome.failures {
         eprintln!("FAIL {failure}");
     }
     assert!(outcome.failures.is_empty(), "{} cases differ", outcome.failures.len());
+}
+
+fn run_kicad_cli(args: &[&str], paths: &[&std::path::Path]) -> Option<()> {
+    let cli = std::env::var("KICAD_CLI").ok()?;
+    let output = Command::new(cli).args(args).args(paths).output().expect("run kicad-cli");
+    assert!(output.status.success(), "kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr));
+    Some(())
+}
+
+#[test]
+fn stroke_font_matches_kicad_gerber() {
+    let cases = cases();
+    let dir = work_dir("stroke");
+    let board_path = dir.join("test.kicad_pcb");
+    fs::write(&board_path, board_for(&cases)).expect("write board");
+    let gerber_dir = dir.join("gerber");
+    let args = ["pcb", "export", "gerbers", "--layers", "F.SilkS", "--no-protel-ext", "--no-x2", "--output"];
+    if run_kicad_cli(&args, &[&gerber_dir, &board_path]).is_none() {
+        eprintln!("KICAD_CLI is not set: skipping");
+        return;
+    }
+    let gerber = fs::read_to_string(gerber_dir.join("test-F_Silkscreen.gbr")).expect("read gerber");
+    let mut by_cell: Vec<Vec<Segment>> = vec![Vec::new(); cases.len()];
+    for segment in parse_gerber(&gerber) {
+        by_cell[cell_of(segment.0)].push(segment);
+    }
+    let outcome = compare(&cases, &by_cell, |case, index| {
+        item_for(case, index, 1.0)
+            .plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT)
+            .iter()
+            .flat_map(|glyph| glyph.stroke_segments())
+            .map(|s| ((s.start.x as i64, -(s.start.y as i64)), (s.end.x as i64, -(s.end.y as i64))))
+            .collect()
+    });
+    report("stroke font, board gerber", "nm", &outcome);
+}
+
+const SCH_HEAD: &str = r#"(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "11111111-1111-1111-1111-111111111111")
+	(paper "A0")
+	(lib_symbols)
+"#;
+
+fn schematic_for(cases: &[Case]) -> String {
+    let mut schematic = String::from(SCH_HEAD);
+    for (index, case) in cases.iter().enumerate() {
+        let (x, y) = cell_center_nm(index);
+        let mut justify_items = Vec::new();
+        if case.halign != "center" {
+            justify_items.push(case.halign);
+        }
+        if case.valign != "center" {
+            justify_items.push(case.valign);
+        }
+        let justify = if justify_items.is_empty() { String::new() } else { format!("(justify {})", justify_items.join(" ")) };
+        schematic.push_str(&format!(
+            "\t(text {} (exclude_from_sim no) (at {} {} {}) (effects (font (size {} {}) (thickness {}){}{}{}) {justify}) (uuid \"00000000-0000-0000-0000-{:012}\"))\n",
+            sexpr_string(case.text),
+            x as f64 / 1e6,
+            y as f64 / 1e6,
+            case.angle,
+            case.size.1,
+            case.size.0,
+            case.thickness,
+            if case.bold { " (bold yes)" } else { "" },
+            if case.italic { " (italic yes)" } else { "" },
+            if case.spacing != 1.0 { format!(" (line_spacing {})", case.spacing) } else { String::new() },
+            index,
+        ));
+    }
+    schematic.push_str("\t(sheet_instances (path \"/\" (page \"1\")))\n\t(embedded_fonts no)\n)\n");
+    schematic
+}
+
+fn parse_svg_strokes(svg: &str) -> Vec<Segment> {
+    let to_units = |text: &str| (text.parse::<f64>().expect("svg coordinate") * 10_000.0).round() as i64;
+    let mut segments = Vec::new();
+    let mut lines = svg.lines();
+    while let Some(line) = lines.next() {
+        let Some(start) = line.strip_prefix("<path d=\"M") else { continue };
+        let Some(end) = lines.next().and_then(|line| line.strip_prefix('L')) else { continue };
+        let point = |text: &str| {
+            let mut parts = text.split_whitespace();
+            (to_units(parts.next().expect("x")), to_units(parts.next().expect("y")))
+        };
+        segments.push((point(start), point(end)));
+    }
+    segments
+}
+
+#[test]
+fn stroke_font_matches_kicad_schematic_svg() {
+    let cases: Vec<Case> = cases().into_iter().filter(|case| !case.mirror && (case.angle == 0.0 || case.angle == 90.0)).collect();
+    let dir = work_dir("schematic");
+    let path = dir.join("test.kicad_sch");
+    fs::write(&path, schematic_for(&cases)).expect("write schematic");
+    let svg_dir = dir.join("svg");
+    let args = ["sch", "export", "svg", "--no-background-color", "--exclude-drawing-sheet", "--output"];
+    if run_kicad_cli(&args, &[&svg_dir, &path]).is_none() {
+        eprintln!("KICAD_CLI is not set: skipping");
+        return;
+    }
+    let svg = fs::read_to_string(svg_dir.join("test.svg")).expect("read svg");
+    let mut by_cell: Vec<Vec<Segment>> = vec![Vec::new(); cases.len()];
+    for segment in parse_svg_strokes(&svg) {
+        let column = segment.0.0.div_euclid(1_000_000);
+        let row = segment.0.1.div_euclid(1_000_000);
+        by_cell[(row * 5 + column) as usize].push(segment);
+    }
+    let outcome = compare(&cases, &by_cell, |case, index| {
+        item_for(case, index, 0.01)
+            .plot_glyphs(1524, V2::new(0, -2500), &Metrics::DEFAULT)
+            .iter()
+            .flat_map(|glyph| glyph.stroke_segments())
+            .map(|s| ((s.start.x as i64, s.start.y as i64), (s.end.x as i64, s.end.y as i64)))
+            .collect()
+    });
+    report("stroke font, schematic svg", "x100 nm", &outcome);
 }

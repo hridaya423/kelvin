@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connection_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, text_dims, text_mirroring, track_angle,
+    annular_width, connection_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, sliver_checker, text_dims, text_mirroring, track_angle,
     track_segment_length, track_width, via_diameter,
 };
 
@@ -71,7 +71,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         run: None,
         codes: &[DiffPairGapOutOfRange, DiffPairUncoupledLengthTooLong, ViaCountOutOfRange],
     },
-    ProviderEntry { name: "sliver_checker", run: None, codes: &[CopperSliver] },
+    ProviderEntry { name: "sliver_checker", run: Some(sliver_checker::run), codes: &[CopperSliver] },
     ProviderEntry { name: "text_mirroring", run: Some(text_mirroring::run), codes: &[MirroredTextOnFrontLayer, NonmirroredTextOnBackLayer] },
 ];
 

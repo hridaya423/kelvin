@@ -20,7 +20,7 @@ use super::report::Violation;
 use super::text_dims::{text_of, ITEM_TYPES};
 
 /// `s_allBasicItems`: every type but footprints and groups.
-const ALL_BASIC_ITEMS: [i32; 14] = [
+pub const ALL_BASIC_ITEMS: [i32; 14] = [
     PCB_TRACE_T,
     PCB_VIA_T,
     PCB_ARC_T,

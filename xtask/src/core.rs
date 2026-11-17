@@ -356,11 +356,21 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
         let (ids, center) = if rng.below(2) == 0 { (vec![pick(rng).to_string()], Value::Null) } else { (some(rng), json!([rng.below(200_000_000), rng.below(200_000_000)])) };
         let direction = ["left_right", "top_bottom"][rng.below(2)];
         let angle = [90.0, -90.0, 180.0, 45.0, 30.5][rng.below(5)];
-        let calls = match rng.below(5) {
+        let footprints = [
+            "Resistor_SMD:R_0603_1608Metric",
+            "Capacitor_SMD:C_0805_2012Metric",
+            "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+            "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+        ];
+        let calls = match rng.below(6) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
             3 => vec![call("board_item.duplicate", json!({ "ids": ids, "dx": 1_270_000, "dy": rng.below(3) as i64 * 635_000 }))],
+            4 => {
+                let at = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+                vec![call("board.place_footprint", json!({ "footprint": footprints[rng.below(footprints.len())], "at": at }))]
+            }
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

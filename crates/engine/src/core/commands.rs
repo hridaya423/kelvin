@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_edit, sch_item};
+use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_delete, sch_edit, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -37,8 +37,10 @@ pub static COMMANDS: &[CommandDef] = &[
         name: "item.delete",
         title: "Delete items",
         description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
-                      the group. Wires are not merged and junctions stay.",
-        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete.").required()],
+                      the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
+                      loses its text, and at each connection point of a deleted item a junction that is deleted or no \
+                      longer needed goes, and the wires that end there merge. Board tracks are not merged.",
+        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required()],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
     },
@@ -142,7 +144,8 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+    let board_ids = sch_delete::delete_schematic_items(commit, args.ids("ids"))?;
+    for (doc, id) in commit.expand_groups(&board_ids)? {
         if commit.design().locate(doc, id).is_some() {
             commit.remove(doc, id)?;
         }

@@ -270,6 +270,60 @@ pub fn add_junction(commit: &mut Commit, doc: DocId, point: V2) -> Result<Kiid, 
     Ok(id)
 }
 
+/// `SCH_EDIT_FRAME::DeleteJunction`: the junction goes, and of the wires and buses that end at it, an identical pair
+/// loses one line and a parallel pair merges into a copy of the first. A merged line joins the pairs that follow, as
+/// KiCad appends it to the `std::list` that `for_all_pairs` walks. KiCad collects the lines in R-tree order; the port
+/// takes them in item order.
+pub fn delete_junction(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), CommandError> {
+    let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let Item::Sch(SchItem::Junction(junction)) = commit.design().get(doc, slot) else {
+        return Err(CommandError::Refused(format!("item {id} is not a junction")));
+    };
+    commit.remove(doc, id)?;
+    let at = junction.position;
+    let mut lines: Vec<(Line, bool, bool)> = lines_of(commit, doc)
+        .into_iter()
+        .filter(|line| matches!(line.layer, LineLayer::Wire | LineLayer::Bus) && (line.start == at || line.end == at))
+        .map(|line| (line, false, false))
+        .collect();
+    let mut follow = 0;
+    while follow + 1 < lines.len() {
+        let mut second = follow + 1;
+        while second < lines.len() {
+            let ((first_line, first_deleted, _), (second_line, second_deleted, _)) = (&lines[follow], &lines[second]);
+            second += 1;
+            if *first_deleted || *second_deleted || !wires::is_parallel(second_line, first_line) {
+                continue;
+            }
+            let is_end = |point: V2| point == first_line.start || point == first_line.end;
+            if is_end(second_line.start) && is_end(second_line.end) {
+                lines[follow].1 = true;
+                continue;
+            }
+            if let Some((start, end)) = wires::merge_overlap(second_line, first_line, None) {
+                let mut merged = first_line.clone();
+                merged.start = start;
+                merged.end = end;
+                lines[follow].1 = true;
+                lines[second - 1].1 = true;
+                lines.push((merged, false, true));
+            }
+        }
+        follow += 1;
+    }
+    for (line, deleted, added) in &lines {
+        if *deleted && !*added {
+            commit.remove(doc, line.uuid)?;
+        }
+    }
+    for (line, deleted, added) in lines {
+        if added && !deleted {
+            commit.add(doc, Item::Sch(SchItem::Line(line)))?;
+        }
+    }
+    Ok(())
+}
+
 /// `SCH_EDIT_FRAME::TrimWire`: removes the part of one wire between the two points, unless that part is the whole wire.
 pub fn trim_wire(commit: &mut Commit, doc: DocId, start: V2, end: V2) -> Result<bool, CommandError> {
     if start == end {

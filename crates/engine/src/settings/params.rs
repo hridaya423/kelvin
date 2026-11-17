@@ -22,6 +22,10 @@ pub trait ParamValue: Sized + Clone + PartialEq {
     fn outside(&self, _min: &Self, _max: &Self) -> bool {
         false
     }
+
+    fn is_empty_list(&self) -> bool {
+        false
+    }
 }
 
 fn number_as_i64(json: &Value) -> Option<i64> {
@@ -152,6 +156,9 @@ impl<T: ParamValue> ParamValue for Vec<T> {
     fn to_json(&self) -> Value {
         Value::Array(self.iter().map(T::to_json).collect())
     }
+    fn is_empty_list(&self) -> bool {
+        self.is_empty()
+    }
     fn equals_file(&self, json: &Value) -> Option<bool> {
         let Value::Array(items) = json else {
             return None;
@@ -240,7 +247,7 @@ pub trait Spec {
     type Value;
 
     fn path(&self) -> &str;
-    fn clear_unknown_keys(&self) -> bool {
+    fn clears_unknown_keys(&self) -> bool {
         false
     }
     fn default_value(&self) -> Self::Value;
@@ -250,7 +257,7 @@ pub trait Spec {
 }
 
 pub struct Param<T: ParamValue> {
-    path: &'static str,
+    path: String,
     default: T,
     limits: Option<(T, T)>,
     clear_unknown_keys: bool,
@@ -258,8 +265,8 @@ pub struct Param<T: ParamValue> {
 }
 
 impl<T: ParamValue> Param<T> {
-    pub fn new(path: &'static str, default: T) -> Param<T> {
-        Param { path, default, limits: None, clear_unknown_keys: false, reset_if_empty: false }
+    pub fn new(path: impl Into<String>, default: T) -> Param<T> {
+        Param { path: path.into(), default, limits: None, clear_unknown_keys: false, reset_if_empty: false }
     }
 
     pub fn limits(mut self, min: T, max: T) -> Param<T> {
@@ -282,10 +289,10 @@ impl<T: ParamValue> Spec for Param<T> {
     type Value = T;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
-    fn clear_unknown_keys(&self) -> bool {
+    fn clears_unknown_keys(&self) -> bool {
         self.clear_unknown_keys
     }
 
@@ -294,13 +301,16 @@ impl<T: ParamValue> Spec for Param<T> {
     }
 
     fn load(&self, field: &mut T, doc: &Value, reset_if_missing: bool) {
-        match json::at(doc, self.path) {
+        match json::at(doc, &self.path) {
             Some(json) => match T::from_json(json) {
                 Some(mut value) => {
                     if let Some((min, max)) = &self.limits {
                         if value.outside(min, max) {
                             value = self.default.clone();
                         }
+                    }
+                    if self.reset_if_empty && value.is_empty_list() {
+                        value = self.default.clone();
                     }
                     *field = value;
                 }
@@ -314,66 +324,56 @@ impl<T: ParamValue> Spec for Param<T> {
     }
 
     fn store(&self, field: &T, doc: &mut Value) {
-        json::set(doc, self.path, field.to_json());
+        json::set(doc, &self.path, field.to_json());
     }
 
     fn matches_file(&self, field: &T, doc: &Value, resets_params_if_missing: bool) -> bool {
-        match json::at(doc, self.path).and_then(|json| field.equals_file(json)) {
+        match json::at(doc, &self.path).and_then(|json| field.equals_file(json)) {
             Some(equal) => equal,
             None => resets_params_if_missing && *field == self.default,
         }
     }
 }
 
-pub trait IntEnum: Copy + PartialEq {
-    fn from_i32(value: i32) -> Option<Self>;
-    fn to_i32(self) -> i32;
-}
-
-pub struct ParamEnum<E: IntEnum> {
-    path: &'static str,
-    default: E,
+pub struct ParamEnum {
+    path: String,
+    default: i32,
     min: i32,
     max: i32,
 }
 
-impl<E: IntEnum> ParamEnum<E> {
-    pub fn new(path: &'static str, default: E, min: E, max: E) -> ParamEnum<E> {
-        ParamEnum { path, default, min: min.to_i32(), max: max.to_i32() }
+impl ParamEnum {
+    pub fn new(path: impl Into<String>, default: i32, min: i32, max: i32) -> ParamEnum {
+        ParamEnum { path: path.into(), default, min, max }
     }
 }
 
-impl<E: IntEnum> Spec for ParamEnum<E> {
-    type Value = E;
+impl Spec for ParamEnum {
+    type Value = i32;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
-    fn default_value(&self) -> E {
+    fn default_value(&self) -> i32 {
         self.default
     }
 
-    fn load(&self, field: &mut E, doc: &Value, reset_if_missing: bool) {
-        let value = json::at(doc, self.path).and_then(i32::from_json);
-        match value {
-            Some(value) => match E::from_i32(value).filter(|_| value >= self.min && value <= self.max) {
-                Some(value) => *field = value,
-                None if reset_if_missing => *field = self.default,
-                None => {}
-            },
-            None if reset_if_missing => *field = self.default,
-            None => {}
+    fn load(&self, field: &mut i32, doc: &Value, reset_if_missing: bool) {
+        match json::at(doc, &self.path).and_then(i32::from_json) {
+            Some(value) if value >= self.min && value <= self.max => *field = value,
+            _ if reset_if_missing => *field = self.default,
+            _ => {}
         }
     }
 
-    fn store(&self, field: &E, doc: &mut Value) {
-        json::set(doc, self.path, Value::from(field.to_i32()));
+    fn store(&self, field: &i32, doc: &mut Value) {
+        json::set(doc, &self.path, Value::from(*field));
     }
 
-    fn matches_file(&self, field: &E, doc: &Value, resets_params_if_missing: bool) -> bool {
-        match json::at(doc, self.path).and_then(i32::from_json) {
-            Some(value) => value == field.to_i32(),
+    fn matches_file(&self, field: &i32, doc: &Value, resets_params_if_missing: bool) -> bool {
+        match json::at(doc, &self.path).and_then(i32::from_json) {
+            Some(value) => value == *field,
             None => resets_params_if_missing && *field == self.default,
         }
     }
@@ -381,15 +381,15 @@ impl<E: IntEnum> Spec for ParamEnum<E> {
 
 /// The file holds a number scaled by `scale` against the internal integer.
 pub struct ParamScaled {
-    path: &'static str,
+    path: String,
     default: i32,
     limits: Option<(i32, i32)>,
     inv_scale: f64,
 }
 
 impl ParamScaled {
-    pub fn new(path: &'static str, default: i32, scale: f64) -> ParamScaled {
-        ParamScaled { path, default, limits: None, inv_scale: 1.0 / scale }
+    pub fn new(path: impl Into<String>, default: i32, scale: f64) -> ParamScaled {
+        ParamScaled { path: path.into(), default, limits: None, inv_scale: 1.0 / scale }
     }
 
     pub fn limits(mut self, min: i32, max: i32) -> ParamScaled {
@@ -402,7 +402,7 @@ impl Spec for ParamScaled {
     type Value = i32;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
     fn default_value(&self) -> i32 {
@@ -411,7 +411,7 @@ impl Spec for ParamScaled {
 
     fn load(&self, field: &mut i32, doc: &Value, reset_if_missing: bool) {
         let mut file_value = f64::from(self.default) / self.inv_scale;
-        match json::at(doc, self.path).and_then(f64::from_json) {
+        match json::at(doc, &self.path).and_then(f64::from_json) {
             Some(value) => file_value = value,
             None if !reset_if_missing => return,
             None => {}
@@ -426,11 +426,11 @@ impl Spec for ParamScaled {
     }
 
     fn store(&self, field: &i32, doc: &mut Value) {
-        json::set(doc, self.path, Value::from(f64::from(*field) / self.inv_scale));
+        json::set(doc, &self.path, Value::from(f64::from(*field) / self.inv_scale));
     }
 
     fn matches_file(&self, field: &i32, doc: &Value, resets_params_if_missing: bool) -> bool {
-        match json::at(doc, self.path).and_then(f64::from_json) {
+        match json::at(doc, &self.path).and_then(f64::from_json) {
             Some(value) => value == f64::from(*field) / self.inv_scale,
             None => resets_params_if_missing && *field == self.default,
         }
@@ -451,13 +451,13 @@ fn from_file_format(path: &str) -> String {
 }
 
 pub struct ParamPath {
-    path: &'static str,
+    path: String,
     default: String,
 }
 
 impl ParamPath {
-    pub fn new(path: &'static str, default: &str) -> ParamPath {
-        ParamPath { path, default: default.to_string() }
+    pub fn new(path: impl Into<String>, default: &str) -> ParamPath {
+        ParamPath { path: path.into(), default: default.to_string() }
     }
 }
 
@@ -465,7 +465,7 @@ impl Spec for ParamPath {
     type Value = String;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
     fn default_value(&self) -> String {
@@ -473,7 +473,7 @@ impl Spec for ParamPath {
     }
 
     fn load(&self, field: &mut String, doc: &Value, reset_if_missing: bool) {
-        match json::at(doc, self.path).and_then(String::from_json) {
+        match json::at(doc, &self.path).and_then(String::from_json) {
             Some(value) => *field = from_file_format(&value),
             None if reset_if_missing => *field = from_file_format(&self.default),
             None => *field = from_file_format(field),
@@ -481,11 +481,11 @@ impl Spec for ParamPath {
     }
 
     fn store(&self, field: &String, doc: &mut Value) {
-        json::set(doc, self.path, Value::String(to_file_format(field)));
+        json::set(doc, &self.path, Value::String(to_file_format(field)));
     }
 
     fn matches_file(&self, field: &String, doc: &Value, resets_params_if_missing: bool) -> bool {
-        match json::at(doc, self.path).and_then(String::from_json) {
+        match json::at(doc, &self.path).and_then(String::from_json) {
             Some(value) => from_file_format(&value) == *field,
             None => resets_params_if_missing && *field == from_file_format(&self.default),
         }
@@ -493,13 +493,13 @@ impl Spec for ParamPath {
 }
 
 pub struct ParamPathList {
-    path: &'static str,
+    path: String,
     default: Vec<String>,
 }
 
 impl ParamPathList {
-    pub fn new(path: &'static str, default: &[&str]) -> ParamPathList {
-        ParamPathList { path, default: default.iter().map(|item| item.to_string()).collect() }
+    pub fn new(path: impl Into<String>, default: &[&str]) -> ParamPathList {
+        ParamPathList { path: path.into(), default: default.iter().map(|item| item.to_string()).collect() }
     }
 }
 
@@ -507,7 +507,7 @@ impl Spec for ParamPathList {
     type Value = Vec<String>;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
     fn default_value(&self) -> Vec<String> {
@@ -515,7 +515,7 @@ impl Spec for ParamPathList {
     }
 
     fn load(&self, field: &mut Vec<String>, doc: &Value, reset_if_missing: bool) {
-        match json::at(doc, self.path) {
+        match json::at(doc, &self.path) {
             Some(json) => {
                 if let Some(items) = Vec::<String>::from_json(json) {
                     *field = items;
@@ -530,11 +530,11 @@ impl Spec for ParamPathList {
     }
 
     fn store(&self, field: &Vec<String>, doc: &mut Value) {
-        json::set(doc, self.path, Value::Array(field.iter().map(|item| Value::String(to_file_format(item))).collect()));
+        json::set(doc, &self.path, Value::Array(field.iter().map(|item| Value::String(to_file_format(item))).collect()));
     }
 
     fn matches_file(&self, field: &Vec<String>, doc: &Value, resets_params_if_missing: bool) -> bool {
-        if let Some(Value::Array(items)) = json::at(doc, self.path) {
+        if let Some(Value::Array(items)) = json::at(doc, &self.path) {
             let parsed: Option<Vec<String>> = items.iter().map(|item| item.as_str().map(from_file_format)).collect();
             if let Some(parsed) = parsed {
                 return parsed == *field;
@@ -546,7 +546,7 @@ impl Spec for ParamPathList {
 
 /// `PARAM_LAMBDA`: the file value converts through a getter and a setter that the owner supplies.
 pub struct Lambda<T: Clone> {
-    path: &'static str,
+    path: String,
     default: T,
     get: fn(&T) -> Value,
     set: fn(&Value) -> T,
@@ -554,8 +554,8 @@ pub struct Lambda<T: Clone> {
 }
 
 impl<T: Clone> Lambda<T> {
-    pub fn new(path: &'static str, default: T, get: fn(&T) -> Value, set: fn(&Value) -> T) -> Lambda<T> {
-        Lambda { path, default, get, set, clear_unknown_keys: false }
+    pub fn new(path: impl Into<String>, default: T, get: fn(&T) -> Value, set: fn(&Value) -> T) -> Lambda<T> {
+        Lambda { path: path.into(), default, get, set, clear_unknown_keys: false }
     }
 
     pub fn clear_unknown_keys(mut self) -> Lambda<T> {
@@ -564,7 +564,7 @@ impl<T: Clone> Lambda<T> {
     }
 }
 
-pub fn lambda_json(path: &'static str, default: Value) -> Lambda<Value> {
+pub fn lambda_json(path: impl Into<String>, default: Value) -> Lambda<Value> {
     Lambda::new(path, default, Value::clone, |json| json.clone())
 }
 
@@ -572,10 +572,10 @@ impl<T: Clone> Spec for Lambda<T> {
     type Value = T;
 
     fn path(&self) -> &str {
-        self.path
+        &self.path
     }
 
-    fn clear_unknown_keys(&self) -> bool {
+    fn clears_unknown_keys(&self) -> bool {
         self.clear_unknown_keys
     }
 
@@ -584,19 +584,19 @@ impl<T: Clone> Spec for Lambda<T> {
     }
 
     fn load(&self, field: &mut T, doc: &Value, _reset_if_missing: bool) {
-        *field = match json::at(doc, self.path) {
+        *field = match json::at(doc, &self.path) {
             Some(json) => (self.set)(json),
             None => self.default.clone(),
         };
     }
 
     fn store(&self, field: &T, doc: &mut Value) {
-        json::set(doc, self.path, (self.get)(field));
+        json::set(doc, &self.path, (self.get)(field));
     }
 
     fn matches_file(&self, field: &T, doc: &Value, resets_params_if_missing: bool) -> bool {
         let current = (self.get)(field);
-        if let Some(file_value) = json::at(doc, self.path) {
+        if let Some(file_value) = json::at(doc, &self.path) {
             return *file_value == current;
         }
         if !resets_params_if_missing {
@@ -633,13 +633,47 @@ impl Params for () {
     fn clear_unknown_key_paths(&self, _prefix: &str, _out: &mut Vec<String>) {}
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prefixed<T> {
+    pub prefix: String,
+    pub inner: T,
+}
+
+impl<T> Prefixed<T> {
+    pub fn new(prefix: impl Into<String>, inner: T) -> Prefixed<T> {
+        Prefixed { prefix: prefix.into(), inner }
+    }
+}
+
+impl<T: Params> Params for Prefixed<T> {
+    fn load(&mut self, doc: &Value, reset_if_missing: bool) {
+        let sub = json::at(doc, &self.prefix).cloned().unwrap_or(Value::Null);
+        self.inner.load(&sub, reset_if_missing);
+    }
+
+    fn store(&self, doc: &mut Value, resets_params_if_missing: bool) -> bool {
+        let mut sub = json::at(doc, &self.prefix).cloned().unwrap_or_else(|| Value::Object(Map::new()));
+        let modified = self.inner.store(&mut sub, resets_params_if_missing);
+        json::set(doc, &self.prefix, sub);
+        modified
+    }
+
+    fn set_defaults(&mut self) {
+        self.inner.set_defaults();
+    }
+
+    fn clear_unknown_key_paths(&self, prefix: &str, out: &mut Vec<String>) {
+        self.inner.clear_unknown_key_paths(&format!("{prefix}{}.", self.prefix), out);
+    }
+}
+
 /// Declares a settings struct whose fields are KiCad parameters. A `group` field is another such struct.
 #[macro_export]
 macro_rules! settings_struct {
     (
         $(#[$meta:meta])*
         pub struct $name:ident {
-            $(group $group:ident : $group_ty:ty,)*
+            $(group $group:ident : $group_ty:ty = $group_init:expr,)*
             $(param $field:ident : $ty:ty = $spec:expr,)*
         }
     ) => {
@@ -654,7 +688,7 @@ macro_rules! settings_struct {
             fn default() -> $name {
                 use $crate::settings::params::Spec;
                 $name {
-                    $($group: Default::default(),)*
+                    $($group: $group_init,)*
                     $($field: $spec.default_value(),)*
                 }
             }
@@ -662,15 +696,15 @@ macro_rules! settings_struct {
 
         impl $crate::settings::params::Params for $name {
             fn load(&mut self, doc: &serde_json::Value, reset_if_missing: bool) {
-                use $crate::settings::params::{Params, Spec};
-                $(self.$group.load(doc, reset_if_missing);)*
+                use $crate::settings::params::Spec;
+                $($crate::settings::params::Params::load(&mut self.$group, doc, reset_if_missing);)*
                 $($spec.load(&mut self.$field, doc, reset_if_missing);)*
             }
 
             fn store(&self, doc: &mut serde_json::Value, resets_params_if_missing: bool) -> bool {
-                use $crate::settings::params::{Params, Spec};
+                use $crate::settings::params::Spec;
                 let mut modified = false;
-                $(modified |= self.$group.store(doc, resets_params_if_missing);)*
+                $(modified |= $crate::settings::params::Params::store(&self.$group, doc, resets_params_if_missing);)*
                 $(
                     let spec = $spec;
                     modified |= !spec.matches_file(&self.$field, doc, resets_params_if_missing);
@@ -680,17 +714,17 @@ macro_rules! settings_struct {
             }
 
             fn set_defaults(&mut self) {
-                use $crate::settings::params::{Params, Spec};
-                $(self.$group.set_defaults();)*
+                use $crate::settings::params::Spec;
+                $($crate::settings::params::Params::set_defaults(&mut self.$group);)*
                 $(self.$field = $spec.default_value();)*
             }
 
             fn clear_unknown_key_paths(&self, prefix: &str, out: &mut Vec<String>) {
-                use $crate::settings::params::{Params, Spec};
-                $(self.$group.clear_unknown_key_paths(prefix, out);)*
+                use $crate::settings::params::Spec;
+                $($crate::settings::params::Params::clear_unknown_key_paths(&self.$group, prefix, out);)*
                 $(
                     let spec = $spec;
-                    if spec.clear_unknown_keys() {
+                    if spec.clears_unknown_keys() {
                         out.push(format!("{prefix}{}", spec.path()));
                     }
                 )*

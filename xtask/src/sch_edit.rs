@@ -385,6 +385,7 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
 
 const ORACLE_PROJECTS: usize = 30;
 const MAX_BATCHES: usize = 6;
+const TIE: &str = "R-tree tie";
 
 /// A corpus project that the oracle edits in private copies.
 struct OracleProject {
@@ -429,7 +430,8 @@ fn run_oracle(seed: u64, count: usize) -> Result<bool, String> {
     let root = work_root().join("oracle");
     let projects = oracle_projects(&root)?;
     println!("projects: {}", projects.len());
-    let (mut equal, mut different, mut rejected) = (0, 0, 0);
+    let (mut equal, mut different, mut tied, mut rejected) = (0, 0, 0, 0);
+    let tie_prefix = format!("netlist ({TIE}");
     let mut first: Option<(usize, String)> = None;
     for index in 0..count {
         let project = &projects[index % projects.len()];
@@ -445,15 +447,22 @@ fn run_oracle(seed: u64, count: usize) -> Result<bool, String> {
             }
             Some(difference) => {
                 different += 1;
+                let tie = difference.starts_with(&tie_prefix);
+                tied += usize::from(tie);
                 println!("different {seed}-{index} {}: {difference}", project.name);
                 for batch in &sequence.batches {
                     println!("  {batch}");
                 }
-                first.get_or_insert((index, difference));
+                match &first {
+                    Some((_, found)) if tie || !found.starts_with(&tie_prefix) => {}
+                    _ => first = Some((index, difference)),
+                }
             }
         }
     }
-    println!("sequences: {count}, equal: {equal}, different: {different}, rejected batches: {rejected}");
+    println!(
+        "sequences: {count}, equal: {equal}, different: {different} ({tied} of them only in an R-tree tie), rejected batches: {rejected}"
+    );
     if let Some((index, difference)) = first {
         let project = &projects[index % projects.len()];
         let dir = root.join(format!("{seed}-{index}-stepwise"));
@@ -618,7 +627,57 @@ fn in_file_order(mut schematic: sch::Schematic) -> sch::Schematic {
     schematic
 }
 
-/// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file.
+/// The netlist as one line, with the atoms of each `(tstamps ...)` list sorted and without `(nets ...)` when
+/// `without_nets`.
+fn canonical_text(list: &sexpr::List, without_nets: bool) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for item in &list.items {
+        match item {
+            sexpr::Node::Atom(atom) => parts.push(atom.raw.to_string()),
+            sexpr::Node::List(child) if without_nets && child.name() == "nets" => {}
+            sexpr::Node::List(child) => parts.push(canonical_text(child, without_nets)),
+        }
+    }
+    if list.name() == "tstamps" {
+        parts[1..].sort();
+    }
+    format!("({})", parts.join(" "))
+}
+
+/// Each net without its code and name, sorted.
+fn anonymous_nets(root: &sexpr::List) -> Vec<String> {
+    let mut nets: Vec<String> = root
+        .child("nets")
+        .into_iter()
+        .flat_map(|nets| nets.children())
+        .filter(|net| net.name() == "net")
+        .map(|net| {
+            let mut parts: Vec<String> =
+                net.children().filter(|child| !matches!(child.name(), "code" | "name")).map(|child| canonical_text(child, false)).collect();
+            parts.sort();
+            parts.join(" ")
+        })
+        .collect();
+    nets.sort();
+    nets
+}
+
+/// The tie that two different netlists differ in, when KiCad breaks it by the order of its R-tree: the order of a
+/// `(tstamps ...)` list (units with one reference), or the codes and names of nets that hold the same nodes (a choice
+/// among drivers of equal priority). `None` for any other difference.
+fn tie_order(ours: &str, theirs: &str) -> Option<&'static str> {
+    let (Ok(ours), Ok(theirs)) = (sexpr::parse(ours), sexpr::parse(theirs)) else { return None };
+    if canonical_text(&ours, false) == canonical_text(&theirs, false) {
+        Some("tstamps order")
+    } else if canonical_text(&ours, true) == canonical_text(&theirs, true) && anonymous_nets(&ours) == anonymous_nets(&theirs) {
+        Some("net codes and names")
+    } else {
+        None
+    }
+}
+
+/// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file. A
+/// netlist difference in a tie of R-tree order is returned only when the upgraded files are equal.
 fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> Result<Option<String>, String> {
     let written = engine.save().map_err(|error| error.to_string())?;
     let schematic = engine.design().schematic();
@@ -630,9 +689,14 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
         return Ok(Some(error));
     }
     let kicad = fs::read_to_string(dir.join("kicad.net")).map_err(|error| error.to_string())?.replace("\r\n", "\n");
-    if let Some(difference) = first_difference(&normalize(&port, dir), &normalize(&kicad, dir)) {
+    let (ours, theirs) = (normalize(&port, dir), normalize(&kicad, dir));
+    let mut tie = None;
+    if let Some(difference) = first_difference(&ours, &theirs) {
         fs::write(dir.join("kelvin.net"), &port).map_err(|error| error.to_string())?;
-        return Ok(Some(format!("netlist: {difference}")));
+        match tie_order(&ours, &theirs) {
+            Some(class) => tie = Some(format!("netlist ({TIE}: {class}): {difference}")),
+            None => return Ok(Some(format!("netlist: {difference}"))),
+        }
     }
     let mut expected = Vec::new();
     for path in &written {
@@ -653,5 +717,5 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
             return Ok(Some(format!("upgrade {relative}: {difference}")));
         }
     }
-    Ok(None)
+    Ok(tie)
 }

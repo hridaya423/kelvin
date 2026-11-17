@@ -258,15 +258,15 @@ fn side_flag(front: Option<bool>, back: Option<bool>, side: PcbLayerId) -> bool 
     }
 }
 
-fn is_tented(padstack: &Padstack, side: PcbLayerId) -> bool {
+pub fn is_tented(padstack: &Padstack, side: PcbLayerId) -> bool {
     side_flag(padstack.front_mask, padstack.back_mask, side)
 }
 
-fn is_covered(padstack: &Padstack, side: PcbLayerId) -> bool {
+pub fn is_covered(padstack: &Padstack, side: PcbLayerId) -> bool {
     side_flag(padstack.front_covering, padstack.back_covering, side)
 }
 
-fn is_plugged(padstack: &Padstack, side: PcbLayerId) -> bool {
+pub fn is_plugged(padstack: &Padstack, side: PcbLayerId) -> bool {
     side_flag(padstack.front_plugging, padstack.back_plugging, side)
 }
 

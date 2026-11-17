@@ -19,6 +19,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The text KiCad writes for `GetBuildVersion()`: the KiCad release this port follows, marked as Kelvin's.
 pub const BUILD_VERSION: &str = "10.0.8-kelvin";
 
+/// `GetMajorMinorPatchVersion()` of the KiCad release this port follows.
+pub const MAJOR_MINOR_PATCH_VERSION: &str = "10.0.8";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportError {
     pub message: String,

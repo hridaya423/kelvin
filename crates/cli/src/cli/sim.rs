@@ -170,6 +170,9 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
         for ((expression, _), value) in measurements.zip(&run.measurements).filter(|((expression, _), _)| !expression.is_empty()) {
             text.push_str(&format!("{expression} = {value}\n"));
         }
+        for cursor in &run.cursors {
+            text.push_str(&format!("Cursor {}: {}: {}, {}\n", cursor.name, cursor.signal, cursor.x, cursor.y));
+        }
         text.push('\n');
     }
     Ok(text)

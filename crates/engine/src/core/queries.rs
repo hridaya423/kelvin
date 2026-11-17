@@ -129,6 +129,16 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim::sim_trace,
     },
     QueryDef {
+        name: "sim.workbook",
+        title: "Simulation workbook",
+        description: "Returns the simulator's workbook: each analysis tab with its command, netlist options, traces and \
+                      measurements, the user-defined signals, and the workbook text as KiCad saves it. With run, each \
+                      tab runs in ngspice and returns its trace data, measurement values, cursor values and log; the \
+                      saved text then holds what the run changed (deleted traces, measurement units).",
+        args: &sim::WORKBOOK_ARGS,
+        run: sim::sim_workbook,
+    },
+    QueryDef {
         name: "nets",
         title: "List nets",
         description: "Lists the board's nets with net code, name, effective net class, and pad count.",

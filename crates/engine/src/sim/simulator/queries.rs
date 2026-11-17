@@ -9,6 +9,7 @@ use crate::sch::netlist::with_loaded;
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::RunExtras;
 use super::ngspice::Ngspice;
+use super::workbook::{TabRun, Workbook, init_workbook};
 use super::{trace, type_to_name};
 
 pub(super) const DEFAULT_OPTIONS: &str = "2544";
@@ -88,6 +89,89 @@ pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     Ok(json!({ "command": simulation.command, "type": type_to_name(simulation.sim_type, true), "signals": signals }))
+}
+
+pub const WORKBOOK_ARGS: [ArgDef; 3] = [
+    ArgDef::new("file", ArgKind::Text, "A workbook (.wbk) file. Without it, the simulator's start: the workbook that the project names, else one tab with the schematic's simulation directives."),
+    ArgDef::new("run", ArgKind::Bool, "Run every tab, as Run Simulation does on each.").default("false"),
+    SIM_ARGS[2],
+];
+
+fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
+    let tab = &workbook.tabs[index];
+    let mut tab_js = json!({
+        "tab": index + 1,
+        "analysis": type_to_name(tab.sim_type(), true),
+        "command": tab.sim_command,
+        "options": tab.sim_options,
+    });
+    if let Some(plot) = &tab.plot {
+        let traces: Vec<Value> = plot
+            .traces
+            .iter()
+            .map(|(id, trace)| {
+                let mut trace_js = json!({ "signal": trace.display_name(), "vector": trace.name, "trace_type": trace.trace_type });
+                if let Some(data) = run.and_then(|run| run.traces.get(id)) {
+                    trace_js["x"] = json!(data.x);
+                    trace_js["y"] = json!(data.y);
+                }
+                trace_js
+            })
+            .collect();
+        let measurements: Vec<Value> = plot
+            .measurements
+            .iter()
+            .enumerate()
+            .map(|(row, (expr, format))| {
+                let mut measurement = json!({ "expr": expr, "format": format });
+                if let Some(value) = run.and_then(|run| run.measurements.get(row)) {
+                    measurement["value"] = json!(value);
+                }
+                measurement
+            })
+            .collect();
+        tab_js["traces"] = json!(traces);
+        tab_js["measurements"] = json!(measurements);
+    }
+    if let Some(run) = run {
+        tab_js["x_axis"] = json!(run.simulation.results.get_x_axis(run.simulation.sim_type));
+        tab_js["cursors"] = json!(run.cursors.iter().map(|c| json!({ "cursor": c.name, "signal": c.signal, "x": c.x, "y": c.y })).collect::<Vec<_>>());
+        tab_js["log"] = json!(run.simulation.results.log);
+    }
+    tab_js
+}
+
+pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let loaded = loaded_schematic(engine)?;
+    let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
+    let run = args.bool("run");
+    let ngspice = if run { Some(Ngspice::locate().map_err(|error| CommandError::Refused(error.0))?) } else { None };
+    with_loaded(&loaded, |netlist| {
+        let (mut workbook, message) = match args.opt_text("file") {
+            Some(file) => {
+                let contents = std::fs::read_to_string(file).map_err(|error| format!("Failed to read {file}: {error}"))?;
+                let mut workbook = Workbook::default();
+                workbook.load(&contents).map_err(|error| error.0)?;
+                (workbook, None)
+            }
+            None => init_workbook(netlist),
+        };
+        let mut tabs = Vec::new();
+        for index in 0..workbook.tabs.len() {
+            let tab_run = match &ngspice {
+                Some(ngspice) => Some(workbook.run_tab(netlist, ngspice, index, &[], &[], timeout).map_err(|error| error.0)?),
+                None => None,
+            };
+            tabs.push(tab_json(&workbook, index, tab_run.as_ref()));
+        }
+        Ok(json!({
+            "message": message,
+            "tabs": tabs,
+            "user_defined_signals": workbook.user_defined_signals.values().collect::<Vec<_>>(),
+            "workbook": workbook.save(),
+        }))
+    })
+    .map_err(CommandError::Text)
 }
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

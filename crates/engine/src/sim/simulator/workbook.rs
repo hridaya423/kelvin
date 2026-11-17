@@ -17,13 +17,13 @@ use crate::sch::netlist::spice::{
 };
 use crate::settings::color4d::{Color4d, WxColour, wx_colour_set};
 use crate::sim::SimError;
-use crate::sim::spice_value::SpiceValueFormat;
+use crate::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
 use super::circuit_model::sch_text_sim_command;
 use super::frame::{Simulation, simulate, trace_data, vector_name_from_signal_name};
 use super::measure::{RunExtras, measurement_text, parse_measurement};
 use super::ngspice::Ngspice;
-use super::plot_tab::{PlotTab, PlotTrace, SimTab, set_trace_data, trace_id};
+use super::plot_tab::{PlotTab, PlotTrace, SimTab, axes, set_trace_data, trace_id};
 use super::{SimType, trace, type_to_name};
 
 const WORKBOOK_VERSION: i64 = 7;
@@ -526,12 +526,14 @@ pub fn init_workbook(netlist: &Netlist) -> (Workbook, Option<String>) {
     (workbook, message)
 }
 
-/// One tab after a run: the simulation, the data of each trace by trace id, and each measurement row as text.
+/// One tab after a run: the simulation, the data of each trace by trace id, each measurement row as text, and the
+/// cursors grid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabRun {
     pub simulation: Simulation,
     pub traces: BTreeMap<String, PlotTrace>,
     pub measurements: Vec<String>,
+    pub cursors: Vec<CursorRow>,
 }
 
 impl Workbook {
@@ -608,7 +610,69 @@ impl Workbook {
                 measurement_texts.push(measurement_text(simulation.measurements[row], &value_format));
             }
         }
-        Ok(TabRun { simulation, traces, measurements: measurement_texts })
+        let cursors = self.update_plot_cursors(tab_index, &traces);
+        Ok(TabRun { simulation, traces, measurements: measurement_texts, cursors })
+    }
+}
+
+/// One row of the cursors grid: the cursor ("1", "2", "Diff" or a custom number), its signal, and its x and y as
+/// text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CursorRow {
+    pub name: String,
+    pub signal: String,
+    pub x: String,
+    pub y: String,
+}
+
+impl Workbook {
+    /// `SIMULATOR_FRAME_UI::updatePlotCursors` after a run of the tab, with the traces' data: the rows of cursors 1
+    /// and 2, their difference when their units agree, and the custom cursors. Each cursor's formats take the units
+    /// of its axes.
+    pub fn update_plot_cursors(&mut self, tab_index: usize, traces: &BTreeMap<String, PlotTrace>) -> Vec<CursorRow> {
+        let tab = &self.tabs[tab_index];
+        let Some(plot) = &tab.plot else { return Vec::new() };
+        let sim_type = tab.sim_type();
+        let axes = axes(sim_type, &tab.sim_command, plot);
+        let y_axis = |trace_type: u32| match sim_type {
+            SimType::Ac if trace_type & trace::AC_PHASE != 0 => 2,
+            SimType::Ac => 1,
+            _ if trace_type & trace::POWER != 0 => 3,
+            _ if trace_type & trace::CURRENT != 0 => 2,
+            _ => 1,
+        };
+        let mut cursors = BTreeMap::new();
+        for id in 1..self.custom_cursors_cnt.max(3) {
+            let found = plot.traces.iter().find_map(|(key, trace)| trace.cursors.get(&i64::from(id)).map(|x| (key, trace, *x)));
+            if let Some((key, trace, x)) = found {
+                let y = traces.get(key).map_or(0.0, |data| data.cursor_y(x));
+                cursors.insert(id, (self.find_signal_name(&trace.display_name()), axes[y_axis(trace.trace_type)].1, x, y));
+            }
+        }
+        let mut rows = Vec::new();
+        let mut add_row = |formats: &mut [SpiceValueFormat; 2], name: String, signal: String, units: &str, (x, y): (f64, f64)| {
+            formats[0].update_units(axes[0].1);
+            formats[1].update_units(units);
+            let text = |value: f64, format: &SpiceValueFormat| {
+                if value.is_nan() { "--".to_string() } else { SpiceValue::new(value, PFX_NONE).to_formatted_string(format) }
+            };
+            rows.push(CursorRow { name, signal, x: text(x, &formats[0]), y: text(y, &formats[1]) });
+        };
+        for (id, slot) in [(1, 0), (2, 1)] {
+            if let Some((signal, units, x, y)) = cursors.get(&id) {
+                add_row(&mut self.cursor_formats[slot], id.to_string(), signal.clone(), units, (*x, *y));
+            }
+        }
+        if let (Some(first), Some(second)) = (cursors.get(&1), cursors.get(&2)) {
+            if first.1 == second.1 {
+                let signal = if first.0 == second.0 { format!("{}[2 - 1]", second.0) } else { format!("{} - {}", second.0, first.0) };
+                add_row(&mut self.cursor_formats[2], "Diff".to_string(), signal, first.1, (second.2 - first.2, second.3 - first.3));
+            }
+        }
+        for (id, (signal, units, x, y)) in cursors.iter().filter(|(id, _)| **id >= 3) {
+            add_row(&mut self.cursor_formats[*id as usize], id.to_string(), signal.clone(), units, (*x, *y));
+        }
+        rows
     }
 }
 

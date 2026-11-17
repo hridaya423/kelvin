@@ -246,6 +246,70 @@ impl PlotTrace {
     }
 }
 
+/// `std::upper_bound`: the first index whose value is greater than `value`, by the standard library's halving.
+fn upper_bound(values: &[f64], value: f64) -> usize {
+    let (mut first, mut count) = (0, values.len());
+    while count > 0 {
+        let step = count / 2;
+        if values[first + step].partial_cmp(&value) != Some(std::cmp::Ordering::Greater) {
+            first += step + 1;
+            count -= step + 1;
+        } else {
+            count = step;
+        }
+    }
+    first
+}
+
+impl PlotTrace {
+    /// `CURSOR::doSetCoordX` for a single run: the value at `x`, interpolated between the points around it; NaN off
+    /// the data. A trace with fewer than two points leaves the cursor's y at 0.
+    pub fn cursor_y(&self, x: f64) -> f64 {
+        if self.x.len() <= 1 {
+            return 0.0;
+        }
+        let max_idx = upper_bound(&self.x, x);
+        if max_idx == 0 || max_idx >= self.x.len() {
+            return f64::NAN;
+        }
+        let (left_x, right_x) = (self.x[max_idx - 1], self.x[max_idx]);
+        let (left_y, right_y) = (self.y[max_idx - 1], self.y[max_idx]);
+        left_y + (right_y - left_y) / (right_x - left_x) * (x - left_x)
+    }
+}
+
+/// The name and unit of each axis that `updateAxes` and `prepareDCAxes` make, in the order x, y1, y2, y3. An axis
+/// that does not exist has neither.
+pub fn axes(sim_type: SimType, sim_command: &str, plot: &PlotTab) -> [(&'static str, &'static str); 4] {
+    let mut axes = match sim_type {
+        SimType::Ac => [("Frequency", "Hz"), ("Gain", "dB"), ("Phase", "°"), ("", "W")],
+        SimType::Sp => [("Frequency", "Hz"), ("Amplitude", ""), ("Phase", "°"), ("", "W")],
+        SimType::Dc => {
+            let swept = sim_command.to_lowercase().strip_prefix(".dc").map(|rem| rem.trim_start().chars().next()).unwrap_or_default();
+            let x = match swept {
+                Some('i') => ("Current (swept)", "A"),
+                Some('r') => ("Resistance (swept)", "Ω"),
+                Some('t') => ("Temperature (swept)", "°C"),
+                _ => ("Voltage (swept)", "V"),
+            };
+            [x, ("Voltage (measured)", "V"), ("Current", "A"), ("Power", "W")]
+        }
+        SimType::Noise => [("Frequency", "Hz"), ("Noise (V/√Hz)", ""), ("Noise (A/√Hz)", ""), ("", "W")],
+        SimType::Fft => [("Frequency", "Hz"), ("Intensity", "dB"), ("", ""), ("", "W")],
+        SimType::Tran => [("Time", "s"), ("Voltage", "V"), ("Current", "A"), ("Power", "W")],
+        _ => [("", ""); 4],
+    };
+    if !plot.x_axis {
+        axes[0] = ("", "");
+    }
+    for (axis, exists) in plot.y_axes.iter().enumerate() {
+        if !exists {
+            axes[axis + 1] = ("", "");
+        }
+    }
+    axes
+}
+
 /// `SIM_PLOT_TAB::getTraceId`: the key of a trace in the tab's map.
 pub fn trace_id(vector: &str, trace_type: u32) -> String {
     format!("{vector}{}", trace_type & trace::Y_AXIS_MASK)

@@ -1,0 +1,248 @@
+use kelvin_engine::jobs::*;
+use serde_json::{Value, json};
+
+use crate::cli::schema::{command_schema, job_from_json};
+use crate::cli::{execute, job_command_paths, job_from_argv};
+
+const EXISTING_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+
+fn argv(line: &str, input: &str) -> Vec<String> {
+    let mut words: Vec<String> = ["kicad-cli"].into_iter().chain(line.split_whitespace()).map(String::from).collect();
+    words.push(input.to_string());
+    words
+}
+
+fn from_line(line: &str) -> Job {
+    job_from_argv(&argv(line, EXISTING_FILE)).unwrap_or_else(|failure| panic!("{line}: {failure:?}"))
+}
+
+fn from_json(path: &str, mut arguments: Value) -> Job {
+    arguments["input"] = json!(EXISTING_FILE);
+    let words: Vec<&str> = path.split(' ').collect();
+    job_from_json(&words, &arguments).unwrap_or_else(|failure| panic!("{path}: {failure:?}"))
+}
+
+fn failure_of(line: &str) -> (i32, String) {
+    let failure = job_from_argv(&argv(line, EXISTING_FILE)).expect_err("the command line is refused");
+    (failure.code, failure.message.unwrap_or_default())
+}
+
+#[test]
+fn gerbers_line_and_json_build_the_same_job() {
+    let line = "pcb export gerbers -o out/ --layers F.Cu,B.Cu --no-x2 --precision 5 --erd --subtract-soldermask -D A=1 -D B=2";
+    let job = from_line(line);
+    let json_job = from_json(
+        "pcb export gerbers",
+        json!({
+            "output": "out/", "layers": "F.Cu,B.Cu", "no_x2": true, "precision": 5, "exclude_refdes": true,
+            "subtract_soldermask": true, "define_var": ["A=1", "B=2"]
+        }),
+    );
+    assert_eq!(job, json_job);
+    let Job::ExportPcbGerbers(gerbers) = job else { panic!("not a gerbers job") };
+    assert_eq!(gerbers.base.output_path, "out/");
+    assert_eq!(gerbers.plot.filename, EXISTING_FILE);
+    assert_eq!(gerbers.plot.arg_layers.as_deref(), Some("F.Cu,B.Cu"));
+    assert!(!gerbers.gerber.use_x2_format);
+    assert!(gerbers.gerber.include_netlist_attributes);
+    assert_eq!(gerbers.gerber.precision, 5);
+    assert!(!gerbers.plot.plot_ref_des);
+    assert!(gerbers.plot.plot_footprint_values);
+    assert!(gerbers.plot.subtract_solder_mask_from_silk);
+    assert_eq!(gerbers.base.var_overrides.get("B").map(String::as_str), Some("2"));
+}
+
+#[test]
+fn gerbers_refuse_a_bad_precision_and_a_missing_board() {
+    assert_eq!(failure_of("pcb export gerbers --precision 7"), (1, "Gerber coordinate precision should be either 5 or 6".to_string()));
+    let missing = job_from_argv(&argv("pcb export gerbers", "no/such/board.kicad_pcb")).expect_err("a missing board is refused");
+    assert_eq!((missing.code, missing.message.as_deref()), (3, Some("Board file does not exist or is not accessible")));
+}
+
+#[test]
+fn drill_line_and_json_build_the_same_job() {
+    let job = from_line("pcb export drill --format gerber --excellon-units in --excellon-separate-th --generate-map --map-format svg");
+    let json_job = from_json(
+        "pcb export drill",
+        json!({ "format": "gerber", "excellon_units": "in", "excellon_separate_th": true, "generate_map": true, "map_format": "svg" }),
+    );
+    assert_eq!(job, json_job);
+    let Job::ExportPcbDrill(drill) = job else { panic!("not a drill job") };
+    assert_eq!(drill.format, DrillFormat::Gerber);
+    assert_eq!(drill.drill_units, DrillUnits::Inch);
+    assert!(!drill.excellon_combine_pth_npth);
+    assert!(drill.generate_map);
+    assert_eq!(drill.map_format, DrillMapFormat::Svg);
+    assert_eq!(drill.gerber_precision, 6);
+}
+
+#[test]
+fn drc_line_and_json_build_the_same_job() {
+    let job = from_line("pcb drc --format json --severity-error --severity-warning --units mils --schematic-parity --refill-zones --exit-code-violations");
+    let json_job = from_json(
+        "pcb drc",
+        json!({
+            "format": "json", "severity_error": true, "severity_warning": true, "units": "mils", "schematic_parity": true,
+            "refill_zones": true, "exit_code_violations": true
+        }),
+    );
+    assert_eq!(job, json_job);
+    let Job::PcbDrc(drc) = job else { panic!("not a DRC job") };
+    assert_eq!(drc.rc.format, RcFormat::Json);
+    assert_eq!(drc.rc.units, RcUnits::Mils);
+    assert_eq!(drc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING);
+    assert!(drc.parity && drc.refill_zones && drc.rc.exit_code_violations);
+    assert_eq!(drc.rc.filename, EXISTING_FILE);
+    assert_eq!(failure_of("pcb drc --units furlongs"), (1, "Invalid units specified".to_string()));
+}
+
+#[test]
+fn sch_export_pdf_line_and_json_build_the_same_job() {
+    let job = from_line("sch export pdf -o out.pdf -t Dark --pages 1,,3 -b --exclude-pdf-metadata -n --variant A");
+    let json_job = from_json(
+        "sch export pdf",
+        json!({ "output": "out.pdf", "theme": "Dark", "pages": "1,,3", "black_and_white": true, "exclude_pdf_metadata": true, "no_background_color": true, "variant": ["A"] }),
+    );
+    assert_eq!(job, json_job);
+    let Job::ExportSchPlot(pdf) = job else { panic!("not a plot job") };
+    assert_eq!(pdf.plot.plot_format, SchPlotFormat::Pdf);
+    assert_eq!(pdf.plot.plot_pages, ["1", "3"]);
+    assert!(!pdf.plot.plot_all);
+    assert!(pdf.plot.black_and_white);
+    assert!(!pdf.plot.pdf_metadata && pdf.plot.pdf_property_popups && pdf.plot.pdf_hierarchical_links);
+    assert!(!pdf.plot.use_background_color);
+    assert_eq!(pdf.plot.theme, "Dark");
+    assert_eq!(pdf.plot.variant_names, ["A"]);
+    assert_eq!(pdf.base.output_path, "out.pdf");
+    assert!(!pdf.base.output_path_is_directory);
+}
+
+#[test]
+fn sch_erc_line_and_json_build_the_same_job() {
+    let job = from_line("sch erc --severity-all --format json -o erc.json");
+    let json_job = from_json("sch erc", json!({ "severity_all": true, "format": "json", "output": "erc.json" }));
+    assert_eq!(job, json_job);
+    let Job::SchErc(erc) = job else { panic!("not an ERC job") };
+    assert_eq!(erc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION);
+    assert_eq!(erc.rc.format, RcFormat::Json);
+    assert_eq!(erc.base.output_path, "erc.json");
+    assert_eq!(erc.rc.units, RcUnits::Mm);
+}
+
+#[test]
+fn render_line_and_json_build_the_same_job() {
+    let mut words = argv("pcb render -o board.jpg -w 800 --side bottom --quality high --rotate -45,0,45 --light-top 0.5 --zoom 2.5", EXISTING_FILE);
+    let job = job_from_argv(&words).expect("the render command line builds a job");
+    let json_job = from_json(
+        "pcb render",
+        json!({ "output": "board.jpg", "width": 800, "side": "bottom", "quality": "high", "rotate": "-45,0,45", "light_top": "0.5", "zoom": 2.5 }),
+    );
+    assert_eq!(job, json_job);
+    let Job::PcbRender(render) = job else { panic!("not a render job") };
+    assert_eq!((render.width, render.height), (800, 900));
+    assert_eq!(render.side, RenderSide::Bottom);
+    assert_eq!(render.quality, RenderQuality::High);
+    assert_eq!(render.format, RenderFormat::Jpeg);
+    assert_eq!([render.rotation_x, render.rotation_y, render.rotation_z], [-45.0, 0.0, 45.0]);
+    assert_eq!(render.light_top_intensity, [0.5; 3]);
+    assert_eq!(render.zoom, 2.5);
+    assert_eq!(render.appearance_preset, "follow_plot_settings");
+    words.insert(words.len() - 1, "--background".to_string());
+    words.insert(words.len() - 1, "clear".to_string());
+    assert_eq!(job_from_argv(&words).expect_err("an unknown background is refused").message.as_deref(), Some("Invalid background"));
+    assert_eq!(failure_of("pcb render -o board.bmp"), (1, "Invalid image format".to_string()));
+}
+
+#[test]
+fn jobset_run_line_and_json_build_the_same_job() {
+    let job = from_line("jobset run --stop-on-error -f jobs.kicad_jobset --output Fab");
+    let json_job = from_json("jobset run", json!({ "stop_on_error": true, "file": "jobs.kicad_jobset", "output": "Fab" }));
+    assert_eq!(job, json_job);
+    assert_eq!(
+        job,
+        Job::JobsetRun(JobsetRun {
+            project_file: EXISTING_FILE.to_string(),
+            jobset_file: "jobs.kicad_jobset".to_string(),
+            output_key: "Fab".to_string(),
+            stop_on_error: true,
+        })
+    );
+}
+
+#[test]
+fn a_boolean_option_takes_true_and_false_from_json() {
+    let Job::ExportSchBom(bom) = from_json("sch export bom", json!({ "sort_asc": false, "fields": "Reference,Value" })) else {
+        panic!("not a BOM job")
+    };
+    assert!(!bom.sort_asc);
+    assert_eq!(bom.fields_ordered, ["Reference", "Value"]);
+    assert!(bom.fields_labels.is_empty());
+    let Job::ExportSchBom(defaults) = from_line("sch export bom") else { panic!("not a BOM job") };
+    assert!(defaults.sort_asc);
+    assert_eq!(defaults.fields_labels, ["Refs", "Value", "Footprint", "Qty", "DNP"]);
+}
+
+#[test]
+fn step_origin_and_distance_follow_the_regular_expressions() {
+    let Job::ExportPcb3d(step) = from_line("pcb export step --user-origin 1x2mm --min-distance 1in") else { panic!("not a 3D job") };
+    assert!(step.has_user_origin);
+    assert_eq!((step.origin_x.0, step.origin_y.0), (1_000_000.0, 2_000_000.0));
+    assert_eq!(step.board_outlines_chaining_epsilon, 25.4);
+    let Job::ExportPcb3d(inches) = from_line("pcb export step --user-origin 1x1in") else { panic!("not a 3D job") };
+    assert_eq!(inches.origin_x.0, 25_400_000.0);
+    let (code, _) = failure_of("pcb export step --user-origin 1x1MM");
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn help_and_version_exit_codes_follow_kicad_cli() {
+    let run = |line: &str| execute(&line.split_whitespace().map(String::from).collect::<Vec<_>>());
+    assert_eq!(run("kicad-cli").code, 1);
+    assert!(run("kicad-cli").stdout.starts_with("Usage: kicad-cli [--version] [--help]"));
+    assert_eq!(run("kicad-cli --version").code, 0);
+    assert_eq!(run("kicad-cli version --format commit").code, 0);
+    assert_eq!(run("kicad-cli version --format other").code, 1);
+    assert_eq!(run("kicad-cli pcb --help").code, 0);
+    assert_eq!(run("kicad-cli pcb").code, 0);
+    let unknown = run("kicad-cli pcb drc --nonsense in.kicad_pcb");
+    assert_eq!((unknown.code, unknown.stdout.lines().next()), (1, Some("Unknown argument: --nonsense")));
+    let helped = run("kicad-cli pcb drc --nonsense --help");
+    assert_eq!(helped.code, 0);
+    assert!(helped.stdout.starts_with("Usage: pcb drc"));
+    let typo = run("kicad-cli pcb drcc");
+    assert_eq!((typo.code, typo.stdout.lines().next()), (1, Some("Failed to parse 'drcc', did you mean 'drc'")));
+}
+
+#[test]
+fn a_parsed_job_is_not_implemented_yet() {
+    let outcome = execute(&argv("pcb drc", EXISTING_FILE));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (70, "not implemented yet: pcb drc\n"));
+}
+
+#[test]
+fn every_job_command_has_a_schema_with_its_required_input() {
+    let paths = job_command_paths();
+    assert_eq!(paths.len(), 42, "the job commands are the 43 leaf commands without `version`");
+    for path in &paths {
+        let schema = command_schema(path).unwrap_or_else(|| panic!("{path:?} has no schema"));
+        assert_eq!(schema["type"], "object");
+        assert!(schema["properties"].get("help").is_none());
+        let required = schema["required"].as_array().expect("required is a list");
+        assert!(required.iter().any(|name| name == "input"), "{path:?}");
+    }
+    let schema = command_schema(&["pcb", "render"]).expect("render has a schema");
+    assert_eq!(schema["properties"]["side"]["enum"], json!(["top", "bottom", "left", "right", "front", "back"]));
+    assert_eq!(schema["properties"]["width"], json!({ "type": "integer", "default": 1600, "description": "Image width" }));
+    assert_eq!(schema["properties"]["define_var"]["type"], "array");
+}
+
+#[test]
+fn json_arguments_are_checked() {
+    let words = ["pcb", "drc"];
+    let wrong_type = job_from_json(&words, &json!({ "input": EXISTING_FILE, "refill_zones": "yes" })).expect_err("a string is not a boolean");
+    assert_eq!(wrong_type.message.as_deref(), Some("Argument \"refill_zones\" must be a boolean"));
+    let unknown = job_from_json(&words, &json!({ "input": EXISTING_FILE, "colour": 1 })).expect_err("an unknown name is refused");
+    assert_eq!(unknown.message.as_deref(), Some("Unknown argument: colour"));
+    let missing = job_from_json(&words, &json!({})).expect_err("the input is required");
+    assert_eq!(missing.message.as_deref(), Some("input: 1 argument(s) expected. 0 provided."));
+}

@@ -187,9 +187,7 @@ fn differences(oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
     let read = |dir: &Path, name: &str| String::from_utf8_lossy(&fs::read(dir.join(name)).unwrap_or_default()).into_owned();
     let mut found = Vec::new();
     for name in ["code.txt", "stdout.txt", "stderr.txt", RULES_FILE] {
-        let (theirs, mine) = (read(oracle, name).replace("
-", "
-"), read(ours, name));
+        let (theirs, mine) = (read(oracle, name).replace("\r\n", "\n"), read(ours, name));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
         }

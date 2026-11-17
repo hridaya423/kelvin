@@ -106,7 +106,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 30 of 30. Layers: 161 pass, 49 fail.
+Boards run: 27 of 30. Layers: 147 pass, 42 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -127,10 +127,8 @@ Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 | StickHub | 6 | 1 | 0.8942 | 0.001 | B.SilkS |
 | tinytapeout-demo | 5 | 2 | 0.9545 | 0.558 | F.SilkS, F.Fab |
 | video | 3 | 4 | 0.9317 | 0.000 | B.Cu, F.SilkS, B.SilkS, F.Fab |
-| vme-wren | 4 | 3 | 0.9377 | 0.053 | F.SilkS, B.SilkS, F.Fab |
 | api_kitchen_sink | 3 | 4 | 0.1072 | 233.694 | F.Cu, F.SilkS, F.Fab, Edge.Cuts |
 | custom_pads | 6 | 1 | 0.8692 | 0.000 | F.SilkS |
-| padstacks | 5 | 2 | 0.9067 | 0.240 | B.Cu, F.SilkS |
 | issue18142 | 7 | 0 | 0.9728 | 0.000 | - |
 | issue22536 | 7 | 0 | 0.9778 | 0.000 | - |
 | issue11814 | 6 | 1 | 0.9255 | 0.001 | F.SilkS |
@@ -138,7 +136,6 @@ Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 | issue12831 | 5 | 2 | 0.9528 | 0.000 | F.SilkS, F.Fab |
 | issue6945 | 7 | 0 | 0.9737 | 0.000 | - |
 | issue24312 | 7 | 0 | 0.9758 | 0.000 | - |
-| issue24525 | 5 | 2 | 0.2688 | 15.825 | F.Mask (edge screenshot failed), Edge.Cuts |
 | textbox-border | 6 | 1 | 0.7461 | 0.003 | F.SilkS |
 
 <details><summary>Per layer</summary>
@@ -264,13 +261,6 @@ Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 | video | B.SilkS | **fail** | 0.9317 | 0.000 at (53.18, 56.10) | 56860 / 60229 |
 | video | F.Fab | **fail** | 0.9374 | 0.000 at (53.18, 56.10) | 136762 / 144823 |
 | video | Edge.Cuts | pass | 0.9776 | 0.000 at (53.18, 56.10) | 65818 / 67329 |
-| vme-wren | F.Cu | pass | 0.9857 | 0.000 at (70.63, 81.96) | 5111713 / 5140686 |
-| vme-wren | B.Cu | pass | 0.9870 | 0.000 at (70.63, 81.96) | 3537274 / 3540942 |
-| vme-wren | F.Mask | pass | 0.9920 | 0.000 at (70.63, 81.96) | 3189346 / 3196027 |
-| vme-wren | F.SilkS | **fail** | 0.9498 | 0.053 at (114.87, 90.75) | 965458 / 987567 |
-| vme-wren | B.SilkS | **fail** | 0.9377 | 0.000 at (70.63, 81.96) | 74727 / 76599 |
-| vme-wren | F.Fab | **fail** | 0.9437 | 0.000 at (70.63, 81.96) | 956929 / 1011474 |
-| vme-wren | Edge.Cuts | pass | 0.9993 | 0.000 at (70.63, 81.96) | 30857 / 30856 |
 | api_kitchen_sink | F.Cu | **fail** | 0.3450 | 43.776 at (236.56, 120.54) | 188171 / 539122 |
 | api_kitchen_sink | B.Cu | pass | 0.9986 | 0.000 at (35.35, 29.10) | 3486579 / 3489752 |
 | api_kitchen_sink | F.Mask | pass | 0.9975 | 0.000 at (35.35, 29.10) | 44812 / 44749 |
@@ -285,13 +275,6 @@ Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 | custom_pads | B.SilkS | pass | 1.0000 | 0.000 at (49.80, 49.80) | 0 / 0 |
 | custom_pads | F.Fab | pass | 0.9732 | 0.000 at (49.80, 49.80) | 13719 / 14081 |
 | custom_pads | Edge.Cuts | pass | 1.0000 | 0.000 at (49.80, 49.80) | 16000 / 16000 |
-| padstacks | F.Cu | pass | 0.9927 | 0.240 at (121.92, 78.83) | 92225 / 91808 |
-| padstacks | B.Cu | **fail** | 0.9067 | 0.240 at (121.92, 78.83) | 4920 / 4482 |
-| padstacks | F.Mask | pass | 0.9973 | 0.000 at (117.80, 77.80) | 83397 / 83414 |
-| padstacks | F.SilkS | **fail** | 0.9501 | 0.000 at (117.80, 77.80) | 18984 / 19898 |
-| padstacks | B.SilkS | pass | 1.0000 | 0.000 at (117.80, 77.80) | 0 / 0 |
-| padstacks | F.Fab | pass | 0.9765 | 0.000 at (117.80, 77.80) | 7029 / 7196 |
-| padstacks | Edge.Cuts | pass | 1.0000 | 0.000 at (117.80, 77.80) | 8960 / 8960 |
 | issue18142 | F.Cu | pass | 0.9728 | 0.000 at (152.67, 89.08) | 147 / 143 |
 | issue18142 | B.Cu | pass | 1.0000 | 0.000 at (152.67, 89.08) | 0 / 0 |
 | issue18142 | F.Mask | pass | 1.0000 | 0.000 at (152.67, 89.08) | 0 / 0 |
@@ -341,13 +324,6 @@ Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 | issue24312 | B.SilkS | pass | 0.9785 | 0.000 at (139.80, 102.80) | 5175 / 5230 |
 | issue24312 | F.Fab | pass | 0.9973 | 0.000 at (139.80, 102.80) | 4755 / 4762 |
 | issue24312 | Edge.Cuts | pass | 0.9758 | 0.000 at (139.80, 102.80) | 4216 / 4199 |
-| issue24525 | F.Cu | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
-| issue24525 | B.Cu | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
-| issue24525 | F.Mask | **fail** | - | edge screenshot failed | - |
-| issue24525 | F.SilkS | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
-| issue24525 | B.SilkS | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
-| issue24525 | F.Fab | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
-| issue24525 | Edge.Cuts | **fail** | 0.2688 | 15.825 at (123.12, 97.07) | 89253 / 312484 |
 | textbox-border | F.Cu | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
 | textbox-border | B.Cu | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
 | textbox-border | F.Mask | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |

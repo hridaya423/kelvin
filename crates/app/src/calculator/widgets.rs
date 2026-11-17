@@ -1,7 +1,7 @@
 use rune::{Align, Cursor, El, Side, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
-use super::form::{Access, Form, Row};
+use super::form::{Access, Alert, Form, Row};
 use super::{Calculator, Menu, calc};
 use crate::shell::State;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -20,6 +20,14 @@ pub fn label(text_: &str, tip: &str, strong: bool, c: &Colors) -> El {
     if tip.is_empty() { e } else { e.help(tip.to_owned()) }
 }
 
+fn alert_edge(form: &Form, field: usize, c: &Colors) -> (f32, rune::Color) {
+    match form.alerts[field] {
+        Alert::None => (0.5, c.edge),
+        Alert::Warning => (1.5, c.warning),
+        Alert::Error => (1.5, c.error),
+    }
+}
+
 pub fn input(s: &State, form: &Form, field: usize) -> El {
     let c = &s.theme.c;
     text_input(&form.fields[field].edit, ty::FIGURE)
@@ -31,7 +39,7 @@ pub fn input(s: &State, form: &Form, field: usize) -> El {
         .px(8.0)
         .fill(c.well)
         .radius(radius::ROW)
-        .border(0.5, c.edge)
+        .border(alert_edge(form, field, c).0, alert_edge(form, field, c).1)
         .focus_ring(1.5, 0.0, c.accent)
         .caret(c.accent, c.accent_wash)
         .on_edit(move |s: &mut State| &mut calc(s).current_mut().fields[field].edit)
@@ -46,6 +54,7 @@ pub fn output(s: &State, form: &Form, field: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(c.ground.alpha(0.5))
+        .border(if form.alerts[field] == Alert::None { 0.0 } else { 1.5 }, alert_edge(form, field, c).1)
         .child(text(form.text(field).to_owned()).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(form.text(field).to_owned()))
 }
 

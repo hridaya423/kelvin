@@ -3,7 +3,7 @@ const ENTITIES: &[(&str, &str)] = &[("&middot;", "\u{b7}"), ("&Delta;", "\u{394}
 /// The help files of `pcb_calculator/` are Markdown with a few HTML tags and entities. The panels show them as plain
 /// paragraphs.
 pub fn plain(source: &str) -> String {
-    let mut text = source.replace("<br>", "").replace("<center>", "").replace("</center>", "").replace("<sub>", "").replace("</sub>", "").replace("<sup>", "^").replace("</sup>", "");
+    let mut text = source.replace("\r\n", "\n").replace("<br>", "").replace("<center>", "").replace("</center>", "").replace("<sub>", "").replace("</sub>", "").replace("<sup>", "^").replace("</sup>", "");
     for (entity, character) in ENTITIES {
         text = text.replace(entity, character);
     }

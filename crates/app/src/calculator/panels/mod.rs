@@ -10,6 +10,8 @@ pub mod regulators;
 pub mod resistor_calculator;
 pub mod rf_attenuators;
 pub mod track_width;
+pub mod transline;
+pub mod transline_models;
 pub mod via_size;
 pub mod wavelength;
 
@@ -22,6 +24,7 @@ pub static GROUPS: &[(&str, &[&Panel])] = &[
         &[&electrical_spacing_ipc2221::PANEL, &electrical_spacing_iec60664::PANEL, &via_size::PANEL, &track_width::PANEL, &fusing_current::PANEL, &cable_size::PANEL],
     ),
     ("High speed", &[&wavelength::PANEL, &rf_attenuators::PANEL]),
+    ("Transmission lines", transline_models::PANELS),
     ("Memo", &[&eseries_display::PANEL, &color_code::PANEL, &board_class::PANEL, &galvanic_corrosion::PANEL]),
 ];
 

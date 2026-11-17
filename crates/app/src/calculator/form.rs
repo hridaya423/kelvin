@@ -13,6 +13,14 @@ pub enum Access {
     Output,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    None,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Copy)]
 pub struct FieldSpec {
     pub label: &'static str,
     pub tip: &'static str,
@@ -52,6 +60,7 @@ pub enum Event {
     Press(usize),
 }
 
+#[derive(Clone, Copy)]
 pub enum Row {
     Section(&'static str),
     Field(usize),
@@ -94,6 +103,7 @@ pub struct Form {
     pub notes: Vec<String>,
     pub suffixes: Vec<Option<String>>,
     pub disabled: Vec<bool>,
+    pub alerts: Vec<Alert>,
     pub memory: Vec<f64>,
     pub master: Option<usize>,
 }
@@ -107,6 +117,7 @@ impl Form {
             notes: Vec::new(),
             suffixes: vec![None; panel.fields.len()],
             disabled: vec![false; panel.fields.len()],
+            alerts: vec![Alert::None; panel.fields.len()],
             memory: Vec::new(),
             master: None,
         }

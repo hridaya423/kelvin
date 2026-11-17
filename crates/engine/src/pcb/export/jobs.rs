@@ -11,6 +11,7 @@ use crate::jobs::{
 };
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::build_connectivity;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::project::project_file::ProjectFile;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
@@ -70,17 +71,10 @@ fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> 
     }
 }
 
-/// `BOARD::SetProject`: unless the board file holds legacy design settings, the `.kicad_pro` gives them. Of these,
-/// the exporters use only `rules.max_error` (`PARAM_SCALED`: a value outside 0.0001 mm to 1 mm takes the default).
+/// `BOARD::SetProject`. Of the design settings, the exporters use only `max_error`.
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
-    if board.legacy_design_settings_loaded {
-        return;
-    }
-    let Ok(text) = fs::read_to_string(board_path.with_extension("kicad_pro")) else { return };
-    let Ok(project) = ProjectFile::parse(&text) else { return };
-    let default = crate::pcb::shape::ARC_HIGH_DEF;
-    let max_error = project.board_design_settings().rules.max_error.map_or(default, |mm| crate::geom::util::ki_round(mm * 1e6));
-    board.design.max_error = if (100..=1_000_000).contains(&max_error) { max_error } else { default };
+    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
 }
 
 /// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else
@@ -112,7 +106,7 @@ fn legacy_text_vars(text: &str) -> BTreeMap<String, String> {
     vars
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();
     }
@@ -120,13 +114,13 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 /// `JOB::GetFullOutputPath` without path variable expansion, which needs the project.
-fn full_output_path(base: &JobBase) -> PathBuf {
+pub(crate) fn full_output_path(base: &JobBase) -> PathBuf {
     let path = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
     PathBuf::from(path.replace('\\', "/"))
 }
 
 /// `PATHS::EnsurePathExists`: for a file path, its directory.
-fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
+pub(crate) fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
     let dir = if path_to_file { path.parent().unwrap_or(Path::new("")) } else { path };
     dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_ok()
 }

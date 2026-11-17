@@ -1,0 +1,216 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with PAD::TransformHoleToPolygon and
+// FOOTPRINT::GetPads.
+
+use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
+use crate::geom::shape::{ErrorLoc, ShapeRef};
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::trigo::rotate_point_around;
+use crate::geom::util::ki_round;
+use crate::geom::vector2d::V2;
+use crate::libeval::drc_rule::{DrcConstraintType, Severity};
+use crate::properties::ItemRef;
+
+use super::super::expr::item::ItemId;
+use super::super::layer::{PcbLayerId, B_CU, F_CU};
+use super::super::pad::{Pad, PadAttrib};
+use super::super::padstack::{PadShape, PadstackMode};
+use super::super::shape_geom::geom_angle;
+use super::code::DrcCode;
+use super::engine::Constraint;
+use super::provider::DrcRun;
+
+fn has_hole(pad: &Pad) -> bool {
+    pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0
+}
+
+/// `PAD::TransformHoleToPolygon`.
+fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
+    if !has_hole(pad) {
+        return;
+    }
+    let slot = pad.effective_hole_shape();
+    let seg = slot.get_seg();
+    transform_oval_to_polygon(buffer, seg.a, seg.b, slot.width() + clearance * 2, error, error_loc, 0);
+}
+
+fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, constraint: &Constraint, same_num_pads: &[u32]) -> (V2, V2) {
+    let board = run.board.board;
+    let fp = &board.footprints[footprint as usize];
+    let pad = &fp.pads[index as usize];
+    let props = &pad.padstack.copper_layer(layer).shape;
+    let max_error = run.board.design.max_error;
+    let bbox_of = |p: u32| run.board.pad_shapes(footprint, p).bbox;
+    let pad_bbox = bbox_of(index);
+    let (mut pt_a, mut pt_b) = (V2::ZERO, V2::ZERO);
+    let mut handled = false;
+    if props.offset == V2::ZERO {
+        let size = pad.padstack.copper_layer(F_CU).shape.size;
+        let drill = pad.padstack.drill.size;
+        let x_dist = ki_round((size.x - drill.x) as f64 / 2.0);
+        let y_dist = ki_round((size.y - drill.y) as f64 / 2.0);
+        if y_dist < x_dist {
+            pt_a = pad.pos - V2::new(0, drill.y / 2);
+            pt_b = pad.pos - V2::new(0, size.y / 2);
+        } else {
+            pt_a = pad.pos - V2::new(drill.x / 2, 0);
+            pt_b = pad.pos - V2::new(size.x / 2, 0);
+        }
+        let orientation = geom_angle(pad.padstack.orientation);
+        rotate_point_around(&mut pt_a, pad.pos, orientation);
+        rotate_point_around(&mut pt_b, pad.pos, orientation);
+        handled = match props.shape {
+            PadShape::ChamferedRect => props.chamfered_rect_ratio <= 0.30,
+            PadShape::Circle | PadShape::Oval | PadShape::Rectangle | PadShape::RoundRect => true,
+            _ => false,
+        };
+    }
+    let overlapping: Vec<u32> =
+        same_num_pads.iter().copied().filter(|&p| fp.pads[p as usize].is_on_layer(layer) && pad_bbox.intersects(&bbox_of(p))).collect();
+    let mut overlap_has_constraining_hole = false;
+    let mut overlap_covers_this_pad = false;
+    for &p in &overlapping {
+        if bbox_of(p).contains_box(&pad_bbox) {
+            overlap_covers_this_pad = true;
+        }
+        let other = &fp.pads[p as usize];
+        if has_hole(other) && pad_bbox.intersects(&other.effective_hole_shape().bbox(0)) {
+            overlap_has_constraining_hole = true;
+        }
+        if overlap_covers_this_pad && overlap_has_constraining_hole {
+            break;
+        }
+    }
+    let value = &constraint.value;
+    if handled && !overlapping.is_empty() && !overlap_has_constraining_hole && !overlap_covers_this_pad && value.has_min() && !value.has_max() {
+        if props.shape == PadShape::Circle || (pt_a - pt_b).euclidean_norm() >= value.min() {
+            return (pt_a, pt_b);
+        }
+    }
+    if !handled || !overlapping.is_empty() {
+        let slot = pad.effective_hole_shape();
+        let mut pad_outline = ShapePolySet::new();
+        pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside);
+        let outline = if same_num_pads.is_empty() {
+            Some(pad_outline)
+        } else if value.has_min() {
+            let mut aggregate = pad_outline;
+            let mut other_pad_holes = ShapePolySet::new();
+            for &p in same_num_pads {
+                let same_num_pad = &fp.pads[p as usize];
+                same_num_pad.transform_shape_to_polygon(&mut aggregate, layer, 0, max_error, ErrorLoc::Outside);
+                transform_hole_to_polygon(same_num_pad, &mut other_pad_holes, 0, max_error, ErrorLoc::Inside);
+            }
+            aggregate.boolean_subtract(&other_pad_holes);
+            Some(aggregate)
+        } else {
+            None
+        };
+        if let Some(outline) = outline {
+            if !outline.collide_point(pad.pos, 0, None, None) {
+                return (pad.pos, pad.pos);
+            }
+            ShapeRef::PolySet(&outline).nearest_points(&ShapeRef::Segment(&slot), &mut pt_a, &mut pt_b);
+        }
+    }
+    (pt_a, pt_b)
+}
+
+fn check_constraint(run: &mut DrcRun, constraint: &Constraint, item: ItemId, position: V2, pt_a: V2, pt_b: V2, layer: PcbLayerId) {
+    if constraint.severity(run.engine) == Severity::Ignore {
+        return;
+    }
+    let board = run.board.board;
+    let width = (pt_a - pt_b).euclidean_norm();
+    let mode = match item.view(board) {
+        ItemRef::Via(via) => via.padstack.mode,
+        ItemRef::Pad(pad) => pad.padstack.mode,
+        _ => PadstackMode::Normal,
+    };
+    let layer_desc = || {
+        if layer == F_CU || layer == B_CU || mode != PadstackMode::FrontInnerBack {
+            board.layer_name(layer)
+        } else {
+            "Inner Layers".to_string()
+        }
+    };
+    let (mut v_min, mut v_max) = (0, 0);
+    let (mut fail_min, mut fail_max) = (false, false);
+    if constraint.value.has_min() {
+        v_min = constraint.value.min();
+        fail_min = width < v_min;
+    }
+    if constraint.value.has_max() {
+        v_max = constraint.value.max();
+        fail_max = width > v_max;
+    }
+    if !fail_min && !fail_max {
+        return;
+    }
+    let name = constraint.name(run.engine);
+    let mut violation = run.item(DrcCode::AnnularWidth, &[item], position, layer);
+    if fail_min {
+        let detail = if mode == PadstackMode::Normal {
+            run.format_msg("(%s min annular width %s; actual %s)", &name, v_min as f64, width as f64)
+        } else {
+            run.format_msg_with("(%s min annular width %s; actual %s on %s)", &name, v_min as f64, width as f64, Some(&layer_desc()))
+        };
+        violation.set_error_detail(&detail);
+    }
+    if fail_max {
+        violation.set_error_detail(&run.format_msg("(%s max annular width %s; actual %s)", &name, v_max as f64, width as f64));
+    }
+    violation.rule = run.violating_rule(constraint);
+    run.report_violation(violation);
+}
+
+fn check_annular_width(run: &mut DrcRun, item: ItemId) -> bool {
+    if run.is_error_limit_exceeded(DrcCode::AnnularWidth) {
+        return false;
+    }
+    let board = run.board.board;
+    match item.view(board) {
+        ItemRef::Via(via) => {
+            for layer in via.padstack.unique_layers() {
+                let constraint = run.engine.eval_rules(run.board, DrcConstraintType::AnnularWidth, Some(item), None, layer);
+                let pt_a = via.pos - V2::new(run.via_drill_value(via, item) / 2, 0);
+                let pt_b = via.pos - V2::new(via.width(layer) / 2, 0);
+                check_constraint(run, &constraint, item, via.pos, pt_a, pt_b, layer);
+            }
+        }
+        ItemRef::Pad(pad) => {
+            if !has_hole(pad) || pad.attribute != PadAttrib::Pth {
+                return true;
+            }
+            let ItemId::Pad { footprint, pad: index } = item else { unreachable!("a pad item is a pad") };
+            let fp = &board.footprints[footprint as usize];
+            let same_num_pads: Vec<u32> = (0..fp.pads.len() as u32).filter(|&p| p != index && fp.pads[p as usize].number == pad.number).collect();
+            for layer in pad.padstack.unique_layers() {
+                let constraint = run.engine.eval_rules(run.board, DrcConstraintType::AnnularWidth, Some(item), None, layer);
+                let (pt_a, pt_b) = pad_annulus_pts(run, footprint, index, layer, &constraint, &same_num_pads);
+                check_constraint(run, &constraint, item, pad.pos, pt_a, pt_b, layer);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+pub fn run(run: &mut DrcRun) -> bool {
+    if run.is_error_limit_exceeded(DrcCode::AnnularWidth) || !run.engine.has_rules_for_constraint_type(DrcConstraintType::AnnularWidth) {
+        return true;
+    }
+    let board = run.board.board;
+    for index in 0..board.tracks.len() as u32 {
+        if !check_annular_width(run, ItemId::Track(index)) {
+            break;
+        }
+    }
+    for (f, fp) in board.footprints.iter().enumerate() {
+        for pad in 0..fp.pads.len() as u32 {
+            if !check_annular_width(run, ItemId::Pad { footprint: f as u32, pad }) {
+                break;
+            }
+        }
+    }
+    true
+}

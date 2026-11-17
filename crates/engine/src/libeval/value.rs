@@ -1,8 +1,17 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (VALUE).
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use super::units::{EdaUnits, is_same_as_nocase, wild_compare_string};
+
+/// The `EqualTo` and `NotEqualTo` overrides of a `VALUE` subclass. `as_any` stands in for `dynamic_cast` on the other value.
+pub trait Comparison {
+    fn equal_to(&self, value: &Value, b: &Value) -> bool;
+    fn not_equal_to(&self, value: &Value, b: &Value) -> bool;
+    fn as_any(&self) -> &dyn Any;
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarType {
@@ -25,6 +34,7 @@ pub struct Value {
     deferred_dbl: RefCell<Option<DeferredNumber>>,
     deferred_str: RefCell<Option<DeferredString>>,
     units: EdaUnits,
+    comparison: Option<Rc<dyn Comparison>>,
 }
 
 impl Default for Value {
@@ -53,7 +63,17 @@ impl Value {
             deferred_dbl: RefCell::new(None),
             deferred_str: RefCell::new(None),
             units: EdaUnits::Unscaled,
+            comparison: None,
         }
+    }
+
+    pub fn with_comparison(mut self, comparison: Rc<dyn Comparison>) -> Value {
+        self.comparison = Some(comparison);
+        self
+    }
+
+    pub fn comparison(&self) -> Option<&dyn Comparison> {
+        self.comparison.as_deref()
     }
 
     pub fn null() -> Value {
@@ -90,6 +110,21 @@ impl Value {
     }
 
     pub fn equal_to(&self, b: &Value) -> bool {
+        match &self.comparison {
+            Some(comparison) => comparison.equal_to(self, b),
+            None => self.base_equal_to(b),
+        }
+    }
+
+    pub fn not_equal_to(&self, b: &Value) -> bool {
+        match &self.comparison {
+            Some(comparison) => comparison.not_equal_to(self, b),
+            None => self.base_not_equal_to(b),
+        }
+    }
+
+    /// `VALUE::EqualTo` of the base class.
+    pub fn base_equal_to(&self, b: &Value) -> bool {
         if self.ty == VarType::Undefined || b.ty == VarType::Undefined {
             return false;
         }
@@ -109,8 +144,9 @@ impl Value {
         false
     }
 
-    /// Not the inverse of `equal_to`: both return false for undefined values.
-    pub fn not_equal_to(&self, b: &Value) -> bool {
+    /// `VALUE::NotEqualTo` of the base class, which calls the overridden `EqualTo`. Not the inverse of `equal_to`: both
+    /// return false for undefined values.
+    pub fn base_not_equal_to(&self, b: &Value) -> bool {
         if self.ty == VarType::Undefined || b.ty == VarType::Undefined {
             return false;
         }

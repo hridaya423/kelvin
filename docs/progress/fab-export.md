@@ -106,10 +106,10 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   margins (`pcb/pad_margins.rs`) skip the DRC-rule overrides: no gate board has custom rules for them.
 - IPC-2581 compress: `export/archive.rs` writes the zip (deflate from `flate2`, which `png` already pulled into
   `Cargo.lock`; MIT/Apache-2.0). The gate unzips both archives and compares the entries.
-- Project design settings: `BOARD::SetProject` loads the `.kicad_pro` design settings unless the board file set
-  `m_LegacyDesignSettingsLoaded` (the pre-6 `setup` tokens and `max_error`; `pcb/setup.rs` `LEGACY_DESIGN_SETTINGS`).
-  `get_board` in `export/jobs.rs` ports the one value the exporters use, `rules.max_error` (interf_u sets 0.01 mm,
-  which gives its pad circles 24 segments, not 32). This changes every exporter that reads `design.max_error`.
+- Project design settings: `get_board` in `export/jobs.rs` takes `max_error` from `dev-next`'s
+  `BoardDesignSettings::load` (`BOARD::SetProject`), which keeps the board's values when the file set
+  `m_LegacyDesignSettingsLoaded` (`board.legacy.design_settings_loaded`; the `max_error` token sets it as well, as in
+  KiCad's parser). interf_u sets 0.01 mm in its project, which gives its pad circles 24 segments, not 32.
 - ODB++ (`export/odb/`): KiCad is not deterministic. `InitFeatureData` stable-sorts the items of a net by
   (footprint pointer, type), and symbols, attribute names and texts are numbered on first use. Kelvin uses
   footprint index order. The gate (`canonical_odb_features`) resolves `$n`, `@n` and `&n` to their text and sorts

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (CONTEXT, UOP, UCODE, VAR_REF).
 
+use std::any::Any;
 use std::rc::Rc;
 
 use super::units::EdaUnits;
@@ -29,41 +30,57 @@ pub const TR_OP_JNZ: i32 = 0x402;
 
 pub type ErrorCallback = Box<dyn FnMut(&str, i32)>;
 
-pub trait VarRef<E> {
-    fn var_type(&self) -> VarType;
-    fn get_value(&self, ctx: &mut Context<E>) -> Value;
+/// The per-evaluation state of a `CONTEXT` subclass, as a type that may borrow what it evaluates against.
+/// Compiled code names the family, so it holds no borrow itself.
+pub trait EnvFamily: 'static {
+    type Env<'a>;
 }
 
-pub type FuncCall<E> = Rc<dyn Fn(&mut Context<E>, Option<&dyn VarRef<E>>)>;
+impl EnvFamily for () {
+    type Env<'a> = ();
+}
+
+pub trait VarRef<F: EnvFamily> {
+    fn var_type(&self) -> VarType;
+    fn get_value(&self, ctx: &mut Context<'_, F>) -> Value;
+    fn as_any(&self) -> &dyn Any;
+}
+
+pub type FuncCall<F> = Rc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>)>;
 
 /// The extension points of `UCODE`: `CreateVarRef` and `CreateFuncCall`.
-pub trait Resolver<E> {
-    fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<E>>>;
-    fn create_func_call(&mut self, name: &str) -> Option<FuncCall<E>>;
+pub trait Resolver<F: EnvFamily> {
+    fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<F>>>;
+    fn create_func_call(&mut self, name: &str) -> Option<FuncCall<F>>;
+
+    fn has_geometry_dependent_functions(&self) -> bool {
+        false
+    }
 }
 
 /// Port of the `UCODE` base class: nothing resolves.
 pub struct NullResolver;
 
-impl<E> Resolver<E> for NullResolver {
-    fn create_var_ref(&mut self, _var: &str, _field: &str) -> Option<Box<dyn VarRef<E>>> {
+impl<F: EnvFamily> Resolver<F> for NullResolver {
+    fn create_var_ref(&mut self, _var: &str, _field: &str) -> Option<Box<dyn VarRef<F>>> {
         None
     }
 
-    fn create_func_call(&mut self, _name: &str) -> Option<FuncCall<E>> {
+    fn create_func_call(&mut self, _name: &str) -> Option<FuncCall<F>> {
         None
     }
 }
 
-pub struct Context<E> {
+pub struct Context<'a, F: EnvFamily> {
     stack: Vec<Rc<Value>>,
     error_callback: Option<ErrorCallback>,
-    pub env: E,
+    thrown: bool,
+    pub env: F::Env<'a>,
 }
 
-impl<E> Context<E> {
-    pub fn new(env: E) -> Context<E> {
-        Context { stack: Vec::new(), error_callback: None, env }
+impl<'a, F: EnvFamily> Context<'a, F> {
+    pub fn new(env: F::Env<'a>) -> Context<'a, F> {
+        Context { stack: Vec::new(), error_callback: None, thrown: false, env }
     }
 
     pub fn reset(&mut self) {
@@ -107,6 +124,11 @@ impl<E> Context<E> {
         self.error_callback.is_some()
     }
 
+    /// A C++ exception inside an operation: `UCODE::Run` stops and returns 0.
+    pub fn throw(&mut self) {
+        self.thrown = true;
+    }
+
     pub fn report_error(&mut self, message: &str) {
         if let Some(callback) = self.error_callback.as_mut() {
             callback(message, -1);
@@ -114,11 +136,11 @@ impl<E> Context<E> {
     }
 }
 
-pub struct Uop<E> {
+pub struct Uop<F: EnvFamily> {
     op: i32,
     jump_target: i32,
-    func: Option<FuncCall<E>>,
-    vref: Option<Box<dyn VarRef<E>>>,
+    func: Option<FuncCall<F>>,
+    vref: Option<Box<dyn VarRef<F>>>,
     value: Option<Rc<Value>>,
 }
 
@@ -158,20 +180,20 @@ fn number_result(value: f64, units: EdaUnits) -> Rc<Value> {
     Rc::new(result)
 }
 
-impl<E> Uop<E> {
-    pub fn bare(op: i32) -> Uop<E> {
+impl<F: EnvFamily> Uop<F> {
+    pub fn bare(op: i32) -> Uop<F> {
         Uop { op, jump_target: -1, func: None, vref: None, value: None }
     }
 
-    pub fn with_value(op: i32, value: Value) -> Uop<E> {
+    pub fn with_value(op: i32, value: Value) -> Uop<F> {
         Uop { value: Some(Rc::new(value)), ..Uop::bare(op) }
     }
 
-    pub fn with_ref(op: i32, vref: Option<Box<dyn VarRef<E>>>) -> Uop<E> {
+    pub fn with_ref(op: i32, vref: Option<Box<dyn VarRef<F>>>) -> Uop<F> {
         Uop { vref, ..Uop::bare(op) }
     }
 
-    pub fn with_func(op: i32, func: Option<FuncCall<E>>, vref: Option<Box<dyn VarRef<E>>>) -> Uop<E> {
+    pub fn with_func(op: i32, func: Option<FuncCall<F>>, vref: Option<Box<dyn VarRef<F>>>) -> Uop<F> {
         Uop { func, vref, ..Uop::bare(op) }
     }
 
@@ -200,7 +222,7 @@ impl<E> Uop<E> {
     }
 
     /// Returns the next instruction index, or -1 to fall through.
-    pub fn exec(&self, ctx: &mut Context<E>) -> i32 {
+    pub fn exec(&self, ctx: &mut Context<'_, F>) -> i32 {
         match self.op {
             TR_OP_JZ => {
                 if ctx.top().as_double() == 0.0 {
@@ -298,18 +320,18 @@ impl<E> Uop<E> {
     }
 }
 
-pub struct Ucode<E> {
-    ops: Vec<Uop<E>>,
+pub struct Ucode<F: EnvFamily> {
+    ops: Vec<Uop<F>>,
     has_jumps: bool,
-    resolver: Box<dyn Resolver<E>>,
+    resolver: Box<dyn Resolver<F>>,
 }
 
-impl<E> Ucode<E> {
-    pub fn new(resolver: Box<dyn Resolver<E>>) -> Ucode<E> {
+impl<F: EnvFamily> Ucode<F> {
+    pub fn new(resolver: Box<dyn Resolver<F>>) -> Ucode<F> {
         Ucode { ops: Vec::new(), has_jumps: false, resolver }
     }
 
-    pub fn add_op(&mut self, uop: Uop<E>) {
+    pub fn add_op(&mut self, uop: Uop<F>) {
         self.ops.push(uop);
     }
 
@@ -321,27 +343,27 @@ impl<E> Ucode<E> {
         self.ops.len() as i32
     }
 
-    pub fn op_mut(&mut self, index: usize) -> &mut Uop<E> {
+    pub fn op_mut(&mut self, index: usize) -> &mut Uop<F> {
         &mut self.ops[index]
     }
 
-    pub fn ops(&self) -> &[Uop<E>] {
+    pub fn ops(&self) -> &[Uop<F>] {
         &self.ops
     }
 
-    pub fn resolver(&self) -> &dyn Resolver<E> {
+    pub fn resolver(&self) -> &dyn Resolver<F> {
         self.resolver.as_ref()
     }
 
-    pub fn resolver_mut(&mut self) -> &mut dyn Resolver<E> {
+    pub fn resolver_mut(&mut self) -> &mut dyn Resolver<F> {
         self.resolver.as_mut()
     }
 
-    pub fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<E>>> {
+    pub fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<F>>> {
         self.resolver.create_var_ref(var, field)
     }
 
-    pub fn create_func_call(&mut self, name: &str) -> Option<FuncCall<E>> {
+    pub fn create_func_call(&mut self, name: &str) -> Option<FuncCall<F>> {
         self.resolver.create_func_call(name)
     }
 
@@ -349,17 +371,19 @@ impl<E> Ucode<E> {
         self.ops.iter().map(|op| format!("{}\n", op.format())).collect()
     }
 
-    pub fn run(&self, ctx: &mut Context<E>) -> Rc<Value> {
-        if self.has_jumps {
-            let mut ip = 0usize;
-            while ip < self.ops.len() {
-                let next = self.ops[ip].exec(ctx);
+    pub fn run(&self, ctx: &mut Context<'_, F>) -> Rc<Value> {
+        ctx.thrown = false;
+        let mut ip = 0usize;
+        while ip < self.ops.len() {
+            let next = self.ops[ip].exec(ctx);
+            if ctx.thrown {
+                return Rc::new(Value::from_f64(0.0));
+            }
+            if self.has_jumps {
                 assert!(next < 0 || next as usize > ip, "short-circuit jump must go forward");
                 ip = if next < 0 { ip + 1 } else { next as usize };
-            }
-        } else {
-            for op in &self.ops {
-                op.exec(ctx);
+            } else {
+                ip += 1;
             }
         }
 

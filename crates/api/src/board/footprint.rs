@@ -4,7 +4,7 @@
 use kelvin_engine::pcb::footprint::{Footprint, LibId, Model3d, UnitInfo};
 use kelvin_engine::pcb::footprint_variant::FootprintVariant;
 use kelvin_engine::pcb::layer::{Lset, F_CU, UNDEFINED_LAYER};
-use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp};
+use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp, ZoneLayerOverride};
 use kelvin_engine::pcb::text::{Field, FieldId, Text};
 
 use super::graphics::{pack_field, unpack_field};
@@ -138,7 +138,7 @@ pub fn unpack_pad(msg: &bt::Pad, mut pad: Pad, nets: &mut Nets) -> Pad {
         Some(teardrop) => unpack_teardrop(&mut pad.teardrop, teardrop),
         None => pad.teardrop.enabled = false,
     }
-    pad.zone_layer_overrides.clear();
+    pad.zone_layer_overrides.values_mut().for_each(|value| *value = ZoneLayerOverride::None);
     unpack_zone_layer_overrides(&mut pad.zone_layer_overrides, &msg.zone_layer_overrides);
     pad
 }

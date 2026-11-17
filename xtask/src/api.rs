@@ -195,13 +195,15 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let started = Instant::now();
         eprintln!("{name}: round trip");
         round_trip_board(&mut tally, &name, board);
+        drop(engine);
         let api = ApiServer::new(Engine::open(&copy).expect("the copy opened once"));
         let (token, board_uuid) = (api.token().to_string(), api.board_uuid().expect("a board has a handler"));
+        let snapshot = Snapshot::of(&api.engine);
         *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
         eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
-        run_script(&mut tally, &mut client, &name, &engine, board_uuid, &token);
+        run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
-        run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &engine, board_uuid, &token);
+        run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
@@ -367,8 +369,30 @@ const SCRIPT_TYPES: [KicadT; 15] = [
     KicadT::PcbPoint,
 ];
 
-fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, engine: &Engine, board_uuid: Kiid, token: &str) {
-    let (path, board) = engine.design().board.as_ref().expect("the script runs on a board");
+/// The served board as the server loaded it. A pad without a uuid in its file gets a new one at each load, so the
+/// expected responses are made from the server's own load.
+struct Snapshot {
+    path: PathBuf,
+    board: Board,
+    project_name: String,
+    dir: PathBuf,
+    render: String,
+}
+
+impl Snapshot {
+    fn of(engine: &Engine) -> Snapshot {
+        let (path, board) = engine.design().board.clone().expect("the server holds a board");
+        let project_name = match &engine.project {
+            Some(project) => project.name.clone(),
+            None => path.file_stem().expect("a board file").to_string_lossy().into_owned(),
+        };
+        let render = engine.design().render(DocId::Board);
+        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), render }
+    }
+}
+
+fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapshot: &Snapshot, board_uuid: Kiid, token: &str) {
+    let (path, board) = (&snapshot.path, &snapshot.board);
     let ctx = BoardCtx::new(board, board_uuid);
     let file_name = path.file_name().expect("a board file").to_string_lossy().into_owned();
     let document = ct::DocumentSpecifier {
@@ -386,12 +410,9 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, engine:
     send("GetVersion", request("", &cmd::GetVersion {}), ok(token, &version));
     send("Ping", request(token, &cmd::Ping {}), ok(token, &()));
 
-    let project_name = match &engine.project {
-        Some(project) => project.name.clone(),
-        None => path.file_stem().expect("a board file").to_string_lossy().into_owned(),
-    };
-    let directory = format!("{}{}", engine.design().dir.display(), std::path::MAIN_SEPARATOR);
-    let open = ct::DocumentSpecifier { project: Some(ct::ProjectSpecifier { name: project_name, path: directory }), ..document.clone() };
+    let directory = format!("{}{}", snapshot.dir.display(), std::path::MAIN_SEPARATOR);
+    let project = ct::ProjectSpecifier { name: snapshot.project_name.clone(), path: directory };
+    let open = ct::DocumentSpecifier { project: Some(project), ..document.clone() };
     let documents = cmd::GetOpenDocuments { r#type: ct::DocumentType::DoctypePcb as i32 };
     send("GetOpenDocuments", request("", &documents), ok(token, &cmd::GetOpenDocumentsResponse { documents: vec![open] }));
 
@@ -540,11 +561,11 @@ fn run_commit_script(
     socket: &Path,
     shared: &Mutex<Option<ApiServer>>,
     name: &str,
-    engine: &Engine,
+    snapshot: &Snapshot,
     board_uuid: Kiid,
     token: &str,
 ) {
-    let (path, board) = engine.design().board.as_ref().expect("the script runs on a board");
+    let (path, board) = (&snapshot.path, &snapshot.board);
     let ctx = BoardCtx::new(board, board_uuid);
     let file_name = path.file_name().expect("a board file").to_string_lossy().into_owned();
     let document = ct::DocumentSpecifier {
@@ -554,7 +575,7 @@ fn run_commit_script(
     };
     let header = Some(ct::ItemHeader { document: Some(document), container: None, field_mask: None });
     let mut session = Session { client, socket, name, token, header: header.clone() };
-    let original = engine.design().render(DocId::Board);
+    let original = snapshot.render.clone();
     let saved = || with_server(shared, |api| api.engine.design().render(DocId::Board));
 
     let none = error(token, ApiStatusCode::AsBadRequest, "the client api-compare does not has a commit in progress");

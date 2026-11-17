@@ -66,12 +66,12 @@ pub fn plot_lib_symbol(plotter: &mut dyn Plotter, plot: &LibPlot, background: bo
             LibItem::Shape(shape) => plot_shape(plotter, shape, background, ctx, &frame, plot.body_style),
             LibItem::Text(text) => {
                 if !text.private {
-                    plot_lib_text(plotter, text, background, &frame, plot.symbol, ctx)
+                    plot_lib_text(plotter, text, background, &frame, plot.symbol, plot.lib, ctx)
                 }
             }
             LibItem::TextBox(text_box) => {
                 if !text_box.private {
-                    plot_lib_text_box(plotter, text_box, background, &frame, plot.symbol, ctx)
+                    plot_lib_text_box(plotter, text_box, background, &frame, plot.symbol, plot.lib, ctx)
                 }
             }
             LibItem::Pin(pin) => {

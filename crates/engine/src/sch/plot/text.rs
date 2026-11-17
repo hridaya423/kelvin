@@ -9,6 +9,7 @@ use crate::geom::util::ki_round;
 use crate::plot::Plotter;
 use crate::sch::common::{EdaText, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::items::Table;
+use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::text::{Text, TextBox, TextBoxLayer};
@@ -70,16 +71,18 @@ pub fn plot_text(plotter: &mut dyn Plotter, text: &Text, background: bool, ctx: 
     }
 }
 
-/// The text of a body item, resolved as `SCH_SYMBOL::Plot` does through a dummy field of the symbol.
-fn body_text(raw: &str, symbol: Option<&Symbol>, ctx: &PlotContext) -> String {
+/// The text of a body item, resolved as `SCH_SYMBOL::Plot` does through a dummy field of the symbol, or through the
+/// library symbol `lib` when no schematic symbol owns it.
+fn body_text(raw: &str, symbol: Option<&Symbol>, lib: &LibSymbol, ctx: &PlotContext) -> String {
     match symbol {
         Some(symbol) => ctx.text_shown_text(raw, Some(symbol)),
-        None => crate::font::strings::unescape_string(raw),
+        None => ctx.lib_text_shown_text(raw, lib),
     }
 }
 
 /// `SCH_TEXT::Plot` of a text in a library symbol (`LAYER_DEVICE`).
-pub fn plot_lib_text(plotter: &mut dyn Plotter, text: &Text, background: bool, frame: &Frame, symbol: Option<&Symbol>, ctx: &PlotContext) {
+#[allow(clippy::too_many_arguments)]
+pub fn plot_lib_text(plotter: &mut dyn Plotter, text: &Text, background: bool, frame: &Frame, symbol: Option<&Symbol>, lib: &LibSymbol, ctx: &PlotContext) {
     if background || text.private {
         return;
     }
@@ -126,7 +129,7 @@ pub fn plot_lib_text(plotter: &mut dyn Plotter, text: &Text, background: bool, f
             other => other,
         };
     }
-    let shown = body_text(&text.text.text, symbol, ctx);
+    let shown = body_text(&text.text.text, symbol, lib, ctx);
     let lines = wx_string_split(&shown, '\n');
     let mut line_pos = frame.point(text.text.pos);
     let metrics = crate::font::Metrics::DEFAULT;
@@ -273,8 +276,17 @@ pub fn plot_text_box(plotter: &mut dyn Plotter, text_box: &TextBox, background: 
 }
 
 /// A text box in a library symbol.
-pub fn plot_lib_text_box(plotter: &mut dyn Plotter, text_box: &TextBox, background: bool, frame: &Frame, symbol: Option<&Symbol>, ctx: &PlotContext) {
-    let resolved = body_text(&text_box.text.text, symbol, ctx);
+#[allow(clippy::too_many_arguments)]
+pub fn plot_lib_text_box(
+    plotter: &mut dyn Plotter,
+    text_box: &TextBox,
+    background: bool,
+    frame: &Frame,
+    symbol: Option<&Symbol>,
+    lib: &LibSymbol,
+    ctx: &PlotContext,
+) {
+    let resolved = body_text(&text_box.text.text, symbol, lib, ctx);
     plot_text_box_in(plotter, text_box, background, frame, 0, &resolved, ctx);
 }
 

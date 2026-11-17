@@ -500,6 +500,16 @@ impl PlotContext<'_> {
         restore_escaped_markers(&text)
     }
 
+    /// `SCH_TEXT::GetShownText` of a text whose parent is a library symbol outside a schematic.
+    pub fn lib_text_shown_text(&self, raw: &str, lib: &LibSymbol) -> String {
+        let mut text = unescape_string(raw);
+        if has_text_vars(&text) {
+            let resolver = |token: &mut String| -> bool { self.resolve_lib_symbol_token(lib, token, 1) };
+            text = self.resolve_text(&text, &resolver, 0);
+        }
+        restore_escaped_markers(&text)
+    }
+
     /// The symbol items on the current screen.
     pub fn symbols(&self) -> impl Iterator<Item = &Symbol> {
         self.screen().items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })

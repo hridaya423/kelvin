@@ -14,7 +14,7 @@ use crate::geom::{V2, V2L};
 use crate::sch::common::{EdaText, FillType};
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind};
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind, normalize_degrees};
 use crate::sch::sheet::Sheet;
@@ -244,7 +244,9 @@ fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
         PinOrientation::Right => {}
     }
     bbox.move_by(pin.position);
-    bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * TARGET_PIN_RADIUS as i64, 2 * TARGET_PIN_RADIUS as i64)));
+    if !matches!(pin.kind, PinType::Nc | PinType::Nic) {
+        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * TARGET_PIN_RADIUS as i64, 2 * TARGET_PIN_RADIUS as i64)));
+    }
     bbox.normalize();
     bbox.inflate(1, 1);
     bbox
@@ -317,10 +319,7 @@ pub fn lib_unit_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ignore_hidden_
         }
         let item_bbox = match item {
             LibItem::Shape(shape) => shape_bbox(shape),
-            LibItem::Text(text) => {
-                let shown = crate::font::strings::unescape_string(&text.text.text);
-                text_bbox(&text.text, &shown, ctx, &Metrics::DEFAULT)
-            }
+            LibItem::Text(text) => text_bbox(&text.text, &ctx.lib_text_shown_text(&text.text.text, lib), ctx, &Metrics::DEFAULT),
             LibItem::TextBox(text_box) => text_box_bbox(text_box),
             LibItem::Pin(pin) => pin_bbox(pin, Some((lib, font))),
         };

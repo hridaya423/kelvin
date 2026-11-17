@@ -84,7 +84,9 @@ enum Resaved {
     Same,
     /// KiCad's re-save differs from the saved file only in line order, and equals what the port's own reader and
     /// writer make of the saved file: KiCad numbers nets in the order they first appear in the file and writes tracks
-    /// sorted by net code, so a reload after a delete can reorder tracks.
+    /// sorted by net code, so a reload after a delete can reorder tracks. Or the two files differ only in where the
+    /// zones that KiCad writes without a uuid (teardrops) stand: each load gives such a zone a new uuid, and zones are
+    /// written sorted by uuid.
     ReloadOrder,
     Different(String),
 }
@@ -100,9 +102,31 @@ fn reload_order(saved: &str, theirs: &str) -> bool {
         && kelvin_engine::pcb::parse_board(saved).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs)
 }
 
+/// The top-level blocks of a board file, each from a line that opens with one tab and a parenthesis, and the zones
+/// without a uuid line apart, sorted.
+fn uuidless_zones_apart(text: &str) -> (Vec<String>, Vec<String>) {
+    let mut blocks: Vec<String> = Vec::new();
+    for line in text.split('
+') {
+        match blocks.last_mut() {
+            Some(block) if !line.starts_with("	(") => {
+                block.push('
+');
+                block.push_str(line);
+            }
+            _ => blocks.push(line.to_string()),
+        }
+    }
+    let (mut loose, kept): (Vec<String>, Vec<String>) =
+        blocks.into_iter().partition(|block| block.starts_with("	(zone") && !block.contains("
+		(uuid "));
+    loose.sort_unstable();
+    (kept, loose)
+}
+
 /// Writes the engine's board over `board`; with `drc`, the differences between the engine's unconnected edges and the
 /// `unconnected_items` of `kicad-cli pcb drc` on that file; then how `kicad-cli pcb upgrade --force` writes the file.
-fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<String>, String>>, Result<Resaved, String>) {
+fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<String>, usize), String>>, Result<Resaved, String>) {
     let text = engine.design().render(DocId::Board);
     if let Err(e) = fs::write(board, &text) {
         return (None, Err(e.to_string()));
@@ -118,8 +142,16 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<S
             return Ok(Vec::new());
         }
         let design = engine.design();
+        let expected = expected_edges(&oracle);
         let (ours, anchors) = edges_of(design.pcb(), design.connectivity().expect("a board has connectivity"));
-        Ok(differences(&expected_edges(&oracle), &ours, &anchors).0)
+        let kept = differences(&expected, &ours, &anchors).0;
+        if kept.is_empty() {
+            return Ok((kept, 0));
+        }
+        let mut board = design.pcb().clone();
+        let fresh = ConnectivityData::build(&mut board);
+        let (fresh_ours, fresh_anchors) = edges_of(&board, &fresh);
+        Ok((kept, differences(&expected, &fresh_ours, &fresh_anchors).0.len()))
     });
     let mut command = kicad_cli();
     command.args(["pcb", "upgrade", "--force"]).arg(board);
@@ -127,7 +159,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<S
         let known: HashSet<&str> = uuids(&text).collect();
         let theirs = mask_new_uuids(&theirs, &known);
         let Some(difference) = first_line_difference(&theirs, &text) else { return Resaved::Same };
-        if reload_order(&text, &theirs) {
+        if reload_order(&text, &theirs) || uuidless_zones_apart(&text) == uuidless_zones_apart(&theirs) {
             return Resaved::ReloadOrder;
         }
         let _ = fs::write(board.with_extension("kicad"), &theirs);
@@ -245,8 +277,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             let name = format!("{relative} #{number}");
             let (unconnected, upgraded) = check_saved(&engine, &board, number % drc_every == 0);
             match unconnected {
-                Some(Ok(lines)) if lines.is_empty() => tally.unconnected_equal += 1,
-                Some(Ok(lines)) => tally.unconnected_different.push(format!("{name}: {} differences, first {}; {sequence:?}", lines.len(), lines[0])),
+                Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
+                Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(
+                    "{name}: {} differences ({fresh} for a fresh build of the saved board), first {}; {sequence:?}",
+                    lines.len(),
+                    lines[0]
+                )),
                 Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}")),
                 None => {}
             }

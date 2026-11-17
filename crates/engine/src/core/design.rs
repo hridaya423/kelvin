@@ -340,6 +340,16 @@ impl Design {
         Some(std::mem::take(&mut data.algo.net_changes))
     }
 
+    /// `RecalculateRatsnest` after an undo, a redo, or a revert. They give back nets that the board held before, so
+    /// no net changes: neither propagation nor the net that a via takes from a zone.
+    pub(super) fn refresh_board(&mut self) {
+        if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board)) {
+            data.algo.keep_nets = true;
+            data.recalculate_ratsnest(board);
+            data.algo.keep_nets = false;
+        }
+    }
+
     pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Item) {
         let list = item.list();
         match (doc, item) {

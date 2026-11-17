@@ -37,6 +37,7 @@ pub struct ConnectivityAlgo {
     pub conn_clusters: Vec<CnCluster>,
     pub ratsnest_clusters: Vec<CnCluster>,
     pub net_changes: Vec<(ItemRef, i32)>,
+    pub keep_nets: bool,
     dirty_nets: Vec<bool>,
     next_cluster_serial: u64,
 }
@@ -254,7 +255,7 @@ impl ConnectivityAlgo {
                     let parent = items[cn_item].parent;
                     let existing = board.item_net(parent);
                     let keep_existing = deferred[it..group_end].iter().any(|e| e.1 == existing);
-                    if !keep_existing {
+                    if !keep_existing && !self.keep_nets {
                         let best = deferred[it..group_end].iter().map(|e| e.1).min().unwrap_or(i32::MAX);
                         self.net_changes.push((parent, existing));
                         self.set_parent_net(board, parent, best);
@@ -460,7 +461,7 @@ impl ConnectivityAlgo {
                 }
                 let parent = item.parent;
                 let net = item.net();
-                if net != cluster.origin_net() {
+                if net != cluster.origin_net() && !self.keep_nets {
                     self.mark_net_as_dirty(net);
                     self.mark_net_as_dirty(cluster.origin_net());
                     self.net_changes.push((parent, net));

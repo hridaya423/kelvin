@@ -261,11 +261,13 @@ fn lib_name(item: &Item) -> Option<String> {
 /// `PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last to the first
 /// and each turns into its inverse, so the returned list undoes this call in the same way.
 pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picker>) -> Vec<Picker> {
-    let mut inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
+    let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }
-    super::pcb_commit::recalculate(design, &mut inverted);
+    if inverted.iter().any(|picker| picker.doc() == DocId::Board) {
+        design.refresh_board();
+    }
     inverted
 }
 

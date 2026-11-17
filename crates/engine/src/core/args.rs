@@ -9,6 +9,7 @@ pub enum ArgKind {
     Id,
     Ids,
     Text,
+    Texts,
     Integer,
     Box,
     Json,
@@ -48,6 +49,7 @@ enum ArgValue {
     Id(Kiid),
     Ids(Vec<Kiid>),
     Text(String),
+    Texts(Vec<String>),
     Integer(i64),
     Box([i64; 4]),
     Json(Value),
@@ -115,6 +117,15 @@ impl Args {
         }
     }
 
+    /// The strings of a list argument; empty when the argument is absent.
+    pub fn texts(&self, name: &str) -> &[String] {
+        match self.get(name) {
+            Some(ArgValue::Texts(texts)) => texts,
+            None => &[],
+            other => panic!("argument `{name}` is {other:?}, not a list of text"),
+        }
+    }
+
     pub fn int(&self, name: &str) -> i64 {
         match self.get(name) {
             Some(ArgValue::Integer(value)) => *value,
@@ -164,6 +175,11 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             }
             Ok(ArgValue::Text(text.to_string()))
         }
+        ArgKind::Texts => {
+            let list = value.as_array().ok_or_else(|| format!("expected an array of strings, found {value}"))?;
+            let text = |value: &Value| value.as_str().map(str::to_string).ok_or_else(|| format!("expected a string, found {value}"));
+            list.iter().map(text).collect::<Result<_, _>>().map(ArgValue::Texts)
+        }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
         ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
@@ -182,6 +198,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Id => json!({ "type": "string", "format": "uuid" }),
             ArgKind::Ids => json!({ "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 }),
             ArgKind::Text => json!({ "type": "string" }),
+            ArgKind::Texts => json!({ "type": "array", "items": { "type": "string" } }),
             ArgKind::Integer => json!({ "type": "integer" }),
             ArgKind::Json => json!({}),
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),

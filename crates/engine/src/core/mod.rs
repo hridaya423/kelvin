@@ -6,6 +6,7 @@ mod item_properties;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
+mod vcs;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
 pub use queries::{QUERIES, QueryDef, find_query};
+pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command};
 
 use commit::{Picker, diff, put_data_in_previous_state};
 
@@ -314,6 +316,12 @@ impl Engine {
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+        (def.run)(self, &Args::parse(def.args, args)?)
+    }
+
+    /// Runs a command of the Git repository of the project (`VCS_COMMANDS`). It changes the repository, not the design.
+    pub fn vcs_command(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        let def = find_vcs_command(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 

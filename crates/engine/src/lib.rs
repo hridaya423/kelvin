@@ -19,3 +19,4 @@ pub mod sexpr;
 pub mod sim;
 pub mod specctra;
 pub mod text_eval;
+pub mod vcs;

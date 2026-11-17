@@ -100,7 +100,7 @@ pub static QUERIES: &[QueryDef] = &[
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
-    QUERIES.iter().find(|def| def.name == name)
+    QUERIES.iter().chain(super::vcs::VCS_QUERIES).find(|def| def.name == name)
 }
 
 /// A position in nanometres: schematic units are 100 nm, board units 1 nm.

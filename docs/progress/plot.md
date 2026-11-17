@@ -30,18 +30,27 @@ Branch `t3/implement-schematic-plotters`. Build directory `D:/kelvin/target-plot
 - CLI: `kelvin sch export svg|ps|dxf|pdf` runs the job (`crates/cli/src/cli/mod.rs::run`). HPGL returns ERR_ARGS with KiCad's
   message.
 - `xtask/src/plot.rs`: `cargo xtask plot-compare [format] [variant] [prefix]` for svg, ps, dxf, pdf.
+- The plot job loads through `sch::eeschema_helpers::load_schematic` (the `LoadSchematic` fix-ups, `RepairPageNumbers`) and
+  builds each plot function's `sheetList` (`job.rs::sheet_list`): `SortByHierarchicalPageNumbers` for PDF; page order for SVG,
+  PS and DXF; without `plot_all` (that is, with `--pages`) SVG, PS and DXF plot only the current sheet, the first top-level
+  sheet, as `kicad-cli` does.
 - Text and text-box hyperlinks in PDF. Labels and sheet pins set their pen width in both plot passes, as KiCad does.
 
 ## Gate numbers
 
-`demos/` (34 roots), `nosheet` variant, at 58e34b7. SVG, PS and DXF count pages (152); PDF counts files (one per root).
+`demos/` (34 roots), `nosheet` variant, at 8c08b17. SVG, PS and DXF count pages (152); PDF counts files (one per root).
 
-| Format | Equal | Streams | Order | Different |
-| --- | --- | --- | --- | --- |
-| SVG | 37 | - | 88 | 27 |
-| PS | 39 | - | 104 | 9 |
-| DXF | 39 | - | 75 | 38 |
-| PDF | 0 | 23 | 0 | 11 |
+| Format | Equal | Pixels | Outline | Streams | Order | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | 40 | 2 | 7 | - | 103 | 0 |
+| PS | 42 | - | - | - | 103 | 7 |
+| DXF | 42 | - | - | - | 72 | 38 |
+| PDF | 0 | - | - | 23 | - | 11 |
+
+The 7 PS `Different` pages are the 7 cm5 outline-font pages (PS has no outline class). The 38 DXF `Different` pages differ in
+the layer of some entities: DXF picks the layer from the current colour, so a changed plot order changes it (vme-wren 13,
+jetson 11, cm5 7, royalblue 4, tiny_tapeout 2, openair 1). The 11 PDF `Different` files are the 10 roots with SVG `Order`
+pages and cm5. So every non-equal page reduces to plot order, outline fonts, or the PDF net menus.
 
 Classes: `Equal` after dropping CR, date, version and path lines; `Order`: the same multiset of drawing elements in another
 order; `Different`: element counts only in KiCad / only in Kelvin and the first differing line.
@@ -51,10 +60,11 @@ masked, cross-reference table and trailer dropped. `Equal` needs the whole dump 
 contents, Type3 glyph procedures, images) equal in order, while annotation objects differ. All 23 `Streams` files differ only
 by the wire and label net menus (`Net = ...`, `Resolved netclass = ...`), which need connectivity.
 
-SVG at 5fd0877 (after the base64 fix): Equal 37, Pixels 2, Outline 7, Order 106, Different 0. `Pixels`: every element equal
+`Pixels`: every element equal
 except embedded PNGs whose decoded pixels are equal (interf_u, v_i_sources). `Outline`: only outline-font glyph paths differ, by
 numbers only (all 7 in cm5; largest coordinate difference 0.0103 to 0.0135 mm). KiCad's `base64::encode` writes no `=` padding;
-Kelvin now does the same, which moved the jetson, tiny_tapeout and vme-fpga image pages from `Different` to `Order`.
+Kelvin now does the same, which moved the jetson, tiny_tapeout and vme-fpga image pages from `Different` to `Order`. Loading
+through `eeschema_helpers::load_schematic` (with `RepairPageNumbers`) fixed the cm5 PCIe-M2 and two vme-wren page numbers.
 
 Netlist gate after the load-order change (at c4bb3df + visibility fix): `netlist-compare kicadsexpr` 227 equal, 12 different,
 2 KiCad failed (241). On `dev` it was 209 equal, 30 different. Remaining 12: 8 legacy Spice fields (`MigrateSimModels`, not
@@ -65,17 +75,17 @@ reproducible). `sch-roundtrip`: 689 identical, 0 different.
 
 ## Remaining
 
-- PDF gate in `xtask/src/plot.rs`: object structure and decompressed streams; normalise `/Length`, xref offsets, CreationDate.
-  Oracle: `gen.sh pdf nosheet demos/`.
-- Re-measure DXF after the handle fix; investigate DXF `Different`.
-- R-tree order: remaining causes of `Order` (load-time bounding boxes of fields that resolve through the current sheet,
-  `RecomputeIntersheetRefs` re-inserting root global labels, `RecalculateConnections( GLOBAL_CLEANUP )` wire merges and
-  junctions). Any bounding-box mismatch changes the tree shape.
-- PDF hooks still missing: the intersheet-references field menu (needs `RecomputeIntersheetRefs`), wire, bus and label net
-  menus (need the connection graph in the plot context; all 23 PDF `Streams` files differ only by these).
-- Hop-overs, hatch fills, the local power icon, operating-point and net-name text variables, embedded fonts.
-- `sym export svg` (10 most-used stock libraries). KiCad's plot unit tests. A Gerber oracle comes with the board-plot stream.
-- Default and B&W variants per format; a PNG pixel class; an outline-font class with the largest coordinate difference.
+- Plot order (`Order`: SVG 103 pages, PS 103, DXF 72 plus the 38 DXF layer pages, all 10 PDF files of those roots): the
+  R-tree that KiCad iterates has another shape. By root (SVG pages): vme-wren 62, jetson 15, video 7, royalblue 5,
+  multichannel 4, openair 3, complex_hierarchy 2, kit-dev-coldfire 2, tiny_tapeout 2, pic_programmer 1.
+- Outline fonts (7 cm5 pages): glyph coordinates differ by up to 0.0135 mm; the outline-font stream owns the glyph outlines.
+- PDF net menus (all 23 `Streams` files): the wire, bus and label menus need the connection graph in the plot context.
+- The intersheet-references field menu (needs `RecomputeIntersheetRefs`; intersheet refs are hidden in the demos).
+- Hop-overs and hatch fills: not ported. If ported, the geometry goes into shared code under `crates/engine/src/sch/`, so
+  that the canvas scene can call it. The local power icon, operating-point and net-name text variables, embedded fonts.
+- `sym export svg` (10 most-used stock libraries). KiCad's plot unit tests. A Gerber oracle comes with the board-plot stream
+  (the Gerber plotter is ported, with unit tests).
+- Default and B&W variants per format.
 
 ## Oracle
 

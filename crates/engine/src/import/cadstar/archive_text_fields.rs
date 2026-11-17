@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 common/io/cadstar/cadstar_archive_parser.cpp (text fields).
 
-use super::archive::*;
 use super::archive_parser::*;
 
 const TXT_TOKENS: [(TextFieldName, &str); 20] = [

@@ -6,7 +6,6 @@ use super::archive::*;
 use super::archive_items::*;
 use super::archive_parser::*;
 use super::pcb_dimension::Dimension;
-use super::pcb_parser::{LayerType, PadShapeType};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PadSide {

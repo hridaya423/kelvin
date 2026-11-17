@@ -2,6 +2,7 @@
 // eeschema/sim/simulator_frame_ui.cpp (rebuildSignalsList, sortSignals, vectorNameFromSignalName, updateTrace,
 // getXAxisType, getNoiseSource, and the reports of OnSimRefresh), without the window.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::sch::common::unescape_string;
@@ -18,6 +19,9 @@ use crate::sim::spice_value::SpiceValue;
 use crate::sim::value;
 
 use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_command, sch_text_sim_command, vector_to_signal};
+use super::measure::{
+    RunExtras, fourier_command, measure_commands, measurement_result_name, parse_measurement, tuner_commands, user_signal_commands,
+};
 use super::ngspice::{CompatibilityMode, Ngspice, Session, SimResults};
 use super::{SimType, is_plottable, trace};
 
@@ -32,6 +36,10 @@ pub struct Simulation {
     pub results: SimResults,
     /// The integrated noise values that a noise analysis reports, by vector.
     pub integrated_noise: Vec<(String, f64)>,
+    /// The result of each measurement row, if ngspice gave one.
+    pub measurements: Vec<Option<f64>>,
+    /// The tuners that could not be applied.
+    pub tuner_messages: Vec<String>,
 }
 
 /// One trace: x and y values with KiCad's trace type, and the sweep shape of a two-source DC sweep.
@@ -66,9 +74,18 @@ pub fn project_compatibility_mode(netlist: &Netlist) -> CompatibilityMode {
         .unwrap_or(CompatibilityMode::LtPspice)
 }
 
-/// `SIMULATOR_FRAME::LoadSimulator` and `StartSimulation`: exports the circuit with `command` (the schematic's
-/// simulation directives when empty) and runs it. An FFT command runs on the transient analysis of the schematic.
-pub fn simulate(netlist: &Netlist, ngspice: &Ngspice, command: &str, options: u32, timeout: Option<Duration>) -> Result<Simulation, SimError> {
+/// `SIMULATOR_FRAME::LoadSimulator` and `StartSimulation`, with `OnSimUpdate` (the tuners) before the run and the
+/// final `OnSimRefresh` (user-defined signals, measurements) after it: exports the circuit with `command` (the
+/// schematic's simulation directives when empty) and runs it. An FFT command runs on the transient analysis of the
+/// schematic. A noise analysis measures on its spectral-density plot, as KiCad does after `setplot noise<N-1>`.
+pub fn simulate(
+    netlist: &Netlist,
+    ngspice: &Ngspice,
+    command: &str,
+    options: u32,
+    extras: &RunExtras,
+    timeout: Option<Duration>,
+) -> Result<Simulation, SimError> {
     let mut exporter = SpiceExporter::new(netlist, false);
     let sch_command = sch_text_sim_command(&mut exporter);
     let command = if command.trim().is_empty() { sch_command.clone() } else { command.to_string() };
@@ -88,17 +105,35 @@ pub fn simulate(netlist: &Netlist, ngspice: &Ngspice, command: &str, options: u3
     if exporter.reporter.has_error() {
         return Err(SimError(format!("Errors during netlist generation.\n{}", exporter.reporter.text())));
     }
-    let mut session = Session {
+    let mut after_load = Vec::new();
+    if options & OPTION_SAVE_ALL_EVENTS == 0 {
+        after_load = vec!["echo Command: esave none".to_string(), "esave none".to_string()];
+    }
+    let (tuner_commands, tuner_messages) = tuner_commands(&exporter, &extras.tuners);
+    after_load.extend(tuner_commands);
+    let mut after_run = after_run;
+    after_run.extend(user_signal_commands(&extras.user_defined_signals, &net_names(&exporter, sim_type, options)));
+    let measured = is_plottable(sim_type) && extras.measurements.iter().any(|text| !text.is_empty());
+    if measured {
+        if sim_type == SimType::Noise {
+            after_run.push("setplot previous".to_string());
+        }
+        for (row, text) in extras.measurements.iter().enumerate().filter(|(_, text)| !text.is_empty()) {
+            after_run.extend(measure_commands(sim_type, row, &parse_measurement(sim_type, text).0));
+        }
+        if sim_type == SimType::Noise {
+            after_run.push("setplot next".to_string());
+        }
+    }
+    after_run.extend(extras.fourier.iter().map(|(signal, fundamental)| fourier_command(signal, fundamental)));
+    let session = Session {
         before: project_compatibility_mode(netlist).setting_commands(),
         netlist: text.clone(),
+        after_load,
         after_run,
         input_dir: Some(netlist.loaded.project_dir.clone()),
         timeout,
-        ..Session::default()
     };
-    if options & OPTION_SAVE_ALL_EVENTS == 0 {
-        session.after_load = vec!["echo Command: esave none".to_string(), "esave none".to_string()];
-    }
     let mut results = ngspice.run(&session)?;
     let mut integrated_noise = Vec::new();
     if sim_type == SimType::Noise {
@@ -110,8 +145,32 @@ pub fn simulate(netlist: &Netlist, ngspice: &Ngspice, command: &str, options: u3
             results.current_plot = format!("noise{}", number - 1);
         }
     }
+    let measurements = extras
+        .measurements
+        .iter()
+        .enumerate()
+        .map(|(row, text)| {
+            let result = results.get_gain_vector(&measurement_result_name(row), None).first().copied();
+            result.filter(|_| measured && !text.is_empty())
+        })
+        .collect();
     let signals = signals(&exporter, sim_type, options);
-    Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise })
+    Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise, measurements, tuner_messages })
+}
+
+/// The net names of `rebuildSignalsList` (`m_netnames`), which `applyUserDefinedSignals` quotes.
+fn net_names(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {
+    let sim_type = if sim_type == SimType::Unknown { SimType::Tran } else { sim_type };
+    if options & OPTION_SAVE_ALL_VOLTAGES == 0 || !matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac | SimType::Fft) {
+        return Vec::new();
+    }
+    let unconnected = "unconnected-(".replace('(', "_");
+    exporter
+        .nets()
+        .iter()
+        .map(|net| convert_to_spice_markup(&unescape_string(net)))
+        .filter(|net_name| net_name != "GND" && net_name != "0" && !net_name.starts_with(&unconnected))
+        .collect()
 }
 
 /// `sortSignals`: voltages first, then natural order without case.
@@ -128,7 +187,6 @@ pub fn sort_signals(signals: &mut [String]) {
 /// `SIMULATOR_FRAME_UI::rebuildSignalsList`.
 pub fn signals(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {
     let sim_type = if sim_type == SimType::Unknown { SimType::Tran } else { sim_type };
-    let unconnected = "unconnected-(".replace('(', "_");
     let mut signals = Vec::new();
     let mut add_signal = |name: String| match sim_type {
         SimType::Ac => {
@@ -141,14 +199,8 @@ pub fn signals(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec
         }
         _ => signals.push(name),
     };
-    if options & OPTION_SAVE_ALL_VOLTAGES != 0 && matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac | SimType::Fft) {
-        for net in exporter.nets() {
-            let net_name = convert_to_spice_markup(&unescape_string(net));
-            if net_name == "GND" || net_name == "0" || net_name.starts_with(&unconnected) {
-                continue;
-            }
-            add_signal(format!("V({net_name})"));
-        }
+    for net_name in net_names(exporter, sim_type, options) {
+        add_signal(format!("V({net_name})"));
     }
     if options & OPTION_SAVE_ALL_CURRENTS != 0 && matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac) {
         for (item, model) in exporter.items() {
@@ -212,8 +264,20 @@ pub fn noise_source(command: &str) -> String {
     parse_noise_command(command).map(|noise| noise.source).unwrap_or_default()
 }
 
-/// `SIMULATOR_FRAME_UI::vectorNameFromSignalName` without user-defined signals: the vector and the trace type.
-pub fn vector_name_from_signal_name(signal: &str, sim_type: SimType, command: &str) -> (String, u32) {
+/// The `looksLikePower` lambda of `vectorNameFromSignalName`.
+fn looks_like_power(expression: &str) -> bool {
+    let upper = expression.to_uppercase();
+    upper.contains(":POWER") || (upper.contains('*') && upper.contains("V(") && upper.contains("I("))
+}
+
+/// `SIMULATOR_FRAME_UI::vectorNameFromSignalName`: the vector and the trace type. A user-defined signal is the
+/// vector `user<id>`.
+pub fn vector_name_from_signal_name(
+    signal: &str,
+    sim_type: SimType,
+    command: &str,
+    user_defined_signals: &BTreeMap<i32, String>,
+) -> (String, u32) {
     let mut trace_type = trace::UNKNOWN;
     if sim_type == SimType::Noise {
         trace_type = if noise_source(command).to_uppercase().starts_with('I') { trace::CURRENT } else { trace::VOLTAGE };
@@ -225,13 +289,21 @@ pub fn vector_name_from_signal_name(signal: &str, sim_type: SimType, command: &s
             _ => {}
         }
     }
+    let mut name = signal;
     let suffixes = [(" (amplitude)", trace::SP_AMP), (" (gain)", trace::AC_GAIN), (" (phase)", trace::AC_PHASE)];
-    for (candidate, bits) in suffixes {
-        if let Some(name) = signal.strip_suffix(candidate) {
-            return (name.to_string(), trace_type | bits);
+    if let Some((stripped, bits)) = suffixes.iter().find_map(|(candidate, bits)| name.strip_suffix(candidate).map(|stripped| (stripped, *bits))) {
+        name = stripped;
+        trace_type |= bits;
+    }
+    for (id, user_signal) in user_defined_signals {
+        if name == user_signal {
+            if looks_like_power(user_signal) {
+                trace_type = (trace_type & (trace::AC_GAIN | trace::AC_PHASE | trace::SP_AMP)) | trace::POWER;
+            }
+            return (super::workbook::vector_name_from_signal_id(*id), trace_type);
         }
     }
-    (signal.to_string(), trace_type)
+    (name.to_string(), trace_type)
 }
 
 /// `SIMULATOR_FRAME_UI::updateTrace` without multi-run data: the trace of `vector` in the current plot.

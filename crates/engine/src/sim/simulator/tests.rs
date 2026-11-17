@@ -132,3 +132,103 @@ fn parse_commands() {
 fn query_default_options_are_the_simulator_flags() {
     assert_eq!(super::queries::DEFAULT_OPTIONS.parse::<u32>(), Ok(crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS));
 }
+
+#[test]
+fn measurement_units_and_texts() {
+    use super::measure::{measurement_text, parse_measurement};
+    let cases = [
+        (SimType::Tran, "AVG V(/out) from=100m to=120m", "AVG V(/out) from=100m to=120m", Some("V")),
+        (SimType::Tran, "AVG P(R1)", "AVG R1:power", Some("W")),
+        (SimType::Tran, "INTEG P(R1)", "INTEG R1:power", Some("J")),
+        (SimType::Tran, "INTEG I(R1)", "INTEG I(R1)", Some("A.s")),
+        (SimType::Tran, "max_at v(out)", "max_at v(out)", Some("s")),
+        (SimType::Ac, "MAX_AT VDB(out)", "MAX_AT VDB(out)", Some("Hz")),
+        (SimType::Ac, "MAX VDB(out)", "MAX VDB(out)", Some("dB")),
+        (SimType::Noise, "INTEG V(x)", "INTEG V(x)", Some("V·Hz")),
+        (SimType::Dc, "INTEG V(x)", "INTEG V(x)", Some("V·?")),
+        (SimType::Tran, "MAX out", "MAX out", None),
+    ];
+    for (sim_type, text, command, units) in cases {
+        assert_eq!(parse_measurement(sim_type, text), (command.to_string(), units.map(str::to_string)), "{text}");
+    }
+    let format = crate::sim::spice_value::SpiceValueFormat::from_string("3~V");
+    assert_eq!(measurement_text(Some(0.5), &format), "500mV");
+    assert_eq!(measurement_text(None, &format), "?");
+}
+
+#[test]
+fn user_signal_net_names_are_quoted() {
+    use super::measure::quote_net_names;
+    let nets = ["/out".to_string(), "out".to_string()];
+    assert_eq!(quote_net_names("V(/out)*2", &nets[..1]), "V(\"/out\")*2");
+    assert_eq!(quote_net_names("V(out_2)-V(out)", &nets[1..]), "V(\"out_2\")-V(\"out\")");
+    assert_eq!(quote_net_names("V(in)", &nets), "V(in)");
+}
+
+#[test]
+fn legacy_workbook_loads_and_saves_as_json() {
+    use super::workbook::Workbook;
+    let legacy = "version 5\n1\n9\n.tran 1u 10m\n2\n257\nV(/out)\nrgb(55, 126, 184)|cursor1=0.001:3~s:3~V|dottedSecondary\n0\n$LEGEND\n10 20\n1\nAVG V(/out)\n2~V\n1\nV(/out)*2\n.tran 1u 10m\n";
+    let mut workbook = Workbook::default();
+    workbook.load(legacy).unwrap();
+    let tab = &workbook.tabs[0];
+    assert_eq!(tab.sim_command, ".tran 1u 10m\n");
+    let plot = tab.plot.as_ref().unwrap();
+    assert_eq!(plot.traces.keys().collect::<Vec<_>>(), ["V(/out)1"]);
+    assert_eq!(plot.traces["V(/out)1"].cursors.get(&1), Some(&0.001));
+    assert!(plot.dotted_secondary && plot.legend_shown && plot.grid_shown);
+    assert_eq!(plot.legend_position, (10, 20));
+    let saved = workbook.save();
+    let expected = r#"{
+  "custom_cursors": 2,
+  "last_sch_text_sim_command": ".tran 1u 10m",
+  "tabs": [
+    {
+      "analysis": "TRAN",
+      "commands": [
+        ".tran 1u 10m\n"
+      ],
+      "dottedSecondary": true,
+      "legend": {
+        "x": 10,
+        "y": 20
+      },
+      "margins": {
+        "bottom": 45,
+        "left": 70,
+        "right": 70,
+        "top": 30
+      },
+      "measurements": [
+        {
+          "expr": "AVG V(/out)",
+          "format": "2~V"
+        }
+      ],
+      "showGrid": true,
+      "traces": [
+        {
+          "color": "rgb(55, 126, 184)",
+          "cursor1": {
+            "position": 0.001,
+            "x_format": "3~s",
+            "y_format": "3~V"
+          },
+          "cursorD": {
+            "x_format": "3~s",
+            "y_format": "3~V"
+          },
+          "signal": "V(/out)",
+          "trace_type": 257
+        }
+      ]
+    }
+  ],
+  "user_defined_signals": [
+    "V(/out)*2"
+  ],
+  "version": 7
+}
+"#;
+    assert_eq!(saved, expected);
+}

@@ -5,6 +5,7 @@ use std::time::Duration;
 use kelvin_engine::sch::netlist::spice::OPTION_DEFAULT_FLAGS;
 use kelvin_engine::sch::netlist::with_netlist;
 use kelvin_engine::sim::simulator::frame::{Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
+use kelvin_engine::sim::simulator::measure::RunExtras;
 use kelvin_engine::sim::simulator::ngspice::Ngspice;
 use kelvin_engine::sim::simulator::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use kelvin_engine::sim::simulator::{SimType, type_to_name};
@@ -93,7 +94,7 @@ fn report(simulation: &Simulation) -> String {
 fn csv(simulation: &Simulation, signals: &[String]) -> Result<String, String> {
     let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
     for signal in signals {
-        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command);
+        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &BTreeMap::new());
         let data = trace_data(simulation, &vector, trace_type).map_err(|error| error.0)?;
         traces.insert(trace_id(&vector, data.trace_type), set_trace_data(simulation.sim_type, data));
     }
@@ -131,7 +132,7 @@ pub fn run(argv: &[String]) -> Outcome {
     }
     let timeout = Some(Duration::from_secs(args.timeout.max(1)));
     let result = with_netlist(Path::new(&args.input), |netlist| {
-        let simulation = simulate(netlist, &ngspice, &args.command, args.options, timeout).map_err(|error| error.0)?;
+        let simulation = simulate(netlist, &ngspice, &args.command, args.options, &RunExtras::default(), timeout).map_err(|error| error.0)?;
         if args.signals.is_empty() { Ok(report(&simulation)) } else { csv(&simulation, &args.signals) }
     });
     match (result, &args.output) {

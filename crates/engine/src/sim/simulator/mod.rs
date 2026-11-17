@@ -2,10 +2,12 @@
 
 pub mod circuit_model;
 pub mod frame;
+pub mod measure;
 pub mod ngspice;
 pub mod plot_tab;
 pub mod queries;
 pub mod raw;
+pub mod workbook;
 #[cfg(test)]
 mod tests;
 

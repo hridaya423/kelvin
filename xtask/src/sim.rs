@@ -10,10 +10,13 @@ use kelvin_engine::sch::netlist::spice::{
     OPTION_ADJUST_INCLUDE_PATHS, OPTION_DEFAULT_FLAGS, OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS,
     OPTION_SAVE_ALL_VOLTAGES, OPTION_SIM_COMMAND, SpiceExporter,
 };
+use kelvin_engine::project::json;
 use kelvin_engine::sch::netlist::with_netlist;
 use kelvin_engine::sim::simulator::frame::{project_compatibility_mode, simulate};
+use kelvin_engine::sim::simulator::measure::RunExtras;
 use kelvin_engine::sim::simulator::ngspice::{Ngspice, Session, SimResults};
 use kelvin_engine::sim::simulator::raw::Data;
+use kelvin_engine::sim::simulator::workbook::Workbook;
 
 const MAX_DEFAULT_REL_ERROR: f64 = 2e-2;
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -321,6 +324,52 @@ fn export_checks() -> Vec<(String, Result<(), String>)> {
 }
 
 /// The project roots of the simulation corpus: every QA SPICE netlist schematic and every simulation demo.
+fn workbook_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    entries.sort();
+    for entry in entries {
+        if entry.is_dir() {
+            workbook_files(&entry, found);
+        } else if entry.extension().is_some_and(|ext| ext == "wbk") {
+            found.push(entry);
+        }
+    }
+}
+
+/// A corpus workbook loaded and saved again must equal the file with the version raised to 7 and the
+/// `custom_cursors` count that KiCad 10 adds; a second load and save must not change it. The JSON writer must also
+/// write each file back exactly.
+fn workbook_check(path: &Path) -> Result<(), String> {
+    let original = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let value = json::parse(&original).map_err(|e| e.to_string())?;
+    if json::dump(&value) != original {
+        return Err("the JSON writer does not give the file back".to_string());
+    }
+    let mut expected = value;
+    let object = expected.as_object_mut().ok_or("the workbook is not an object")?;
+    object.insert("version".to_string(), 7.into());
+    object.entry("custom_cursors").or_insert(2.into());
+    let expected = json::dump(&expected);
+    let mut workbook = Workbook::default();
+    workbook.load(&original).map_err(|e| e.0)?;
+    let saved = workbook.save();
+    if saved != expected {
+        let line = saved.lines().zip(expected.lines()).position(|(a, b)| a != b).unwrap_or(saved.lines().count().min(expected.lines().count()));
+        return Err(format!(
+            "the saved workbook differs at line {}: '{}' against '{}'",
+            line + 1,
+            saved.lines().nth(line).unwrap_or_default(),
+            expected.lines().nth(line).unwrap_or_default()
+        ));
+    }
+    let mut again = Workbook::default();
+    again.load(&saved).map_err(|e| e.0)?;
+    if again.save() != saved {
+        return Err("a second load and save changes the workbook".to_string());
+    }
+    Ok(())
+}
+
 fn corpus_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for dir in [eeschema_data().join("spice_netlists"), ref_root().join("kicad/demos/simulation")] {
@@ -345,7 +394,7 @@ fn kicad_spice_netlist(root: &Path) -> Option<String> {
 
 fn run_project_netlist(ngspice: &Ngspice, root: &Path, netlist: &str, compatibility: Vec<String>) -> Result<SimResults, String> {
     let session = Session {
-        before: compatibility,
+        before: compatibility.into_iter().chain(["setseed 1".to_string()]).collect(),
         netlist: netlist.to_string(),
         after_load: vec!["esave none".to_string()],
         input_dir: root.parent().map(Path::to_path_buf),
@@ -457,6 +506,22 @@ pub fn compare(args: &[&str]) -> ExitCode {
         gate_failed |= check_failures > 0;
     }
 
+    let mut workbooks = Vec::new();
+    workbook_files(&ref_root().join("kicad/demos"), &mut workbooks);
+    let (mut workbooks_equal, mut workbooks_failed) = (0, 0);
+    for path in workbooks.iter().filter(|path| filter.is_none_or(|f| path.to_string_lossy().contains(f))) {
+        let name = path.strip_prefix(ref_root().join("kicad")).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        match workbook_check(path) {
+            Ok(()) => workbooks_equal += 1,
+            Err(error) => {
+                workbooks_failed += 1;
+                println!("FAIL workbook {name}: {error}");
+            }
+        }
+    }
+    println!("workbooks: {workbooks_equal} saved as KiCad 10 saves them, {workbooks_failed} failed");
+    gate_failed |= workbooks_failed > 0;
+
     let mut tally = VectorTally::default();
     let (mut same_runs, mut different_runs, mut no_oracle, mut both_failed, mut simulated) = (0, 0, Vec::new(), Vec::new(), 0);
     let mut frame_failed = Vec::new();
@@ -470,7 +535,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             let compatibility = project_compatibility_mode(netlist).setting_commands();
             let mut exporter = SpiceExporter::new(netlist, false);
             let text = exporter.write_netlist(OPTION_SIM_COMMAND);
-            let full = simulate(netlist, &ngspice, "", OPTION_DEFAULT_FLAGS, Some(TIMEOUT)).map(|sim| sim.signals.len());
+            let full = simulate(netlist, &ngspice, "", OPTION_DEFAULT_FLAGS, &RunExtras::default(), Some(TIMEOUT)).map(|sim| sim.signals.len());
             Ok((text, compatibility, full))
         });
         let Ok((kelvin_netlist, compatibility, full)) = kelvin else {

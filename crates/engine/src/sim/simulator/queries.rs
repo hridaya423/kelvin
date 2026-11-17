@@ -7,6 +7,7 @@ use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
 use crate::sch::netlist::with_loaded;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
+use super::measure::RunExtras;
 use super::ngspice::Ngspice;
 use super::{trace, type_to_name};
 
@@ -50,7 +51,7 @@ fn run_simulation(engine: &Engine, args: &Args) -> Result<Simulation, CommandErr
     let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
-    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, timeout).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras::default(), timeout).map_err(|error| error.0))
         .map_err(CommandError::Text)
 }
 
@@ -92,7 +93,7 @@ pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let simulation = run_simulation(engine, args)?;
     let signal = args.text("signal");
-    let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command);
+    let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
     let data = trace_data(&simulation, &vector, trace_type).map_err(|error| CommandError::Text(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",

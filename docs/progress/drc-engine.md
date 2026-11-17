@@ -15,7 +15,7 @@ Brief: `docs/briefs/drc.md`, part 1.
 | 4 | `describe.rs` (item descriptions, positions), `report.rs` (markers, exclusions, `DRC_ITEMS_PROVIDER`, text and JSON reports) | done, builds |
 | 5 | `rtree.rs` (`DRC_RTREE`), `provider.rs` (`DRC_TEST_PROVIDER` base), `cache.rs` (`DRC_CACHE_GENERATOR`), `expr/memo.rs` (function memo caches, `FOOTPRINT_COURTYARD_INDEX`) | done, builds |
 | 6 | `job.rs` (`JobExportDrc`, `LoadBoard`, schematic read for parity), CLI arm (`cli/mod.rs` `finish`) | done, builds |
-| 7 | providers: track_width, via_diameter, annular_width, hole_size, text_dims, disallow, track_angle, track_segment_length, text_mirroring, footprint_checks, connectivity; `run.rs` (`RunTests`) | done, builds; gate not yet run |
+| 7 | providers: track_width, via_diameter, annular_width, hole_size, text_dims, disallow, track_angle, track_segment_length, text_mirroring, footprint_checks, connectivity; `run.rs` (`RunTests`) | done; drc-compare 300 equal, 0 different |
 | 8 | `registry.rs`: the 27 providers in link order, `run: None` for parts 2 and 3, `ported_codes()` | done |
 | gate | `cargo xtask drc-compare [filter] [--types a,b]` (`xtask/src/drc.rs`) | see "Gate runs" |
 
@@ -28,6 +28,35 @@ Run 1 (b7f9072, before the tie rule): boards equal 250, different 50, no oracle 
 - Unconnected-items ends at co-located anchors (tie rule above, f3f29a9).
 
 Run 2 (f3f29a9): boards equal 299, different 1, no oracle 6, errors 1; 371 unconnected-items ties (connectivity-compare reports 352 + 19 = 371). Every type count equal on both sides. The difference: `qa/data/pcbnew/issue25580`, a teardrop zone without a stored uuid, which KiCad and the port each give a random uuid at load. The gate now leaves out a uuid that the board file does not store, as it did for the board itself (bbc325a).
+
+Run 3 (bbc325a), output `D:/kelvin/tmp/drc-compare-3.txt`: **boards equal 300, different 0**, no oracle 6, errors 1; 371 unconnected-items ties.
+
+| Type | Ours | KiCad |
+| --- | --- | --- |
+| annular_width | 318 | 318 |
+| drill_out_of_range | 1247 | 1247 |
+| footprint | 0 | 0 |
+| footprint_type_mismatch | 6 | 6 |
+| isolated_copper | 194 | 194 |
+| items_not_allowed | 250 | 250 |
+| microvia_drill_out_of_range | 0 | 0 |
+| mirrored_text_on_front_layer | 5 | 5 |
+| nonmirrored_text_on_back_layer | 226 | 226 |
+| padstack | 222 | 222 |
+| padstack_invalid | 205 | 205 |
+| text_height | 296 | 296 |
+| text_on_edge_cuts | 6 | 6 |
+| text_thickness | 237 | 237 |
+| through_hole_pad_without_hole | 0 | 0 |
+| track_angle | 0 | 0 |
+| track_dangling | 560 | 560 |
+| track_not_centered_on_via | 6 | 6 |
+| track_on_post_machined_layer | 0 | 0 |
+| track_segment_length | 0 | 0 |
+| track_width | 1090 | 1090 |
+| unconnected_items | 1931 | 1931 |
+| via_dangling | 1175 | 1175 |
+| via_diameter | 786 | 786 |
 
 The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 

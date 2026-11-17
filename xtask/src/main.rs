@@ -13,6 +13,7 @@ mod cli;
 mod core;
 mod drawing_sheet;
 mod erc;
+mod legacy_lib;
 mod project;
 mod fab;
 mod fab_export;
@@ -54,6 +55,7 @@ fn main() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
+        ["legacy-lib-compare", filter @ ..] => legacy_lib::compare(filter.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),

@@ -5,10 +5,12 @@ use std::path::PathBuf;
 
 use crate::font::markup;
 use crate::sch::common::unescape_string;
+use crate::sch::connectivity::design::Design;
 use crate::sch::field::FieldId;
 use crate::sch::label::{LabelKind, LabelShape};
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::screen::SchItem;
+use crate::sch::symbol::Symbol;
 use crate::sim::generator::{SpiceGenerator, SpiceItem};
 use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
 use crate::sim::migrate::tokenize;
@@ -95,6 +97,34 @@ pub fn convert_to_spice_markup(net_name: &str) -> String {
         name = name.replacen("//", "/root/", 1);
     }
     name
+}
+
+/// The pin numbers that `SIM_LIB_MGR::CreateModel` reads: `SCH_SYMBOL::GetPins( nullptr )` for the unit of
+/// `current_sheet`, and `GetAllLibPins()`.
+pub fn model_pin_numbers(d: &Design, symbol: &Symbol, lib: &LibSymbol, current_sheet: usize) -> (Vec<String>, Vec<String>) {
+    let unit = d.unit_selection(symbol, current_sheet);
+    let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
+        Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
+        _ => 0,
+    };
+    let unit_pin_numbers = symbol
+        .pins
+        .iter()
+        .filter(|pin| {
+            let pin_unit = lib_pin_unit(pin);
+            !(unit != 0 && pin_unit != 0 && pin_unit != unit)
+        })
+        .map(|pin| pin.number.clone())
+        .collect();
+    let lib_pin_numbers = lib
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            LibItem::Pin(pin) => Some(pin.number.clone()),
+            _ => None,
+        })
+        .collect();
+    (unit_pin_numbers, lib_pin_numbers)
 }
 
 impl<'n, 'a> SpiceExporter<'n, 'a> {
@@ -247,28 +277,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             }
         }
         let current_sheet = 0;
-        let unit = d.unit_selection(symbol, current_sheet);
-        let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
-            Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
-            _ => 0,
-        };
-        let unit_pin_numbers = symbol
-            .pins
-            .iter()
-            .filter(|pin| {
-                let pin_unit = lib_pin_unit(pin);
-                !(unit != 0 && pin_unit != 0 && pin_unit != unit)
-            })
-            .map(|pin| pin.number.clone())
-            .collect();
-        let lib_pin_numbers = lib
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                LibItem::Pin(pin) => Some(pin.number.clone()),
-                _ => None,
-            })
-            .collect();
+        let (unit_pin_numbers, lib_pin_numbers) = model_pin_numbers(d, symbol, lib, current_sheet);
         let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
         let resolve = |text: &str, depth: i32| d.symbol_text(screen, symbol, &unescape_string(text), current_sheet, depth);
         let lib_model = self.lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut self.reporter)?;

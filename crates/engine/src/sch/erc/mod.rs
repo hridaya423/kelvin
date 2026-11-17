@@ -12,6 +12,7 @@ mod pins;
 pub mod report;
 pub mod screens;
 pub mod settings;
+mod sim;
 #[cfg(test)]
 mod tests;
 mod texts;
@@ -172,6 +173,9 @@ impl Erc<'_, '_> {
         }
         if self.enabled(ErcCode::FieldNameWhitespace) {
             self.test_field_name_whitespace();
+        }
+        if self.enabled(ErcCode::SimulationModel) {
+            self.test_sim_model_issues();
         }
         if self.enabled(ErcCode::NoconnectConnected) {
             self.test_no_connect_pins();

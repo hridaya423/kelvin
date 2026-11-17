@@ -6,6 +6,7 @@ use crate::geom::V2;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, PinType};
+use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::netlist::{Netlist, with_netlist};
 use crate::sch::parse_symbol_lib;
 use crate::sch::screen::SchItem;
@@ -408,4 +409,26 @@ fn issue24657_field_position_ignored_for_erc() {
     let mut moved = original.clone();
     moved.field_mut(FieldId::Value).expect("the value field").text.pos = V2::new(0, 254000);
     assert!(mismatch::matches(&original, &moved));
+}
+
+#[test]
+fn issue22371_legacy_library() {
+    let library = path("issue22371/lib.sch/74xx").with_extension("lib");
+    let cache = LegacyLibCache::load(&library).expect("the legacy library loads");
+    let lib = cache.symbol_lib();
+    let lib_symbol = lib.symbol("74LS00").expect("74LS00 is in the legacy library");
+    let flattened = mismatch::flatten(&lib, lib_symbol);
+    with_netlist(&path("issue22371/issue22371"), |netlist| {
+        let design = netlist.design;
+        let in_schematic = (0..design.schematic.screens.len())
+            .flat_map(|screen| design.screen(screen).items.iter().map(move |item| (screen, item)))
+            .find_map(|(screen, item)| match item {
+                SchItem::Symbol(symbol) if symbol.lib_id.item_name == "74LS00" => design.lib_symbol(screen, symbol),
+                _ => None,
+            })
+            .expect("a 74LS00 symbol is in the schematic");
+        assert!(mismatch::matches(&flattened, in_schematic));
+        Ok(())
+    })
+    .expect("issue22371 loads");
 }

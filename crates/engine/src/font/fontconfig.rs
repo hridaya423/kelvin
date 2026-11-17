@@ -1,0 +1,192 @@
+// Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: family, then style string, slant and weight, with the sans-serif preference list of fontconfig's 60-latin.conf as the fallback.
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindResult {
+    Ok,
+    Substitute,
+    MissingBold,
+    MissingItal,
+    MissingBoldItal,
+}
+
+#[derive(Debug, Clone)]
+pub struct FoundFont {
+    pub file: PathBuf,
+    pub face_index: u32,
+    pub result: FindResult,
+}
+
+const SANS_SERIF: [&str; 12] = [
+    "Noto Sans",
+    "DejaVu Sans",
+    "Verdana",
+    "Arial",
+    "Albany AMT",
+    "Luxi Sans",
+    "Nimbus Sans L",
+    "Nimbus Sans",
+    "Helvetica",
+    "Lucida Sans Unicode",
+    "BPG Glaho International",
+    "Tahoma",
+];
+
+const SERIF: [&str; 8] = ["Noto Serif", "DejaVu Serif", "Times New Roman", "Thorndale AMT", "Luxi Serif", "Nimbus Roman No9 L", "Nimbus Roman", "Times"];
+
+const MONOSPACE: [&str; 11] = [
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+    "Inconsolata",
+    "Andale Mono",
+    "Courier New",
+    "Cumberland AMT",
+    "Luxi Mono",
+    "Nimbus Mono L",
+    "Nimbus Mono",
+    "Nimbus Mono PS",
+    "Courier",
+];
+
+fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>)> {
+    static DATABASE: OnceLock<Mutex<(fontdb::Database, Vec<PathBuf>)>> = OnceLock::new();
+    let mut guard = DATABASE
+        .get_or_init(|| {
+            let mut database = fontdb::Database::new();
+            database.load_system_fonts();
+            Mutex::new((database, Vec::new()))
+        })
+        .lock()
+        .expect("font database lock");
+    for file in embedded_files {
+        if !guard.1.contains(file) {
+            guard.0.load_font_file(file).ok();
+            guard.1.push(file.clone());
+        }
+    }
+    guard
+}
+
+fn normalised(name: &str) -> String {
+    name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
+}
+
+fn fc_weight(open_type_weight: u16) -> i32 {
+    match open_type_weight {
+        0..=100 => 0,
+        101..=200 => 40,
+        201..=300 => 50,
+        301..=399 => 75,
+        400 => 80,
+        401..=500 => 100,
+        501..=600 => 180,
+        601..=700 => 200,
+        701..=800 => 205,
+        801..=900 => 210,
+        _ => 215,
+    }
+}
+
+fn slant(style: fontdb::Style) -> i32 {
+    match style {
+        fontdb::Style::Normal => 0,
+        fontdb::Style::Italic => 100,
+        fontdb::Style::Oblique => 110,
+    }
+}
+
+fn style_names(database: &fontdb::Database, id: fontdb::ID) -> Vec<String> {
+    database
+        .with_face_data(id, |data, index| {
+            let Ok(face) = rustybuzz::ttf_parser::Face::parse(data, index) else {
+                return Vec::new();
+            };
+            face.names()
+                .into_iter()
+                .filter(|name| (name.name_id == 2 || name.name_id == 17) && name.is_unicode())
+                .filter_map(|name| name.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+struct Candidate {
+    id: fontdb::ID,
+    score: (u32, i32, i32),
+}
+
+fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic: bool) -> Option<fontdb::ID> {
+    let wanted = normalised(family);
+    let mut pattern_styles = Vec::new();
+    if bold {
+        pattern_styles.push("bold");
+    }
+    if italic {
+        pattern_styles.push("italic");
+    }
+    let mut best: Option<Candidate> = None;
+    for face in database.faces() {
+        if !face.families.iter().any(|(name, _)| normalised(name) == wanted) {
+            continue;
+        }
+        let style_score = if pattern_styles.is_empty() || style_names(database, face.id).iter().any(|style| pattern_styles.contains(&normalised(style).as_str())) { 0 } else { 1 };
+        let score = (style_score, (slant(face.style) - 0).abs(), (fc_weight(face.weight.0) - 80).abs());
+        if best.as_ref().is_none_or(|current| score < current.score) {
+            best = Some(Candidate { id: face.id, score });
+        }
+    }
+    best.map(|candidate| candidate.id)
+}
+
+fn contains_any(text: &str, words: &[&str]) -> bool {
+    words.iter().any(|word| text.contains(word))
+}
+
+pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Option<FoundFont> {
+    let lower_name = font_name.to_lowercase();
+    let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
+    let database = database(embedded_files);
+    let database = &database.0;
+    let generic: &[&str] = match lower_name.as_str() {
+        "sans-serif" | "sans serif" | "sans" => &SANS_SERIF,
+        "serif" => &SERIF,
+        "monospace" | "mono" => &MONOSPACE,
+        _ => &[],
+    };
+    let id = best_in_family(database, font_name, bold, italic)
+        .or_else(|| generic.iter().chain(SANS_SERIF.iter()).find_map(|family| best_in_family(database, family, bold, italic)))?;
+    let face = database.face(id)?;
+    let file = match &face.source {
+        fontdb::Source::File(path) => path.clone(),
+        _ => return None,
+    };
+    let style = style_names(database, id).into_iter().next().unwrap_or_default();
+    let lower_style = style.to_lowercase();
+    let has_bold = if contains_any(&lower_style, &["thin", "light", "regular", "roman", "book"]) {
+        false
+    } else if contains_any(&lower_style, &["medium", "semibold", "demibold"]) {
+        bold
+    } else {
+        contains_any(&lower_style, &["bold", "heavy", "black", "thick", "dark"])
+    };
+    let has_italic = contains_any(&lower_style, &["italic", "oblique", "slant"]);
+    let mut result = FindResult::Substitute;
+    if face.families.iter().any(|(family, _)| family.to_lowercase().starts_with(&lower_name)) {
+        result = match (bold && !has_bold, italic && !has_italic) {
+            (true, true) => FindResult::MissingBoldItal,
+            (true, false) => FindResult::MissingBold,
+            (false, true) => FindResult::MissingItal,
+            (false, false) if bold != has_bold || italic != has_italic => FindResult::Substitute,
+            (false, false) => FindResult::Ok,
+        };
+    }
+    if result == FindResult::Substitute {
+        let family = face.families.first().map(|(name, _)| name.as_str()).unwrap_or_default();
+        let full_name = if style.is_empty() { family.to_string() } else { format!("{family} {}", style.replace(' ', " ")) };
+        if full_name.to_lowercase() == lower_name {
+            result = FindResult::Ok;
+        }
+    }
+    Some(FoundFont { file, face_index: face.index, result })
+}

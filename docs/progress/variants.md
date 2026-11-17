@@ -98,4 +98,4 @@ Numbers: not run yet.
 - SPICE netlist with a variant: sim-models owns `netlist --format spice`.
 - `SCH_ITEM::ResolveDNP` through a rule area that holds the item: rule areas are not ported in any stream.
 - Update PCB from schematic (symbol variants to footprint variants): sync stream.
-- sch-edit's item commands (`item.set` on a field) edit the item's own text; the variant setters are the `variant.*` commands. The UI streams take the variant selector.
+- sch-edit's `item.set_attribute` (`core/sch_properties.rs`) sets the default attribute only. KiCad's `SCH_EDIT_TOOL::SetAttribute` (`sch_edit_tool.cpp:3596`) reads and sets it for `Schematic().GetCurrentVariant()`, and the symbol properties dialog edits fields of the current variant too. The fix belongs to sch-edit: call `Symbol::set_attribute( attr, value, Some( path ), current )` and `Sheet::set_attribute` with `schematic.variants.get_current_variant()`. `variant.set_attribute` already does this for one variant named by the caller. The UI streams take the variant selector.

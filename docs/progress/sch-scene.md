@@ -115,6 +115,24 @@ Surprises, with evidence:
   20200512) omits several wires and junctions, for example the wire at y = 63.5 mm from x = 50.8 mm; Kelvin draws
   them. Diff: `D:/kelvin/oracle/sch-scene/cases/qa_data_eeschema_netlists_complex_hierarchy_complex_hierarchy/diff.png`.
 
+## Eye check
+
+In `D:/kelvin/snaps/sch-scene/`, made by `D:/kelvin/tmp/snaps.sh` and opened and judged one by one. For each
+sheet: `<name>_1x.png` (1600x1131), `<name>_2x.png` (3200x2262) and `<name>_side.png` (Kelvin editor rendering
+left, KiCad 10.0.8 colour SVG plot at 8 px/mm right). Sheets: pic_programmer, pic_sockets, complex_hierarchy,
+ecc83, interf_u, jetson, coldfire, multichannel, openair, royalblue, cm5, class_d, qa_bus_vectors (tables, bus
+groups), qa_table, qa_rule_area. Close-ups (`zoom_*_side.png`): pins, sheet_pins, hier_pins, labels_table,
+bitmap_logos.
+
+Verdict: geometry, text placement, fills, bitmaps, DNP crosses, tables and rule areas match KiCad. The visible
+differences come from comparing an editor rendering with a plot, and are expected:
+- Kelvin uses the editor background colour and draws the editor-only excluded-from-simulation marks.
+- `SCH_LABEL_BASE::Plot` colours a whole label or sheet pin with `LAYER_BUS` on a bus connection and with
+  `m_layer` otherwise. The editor painter draws the sheet-pin shape with `LAYER_HIERLABEL` and the text with the
+  net class colour (`GetLabelColor`), which needs `Connectivity::nets` from sch-connectivity.
+- kicad-cli `sch export svg --pages 2` plots only the root page; `--pages` takes effect only with all pages. The
+  pic_sockets reference is from an all-pages export.
+
 ## Remaining
 
 - Not ported, with reason:
@@ -124,7 +142,7 @@ Surprises, with evidence:
   - net colour highlight, hatch fills, embedded fonts: no corpus case yet;
   - sheet DNP cross;
   - label net tokens (`NET_NAME` etc.) resolve empty: need sch-connectivity.
-- Snaps of 12 or more sheets at 1x and 2x, close-ups, release timing, `cargo test`.
+- Release timing, `cargo test`.
 
 ## Public API (mounted by app-wire)
 
@@ -145,7 +163,8 @@ Surprises, with evidence:
 
 ## Inputs left open for sch-connectivity
 
-- `NetStyle` per item from net classes (colour, widths, line style).
+- `NetStyle` per item from net classes (colour, widths, line style). Labels and sheet pins take their text colour
+  from it (`GetLabelColor` = effective net class schematic colour); jetson's sheet pins show the difference.
 - `on_bus` for wires that are bus members.
 - `intersheet_refs` for global labels.
 - Dangling state: `Dangling::compute` is geometric (`UpdateDanglingState`); sch-connectivity may replace it.

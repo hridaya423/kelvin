@@ -21,5 +21,9 @@ const PROTOS: &[&str] = &[
 fn main() {
     println!("cargo:rerun-if-changed=proto");
     let files = protox::compile(PROTOS, ["proto"]).expect("the API schema compiles");
-    prost_build::Config::new().enable_type_names().compile_fds(files).expect("the message code generates");
+    prost_build::Config::new()
+        .enable_type_names()
+        .type_name_domain(["."], "type.googleapis.com")
+        .compile_fds(files)
+        .expect("the message code generates");
 }

@@ -1,4 +1,7 @@
+pub mod board;
+pub mod enums;
 pub mod nng;
+pub mod utils;
 
 #[allow(clippy::all, clippy::pedantic)]
 pub mod kiapi {

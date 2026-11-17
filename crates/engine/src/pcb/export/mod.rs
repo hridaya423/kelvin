@@ -6,6 +6,7 @@ pub mod export_gencad_writer;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;
+pub mod hash_eda;
 pub mod jobs;
 pub mod pad_compare;
 pub mod place_file_exporter;

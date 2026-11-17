@@ -12,7 +12,8 @@ use crate::geom::stl_sort;
 use crate::geom::box2::Box2I;
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::board_outline::{board_polygon_outlines, convert_outline_to_polygon};
+use crate::pcb::board_outline::board_polygon_outlines;
+use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::item::Drawing;
@@ -304,27 +305,6 @@ fn min_track_clearance(board: &Board) -> i32 {
         }
     }
     minimum
-}
-
-/// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`.
-fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
-    let shapes: Vec<_> = footprint
-        .drawings
-        .iter()
-        .filter_map(|drawing| match drawing {
-            Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
-            _ => None,
-        })
-        .collect();
-    let mut polygon = ShapePolySet::new();
-    if shapes.is_empty() {
-        return polygon;
-    }
-    let max_error = mm_to_iu(0.005);
-    if convert_outline_to_polygon(&shapes, &mut polygon, max_error, max_error, mm_to_iu(0.02)) {
-        polygon.inflate(-max_error, CornerStrategy::ChamferAcuteCorners, max_error, false);
-    }
-    polygon
 }
 
 /// `BOARD_CONNECTED_ITEM::GetOwnClearance` for a pad without the DRC engine: the pad's or the footprint's

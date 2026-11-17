@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/exporters/export_gencad_writer.cpp, with the hash of common/hash_eda.cpp
-// (hash_fp_item, HASH_POS | REL_COORD | HASH_ROT | HASH_LAYER) as an exact structural key.
+// Port of KiCad 10.0.8 pcbnew/exporters/export_gencad_writer.cpp.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -28,6 +27,7 @@ use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::trigo::{calc_arc_center, rotate_point, EdaAngle, ANGLE_0};
 use crate::pcb::units::{ki_round, IU_PER_MILS};
 
+use super::hash_eda::{drawing_key, pad_key, HASH_LAYER, HASH_POS, HASH_ROT, REL_COORD};
 use super::pad_compare::pad_compare;
 use super::{BoardFile, BUILD_VERSION};
 
@@ -144,136 +144,20 @@ fn via_width(via: &Via) -> i32 {
     via.padstack.copper_layer(F_CU).shape.size.x
 }
 
-fn angle_key(angle: f64) -> u64 {
-    if angle == 0.0 { 0 } else { angle.to_bits() }
-}
+const HASH_FLAGS: i32 = HASH_POS | REL_COORD | HASH_ROT | HASH_LAYER;
 
-/// The fields `hash_fp_item` hashes for one footprint item, or `None` for an item it does not hash.
-fn item_key(footprint: &Footprint, drawing: &Drawing) -> Option<String> {
-    let rel = |p: V2| fp_relative(footprint, p);
-    match drawing {
-        Drawing::Shape(shape) => {
-            let base = &shape.base;
-            let mut points = vec![base.start, base.end];
-            if base.shape == ShapeType::Circle {
-                points.push(base.start);
-            }
-            if base.shape == ShapeType::Arc {
-                points.push(base.arc_mid());
-            }
-            if base.shape == ShapeType::Poly {
-                points.extend(poly_set_vertices(&base.poly));
-            }
-            if base.shape == ShapeType::Bezier {
-                points.extend([base.bezier_c1, base.bezier_c2]);
-            }
-            let mut points: Vec<V2> = points.into_iter().map(rel).collect();
-            if points[0].x > points[1].x || points[0].y > points[1].y {
-                points.swap(0, 1);
-            }
-            let radius = if matches!(base.shape, ShapeType::Arc | ShapeType::Circle) { base.radius() } else { 0 };
-            let points: Vec<(i32, i32)> = points.iter().map(|p| (p.x, p.y)).collect();
-            Some(format!(
-                "shape {:?} {:?} {} {:?} {:?} {} {:?}",
-                shape.layer_set().0,
-                base.shape,
-                base.width(),
-                base.fill,
-                base.stroke.style,
-                radius,
-                points
-            ))
-        }
-        Drawing::Text(text) => Some(text_key(footprint, text)),
-        Drawing::TextBox(textbox) => {
-            let text = &textbox.text;
-            let (start, end) = (rel(textbox.shape.start), rel(textbox.shape.end));
-            Some(format!(
-                "textbox {} {:?} {} {} {} {:?} {:?} {} {:?} {} {:?} {:?} {:?}",
-                Lset::of(&[textbox.layer]).0,
-                text.text,
-                text.italic,
-                text.bold,
-                text.mirrored,
-                text.size,
-                (text.h_align as i32, text.v_align as i32),
-                angle_key(text.angle.degrees()),
-                textbox.shape.shape,
-                textbox.shape.stroke.width,
-                textbox.shape.stroke.style,
-                (start.x, start.y),
-                (end.x, end.y)
-            ))
-        }
-        _ => None,
-    }
-}
-
-fn text_key(footprint: &Footprint, text: &Text) -> String {
-    let base = &text.base;
-    let pos = fp_relative(footprint, base.pos);
-    format!(
-        "text {} {:?} {} {} {} {:?} {:?} {:?} {}",
-        Lset::of(&[text.layer]).0,
-        base.text,
-        base.italic,
-        base.bold,
-        base.mirrored,
-        base.size,
-        (base.h_align as i32, base.v_align as i32),
-        (pos.x, pos.y),
-        angle_key(base.angle.degrees())
-    )
-}
-
-fn pad_key(board: &Board, connectivity: &ConnectivityData, item: ItemRef, footprint: &Footprint, pad: &Pad) -> String {
-    let mut key = format!("pad {:?}", pad.attribute);
-    let all_layers_shape = pad.shape(F_CU);
-    for layer in pad.padstack.unique_layers() {
-        let props = &pad.padstack.copper_layer(layer).shape;
-        let _ = write!(key, " {:?} {:?} {:?}", props.shape, props.size, props.offset);
-        match all_layers_shape {
-            PadShape::ChamferedRect => {
-                let _ = write!(key, " {} {}", props.chamfered_rect_positions, angle_key(props.chamfered_rect_ratio));
-            }
-            PadShape::RoundRect => {
-                let _ = write!(key, " {}", pad.padstack.round_rect_radius(layer));
-            }
-            PadShape::Trapezoid => {
-                let _ = write!(key, " {:?}", props.trapezoid_delta_size);
-            }
-            PadShape::Custom => {
-                let max_error = board.design.max_error;
-                let mut poly = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside, max_error);
-                for chain in poly.cpolygons().iter().flatten() {
-                    for p in chain.cpoints() {
-                        let _ = write!(key, " {},{}", p.x - pad.pos.x, p.y - pad.pos.y);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) {
-        let drill = &pad.padstack.drill;
-        let _ = write!(key, " drill {:?} {:?}", drill.size, drill.shape);
-        for layer in pad.padstack.layer_set.seq() {
-            let _ = write!(key, " {}", connectivity.flash_layer(board, item, layer));
-        }
-    }
-    let pos = fp_relative(footprint, pad.pos);
-    let _ = write!(key, " {} {:?} {}", pad.padstack.layer_set.0, (pos.x, pos.y), angle_key(pad.padstack.orientation.degrees()));
-    key
-}
-
-/// `hashFootprint`: KiCad sums the item hashes, so the key is the sorted list of item keys.
+/// `hashFootprint`: KiCad sums the item hashes, so the key is the sorted list of the item keys that are not 0.
 fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -> Vec<String> {
     let footprint = &board.footprints[index];
-    let mut keys: Vec<String> = footprint.drawings.iter().filter_map(|drawing| item_key(footprint, drawing)).collect();
+    let mut keys: Vec<String> = footprint
+        .drawings
+        .iter()
+        .filter_map(|drawing| drawing_key(drawing, Some(footprint), HASH_FLAGS))
+        .filter(|key| key != "0")
+        .collect();
     keys.extend(footprint.pads.iter().enumerate().map(|(pi, pad)| {
         let item = ItemRef::Pad { footprint: index as u32, pad: pi as u32 };
-        pad_key(board, connectivity, item, footprint, pad)
+        pad_key(board, pad, Some(footprint), HASH_FLAGS, |layer| connectivity.flash_layer(board, item, layer))
     }));
     keys.sort();
     keys

@@ -40,12 +40,13 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `core/sch_label.rs`: `label.convert` (`ChangeTextType` from a label to a label of another kind: `getValidNetname`, `SetAttributes`, the spin style, the mirror between local and global or hierarchical labels, `AutoplaceFields`, then `AddFields` without the intersheet references of a non-global label; the new label gets a new identifier, as in KiCad).
 - `core/sch_align.rs`: `item.align` (`SCH_ALIGN_TOOL`: bounding boxes before any move, `std::sort` by the edge, the target as the item under the cursor or the first after the sort, `adjustDeltaForGrid` with `EE_GRID_HELPER::GetItemGrid` and the schematic editor's default grid overrides, then `doAlignCleanup`). `sch_edit.rs` lends it `Work`, `selection`, `move_by`, `apply`, and `clean_up_selection`.
 - `core/sch_swap.rs`: `item.swap` (`SCH_EDIT_TOOL::Swap`: consecutive pairs in the given order; `SetPosition` as a move by the offset from `GetPosition`; labels of one type swap spin style, vertical justification, and fields with `swapFieldPositionsWithMatching` and `SPIN_STYLE::CCWRotationsTo`; texts and text boxes swap justification; symbols of one library identifier swap orientation; sheet pins of one sheet swap sides, then `ConstrainOnEdge`). KiCad's `RequestSelection( SwappableItems )` drops other item types and returns for a mixed pin selection; the command refuses both instead.
+- `core/sch_repeat.rs`: `item.repeat` (`RepeatDrawItem` for items other than symbols, sheets, tables, and groups: a copy with a new identifier, `IncrementLabel` with `IncrementString`, the default offset of 0 and 100 mils and increment of 1, then `TrimOverLappingWires`, `AddJunctionsIfNeeded`, `CleanUp`). Test: `core/sch_repeat/tests.rs` pins `IncrementString`.
 - `schematic.annotate` is the new name of `annotate`: the registry test requires `noun.verb`, and it failed before the rename.
 - Ported tests: `test_junction_helpers.cpp` (16 cases in `sch/wires/tests.rs`), `test_junction_place.cpp` (`CrossingSegmentsKeepJunction` in `core/sch_wire/tests.rs`), and a pin test there for the wire merge of `DeleteJunction`.
 
 ## Command table
 
-Counts on 2026-11-17: 26 commands edit a schematic (4 generic commands of engine-core, 22 of this stream). They bind 40 of the 226 actions of `docs/parity/03-actions-sch.md`. 186 actions have no command; the reasons follow the table.
+Counts on 2026-11-17: 27 commands edit a schematic (4 generic commands of engine-core, 23 of this stream). They bind 41 of the 226 actions of `docs/parity/03-actions-sch.md`. 185 actions have no command; the reasons follow the table.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -74,6 +75,7 @@ Counts on 2026-11-17: 26 commands edit a schematic (4 generic commands of engine
 | `sheet.cleanup_pins` | core/sch_sheet.rs | `eeschema.InteractiveEdit.cleanupSheetPins` |
 | `item.align` | core/sch_align.rs | `eeschema.Align.alignLeft`, `alignCenterX`, `alignRight`, `alignTop`, `alignCenterY`, `alignBottom` |
 | `item.swap` | core/sch_swap.rs | `eeschema.InteractiveEdit.swap` |
+| `item.repeat` | core/sch_repeat.rs | `eeschema.InteractiveEdit.repeatDrawItem` (items other than symbols, sheets, tables, and groups; the items are named, where KiCad keeps the last drawn ones) |
 | `label.convert` | core/sch_label.rs | `eeschema.InteractiveEdit.toLabel`, `toCLabel`, `toHLabel`, `toGLabel` (labels only; texts and text boxes are not converted) |
 
 The query `annotation.check` binds no action (it is `SCH_EDIT_FRAME::CheckAnnotate`).
@@ -95,9 +97,9 @@ Actions of the sch-edit rows (47) without a command, with the reason:
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
 | `eeschema.InteractiveMove.drag` | Not ported yet: drag with `sch_drag_net_collision.cpp`. |
 
-Actions of the unassigned rows (83) without a command, in groups:
+Actions of the unassigned rows (82) without a command, in groups:
 
-- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `repeatDrawItem`; `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, so it waits for the drag port); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, so it waits for the drag port); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
 - `breakWire` is a mode of `SCH_MOVE_TOOL::Main` (`sch_move_tool.cpp:550`): `BreakSegment` at the cursor, then a drag of the new corner. Without the drag, `CleanUp` merges the two halves again (by the code of `SCHEMATIC::CleanUp`: two parallel lines with no junction between them merge), so a break alone changes nothing. It waits for the drag port.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
@@ -139,7 +141,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
-- Edit commands not written yet: duplicate, repeat, pin and label swaps (`swapPins`, `swapPinLabels`, `swapUnitLabels`), conversion of texts and text boxes, break wire (with drag), align to grid (with drag), drag, paste with instances, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet), the root sheet's page number (the commit has no undo for a screen property).
+- Edit commands not written yet: duplicate, repeat of symbols and sheets, pin and label swaps (`swapPins`, `swapPinLabels`, `swapUnitLabels`), conversion of texts and text boxes, break wire (with drag), align to grid (with drag), drag, paste with instances, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet), the root sheet's page number (the commit has no undo for a screen property).
 - The oracle's 2,000 sequences, the command table, parity rows.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.
 

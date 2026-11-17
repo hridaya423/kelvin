@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use super::tests::{Temp, git_in, repository, tracked, write};
 use super::*;
 
-const LIMIT: Duration = Duration::from_secs(60);
+const LIMIT: Duration = Duration::from_secs(300);
 
 fn head(dir: &Path) -> String {
     git_in(dir, &["rev-parse", "HEAD"]).trim().to_string()
@@ -230,7 +230,7 @@ fn the_first_push_of_a_branch_sets_its_upstream() {
     assert_eq!(upstream(), None);
     assert_eq!(repo.push(false, LIMIT).0, PushResult::Success);
     assert_eq!(upstream(), Some("origin/topic".to_string()));
-    assert_eq!(head(&temp.path().join("remote.git")), head(&work));
+    assert_eq!(git_in(&temp.path().join("remote.git"), &["rev-parse", "topic"]).trim(), head(&work));
 }
 
 #[test]

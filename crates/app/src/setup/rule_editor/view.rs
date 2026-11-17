@@ -6,7 +6,7 @@ use kelvin_engine::pcb::drc::rule_editor::constraint_data::ViaStyleType;
 use kelvin_engine::pcb::drc::rule_editor::enums::ConstraintName;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{Target, TreeNode, is_read_only};
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Kit, Select, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Select, TextArea, TextInput};
 
 use super::{Draft, Fields, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
 use crate::shell::chrome::{caps, glide, hovered};
@@ -596,7 +596,7 @@ fn prompt(s: &State, e: &RuleEditor, p: &Prompt) -> El {
     let card = col()
         .key("rule-prompt")
         .w(PROMPT_W)
-        .p(20.0)
+        .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)
         .radius(radius::PANEL)

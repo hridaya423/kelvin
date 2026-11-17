@@ -5,6 +5,7 @@ pub mod design;
 mod item_properties;
 pub mod listing;
 pub mod pcb_item;
+pub mod project;
 pub mod queries;
 pub mod sch_item;
 #[cfg(test)]
@@ -27,6 +28,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
+pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
 
 use commit::{Picker, diff, put_data_in_previous_state};

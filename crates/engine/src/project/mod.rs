@@ -1,9 +1,20 @@
+pub mod archiver;
+pub mod backup;
+pub mod create;
 pub mod drawing_sheet;
 pub mod env_vars;
+pub mod history;
 pub mod json;
 pub mod library_table;
 pub mod local_settings;
+pub mod lockfile;
 mod open;
+pub mod platform;
 pub mod project_file;
+pub mod template;
+pub mod tree;
+pub mod zip;
+#[cfg(test)]
+mod manager_tests;
 
 pub use open::{LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, read_drawing_sheet, user_settings_dir};

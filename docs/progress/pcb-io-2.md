@@ -23,10 +23,36 @@ Gate command: `cargo run -q -j 4 -p xtask -- pcb-roundtrip [path-filter]` (the `
 - Items that KiCad orders with `BOARD_ITEM::ptr_cmp` end in a pointer compare when type, layer set and uuid are equal. This happens for footprints with equal uuids (KiCad 5 files hold `(tstamp 3)` for all of them) and for tracks, vias and zones that have no uuid (KiCad gives each a random one on load). KiCad's order then follows heap addresses or random numbers. The gate reports a file as identical when both texts hold the same top-level items and only footprints, zones, tracks and vias stand in another order (`POINTER-ORDER` lines in the output, counted in "identical").
 - Item 8 (the teardrop zones of `teardrop_spike`, `complex_hierarchy`, `issue25580`): two teardrop zones have no uuid. KiCad gives each a random uuid on load and `ptr_cmp` orders by it. The port does the same (`Kiid::random`), so the order and the `(priority …)` that goes with each zone change from run to run. This is KiCad's behaviour, confirmed in `BOARD_ITEM::ptr_cmp` and the zone sort. The gate mask above covers it.
 
-## Remaining
+## Remaining, with reasons
 
-(filled in when the gate has run)
+- Item 6, render caches of outline fonts (5 files differ, see below). They need FreeType hinting, which the stream does not add. In all five files KiCad's regenerated cache has another number of vertices than the cache stored in the source (`(xy` entries in the whole file, KiCad's re-save against the port's output): `jetson-agx-thor-baseboard` 578,890 against 578,636, `RoyalBlue54L-Feather` 90,761 against 91,431, `tinytapeout-demo` 108,155 against 108,389, `issue14549` 12,776 against 11,485, `issue22475` 153,288 against 153,430. A cache is one polygon per glyph contour with 1 nm digits. The font engine differs from hinted FreeType by 5 to 20 µm (`docs/progress/font.md`), so no cache can be byte-equal. The regeneration path (`EDA_TEXT::GetRenderCache` and `CALLBACK_GAL::DrawGlyphs`) is not ported either. A per-file residual of the engine itself was not measured: it needs that path first.
+- Item 3, `FootprintSave` of a back-side footprint, and the orientation reset of a footprint with zones, points, dimensions, targets, images, tables or barcodes. They need `FOOTPRINT::Flip` and `Rotate` of those items. `Footprint::for_library` returns a typed error for them.
+- `Dimension::update` still skips the arrow and crossbar shapes (nothing writes them).
+- The stock-library gate compares each file with its own source (the libraries are at version 20260206 with generator 10.0, so KiCad's re-save equals the source). It does not run `kicad-cli fp upgrade` over the libraries: a run of the first 85 libraries took more than 30 minutes, with one library (`Connector_JST`, 155 files) over 10 minutes.
 
 ## Gate numbers
 
-(filled in when the gate has run)
+All runs use the release build of `xtask`. Output files are in `D:/kelvin/pcb-io-2/`.
+
+Whole corpus (`gate-all.txt`, at `1c70a3f` plus the fixes that followed; 651 files: 307 boards and 344 footprints):
+
+| | boards | footprints | total |
+| --- | --- | --- | --- |
+| identical | 252 (3 of them up to the heap-address order) | 344 | 596 |
+| identical to the kicad-cli re-save only | 47 | 0 | 47 |
+| rejected by both | 3 | 0 | 3 |
+| different | 5 | 0 | 5 |
+| error | 0 | 0 | 0 |
+
+- Baseline before this stream: 591 / 46 / 3 / 10 / 1.
+- The 3 rejected: `fakeboard` (kicad-cli crashes, the port says "Expecting '('"), and `qa/data/eeschema/issue24201/issue24201.kicad_pcb` and `issue24201_label/issue24201.kicad_pcb` (format 20260410, newer than KiCad 10.0.8; kicad-cli crashes with 0xc0000005, the port says "written by a newer KiCad").
+- The 5 different files, all inside outline-font render caches (item 6): `jetson-agx-thor-baseboard`, `RoyalBlue54L-Feather`, `tinytapeout-demo`, `issue14549`, `issue22475`. For `issue14549`, the first difference is the angle of a cache of a text that has a text variable (`270`, KiCad's regenerated cache, against `-90`, the stored one).
+- The 3 pointer-order files: `complex_hierarchy`, `issue25580`, `ZoneFill-4.0.7` (and `teardrop_spike` when its zones land in the other order).
+- The 10 differences of the baseline: `teardrop_spike`, `complex_hierarchy`, `issue25580` are now masked; `VCU118` and `issue25670` were fixed on `dev` by the connectivity stream; the 5 render caches remain.
+- `ZoneFill-4.0.7` (the former error) is identical up to the heap-address order of its footprints and tracks.
+
+Fixture (`gate-fixture.txt`): `xtask/fixtures/pcb/footprint_text_box.kicad_pcb`, 1 file, identical to `kicad-cli pcb upgrade` (text boxes at 0, 90 and 45 degrees, a polygon text box that becomes a rectangle, a table in a rotated footprint).
+
+Stock footprint libraries (`D:/KiCad/share/kicad/footprints`, 155 libraries, 15,468 files; `gate-stock.txt`): see the last section of this file.
+
+Tests: `cargo test -p kelvin-engine -p xtask -j 4`: 570 + 12 + 6 + 3 + 2 tests pass (debug build).

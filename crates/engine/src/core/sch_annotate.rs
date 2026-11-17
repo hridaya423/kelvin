@@ -194,6 +194,11 @@ fn parse_scope(args: &Args) -> AnnotateScope {
 
 /// `SCH_EDIT_FRAME::AnnotateSymbols` with the dialog's symbol filter, which leaves power symbols out of a selection.
 fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    annotate_filtered(commit, args, SymbolFilter::NonPower)
+}
+
+/// `annotate_command` with the symbol filter of the caller: placing a design block annotates its power symbols too.
+pub(super) fn annotate_filtered(commit: &mut Commit, args: &Args, filter: SymbolFilter) -> Result<(), CommandError> {
     let design = commit.design();
     let scope = parse_scope(args);
     let current = current_sheet(design, args, scope)?;
@@ -207,7 +212,6 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let recursive = args.bool("recursive");
     let reset = args.bool("reset");
     let regroup = args.bool("regroup_units");
-    let filter = SymbolFilter::NonPower;
     let schematic = design.schematic();
     let selected_paths = sub_sheets(schematic, &current, Some(&selected_sheets));
     let subs = sub_sheets(schematic, &current, None);

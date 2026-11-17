@@ -1,6 +1,7 @@
 pub mod args;
 pub mod commands;
 pub mod commit;
+mod design_block;
 pub mod design;
 mod item_properties;
 pub mod listing;

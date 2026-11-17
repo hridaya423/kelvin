@@ -8,6 +8,7 @@ mod test_shape_arc;
 mod test_shape_compound_collision;
 mod test_shape_line_chain;
 mod test_shape_line_chain_collision;
+mod test_shape_line_chain_shapes;
 mod test_shape_nearest_points;
 mod test_shape_poly_set;
 mod test_shape_poly_set_collision;

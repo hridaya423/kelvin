@@ -100,6 +100,12 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     if expected == written {
         return Outcome::Identical;
     }
+    if let Ok(dir) = env::var("KELVIN_PCB_DIFF_DIR") {
+        let name = relative.to_string_lossy().replace(['\\', '/'], "__");
+        let _ = fs::create_dir_all(&dir);
+        let _ = fs::write(Path::new(&dir).join(format!("{name}.want")), &expected);
+        let _ = fs::write(Path::new(&dir).join(format!("{name}.got")), &written);
+    }
     let (want_lines, got_lines): (Vec<&str>, Vec<&str>) = (expected.split('\n').collect(), written.split('\n').collect());
     let line = want_lines.iter().zip(&got_lines).position(|(a, b)| a != b).unwrap_or(want_lines.len().min(got_lines.len()));
     let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));

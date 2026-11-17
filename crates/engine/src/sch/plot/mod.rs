@@ -14,6 +14,8 @@ pub(crate) mod sheet;
 pub mod sym_export;
 mod symbol;
 mod text;
+#[cfg(test)]
+mod text_vars_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

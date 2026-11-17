@@ -302,7 +302,7 @@ fn page_settings(page: &ds::PageInfo) -> PageSettings {
 }
 
 impl SchPlotSession {
-    fn context(&self, sheet_index: usize) -> PlotContext<'_> {
+    pub(crate) fn context(&self, sheet_index: usize) -> PlotContext<'_> {
         PlotContext {
             schematic: &self.schematic,
             sheet_index,

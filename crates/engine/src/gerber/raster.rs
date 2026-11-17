@@ -624,7 +624,7 @@ impl GerberImage {
     }
 }
 
-fn rectangle_stroke(start: V2, end: V2, size: V2) -> Vec<V2> {
+pub(super) fn rectangle_stroke(start: V2, end: V2, size: V2) -> Vec<V2> {
     let (mut start, mut end) = (start, end);
     if start.x > end.x {
         std::mem::swap(&mut start, &mut end);

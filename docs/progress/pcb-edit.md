@@ -69,7 +69,7 @@ Counts: 46 board commands, 4 generic item commands, 11 board queries.
 
 ## What remains, in order of value for an interactive editor
 
-1. Position edits through `item.set`: properties-2 refuses `Position X` and `Position Y` of a footprint (the setter is marked incomplete and names pcb-edit). The completion (a move of every child, a pad's position as a move of its footprint) is `complete` in `core/pcb_property.rs`; wire it into the `item.set` path. Until then an agent moves with `item.move` or `board_item.move_exact`.
+1. Footprint position, orientation and layer through `item.set`: properties-2 refuses `Position X`, `Position Y`, `Orientation` and `Layer` of a footprint (the setters are marked incomplete: the children must move, turn and flip with it). The completion (`FOOTPRINT::SetPosition`, `SetOrientation`, `SetLayerAndFlip`, and a pad's position as a move of its footprint) is `complete` in `core/pcb_property.rs`; wire it into the `item.set` path (slice 2, first). Until then an agent uses `item.move`, `board_item.move_exact`, `board_item.rotate` and `board_item.flip`. `set_property_edits_as_the_properties_panel` pins the refusals.
 2. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
 3. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
 4. Lasso selection and `selectAllConnectedShapes`.

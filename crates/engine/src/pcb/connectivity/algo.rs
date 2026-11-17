@@ -31,7 +31,7 @@ pub struct IsolatedIslands {
 }
 
 /// `CN_CONNECTIVITY_ALGO`.
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub struct ConnectivityAlgo {
     pub list: CnList,
     pub item_map: HashMap<ItemRef, Vec<ItemId>>,

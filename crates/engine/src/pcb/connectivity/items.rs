@@ -48,7 +48,6 @@ pub enum ItemGeometry {
 }
 
 /// `CN_ZONE_LAYER`: one outline of a zone fill on one layer, with its triangles in an R-tree.
-#[derive(Debug, Clone)]
 pub struct ZoneLayer {
     pub layer: PcbLayerId,
     pub subpoly_index: i32,
@@ -131,7 +130,6 @@ impl ZoneLayer {
 }
 
 /// `CN_ITEM` (and `CN_ZONE_LAYER` when `zone` is set).
-#[derive(Debug, Clone)]
 pub struct CnItem {
     pub parent: ItemRef,
     pub zone: Option<ZoneLayer>,
@@ -349,7 +347,7 @@ impl CnItem {
 }
 
 /// `CN_LIST`: the items in insertion order, their anchors, and the R-tree.
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub struct CnList {
     pub items: Vec<CnItem>,
     pub order: Vec<ItemId>,

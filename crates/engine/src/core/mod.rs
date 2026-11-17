@@ -13,6 +13,7 @@ pub mod sch_item;
 pub mod sch_label;
 pub mod sch_properties;
 pub mod sch_sheet;
+pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
 #[cfg(test)]

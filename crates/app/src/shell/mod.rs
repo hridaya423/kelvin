@@ -70,7 +70,6 @@ pub enum View {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum List {
     Layers,
-    Inspector,
     Checks,
     Sheets,
     Palette,

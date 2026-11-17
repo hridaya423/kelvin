@@ -60,15 +60,28 @@ space, run this in the worktree: `git pull D:/kelvin/wt-board-plot t3/board-plot
 
 ## Gate numbers
 
-- Gerbers (before the full run that is in progress): pic_programmer x2 19/19 files equal, nox2 19/19, kicad-ext 21/21;
-  complex_hierarchy, ecc83-pp, ecc83-pp_v2, interf_u all equal, including subtract-mask (21 files) and common-edge (4 files);
-  CM5_MINIMA_3 x2 23/23, nox2 23/23, drill-origin 34/34.
+Full run at commit `80003e8` (before the closing-point, ComputeBoundingBox, text box and `fp export svg` commits), 19 demo
+boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):
+
+| Case | Equal | Different | Causes |
+| --- | --- | --- | --- |
+| gerbers-x2 | 743 | 13 | hinting (jetson Eco1/Eco2, RoyalBlue silk), font substitution (tinytapeout silk), DRC engine (vme-wren `.gbrjob`), project text variables (issue4257 F.Fab), QA text boxes and kitchen sink |
+| gerbers-nox2 | 743 | 13 | the same |
+| gerbers-drill-origin | 55 | 0 | |
+| gerbers-kicad-ext | 44 | 0 | |
+| gerbers-subtract-mask | 55 | 2 | RoyalBlue silk (hinting) |
+| gerbers-common-edge | 7 | 1 | tinytapeout silk (font substitution) |
+| svg-multi | 769 | 12 | the outline-font causes above, QA boards |
+| svg-single-bw | 34 | 5 | the same |
+| ps-multi | 296 | 9 | the same |
+| dxf-multi | 291 | 7 | the same |
+| pdf-separate | 284 | 21 | the above, and the polygon closing point (CM5, interf_u, jetson, microwave, video) |
+| pdf-multipage | 27 | 12 | the same |
+
+- QA boards: 17 of 20 are equal in every case. issue4257: `${stuff}` comes from the legacy `issue4257.pro`
+  (`stuff:whatever you want`); `board_resolve` reads no project text variables. ipc2581/textbox-border: text boxes were not
+  plotted at that commit. issue23451/3Rs_bv: Kelvin panics. api_kitchen_sink: text boxes, tables, barcodes.
 - `fab-export-compare pos`: equal 264, different 0, kicad failed 0 (the Gerber placement files included).
-- SVG over the 19 demo boards: svg-multi (all layers, drawing sheet) 372 equal, 6 different; svg-single-bw 17 equal, 2
-  different. All 8 are outline-font text: jetson (Lato, render cache), RoyalBlue54L-Feather (Ubuntu Sans, render cache),
-  tinytapeout-demo (font substitution). After the render-cache fix, RoyalBlue54L-Feather differs by under 1 µm (hinting) and
-  jetson by about 1 µm vertically (hinting); tinytapeout-demo by the font substitution above.
-- PS on pic_programmer: 8/8 equal.
 
 ## Decisions
 

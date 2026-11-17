@@ -12,10 +12,10 @@ const SAMPLE: usize = 60;
 const SEED: u64 = 0x4b49_4341_4452_3130;
 const MAX_BYTES: u64 = 3_000_000;
 
-#[derive(Default)]
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 const KNOWN_CHANGES: &[(&str, &str)] = &[("EDA_TEXT", "Thickness")];
 
+#[derive(Default)]
 struct Tally {
     known_changes: usize,
     files: usize,

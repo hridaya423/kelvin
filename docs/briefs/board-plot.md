@@ -24,6 +24,8 @@ State on `dev` since the connectivity merge (2026-11-17):
 - Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
 - An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
 
+From the fab-export stream (2026-11-17): the Gerber X3 position format (`kelvin pcb export pos --format gerber`, `gerber_placefile_writer.cpp`, item 4 of your work) is yours. `cargo xtask fab-export-compare` shows 88 position files different for that reason and 176 equal; after your work it must show 0 different. `docs/progress/fab-export.md` says what the writer gets from the position code.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

@@ -48,12 +48,14 @@ impl Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CliError {
     NotImplemented(&'static str),
+    Failed(i32, String),
 }
 
 impl CliError {
     pub fn code(&self) -> i32 {
         match self {
             CliError::NotImplemented(_) => ERR_NOT_IMPLEMENTED,
+            CliError::Failed(code, _) => *code,
         }
     }
 }
@@ -62,6 +64,7 @@ impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CliError::NotImplemented(path) => write!(f, "not implemented yet: {path}"),
+            CliError::Failed(_, message) => f.write_str(message),
         }
     }
 }
@@ -122,7 +125,24 @@ pub fn command_path(job: &Job) -> &'static str {
 }
 
 pub fn run(job: &Job) -> Result<(), CliError> {
-    Err(CliError::NotImplemented(command_path(job)))
+    match job {
+        Job::ExportSchPlot(plot)
+            if matches!(
+                plot.plot.plot_format,
+                kelvin_engine::jobs::SchPlotFormat::Svg | kelvin_engine::jobs::SchPlotFormat::Post | kelvin_engine::jobs::SchPlotFormat::Dxf
+                    | kelvin_engine::jobs::SchPlotFormat::Pdf
+            ) =>
+        {
+            use kelvin_engine::sch::plot::job::{SchPlotError, run_export};
+            match run_export(plot) {
+                Ok((_, errors)) if errors.is_empty() => Ok(()),
+                Ok((_, errors)) => Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))),
+                Err(error @ SchPlotError::Load(_)) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
+                Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
+            }
+        }
+        _ => Err(CliError::NotImplemented(command_path(job))),
+    }
 }
 
 pub fn tree() -> Command {
@@ -254,6 +274,17 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
+    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job) {
+        for (severity, message) in &result.reporter.messages {
+            let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
+            target.push_str(message);
+            if !message.ends_with('\n') {
+                target.push('\n');
+            }
+        }
+        out.code = result.code;
+        return out;
+    }
     match run(job) {
         Ok(()) => out.code = EXIT_OK,
         Err(error) => {

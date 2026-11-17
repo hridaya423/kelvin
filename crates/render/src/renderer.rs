@@ -4,9 +4,10 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::camera::{Camera, View};
 use crate::encode::{GpuPrim, GpuTri};
-use crate::scene::Scene;
+use crate::scene::{PlacedImage, Scene};
 
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PLACEMENT_STRIDE: u64 = 256;
 const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
@@ -22,6 +23,10 @@ pub struct Renderer {
     shared_layout: wgpu::BindGroupLayout,
     layer_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
+    image_layout: wgpu::BindGroupLayout,
+    image_pipeline: wgpu::RenderPipeline,
+    paint: Option<Coverage>,
+    painted: Vec<usize>,
     prim_pipelines: [wgpu::RenderPipeline; 2],
     tri_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
@@ -51,6 +56,22 @@ struct LayerBuffers {
     bind: wgpu::BindGroup,
     prim_count: u32,
     tri_count: u32,
+    images: Vec<GpuImage>,
+}
+
+struct GpuImage {
+    quad: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Quad {
+    rect: [f32; 4],
+    target_size: [f32; 2],
+    pad: [f32; 2],
 }
 
 struct Coverage {
@@ -64,6 +85,7 @@ struct Coverage {
 struct Tone {
     color: [f32; 4],
     bright: [f32; 4],
+    paint: [i32; 4],
 }
 
 #[repr(C)]
@@ -92,15 +114,42 @@ impl Renderer {
             entries: &[
                 layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, true)),
                 storage(1),
-                layout_entry(
-                    2,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
+                layout_entry(2, texture_type(wgpu::TextureViewDimension::D2Array)),
+                layout_entry(3, texture_type(wgpu::TextureViewDimension::D2Array)),
             ],
+        });
+        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kelvin image"),
+            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, false)), layout_entry(1, texture_type(wgpu::TextureViewDimension::D2))],
+        });
+        let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("kelvin image"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/image.wgsl").into()),
+        });
+        let image_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kelvin image"),
+            bind_group_layouts: &[Some(&image_layout)],
+            immediate_size: 0,
+        });
+        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kelvin image"),
+            layout: Some(&image_pipeline_layout),
+            vertex: wgpu::VertexState { module: &image_shader, entry_point: Some("image_vertex"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &image_shader,
+                entry_point: Some("image_fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: PAINT_FORMAT,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
         });
         let coverage_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("kelvin coverage"),
@@ -161,6 +210,10 @@ impl Renderer {
             shared_layout,
             layer_layout,
             composite_layout,
+            image_layout,
+            image_pipeline,
+            paint: None,
+            painted: Vec::new(),
             prim_pipelines,
             tri_pipelines,
             composite_shader,
@@ -185,7 +238,8 @@ impl Renderer {
         for (i, layer) in scene.layers.iter_mut().enumerate() {
             let prims = layer.prims.take_dirty();
             let tris = layer.tris.take_dirty();
-            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, Some((prims, tris)));
+            let images = std::mem::take(&mut layer.images_dirty).then_some(&layer.images[..]);
+            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, Some((prims, tris)), images);
         }
     }
 
@@ -194,7 +248,7 @@ impl Renderer {
             self.shared = None;
         }
         for (i, layer) in scene.layers.iter().enumerate() {
-            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, None);
+            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, None, Some(&layer.images));
         }
     }
 
@@ -206,12 +260,17 @@ impl Renderer {
         prims: &[GpuPrim],
         tris: &[GpuTri],
         dirty: Option<(Vec<Range<u32>>, Vec<Range<u32>>)>,
+        images: Option<&[PlacedImage]>,
     ) {
         while self.layers.len() <= index {
             let prims = Grown::new(device, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64);
             let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64);
             let bind = layer_bind(device, &self.layer_layout, &prims, &tris);
-            self.layers.push(LayerBuffers { prims, tris, bind, prim_count: 0, tri_count: 0 });
+            self.layers.push(LayerBuffers { prims, tris, bind, prim_count: 0, tri_count: 0, images: Vec::new() });
+        }
+        if let Some(images) = images {
+            let uploaded = images.iter().map(|placed| self.upload_image(device, queue, placed)).collect();
+            self.layers[index].images = uploaded;
         }
         let (prim_dirty, tri_dirty) = match dirty {
             Some((p, t)) => (Some(p), Some(t)),
@@ -225,6 +284,44 @@ impl Renderer {
         }
         layer.prim_count = prims.len() as u32;
         layer.tri_count = tris.len() as u32;
+    }
+
+    fn upload_image(&self, device: &wgpu::Device, queue: &wgpu::Queue, placed: &PlacedImage) -> GpuImage {
+        let image = &placed.image;
+        let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("kelvin image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: PAINT_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(image.width * 4), rows_per_image: None },
+            size,
+        );
+        let quad = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kelvin image quad"),
+            size: std::mem::size_of::<Quad>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("kelvin image"),
+            layout: &self.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: quad.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            ],
+        });
+        let corner = |p: kelvin_engine::geom::V2| [f64::from(p.x), f64::from(p.y)];
+        GpuImage { quad, bind, min: corner(placed.min), max: corner(placed.max) }
     }
 
     pub fn render_layers(
@@ -247,7 +344,14 @@ impl Renderer {
             .collect();
         let slices = visible.len().div_ceil(2).max(1) as u32;
         if self.coverage.as_ref().is_none_or(|c| c.size != size || (c.slices.len() as u32) < slices) {
-            self.coverage = Some(Coverage::new(device, size, slices));
+            self.coverage = Some(Coverage::new(device, size, slices, COVERAGE_FORMAT, "kelvin coverage"));
+            self.composite_bind = None;
+        }
+        self.painted = visible.iter().copied().filter(|&i| !self.layers[i].images.is_empty()).collect();
+        let paint_size = if self.painted.is_empty() { (1, 1) } else { size };
+        let paint_slices = self.painted.len().max(1) as u32;
+        if self.paint.as_ref().is_none_or(|p| p.size != paint_size || (p.slices.len() as u32) < paint_slices) {
+            self.paint = Some(Coverage::new(device, paint_size, paint_slices, PAINT_FORMAT, "kelvin paint"));
             self.composite_bind = None;
         }
         let tones: Vec<Tone> = visible
@@ -256,7 +360,8 @@ impl Renderer {
                 let style = scene.layers[i].style;
                 let lift = |c: f32| c + (1.0 - c) * HIGHLIGHT_LIFT;
                 let [r, g, b] = style.color;
-                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0] }
+                let paint = self.painted.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
+                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], paint: [paint, 0, 0, 0] }
             })
             .collect();
         if self.tones.write(device, queue, &tones, None) {
@@ -305,6 +410,39 @@ impl Renderer {
                 }
             }
         }
+        self.render_paint(queue, encoder, camera, size);
+    }
+
+    fn render_paint(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, camera: &Camera, size: (u32, u32)) {
+        let paint = self.paint.as_ref().expect("paint target made in render_layers");
+        let half = [f64::from(size.0) / 2.0, f64::from(size.1) / 2.0];
+        let pixel = |world: [f64; 2], k: usize| ((world[k] - camera.center[k]) * camera.pixels_per_nm + half[k]) as f32;
+        for (slice, &index) in self.painted.iter().enumerate() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("kelvin paint"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &paint.slices[slice],
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.image_pipeline);
+            for image in &self.layers[index].images {
+                let quad = Quad {
+                    rect: [pixel(image.min, 0), pixel(image.min, 1), pixel(image.max, 0), pixel(image.max, 1)],
+                    target_size: [size.0 as f32, size.1 as f32],
+                    pad: [0.0; 2],
+                };
+                queue.write_buffer(&image.quad, 0, bytemuck::bytes_of(&quad));
+                pass.set_bind_group(0, &image.bind, &[]);
+                pass.draw(0..4, 0..1);
+            }
+        }
     }
 
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
@@ -312,7 +450,7 @@ impl Renderer {
             let pipeline = self.composite_pipeline(device, target.format);
             self.composite_pipelines.push((target.format, pipeline));
         }
-        let Some(coverage) = &self.coverage else { return };
+        let (Some(coverage), Some(paint)) = (&self.coverage, &self.paint) else { return };
         if self.composite_bind.is_none() {
             self.composite_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kelvin composite"),
@@ -328,6 +466,7 @@ impl Renderer {
                     },
                     wgpu::BindGroupEntry { binding: 1, resource: self.tones.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&coverage.sample) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&paint.sample) },
                 ],
             }));
         }
@@ -415,14 +554,14 @@ impl Grown {
 }
 
 impl Coverage {
-    fn new(device: &wgpu::Device, size: (u32, u32), slices: u32) -> Coverage {
+    fn new(device: &wgpu::Device, size: (u32, u32), slices: u32, format: wgpu::TextureFormat, label: &'static str) -> Coverage {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("kelvin coverage"),
+            label: Some(label),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: slices },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: COVERAGE_FORMAT,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -462,6 +601,10 @@ fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, prims: &Gro
             wgpu::BindGroupEntry { binding: 1, resource: tris.buffer.as_entire_binding() },
         ],
     })
+}
+
+fn texture_type(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {
+    wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension, multisampled: false }
 }
 
 fn buffer_type(ty: wgpu::BufferBindingType, has_dynamic_offset: bool) -> wgpu::BindingType {

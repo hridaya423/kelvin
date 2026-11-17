@@ -14,12 +14,18 @@ mod core;
 mod drawing_sheet;
 mod project;
 mod fab;
+mod fab_export;
+mod plot;
 mod netlist;
 mod sch;
+mod sch_scene;
 mod settings;
 mod pcb;
+mod properties;
+mod properties_sweep;
 mod connectivity;
 mod pcb_edit;
+mod pns;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -33,12 +39,19 @@ fn main() -> ExitCode {
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),
         ["cli-parity"] => cli::parity(),
+        ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
+        ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
+        ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
+        ["properties-check"] => properties::check(),
+        ["properties-dump"] => properties::dump(),
+        ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
+        ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
@@ -46,6 +59,7 @@ fn main() -> ExitCode {
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
+        ["pns-regressions"] => pns::regressions(),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

@@ -46,9 +46,18 @@ impl NetHandle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardItemKind {
+    Pad { npth: bool },
+    Zone { keepout: bool },
+    Text,
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoardItemRef {
     pub uuid: Kiid,
+    pub kind: BoardItemKind,
     pub layer: i32,
     pub net: Option<NetHandle>,
     pub has_solder_mask: bool,
@@ -494,6 +503,19 @@ impl<'a> ItemRef<'a> {
         let this = Probe { item: *self, key: ItemKey::Head };
         let head = Probe { item: head, key: ItemKey::Head };
         collide_simple(this, head, world, node, layer, &mut None)
+    }
+
+    pub fn collide_ctx(
+        &self,
+        head: ItemRef<'_>,
+        world: &World<'_>,
+        node: NodeId,
+        layer: i32,
+        ctx: &mut CollisionSearchContext<'_, '_>,
+    ) -> bool {
+        let this = Probe { item: *self, key: ItemKey::Head };
+        let head = Probe { item: head, key: ItemKey::Head };
+        collide_simple(this, head, world, node, layer, &mut Some(ctx))
     }
 }
 

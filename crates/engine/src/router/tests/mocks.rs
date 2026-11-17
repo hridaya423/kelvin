@@ -1,14 +1,14 @@
 // Port of KiCad 10.0.8 qa/tests/pcbnew/test_pns_basics.cpp (MOCK_RULE_RESOLVER, NETCODE_RULE_RESOLVER,
 // MOCK_PNS_KICAD_IFACE) and pcbnew/router/pns_kicad_iface.cpp (PNS_KICAD_IFACE_BASE::IsFlashedOnLayer).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::router::pns_debug_decorator::DebugDecorator;
-use crate::router::pns_item::{ItemId, ItemRef, NetHandle, HOLE_T};
+use crate::router::pns_item::{BoardItemRef, Item, ItemId, ItemRef, NetHandle, HOLE_T};
 use crate::router::pns_itemset::ItemSet;
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{Constraint, ConstraintType, NodeId, RuleResolver, World};
@@ -37,6 +37,7 @@ pub struct MockRuleResolver {
     pub default_physical_hole_clearance: Cell<i32>,
     pub has_user_physical_rules: Cell<bool>,
     pub netcode_from_handle: bool,
+    pub dp_nets: Option<(NetHandle, NetHandle)>,
     clearance_epsilon: i32,
 }
 
@@ -50,6 +51,7 @@ impl Default for MockRuleResolver {
             default_physical_hole_clearance: Cell::new(0),
             has_user_physical_rules: Cell::new(false),
             netcode_from_handle: false,
+            dp_nets: None,
             clearance_epsilon: 10,
         }
     }
@@ -58,6 +60,10 @@ impl Default for MockRuleResolver {
 impl MockRuleResolver {
     pub fn netcode() -> MockRuleResolver {
         MockRuleResolver { netcode_from_handle: true, ..MockRuleResolver::default() }
+    }
+
+    pub fn diff_pair(net_p: NetHandle, net_n: NetHandle) -> MockRuleResolver {
+        MockRuleResolver { dp_nets: Some((net_p, net_n)), ..MockRuleResolver::default() }
     }
 
     fn query_max(&self, ty: ConstraintType, a: ItemRef<'_>, b: Option<ItemRef<'_>>, layer: i32, rv: &mut i32) {
@@ -113,16 +119,32 @@ impl RuleResolver for MockRuleResolver {
         self.has_user_physical_rules.get()
     }
 
-    fn dp_coupled_net(&self, _net: NetHandle) -> NetHandle {
-        NetHandle::NULL
+    fn dp_coupled_net(&self, net: NetHandle) -> NetHandle {
+        match self.dp_nets {
+            Some((p, n)) if net == p => n,
+            Some((p, n)) if net == n => p,
+            _ => NetHandle::NULL,
+        }
     }
 
-    fn dp_net_polarity(&self, _net: NetHandle) -> i32 {
-        -1
+    fn dp_net_polarity(&self, net: NetHandle) -> i32 {
+        if self.dp_nets.is_some_and(|(p, _)| net == p) { 1 } else { -1 }
     }
 
-    fn dp_net_pair(&self, _item: ItemRef<'_>, _net_p: &mut NetHandle, _net_n: &mut NetHandle) -> bool {
-        false
+    fn dp_net_pair(&self, item: ItemRef<'_>, net_p: &mut NetHandle, net_n: &mut NetHandle) -> bool {
+        let net = item.net();
+        let coupled = self.dp_coupled_net(net);
+        if coupled.is_null() {
+            return false;
+        }
+        if self.dp_net_polarity(net) == 1 {
+            *net_p = net;
+            *net_n = coupled;
+        } else {
+            *net_p = coupled;
+            *net_n = net;
+        }
+        true
     }
 
     fn net_code(&self, net: NetHandle) -> i32 {
@@ -191,10 +213,24 @@ impl RuleResolver for MockRuleResolver {
 
 pub struct MockIface<'a> {
     pub resolver: &'a MockRuleResolver,
+    pub sync_items: Vec<Item>,
+    pub displayed: RefCell<Vec<(i32, bool)>>,
+}
+
+impl MockIface<'_> {
+    pub fn new(resolver: &MockRuleResolver) -> MockIface<'_> {
+        MockIface { resolver, sync_items: Vec::new(), displayed: RefCell::new(Vec::new()) }
+    }
 }
 
 impl RouterIface for MockIface<'_> {
-    fn sync_world(&self, _world: &mut World<'_>, _node: NodeId) {}
+    fn sync_world(&self, world: &mut World<'_>, node: NodeId) {
+        world.set_max_clearance(node, 10000000);
+
+        for item in &self.sync_items {
+            world.add_raw(node, item.clone_item());
+        }
+    }
 
     fn add_item(&self, _item: ItemRef<'_>) {}
 
@@ -232,7 +268,9 @@ impl RouterIface for MockIface<'_> {
         true
     }
 
-    fn display_item(&self, _item: ItemRef<'_>, _clearance: i32, _edit: bool, _flags: i32) {}
+    fn display_item(&self, item: ItemRef<'_>, _clearance: i32, _edit: bool, _flags: i32) {
+        self.displayed.borrow_mut().push((item.kind(), item.shape(-1).is_some()));
+    }
 
     fn display_path_line(&self, _line: &ShapeLineChain, _importance: i32) {}
 
@@ -244,6 +282,7 @@ impl RouterIface for MockIface<'_> {
 
     fn import_sizes(
         &self,
+        _world: &World<'_>,
         _sizes: &mut SizesSettings,
         _start_item: Option<ItemRef<'_>>,
         _net: NetHandle,
@@ -282,13 +321,13 @@ impl RouterIface for MockIface<'_> {
 
     fn calculate_routed_path_length(
         &self,
-        _world: &World<'_>,
-        _line: &ItemSet,
+        world: &World<'_>,
+        line: &ItemSet,
         _start_pad: Option<&Solid>,
         _end_pad: Option<&Solid>,
         _net_class: Option<&str>,
     ) -> i64 {
-        0
+        line.items.iter().filter_map(|entry| entry.get(world).as_line().map(|l| l.line.length())).sum()
     }
 
     fn calculate_routed_path_delay(
@@ -335,4 +374,8 @@ impl RouterIface for MockIface<'_> {
     }
 
     fn remove_board_connected(&self, _joined: &[ItemRef<'_>], _items: &mut BTreeSet<ItemId>) {}
+
+    fn get_zone_name(&self, _zone: &BoardItemRef) -> String {
+        String::new()
+    }
 }

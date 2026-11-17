@@ -1,0 +1,234 @@
+use rune::{Align, Cursor, El, Side, col, el, icon, row, spacer, text, text_input};
+use rune_kit::glyphs;
+
+use super::form::{Access, Form, Row};
+use super::lists::value_of;
+use super::{Calculator, Menu, calc};
+use crate::shell::State;
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+pub const LABEL_W: f32 = 196.0;
+pub const INPUT_W: f32 = 116.0;
+pub const UNIT_W: f32 = 72.0;
+const CONTROL_H: f32 = 24.0;
+
+pub fn section(title: &str, c: &Colors) -> El {
+    row().h(space::ROW_H).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
+}
+
+fn label(text_: &str, tip: &str, strong: bool, c: &Colors) -> El {
+    let e = text(text_.to_owned()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink_muted).w(LABEL_W).truncate();
+    if tip.is_empty() { e } else { e.help(tip.to_owned()) }
+}
+
+fn input(s: &State, form: &Form, field: usize) -> El {
+    let c = &s.theme.c;
+    text_input(&form.fields[field].edit, ty::FIGURE)
+        .key(format!("field-{field}"))
+        .label(form.panel.fields[field].label.trim_end_matches(':').to_owned())
+        .single_line()
+        .w(INPUT_W)
+        .h(CONTROL_H)
+        .px(8.0)
+        .fill(c.well)
+        .radius(radius::ROW)
+        .border(0.5, c.edge)
+        .focus_ring(1.5, 0.0, c.accent)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(move |s: &mut State| &mut calc(s).current_mut().fields[field].edit)
+        .on_input_change(move |s: &mut State, _| calc(s).edited(field))
+}
+
+fn output(s: &State, form: &Form, field: usize) -> El {
+    let c = &s.theme.c;
+    row().w(INPUT_W)
+        .h(CONTROL_H)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(c.ground.alpha(0.5))
+        .child(text(form.text(field).to_owned()).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(form.text(field).to_owned()))
+}
+
+fn unit_cell(s: &State, calculator: &Calculator, form: &Form, field: usize) -> El {
+    let c = &s.theme.c;
+    let spec = &form.panel.fields[field];
+    if spec.units.labels().is_empty() {
+        return text(spec.suffix.to_owned()).font(ty::LABEL).color(c.ink_muted).w(UNIT_W);
+    }
+    let open = calculator.menu == Some(Menu::Unit(field));
+    row().key(format!("unit-{field}"))
+        .w(UNIT_W)
+        .h(CONTROL_H)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if open { c.active } else { c.hover })
+        .hover(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("combobox")
+        .label(format!("{} unit", spec.label.trim_end_matches(':')))
+        .on_press(move |s: &mut State| calc(s).menu = Some(Menu::Unit(field)))
+        .child(text(form.unit_label(field).to_owned()).font(ty::LABEL).color(c.ink))
+        .child(spacer())
+        .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted))
+}
+
+fn pick_button(s: &State, field: usize) -> El {
+    let c = &s.theme.c;
+    row().key(format!("pick-{field}"))
+        .size(CONTROL_H, CONTROL_H)
+        .center()
+        .radius(radius::ROW)
+        .fill(c.hover)
+        .hover(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .help("Choose a standard value")
+        .on_press(move |s: &mut State| calc(s).menu = Some(Menu::Pick(field)))
+        .child(text("\u{2026}").font(ty::LABEL).color(c.ink))
+}
+
+fn radio(s: &State, form: &Form, choice: usize, option: usize) -> El {
+    let c = &s.theme.c;
+    let on = form.choices[choice] == option;
+    el().key(format!("radio-{choice}-{option}"))
+        .size(14.0, 14.0)
+        .radius(7.0)
+        .border(1.0, if on { c.accent } else { c.ink_muted })
+        .cursor(Cursor::Pointer)
+        .role("radio")
+        .label(format!("Solve for {}", form.panel.fields.get(option).map_or("", |f| f.label.trim_end_matches(':'))))
+        .on_press(move |s: &mut State| calc(s).choose(choice, option))
+        .center()
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if on { c.accent } else { rune::Color::TRANSPARENT }))
+}
+
+fn field_row(s: &State, calculator: &Calculator, form: &Form, field: usize, lead: Option<El>, picker: bool) -> El {
+    let spec = &form.panel.fields[field];
+    let c = &s.theme.c;
+    let value = if spec.access == Access::Input { input(s, form, field) } else { output(s, form, field) };
+    row().h(space::ROW_H)
+        .gap(8.0)
+        .items_center()
+        .children(lead)
+        .child(label(spec.label, spec.tip, form.master == field && form.panel.slug == "track_width", c))
+        .child(value)
+        .child(unit_cell(s, calculator, form, field))
+        .children(picker.then(|| pick_button(s, field)))
+}
+
+pub fn choice_row(s: &State, calculator: &Calculator, form: &Form, choice: usize) -> El {
+    let c = &s.theme.c;
+    let spec = &form.panel.choices[choice];
+    let open = calculator.menu == Some(Menu::Choice(choice));
+    row().h(space::ROW_H)
+        .gap(8.0)
+        .items_center()
+        .child(text(spec.label.to_owned()).font(ty::LABEL).color(c.ink_muted).w(LABEL_W).truncate())
+        .child(
+            row().key(format!("choice-{choice}"))
+                .min_w(INPUT_W + 8.0 + UNIT_W)
+                .h(CONTROL_H)
+                .px(8.0)
+                .gap(4.0)
+                .items_center()
+                .radius(radius::ROW)
+                .fill(if open { c.active } else { c.hover })
+                .hover(c.active)
+                .cursor(Cursor::Pointer)
+                .motion(motion::FAST)
+                .role("combobox")
+                .label(spec.label.trim_end_matches(':').to_owned())
+                .on_press(move |s: &mut State| calc(s).menu = Some(Menu::Choice(choice)))
+                .child(text(spec.options[form.choices[choice]].to_owned()).font(ty::LABEL).color(c.ink).truncate())
+                .child(spacer())
+                .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted)),
+        )
+}
+
+pub fn button(s: &State, label: &str, id: usize) -> El {
+    let c = &s.theme.c;
+    row().key(format!("button-{id}"))
+        .h(space::ROW_H + 4.0)
+        .px(14.0)
+        .center()
+        .radius(radius::ROW)
+        .fill(c.hover)
+        .hover(c.active)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("button")
+        .on_press(move |s: &mut State| calc(s).pressed(id))
+        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
+}
+
+pub fn rows(s: &State, calculator: &Calculator, form: &Form, list: &'static [Row]) -> El {
+    let c = &s.theme.c;
+    let mut column = col().gap(2.0).w_full();
+    for item in list {
+        column = column.child(match item {
+            Row::Section(title) => section(title, c),
+            Row::Field(field) => field_row(s, calculator, form, *field, None, false),
+            Row::Radio { field, choice, option } => field_row(s, calculator, form, *field, Some(radio(s, form, *choice, *option)), false),
+            Row::Choice(choice) => choice_row(s, calculator, form, *choice),
+            Row::Pick { field, .. } => field_row(s, calculator, form, *field, None, true),
+            Row::Button { label, id } => button(s, label, *id),
+            Row::Note(note) => {
+                let message = note(form);
+                if message.is_empty() { el() } else { text(message).font(ty::LABEL).color(c.warning).wrap().py(6.0) }
+            }
+            Row::Gap => el().h(space::ROW_PAD),
+        });
+    }
+    column
+}
+
+pub fn menu(s: &State, calculator: &Calculator, form: &Form, open: Menu) -> El {
+    let c = &s.theme.c;
+    let (anchor, items, current): (String, Vec<String>, Option<usize>) = match open {
+        Menu::Unit(field) => (
+            format!("unit-{field}"),
+            form.panel.fields[field].units.labels().iter().map(|l| (*l).to_owned()).collect(),
+            Some(form.fields[field].unit),
+        ),
+        Menu::Choice(choice) => (format!("choice-{choice}"), form.panel.choices[choice].options.iter().map(|o| (*o).to_owned()).collect(), Some(form.choices[choice])),
+        Menu::Pick(field) => {
+            let list = calculator.pick_list(field);
+            (format!("pick-{field}"), list.iter().map(|entry| entry.replace('\t', "   ")).collect(), None)
+        }
+    };
+    let rows = items.into_iter().enumerate().map(|(index, item)| {
+        let on = current == Some(index);
+        row().key(format!("menu-{index}"))
+            .h(space::ROW_H)
+            .px(10.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut State| calc(s).picked(open, index))
+            .child(text(item).font(ty::LABEL).color(c.ink).truncate())
+    });
+    col().key("calculator-menu")
+        .min_w(UNIT_W)
+        .max_h(320.0)
+        .padding(4.0)
+        .fill(c.overlay)
+        .radius(radius::SHEET_ROW + 2.0)
+        .border(0.5, c.edge)
+        .shadow(8.0, 24.0, c.shadow)
+        .role("listbox")
+        .scroll(rune::ScrollSpec { stick_bottom: false })
+        .children(rows)
+        .modal(true, |s: &mut State| calc(s).menu = None)
+        .anchored(anchor, Side::Bottom, Align::Start, 4.0)
+}
+
+pub fn pick_value(entry: &str) -> &str {
+    value_of(entry)
+}

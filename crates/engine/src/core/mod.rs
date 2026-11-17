@@ -1,4 +1,5 @@
 pub mod args;
+pub mod calc;
 pub mod commands;
 pub mod commit;
 pub mod design;
@@ -202,6 +203,19 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// An engine with no project and no document, for the queries that need none, such as the calculators.
+    pub fn empty() -> Engine {
+        Engine {
+            design: Design::new(PathBuf::new(), None, None),
+            project: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            revision: 0,
+            modified: BTreeSet::new(),
+            load_errors: Vec::new(),
+        }
+    }
+
     /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
     /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
     /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. The file

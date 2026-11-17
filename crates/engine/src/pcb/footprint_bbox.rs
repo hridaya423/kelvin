@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/footprint.cpp (FOOTPRINT::GetBoundingBox) with the GetBoundingBox of pcbnew/pcb_text.cpp,
-// pcbnew/pcb_dimension.cpp, pcbnew/pcb_point.cpp and pcbnew/pcb_target.cpp, BOARD::ComputeBoundingBox, and
+// pcbnew/pcb_dimension.cpp, pcbnew/pcb_point.cpp, pcbnew/pcb_table.cpp and pcbnew/pcb_target.cpp, BOARD::ComputeBoundingBox, and
 // BOARD::IsLayerVisible and BOARD::IsElementVisible.
 
 use crate::font::{Metrics, TextItem};
@@ -19,6 +19,7 @@ use super::item_polygons::geom_angle;
 use super::layer::*;
 use super::plot::dimension_shapes::{dimension_shapes, DimShape};
 use super::text::{FieldId, Text};
+use super::table::Table;
 use super::target::Target;
 use super::text_polygons::{attributes, draw_rotation, shown_text};
 use super::track::BoardTrack;
@@ -144,7 +145,9 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
         let item_box = match item {
             Drawing::Shape(shape) => shape_bbox(&shape.base, max_error),
             Drawing::Dimension(dim) => dimension_bbox(board, Some(footprint), dim),
-            _ => todo!("GetBoundingBox of a footprint text box, table, barcode or target"),
+            Drawing::TextBox(textbox) => shape_bbox(&textbox.shape, max_error),
+            Drawing::Table(table) => table_bbox(table, max_error),
+            _ => todo!("GetBoundingBox of a footprint barcode or target"),
         };
         bbox.merge(&item_box);
     }
@@ -187,6 +190,15 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
     bbox
 }
 
+/// `PCB_TABLE::GetBoundingBox`: the boxes of its cells.
+fn table_bbox(table: &Table, max_error: i32) -> Box2I {
+    let mut bbox = Box2I::default();
+    for cell in &table.cells {
+        bbox.merge(&shape_bbox(&cell.textbox.shape, max_error));
+    }
+    bbox
+}
+
 /// `PCB_TARGET::GetBoundingBox`.
 fn target_bbox(target: &Target) -> Box2I {
     Box2I::new(V2::new(target.pos.x - target.size / 2, target.pos.y - target.size / 2), V2L::new(target.size as i64, target.size as i64))
@@ -215,7 +227,9 @@ pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_e
             Drawing::Text(text) => pcb_text_bbox(board, None, text),
             Drawing::Dimension(dim) => dimension_bbox(board, None, dim),
             Drawing::Target(target) => target_bbox(target),
-            _ => todo!("GetBoundingBox of a board text box, table, barcode or reference image"),
+            Drawing::TextBox(textbox) => shape_bbox(&textbox.shape, max_error),
+            Drawing::Table(table) => table_bbox(table, max_error),
+            _ => todo!("GetBoundingBox of a board barcode or reference image"),
         };
         bbox.merge(&item_box);
     }

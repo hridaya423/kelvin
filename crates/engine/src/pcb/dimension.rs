@@ -320,7 +320,7 @@ impl Parser<'_> {
         }
         self.next()?;
         if self.is("width") {
-            return Err(self.lx.error("the dimension format of KiCad 5 and older is not supported".into()));
+            return Err(self.lx.error("the dimension format of KiCad 5 and older is not supported"));
         }
         if !self.is("type") {
             return Err(self.lx.expecting("type"));
@@ -488,7 +488,7 @@ impl Parser<'_> {
                         DimensionKind::Aligned { extension_height, .. } | DimensionKind::Orthogonal { extension_height, .. } => {
                             *extension_height = value;
                         }
-                        _ => return Err(self.lx.error("Invalid extension_height token".into())),
+                        _ => return Err(self.lx.error("Invalid extension_height token")),
                     }
                     self.need_right()?;
                 }
@@ -499,7 +499,7 @@ impl Parser<'_> {
                 "keep_text_aligned" => dim.keep_text_aligned = self.parse_maybe_absent_bool(true)?,
                 "text_frame" => {
                     let DimensionKind::Leader { text_border } = &mut dim.kind else {
-                        return Err(self.lx.error("Invalid text_frame token".into()));
+                        return Err(self.lx.error("Invalid text_frame token"));
                     };
                     *text_border = self.lx.parse_int("text frame mode")?.clamp(0, 3);
                     self.need_right()?;

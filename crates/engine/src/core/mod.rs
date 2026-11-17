@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+pub mod footprint_edit;
 mod item_properties;
 pub mod listing;
 mod pcb_align;

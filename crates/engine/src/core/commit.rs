@@ -25,6 +25,8 @@ pub(super) enum Picker {
     Screen { index: usize, file: PathBuf },
     /// The other library target of a library footprint document.
     Target { index: usize, other: LibraryTarget },
+    /// The other master pad of the footprint editor, from a command on the library footprint `index`.
+    PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
 }
 
 impl Picker {
@@ -33,7 +35,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
             Picker::Nets { .. } => DocId::Board,
             Picker::Screen { index, .. } => DocId::Screen(*index),
-            Picker::Target { index, .. } => DocId::Footprint(*index),
+            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => DocId::Footprint(*index),
         }
     }
 
@@ -41,7 +43,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } | Picker::PadMaster { .. } => None,
         }
     }
 
@@ -49,7 +51,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } | Picker::PadMaster { .. } => None,
         }
     }
 
@@ -69,6 +71,9 @@ impl Picker {
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
             Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
+            Picker::PadMaster { index, other } => {
+                Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
+            }
         }
     }
 }
@@ -280,7 +285,7 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Target { .. } | Picker::PadMaster { .. } => None,
             })
             .collect()
     }
@@ -291,6 +296,15 @@ impl<'a> Commit<'a> {
         let doc = DocId::Footprint(index);
         self.add(doc, Item::Board(BoardItem::Footprint(footprint)))?;
         Ok(doc)
+    }
+
+    /// Sets the footprint editor's master pad from a command on the library footprint `doc`.
+    pub fn set_pad_master(&mut self, doc: DocId, pad: crate::pcb::pad::Pad) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.footprint_editor.pad_master != pad {
+            let other = Box::new(std::mem::replace(&mut self.design.footprint_editor.pad_master, pad));
+            self.pickers.push(Picker::PadMaster { index, other });
+        }
     }
 
     /// Gives a library footprint document another library, name or library presence.

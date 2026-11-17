@@ -163,6 +163,8 @@ pub struct Design {
     /// The library footprints that were opened for editing. An entry stays when its footprint goes, so that undo
     /// finds it again.
     pub library_footprints: Vec<LibraryFootprint>,
+    /// The footprint editor's settings and master pad. Undo leaves them, as KiCad's undo leaves the frame's.
+    pub footprint_editor: crate::pcb::footprint_editor::EditorState,
     /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
     pub footprint_libraries: Vec<(String, String, PathBuf)>,
     /// The symbol libraries of the project's tables by nickname, the project table first.
@@ -203,6 +205,7 @@ impl Design {
             sheet_links,
             connectivity,
             library_footprints: Vec::new(),
+            footprint_editor: Default::default(),
             footprint_libraries: Vec::new(),
             symbol_libraries: Vec::new(),
             symbol_lib_cache: BTreeMap::new(),
@@ -315,8 +318,15 @@ impl Design {
         }
         let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());
         let keep = in_library && (entry.footprint.is_none() || entry.on_disk.as_ref().is_none_or(|(file, _)| same_file(file)));
+        let same = |a: &Path, b: &Path| a == b || (cfg!(windows) && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase());
+        let claimed = |file: &Path| {
+            self.library_footprints.iter().enumerate().any(|(other, entry)| {
+                other != index && entry.footprint.is_some() && entry.target.in_library && same(&entry.file(), file)
+            })
+        };
         if let Some((file, _)) = entry.on_disk.as_ref().filter(|_| !keep)
             && file.is_file()
+            && !claimed(file)
         {
             std::fs::remove_file(file)?;
         }

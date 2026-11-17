@@ -34,6 +34,14 @@ State on `dev` since the connectivity merge (2026-11-17):
 - Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
 - An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
 
+State on `dev` since the router-placers merge (2026-11-17). It changes your scope:
+
+- The board adapter exists: `crates/engine/src/router/pns_kicad_iface/` (`KicadIface::new(&Board, &ProjectFile)`, the rule resolver, `import_sizes` with `inherit_track_width`, the pad shapes, `sync_world`). `docs/progress/router-placers.md` has its API and its decisions. Step 1 of "Work" shrinks to what that file lists as missing: the board features that the adapter rejects with `KicadIfaceError::Unsupported` (its section "Remaining", item 3; port every one, because a real board has them), the clearance caches if a profile asks for them, the regex netclass matcher and the bus-member netclass inheritance, `use_connected_track_width` from the local project settings, and `AddItem`, `RemoveItem`, `UpdateItem`, `Commit` into an engine transaction (they are no-ops now).
+- The adapter holds a small port of `drc_engine.cpp` for a board without custom rules (`pns_kicad_iface/drc_engine.rs`, `net_settings.rs`). When the drc-engine stream is on `dev`, make `rule_resolver.rs` call the full engine in `crates/engine/src/pcb/drc/` and delete those two files.
+- The log reader and player exist: `xtask/src/pns/`, `cargo xtask pns-regressions`. It passes 2 of 4 logs. The other two logs are in a KiCad 7 event format that KiCad 10 itself does not replay (KiCad 10 has `qa_pns_regressions` commented out of its build). So the first gate item changes: keep `pns-regressions` at 2 of 4 and do not spend time on the two old logs.
+- The geometry of a new track has no KiCad 10 oracle: `kicad-cli` has no router command. Your `route-oracle` gate (KiCad's DRC on the routed board) is therefore the gate that counts. If you find a cheap way to record fresh KiCad 10 logs (a build of `qa/tools/pns` is not available on this machine), write it down; do not build KiCad.
+- Remaining from this brief without change: steps 2 to 6, and both command levels.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

@@ -14,7 +14,8 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{PadShape, PadstackMode};
-use crate::pcb::shape::{EdaShape, FillType, ShapeType};
+use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
+use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
 use crate::pcb::text::Text;
 use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text, text_to_poly_set};
 use crate::pcb::track::{BoardTrack, Via};
@@ -299,8 +300,8 @@ impl Odb<'_> {
         }
     }
 
-    /// The drawing cases of `InitFeatureList`. Text boxes add their border only, dimensions their text only, and
-    /// tables and barcodes nothing: their geometry is not ported.
+    /// The drawing cases of `InitFeatureList`. Text boxes add their border only, and tables and barcodes nothing:
+    /// their geometry is not ported.
     fn add_drawing(&self, features: &mut FeaturesManager, layer: PcbLayerId, footprint: Option<&Footprint>, drawing: &Drawing) {
         match drawing {
             Drawing::Shape(shape) => features.add_shape(self.board, &shape.base, layer),
@@ -310,7 +311,25 @@ impl Odb<'_> {
                     features.add_shape(self.board, &textbox.shape, layer);
                 }
             }
-            Drawing::Dimension(dimension) => self.add_text(features, footprint, &dimension.text),
+            Drawing::Dimension(dimension) => {
+                self.add_text(features, footprint, &dimension.text);
+                let mut temp_shape = EdaShape::new(ShapeType::Segment);
+                temp_shape.stroke = Stroke::new(dimension.line_thickness, LineStyle::Solid);
+                for shape in dimension_shapes(self.board, footprint, dimension) {
+                    match shape {
+                        DimShape::Segment(seg) => {
+                            temp_shape.shape = ShapeType::Segment;
+                            (temp_shape.start, temp_shape.end) = (seg.a, seg.b);
+                        }
+                        DimShape::Circle(center, radius) => {
+                            temp_shape.shape = ShapeType::Circle;
+                            temp_shape.fill = FillType::NoFill;
+                            (temp_shape.start, temp_shape.end) = (center, V2::new(center.x + radius, center.y));
+                        }
+                    }
+                    features.add_shape(self.board, &temp_shape, layer);
+                }
+            }
             Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Table(_) | Drawing::Barcode(_) => {}
         }
     }

@@ -8,6 +8,7 @@ pub mod board_outline;
 pub mod board_stackup;
 pub mod connectivity;
 pub mod dimension;
+pub mod dimension_geom;
 pub mod embedded;
 pub mod export;
 pub mod footprint;

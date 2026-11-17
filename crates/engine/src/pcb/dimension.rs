@@ -11,7 +11,7 @@ use super::text::Text;
 use super::trigo::{euclidean_norm, rotate_point, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_360, ANGLE_90};
 use super::units::{ki_round, mils_to_iu, mm_to_iu, IU_PER_MILS, IU_PER_MM};
 
-const ARROW_ANGLE_DEGREES: f64 = 27.5;
+pub(super) const ARROW_ANGLE_DEGREES: f64 = 27.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DimUnits {
@@ -272,11 +272,11 @@ impl Dimension {
 }
 
 /// `VECTOR2I::EuclideanNorm`.
-fn vector_norm(v: V2) -> i32 {
+pub(super) fn vector_norm(v: V2) -> i32 {
     ki_round(euclidean_norm(v.x as f64, v.y as f64))
 }
 
-fn scale(v: V2, factor: i32) -> V2 {
+pub(super) fn scale(v: V2, factor: i32) -> V2 {
     V2 { x: v.x * factor, y: v.y * factor }
 }
 
@@ -289,7 +289,7 @@ fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
 }
 
 /// `VECTOR2I::Resize`.
-fn resize(v: V2, length: i32) -> V2 {
+pub(super) fn resize(v: V2, length: i32) -> V2 {
     if v.x == 0 && v.y == 0 {
         return V2::default();
     }

@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 11 of 30. Layers: 59 pass, 18 fail.
+Boards run: 12 of 30. Layers: 65 pass, 19 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ Boards run: 11 of 30. Layers: 59 pass, 18 fail.
 | multichannel_mixer | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
 | multichannel_mixer-unrouted | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
 | One-Air-Max | 5 | 2 | 0.9642 | 0.239 | B.SilkS, F.Fab |
+| pic_programmer | 6 | 1 | 0.9665 | 0.000 | F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -202,6 +203,13 @@ Boards run: 11 of 30. Layers: 59 pass, 18 fail.
 | One-Air-Max | B.SilkS | **fail** | 0.9642 | 0.239 at (143.11, 82.29) | 692364 / 709018 |
 | One-Air-Max | F.Fab | **fail** | 0.9687 | 0.113 at (124.81, 118.79) | 92196 / 94665 |
 | One-Air-Max | Edge.Cuts | pass | 0.9972 | 0.000 at (96.16, 50.62) | 65484 / 65462 |
+| pic_programmer | F.Cu | pass | 0.9950 | 0.000 at (73.45, 40.43) | 1514480 / 1513952 |
+| pic_programmer | B.Cu | pass | 0.9988 | 0.000 at (73.45, 40.43) | 16897653 / 16909083 |
+| pic_programmer | F.Mask | pass | 0.9955 | 0.000 at (73.45, 40.43) | 1175499 / 1173374 |
+| pic_programmer | F.SilkS | pass | 0.9782 | 0.000 at (73.45, 40.43) | 593131 / 604640 |
+| pic_programmer | B.SilkS | pass | 0.9855 | 0.000 at (73.45, 40.43) | 2859 / 2899 |
+| pic_programmer | F.Fab | **fail** | 0.9665 | 0.000 at (73.45, 40.43) | 466129 / 480217 |
+| pic_programmer | Edge.Cuts | pass | 1.0000 | 0.000 at (73.45, 40.43) | 77708 / 77710 |
 
 </details>
 

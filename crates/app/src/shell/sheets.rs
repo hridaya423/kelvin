@@ -9,7 +9,7 @@ use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::screen::Screen;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetNets, SheetScene, build_sheet_scene, sheet_nets};
-use kelvin_render::{Emphasis, Scene};
+use kelvin_render::{Emphasis, Handle, Scene};
 
 const FIT_PIXELS: f64 = 1400.0;
 
@@ -105,16 +105,12 @@ impl Sheets {
     }
 
     pub fn bounds_of(&self, scene: &Scene, item: usize) -> Option<(V2, V2)> {
-        self.items[item].handles.iter().filter_map(|&h| scene.bounds(h)).reduce(|(a0, a1), (b0, b1)| {
-            (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
-        })
+        box_of(scene, &self.items[item].handles)
     }
 
     /// The box of the given items on this sheet.
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(|(a0, a1), (b0, b1)| {
-            (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
-        })
+        (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(join)
     }
 
     /// Selected items draw bright and the rest dims; with no selection everything draws as usual.
@@ -166,7 +162,13 @@ impl Sheets {
     }
 
     pub fn screen<'a>(&self, schematic: &'a Schematic) -> &'a Screen {
-        &schematic.screens[schematic.hierarchy[self.current].screen].screen
+        screen_of(schematic, self.current)
+    }
+
+    /// The current sheet when it holds one of `ids`, else the first sheet that does.
+    pub fn holding(&self, schematic: &Schematic, ids: &HashSet<Kiid>) -> Option<usize> {
+        let holds = |k: usize| screen_of(schematic, k).items.iter().any(|item| ids.contains(&item.uuid()));
+        if holds(self.current) { Some(self.current) } else { (0..self.entries.len()).find(|&k| holds(k)) }
     }
 
     /// The sheet `step` places away from the current one in page-number order.
@@ -176,6 +178,19 @@ impl Sheets {
         let at = order.iter().position(|&k| k == self.current)? as isize + step;
         usize::try_from(at).ok().and_then(|at| order.get(at).copied())
     }
+}
+
+/// The box around the primitives of `handles`.
+pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) -> Option<(V2, V2)> {
+    handles.into_iter().filter_map(|&h| scene.bounds(h)).reduce(join)
+}
+
+fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
+    (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
+}
+
+fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {
+    &schematic.screens[schematic.hierarchy[sheet].screen].screen
 }
 
 /// Whether the item with `id` on the current sheet is a sheet, for enter on double click.

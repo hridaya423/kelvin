@@ -1,16 +1,18 @@
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use std::collections::HashSet;
-
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_render::{Emphasis, Handle};
 use rune::Waker;
 use serde_json::{Value, json};
 
 use super::model::{AgentSession, Proposal};
-use super::{SHEET, State};
+use super::sheets::box_of;
+use super::{SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
 pub const DEFAULT_PORT: u16 = 47913;
@@ -22,6 +24,8 @@ pub struct Pending {
     pub author: String,
     pub calls: Vec<Call>,
     pub changed: HashSet<Kiid>,
+    /// The box of the changed items on the shown sheet of the proposed design.
+    pub bounds: Option<(V2, V2)>,
     reply: Sender<Result<Value, String>>,
 }
 
@@ -192,18 +196,23 @@ impl State {
             return;
         }
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
-        let diff = match engine.preview_batch(&calls) {
-            Ok(diff) if !diff.is_empty() => diff,
-            Ok(empty) => {
-                let _ = reply.send(Ok(json!({ "diff": empty })));
+        let sheets = self.sheets.as_ref();
+        let preview = engine.preview_batch_with(&calls, |design, diff| {
+            let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
+            let sheet = design.schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
+            (changed, sheet)
+        });
+        let (diff, (changed, sheet)) = match preview {
+            Ok((diff, _)) if diff.is_empty() => {
+                let _ = reply.send(Ok(json!({ "diff": diff })));
                 return;
             }
+            Ok(preview) => preview,
             Err(error) => {
                 let _ = reply.send(Err(error.to_string()));
                 return;
             }
         };
-        let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
         let author = self.agents.sessions.iter().find(|s| s.0 == session).map_or_else(|| "Agent".into(), |s| s.1.clone());
         let mut commands: Vec<String> = calls.iter().take(SUMMARY_COMMANDS).map(|c| format!("{} {}", c.command, c.args)).collect();
         if calls.len() > SUMMARY_COMMANDS {
@@ -215,8 +224,14 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        self.agents.pending = Some(Pending { session, author, calls, changed, reply });
-        self.rebuild_sheet();
+        self.agents.pending = Some(Pending { session, author, calls, changed, bounds: None, reply });
+        match sheet {
+            Some(k) if self.sheets.as_ref().is_some_and(|s| s.current != k) => self.go_to_sheet(k),
+            _ => self.rebuild_sheet(),
+        }
+        if let (View::Schematic, Some((lo, hi))) = (self.ui.view, self.agents.pending.as_ref().and_then(|p| p.bounds)) {
+            self.probe_to(lo, hi, true);
+        }
     }
 
     /// Shows the pending proposal on the canvas: the changed design, its added and changed items bright, the rest dim.
@@ -226,10 +241,16 @@ impl State {
         let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors)));
         let Ok((_, Some(mut built))) = built else { return false };
         built.scene.dim_normal = true;
-        for item in built.items.iter().filter(|item| pending.changed.contains(&item.uuid)) {
-            for &h in &item.handles {
-                built.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
-            }
+        let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
+        for &h in &changed {
+            built.scene.set_emphasis(h, Emphasis::Highlight);
+        }
+        let bounds = box_of(&built.scene, &changed);
+        if let Some(pending) = self.agents.pending.as_mut() {
+            pending.bounds = bounds;
+        }
+        if let Some(sheets) = self.sheets.as_mut() {
+            sheets.page_size = built.page_size;
         }
         self.canvases[SHEET].scene = built.scene;
         true

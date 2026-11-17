@@ -84,18 +84,22 @@ pub fn status(s: &State) -> El {
     let (grid, unit) = length(s.grid(), s.doc.cursor.units);
     let board = s.ui.view == View::Board && !s.doc.layers.is_empty();
     let active = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
+    let drawn = match s.ui.view {
+        View::Board => s.board_drawn(),
+        View::Schematic => s.sheets.is_some(),
+    };
     let left = row()
         .gap(20.0)
         .items_center()
-        .child(text("X 00000.000  Y 00000.000  mil").live_text(&s.cursor).font(ty::FIGURE).color(c.ink))
         .child(field("Grid", format!("{grid} {unit}"), c))
-        .child(live("Zoom", "00000%", &s.zoom, c))
+        .children(drawn.then(|| live("Zoom", "00000%", &s.zoom, c)))
         .children(board.then(|| {
             row().gap(8.0)
                 .items_center()
                 .child(el().size(10.0, 10.0).radius(3.0).fill(s.ui.layer_colors.color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink))
-        }));
+        }))
+        .children(drawn.then(|| text("X 00000.000  Y 00000.000  mil").live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));
     let sheet = match (s.ui.view, &s.sheets) {
         (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
         _ => None,

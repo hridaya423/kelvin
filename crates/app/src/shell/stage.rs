@@ -168,7 +168,15 @@ impl State {
 
     /// Centres the selection and zooms as KiCad's cross-probe does, so a small part shows with the circuit around it.
     pub fn cross_probe(&mut self, animate: bool) {
-        let Some((lo, hi)) = self.selection_bounds().filter(|(lo, hi)| hi.x > lo.x && hi.y > lo.y) else { return };
+        if let Some((lo, hi)) = self.selection_bounds() {
+            self.probe_to(lo, hi, animate);
+        }
+    }
+
+    pub fn probe_to(&mut self, lo: V2, hi: V2, animate: bool) {
+        if hi.x <= lo.x || hi.y <= lo.y {
+            return;
+        }
         let canvas = &mut self.canvases[index_of(self.ui.view)];
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];

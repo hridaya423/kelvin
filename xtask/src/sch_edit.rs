@@ -264,7 +264,18 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(20) {
+    let calls = match below(21) {
+        20 => {
+            let find = ["FUZZ", "R", "1", "GND", "?*"][below(5)];
+            let replacement = ["FZ", "Q", "9"][below(3)];
+            let mode = ["plain", "whole_word", "wildcard"][below(3)];
+            let document = if below(2) == 0 { json!(document) } else { Value::Null };
+            vec![call(
+                "schematic.replace_all",
+                json!({ "find": find, "replace": replacement, "mode": mode, "match_case": below(2) == 0,
+                        "search_all_fields": below(2) == 0, "replace_references": below(2) == 0, "document": document }),
+            )]
+        }
         19 => {
             let table = engine.query("symbol.fields", &json!({})).ok()?;
             let rows = table["rows"].as_array().filter(|rows| !rows.is_empty())?;

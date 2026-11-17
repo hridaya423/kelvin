@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, pcb_item, sch_annotate, sch_fields, sch_grid, sch_item};
+use super::{CommandError, Engine, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -93,6 +93,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_annotate::ANNOTATION_CHECK,
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
+    sch_find::SCHEMATIC_FIND,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

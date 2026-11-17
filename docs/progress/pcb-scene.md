@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 18 of 30. Layers: 91 pass, 35 fail.
+Boards run: 19 of 30. Layers: 94 pass, 39 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -127,6 +127,7 @@ Boards run: 18 of 30. Layers: 91 pass, 35 fail.
 | tinytapeout-demo | 5 | 2 | 0.9545 | 0.558 | F.SilkS, F.Fab |
 | video | 3 | 4 | 0.9317 | 0.000 | B.Cu, F.SilkS, B.SilkS, F.Fab |
 | vme-wren | 4 | 3 | 0.9377 | 0.053 | F.SilkS, B.SilkS, F.Fab |
+| api_kitchen_sink | 3 | 4 | 0.1072 | 233.694 | F.Cu, F.SilkS, F.Fab, Edge.Cuts |
 
 <details><summary>Per layer</summary>
 
@@ -258,6 +259,13 @@ Boards run: 18 of 30. Layers: 91 pass, 35 fail.
 | vme-wren | B.SilkS | **fail** | 0.9377 | 0.000 at (70.63, 81.96) | 74727 / 76599 |
 | vme-wren | F.Fab | **fail** | 0.9437 | 0.000 at (70.63, 81.96) | 956929 / 1011474 |
 | vme-wren | Edge.Cuts | pass | 0.9993 | 0.000 at (70.63, 81.96) | 30857 / 30856 |
+| api_kitchen_sink | F.Cu | **fail** | 0.3450 | 43.776 at (236.56, 120.54) | 188171 / 539122 |
+| api_kitchen_sink | B.Cu | pass | 0.9986 | 0.000 at (35.35, 29.10) | 3486579 / 3489752 |
+| api_kitchen_sink | F.Mask | pass | 0.9975 | 0.000 at (35.35, 29.10) | 44812 / 44749 |
+| api_kitchen_sink | F.SilkS | **fail** | 0.1072 | 233.694 at (229.82, 29.14) | 64569 / 589508 |
+| api_kitchen_sink | B.SilkS | pass | 1.0000 | 0.000 at (35.35, 29.10) | 0 / 0 |
+| api_kitchen_sink | F.Fab | **fail** | 0.9612 | 0.000 at (35.35, 29.10) | 13146 / 13467 |
+| api_kitchen_sink | Edge.Cuts | **fail** | 0.9477 | 0.000 at (35.35, 29.10) | 26568 / 26654 |
 
 </details>
 

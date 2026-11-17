@@ -73,6 +73,19 @@ Files: `core/pcb_select.rs` (filter, `Selectable`, hierarchy, box, net, sheet), 
 - `board.nets`: code, name, pads (`GetPadCount` of every net in one pass), nodes (`GetNodeCount`), unconnected (edges of the net). `board.net_items` (`net`): `GetNetItems` with every connected type. `board.ratsnest` (`net`, `footprint`): the clean unconnected edges, or `GetRatsnestForComponent`, with the two item ids, the anchors, and the visibility.
 - Not ported yet: point selection (`selectPoint` with `GENERAL_COLLECTOR`, `GuessSelectionCandidates`, `hitTestDistance`), lasso selection, `selectAllConnectedShapes`.
 
+## 4. Creation commands
+
+File: `core/pcb_create.rs`.
+
+- `board.place_footprint` (`footprint` as `Nickname:Name`, `at`): `BOARD_EDITOR_CONTROL::PlaceFootprint` after the chooser. `loadFootprint` through `LoadFootprintWithOptionalNickname` (a name without a nickname takes the first library in nickname order that holds it), `FP_CACHE::Load` (the file name is the footprint name, the nickname comes from the table), `Duplicate` with new uuids, `ClearAllNets` and net 0 on every pad, a flip left-right about the position when the library footprint is flipped (`editing.flip_left_right` defaults to left-right), `SetOrientation( ANGLE_0 )`, the position. The reference stays as the library has it (`REF**`), as in KiCad.
+- Library tables: `Design::footprint_libraries` (nickname, type, path), filled by `Engine::open` from the project's tables, else from the global table (the user's `fp-lib-table`, else the stock template), the project table first, disabled rows left out, as sch-edit fills `symbol_libraries`. Only `KiCad` (`.pretty`) libraries are read; another type is refused.
+- Not ported in placement: `ApplyDefaultSettings` (the five `m_StyleFP*` flags default to false and the port does not read them from the project; with a flag set KiCad restyles the footprint's texts and shapes), `UpdateUserUnits` (a library footprint dimension with automatic units takes the frame's units).
+- Next: via (`DRAWING_TOOL::DrawVia`: net from a track, pad, shape or stitched zone at the point, the track split at the via, the current via size of the design settings, the DRC check, which needs `drc-engine`), track segment and arc, graphic shapes, text, text box, table, dimensions, zone and rule area, corner edits.
+
+## 5. Gate tool
+
+`cargo xtask pcb-edit-oracle [seed] [count] [--drc-every n]` (`xtask/src/pcb_edit.rs`). For each of the 30 boards in `BOARDS` (current-format boards that pcb-roundtrip saves identical; the run checks this and lists any that fail it): a private copy with its project files under `D:/kelvin/oracle/pcb-edit/<index>/`, one `Engine`, and `count / 30` sequences. A sequence applies one to five random batches that change the board (core-fuzz's `random_calls`, and in one of five a `board.select_box` query whose ids feed `item.move`, `board_item.rotate`, or `item.delete`), writes the board, runs `kicad-cli pcb drc --format json --severity-all` (every n-th sequence) and compares its `unconnected_items` with the engine's kept connectivity (the pairing of connectivity-compare), runs `kicad-cli pcb upgrade --force` and compares the bytes (uuids that KiCad adds are masked, as in pcb-roundtrip), then undoes everything and checks the original text. On a difference it replays the sequence one batch at a time and names the first batch after which the save differs; the two files stay as `.kicad` and `.kelvin` beside the board.
+
 ## Decisions
 
 - See section 1.

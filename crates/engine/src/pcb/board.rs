@@ -25,6 +25,8 @@ pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
 pub const MAJOR_MINOR_VERSION: &str = "10.0";
 const BOARD_FILE_HOST_VERSION: i32 = 20200825;
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
+const DEFAULT_COPPER_LAYER_COUNT: i32 = 2;
+const DEFAULT_USER_DEFINED_LAYER_COUNT: i32 = 4;
 
 #[derive(Debug, Clone)]
 pub struct Board {
@@ -74,10 +76,13 @@ impl Default for Board {
             page: PageInfo::default(),
             title_block: TitleBlock::default(),
             layers,
-            enabled_layers: Lset::all_cu_mask(2).or(Lset::of(&[
-                F_SILKS, B_SILKS, F_MASK, B_MASK, F_PASTE, B_PASTE, EDGE_CUTS, MARGIN, F_CRTYD, B_CRTYD, F_FAB, B_FAB,
-            ])),
-            copper_layer_count: 2,
+            enabled_layers: Lset::all_cu_mask(DEFAULT_COPPER_LAYER_COUNT).or(Lset::of(
+                &(0..USER_1.0 + 2 * DEFAULT_USER_DEFINED_LAYER_COUNT)
+                    .map(PcbLayerId)
+                    .filter(|layer| !layer.is_copper())
+                    .collect::<Vec<_>>(),
+            )),
+            copper_layer_count: DEFAULT_COPPER_LAYER_COUNT,
             design: DesignSettings::default(),
             plot_params: PlotParams::default(),
             properties: BTreeMap::new(),

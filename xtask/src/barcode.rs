@@ -267,9 +267,11 @@ fn port_regions(case: &Case) -> Result<(Vec<Vec<(i64, i64)>>, String), String> {
         .find_map(|drawing| if let Drawing::Barcode(b) = drawing { Some(b) } else { None })
         .ok_or("no barcode after parsing")?;
     let shape = barcode.assemble(&board, None);
+    let mut plotted = shape.poly.clone_drop_triangulation();
+    plotted.fracture(true);
     let mut regions = Vec::new();
-    for i in 0..shape.poly.outline_count() {
-        let outline = shape.poly.coutline(i);
+    for i in 0..plotted.outline_count() {
+        let outline = plotted.coutline(i);
         regions.push((0..outline.point_count()).map(|k| (i64::from(outline.cpoint(k).x), i64::from(outline.cpoint(k).y))).collect());
     }
     Ok((regions, shape.last_error))
@@ -300,7 +302,7 @@ struct Tally {
 }
 
 /// `cargo xtask barcode-compare [filter]`: generates one board per case under `KELVIN_ORACLE/barcode`, and compares the polygons
-/// of the barcode in the port with the Gerber regions that `kicad-cli pcb export gerbers` writes for the barcode layer.
+/// of the barcode in the port, fractured again as `BRDITEMS_PLOTTER::PlotShape` does, with the Gerber regions that `kicad-cli pcb export gerbers` writes for the barcode layer.
 pub fn compare(args: &[&str]) -> ExitCode {
     let root = root();
     let mut tally: BTreeMap<&'static str, Tally> = BTreeMap::new();
@@ -309,6 +311,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for (done, case) in all.iter().enumerate() {
         let directory = root.join("cases").join(&case.name);
         fs::create_dir_all(&directory).expect("create the case directory");
+        let _ = fs::write(directory.join("board.kicad_pcb"), &case.board);
         let entry = tally.entry(case.kind).or_default();
         if !upgrade_unchanged(case, &directory) {
             entry.upgrade_changed += 1;

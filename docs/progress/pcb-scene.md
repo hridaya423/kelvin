@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 12 of 30. Layers: 65 pass, 19 fail.
+Boards run: 13 of 30. Layers: 68 pass, 23 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -121,6 +121,7 @@ Boards run: 12 of 30. Layers: 65 pass, 19 fail.
 | multichannel_mixer-unrouted | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
 | One-Air-Max | 5 | 2 | 0.9642 | 0.239 | B.SilkS, F.Fab |
 | pic_programmer | 6 | 1 | 0.9665 | 0.000 | F.Fab |
+| RoyalBlue54L-Feather | 3 | 4 | 0.7157 | 0.171 | F.SilkS, B.SilkS, F.Fab, Edge.Cuts |
 
 <details><summary>Per layer</summary>
 
@@ -210,6 +211,13 @@ Boards run: 12 of 30. Layers: 65 pass, 19 fail.
 | pic_programmer | B.SilkS | pass | 0.9855 | 0.000 at (73.45, 40.43) | 2859 / 2899 |
 | pic_programmer | F.Fab | **fail** | 0.9665 | 0.000 at (73.45, 40.43) | 466129 / 480217 |
 | pic_programmer | Edge.Cuts | pass | 1.0000 | 0.000 at (73.45, 40.43) | 77708 / 77710 |
+| RoyalBlue54L-Feather | F.Cu | pass | 0.9964 | 0.000 at (118.90, 93.35) | 1429258 / 1431260 |
+| RoyalBlue54L-Feather | B.Cu | pass | 0.9967 | 0.000 at (118.90, 93.35) | 1566258 / 1568017 |
+| RoyalBlue54L-Feather | F.Mask | pass | 0.9939 | 0.000 at (118.90, 93.35) | 431252 / 431744 |
+| RoyalBlue54L-Feather | F.SilkS | **fail** | 0.7991 | 0.135 at (141.30, 109.55) | 71735 / 77357 |
+| RoyalBlue54L-Feather | B.SilkS | **fail** | 0.7157 | 0.171 at (137.57, 96.17) | 53567 / 58333 |
+| RoyalBlue54L-Feather | F.Fab | **fail** | 0.9674 | 0.000 at (118.90, 93.35) | 211484 / 217872 |
+| RoyalBlue54L-Feather | Edge.Cuts | **fail** | 0.9190 | 0.000 at (118.90, 93.35) | 25314 / 27467 |
 
 </details>
 

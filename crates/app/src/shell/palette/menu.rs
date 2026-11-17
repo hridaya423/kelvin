@@ -331,7 +331,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
                 .child(spacer())
                 .child(icon(&icons::FORWARD, 14.0).color(c.ink_muted))
         }
-    });
+    }).collect::<Vec<_>>();
     col().key(key)
         .w(WIDTH)
         .padding(radius::SHEET_INSET)
@@ -346,7 +346,6 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
 
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
-    let c = &s.theme.c;
     let h = height(&menu.rows);
     let x = menu.at[0].min(window[0] - WIDTH - space::EDGE).max(space::EDGE);
     let y = menu.at[1].min(window[1] - h - space::EDGE).max(space::EDGE);

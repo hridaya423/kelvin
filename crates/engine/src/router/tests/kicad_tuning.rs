@@ -15,7 +15,7 @@ use crate::pcb::track::BoardTrack;
 use crate::project::project_file::ProjectFile;
 use crate::router::pns_diff_pair::DiffPair;
 use crate::router::pns_item::{BoardItemKind, BoardItemRef, ItemId, LINE_T};
-use crate::router::pns_kicad_iface::KicadIface;
+use crate::router::pns_kicad_iface::{BoardRules, KicadIface};
 use crate::router::pns_meander::MeanderSettings;
 use crate::router::pns_meander_placer_base::TuningStatus;
 use crate::router::pns_node::World;
@@ -44,15 +44,11 @@ fn load(name: &str, with_project: bool) -> (Board, ProjectFile) {
 
 fn load_issue23550() -> (Board, ProjectFile) {
     let board = crate::pcb::parse_board(&fixture("issue23550/issue23550.kicad_pcb")).expect("the fixture board parses");
-    let mut json: serde_json::Value = serde_json::from_str(&fixture("issue23550/issue23550.kicad_pro")).unwrap();
-    let classes = json["net_settings"]["classes"].as_array_mut().unwrap();
-    let default = classes.iter().find(|c| c["name"] == "Default").unwrap().clone();
-    for class in classes.iter_mut() {
-        for (key, value) in default.as_object().unwrap() {
-            class.as_object_mut().unwrap().entry(key.clone()).or_insert_with(|| value.clone());
-        }
-    }
-    (board, ProjectFile::parse(&json.to_string()).unwrap())
+    (board, ProjectFile::parse(&fixture("issue23550/issue23550.kicad_pro")).unwrap())
+}
+
+fn rules(board: &Board, project: &ProjectFile) -> BoardRules {
+    BoardRules::new(board, Some(project), None)
 }
 
 fn new_router<'r>(iface: &'r KicadIface<'r>) -> Router<'r> {
@@ -111,7 +107,8 @@ fn tuning_path_walks_through_inline_pad() {
     }
     assert!(full_net_length > 0);
 
-    let iface = KicadIface::new(&board, &project).expect("the adapter accepts the board");
+    let rules = rules(&board, &project);
+    let iface = KicadIface::new(&board, &rules, Some(&project), true).expect("the adapter accepts the board");
     let router = new_router(&iface);
     let world = router.get_world();
     let start = find_by_parent(world, start_track.expect("a track starts on the in-line pad"));
@@ -147,7 +144,8 @@ fn board_length_of_the_inline_pad_net_matches_the_track_sum() {
     let connectivity = ConnectivityData::build(&mut board);
     let net = board.find_net_by_name("Net-(R1-Pad2)").unwrap();
 
-    let iface = KicadIface::new(&board, &project).unwrap();
+    let rules = rules(&board, &project);
+    let iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
     let items = crate::router::pns_kicad_iface::tuning_board_items(&board, Some(&connectivity), iface.design_settings().max_error);
 
     let mut track_sum = 0.0;
@@ -181,7 +179,8 @@ fn meander_placer_tunes_a_fixture_track_through_the_adapter() {
         .max_by_key(|(_, s, e)| (*e - *s).euclidean_norm())
         .unwrap();
 
-    let iface = KicadIface::new(&board, &project).unwrap();
+    let rules = rules(&board, &project);
+    let iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
     let mut router = new_router(&iface);
     router.set_mode(RouterMode::TuneSingle);
     let item = find_by_parent(router.get_world(), uuid);
@@ -206,7 +205,8 @@ fn meander_placer_tunes_a_fixture_track_through_the_adapter() {
 #[test]
 fn diff_pair_tuning_stops_at_track_width_changes() {
     let (board, project) = load_issue23550();
-    let iface = KicadIface::new(&board, &project).expect("the adapter accepts the board");
+    let rules = rules(&board, &project);
+    let iface = KicadIface::new(&board, &rules, Some(&project), true).expect("the adapter accepts the board");
     let router = new_router(&iface);
     let world = router.get_world();
     let start = find_by_parent(world, Kiid::parse("5ca809fb-b7f4-4a3c-b239-272a2b12320f").unwrap());
@@ -231,7 +231,8 @@ fn diff_pair_through_via_spans_full_stack() {
     let start_uuid = Kiid::parse("ac8b01c9-e917-4508-be81-bb61731d5b93").unwrap();
     let start_pad = board.footprints.iter().flat_map(|f| f.pads.iter()).find(|p| p.uuid == start_uuid).unwrap();
 
-    let iface = KicadIface::new(&board, &project).unwrap();
+    let rules = rules(&board, &project);
+    let iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
     let mut router = new_router(&iface);
     router.set_mode(RouterMode::RouteDiffPair);
     let start_item = find_by_parent(router.get_world(), start_uuid);
@@ -310,5 +311,5 @@ fn tuning_profiles_are_read_from_the_project_and_accepted_by_the_adapter() {
     assert_eq!(profile.via_overrides[0].delay, 9);
 
     let board = Board::default();
-    assert!(KicadIface::new(&board, &project).is_ok());
+    assert!(KicadIface::new(&board, &rules(&board, &project), Some(&project), true).is_ok());
 }

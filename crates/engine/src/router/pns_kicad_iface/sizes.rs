@@ -104,7 +104,8 @@ impl KicadIface<'_> {
         start_item: Option<ItemRef<'_>>,
         start_position: V2D,
     ) -> bool {
-        let bds = self.design_settings().clone();
+        let bds = self.design_settings();
+        let default = &self.rules.net_settings().default_net_class;
         let mut constraint = Constraint::default();
 
         if let Some(item) = start_item {
@@ -149,7 +150,7 @@ impl KicadIface<'_> {
         let mut found = false;
         sizes.width_source = "board minimum track width".to_string();
 
-        if bds.use_connected_track_width {
+        if self.use_connected_track_width {
             if let Some(item) = start_item {
                 if let Some(w) = self.inherit_track_width(world, item, start_pos_int) {
                     track_width = w;
@@ -173,14 +174,13 @@ impl KicadIface<'_> {
         }
 
         if !found {
-            let current = self.resolver.drc.classes[0].track_width.unwrap_or(0);
-            track_width = track_width.max(current);
+            track_width = track_width.max(default.track_width.get());
             sizes.width_source = "netclass 'Default'".to_string();
         }
 
         sizes.track_width = track_width;
         sizes.board_min_track_width = bds.track_min_width;
-        sizes.track_width_is_explicit = !bds.use_connected_track_width;
+        sizes.track_width_is_explicit = !self.use_connected_track_width;
 
         let mut via_diameter = bds.vias_min_size;
         let mut via_drill = bds.min_through_drill;
@@ -197,9 +197,8 @@ impl KicadIface<'_> {
                 via_drill = via_drill.max(constraint.value.opt());
             }
         } else {
-            let default = &self.resolver.drc.classes[0];
-            via_diameter = default.via_diameter.unwrap_or(0);
-            via_drill = default.via_drill.unwrap_or(0);
+            via_diameter = default.via_diameter.get();
+            via_drill = default.via_drill.get();
         }
 
         sizes.via_diameter = via_diameter;
@@ -212,7 +211,7 @@ impl KicadIface<'_> {
         sizes.diff_pair_gap_source = "board minimum clearance".to_string();
         found = false;
 
-        if bds.use_connected_track_width {
+        if self.use_connected_track_width {
             if let Some(item) = start_item {
                 if let Some(w) = self.inherit_track_width(world, item, start_pos_int) {
                     diff_pair_width = w;
@@ -240,10 +239,9 @@ impl KicadIface<'_> {
                 }
             }
         } else {
-            let default = &self.resolver.drc.classes[0];
-            diff_pair_width = default.diff_pair_width.unwrap_or(0);
-            diff_pair_gap = default.diff_pair_gap.unwrap_or(0);
-            diff_pair_via_gap = default.diff_pair_via_gap.unwrap_or(diff_pair_gap);
+            diff_pair_width = default.diff_pair_width.get();
+            diff_pair_gap = default.diff_pair_gap.get();
+            diff_pair_via_gap = default.diff_pair_via_gap.value.unwrap_or(diff_pair_gap);
             sizes.diff_pair_width_source = "user choice".to_string();
             sizes.diff_pair_gap_source = "user choice".to_string();
         }

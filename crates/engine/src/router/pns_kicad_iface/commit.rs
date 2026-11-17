@@ -24,14 +24,14 @@ pub enum BoardChange {
     /// `modifyBoardItem`: the board item with the router item's geometry.
     Modify(BoardTrack),
     /// The footprint move of `Commit` from the pad offsets of a component drag.
-    MoveFootprint { uuid: Kiid, position: V2 },
+    MoveFootprint { uuid: Kiid, offset: V2 },
 }
 
-/// `m_commit`, `m_fpOffsets`, `m_itemGroups` and `m_replacementMap` between two `Commit` calls.
+/// `m_commit` and `m_fpOffsets` between two `Commit` calls, and the commits that `Commit` closed.
 #[derive(Default)]
 pub struct BoardChanges {
     pending: Vec<BoardChange>,
-    fp_offsets: BTreeMap<Kiid, (Option<V2>, Option<V2>)>,
+    fp_offsets: BTreeMap<Kiid, (V2, V2)>,
     pub(super) committed: Vec<Vec<BoardChange>>,
 }
 
@@ -66,7 +66,7 @@ impl KicadIface<'_> {
         PcbLayerId(super::board_layer_from_pns(self.copper_layer_count(), pns_layer))
     }
 
-    /// The group or generator of a board item, `GetParentGroup`.
+    /// `GetParentGroup` of a board item: the group or generator that lists it.
     fn parent_group(&self, uuid: Kiid) -> Option<Kiid> {
         let groups = self.board.groups.iter().map(|g| (g.uuid, &g.members));
         let generators = self.board.generators.iter().map(|g| (g.uuid, &g.members));
@@ -80,18 +80,24 @@ impl KicadIface<'_> {
         }
     }
 
-    /// The via fields that `createBoardItem` and `modifyBoardItem` set from a router via.
+    fn router_net_code(&self, item: ItemRef<'_>) -> i32 {
+        net_code(item.net()).max(0)
+    }
+
+    /// The via setters that `createBoardItem` and `modifyBoardItem` call, in their order.
     fn apply_via(&self, board_via: &mut PcbVia, via: &Via) {
+        let copper_count = self.copper_layer_count();
         board_via.pos = via.pos;
         let size = via.diameter(0);
         board_via.padstack.copper_layer_mut(F_CU).shape.size = V2::new(size, size);
         board_via.padstack.drill.size = V2::new(via.drill, via.drill);
         board_via.via_type = board_via_type(via.via_type);
+        board_via.sanitize_layers(copper_count);
         board_via.padstack.unconnected_layer_mode = board_unconnected_layer_mode(via.unconnected_layer_mode);
         board_via.is_free = via.is_free;
         board_via.padstack.drill.start = self.board_layer_id(via.base.layers.start());
         board_via.padstack.drill.end = self.board_layer_id(via.base.layers.end());
-        board_via.sanitize_layers(self.copper_layer_count());
+        board_via.sanitize_layers(copper_count);
 
         let hole = via.hole_layers;
         if hole.start() >= 0 && hole.end() >= 0 {
@@ -100,78 +106,62 @@ impl KicadIface<'_> {
         }
 
         board_via.padstack.front_post_machining.mode = board_post_machining(via.primary_post_machining);
-        let secondary = &mut board_via.padstack.secondary_drill;
-        let drill = via.secondary_drill.unwrap_or(0);
-        secondary.size = V2::new(drill, drill);
-        match via.secondary_hole_layers {
-            Some(layers) => {
-                secondary.start = self.board_layer_id(layers.start());
-                secondary.end = self.board_layer_id(layers.end());
-            }
-            None => {
-                secondary.start = UNDEFINED_LAYER;
-                secondary.end = UNDEFINED_LAYER;
-            }
-        }
+        let drill = via.secondary_drill.filter(|drill| *drill > 0).unwrap_or(0);
+        board_via.padstack.secondary_drill.size = V2::new(drill, drill);
+        let (start, end) = match via.secondary_hole_layers {
+            Some(layers) => (self.board_layer_id(layers.start()), self.board_layer_id(layers.end())),
+            None => (UNDEFINED_LAYER, UNDEFINED_LAYER),
+        };
+        board_via.padstack.secondary_drill.start = start;
+        board_via.padstack.secondary_drill.end = end;
     }
 
-    /// `createBoardItem`: the new board item, or `None` for a pad, whose offset goes to the footprint move.
-    fn create_board_item(&self, item: ItemRef<'_>) -> Option<BoardTrack> {
-        let net = if item.net().is_null() { 0 } else { net_code(item.net()).max(0) };
-        let source = item.base().source_item;
-        let source_track = source.and_then(|s| match self.board_track(s.uuid) {
+    fn new_track(&self, item: ItemRef<'_>, start: V2, mid: Option<V2>, end: V2) -> Track {
+        let source = item.base().source_item.and_then(|s| match self.board_track(s.uuid) {
             Some(BoardTrack::Track(track)) => Some(track),
             _ => None,
         });
+        Track {
+            start,
+            mid,
+            end,
+            width: item.width(),
+            layer: self.board_layer_id(item.layers().start()),
+            has_solder_mask: source.is_some_and(|t| t.has_solder_mask),
+            local_solder_mask_margin: source.and_then(|t| t.local_solder_mask_margin),
+            net: self.router_net_code(item),
+            locked: false,
+            uuid: Kiid::random(),
+        }
+    }
 
+    /// `createBoardItem`: the new board item, or `None` for a pad, whose position goes to the footprint move.
+    fn create_board_item(&self, item: ItemRef<'_>) -> Option<BoardTrack> {
         let mut new_item = match item.kind() {
             ARC_T => {
-                let arc = item.as_arc().expect("an arc item is an arc");
-                let shape = &arc.arc;
-                BoardTrack::Track(Track {
-                    start: shape.p0(),
-                    mid: Some(shape.arc_mid()),
-                    end: shape.p1(),
-                    width: arc.width(),
-                    layer: self.board_layer_id(item.layers().start()),
-                    has_solder_mask: source_track.is_some_and(|t| t.has_solder_mask),
-                    local_solder_mask_margin: source_track.and_then(|t| t.local_solder_mask_margin),
-                    net,
-                    locked: false,
-                    uuid: Kiid::random(),
-                })
+                let arc = &item.as_arc().expect("an arc item is an arc").arc;
+                BoardTrack::Track(self.new_track(item, arc.p0(), Some(arc.arc_mid()), arc.p1()))
             }
             SEGMENT_T => {
-                let segment = item.as_segment().expect("a segment item is a segment");
-                let seg = segment.seg();
-                BoardTrack::Track(Track {
-                    start: seg.a,
-                    mid: None,
-                    end: seg.b,
-                    width: segment.width(),
-                    layer: self.board_layer_id(item.layers().start()),
-                    has_solder_mask: source_track.is_some_and(|t| t.has_solder_mask),
-                    local_solder_mask_margin: source_track.and_then(|t| t.local_solder_mask_margin),
-                    net,
-                    locked: false,
-                    uuid: Kiid::random(),
-                })
+                let seg = *item.as_segment().expect("a segment item is a segment").seg();
+                BoardTrack::Track(self.new_track(item, seg.a, None, seg.b))
             }
             VIA_T => {
                 let via = item.as_via().expect("a via item is a via");
                 let mut board_via = PcbVia::new();
-                board_via.net = net;
+                board_via.net = self.router_net_code(item);
                 self.apply_via(&mut board_via, via);
-                if let Some(BoardTrack::Via(source_via)) = source.and_then(|s| self.board_track(s.uuid)) {
+                let source = item.base().source_item.and_then(|s| self.board_track(s.uuid));
+                if let Some(BoardTrack::Via(source_via)) = source {
                     board_via.padstack.front_mask = source_via.padstack.front_mask;
                     board_via.padstack.back_mask = source_via.padstack.back_mask;
                 }
                 BoardTrack::Via(board_via)
             }
             SOLID_T => {
-                let solid = item.as_solid().expect("a solid item is a solid");
+                let pos = item.as_solid().expect("a solid item is a solid").pos;
                 if let Some(pad) = item.parent() {
-                    self.changes.borrow_mut().fp_offsets.entry(pad.uuid).or_default().1 = Some(solid.pos);
+                    self.changes.borrow_mut().fp_offsets.entry(pad.uuid).or_default().1 = pos;
                 }
                 return None;
             }
@@ -200,7 +190,7 @@ impl KicadIface<'_> {
         let Some(parent) = item.parent() else { return };
         if item.kind() == SOLID_T && matches!(self.board_id(parent.uuid), Some(BoardId::Pad { .. })) {
             let pos = item.as_solid().expect("a solid item is a solid").pos;
-            self.changes.borrow_mut().fp_offsets.entry(parent.uuid).or_default().0 = Some(pos);
+            self.changes.borrow_mut().fp_offsets.entry(parent.uuid).or_default().0 = pos;
             return;
         }
         self.changes.borrow_mut().pending.push(BoardChange::Remove(parent.uuid));
@@ -209,31 +199,27 @@ impl KicadIface<'_> {
     /// `PNS_KICAD_IFACE::UpdateItem`, which is `modifyBoardItem`.
     pub(super) fn record_update(&self, item: ItemRef<'_>) {
         let Some(parent) = item.parent() else { return };
-        let modified = match item.kind() {
-            ARC_T => {
-                let Some(BoardTrack::Track(track)) = self.board_track(parent.uuid) else { return };
-                let arc = item.as_arc().expect("an arc item is an arc");
-                BoardTrack::Track(Track { start: arc.arc.p0(), end: arc.arc.p1(), mid: Some(arc.arc.arc_mid()), width: arc.width(), ..track.clone() })
+        let modified = match (item.kind(), self.board_track(parent.uuid)) {
+            (ARC_T, Some(BoardTrack::Track(track))) => {
+                let arc = &item.as_arc().expect("an arc item is an arc").arc;
+                let (start, mid, end) = (arc.p0(), Some(arc.arc_mid()), arc.p1());
+                BoardTrack::Track(Track { start, mid, end, width: item.width(), ..track.clone() })
             }
-            SEGMENT_T => {
-                let Some(BoardTrack::Track(track)) = self.board_track(parent.uuid) else { return };
-                let segment = item.as_segment().expect("a segment item is a segment");
-                BoardTrack::Track(Track { start: segment.seg().a, end: segment.seg().b, width: segment.width(), ..track.clone() })
+            (SEGMENT_T, Some(BoardTrack::Track(track))) => {
+                let seg = *item.as_segment().expect("a segment item is a segment").seg();
+                BoardTrack::Track(Track { start: seg.a, end: seg.b, width: item.width(), ..track.clone() })
             }
-            VIA_T => {
-                let Some(BoardTrack::Via(board_via)) = self.board_track(parent.uuid) else { return };
-                let via = item.as_via().expect("a via item is a via");
+            (VIA_T, Some(BoardTrack::Via(board_via))) => {
                 let mut board_via = board_via.clone();
-                board_via.net = if via.base.net.is_null() { -1 } else { net_code(via.base.net) };
-                self.apply_via(&mut board_via, via);
+                board_via.net = self.router_net_code(item);
+                self.apply_via(&mut board_via, item.as_via().expect("a via item is a via"));
                 BoardTrack::Via(board_via)
             }
-            SOLID_T => {
+            (SOLID_T, _) => {
                 if let Some(BoardId::Pad { footprint, pad }) = self.board_id(parent.uuid) {
-                    let pad_pos = self.board.footprints[footprint as usize].pads[pad as usize].pos;
-                    let solid = item.as_solid().expect("a solid item is a solid");
-                    let entry = &mut self.changes.borrow_mut().fp_offsets;
-                    *entry.entry(parent.uuid).or_default() = (Some(pad_pos), Some(solid.pos));
+                    let old = self.board.footprints[footprint as usize].pads[pad as usize].pos;
+                    let new = item.as_solid().expect("a solid item is a solid").pos;
+                    self.changes.borrow_mut().fp_offsets.insert(parent.uuid, (old, new));
                 }
                 return;
             }
@@ -242,22 +228,17 @@ impl KicadIface<'_> {
         self.changes.borrow_mut().pending.push(BoardChange::Modify(modified));
     }
 
-    /// `PNS_KICAD_IFACE::Commit`: the footprint moves of the pad offsets first, then the staged changes.
+    /// `PNS_KICAD_IFACE::Commit`: the footprint moves of the pad offsets, then the staged changes.
     pub(super) fn record_commit(&self) {
         let mut changes = self.changes.borrow_mut();
-        let mut moves = Vec::new();
-        let mut processed = Vec::new();
+        let mut commit = Vec::new();
         for (pad_uuid, (old, new)) in std::mem::take(&mut changes.fp_offsets) {
             let Some(BoardId::Pad { footprint, .. }) = self.board_id(pad_uuid) else { continue };
-            let footprint = &self.board.footprints[footprint as usize];
-            if processed.contains(&footprint.uuid) {
-                continue;
+            let uuid = self.board.footprints[footprint as usize].uuid;
+            if !commit.iter().any(|c| matches!(c, BoardChange::MoveFootprint { uuid: moved, .. } if *moved == uuid)) {
+                commit.push(BoardChange::MoveFootprint { uuid, offset: new - old });
             }
-            processed.push(footprint.uuid);
-            let offset = new.unwrap_or_default() - old.unwrap_or_default();
-            moves.push(BoardChange::MoveFootprint { uuid: footprint.uuid, position: footprint.pos + offset });
         }
-        let mut commit = moves;
         commit.append(&mut changes.pending);
         changes.committed.push(commit);
     }

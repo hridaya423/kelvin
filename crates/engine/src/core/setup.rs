@@ -397,14 +397,14 @@ fn write_severities(commit: &mut Commit, path: &str, rows: Vec<Value>, changes: 
 fn board_severities_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let keys: Vec<&str> = DrcCode::WITH_SEVERITIES.iter().map(|code| code.settings_key()).collect();
     let changes = given_severities(args, &keys)?;
-    let rows = board_severities(commit.project()?, commit.design().board.as_ref().map(|(_, board)| board));
+    let rows = board_severities(commit.project_file()?, commit.design().board.as_ref().map(|(_, board)| board));
     write_severities(commit, &format!("{DESIGN_SETTINGS}.rule_severities"), rows, changes)
 }
 
 fn schematic_severities_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let keys: Vec<&str> = ErcCode::WITH_SEVERITIES.iter().map(|code| code.key()).collect();
     let changes = given_severities(args, &keys)?;
-    let rows = schematic_severities(commit.project()?);
+    let rows = schematic_severities(commit.project_file()?);
     write_severities(commit, "erc.rule_severities", rows, changes)
 }
 

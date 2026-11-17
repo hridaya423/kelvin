@@ -15,11 +15,12 @@ pub struct Vertex {
     pub z: u32,
     pub prev_z: Option<usize>,
     pub next_z: Option<usize>,
+    pub user_data: usize,
 }
 
 impl Vertex {
     pub fn new(index: i32, x: f64, y: f64) -> Vertex {
-        Vertex { i: index, x, y, prev: None, next: None, z: 0, prev_z: None, next_z: None }
+        Vertex { i: index, x, y, prev: None, next: None, z: 0, prev_z: None, next_z: None, user_data: 0 }
     }
 
     pub fn same_xy(&self, rhs: &Vertex) -> bool {
@@ -180,9 +181,23 @@ impl VertexSet {
     }
 
     pub fn is_ear(&self, this: usize) -> bool {
-        let a = self.prev(this);
+        self.is_ear_matching(this, false)
+    }
+
+    /// `VERTEX::isEar( aMatchUserData )`: with `match_user_data`, only the vertices of this vertex's contour count.
+    pub fn is_ear_matching(&self, this: usize, match_user_data: bool) -> bool {
+        let user_data = self.vertices[this].user_data;
+        let mut a = self.prev(this);
         let b = this;
-        let c = self.next(this);
+        let mut c = self.next(this);
+        if match_user_data {
+            while self.vertices[a].user_data != user_data {
+                a = self.prev(a);
+            }
+            while self.vertices[c].user_data != user_data {
+                c = self.next(c);
+            }
+        }
         if self.area(a, b, c) >= 0.0 {
             return false;
         }
@@ -194,7 +209,8 @@ impl VertexSet {
         let min_z = self.z_order(min_tx, min_ty);
         let max_z = self.z_order(max_tx, max_ty);
         let blocks = |p: usize| {
-            p != a
+            (!match_user_data || self.vertices[p].user_data == user_data)
+                && p != a
                 && p != c
                 && self.vertices[p].in_triangle(va, vb, vc)
                 && self.area(self.prev(p), p, self.next(p)) >= 0.0
@@ -223,7 +239,12 @@ impl VertexSet {
     }
 
     pub fn create_list(&mut self, points: &ShapeLineChain) -> Option<usize> {
-        let mut tail: Option<usize> = None;
+        self.create_list_after(points, None, 0)
+    }
+
+    /// `VERTEX_SET::createList( points, aTail, aUserData )`: the contour goes into the list after `tail`.
+    pub fn create_list_after(&mut self, points: &ShapeLineChain, tail: Option<usize>, user_data: usize) -> Option<usize> {
+        let mut tail = tail;
         let mut sum = 0.0;
         for i in 0..points.point_count() {
             let p1 = points.cpoint(i).to_v2d();
@@ -235,7 +256,9 @@ impl VertexSet {
         let mut add_vertex = |set: &mut VertexSet, i: i32| {
             let pt = points.cpoint(i);
             if first || pt.squared_distance(last_pt) > set.simplification_level {
-                tail = Some(set.insert_vertex(i, pt, tail));
+                let p = set.insert_vertex(i, pt, tail);
+                set.vertices[p].user_data = user_data;
+                tail = Some(p);
                 last_pt = pt;
                 first = false;
             }

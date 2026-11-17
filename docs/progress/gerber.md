@@ -68,7 +68,7 @@ All numbers come from release builds (`CARGO_TARGET_DIR=D:/kelvin/target-gerber`
 
 ### Input generation
 
-`fab-oracle` ran `kicad-cli` on private copies of all 19 demo boards, 5 variants each (X2 Gerber with all 16 copper-or-technical layer kinds, Gerber with `--no-x2 --no-netlist`, merged Excellon, separate PTH and NPTH Excellon, separate Gerber drill files). 94 of 95 variants produced files. `microwave/drill-gerber` produced no file because `kicad-cli` writes no Gerber drill file for a board without holes; the board's Excellon files have a header and no holes. I marked that variant done by hand.
+`fab-oracle` ran `kicad-cli` on private copies of all 19 demo boards, 5 variants each (X2 Gerber with all copper and technical layers, Gerber with `--no-x2 --no-netlist`, merged Excellon, separate PTH and NPTH Excellon, separate Gerber drill files). 94 of 95 variants produced files. `microwave/drill-gerber` produced no file because `kicad-cli` writes no Gerber drill file for a board without holes; the board's Excellon files have a header and no holes. I marked that variant done by hand.
 
 ### Parse
 
@@ -86,9 +86,9 @@ Parse time per board (gerber-x2 plus drill-separate, release): under 0.2 s for 1
 - `fab-compare` of every board's `gerber-x2` set against itself: 0 differing pixels in all 19 boards (all layers paired, none unmatched).
 - `gerber-x2` against `gerber-nox2` for every board: 0 differing pixels in all 19 boards. This exercises the `G04 #@!` structured-comment path against the `%TF` path.
 - `drill-separate` (Excellon) against `drill-gerber` (X2 Gerber) hole lists at 1 um tolerance: 0 differences in all 19 boards. 14 NPTH or PTH Excellon files without holes have no Gerber partner; `fab-compare` notes them and does not fail.
-- Wall time of a set against itself at 2 um/px (parse plus two renders of every layer): 0.3 s (NFC antenna) to 17 s for ten boards, 41 s (video), 96 s (jetson), 173 s (vme-wren, 79,561 x 116,235 px layers, 9.2 Gpx each).
+- Wall time of a set against itself at 2 um/px (parse plus two renders of every layer): 0.3 s (NFC antenna) to 17.5 s for 16 boards, 41 s (video), 96 s (jetson), 173 s (vme-wren, 79,561 x 116,235 px layers, 9.2 Gpx each).
 - Exact synthetic test (a 1 mm circle, a 2 x 1 mm rectangle, and a 2 x 1 mm oval flash each moved 10 um, plus a line left unchanged), at 1 um/px: 60,000 differing pixels, which is 3 x 2 x 10 um x 1 mm = 60,000 um2, and the largest connected region is 10,000 um2.
-- Mutated copies of the real boards (pic_programmer, RoyalBlue54L-Feather, StickHub, tinytapeout-demo): `fab-mutate` moves a pad 10 um, turns a track segment into a move, or grows a drill tool by 0.05 mm (0.002 in). Each run failed in exactly one file. Pad cases differ by 3,000 to 30,000 um2, always below the nominal 2 x 10 um x pad height, because other copper covers part of the moved pad. The pic_programmer track case differs by 441,216 um2 in one connected region against 1.4514 mm x 0.3048 mm = 442,400 um2 for the segment. Drill cases report the changed holes: missing in b and extra in b with the old and new diameters (tinytapeout: 346 holes of 0.30 mm became 0.35 mm).
+- Mutated copies of the real boards (pic_programmer, RoyalBlue54L-Feather, StickHub, tinytapeout-demo): `fab-mutate` moves a pad 10 um, turns a track segment into a move, or grows a drill tool by 0.05 mm (0.002 in). Each run failed in exactly one file. Pad cases differ by 700 to 30,000 um2, always below the nominal 2 x 10 um x pad height, because other copper covers part of the moved pad. The pic_programmer track case differs by 441,216 um2 in one connected region against 1.4514 mm x 0.3048 mm = 442,400 um2 for the segment. Drill cases report the changed holes: missing in b and extra in b with the old and new diameters (tinytapeout: 346 holes of 0.30 mm became 0.35 mm).
 
 ### Independent check
 
@@ -96,12 +96,12 @@ Parse time per board (gerber-x2 plus drill-separate, release): under 0.2 s for 1
 
 | Board and layer | Windows | IoU range | Pixels off by more than 1 px |
 | --- | --- | --- | --- |
-| pic_programmer F.Cu | 7 | 0.9984 to 0.9997 | 0 |
+| pic_programmer F.Cu | 7 | 0.9981 to 0.9997 | 0 |
 | RoyalBlue54L-Feather F.Cu | 4 | 0.9988 to 0.9993 | 0 |
 | RoyalBlue54L-Feather In1.Cu | 4 | 0.9998 to 0.9999 | 0 |
 | RoyalBlue54L-Feather F.Mask | 4 | 0.9969 to 0.9983 | 0 |
 
-This confirms circles, ovals, rectangles, stroked lines and arcs, regions with holes (filled zones), and macro roundrect pads to within 1 px (4 um) on the 5 layers checked. It does not check clear polarity or step and repeat on real boards, and it does not prove 2 um accuracy: the SVG is KiCad's rendering of the design, not of the Gerber file, and Edge anti-aliases at 4 um/px. Clear polarity, step and repeat, image polarity, and macro cases were judged by eye from PNG output of KiCad's test files (`fab-render`) against the Gerber text: `clear_polarity_plane`, `step_and_repeat_block` (dark/clear pattern checked by hand against the commands), `aperture_macro_moire` (three rings, cross hair at 20 degrees), `Ucamco_Polarities_and_Apertures`, `aperture_macro_with_negative_object`, `test_polygons_with_arcs`. The PNGs are in `D:/kelvin/oracle/render`.
+This confirms circles, ovals, rectangles, stroked lines and arcs, regions with holes (filled zones), and macro roundrect pads to within 1 px (4 um) on the four layers checked on two boards. It does not check clear polarity or step and repeat on real boards, and it does not prove 2 um accuracy: the SVG is KiCad's rendering of the design, not of the Gerber file, and Edge anti-aliases at 4 um/px. Clear polarity, step and repeat, image polarity, and macro cases were judged by eye from PNG output of KiCad's test files (`fab-render`) against the Gerber text: `clear_polarity_plane`, `step_and_repeat_block` (dark/clear pattern checked by hand against the commands), `aperture_macro_moire` (three rings, cross hair at 20 degrees), `Ucamco_Polarities_and_Apertures`, `aperture_macro_with_negative_object`, `test_polygons_with_arcs`. The PNGs are in `D:/kelvin/oracle/render`.
 
 ## Remaining
 

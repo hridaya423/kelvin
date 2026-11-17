@@ -70,11 +70,16 @@ impl State {
         let canvas = &self.canvases[index_of(self.ui.view)];
         let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
         let at = world(canvas, point);
+        let started = std::time::Instant::now();
         let hit = match (self.ui.view, &self.sheets, &self.pcb, &engine.design().board) {
             (View::Schematic, Some(sheets), _, _) => sheets.item_at(&canvas.scene, at, slop),
             (View::Board, _, Some(pcb), Some((_, board))) => pcb.item_at(&canvas.scene, board, at, slop),
             _ => return,
         };
+        let item_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = std::time::Instant::now();
+        let handles = canvas.scene.hit_test(at, slop).len();
+        eprintln!("kelvin: point hit {item_ms:.2} ms, scene hit test {:.2} ms ({handles} handles)", started.elapsed().as_secs_f64() * 1000.0);
         let entered = match (hit, engine.design().schematic.as_ref(), &self.sheets) {
             (Some(id), Some(schematic), Some(sheets)) if self.ui.view == View::Schematic && clicks >= 2 && is_sheet(schematic, sheets, id) => sheets.child(id),
             _ => None,

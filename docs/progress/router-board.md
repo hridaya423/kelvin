@@ -35,12 +35,24 @@ Decisions:
 
 Gate numbers: see "Gates" below.
 
+API for the generators and app-tools streams (slice 1):
+
+- Board adapter: `BoardRules::new(&board, project_file, rules_path)` (the DRC engine on a copy of the board; `rules_path` is the board's `.kicad_dru` when it exists), then `KicadIface::new(&board, &rules, project_file, use_connected_track_width)`. `KicadIface::set_custom_track_width(Option<i32>)` sets a custom width.
+- Router over it: `Router::new(&iface)`, `router.sync_world()`, `router.load_settings(RoutingSettings)` (mode via `RoutingSettings::set_mode`).
+- A route: `router.start_routing(p, start_item, pns_layer)`, `router.move_to(p, end_item)`, `router.fix_route(p, end_item, force_finish, force_commit)`, `router.commit_routing()`, `router.stop_routing()`. The tool steps around them: `pns_tool_base::pick_single_item` and `snap_to_item`. `router_tool::route_between(&mut router, &iface, from, to, net, layer)` does one click-to-click route with KiCad's `prepareInteractive` and `updateEndItem`.
+- Commit: `iface.take_commits()` returns the `BoardChange`s of each `Commit` (add with group, remove, modify, footprint move). `core::pcb_route::apply` stages them in a `core::Commit`, so one command is one transaction and one undo entry.
+- Command: `board.route { from, to, net, layer, width, mode }`.
+- Next slice: `router_tool_session.rs` (`RouterTool::start`, `move_to`, `fix`, `finish`, `cancel`, `undo_segment`, `layer_event`) and `core/route_steps.rs` (`route.start` and the other steps). Both are drafts and are not compiled yet.
+
 ## Gates
 
-Slice 1, on head `fd95163` (dev-next merged at `e1fa265`), release build in `C:/kelvin-build/target-router-board`:
+Slice 1. The route oracle ran on head `fd95163` (dev-next merged at `e1fa265`), release build in `C:/kelvin-build/target-router-board`. The tests ran on the merge of dev-next at `04b0ab1`.
 
 - `cargo xtask route-oracle 1 1` (one trial per board, seed 1, shove mode, DRC with `--refill-zones`), boards: `ecc83/ecc83-pp`, `sonde xilinx/sonde xilinx`, `video/video`, `pic_programmer/pic_programmer`, `interf_u/interf_u`, `multichannel/multichannel_mixer`, `stickhub/StickHub`, `openair-max/One-Air-Max`, `cm5_minima/CM5_MINIMA_3`, `kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213`. Each trial: undo gives the unrouted bytes, redo the routed bytes, and `kicad-cli pcb upgrade --force` of the saved file reproduces it.
-  - ORACLE_RESULTS
+  - Attempted 9, completed 7, failed 0, broken 2. Not run: `kit-dev-coldfire-xilinx_5213`; the orchestrator asked for the report at 21:54, and the run was stopped during that board's DRC.
+  - Completed (route time in release): `ecc83-pp` `Net-(P4-P1)` 7 ms, `sonde xilinx` `/CLK-D1` 448 ms, `video` `Net-(BUS1-PRSNT2#)` 873 ms, `pic_programmer` `Net-(D1-A)` 64 ms, `interf_u` `/BIT1` 51 ms, `multichannel_mixer` `Net-(R11-Pad1)` 45 ms, `StickHub` `/LED2` 39 ms.
+  - Added violations: 0 on every board that DRC checked.
+  - Broken: `CM5_MINIMA_3` net `Net-(U701-ILIM)` (7 items removed). The route was committed, undo and redo were exact, and the upgrade reproduced the file; then `kicad-cli pcb drc --refill-zones` on the saved board ended without a report and left its lock file (`~CM5_MINIMA_3.kicad_pro.lck`) after about 7 minutes. That is not the 30-minute timeout. The same command on the base board had passed in 5 minutes. Other streams ran four `kicad-cli` processes at the same time. The DRC is to be run again alone.
   - Broken: `One-Air-Max` net `/RX_CE` (17 items removed). DRC: 0 added violations, 1 added unconnected item: two fill islands of the `GND` zone on F.Cu, B.Cu and GND. Both pads are on B.Cu. The original route went to F.Cu through two vias; the router's single-click route stays on B.Cu (16 segments, x 97 to 112 mm) and its path cuts the refilled `GND` pour on B.Cu in two. The route itself is clean; KiCad's router does not look at zone connectivity either. A route with vias needs the session's `route.place_via` (slice 2).
 - `cargo xtask pns-regressions`: 2 of 4 pass (`simple_shove1`, `backspace1`); `simple_drag_shove1` and `via_drag_walkaround1` fail, with the same results as before the board adapter changed. Their cause is not studied yet.
 

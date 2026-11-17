@@ -35,11 +35,11 @@ pub(super) fn copper_layer_count(cx: &Cx) -> i32 {
 }
 
 impl Parameters {
-    fn of(via: &Via, secondary: bool, tertiary: bool) -> Parameters {
+    fn of(cx: &Cx, via: &Via, secondary: bool, tertiary: bool) -> Parameters {
         let ps = &via.padstack;
         Parameters {
             diameter: Some(ps.copper_layer(crate::pcb::layer::F_CU).shape.size.x),
-            primary_drill: Some(via.drill_value()),
+            primary_drill: Some(cx.via_drill_value(via)),
             primary_start: defined(ps.drill.start),
             primary_end: defined(ps.drill.end),
             secondary_drill: if secondary { positive(ps.secondary_drill.size.x) } else { None },
@@ -118,28 +118,28 @@ fn via<'a>(item: &'a ItemRef) -> Option<&'a Via> {
 
 pub fn diameter(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Int(diameter)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, false, false);
+    let mut parameters = Parameters::of(cx, via, false, false);
     parameters.diameter = Some(*diameter);
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn drill(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Int(drill)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, true);
+    let mut parameters = Parameters::of(cx, via, true, true);
     parameters.primary_drill = Some(*drill);
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn start_layer(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Enum(layer)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, false);
+    let mut parameters = Parameters::of(cx, via, true, false);
     parameters.primary_start = Some(PcbLayerId(*layer));
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn end_layer(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Enum(layer)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, false);
+    let mut parameters = Parameters::of(cx, via, true, false);
     parameters.primary_end = Some(PcbLayerId(*layer));
     parameters.validate(copper_layer_count(cx))
 }

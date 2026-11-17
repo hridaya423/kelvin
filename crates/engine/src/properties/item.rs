@@ -4,6 +4,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::generator::Generator;
 use crate::pcb::group::Group as PcbGroup;
 use crate::pcb::image::ReferenceImage;
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::pcb::pad::Pad;
 use crate::pcb::point::Point;
 use crate::pcb::shape::Shape as PcbShape;
@@ -121,6 +122,8 @@ pub struct Cx<'a> {
     pub parent: &'a str,
     /// The effective net class name of each net, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`). Empty without a project.
     pub net_classes: &'a [String],
+    /// The net classes that a board file of KiCad 5 or older holds, for `PCB_VIA::GetDrillValue`.
+    pub legacy: Option<&'a LegacySettings>,
     /// `BoardCopperLayerCount`.
     pub copper_layer_count: i32,
     /// `GetParentGroup()->IsLocked()`.
@@ -138,6 +141,17 @@ pub struct Cx<'a> {
     pub sheet_path: Option<&'a KiidPath>,
     /// The symbol, sheet, or label that owns a field.
     pub owner: Owner,
+}
+
+impl Cx<'_> {
+    /// `PCB_VIA::GetDrillValue`.
+    pub fn via_drill_value(&self, via: &Via) -> i32 {
+        let net_name = usize::try_from(via.net).ok().and_then(|code| self.nets.get(code)).map_or("", String::as_str);
+        match self.legacy {
+            Some(legacy) => via.drill_value(legacy, net_name),
+            None => via.drill_value(&LegacySettings::default(), net_name),
+        }
+    }
 }
 
 macro_rules! items {

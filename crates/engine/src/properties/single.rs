@@ -2,6 +2,7 @@
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::sch::common::KiidPath;
 use crate::sch::lib_symbol::LibSymbol;
 
@@ -13,6 +14,7 @@ use super::walk::{generator_view, locked_by_group, member_tracks};
 pub struct Surroundings {
     nets: Vec<String>,
     net_classes: Vec<String>,
+    legacy: Option<LegacySettings>,
     has_board: bool,
     legacy_teardrops: bool,
     copper_layer_count: i32,
@@ -40,6 +42,7 @@ impl Surroundings {
         Surroundings {
             nets: board.nets.clone(),
             net_classes,
+            legacy: Some(board.legacy.clone()),
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             copper_layer_count: board.copper_layer_count,
@@ -62,6 +65,7 @@ impl Surroundings {
             legacy_teardrops: self.legacy_teardrops,
             parent: &self.parent,
             net_classes: &self.net_classes,
+            legacy: self.legacy.as_ref(),
             copper_layer_count: self.copper_layer_count,
             in_locked_group: self.in_locked_group,
             generator: self.generator,

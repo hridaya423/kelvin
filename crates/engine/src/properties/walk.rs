@@ -143,6 +143,7 @@ pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
 /// `walk_board` with the effective net class name of each net, indexed by net code.
 pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: impl FnMut(ItemMut, &Cx)) {
     let nets = board.nets.clone();
+    let legacy = board.legacy.clone();
     let members = member_tracks(board);
     let mut locked = locked_by_group(&board.groups, &[]);
     for fp in &board.footprints {
@@ -156,6 +157,7 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
             legacy_teardrops: board.legacy_teardrops,
             parent: &parent,
             net_classes,
+            legacy: Some(&legacy),
             copper_layer_count: board.copper_layer_count,
             ..Cx::default()
         },

@@ -522,7 +522,8 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         let mut before = table_center(&table);
                         rotate(&mut work, id, centre, ccw)?;
                         tf::point_rotate(&mut before, centre, ccw);
-                        move_by(&mut work, id, before - table_center(&current_table(&work, id)));
+                        let after = table_center(&current_table(&work, id));
+                        move_by(&mut work, id, before - after);
                     }
                     Some(SchItem::Sheet(sheet)) => {
                         no_connects = work.sheet_no_connects(&sheet);

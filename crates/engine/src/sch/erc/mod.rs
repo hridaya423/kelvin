@@ -85,7 +85,7 @@ impl<'n, 'a> Erc<'n, 'a> {
             }
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
-        let screens = Screens::new(std::mem::take(&mut netlist.screen_trees), item_counts);
+        let screens = Screens::new(netlist.load_trees(), item_counts);
         Erc { netlist, settings, dangling, screens }
     }
 

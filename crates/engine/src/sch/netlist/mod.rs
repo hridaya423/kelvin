@@ -44,8 +44,6 @@ pub struct Netlist<'a> {
     net_classes: NetClasses,
     /// The rule areas of each screen, as `SCH_RULE_AREA::UpdateRuleAreasInScreens` leaves them.
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
-    /// The R-tree of each screen, which `SCH_SCREEN::Items()` iterates; the ERC adds its markers to it.
-    pub screen_trees: Vec<RTree<usize, i32, 3>>,
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
@@ -76,12 +74,16 @@ pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Re
     use_netlist(&mut Netlist::new(&loaded, &design))
 }
 
+fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
+    let schematic = &loaded.schematic;
+    let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
+    screen_load_trees(root_file, schematic, loaded.top_names.clone())
+}
+
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
         let schematic = &loaded.schematic;
-        let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
-        let screen_trees = screen_load_trees(root_file, schematic, loaded.top_names.clone());
-        let item_orders = screen_trees
+        let item_orders = load_trees(loaded)
             .iter()
             .zip(&schematic.screens)
             .map(|(tree, screen)| {
@@ -95,7 +97,12 @@ impl<'a> Netlist<'a> {
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, screen_trees }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
+    }
+
+    /// The R-tree of each screen as `LoadSchematic` leaves it; `SCH_SCREEN::Items()` iterates it.
+    pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
+        load_trees(self.loaded)
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {

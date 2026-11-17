@@ -61,6 +61,7 @@ pub struct Dimension {
 
 const TEXT_POSITION_OUTSIDE: i32 = 0;
 const TEXT_POSITION_INLINE: i32 = 1;
+const TEXT_POSITION_MANUAL: i32 = 2;
 
 impl Dimension {
     pub fn new(kind: DimensionKind) -> Dimension {
@@ -368,6 +369,7 @@ impl Parser<'_> {
             self.need_right()?;
             Dimension::new(kind)
         };
+        let mut style_known = false;
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
@@ -381,12 +383,24 @@ impl Parser<'_> {
                 }
                 "tstamp" | "uuid" => dim.text.uuid = self.parse_uuid()?,
                 "gr_text" => {
+                    let (was_aligned, was_position) = (dim.keep_text_aligned, dim.text_position);
+                    if !style_known {
+                        dim.text_position = TEXT_POSITION_MANUAL;
+                        dim.keep_text_aligned = false;
+                    }
                     self.parse_dimension_text(&mut dim.text, frame)?;
                     if legacy {
+                        // KiCad's SetText clears the render cache, which calls Update() on a dimension, and
+                        // Update() replaces the text with the value in the dimension's units (inches, still).
+                        dim.update();
                         let (units, found) = fetch_units_from_string(&dim.text.base.text)
                             .map_err(|unit| self.lx.error(format!("dimension units {unit} are not supported")))?;
                         dim.auto_units = !found;
                         dim.units = units;
+                    }
+                    if !style_known {
+                        dim.keep_text_aligned = was_aligned;
+                        dim.text_position = was_position;
                     }
                 }
                 "feature1" | "feature2" => {
@@ -454,7 +468,10 @@ impl Parser<'_> {
                     }
                 }
                 "format" => self.parse_dimension_format(&mut dim)?,
-                "style" => self.parse_dimension_style(&mut dim)?,
+                "style" => {
+                    style_known = true;
+                    self.parse_dimension_style(&mut dim)?
+                }
                 "locked" => dim.text.locked = self.parse_maybe_absent_bool(true)?,
                 _ => {
                     return Err(self.lx.expecting(

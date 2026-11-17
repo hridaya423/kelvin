@@ -4,7 +4,35 @@ pub mod commit;
 pub mod design;
 mod item_properties;
 pub mod listing;
+mod pcb_align;
+mod pcb_commit;
+mod pcb_edit;
+mod pcb_edit_attributes;
+mod pcb_group;
+mod pcb_property;
+mod pcb_select;
+mod pcb_snap;
+mod pcb_inspect;
+mod pcb_shape_edit;
+mod pcb_modify_lines;
+mod pcb_polygon_boolean;
+mod pcb_delete;
+mod pcb_fillet_tracks;
+mod pcb_outset;
+mod pcb_array;
+mod pcb_pack;
+mod pcb_swap;
+mod pcb_expand;
+mod pcb_net_query;
+mod pcb_create;
+mod pcb_dimension;
+mod pcb_via;
+mod pcb_draw;
+mod pcb_text;
+mod pcb_track;
+mod pcb_zone_create;
 pub mod pcb_item;
+pub mod pcb_transform;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
@@ -24,6 +52,18 @@ pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
 mod vcs;
+#[cfg(test)]
+mod pcb_connectivity_tests;
+#[cfg(test)]
+mod pcb_snap_tests;
+#[cfg(test)]
+mod pcb_shape_edit_tests;
+#[cfg(test)]
+mod pcb_delete_tests;
+#[cfg(test)]
+mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -268,6 +308,7 @@ impl Engine {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         let mut design = Design::new(dir, schematic, board);
+        design.footprint_libraries = footprint_libraries(project.as_ref(), &mut load_errors);
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
@@ -388,7 +429,7 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
-        let mut commit = Commit::new(&mut self.design);
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
                 Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
@@ -436,6 +477,38 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
         Ok(board) => Ok((path, board)),
         Err(error) => Err(OpenError::Board { path, error }),
     }
+}
+
+/// The enabled footprint libraries of the project's tables, or of the global table when no project is open, as
+/// `PROJECT_PCB::FootprintLibAdapter` reads them: a nickname of the project table hides the same nickname of the
+/// global table. A global table that does not read is a load error.
+fn footprint_libraries(project: Option<&Project>, load_errors: &mut Vec<String>) -> Vec<(String, String, PathBuf)> {
+    use crate::project::library_table::{LibraryTable, LibraryTableType};
+    let libraries = match project {
+        Some(project) => project.footprint_libraries(),
+        None => {
+            let user = crate::project::user_settings_dir().map(|dir| dir.join("fp-lib-table"));
+            let stock = crate::project::env_vars::stock_data_dir().map(|dir| dir.join("template").join("fp-lib-table"));
+            match [user, stock].into_iter().flatten().find(|path| path.is_file()) {
+                Some(path) => match LibraryTable::read(&path, LibraryTableType::Footprint) {
+                    Ok(table) => crate::project::LoadedTable { path, scope: crate::project::LibraryScope::Global, table }
+                        .resolve(&crate::project::env_vars::Environment::from_process()),
+                    Err(error) => {
+                        load_errors.push(format!("{}: {error}", path.display()));
+                        Vec::new()
+                    }
+                },
+                None => Vec::new(),
+            }
+        }
+    };
+    let mut list: Vec<(String, String, PathBuf)> = Vec::new();
+    for library in libraries.into_iter().filter(|library| !library.disabled) {
+        if !list.iter().any(|(nickname, _, _)| *nickname == library.nickname) {
+            list.push((library.nickname, library.library_type, library.path));
+        }
+    }
+    list
 }
 
 pub fn describe(calls: &[Call]) -> String {

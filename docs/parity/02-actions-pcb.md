@@ -2,7 +2,7 @@
 
 Part of [docs/parity.md](../parity.md). Every `TOOL_ACTION` in `pcbnew/tools/pcb_actions.cpp`: name, default key, scope, tooltip. 353 rows.
 
-Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file.
+Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:16 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file and code on `dev`.
 
 | Feature | KiCad source | Kelvin stream | Oracle | Status | Note |
 | --- | --- | --- | --- | --- | --- |
@@ -42,14 +42,14 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Add a Zone Cutout (`pcbnew.InteractiveDrawing.zoneCutout`; key Shift+C; Add a cutout to an existing zone or rule area) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
 | Add a Similar Zone (`pcbnew.InteractiveDrawing.similarZone`; key Ctrl+Shift+.; Add a zone with the same settings as an existing zone) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
 | Import Graphics... (`pcbnew.InteractiveDrawing.placeImportedGraphics`; key Ctrl+Shift+F; Import 2D drawing file) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Place the Footprint Anchor (`pcbnew.InteractiveDrawing.setAnchor`; key Ctrl+Shift+N; Set the anchor point of the footprint) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
+| Place the Footprint Anchor (`pcbnew.InteractiveDrawing.setAnchor`; key Ctrl+Shift+N; Set the anchor point of the footprint) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
 | Increase Line Width (`pcbnew.InteractiveDrawing.incWidth`; key Ctrl++; scope context) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Decrease Line Width (`pcbnew.InteractiveDrawing.decWidth`; key Ctrl+-; scope context) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Switch Arc Posture (`pcbnew.InteractiveDrawing.arcPosture`; key /; scope context) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Switch Dimension Arrows (`pcbnew.InteractiveDrawing.changeDimensionArrows`; scope context; Switch between inward and outward dimension arrows) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Snap to Objects on the Active Layer Only (`common.Control.magneticSnapActiveLayer`; Enables snapping to objects on the active layer only) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Snap to Objects on All Layers (`common.Control.magneticSnapAllLayers`; Enables snapping to objects on all visible layers) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Toggle Snapping Between Active and All Layers (`common.Control.magneticSnapToggle`; key Shift+S; Toggles between snapping on all visible layers and only the active area) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
+| Snap to Objects on the Active Layer Only (`common.Control.magneticSnapActiveLayer`; Enables snapping to objects on the active layer only) | pcbnew/tools/pcb_actions.cpp | app-tools | none | in progress | was `canvas` (merged) |
+| Snap to Objects on All Layers (`common.Control.magneticSnapAllLayers`; Enables snapping to objects on all visible layers) | pcbnew/tools/pcb_actions.cpp | app-tools | none | in progress | was `canvas` (merged) |
+| Toggle Snapping Between Active and All Layers (`common.Control.magneticSnapToggle`; key Shift+S; Toggles between snapping on all visible layers and only the active area) | pcbnew/tools/pcb_actions.cpp | app-tools | none | in progress | was `canvas` (merged) |
 | Delete Last Point (`pcbnew.InteractiveDrawing.deleteLastPoint`; key Back; scope context; Delete the last point added to the current item) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Close Outline (`pcbnew.InteractiveDrawing.closeOutline`; scope context; Close the in progress outline) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Design Rules Checker (`pcbnew.DRCTool.runDRC`; Show the design rules checker window) | pcbnew/tools/pcb_actions.cpp | drc | kicad-cli pcb drc --format json | in progress |  |
@@ -64,8 +64,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Update Design Block from Selection (`pcbnew.PcbDesignBlockControl.updateDesignBlockFromSelection`; Set design block layout to current selection) | pcbnew/tools/pcb_actions.cpp | design-blocks | none | not started |  |
 | Delete Design Block (`pcbnew.PcbDesignBlockControl.deleteDesignBlock`; Remove the selected design block from its library) | pcbnew/tools/pcb_actions.cpp | design-blocks | none | not started |  |
 | Properties... (`pcbnew.PcbDesignBlockControl.editDesignBlockProperties`; Edit properties of design block) | pcbnew/tools/pcb_actions.cpp | design-blocks | none | not started |  |
-| Open in Footprint Editor (`pcbnew.EditorControl.EditFpInFpEditor`; key Ctrl+E) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Edit Library Footprint... (`pcbnew.EditorControl.EditLibFpInFpEditor`; key Ctrl+Shift+E) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
+| Open in Footprint Editor (`pcbnew.EditorControl.EditFpInFpEditor`; key Ctrl+E) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Edit Library Footprint... (`pcbnew.EditorControl.EditLibFpInFpEditor`; key Ctrl+Shift+E) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
 | Exclude from Bill of Materials (`pcbnew.InteractiveEdit.toggleExcludeFromBOM`; Toggle the exclude from bill of materials attribute) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Exclude from Position Files (`pcbnew.InteractiveEdit.toggleExcludeFromPosFiles`; Toggle the exclude from position files attribute) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Get and Move Footprint (`pcbnew.InteractiveEdit.FindMove`; key T; Selects a footprint by reference designator and places it under the cursor for moving) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
@@ -104,24 +104,24 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Delete Full Track (`pcbnew.InteractiveEdit.deleteFull`; key Shift+static_cast<int>( WXK_DELETE ); Deletes selected item(s) and copper connections) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Properties... (`pcbnew.InteractiveEdit.properties`; key E) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Create Array... (`pcbnew.Array.createArray`; key Ctrl+T) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| New Footprint (`pcbnew.ModuleEditor.newFootprint`; key Ctrl+N; Create a new, empty footprint) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Create Footprint... (`pcbnew.ModuleEditor.createFootprint`; Create a new footprint using the Footprint Wizard) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Edit Footprint (`pcbnew.ModuleEditor.editFootprint`; Show selected footprint on editor canvas) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Duplicate Footprint (`pcbnew.ModuleEditor.duplicateFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Rename Footprint... (`pcbnew.ModuleEditor.renameFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Delete Footprint from Library (`pcbnew.ModuleEditor.deleteFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Cut Footprint (`pcbnew.ModuleEditor.cutFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Copy Footprint (`pcbnew.ModuleEditor.copyFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Paste Footprint (`pcbnew.ModuleEditor.pasteFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Import Footprint... (`pcbnew.ModuleEditor.importFootprint`; Import footprint from file) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Export Current Footprint... (`pcbnew.ModuleEditor.exportFootprint`; Export edited footprint to file) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Footprint Properties... (`pcbnew.ModuleEditor.footprintProperties`) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Pad Table... (`pcbnew.ModuleEditor.padTable`; Displays pad table for bulk editing of pads) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Footprint Checker (`pcbnew.ModuleEditor.checkFootprint`; Show the footprint checker window) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Load footprint from current PCB (`pcbnew.ModuleEditor.loadFootprintFromBoard`; Load footprint from current board) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Insert footprint into PCB (`pcbnew.ModuleEditor.saveFootprintToBoard`; Insert footprint into current board) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
-| Display previous footprint (`pcbnew.Control.previousFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Display next footprint (`pcbnew.Control.nextFootprint`) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
+| New Footprint (`pcbnew.ModuleEditor.newFootprint`; key Ctrl+N; Create a new, empty footprint) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Create Footprint... (`pcbnew.ModuleEditor.createFootprint`; Create a new footprint using the Footprint Wizard) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Edit Footprint (`pcbnew.ModuleEditor.editFootprint`; Show selected footprint on editor canvas) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Duplicate Footprint (`pcbnew.ModuleEditor.duplicateFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Rename Footprint... (`pcbnew.ModuleEditor.renameFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Delete Footprint from Library (`pcbnew.ModuleEditor.deleteFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Cut Footprint (`pcbnew.ModuleEditor.cutFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Copy Footprint (`pcbnew.ModuleEditor.copyFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Paste Footprint (`pcbnew.ModuleEditor.pasteFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Import Footprint... (`pcbnew.ModuleEditor.importFootprint`; Import footprint from file) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Export Current Footprint... (`pcbnew.ModuleEditor.exportFootprint`; Export edited footprint to file) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Footprint Properties... (`pcbnew.ModuleEditor.footprintProperties`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Pad Table... (`pcbnew.ModuleEditor.padTable`; Displays pad table for bulk editing of pads) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Footprint Checker (`pcbnew.ModuleEditor.checkFootprint`; Show the footprint checker window) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Load footprint from current PCB (`pcbnew.ModuleEditor.loadFootprintFromBoard`; Load footprint from current board) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Insert footprint into PCB (`pcbnew.ModuleEditor.saveFootprintToBoard`; Insert footprint into current board) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Display previous footprint (`pcbnew.Control.previousFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Display next footprint (`pcbnew.Control.nextFootprint`) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
 | Update Footprint... (`pcbnew.GlobalEdit.updateFootprint`; Update footprint to include any changes from the library) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Update Footprints from Library... (`pcbnew.GlobalEdit.updateFootprints`; Update footprints to include any changes from the library) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Migrate 3D Models... (`pcbnew.GlobalEdit.migrate3DModels`; Replace obsolete WRL 3D model references with current STEP models) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
@@ -140,20 +140,20 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Draw Microwave Arc Stubs (`pcbnew.MicrowaveTool.createStubArc`; Create stub (arc) of specified size for microwave applications) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Draw Microwave Polygonal Shapes (`pcbnew.MicrowaveTool.createFunctionShape`; Create a microwave polygonal shape from a list of vertices) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Draw Microwave Lines (`pcbnew.MicrowaveTool.createLine`; Create line of specified length for microwave applications) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Copy Pad Properties to Default (`pcbnew.PadTool.CopyPadSettings`; Copy current pad's properties) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Paste Default Pad Properties to Selected (`pcbnew.PadTool.ApplyPadSettings`; Replace the current pad's properties with those copied earlier) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Push Pad Properties to Other Pads... (`pcbnew.PadTool.PushPadSettings`; Copy the current pad's properties to other pads) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Renumber Pads... (`pcbnew.PadTool.enumeratePads`; Renumber pads by clicking on them in the desired order) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Add Pad (`pcbnew.PadTool.placePad`; Add a pad) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Edit Pad as Graphic Shapes (`pcbnew.PadTool.explodePad`; key Ctrl+E; Ungroups a custom-shaped pad for editing as individual graphic shapes) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Finish Pad Edit (`pcbnew.PadTool.recombinePad`; key Ctrl+E; Regroups all touching graphic shapes into the edited pad) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Default Pad Properties... (`pcbnew.PadTool.defaultPadProperties`; Edit the pad properties used when creating new pads) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Open Plugin Directory (`pcbnew.ScriptingTool.pluginsShowFolder`; Opens the directory in the default system file manager) | pcbnew/tools/pcb_actions.cpp | ipc-api | none | not started |  |
+| Copy Pad Properties to Default (`pcbnew.PadTool.CopyPadSettings`; Copy current pad's properties) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Paste Default Pad Properties to Selected (`pcbnew.PadTool.ApplyPadSettings`; Replace the current pad's properties with those copied earlier) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Push Pad Properties to Other Pads... (`pcbnew.PadTool.PushPadSettings`; Copy the current pad's properties to other pads) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Renumber Pads... (`pcbnew.PadTool.enumeratePads`; Renumber pads by clicking on them in the desired order) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Add Pad (`pcbnew.PadTool.placePad`; Add a pad) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Edit Pad as Graphic Shapes (`pcbnew.PadTool.explodePad`; key Ctrl+E; Ungroups a custom-shaped pad for editing as individual graphic shapes) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Finish Pad Edit (`pcbnew.PadTool.recombinePad`; key Ctrl+E; Regroups all touching graphic shapes into the edited pad) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Default Pad Properties... (`pcbnew.PadTool.defaultPadProperties`; Edit the pad properties used when creating new pads) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Open Plugin Directory (`pcbnew.ScriptingTool.pluginsShowFolder`; Opens the directory in the default system file manager) | pcbnew/tools/pcb_actions.cpp | ipc-api | none | in progress |  |
 | Append Board... (`pcbnew.EditorControl.appendBoard`; Open another board and append its contents to this board) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Rescue (`pcbnew.EditorControl.rescueAutosave`; Clear board and get last rescue file automatically saved by PCB editor) | pcbnew/tools/pcb_actions.cpp | project-manager | none | not started |  |
-| Import Non-KiCad Board File... (`pcbnew.EditorControl.openNonKicadBoard`; Import board file from other applications) | pcbnew/tools/pcb_actions.cpp | import-eagle | kicad-cli pcb import --format <fmt> | not started |  |
-| Export Footprints... (`pcbnew.EditorControl.exportFootprints`; Add footprints from board to a new or an existing footprint library (does not remove other footprints from this library)) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Board Setup... (`pcbnew.EditorControl.boardSetup`; Edit board setup including layers, design rules and various defaults) | pcbnew/tools/pcb_actions.cpp | setup-panels | none | not started |  |
+| Rescue (`pcbnew.EditorControl.rescueAutosave`; Clear board and get last rescue file automatically saved by PCB editor) | pcbnew/tools/pcb_actions.cpp | project-manager | none | in progress |  |
+| Import Non-KiCad Board File... (`pcbnew.EditorControl.openNonKicadBoard`; Import board file from other applications) | pcbnew/tools/pcb_actions.cpp | import-eagle | kicad-cli pcb import --format <fmt> | in progress |  |
+| Export Footprints... (`pcbnew.EditorControl.exportFootprints`; Add footprints from board to a new or an existing footprint library (does not remove other footprints from this library)) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Board Setup... (`pcbnew.EditorControl.boardSetup`; Edit board setup including layers, design rules and various defaults) | pcbnew/tools/pcb_actions.cpp | setup-panels | none | in progress |  |
 | Import Netlist... (`pcbnew.EditorControl.importNetlist`; Read netlist and update board connectivity) | pcbnew/tools/pcb_actions.cpp | sync | none | not started |  |
 | Import Specctra Session... (`pcbnew.EditorControl.importSpecctraSession`; Import routed Specctra session (*.ses) file) | pcbnew/tools/pcb_actions.cpp | fab-export | none | partial | specctra.md: model and file I/O ported; the board conversion is not |
 | Export Specctra DSN... (`pcbnew.EditorControl.exportSpecctraDSN`; Export Specctra DSN routing info) | pcbnew/tools/pcb_actions.cpp | fab-export | none | partial | specctra.md: model and file I/O ported; the board conversion is not |
@@ -164,21 +164,21 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | IPC-2581 File (.xml)... (`pcbnew.EditorControl.generateIPC2581File`; Generate an IPC-2581 file) | pcbnew/tools/pcb_actions.cpp | fab | kicad-cli pcb export ipc2581 | in progress |  |
 | ODB++ Output File... (`pcbnew.EditorControl.generateODBPPFile`; Generate ODB++ output files) | pcbnew/tools/pcb_actions.cpp | fab | kicad-cli pcb export odb | in progress |  |
 | IPC-D-356 Netlist File... (`pcbnew.EditorControl.generateD356File`; Generate IPC-D-356 netlist file) | pcbnew/tools/pcb_actions.cpp | fab | kicad-cli pcb export ipcd356 | partial | fab-export.md: the export runs (gate equal); the dialog is open |
-| Bill of Materials... (`pcbnew.EditorControl.generateBOM`; Create bill of materials from board) | pcbnew/tools/pcb_actions.cpp | cli-jobs | kicad-cli sch export bom | not started | BOM belongs to cli-jobs slice 2 (fields_data_model); fab-export does not cover it |
+| Bill of Materials... (`pcbnew.EditorControl.generateBOM`; Create bill of materials from board) | pcbnew/tools/pcb_actions.cpp | cli-jobs | kicad-cli sch export bom | in progress | BOM belongs to cli-jobs slice 2 (fields_data_model); fab-export does not cover it |
 | Export GenCAD... (`pcbnew.EditorControl.exportGenCAD`; Export GenCAD board representation) | pcbnew/tools/pcb_actions.cpp | fab-export | kicad-cli pcb export gencad | in progress |  |
-| Export VRML... (`pcbnew.EditorControl.exportVRML`; Export VRML 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | kicad-cli pcb export vrml | not started |  |
-| Export IDFv3... (`pcbnew.EditorControl.exportIDF`; Export IDF 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | not started |  |
-| Export STEP/GLB/BREP/XAO/PLY/STL... (`pcbnew.EditorControl.exportSTEP`; Export STEP, GLB, BREP, XAO, PLY or STL 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | kicad-cli pcb export step | not started |  |
+| Export VRML... (`pcbnew.EditorControl.exportVRML`; Export VRML 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | kicad-cli pcb export vrml | in progress |  |
+| Export IDFv3... (`pcbnew.EditorControl.exportIDF`; Export IDF 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | in progress |  |
+| Export STEP/GLB/BREP/XAO/PLY/STL... (`pcbnew.EditorControl.exportSTEP`; Export STEP, GLB, BREP, XAO, PLY or STL 3D board representation) | pcbnew/tools/pcb_actions.cpp | 3d-model | kicad-cli pcb export step | in progress |  |
 | Export Footprint Association (.cmp) File... (`pcbnew.EditorControl.exportFootprintAssociations`; Export footprint association file (*.cmp) for schematic back annotation) | pcbnew/tools/pcb_actions.cpp | fab-export | none | in progress |  |
-| Hyperlynx... (`pcbnew.EditorControl.exportHyperlynx`) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | not started |  |
-| Collect And Embed 3D Models (`pcbnew.EditorControl.collect3DModels`; Collect footprint 3D models and embed them into the board) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | not started |  |
+| Hyperlynx... (`pcbnew.EditorControl.exportHyperlynx`) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | in progress |  |
+| Collect And Embed 3D Models (`pcbnew.EditorControl.collect3DModels`; Collect footprint 3D models and embed them into the board) | pcbnew/tools/pcb_actions.cpp | 3d-model | none | in progress |  |
 | Switch Track Width to Next (`pcbnew.EditorControl.trackWidthInc`; key W; Change track width to next pre-defined size) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Switch Track Width to Previous (`pcbnew.EditorControl.trackWidthDec`; key Shift+W; Change track width to previous pre-defined size) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Increase Via Size (`pcbnew.EditorControl.viaSizeInc`; key \'; Change via size to next pre-defined size) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Decrease Via Size (`pcbnew.EditorControl.viaSizeDec`; key \\; Change via size to previous pre-defined size) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Automatically select track width (`pcbnew.EditorControl.autoTrackWidth`; When routing from an existing track use its width instead of the current width setting) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | `pcbnew.EditorControl.trackViaSizeChanged` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Assign Netclass... (`pcbnew.EditorControl.assignNetclass`; Assign a netclass to nets matching a pattern) | pcbnew/tools/pcb_actions.cpp | setup-panels | none | not started |  |
+| Assign Netclass... (`pcbnew.EditorControl.assignNetclass`; Assign a netclass to nets matching a pattern) | pcbnew/tools/pcb_actions.cpp | setup-panels | none | in progress |  |
 | Merge Zones (`pcbnew.EditorControl.zoneMerge`) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
 | Duplicate Zone onto Layer... (`pcbnew.EditorControl.zoneDuplicate`) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
 | Move to Top (`pcbnew.EditorControl.zonePriorityMoveToTop`) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
@@ -197,88 +197,88 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | `pcbnew.EditorControl.angleSnapModeChanged` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Lock (`pcbnew.EditorControl.lock`; Prevent items from being moved and/or resized on the canvas) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Unlock (`pcbnew.EditorControl.unlock`; Allow items to be moved and/or resized on the canvas) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Highlight Net (`pcbnew.EditorControl.highlightNet`; key `; Highlight net under cursor) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| Toggle Last Net Highlight (`pcbnew.EditorControl.toggleLastNetHighlight`; Toggle between last two highlighted nets) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| Clear Net Highlighting (`pcbnew.EditorControl.clearHighlight`; key ~) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| Toggle Net Highlight (`pcbnew.EditorControl.toggleNetHighlight`; key Alt+`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| Highlight Net (`pcbnew.EditorControl.highlightNetSelection`; Highlight all copper items on the selected net(s)) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| `pcbnew.EditorControl.highlightItem` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
-| Hide Net in Ratsnest (`pcbnew.EditorControl.hideNet`; Hide the selected net in the ratsnest of unconnected net lines/arcs) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md: app-wire owns the ratsnest drawing |
-| Show Net in Ratsnest (`pcbnew.EditorControl.showNet`; Show the selected net in the ratsnest of unconnected net lines/arcs) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md: app-wire owns the ratsnest drawing |
-| Switch to Schematic Editor (`pcbnew.EditorControl.showEeschema`; Open schematic in schematic editor) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| DRC Rule Editor (`pcbnew.DRETool.drcRuleEditor`; Open DRC rule editor window) | pcbnew/tools/pcb_actions.cpp | drc-rule-editor | none | not started |  |
-| Local Ratsnest (`pcbnew.Control.localRatsnestTool`; Toggle ratsnest display of selected item(s)) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | connectivity.md: the engine calls exist; the action is open |
-| `pcbnew.Control.hideDynamicRatsnest` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | connectivity.md: the engine calls exist; the action is open |
-| `pcbnew.Control.updateLocalRatsnest` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | connectivity.md: the engine calls exist; the action is open |
-| Scripting Console (`pcbnew.Control.showPythonConsole`; Show the Python scripting console) | pcbnew/tools/pcb_actions.cpp | ipc-api | none | not started |  |
-| Appearance (`pcbnew.Control.showLayersManager`; Show/hide the appearance manager) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Net Inspector (`pcbnew.Control.showNetInspector`; Show/hide the net inspector) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
+| Highlight Net (`pcbnew.EditorControl.highlightNet`; key `; Highlight net under cursor) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (backquote, `State::net`; strip-net_highlight); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open; pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| Toggle Last Net Highlight (`pcbnew.EditorControl.toggleLastNetHighlight`; Toggle between last two highlighted nets) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| Clear Net Highlighting (`pcbnew.EditorControl.clearHighlight`; key ~) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (shift+backquote; strip-net_highlight); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open; pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| Toggle Net Highlight (`pcbnew.EditorControl.toggleNetHighlight`; key Alt+`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| Highlight Net (`pcbnew.EditorControl.highlightNetSelection`; Highlight all copper items on the selected net(s)) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| `pcbnew.EditorControl.highlightItem` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: set_emphasis and dim_normal support it; the action and the net-to-item map are open |
+| Hide Net in Ratsnest (`pcbnew.EditorControl.hideNet`; Hide the selected net in the ratsnest of unconnected net lines/arcs) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md: app-wire owns the ratsnest drawing |
+| Show Net in Ratsnest (`pcbnew.EditorControl.showNet`; Show the selected net in the ratsnest of unconnected net lines/arcs) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md: app-wire owns the ratsnest drawing |
+| Switch to Schematic Editor (`pcbnew.EditorControl.showEeschema`; Open schematic in schematic editor) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (`ViewSchematic`, mod+2; strip-view_switch); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| DRC Rule Editor (`pcbnew.DRETool.drcRuleEditor`; Open DRC rule editor window) | pcbnew/tools/pcb_actions.cpp | drc-rule-editor | none | in progress |  |
+| Local Ratsnest (`pcbnew.Control.localRatsnestTool`; Toggle ratsnest display of selected item(s)) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | connectivity.md: the engine calls exist; the action is open |
+| `pcbnew.Control.hideDynamicRatsnest` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | connectivity.md: the engine calls exist; the action is open |
+| `pcbnew.Control.updateLocalRatsnest` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | connectivity.md: the engine calls exist; the action is open |
+| Scripting Console (`pcbnew.Control.showPythonConsole`; Show the Python scripting console) | pcbnew/tools/pcb_actions.cpp | ipc-api | none | in progress |  |
+| Appearance (`pcbnew.Control.showLayersManager`; Show/hide the appearance manager) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (Layers panel, alt+l; `feather-default`); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Net Inspector (`pcbnew.Control.showNetInspector`; Show/hide the net inspector) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
 | Zone Manager... (`pcbnew.Control.zonesManager`; Show the zone manager dialog) | pcbnew/tools/pcb_actions.cpp | zones | none | in progress |  |
-| Flip Board View (`pcbnew.Control.flipBoard`; View board from the opposite side) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Flip Board View (`pcbnew.Control.flipBoard`; View board from the opposite side) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
 | `pcbnew.Control.rehatchShapes` (internal event, no label; scope context) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Show Ratsnest (`pcbnew.Control.showRatsnest`; Show lines/arcs representing missing connections on the board) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md: app-wire owns the ratsnest drawing |
-| Curved Ratsnest Lines (`pcbnew.Control.ratsnestLineMode`; Show ratsnest with curved lines) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md: app-wire owns the ratsnest drawing |
-| Ratsnest Mode (3-state) (`pcbnew.Control.ratsnestModeCycle`; Cycle between showing ratsnests for all layers, just visible layers, and none) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md: app-wire owns the ratsnest drawing |
-| Net Color Mode (3-state) (`pcbnew.Control.netColorMode`; Cycle between using net and netclass colors for all nets, just ratsnests, and none) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md lists it as not done |
-| Sketch Tracks (`pcbnew.Control.trackDisplayMode`; key K; Show tracks in outline mode) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Sketch Pads (`pcbnew.Control.padDisplayMode`; Show pads in outline mode) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Sketch Vias (`pcbnew.Control.viaDisplayMode`; Show vias in outline mode) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Sketch Graphic Items (`pcbnew.Control.graphicOutlines`; Show graphic items in outline mode) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Sketch Text Items (`pcbnew.Control.textOutlines`; Show footprint texts in line mode) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Show Pad Numbers (`pcbnew.Control.showPadNumbers`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Draw Zone Fills (`pcbnew.Control.zoneDisplayEnable`; Show filled areas of zones) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Draw Zone Outlines (`pcbnew.Control.zoneDisplayDisable`; Show only zone boundaries) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Draw Zone Fill Fracture Borders (`pcbnew.Control.zoneDisplayOutlines`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Draw Zone Fill Triangulation (`pcbnew.Control.zoneDisplayTesselation`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: the triangle edges are not drawn |
-| Toggle Zone Display (`pcbnew.Control.zoneDisplayToggle`; Cycle between showing zone fills and just their outlines) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | pcb-scene.md: ported as a scene option; the action is open |
-| Automatic zoom (`pcbnew.Control.fpAutoZoom`; Automatic Zoom on footprint change) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Switch to Component (F.Cu) layer (`pcbnew.Control.layerTop`; key Pageup) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 1 (`pcbnew.Control.layerInner1`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 2 (`pcbnew.Control.layerInner2`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 3 (`pcbnew.Control.layerInner3`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 4 (`pcbnew.Control.layerInner4`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 5 (`pcbnew.Control.layerInner5`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 6 (`pcbnew.Control.layerInner6`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 7 (`pcbnew.Control.layerInner7`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 8 (`pcbnew.Control.layerInner8`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 9 (`pcbnew.Control.layerInner9`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 10 (`pcbnew.Control.layerInner10`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 11 (`pcbnew.Control.layerInner11`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 12 (`pcbnew.Control.layerInner12`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 13 (`pcbnew.Control.layerInner13`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 14 (`pcbnew.Control.layerInner14`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 15 (`pcbnew.Control.layerInner15`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 16 (`pcbnew.Control.layerInner16`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 17 (`pcbnew.Control.layerInner17`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 18 (`pcbnew.Control.layerInner18`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 19 (`pcbnew.Control.layerInner19`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 20 (`pcbnew.Control.layerInner20`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 21 (`pcbnew.Control.layerInner21`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 22 (`pcbnew.Control.layerInner22`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 23 (`pcbnew.Control.layerInner23`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 24 (`pcbnew.Control.layerInner24`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 25 (`pcbnew.Control.layerInner25`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 26 (`pcbnew.Control.layerInner26`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 27 (`pcbnew.Control.layerInner27`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 28 (`pcbnew.Control.layerInner28`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 29 (`pcbnew.Control.layerInner29`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Inner Layer 30 (`pcbnew.Control.layerInner30`) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Copper (B.Cu) Layer (`pcbnew.Control.layerBottom`; key Pagedown) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Next Layer (`pcbnew.Control.layerNext`; key +) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Switch to Previous Layer (`pcbnew.Control.layerPrev`; key -) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Toggle Layer (`pcbnew.Control.layerToggle`; key V; Switch between layers in active layer pair) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Increase Layer Opacity (`pcbnew.Control.layerAlphaInc`; key }; Make the current layer less transparent) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md lists it as not done |
-| Decrease Layer Opacity (`pcbnew.Control.layerAlphaDec`; key {; Make the current layer more transparent) | pcbnew/tools/pcb_actions.cpp | app-wire | none | not started | pcb-scene.md lists it as not done |
-| Cycle Layer Pair Presets (`pcbnew.Control.layerPairPresetCycle`; key Shift+V; Cycle between preset layer pairs) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| `pcbnew.Control.layerChanged` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
+| Show Ratsnest (`pcbnew.Control.showRatsnest`; Show lines/arcs representing missing connections on the board) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md: app-wire owns the ratsnest drawing |
+| Curved Ratsnest Lines (`pcbnew.Control.ratsnestLineMode`; Show ratsnest with curved lines) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md: app-wire owns the ratsnest drawing |
+| Ratsnest Mode (3-state) (`pcbnew.Control.ratsnestModeCycle`; Cycle between showing ratsnests for all layers, just visible layers, and none) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md: app-wire owns the ratsnest drawing |
+| Net Color Mode (3-state) (`pcbnew.Control.netColorMode`; Cycle between using net and netclass colors for all nets, just ratsnests, and none) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress | pcb-scene.md lists it as not done |
+| Sketch Tracks (`pcbnew.Control.trackDisplayMode`; key K; Show tracks in outline mode) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Sketch Pads (`pcbnew.Control.padDisplayMode`; Show pads in outline mode) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Sketch Vias (`pcbnew.Control.viaDisplayMode`; Show vias in outline mode) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Sketch Graphic Items (`pcbnew.Control.graphicOutlines`; Show graphic items in outline mode) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Sketch Text Items (`pcbnew.Control.textOutlines`; Show footprint texts in line mode) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Show Pad Numbers (`pcbnew.Control.showPadNumbers`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Draw Zone Fills (`pcbnew.Control.zoneDisplayEnable`; Show filled areas of zones) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Draw Zone Outlines (`pcbnew.Control.zoneDisplayDisable`; Show only zone boundaries) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Draw Zone Fill Fracture Borders (`pcbnew.Control.zoneDisplayOutlines`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Draw Zone Fill Triangulation (`pcbnew.Control.zoneDisplayTesselation`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: the triangle edges are not drawn |
+| Toggle Zone Display (`pcbnew.Control.zoneDisplayToggle`; Cycle between showing zone fills and just their outlines) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | pcb-scene.md: ported as a scene option; the action is open |
+| Automatic zoom (`pcbnew.Control.fpAutoZoom`; Automatic Zoom on footprint change) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started | was `canvas` (merged) |
+| Switch to Component (F.Cu) layer (`pcbnew.Control.layerTop`; key Pageup) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (pageup; strip-board_layers); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Switch to Inner Layer 1 (`pcbnew.Control.layerInner1`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 2 (`pcbnew.Control.layerInner2`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 3 (`pcbnew.Control.layerInner3`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 4 (`pcbnew.Control.layerInner4`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 5 (`pcbnew.Control.layerInner5`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 6 (`pcbnew.Control.layerInner6`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 7 (`pcbnew.Control.layerInner7`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 8 (`pcbnew.Control.layerInner8`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 9 (`pcbnew.Control.layerInner9`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 10 (`pcbnew.Control.layerInner10`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 11 (`pcbnew.Control.layerInner11`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 12 (`pcbnew.Control.layerInner12`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 13 (`pcbnew.Control.layerInner13`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 14 (`pcbnew.Control.layerInner14`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 15 (`pcbnew.Control.layerInner15`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 16 (`pcbnew.Control.layerInner16`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 17 (`pcbnew.Control.layerInner17`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 18 (`pcbnew.Control.layerInner18`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 19 (`pcbnew.Control.layerInner19`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 20 (`pcbnew.Control.layerInner20`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 21 (`pcbnew.Control.layerInner21`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 22 (`pcbnew.Control.layerInner22`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 23 (`pcbnew.Control.layerInner23`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 24 (`pcbnew.Control.layerInner24`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 25 (`pcbnew.Control.layerInner25`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 26 (`pcbnew.Control.layerInner26`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 27 (`pcbnew.Control.layerInner27`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 28 (`pcbnew.Control.layerInner28`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 29 (`pcbnew.Control.layerInner29`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Inner Layer 30 (`pcbnew.Control.layerInner30`) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| Switch to Copper (B.Cu) Layer (`pcbnew.Control.layerBottom`; key Pagedown) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (pagedown; strip-board_layers); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Switch to Next Layer (`pcbnew.Control.layerNext`; key +) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (plus; strip-board_layers); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Switch to Previous Layer (`pcbnew.Control.layerPrev`; key -) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (minus; strip-board_layers); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Toggle Layer (`pcbnew.Control.layerToggle`; key V; Switch between layers in active layer pair) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (v; strip-board_layers); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Increase Layer Opacity (`pcbnew.Control.layerAlphaInc`; key }; Make the current layer less transparent) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (shift+bracketright; `PCB_CONTROL::LayerAlphaInc` steps); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Decrease Layer Opacity (`pcbnew.Control.layerAlphaDec`; key {; Make the current layer more transparent) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | partial | app-wire.md: built on `dev` (shift+bracketleft; `PCB_CONTROL::LayerAlphaDec` steps); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Cycle Layer Pair Presets (`pcbnew.Control.layerPairPresetCycle`; key Shift+V; Cycle between preset layer pairs) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
+| `pcbnew.Control.layerChanged` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | ui-layers | none | in progress |  |
 | Show Board Statistics (`pcbnew.InspectionTool.ShowBoardStatistics`; Shows board statistics) | pcbnew/tools/pcb_actions.cpp | fab-export | kicad-cli pcb export stats | in progress |  |
 | Clearance Resolution (`pcbnew.InspectionTool.InspectClearance`; Show clearance resolution for the active layer between two selected objects) | pcbnew/tools/pcb_actions.cpp | drc | none | in progress |  |
 | Constraints Resolution (`pcbnew.InspectionTool.InspectConstraints`; Show constraints resolution for the selected object) | pcbnew/tools/pcb_actions.cpp | drc | none | in progress |  |
-| Compare Footprint with Library (`pcbnew.InspectionTool.DiffFootprint`; Show differences between board footprint and its library equivalent) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
+| Compare Footprint with Library (`pcbnew.InspectionTool.DiffFootprint`; Show differences between board footprint and its library equivalent) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
 | Show Footprint Associations (`pcbnew.InspectionTool.ShowFootprintAssociations`; Show footprint library and schematic symbol associations) | pcbnew/tools/pcb_actions.cpp | fab-export | none | in progress |  |
 | Geographical Reannotate... (`pcbnew.ReannotateTool.ShowReannotateDialog`; Reannotate PCB in geographical order) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Repair Board (`pcbnew.Control.repairBoard`; Run various diagnostics and attempt to repair board) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Repair Footprint (`pcbnew.ModuleEditor.repairFootprint`; Run various diagnostics and attempt to repair footprint) | pcbnew/tools/pcb_actions.cpp | editors | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
+| Repair Footprint (`pcbnew.ModuleEditor.repairFootprint`; Run various diagnostics and attempt to repair footprint) | pcbnew/tools/pcb_actions.cpp | footprint-editor | kicad-cli fp upgrade / fp export svg (footprint files) | not started |  |
 | Align to Top (`pcbnew.AlignAndDistribute.alignTop`; Aligns selected items to the top edge of the item under the cursor) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Align to Bottom (`pcbnew.AlignAndDistribute.alignBottom`; Aligns selected items to the bottom edge of the item under the cursor) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Align to Left (`pcbnew.AlignAndDistribute.alignLeft`; Aligns selected items to the left edge of the item under the cursor) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
@@ -299,7 +299,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Select/Expand Connection (`pcbnew.InteractiveSelection.SelectConnection`; key U; Selects a connection or expands an existing selection to junctions, pads, or entire connections) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Unroute Selected (`pcbnew.InteractiveSelection.unrouteSelected`; Unroutes selected items to the nearest pad.) | pcbnew/tools/pcb_actions.cpp | router-board | none | in progress |  |
 | Unroute Segment (`pcbnew.InteractiveSelection.unrouteSegment`; key Back; Unroutes segment to the nearest segment.) | pcbnew/tools/pcb_actions.cpp | router-board | none | in progress |  |
-| `pcbnew.InteractiveSelection.SyncSelection` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
+| `pcbnew.InteractiveSelection.SyncSelection` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (one selection holds a symbol and its footprint; strip-view_switch); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | `pcbnew.InteractiveSelection.SyncSelectionWithNets` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
 | Select All Tracks in Net (`pcbnew.InteractiveSelection.SelectNet`; Selects all tracks & vias belonging to the same net.) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Deselect All Tracks in Net (`pcbnew.InteractiveSelection.DeselectNet`; Deselects all tracks & vias belonging to the same net.) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
@@ -307,7 +307,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Grab Nearest Unconnected Footprints (`pcbnew.InteractiveSelection.GrabUnconnected`; key Shift+O; Selects and initiates moving the nearest unconnected footprint on each selected net.) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Sheet (`pcbnew.InteractiveSelection.SelectOnSheet`; Selects all footprints and tracks in the schematic sheet) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
 | Items in Same Hierarchical Sheet (`pcbnew.InteractiveSelection.SelectSameSheet`; Selects all footprints and tracks in the same schematic sheet) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
-| Select on Schematic (`pcbnew.InteractiveSelection.SelectOnSchematic`; Selects corresponding items in Schematic editor) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
+| Select on Schematic (`pcbnew.InteractiveSelection.SelectOnSchematic`; Selects corresponding items in Schematic editor) | pcbnew/tools/pcb_actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (one selection holds a symbol and its footprint; strip-view_switch); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Filter Selected Items... (`pcbnew.InteractiveSelection.FilterSelection`; Remove items from the selection by type) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
 | Draft Fill Selected Zone(s) (`pcbnew.ZoneFiller.zoneFill`; Update copper fill of selected zone(s) without regard to other interacting zones) | pcbnew/tools/pcb_actions.cpp | zones | stored fills in corpus boards; kicad-cli pcb drc --refill-zones | in progress |  |
 | Fill All Zones (`pcbnew.ZoneFiller.zoneFillAll`; key B; Update copper fill of all zones) | pcbnew/tools/pcb_actions.cpp | zones | stored fills in corpus boards; kicad-cli pcb drc --refill-zones | in progress |  |
@@ -354,8 +354,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | `pcbnew.Control.DdAppendBoard` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
 | `pcbnew.Control.ddImportFootprint` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | app-wire | none | in progress |  |
 | `pcbnew.InteractiveDrawing.ddImportGraphics` (internal event, no label) | pcbnew/tools/pcb_actions.cpp | pcb-edit | none | in progress |  |
-| Show wizards selector (`pcbnew.FpWizard.showWizards`; Select wizard script to run) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Reset wizard parameters (`pcbnew.FpWizard.resetWizardPrms`; Reset wizard parameters to default) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Select previous wizard page (`pcbnew.FpWizard.selectPreviousWizardPage`; Select previous parameters page) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Select next wizard page (`pcbnew.FpWizard.selectNextWizardPage`; Select next parameters page) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
-| Export footprint to editor (`pcbnew.FpWizard.exportFpToEditor`; Export footprint to editor) | pcbnew/tools/pcb_actions.cpp | editors | none | not started |  |
+| Show wizards selector (`pcbnew.FpWizard.showWizards`; Select wizard script to run) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Reset wizard parameters (`pcbnew.FpWizard.resetWizardPrms`; Reset wizard parameters to default) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Select previous wizard page (`pcbnew.FpWizard.selectPreviousWizardPage`; Select previous parameters page) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Select next wizard page (`pcbnew.FpWizard.selectNextWizardPage`; Select next parameters page) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |
+| Export footprint to editor (`pcbnew.FpWizard.exportFpToEditor`; Export footprint to editor) | pcbnew/tools/pcb_actions.cpp | footprint-editor | none | not started |  |

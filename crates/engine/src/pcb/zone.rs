@@ -238,7 +238,13 @@ fn inflate_legacy_fill(outlines: &[LineChain], radius: i32) -> Vec<LineChain> {
     }
     set.inflate_with_linked_holes(radius, CornerStrategy::RoundAllCorners, ARC_HIGH_DEF / 2);
     (0..set.outline_count())
-        .map(|index| LineChain { points: set.coutline(index).cpoints().to_vec(), closed: true, ..LineChain::default() })
+        .map(|index| {
+            let mut chain = LineChain { closed: true, ..LineChain::default() };
+            for point in set.coutline(index).cpoints() {
+                chain.append(*point);
+            }
+            chain
+        })
         .collect()
 }
 

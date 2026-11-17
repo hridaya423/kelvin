@@ -19,22 +19,21 @@ pub mod radius {
 }
 
 pub mod space {
-    pub const GUTTER: f32 = 8.0;
+    pub const EDGE: f32 = 12.0;
+    pub const CONTROL: f32 = 36.0;
     pub const ROW_H: f32 = 28.0;
     pub const ROW_PAD: f32 = 8.0;
-    pub const PANEL_HEADER: f32 = 36.0;
+    pub const STATUS_H: f32 = 28.0;
 }
 
-#[derive(Clone)]
 pub struct Theme {
     pub c: Colors,
     pub kit: rune_kit::Kit,
-    pub hair: f32,
 }
 
 impl Theme {
-    pub fn cold(scale: f32) -> Theme {
+    pub fn cold() -> Theme {
         let c = Colors::cold();
-        Theme { kit: kit::kit(&c), c, hair: 1.0 / scale }
+        Theme { kit: kit::kit(&c), c }
     }
 }

@@ -1,0 +1,111 @@
+use rune::{Color, Cursor, El, Icon, Shadow, TextStyle, col, el, icon, row, text};
+
+use super::{List, State};
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+fn skin(e: El, c: &Colors) -> El {
+    e.fill(c.panel)
+        .radius(radius::PANEL)
+        .border(0.5, c.edge)
+        .box_shadow(Shadow { y: 12.0, blur: 32.0, color: c.shadow, ..Shadow::default() })
+        .box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shadow.alpha(0.5), ..Shadow::default() })
+}
+
+pub fn surface(c: &Colors) -> El {
+    skin(col(), c)
+}
+
+pub fn pill(c: &Colors) -> El {
+    skin(row(), c).h(space::CONTROL).items_center()
+}
+
+pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
+    row().gap(2.0).a11y_hidden().children(caps.iter().map(|k| {
+        el().min_w(18.0).h(18.0).px(5.0).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(ty::MICRO).color(ink))
+    }))
+}
+
+pub fn caps(c: &Colors, caps: &[String]) -> El {
+    keycaps(c, caps, c.ink_muted, c.ink.alpha(0.05))
+}
+
+pub fn weighted(content: &str, regular: TextStyle, strong: TextStyle, on: bool, color: Color) -> El {
+    el().child(text(content.to_owned()).font(strong).color(Color::TRANSPARENT).a11y_hidden())
+        .child(text(content.to_owned()).font(if on { strong } else { regular }).color(color).absolute(0.0, 0.0))
+}
+
+fn swap_face(glyph: &'static Icon, size: f32, color: Color, shown: bool) -> El {
+    icon(glyph, size)
+        .color(color)
+        .absolute(0.0, 0.0)
+        .opacity(if shown { 1.0 } else { 0.0 })
+        .opacity_motion(motion::flip(shown))
+        .scale(if shown { 1.0 } else { 0.6 })
+        .scale_motion(motion::FAST)
+        .blur(if shown { 0.0 } else { 2.0 })
+        .blur_motion(motion::FAST)
+}
+
+pub fn swap(a: &'static Icon, b: &'static Icon, show_b: bool, size: f32, color: Color) -> El {
+    el().size(size, size).child(swap_face(a, size, color, !show_b)).child(swap_face(b, size, color, show_b))
+}
+
+pub fn glide(id: List, hovered: Option<usize>, row_h: f32, rows: Vec<El>, c: &Colors) -> El {
+    let count = rows.len();
+    let highlight = hovered.filter(|&i| i < count).map(|i| {
+        el().key("glide")
+            .pin(Some(0.0), Some(i as f32 * row_h), Some(0.0), None)
+            .h(row_h)
+            .radius(radius::ROW)
+            .fill(c.hover)
+            .motion(motion::FAST)
+            .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+    });
+    col().children(highlight)
+        .children(rows)
+        .on_pointer_move_local(move |s: &mut State, ev, tx| {
+            let i = ((ev.y / row_h).floor().max(0.0) as usize).min(count.saturating_sub(1));
+            if s.ui.hover == Some((id, i)) {
+                tx.live_only();
+            } else {
+                s.ui.hover = Some((id, i));
+            }
+        })
+        .on_hover_change(move |s: &mut State, inside, tx| {
+            if !inside && s.ui.hover.is_some_and(|h| h.0 == id) {
+                s.ui.hover = None;
+            } else {
+                tx.live_only();
+            }
+        })
+}
+
+pub fn hovered(s: &State, id: List) -> Option<usize> {
+    s.ui.hover.filter(|h| h.0 == id).map(|h| h.1)
+}
+
+pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
+    let r = if size >= space::CONTROL { radius::ROW } else { radius::TIP };
+    el().key(key)
+        .size(size, size)
+        .center()
+        .radius(r)
+        .fill(if active { c.active } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .child(icon(glyph, 16.0).color(if active { c.ink } else { c.ink_muted }))
+}
+
+pub fn header(c: &Colors, title: &str) -> El {
+    row().h(space::ROW_H).px(space::ROW_PAD).items_center().gap(8.0).child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
+}
+
+pub fn group_label(c: &Colors, title: &str) -> El {
+    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title.to_owned()).font(ty::MICRO).color(c.ink_muted))
+}
+
+pub fn divider(c: &Colors) -> El {
+    el().h(0.5).mx(space::ROW_PAD).my(4.0).fill(c.rule)
+}

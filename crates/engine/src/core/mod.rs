@@ -366,7 +366,13 @@ impl Engine {
 
     /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
-        let pickers = self.run(&tx.calls)?;
+        let (pickers, files) = self.run(&tx.calls)?;
+        if let Err(error) = crate::design_block::apply(&files) {
+            put_data_in_previous_state(&mut self.design, pickers);
+            let index = tx.calls.len().saturating_sub(1);
+            let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
+            return Err(BatchError { index, command, error: CommandError::Refused(error.0) });
+        }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }
@@ -384,7 +390,7 @@ impl Engine {
 
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let pickers = self.run(calls)?;
+        let (pickers, _) = self.run(calls)?;
         let diff = diff(&self.design, &pickers);
         let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, pickers);
@@ -424,7 +430,7 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<crate::design_block::FileOp>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {

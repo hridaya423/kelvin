@@ -21,12 +21,18 @@ Design:
 - `ConnectivityAlgo::build` triangulates zone fills on up to 8 scoped threads (`zone_layers_in_parallel`); the results are put in the job order, so the outcome does not depend on the thread count.
 - Edge queries of `ConnectivityData` take `&self`: `RnNet::edges` returns a sorted copy, where KiCad sorts in place. The order is the same.
 
-Remaining for this milestone: build, tests, the bench numbers on `jetson-agx-thor-baseboard`.
+- Speed work in the connectivity port, each with the same result: `CnItem` keeps a copy of its parent's net (set at creation, updated by `ConnectivityAlgo::set_parent_net` where propagation changes a net; every other change is a remove and an add), so the cluster searches do not read the board; `CN_ZONE_LAYER` data is boxed (smaller `CnItem`); `collect_clusters` walks `order` (already ascending) instead of building a `BTreeSet`; `CN_CLUSTER` net ranks are a small vector; `updateJumperPads` skips footprints without jumper settings; `RemoveInvalidRefs` visits only the invalid items and their neighbours (connections are symmetric, `connect` adds both directions and nothing removes one side only). `Design::find` and `locate` scan without building the entry vector.
+- Bench: `cargo xtask pcb-edit-bench <board>` (release). It opens the board through `Engine`, moves each of the first 20 footprints by 1 mm with an undo after each, then moves all 20 in one batch and compares the kept unconnected edges with a fresh `ConnectivityData::build` of the same board.
+
+Numbers on `demos/jetson-agx-thor-baseboard` (private copy, release, other streams running, 30,336 connectivity items, 52,367 anchors): open (parse, project, full build with threaded triangulation) 1.74 to 1.91 s, was 14.2 s for the connectivity build alone; move of one footprint: median 10.6 ms, max 13.5 ms; undo: median 10.3 ms; kept and fresh unconnected edges equal (40 and 40). Of a commit, the cluster search for propagation takes about 3 ms, the ratsnest cluster search about 2 ms, the connection search 1 ms, and, when the footprint has a pad on a large net, `RN_NET::Update` of that net about 4.3 ms; KiCad's `RecalculateRatsnest` does the same work on every commit. Target was < 10 ms: not met by 0.6 ms at the median, under load.
+
+Tests: `RemovedFootprintChildLeavesConnectivity` (`qa/tests/pcbnew/test_board_commit.cpp`) is ported as `core::pcb_tests::removed_footprint_child_leaves_connectivity` (the pad leaves the footprint through `item.replace`; undo brings it back).
 
 ## Decisions
 
 - See section 1.
+- KiCad's undo calls `BOARD::BuildConnectivity`; the port updates incrementally and propagates, and records any propagated net in the inverted pickers, so a redo undoes it again.
 
 ## Gate numbers
 
-None yet.
+- `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask` (debug) after milestone 1: all pass (engine 548 unit tests, 12, 6, 3 integration; cli 14 + 1 + MCP e2e; xtask 2).

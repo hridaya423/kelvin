@@ -53,6 +53,6 @@ Whole corpus (`gate-all.txt`, at `1c70a3f` plus the fixes that followed; 651 fil
 
 Fixture (`gate-fixture.txt`): `xtask/fixtures/pcb/footprint_text_box.kicad_pcb`, 1 file, identical to `kicad-cli pcb upgrade` (text boxes at 0, 90 and 45 degrees, a polygon text box that becomes a rectangle, a table in a rotated footprint).
 
-Stock footprint libraries (`D:/KiCad/share/kicad/footprints`, 155 libraries, 15,468 files; `gate-stock.txt`): see the last section of this file.
+Stock footprint libraries (`D:/KiCad/share/kicad/footprints`, 155 libraries, 15,468 files), partial: the run reached 3,500 files in library order (up to `Connector_Molex.pretty`) with 0 differences and 0 errors, then a Windows restart at 16:27 on 2026-11-17 killed it. The gate ran at about 50 files per minute (the machine was short of memory and the walk of the library tree is slow), so a full run needs about 4 hours. The remaining 12,000 files are not checked. Rerun with `KELVIN_PCB_LIBRARIES=D:/KiCad/share/kicad/footprints KELVIN_PCB_NO_ORACLE=1 cargo run -q --release -j 4 -p xtask -- pcb-roundtrip stock/`.
 
 Tests: `cargo test -p kelvin-engine -p xtask -j 4`: 570 + 12 + 6 + 3 + 2 tests pass (debug build).

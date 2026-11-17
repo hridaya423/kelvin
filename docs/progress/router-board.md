@@ -1,0 +1,51 @@
+# router-board progress
+
+Branch `t3/route-board-track`. Build directory `D:/kelvin/target-router-tuning`. Brief `docs/briefs/router-board.md`.
+
+## Slice 1: one routed track on a real board
+
+Done:
+
+- The board adapter uses the real DRC engine. `pns_kicad_iface/drc_engine.rs`, `net_settings.rs`, `pad_shapes.rs` and `eda_shape.rs` are deleted.
+  - `pns_kicad_iface/rules.rs` (`BoardRules`): one `DrcEngine` per board state, built with `DrcEngine::new(&ExprBoard, rules_path)` on a copy of the board, with the project's `BoardDesignSettings`, `NetSettings` (composite and regex net classes come with it) and component classes. The connectivity is built only when a pad or via removes unconnected layers, because only `FlashLayer` reads it.
+  - KiCad's rule resolver evaluates router items without a board parent on six persistent dummy items (`m_dummyTracks[2]`, `m_dummyArcs[2]`, `m_dummyVias[2]`). The port appends six dummy tracks, arcs and vias to the board copy and keeps the `ExprBoard`'s owned state (`ExprState`, a small split in `pcb/expr/mod.rs`: `into_state` and `with_state`) between queries. A query writes the dummy's layer, net, ends and width into its slot and rebinds the state. The dummies keep their last values, as KiCad's do.
+  - `pns_kicad_iface/rule_resolver.rs` (`PcbnewRuleResolver`): full port of `Clearance` (per-layer loop, the owned-item cache and the temporary cache, the epsilon), `QueryConstraint` (the host type map, the dummies, the line-segment evaluation when the rules are geometry-dependent, ignored severity, the time-domain option), `IsKeepout`, `IsInNetTie`, `IsNetTieExclusion`, `IsDrilledHole`, `IsNonPlatedSlot`, the differential-pair net rules through `match_dp_suffix`, `HasUserDefinedPhysicalConstraint`, the cache clears, and the hull cache (owned items only).
+  - `pns_kicad_iface/sync.rs`: `SyncWorld` and every `sync*` function on the real geometry (`Pad::build_effective_shapes`, `pad_effective_polygon`, `EdaShape::make_effective_shapes`, `text_to_polygon`, `zone_outline_poly_set` with triangulation, `ConnectivityData::flash_layer`). The worst clearance is `max_clearance_value` of the engine.
+  - `pns_kicad_iface/commit.rs`: `AddItem` (`createBoardItem`), `RemoveItem`, `UpdateItem` (`modifyBoardItem`) and `Commit` record `BoardChange`s (add with the group or generator of the source item, remove, modify, footprint move from the pad offsets). The caller applies them inside its own `Commit`.
+  - `ImportSizes` reads the default net class of the real `NetSettings`, `use_connected_track_width` is the project's local setting `board.auto_track_width` (KiCad's `LoadProjectSettings`; true without a project), and a custom width follows `UseCustomTrackViaSize` plus `m_TempOverrideTrackWidth` (`KicadIface::set_custom_track_width`).
+  - Lifted: every `KicadIfaceError::Unsupported` except dimensions, tables and barcodes on copper layers (KiCad syncs them as graphics; not written yet).
+- `router/pns_tool_base.rs`: `pickSingleItem` and `snapToItem` for a caller without a view.
+- `router/router_tool.rs`: `getStartLayer`, `prepareInteractive`, `updateEndItem`, and the click and commit steps of `performRouting`, without the event loop (`route_between`).
+- `core/pcb_route.rs`: the command `board.route` (`from`, `to`, `net`, `layer` default F.Cu, `width`, `mode` walkaround, shove or mark_obstacles). One transaction, so one undo entry.
+- `xtask/src/router.rs`: `cargo xtask route-oracle [seed] [count]`.
+
+Decisions:
+
+- Command name `board.route`, following the pcb-edit stream's `board.` names for board commands (`board.add_track`). The session commands will be `route.start` and so on, as the brief names them.
+- Result channel: the diff of `Applied` holds the new track items (added), the shoved items (removed and added, or modified). A route that does not reach `to` is refused (`CommandError::Refused`) with the router's reason, the point where the trace stops, and the uuid of the blocking item (the line's blocking obstacle when the router records one, else the first item that a straight segment from the trace end to the end point hits). The violation delta waits for the check streams, as `docs/briefs/router-board.md` says of `Applied`.
+- A route counts only when the trace ends at the end snap point. KiCad's `FixRoute` commits a trace that stops short when the user clicks on the end pad; the one-call command refuses it instead, because an agent cannot see the head.
+- No grid: a point that no item takes stays where it is. `pickSingleItem` queries with slop 0 only (KiCad adds a second query with the grid size as slop). `snapToItem` on the middle of a track returns the point (KiCad's `GRID_HELPER::AlignToSegment` and `AlignToArc` are not ported).
+- The agent's view shows every layer: `IsAnyLayerVisible` is true. Only tool code calls it; the router core does not.
+- `net` on `board.route` is `pickSingleItem`'s `aNet` for the start item: only an item of that net starts the route. KiCad's interactive tool passes no net.
+- `Commit::project()` and `Commit::new(design, project)` are the same hunk as on `t3/pcb-edit-commands`, and `core/args.rs` is that branch's file, so the merge has no conflict there. `core/commands.rs` gets one `use` name and one row; it conflicts with pcb-edit's rows in a trivial way.
+- The route oracle runs `kicad-cli pcb drc --refill-zones` on both the original and the re-routed board: the router does not refill zones, and a new path through the stale fill of another net would show as a clearance violation that a zone refill removes.
+- The router's time limits are wall-clock time (`time_limit.rs`, as KiCad), so a debug build can give other routes than a release build. The oracle runs in release.
+
+Gate numbers: see "Gates" below.
+
+## Gates
+
+(filled in after each run)
+
+## Remaining
+
+1. Session commands (`route.start`, `route.move`, `route.fix`, `route.switch_layer`, `route.undo_segment`, `route.finish`, `route.cancel`), drag, differential pair, tuning. `AddItem` must give the router item its new board parent (KiCad's `aItem->SetParent( boardItem )`) before a session can commit twice; the `RouterIface::add_item` signature returns nothing yet. Where a session lives is not decided yet.
+2. `route` without `to` (follow the rat line, `ROUTER::Finish`), `route.diff_pair`, `tune.length`, `drag`.
+3. The rest of `router_tool.cpp`, `pns_tool_base.cpp`, `length_tuner_tool.cpp` (layer switch with vias, `breakTrack`, `InlineDrag`, `RouteSelected`, posture and corner modes, `GRID_HELPER` snapping).
+4. Tuning pattern generator (`pcb/generators/`).
+5. Preview data for app-tools.
+6. QA cases, world sync check on 19 boards, core-fuzz with the one-call commands, speed on jetson-agx-thor-baseboard, parity rows of `docs/parity/14-unassigned.md`.
+7. Dimensions, tables and barcodes on copper layers in `SyncWorld`.
+8. `length.rs` still takes a pad's flashed layers as its padstack layer set and its polygon from F.Cu only (unchanged from router-tuning).
+9. A custom width changes only the track width; KiCad's dialog sets the custom via size too.
+10. The `pcb-edit` stream's `board.add_track` calls `pns_kicad_iface::get_effective_net_class`, which this branch deletes; its replacement is `pcb::net_settings::NetSettings::effective_net_class`.

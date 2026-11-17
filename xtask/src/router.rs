@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 const BOARDS: [&str; 10] = [
     "ecc83/ecc83-pp.kicad_pcb",
     "sonde xilinx/sonde xilinx.kicad_pcb",
-    "complex_hierarchy/complex_hierarchy.kicad_pcb",
+    "video/video.kicad_pcb",
     "pic_programmer/pic_programmer.kicad_pcb",
     "interf_u/interf_u.kicad_pcb",
     "multichannel/multichannel_mixer.kicad_pcb",
@@ -180,21 +180,40 @@ fn trial(source: &Path, dir: &Path, connection: &Connection, before: &(BTreeMap<
         return Trial::Broken(format!("save: {e}"));
     }
 
-    let upgrade_dir = dir.join("upgrade");
-    let upgraded = copy_project(&board, &upgrade_dir);
+    let mut problems = Vec::new();
+    let upgraded = copy_project(&board, &dir.join("upgrade"));
     if !kicad_cli(&["pcb", "upgrade", "--force"], &upgraded) {
-        return Trial::Broken("kicad-cli pcb upgrade failed".into());
+        problems.push("kicad-cli pcb upgrade failed".to_string());
+    } else if lf(&upgraded).is_none() || lf(&upgraded) != lf(&board) {
+        problems.push("kicad-cli pcb upgrade --force changes the saved file".to_string());
     }
-    if fs::read(&upgraded).ok() != fs::read(&board).ok() {
-        return Trial::Broken("kicad-cli pcb upgrade --force changes the saved file".into());
+    match drc(&board) {
+        Some(after) => {
+            problems.extend(added(&before.0, &after.0).into_iter().map(|added| format!("added {added}")));
+            if after.1 > before.1 {
+                problems.push(format!("added unconnected +{}", after.1 - before.1));
+            }
+        }
+        None => problems.push("kicad-cli pcb drc failed".to_string()),
     }
+    if problems.is_empty() { Trial::Completed { millis } } else { Trial::Broken(problems.join(", ")) }
+}
 
-    let Some(after) = drc(&board) else { return Trial::Broken("kicad-cli pcb drc failed".into()) };
-    let mut problems = added(&before.0, &after.0);
-    if after.1 > before.1 {
-        problems.push(format!("unconnected +{}", after.1 - before.1));
+/// The file with Windows line ends read as `\n`, as the pcb-roundtrip gate compares: KiCad on Windows writes `\r\n`.
+fn lf(path: &Path) -> Option<String> {
+    fs::read_to_string(path).map(|text| text.replace("\r\n", "\n")).ok()
+}
+
+/// The demo as KiCad 10 writes it: `kicad-cli pcb upgrade --force` on a private copy. A board in an older format
+/// numbers its nets in its net table, and KiCad renumbers them by first use when it reads the names that version 10
+/// writes; tracks are sorted by net code, so only the upgraded copy is a file that a second upgrade keeps.
+fn base(source: &Path, dir: &Path) -> Option<PathBuf> {
+    let board = dir.join(source.file_name().expect("a board has a name"));
+    if board.exists() {
+        return Some(board);
     }
-    if problems.is_empty() { Trial::Completed { millis } } else { Trial::Broken(format!("added: {}", problems.join(", "))) }
+    let copy = copy_project(source, dir);
+    if kicad_cli(&["pcb", "upgrade", "--force"], &copy) { Some(copy) } else { None }
 }
 
 pub fn route_oracle(args: &[&str]) -> ExitCode {
@@ -206,8 +225,12 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
     let (mut attempted, mut completed, mut failed, mut broken) = (0, 0, Vec::new(), Vec::new());
 
     for name in BOARDS {
-        let source = demos.join(name);
-        let stem = source.file_stem().expect("a board has a name").to_string_lossy().replace(' ', "_");
+        let demo = demos.join(name);
+        let stem = demo.file_stem().expect("a board has a name").to_string_lossy().replace(' ', "_");
+        let Some(source) = base(&demo, &root.join(&stem).join("base")) else {
+            println!("{name}: kicad-cli pcb upgrade failed on the original board");
+            continue;
+        };
         let before_dir = root.join(&stem).join("before");
         let before_report = before_dir.join(source.file_name().expect("a board has a name")).with_extension("drc.json");
         let before = drc_counts(&before_report).or_else(|| drc(&copy_project(&source, &before_dir)));

@@ -83,3 +83,37 @@ Merge of `dev-next` (0570520) at 654d1c8, without conflicts.
 ## Parity rows
 
 `docs/parity/14-unassigned.md` lines 91–125: the engine rows (loader, saver, matcher, constraint data, utils, validators) are done in slice 1. The GUI rows (dialog, overlay panels, condition panels, group header) belong to slice 2.
+
+## Slice 2 plan and state
+
+Builds `-p kelvin-app` in release. Snapshots go under `D:/kelvin/snaps/drc-rule-editor/`.
+
+| Step | Content | State |
+| --- | --- | --- |
+| 1 | engine: `drc_rules.set` command, `drc_rules` query, the rules text in `Design.drc_rules` behind an undo picker, written by `Engine::save` | done (b1845fc) |
+| 2 | engine: `rule_editor/condition.rs` (condition rows), `layer_choice.rs` (layer selector), `rule_tree.rs` (tree, group rows, add, copy, remove, validate, merge notice), `Mode` | done (b1845fc) |
+| 3 | app: `crates/app/src/setup/rule_editor/` (`mod.rs` dialog actions, `draft.rs` panel values, `view.rs`, `scenes.rs`), palette command `pcbnew.DRETool.drcRuleEditor`, shell wiring | written (43afd7b), first build running |
+| 4 | snapshots of every state, judged by eye; `--script` strips | to do |
+| 5 | bench on `jetson-agx-thor-baseboard` | to do |
+| 6 | tests, gate in both modes, `git merge dev-next`, report | to do |
+
+Entry point: the palette command "DRC Rule Editor" (board scope) runs `State::open_rule_editor`, which reads the `drc_rules` query and opens the dialog over the shell. Scenes for `--snap --scene`: `rule-editor`, `rule-editor-group`, `rule-editor-first-rule`, `rule-editor-hole-size`, `rule-editor-filter`, `rule-editor-error`, `rule-editor-delete`, `rule-editor-unsaved`, and `rule-editor-new-<kind>` for clearance, width, diff-pair, via-style, length, matched-length, orientation, permitted-layers, vias-under-smd, text-height, spoke-count and custom.
+
+Shell edits (append-only): `pub(crate)` on the `chrome` and `icons` modules and on `State::refresh` and `State::toast`; `List::RuleEditor`; the `rule_editor` field of `State`; `on_key` passes keys to the dialog while it is open; the dialog child of `view`; `Action::DrcRuleEditor` with its keymap row; the `ADD` and `REMOVE` glyphs (the same lines as setup-panels); the scenes; `Document::dirty` also reads `Engine::drc_rules_modified`. The `kit` function in `rule_editor/mod.rs` is a copy of the one in setup-panels' `setup/mod.rs`; after both merge, one of them goes.
+
+## Slice 2 decisions (Kelvin differs from KiCad where the engine does better without a change of file meaning)
+
+- **Rules in the engine.** KiCad's dialog writes the `.kicad_dru` file on each Save. Kelvin's Save is the transaction `drc_rules.set` ("Edit design rules", human author): it is undoable, the title bar shows the board as modified, and `Engine::save` (ctrl+S) writes the file, or deletes it when the text is gone. A toast says that the file changes on save.
+- **Mode::Kelvin in the dialog.** The dialog loads with `DrcRuleLoader::load_with(text, Mode::Kelvin)`. Each rule of a repeated name keeps its own original text (KiCad gives the second `CASE_7` the text of the first). `hole_size` and `via_diameter` rules that KiCad drops stay in the read-only nodes "Hole size" and "Minimum via diameter": the panel shows the values disabled with a notice, and the saver writes the rule unchanged. `Mode::KiCad` stays for the gate.
+- **Merge notice.** When rules share a name, a condition and layers, KiCad's saver writes them as one rule without a word. The footer names them ("Rules named "x" share their condition and layers, so saving writes them as one rule.").
+- **Drafts across selection.** KiCad's panel loses unsaved edits when the selection changes. Kelvin keeps a draft per rule until Save or Close; the tree marks a rule with a draft or a new rule with an accent dot.
+- **Unsaved prompt.** The "Save Changes?" list holds the rules with drafts and the new rules. "Yes" applies the drafts, runs `ValidateAllRules`, and selects the first rule that fails with KiCad's message.
+- **Condition values.** KiCad uses net, netclass and area selectors; Kelvin uses text inputs with placeholders, and the custom query a text area. The generated condition is the same.
+- **Field labels.** KiCad shows bitmaps with value fields on them; Kelvin labels each field with KiCad's field name and the units text.
+- **Escape and click outside.** The scrim closes the dialog as Close does; with a prompt open, it closes the prompt.
+
+## Slice 2 not ported, with reason
+
+- Move up and down and drag in the tree: KiCad does not save the order.
+- "Show Matches": the engine has no `GetItemsMatchingRule` yet.
+- Bitmaps of the overlay panels, and the syntax help window of the custom rule panel.

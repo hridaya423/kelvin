@@ -115,6 +115,7 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
     },
+    super::sch_drag::ITEM_DRAG,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

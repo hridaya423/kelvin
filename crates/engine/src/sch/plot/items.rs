@@ -1,0 +1,156 @@
+// Port of KiCad 10.0.8 eeschema/sch_line.cpp, eeschema/sch_junction.cpp, eeschema/sch_no_connect.cpp,
+// eeschema/sch_bus_entry.cpp and eeschema/sch_bitmap.cpp (Plot and the values it reads).
+
+use crate::plot::Plotter;
+use crate::plot::plotter::FillT;
+use crate::geom::V2;
+use crate::sch::common::LineStyle;
+use crate::sch::items::{Bitmap, BusEntry, Junction, Line, LineLayer, NoConnect};
+use crate::settings::color4d::Color4d;
+use crate::settings::layer_ids::*;
+
+use super::{PlotContext, color4d, effective_pen_width};
+
+const DEFAULT_NOCONNECT_SIZE_MILS: i32 = 48;
+
+/// `SCH_LINE::GetPenWidth`.
+pub fn line_pen_width(line: &Line, ctx: &PlotContext) -> i32 {
+    match line.layer {
+        LineLayer::Notes => {
+            if line.stroke.width > 0 { line.stroke.width } else { ctx.settings.default_line_width }
+        }
+        LineLayer::Wire => {
+            if line.stroke.width > 0 { line.stroke.width } else { ctx.net_class(line.uuid).wire_width }
+        }
+        LineLayer::Bus => {
+            if line.stroke.width > 0 { line.stroke.width } else { ctx.net_class(line.uuid).bus_width }
+        }
+    }
+}
+
+fn line_layer(line: &Line) -> i32 {
+    match line.layer {
+        LineLayer::Wire => LAYER_WIRE,
+        LineLayer::Bus => LAYER_BUS,
+        LineLayer::Notes => LAYER_NOTES,
+    }
+}
+
+/// `SCH_LINE::GetLineColor`.
+fn line_color(line: &Line, ctx: &PlotContext) -> Color4d {
+    let stroke = color4d(line.stroke.color);
+    if stroke != Color4d::UNSPECIFIED {
+        stroke
+    } else if line.layer == LineLayer::Notes {
+        Color4d::UNSPECIFIED
+    } else {
+        ctx.net_class(line.uuid).color.clone()
+    }
+}
+
+/// `SCH_LINE::GetEffectiveLineStyle`.
+fn line_style(line: &Line, ctx: &PlotContext) -> LineStyle {
+    if line.stroke.style != LineStyle::Default {
+        line.stroke.style
+    } else if line.layer == LineLayer::Notes {
+        LineStyle::Solid
+    } else {
+        ctx.net_class(line.uuid).line_style
+    }
+}
+
+/// `SCH_LINE::Plot`.
+pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: &PlotContext) {
+    if background {
+        return;
+    }
+    let pen_width = effective_pen_width(line_pen_width(line, ctx), ctx.render);
+    let mut color = line_color(line, ctx);
+    if color == Color4d::UNSPECIFIED {
+        color = ctx.render.layer_color(line_layer(line));
+    }
+    plotter.set_color(&color);
+    plotter.set_current_line_width(pen_width, None);
+    plotter.set_dash(pen_width, line_style(line, ctx));
+    plotter.move_to(line.start);
+    plotter.finish_to(line.end);
+    plotter.set_dash(pen_width, LineStyle::Solid);
+}
+
+/// `SCH_JUNCTION::getEffectiveShape().GetRadius() * 2`.
+fn junction_diameter(junction: &Junction, ctx: &PlotContext) -> i32 {
+    let net_class = ctx.net_class(junction.uuid);
+    let mut diameter =
+        if junction.diameter != 0 { junction.diameter } else { ctx.settings.junction_size(&ctx.connectivity.default_net_class) };
+    if diameter != 1 {
+        diameter = diameter.max((net_class.wire_width as f64 * 1.7) as i32);
+    }
+    (diameter / 2).max(1) * 2
+}
+
+/// `SCH_JUNCTION::Plot`.
+pub fn plot_junction(plotter: &mut dyn Plotter, junction: &Junction, background: bool, ctx: &PlotContext) {
+    if background {
+        return;
+    }
+    let own = color4d(junction.color);
+    let mut color = if own != Color4d::UNSPECIFIED { own } else { ctx.net_class(junction.uuid).color.clone() };
+    if color == Color4d::UNSPECIFIED {
+        color = ctx.render.layer_color(LAYER_JUNCTION);
+    }
+    plotter.set_color(&color);
+    plotter.circle(junction.position, junction_diameter(junction, ctx), FillT::FilledShape, 0);
+}
+
+/// `SCH_NO_CONNECT::Plot`.
+pub fn plot_no_connect(plotter: &mut dyn Plotter, no_connect: &NoConnect, background: bool, ctx: &PlotContext) {
+    if background {
+        return;
+    }
+    let delta = DEFAULT_NOCONNECT_SIZE_MILS * super::MILS / 2;
+    let (x, y) = (no_connect.position.x, no_connect.position.y);
+    let pen_width = effective_pen_width(ctx.settings.default_line_width.max(1), ctx.render);
+    plotter.set_current_line_width(pen_width, None);
+    plotter.set_color(&ctx.render.layer_color(LAYER_NOCONNECT));
+    plotter.move_to(V2::new(x - delta, y - delta));
+    plotter.finish_to(V2::new(x + delta, y + delta));
+    plotter.move_to(V2::new(x + delta, y - delta));
+    plotter.finish_to(V2::new(x - delta, y + delta));
+}
+
+/// `SCH_BUS_WIRE_ENTRY::GetPenWidth`.
+pub fn bus_entry_pen_width(entry: &BusEntry, ctx: &PlotContext) -> i32 {
+    if entry.stroke.width > 0 { entry.stroke.width } else { ctx.net_class(entry.uuid).wire_width }
+}
+
+/// `SCH_BUS_ENTRY_BASE::Plot` of a wire entry.
+pub fn plot_bus_entry(plotter: &mut dyn Plotter, entry: &BusEntry, background: bool, ctx: &PlotContext) {
+    if background {
+        return;
+    }
+    let net_class = ctx.net_class(entry.uuid);
+    let stroke = color4d(entry.stroke.color);
+    let entry_color = if stroke != Color4d::UNSPECIFIED { stroke } else { net_class.color.clone() };
+    let color = if entry_color == Color4d::UNSPECIFIED { ctx.render.layer_color(LAYER_WIRE) } else { entry_color };
+    let pen = bus_entry_pen_width(entry, ctx);
+    let pen_width = if pen == 0 { ctx.render.default_pen_width() } else { pen }.max(ctx.render.min_pen_width());
+    let style = if entry.stroke.style != LineStyle::Default { entry.stroke.style } else { net_class.line_style };
+    plotter.set_current_line_width(pen_width, None);
+    plotter.set_color(&color);
+    plotter.set_dash(pen_width, style);
+    plotter.move_to(entry.position);
+    plotter.finish_to(entry.position + entry.size);
+    plotter.set_dash(pen_width, LineStyle::Solid);
+}
+
+/// `SCH_BITMAP::Plot`: the image is plotted in the background pass.
+pub fn plot_bitmap(plotter: &mut dyn Plotter, bitmap: &Bitmap, background: bool, ctx: &PlotContext) {
+    if !background {
+        return;
+    }
+    let Ok(image) = crate::plot::png::decode(&bitmap.data) else { return };
+    plotter.set_color(&ctx.render.layer_color(LAYER_NOTES));
+    plotter.set_current_line_width(ctx.render.default_pen_width(), None);
+    let pixel_size_iu = (1000 * super::MILS) as f64 / bitmap.ppi as f64;
+    plotter.plot_image(&image, bitmap.position, pixel_size_iu * bitmap.scale);
+}

@@ -13,6 +13,7 @@ pub mod items;
 pub mod label;
 mod lib_read;
 pub mod lib_symbol;
+pub mod plot;
 mod lib_write;
 mod read;
 mod sch_read;

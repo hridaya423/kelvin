@@ -4,6 +4,7 @@
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
+//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -105,8 +106,7 @@ fn import_args(format: &str, input: &Path, out: &Path) -> Vec<String> {
     ]
 }
 
-/// Replaces the run's paths, as either tool prints them, with fixed tokens. The console of kicad-cli on Windows ends
-/// its lines with CR LF.
+/// Replaces the run's paths, as either tool prints them, with fixed tokens.
 fn mask_paths(text: &str, input: &Path, out: &Path) -> String {
     let board = out.join("board.kicad_pcb");
     let mut text = text.replace("
@@ -187,7 +187,9 @@ fn differences(oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
     let read = |dir: &Path, name: &str| String::from_utf8_lossy(&fs::read(dir.join(name)).unwrap_or_default()).into_owned();
     let mut found = Vec::new();
     for name in ["code.txt", "stdout.txt", "stderr.txt", RULES_FILE] {
-        let (theirs, mine) = (read(oracle, name), read(ours, name));
+        let (theirs, mine) = (read(oracle, name).replace("
+", "
+"), read(ours, name));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
         }

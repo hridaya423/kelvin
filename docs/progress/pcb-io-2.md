@@ -20,6 +20,8 @@ Gate command: `cargo run -q -j 4 -p xtask -- pcb-roundtrip [path-filter]` (the `
 
 - Merge of `dev` at `e4b25c9` (DRC engine), resolved to one net-class type. `LegacySettings` (`pcb/legacy_settings.rs`) is the type the DRC engine reads. It holds the class values and the `add_net` names, and `LegacySettings::via_drill(net_name, micro)` holds the net-class lookup of `PCB_VIA::GetDrillValue` (the net's class, then the `Default` class or the setup values, then KiCad's built-in drill). `NetClassDrills` and `ClassDrills` are gone. `Via::drill_value(legacy, net_name)` is the one function; `drill_value_or_default` is gone. Callers: the writer (`Out::legacy`), `Via::effective_shape` and the DRC hole shape (both take the board), the statistics report, D-356, GenCAD, and the drill writer. The DRC provider's `via_drill_value` reads the effective net class of the expression board (which `NetSettings` builds from `LegacySettings`) and stays as it is.
 
+- Merge of `dev-next` (`1a354fc`, with properties-2 and the orchestrator's `Cx.legacy` fix): the tree equals `dev-next`. The stock-library run moved to chunks of about 800 files that survive a restart (`xtask pcb-roundtrip` takes a comma-separated list of filters).
+
 ## Decisions
 
 - Items that KiCad orders with `BOARD_ITEM::ptr_cmp` end in a pointer compare when type, layer set and uuid are equal. This happens for footprints with equal uuids (KiCad 5 files hold `(tstamp 3)` for all of them) and for tracks, vias and zones that have no uuid (KiCad gives each a random one on load). KiCad's order then follows heap addresses or random numbers. The gate reports a file as identical when both texts hold the same top-level items and only footprints, zones, tracks and vias stand in another order (`POINTER-ORDER` lines in the output, counted in "identical").
@@ -59,7 +61,12 @@ Stock footprint libraries (`D:/KiCad/share/kicad/footprints`, 155 libraries, 15,
 
 Tests: `cargo test -p kelvin-engine -p xtask -j 4`: 570 + 12 + 6 + 3 + 2 tests pass (debug build).
 
-Merged with `dev` (`e4b25c9`), head after the merge:
+Merged with `dev-next` (head `68ce39c`, same tree as `dev-next` `1a354fc`), release build in `C:/kelvin-build/target-pcb-io-2`:
+- `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask`: all pass (720 engine tests, 0 failed), on the head before the final merge; the final merge took `dev-next`'s version of the six files that both sides had fixed.
+- `pcb-roundtrip`, whole corpus plus fixture: identical 597 (4 of them up to the heap-address order), re-save only 47, rejected by both 3, different 5 (the same render-cache files), error 0.
+- `drc-compare`, run in chunks of path filters: equal 301 (`demos/` 19, `qa/data/pcbnew/` 242, `cli` 3, `eeschema` 34, `libraries` 1, `fuzz` 2), different 0, no oracle 6, errors 0. Hazard: `drc-compare` writes its report to `$TMP/drc-compare/report.json`, and streams that run it at the same time with the same `TMP` overwrite each other's report. A first chunk run of `qa/data/pcbnew/` showed 5 different boards and 13 errors for that reason (empty or foreign reports, "Failed to fetch schematic netlist"). The rerun with a private `TMP` (`D:/kelvin/tmp/pcb-io-2-drc`) had none. A single whole-run process also wedged once (one thread waiting, no CPU) while three streams ran it.
+
+Earlier head, merged with `dev` (`e4b25c9`):
 - `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask`: all pass (718 engine tests, 14 + 1 + 1 cli, 12 + 6 + 3 + 2 xtask, 0 failed).
 - `pcb-roundtrip`, whole corpus plus the fixture (`gate-all-merged.txt`): identical 597 (3 of them up to the heap-address order), re-save only 47, rejected by both 3, different 5, error 0. The 5 differences are the same five render-cache files.
 - `drc-compare` (`drc-compare2.txt`): equal 301, different 0, no oracle 6, errors 0. `dev` had 300 equal and 1 load error. The extra equal board is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`, which loads now. One earlier full run showed `demos/interf_u` with an extra `isolated_copper` marker on a zone without a net (zone order from random uuids); three single runs and the next full run were equal. An earlier full run also stopped on an empty engine report from one board in `qa/` after `issue24192`, and the gate now names such a board as an error instead of panicking. The rerun had no such error, and I did not find that board.

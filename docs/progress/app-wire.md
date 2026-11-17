@@ -6,7 +6,23 @@ Brief: `docs/briefs/app-wire.md`.
 
 `dev` was merged three times on 2026-11-17: properties, plotters, router tuning and fab exporters; then pcb-scene, ERC and the simulation models (merge `19d100e`); then ERC pass 2 (merge `0fde8ce`).
 
-Slice 1 ("Milestone 1: usable editor", the user's change of plan at 17:05) is what the plan table shows as built: open a project, both documents on the canvas with pan, zoom, selection, layers, inspector, search, hierarchy, ERC checks, ratsnest and history. Slice 2 is DRC in the checks panel with markers on the canvas, the attach end-to-end check, and the rest of the brief.
+Slice 1 ("Milestone 1: usable editor", the user's change of plan at 17:05) is what the plan table shows as built: open a project, both documents on the canvas with pan, zoom, selection, layers, inspector, search, hierarchy, ERC checks, ratsnest and history. It is on `dev` (`a96c56f`, the orchestrator's merge of `e17e97b`). `dev-next` was merged again for slice 2 (fast-forward to `6b23582`).
+
+Slice 2 (the orchestrator's messages of 19:10 and 19:43): DRC in the checks panel with markers on the canvas; the attach end-to-end check; the hidden footprint fields that the snapshots seemed to show; the toast over the violation detail; the low contrast of the schematic at fit zoom; the frame-time measurement; the open times (profile connectivity and the board scene, fix what is in this stream's paths, record the rest). After the slice 2 report, `ui-checks` owns `shell/checks.rs`; `ui-inspector` owns the inspector's last row ("the last row scrolls into view" is in its brief).
+
+### Slice 2 state
+
+| Item | State |
+| --- | --- |
+| DRC in the checks panel | built (`0426197`): "Design Rules Checker" (`pcbnew.DRCTool.runDRC`) runs `kicad-cli pcb drc`'s steps on the board in memory (`DrcBoard::new`, a split of `DrcBoard::load` in `engine/pcb/drc/job.rs`), with its options (no parity, no "report all track errors"); the rows come from the engine's JSON report: violations, then unconnected items, errors first; a row travels to the board and frames its items |
+| Markers on the board | built (`0426197`): `PCB_PAINTER::draw( PCB_MARKER* )`: `MarkerShapeCorners` filled on `LAYER_DRC_ERROR` or `LAYER_DRC_WARNING`, stroked on `LAYER_MARKER_SHADOWS`, scale `SCALING_FACTOR / sqrt( zoom )`, drawn again at each repaint zoom step (`shell/pcb.rs`); unconnected items have no marker, as in KiCad |
+| Schematic contrast at fit | fixed (`c099bb0`, `crates/render`): see Decisions, "Lines thinner than a pixel" |
+| Hidden footprint fields | not a fault: see Decisions, "F.Fab text at fit" |
+| Toast over the violation detail | fixed by flex layout (`d8ce678`): see Decisions, "The right column" |
+| Inspector cuts its last row | `ui-inspector` owns it |
+| Attach end to end | not started |
+| Frame time | not started |
+| Open times | not started |
 
 ## Plan and state
 
@@ -104,6 +120,10 @@ Where a UI stream must not edit:
 
 ## Decisions
 
+- Lines thinner than a pixel (slice 2): KiCad's GAL draws every line at least `m_minLineWidth` (1.0) pixels wide at full colour: `kicad_vert.glsl` rounds the width to whole pixels and clamps it to `u_minLinePixelWidth`, and `kicad_frag.glsl` keeps the colour. `kelvin-render`'s coverage shader drew such a line one pixel wide but faded its alpha by its true width, so a 6-mil wire at 70 % (0.75 px) drew at 75 % alpha. `thin()` in `coverage.wgsl` now keeps full alpha; the hairline flag went with it, because a hairline and a sub-pixel line now draw alike (`c099bb0`, a render-crate edit for the `canvas` stream to know). In a crop of `pic_programmer` at fit the mean brightness of drawn pixels went from 98.7 to 111.9 (`D:/kelvin/snaps/app-wire/s2-minline-compare.png`, old left, new right); the jetson board at fit looks as before (`s2-minline-board-jetson-fit.png`). The Kelvin schematic colours stay: the body colour (OKLCH 0.74) has about 8:1 contrast on the ground.
+- F.Fab text at fit (slice 2): the texts that looked like hidden fields are visible. On jetson, "License: Apache-2.0" and "Author: Antmicro" are `fp_text user` items on F.Fab (1,125 of them), and the six bars are the `Datasheet` and `Description` properties of the four spacers, the Mini-Fit connector and the SFP cage: 71 to 127 characters at 0.7 mm, rotated 90°, without `(hide yes)`. On the feather, `USB_C_Receptacle_USB2.0_16P` and `Conn_01x04_MountingPin` are `Value` fields on F.Fab without `hide`. Neither project has a `.kicad_prl` and neither board marks a layer hidden, so KiCad shows every layer (`PROJECT_LOCAL_SETTINGS` default `LSET::AllLayersMask()`; `files.cpp` moves only a board's legacy hidden layers). The painter skips a hidden field as `PCB_PAINTER::draw( PCB_FIELD* )` does (`paint/text.rs`, `text.base.visible`), and the parser reads `(hide yes)`. Oracle: `kicad-cli pcb export svg --layers F.Fab` of a private copy of the feather plots both values (`<desc>` in `D:/kelvin/oracle/app-wire/fab/feather/ffab.svg`); the jetson export did not finish in 600 s on the loaded machine. Hiding F.Fab by default for a project without local settings would be a Kelvin choice, not KiCad's; it is the orchestrator's to make.
+- The right column (slice 2): the inspector and the checks panel sized each other through `layout_size` reads (the inspector read the checks height, the checks panel read the inspector height). Rune re-runs a view at most two more passes per commit when a read moves, so the cycle did not settle and the toast covered the violation detail. Now the column has `max_h` (window minus the toast lane), each panel, its face and its list `shrink`, and each list scrolls with a `min_h` of whole rows (inspector 3, checks 5); rune-taffy gives a scroll viewport's wrapper an automatic minimum of zero, so the panels shrink to those rows in one layout pass. `checks::floor` and the reads went.
+- Headless GPU: since the restart at 19:20 a headless run without `WGPU_ADAPTER_NAME` takes the Intel UHD 770 ("lowest power"); measurements set `WGPU_ADAPTER_NAME=NVIDIA`.
 - The board scene builder on branch `t3/pcb-scene-builder` adds `Scene::set_layer_order`. That is the layer reorder of step 3, so this stream does not add a second one.
 - One `Renderer` per canvas (board and schematic), because `Renderer::sync` uploads only the dirty ranges of the scene it drew last.
 - A headless `--snap` or `--tree` without `--script` or `--strip` opens the project in `init`, so every scene shows real data. A window, a script or a strip opens it on a thread; a headless run waits for that thread at virtual time 0.3 s, so strips are reproducible.

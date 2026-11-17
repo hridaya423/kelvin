@@ -107,8 +107,9 @@ pub fn search(s: &State) -> Vec<Group> {
     let schematic = s.ui.view == View::Schematic;
     let in_view = |scope: Scope| match scope {
         Scope::Everywhere => true,
-        Scope::Board => !schematic,
+        Scope::Board => !schematic && s.ds.is_none(),
         Scope::Schematic => schematic,
+        Scope::DrawingSheet => s.ds.is_some(),
     };
     let mut groups = Vec::new();
     let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));

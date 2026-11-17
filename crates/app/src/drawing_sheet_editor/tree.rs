@@ -115,7 +115,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
         col().key("ds-tree-rows").w_full().growth(GrowthSpec::default()).virtual_rows(
             count,
             space::ROW_H,
-            |s: &State, i| format!("ds-tree-{i}").into(),
+            |_: &State, i| format!("ds-tree-{i}").into(),
             tree_row,
         ),
     );

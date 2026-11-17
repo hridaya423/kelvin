@@ -1440,6 +1440,7 @@ name = "kelvin-engine"
 version = "0.0.0"
 dependencies = [
  "fontdb",
+ "miniz_oxide 0.8.9",
  "rustybuzz",
  "serde",
  "serde_json",

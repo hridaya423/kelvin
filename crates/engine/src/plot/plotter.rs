@@ -68,7 +68,7 @@ impl PageSettings {
 pub type PlotData<'a> = Option<&'a super::gerber_metadata::GbrMetadata>;
 
 /// The text arguments of `PLOTTER::Text`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TextSpec<'a> {
     pub orient: EdaAngle,
     pub size: V2,

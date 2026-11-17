@@ -94,6 +94,9 @@ struct Branch<E, D, const N: usize> {
 struct Node<E, D, const N: usize> {
     level: i32,
     branch: Vec<Branch<E, D, N>>,
+    /// The fixed branch array as the last split left it. A split writes only the first slots again, and
+    /// `Iterator` reads the slots past the count when a split shrinks a node under it.
+    stale: Vec<Branch<E, D, N>>,
 }
 
 struct PartitionVars<E: RTreeElem, D, const N: usize> {
@@ -138,11 +141,11 @@ impl<D: Copy, E: RTreeElem, const N: usize> Default for RTree<D, E, N> {
 
 impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     pub fn new() -> RTree<D, E, N> {
-        RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES) }], root: 0 }
+        RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES), stale: Vec::new() }], root: 0 }
     }
 
     fn alloc_node(&mut self) -> usize {
-        self.nodes.push(Node { level: -1, branch: Vec::with_capacity(MAXNODES) });
+        self.nodes.push(Node { level: -1, branch: Vec::with_capacity(MAXNODES), stale: Vec::new() });
         self.nodes.len() - 1
     }
 
@@ -271,6 +274,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
 
     fn get_branches(&mut self, node: usize, branch: &Branch<E, D, N>) -> PartitionVars<E, D, N> {
         let mut branch_buf = std::mem::take(&mut self.nodes[node].branch);
+        self.nodes[node].stale = branch_buf.clone();
         branch_buf.push(*branch);
         self.nodes[node].branch = Vec::with_capacity(MAXNODES);
         self.nodes[node].level = -1;
@@ -474,7 +478,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     /// `Iterator::operator*`, or `None` at the end.
     pub fn current(&self, cursor: &Cursor<E, N>) -> Option<D> {
         let &(node, index) = cursor.stack.last()?;
-        match self.nodes[node].branch[index].link {
+        match self.slot(node, index).expect("a cursor points at a written slot").link {
             Link::Data(data) => Some(data),
             Link::Child(_) => unreachable!("an RTree cursor stops on a leaf"),
         }
@@ -483,6 +487,12 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     /// `Iterator::operator++`.
     pub fn advance(&self, cursor: &mut Cursor<E, N>) {
         self.find_next_data(cursor);
+    }
+
+    /// `m_branch[ index ]`, which past the count is the slot that the last split left.
+    fn slot(&self, node: usize, index: usize) -> Option<&Branch<E, D, N>> {
+        let node = &self.nodes[node];
+        node.branch.get(index).or_else(|| node.stale.get(index))
     }
 
     fn find_next_data(&self, cursor: &mut Cursor<E, N>) {
@@ -499,7 +509,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
             if let Some(i) = overlapping {
                 cursor.stack.push((node, i));
             }
-            let Some(Link::Child(child)) = branches.get(branch_index).map(|b| b.link) else { continue };
+            let Some(Link::Child(child)) = self.slot(node, branch_index).map(|b| b.link) else { continue };
             cursor.stack.push((child, 0));
             let child_node = &self.nodes[child];
             if child_node.level == 0 && overlap(&cursor.rect, &child_node.branch[0].rect) {

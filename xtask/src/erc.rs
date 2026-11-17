@@ -11,9 +11,51 @@ use serde_json::Value;
 /// uuid and position.
 type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
 
+/// The violation types where two `kicad-cli` runs on the same file name different items, because KiCad takes them
+/// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<type>/`.
+const POINTER_ORDER_TYPES: [&str; 3] = ["no_connect_connected", "pin_not_connected", "net_not_bus_member"];
+
+/// A violation of a pointer-order type without the part that the pointer order chooses: its items.
+type PointerKey = (String, String, String, bool, usize);
+
+fn pointer_key(v: &Key) -> Option<PointerKey> {
+    POINTER_ORDER_TYPES.contains(&v.0.as_str()).then(|| (v.0.clone(), v.1.clone(), v.2.clone(), v.3, v.4.len()))
+}
+
+/// The violations that only one side reports on a sheet.
+struct SheetDifference {
+    path: String,
+    one_side_only: bool,
+    kicad: Vec<Key>,
+    kelvin: Vec<Key>,
+}
+
+impl SheetDifference {
+    fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.one_side_only {
+            out.push(format!("sheet {} is on one side only", self.path));
+        }
+        out.extend(self.kicad.iter().map(|v| format!("only kicad  {}: {}", self.path, show(v))));
+        out.extend(self.kelvin.iter().map(|v| format!("only kelvin {}: {}", self.path, show(v))));
+        out
+    }
+
+    /// Every remaining violation is of a pointer-order type, and both sides agree apart from the items.
+    fn is_pointer_order(&self) -> bool {
+        let keys = |side: &[Key]| -> Option<Vec<PointerKey>> {
+            let mut keys = side.iter().map(pointer_key).collect::<Option<Vec<_>>>()?;
+            keys.sort();
+            Some(keys)
+        };
+        !self.one_side_only && keys(&self.kicad).is_some_and(|kicad| keys(&self.kelvin).is_some_and(|kelvin| kicad == kelvin))
+    }
+}
+
 #[derive(Default)]
 struct Tally {
     equal: usize,
+    pointer_order: Vec<(String, Vec<String>)>,
     different: Vec<(String, Vec<String>)>,
     oracle_unreadable: Vec<String>,
     kelvin_failed: Vec<(String, String)>,
@@ -65,16 +107,20 @@ pub fn compare(args: &[&str]) -> ExitCode {
             }
         }
         let differences = differences(&expected, &written);
-        if differences.is_empty() {
+        let lines: Vec<String> = differences.iter().flat_map(SheetDifference::lines).collect();
+        if lines.is_empty() {
             tally.equal += 1;
+        } else if differences.iter().all(SheetDifference::is_pointer_order) {
+            tally.pointer_order.push((name, lines));
         } else {
-            tally.different.push((name, differences));
+            tally.different.push((name, lines));
         }
     }
     let _ = fs::remove_dir_all(&work);
     println!(
-        "erc: equal {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}",
+        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}",
         tally.equal,
+        tally.pointer_order.len(),
         tally.different.len(),
         tally.kelvin_failed.len(),
         tally.oracle_unreadable.len(),
@@ -103,6 +149,16 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let all_path = oracle_root.join("erc-work").join("differences.txt");
     fs::write(&all_path, all).expect("write the difference list");
     println!("every difference: {}", all_path.display());
+    let mut pointer_order = String::new();
+    for (name, differences) in &tally.pointer_order {
+        println!("POINTER ORDER {name}: {} differences", differences.len());
+        for difference in differences {
+            pointer_order.push_str(&format!("{name}\t{difference}\n"));
+        }
+    }
+    let pointer_path = oracle_root.join("erc-work").join("pointer-order.txt");
+    fs::write(&pointer_path, pointer_order).expect("write the pointer-order list");
+    println!("pointer-order differences: {}", pointer_path.display());
     for (name, error) in &tally.kelvin_failed {
         println!("KELVIN {name}: {error}");
     }
@@ -216,7 +272,7 @@ fn sheets(report: &Value, masks: &Masks, stored: &HashSet<String>) -> BTreeMap<S
 }
 
 /// The violations that only one side reports, sheet by sheet.
-fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String, Vec<Key>>) -> Vec<String> {
+fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String, Vec<Key>>) -> Vec<SheetDifference> {
     let mut out = Vec::new();
     let empty = Vec::new();
     let mut paths: Vec<&String> = expected.keys().chain(written.keys()).collect();
@@ -224,9 +280,7 @@ fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String,
     paths.dedup();
     for path in paths {
         let (mut kicad, mut kelvin) = (expected.get(path).unwrap_or(&empty).clone(), written.get(path).unwrap_or(&empty).clone());
-        if !expected.contains_key(path) || !written.contains_key(path) {
-            out.push(format!("sheet {path} is on one side only"));
-        }
+        let one_side_only = !expected.contains_key(path) || !written.contains_key(path);
         kicad.retain(|v| match kelvin.iter().position(|w| w == v) {
             Some(i) => {
                 kelvin.remove(i);
@@ -234,8 +288,9 @@ fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String,
             }
             None => true,
         });
-        out.extend(kicad.iter().map(|v| format!("only kicad  {path}: {}", show(v))));
-        out.extend(kelvin.iter().map(|v| format!("only kelvin {path}: {}", show(v))));
+        if one_side_only || !kicad.is_empty() || !kelvin.is_empty() {
+            out.push(SheetDifference { path: path.clone(), one_side_only, kicad, kelvin });
+        }
     }
     out
 }

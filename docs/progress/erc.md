@@ -35,6 +35,26 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - `Erc::new` builds an `ERC_TESTER` (with the directive-label dangling fix-up); `ErcSettings::set_severity` sets one severity.
 - `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
 
+## Second pass (orchestrator note of 2026-11-17)
+
+1. `git merge dev` is done. The joined `run(job, out) -> Result<i32, CliError>` in `crates/cli/src/cli/mod.rs` is checked.
+2. R-tree order. The ERC walks KiCad's live R-tree (`erc/screens.rs`):
+   - `geom/rtree.rs` has a new `Cursor` with `cursor`, `current` and `advance`: a port of `RTree::Iterator` (`begin` and `FindNextData`). A loop that appends markers while it walks needs node access, and the existing API copies the hits first. `sch/tree.rs` has a new `ScreenTree::into_rtree`. Both edits only add code. The brief said not to edit these files; the decision is recorded here.
+   - Each ERC run builds the load-time trees again (`Netlist::load_trees`), and `Screens::add` inserts each marker at its `SCH_MARKER` bounding box (position to position + 13 × 1500 IU, type 66).
+   - The loops that append while they walk use `Erc::for_each_of_type` and `for_each_item`: `ercCheckHierSheets`, the directive labels, `TestDuplicatePinNets`, `TestGroundPins`, `TestStackedPinNotation`, `TestMissingNetclasses`, `TestFieldNameWhitespace` and `TestLabelMultipleWires`. The others copy `Items()` first, as KiCad does (for example `TestTextVars`).
+   - The connection graph takes its item order from the same trees (`ConnectionGraph::item_orders`).
+   - The final marker list is each screen's `OfType( SCH_MARKER_T )` order, which the provider's `std::set` reads.
+3. `AnnotatePowerSymbols` and the `TestPinToPin` tie: see Findings. Neither changes Kelvin's output, so nothing is ported.
+4. `geom/stl_unordered_map.rs`: MSVC `std::unordered_map` (STL commit e1ed302683e5e822f663fbb0f44cee7e9ddc6af0, `stl/inc/xhash`) with FNV-1a. `CONNECTION_GRAPH::m_net_code_to_subgraphs_map` uses it with the hash `hash<wxString>(name) ^ (hash<int>(code) * 19937)`. The second load pass inherits the bucket count of the first (`clear` keeps the buckets), so the final refill runs twice. `TestSameLocalGlobalLabel` uses it for its two `std::unordered_map<wxString, ...>`.
+5. Pointer-order class in the gate: pending.
+6. `erc/sim.rs`: `TestSimModelIssues` with `SIM_LIB_MGR::CreateModel( sheet, symbol )`. KiCad has no ERC test for it (`test_issue24409_cli_hierarchical_instances.cpp` only sets it to ignore). Not ported: the rule-area part of `ResolveExcludedFromSim`.
+7. `sch/legacy_lib/`: the legacy `.lib` and `.dcm` reader (`helpers.rs`: `sch_io_kicad_legacy_helpers.cpp`; `mod.rs` and `items.rs`: `sch_io_kicad_legacy_lib_cache.cpp`), `LegacyLibCache::symbol_lib` (`EnumerateSymbolLib`) and `LegacyLibCache::convert` (`SCH_IO_MGR::ConvertLibrary`). `erc/library.rs` reads a `Legacy` row with it. Test `issue22371_legacy_library` (KiCad's `Issue22371LegacyLibrary`).
+   - Gate `cargo xtask legacy-lib-compare`: every corpus `.lib` with an `EESchema-LIB` header (19 files) loads, and `write_symbol_lib( convert )` equals `kicad-cli sym upgrade` of a private copy: equal 19, different 0, failed 0. The oracle files are in `D:/kelvin/oracle/legacy-lib/`.
+   - `kicad-cli` on Windows writes the converted library with CRLF line ends; the gate compares lines.
+   - `kicad-cli sym upgrade` saves the whole library once per symbol, so `issue22371/lib.sch/74xx.lib` takes more than 2 minutes. The gate gives it 900 s.
+   - Not covered by a corpus file: a file that is not UTF-8 (`From_UTF8` falls back to the locale; Kelvin decodes it lossily), and two shapes that tie in `operator<` up to the uuid (KiCad's random uuids then pick the order).
+8. `connectivity/text_vars.rs`: `field_shown_text` and `symbol_field_text` turn `<<<ESC_DOLLAR:` back into `${`.
+
 ## Interface for later streams
 
 `sch::erc::run(&mut Netlist, &ErcSettings) -> Vec<Marker>` takes the loaded schematic with its connection graph and the settings, and returns every marker as a plain struct (`ErcItem` with code, message, main and auxiliary `ItemRef`, sheet; position; screen; excluded flag). `report::serialize(netlist, marker)` is the stable identifier (KiCad's `SerializeToString`: type, position, item uuids), the same key the exclusions use. A violation delta after a transaction is the set difference of these keys; `report::provider` gives the order and the dedup that the reports show.

@@ -16,6 +16,7 @@ fn main() -> ExitCode {
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
+        ["sch-write", file] => sch::write_one(file.as_ref()),
         _ => {
             eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc");
             ExitCode::FAILURE

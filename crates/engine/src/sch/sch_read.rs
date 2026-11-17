@@ -320,7 +320,12 @@ impl SchReader {
                     })?;
                 }
                 "at" => {
-                    symbol.position = xy_arg(child, 0)?;
+                    let position = xy_arg(child, 0)?;
+                    let delta = position - symbol.position;
+                    symbol.position = position;
+                    for field in &mut symbol.fields {
+                        field.text.pos = field.text.pos + delta;
+                    }
                     symbol.transform = match f64_arg(child, 2)? as i32 {
                         0 => Transform::IDENTITY,
                         90 => Transform::new(0, 1, -1, 0),

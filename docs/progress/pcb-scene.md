@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 14 of 30. Layers: 73 pass, 25 fail.
+Boards run: 15 of 30. Layers: 79 pass, 26 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -123,6 +123,7 @@ Boards run: 14 of 30. Layers: 73 pass, 25 fail.
 | pic_programmer | 6 | 1 | 0.9665 | 0.000 | F.Fab |
 | RoyalBlue54L-Feather | 3 | 4 | 0.7157 | 0.171 | F.SilkS, B.SilkS, F.Fab, Edge.Cuts |
 | sonde xilinx | 5 | 2 | 0.9639 | 0.000 | F.SilkS, F.Fab |
+| StickHub | 6 | 1 | 0.8942 | 0.001 | B.SilkS |
 
 <details><summary>Per layer</summary>
 
@@ -226,6 +227,13 @@ Boards run: 14 of 30. Layers: 73 pass, 25 fail.
 | sonde xilinx | B.SilkS | pass | 0.9907 | 0.000 at (103.10, 67.11) | 6404 / 6456 |
 | sonde xilinx | F.Fab | **fail** | 0.9676 | 0.000 at (103.10, 67.11) | 194781 / 200946 |
 | sonde xilinx | Edge.Cuts | pass | 0.9999 | 0.000 at (103.10, 67.11) | 79076 / 79084 |
+| StickHub | F.Cu | pass | 0.9979 | 0.000 at (141.55, 79.80) | 691908 / 691970 |
+| StickHub | B.Cu | pass | 0.9977 | 0.000 at (141.55, 79.80) | 809984 / 810246 |
+| StickHub | F.Mask | pass | 0.9988 | 0.000 at (141.55, 79.80) | 225200 / 225120 |
+| StickHub | F.SilkS | pass | 0.9802 | 0.000 at (141.55, 79.80) | 52600 / 53569 |
+| StickHub | B.SilkS | **fail** | 0.8942 | 0.001 at (148.75, 114.05) | 101289 / 102957 |
+| StickHub | F.Fab | pass | 0.9834 | 0.000 at (141.55, 79.80) | 59904 / 60584 |
+| StickHub | Edge.Cuts | pass | 0.9971 | 0.000 at (141.55, 79.80) | 17950 / 17942 |
 
 </details>
 

@@ -233,7 +233,7 @@ impl Ipc2581Writer<'_> {
         let size = props.size;
         let pad_size = (size.x as f64 + expansion.x as f64, size.y as f64 + expansion.y as f64);
         let shape_std = self.shape_std_node;
-        let mut add_entry = |writer: &mut Self, prefix: &str| -> (String, NodeId) {
+        let add_entry = |writer: &mut Self, prefix: &str| -> (String, NodeId) {
             let name = format!("{prefix}_{index}");
             writer.std_shape_dict.insert(key.clone(), name.clone());
             let entry = writer.append_node(shape_std, "EntryStandard");
@@ -527,7 +527,7 @@ impl Ipc2581Writer<'_> {
         } else {
             let mut poly_set = ShapePolySet::new();
             let hole = pad.effective_hole_shape();
-            transform_oval_to_polygon(&mut poly_set, hole.start(), hole.end(), hole.width(), self.board.design.max_error, ErrorLoc::Inside, 0);
+            transform_oval_to_polygon(&mut poly_set, hole.get_seg().a, hole.get_seg().b, hole.width(), self.board.design.max_error, ErrorLoc::Inside, 0);
             self.add_outline_node(slot, &poly_set, 0, LineStyle::Solid);
         }
     }

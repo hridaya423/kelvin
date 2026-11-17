@@ -9,7 +9,6 @@ use crate::pcb::layer::*;
 use crate::pcb::padstack::{is_front_layer, DrillProps, Padstack, PostMachiningMode};
 use crate::pcb::setup::{StackupItem, StackupItemType};
 use crate::pcb::track::BoardTrack;
-use crate::pcb::units::ki_round;
 
 use super::xml::NodeId;
 use super::{AuxLayerType, HoleItem, Ipc2581Writer};
@@ -259,7 +258,7 @@ impl Ipc2581Writer<'_> {
         self.add_attribute(group, "tolPlus", "0.0");
         self.add_attribute(group, "tolMinus", "0.0");
         let mut sequence = 0;
-        let mut add_coating = |writer: &mut Self, name: &str, sequence: &mut i32| {
+        let add_coating = |writer: &mut Self, name: &str, sequence: &mut i32| {
             let layer = writer.append_node(group, "StackupLayer");
             writer.add_attribute(layer, "layerOrGroupRef", name);
             writer.add_attribute(layer, "thickness", "0.0");
@@ -464,7 +463,7 @@ impl Ipc2581Writer<'_> {
             }
             UNDEFINED_LAYER
         };
-        let mut create_spec = |writer: &mut Self, drill: &DrillProps, spec_name: String| -> String {
+        let create_spec = |writer: &mut Self, drill: &DrillProps, spec_name: String| -> String {
             if !has_backdrill(drill) {
                 return String::new();
             }
@@ -547,9 +546,4 @@ impl Ipc2581Writer<'_> {
             self.doc.remove_child(cad_header, node);
         }
     }
-}
-
-/// `KiROUND( v / 2.0 )`.
-pub(super) fn half_round(value: i32) -> i32 {
-    ki_round(value as f64 / 2.0)
 }

@@ -266,7 +266,7 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_attribute(hole, "minusTol", "0.0");
         self.add_attribute(hole, "x", "0.0");
         self.add_attribute(hole, "y", "0.0");
-        let mut add_pad_shape = |writer: &mut Self, layer: PcbLayerId, layer_ref: &str, drill_shape: bool| {
+        let add_pad_shape = |writer: &mut Self, layer: PcbLayerId, layer_ref: &str, drill_shape: bool| {
             let radius = if drill_shape { ki_round(drill as f64 / 2.0) } else { ki_round(via.width(layer) as f64 / 2.0) };
             let shape = circle_shape(V2::ZERO, V2::new(radius, 0));
             let pad_def = writer.append_node(def, "PadstackPadDef");

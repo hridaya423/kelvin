@@ -349,6 +349,9 @@ fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<St
     if a == b {
         return None;
     }
+    if name.ends_with(".zip") {
+        return compare_archives(name, kelvin_engine::pcb::export::archive::unzip(a), kelvin_engine::pcb::export::archive::unzip(b), paths);
+    }
     let (left, right) = (normalize(a, paths), normalize(b, paths));
     if left == right {
         return None;
@@ -357,6 +360,21 @@ fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<St
     let index = left_lines.iter().zip(&right_lines).position(|(x, y)| x != y).unwrap_or(left_lines.len().min(right_lines.len()));
     let shown = |lines: &[&str]| lines.get(index).map_or("<end of file>".to_string(), |line| line.chars().take(160).collect());
     Some(format!("{name}: line {}: kicad `{}` kelvin `{}` ({} vs {} lines)", index + 1, shown(&left_lines), shown(&right_lines), left_lines.len(), right_lines.len()))
+}
+
+/// Compares two archives entry by entry, in order, as `compare_file` compares files.
+fn compare_archives(
+    name: &str,
+    left: Option<Vec<(String, Vec<u8>)>>,
+    right: Option<Vec<(String, Vec<u8>)>>,
+    paths: &[&PathBuf],
+) -> Option<String> {
+    let (Some(left), Some(right)) = (left, right) else { return Some(format!("{name}: an archive does not read")) };
+    let names = |entries: &[(String, Vec<u8>)]| entries.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    if names(&left) != names(&right) {
+        return Some(format!("{name}: entries {:?} vs {:?}", names(&left), names(&right)));
+    }
+    left.iter().zip(&right).find_map(|((entry, a), (_, b))| compare_file(&format!("{name}/{entry}"), a, b, paths))
 }
 
 /// Line ends become LF; dates, the tool version and the private paths become placeholders.

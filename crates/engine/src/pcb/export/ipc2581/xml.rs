@@ -44,10 +44,6 @@ impl XmlDoc {
         !self.nodes[node.0].children.is_empty()
     }
 
-    pub fn parent(&self, node: NodeId) -> Option<NodeId> {
-        self.nodes[node.0].parent
-    }
-
     /// `wxXmlNode::AddChild`.
     pub fn add_child(&mut self, parent: NodeId, child: NodeId) {
         self.nodes[parent.0].children.push(child);

@@ -43,7 +43,8 @@ pub(super) fn is_opposite_side_silk(footprint: &Footprint, layer: PcbLayerId) ->
 /// The clone that `addPackage` and `generateBOMSection` hash: at the origin, unrotated and unflipped.
 pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Footprint) -> Footprint {
     let mut fp = footprint.clone();
-    move_footprint(&mut fp, V2::ZERO - fp.pos);
+    let origin = V2::ZERO - fp.pos;
+    move_footprint(&mut fp, origin);
     set_footprint_orientation(&mut fp, ANGLE_0);
     if fp.is_flipped() {
         flip_footprint(board, &mut fp);
@@ -84,8 +85,8 @@ impl Ipc2581Writer<'_> {
             let hole = pad.effective_hole_shape();
             crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon(
                 &mut raw,
-                hole.start(),
-                hole.end(),
+                hole.get_seg().a,
+                hole.get_seg().b,
                 hole.width(),
                 ARC_LOW_DEF,
                 ErrorLoc::Outside,

@@ -186,6 +186,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                     }
                 }
                 Err(PropError::ReadOnly | PropError::NotAvailable) => {}
+                Err(PropError::SetterIncomplete(_)) => tally.partial_skipped += 1,
                 Err(e @ (PropError::TooLarge { .. } | PropError::TooSmall { .. } | PropError::Invalid(_))) => {
                     tally.rejected.push(format!("{} {kind:?} {}: {e}", subject.name, prop.name));
                 }

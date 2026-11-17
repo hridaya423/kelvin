@@ -26,7 +26,9 @@ pub struct Libraries {
 }
 
 impl Libraries {
-    pub fn new(project_dir: &Path) -> Libraries {
+    /// The tables of the project directory. `kicad-cli` reads them only when the schematic has a project file.
+    pub fn new(project_dir: &Path, has_project: bool) -> Libraries {
+        let table = |name: &str, kind| if has_project { LibraryTable::read(&project_dir.join(name), kind).ok() } else { None };
         let mut environment = Environment::from_process();
         let display = project_dir.to_string_lossy();
         let display = if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() };
@@ -34,8 +36,8 @@ impl Libraries {
         Libraries {
             environment,
             project_dir: project_dir.to_path_buf(),
-            symbols: LibraryTable::read(&project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok(),
-            footprints: LibraryTable::read(&project_dir.join("fp-lib-table"), LibraryTableType::Footprint).ok(),
+            symbols: table("sym-lib-table", LibraryTableType::Symbol),
+            footprints: table("fp-lib-table", LibraryTableType::Footprint),
             symbol_libs: HashMap::new(),
             footprint_libs: HashMap::new(),
         }

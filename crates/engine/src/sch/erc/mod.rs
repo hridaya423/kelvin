@@ -3,6 +3,7 @@
 pub mod describe;
 pub mod item;
 mod library;
+mod pins;
 pub mod report;
 pub mod settings;
 
@@ -63,7 +64,11 @@ impl Erc<'_, '_> {
     fn run_tests(&mut self) {
         let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
         self.markers.extend(graph_markers);
-        let mut libraries = Libraries::new(&self.netlist.loaded.project_dir);
+        if self.enabled(ErcCode::PinToPinError) || self.enabled(ErcCode::PowerpinNotDriven) || self.enabled(ErcCode::PinNotDriven) {
+            self.test_pin_to_pin();
+        }
+        let loaded = self.netlist.loaded;
+        let mut libraries = Libraries::new(&loaded.project_dir, loaded.project.is_some());
         if self.enabled(ErcCode::LibSymbolIssues) || self.enabled(ErcCode::LibSymbolMismatch) {
             self.test_lib_symbol_issues(&mut libraries);
         }

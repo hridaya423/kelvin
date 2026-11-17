@@ -355,7 +355,7 @@ impl ConnectionGraph<'_> {
     }
 
     /// `SCH_PIN::IsStacked`.
-    fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {
+    pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {
         let (ia, ib) = (&self.table.items[a], &self.table.items[b]);
         let (pa, pb) = (ia.pin.as_ref().expect("a pin item has pin data"), ib.pin.as_ref().expect("a pin item has pin data"));
         let passive_or_nic = |t: PinType| matches!(t, PinType::Passive | PinType::Nic);

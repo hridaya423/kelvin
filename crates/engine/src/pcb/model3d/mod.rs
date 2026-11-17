@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (the board origin of JobExportStep for VRML) with the scene
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
+pub mod placement;
 pub mod sg;
 #[cfg(test)]
 mod tests;
@@ -63,17 +64,20 @@ fn board_model3d(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             json!({ "layer": layer, "shapes": shapes })
         })
         .collect();
+    let models = placement::model_instances(board, board_scene.origin_mm);
     let warnings: Vec<&String> = reporter.messages.iter().map(|(_, message)| message).collect();
-    Ok(json!({ "units": "mm", "layers": layers, "warnings": warnings }))
+    Ok(json!({ "units": "mm", "layers": layers, "models": models, "warnings": warnings }))
 }
 
 pub const BOARD_MODEL3D: QueryDef = QueryDef {
     name: "board.model3d",
     title: "Board 3D scene",
-    description: "Returns the board in 3D as `pcb export vrml` builds it, without component models: for the board body, \
-                  each copper, paste, solder mask and silkscreen layer, and the plated holes, the shapes with their \
-                  material and their triangles (coordinates and per-vertex normals, in mm; x right, y up, z up; the \
-                  board-edge box centred on the origin). Holes are cut. A layer with no triangles is left out.",
+    description: "Returns the board in 3D as `pcb export vrml` builds it: for the board body, each copper, paste, \
+                  solder mask and silkscreen layer, and the plated holes, the shapes with their material and their \
+                  triangles (coordinates and per-vertex normals, in mm; x right, y up, z up; the board-edge box centred \
+                  on the origin). Holes are cut. A layer with no triangles is left out. `models` lists each shown \
+                  footprint 3D model with its file name as written in the footprint and its placement in the same \
+                  coordinates: scale, then rotation (axis, angle in radians), then translation.",
     args: &[],
     run: board_model3d,
 };

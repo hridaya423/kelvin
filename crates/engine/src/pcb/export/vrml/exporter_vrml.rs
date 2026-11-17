@@ -69,11 +69,13 @@ pub enum SceneLayer {
     BottomSilk,
 }
 
-/// The exported board: the scene graph, and the layer that each child transform of its top node shows.
+/// The exported board: the scene graph, the layer that each child transform of its top node shows, and the board
+/// point in mm at the scene origin.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct BoardScene {
     pub scene: Scene,
     pub layers: Vec<(SceneLayer, usize)>,
+    pub origin_mm: (f64, f64),
 }
 
 /// The options of `EXPORTER_PCB_VRML::ExportVRML_File` that the board part uses.
@@ -701,6 +703,7 @@ impl<'a> ExporterPcbVrml<'a> {
     pub fn export(mut self, options: &VrmlOptions, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
         let world_scale = options.mm_to_wrml_unit * 2.54;
         self.output.scene.transforms.push(Transform { scale: [world_scale; 3], ..Transform::default() });
+        self.output.origin_mm = (options.x_ref, options.y_ref);
         self.export_layers(options, 1.0, reporter)?;
         Ok(self.output)
     }

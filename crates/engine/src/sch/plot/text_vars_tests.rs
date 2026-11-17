@@ -59,7 +59,8 @@ fn issue24044_expression_net_names() {
 
 #[test]
 fn issue25508_intersheet_refs_recursion() {
-    let session = session("issue25508/issue25508.kicad_sch");
+    let mut session = session("issue25508/issue25508.kicad_sch");
+    session.page_refs.clear();
     let first = (0..session.schematic.hierarchy.len())
         .min_by_key(|&index| session.schematic.hierarchy[index].virtual_page_number)
         .expect("the schematic has a sheet");

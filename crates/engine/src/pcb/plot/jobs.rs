@@ -6,10 +6,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DxfGenMode, ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPos, ExportPcbPs, ExportPcbSvg, Job, JobBase, LayerRef, PcbPlot, PdfGenMode, PosFormat,
+    DxfGenMode, ExportPcbDxf, FpExportSvg, ExportPcbGerbers, ExportPcbPdf, ExportPcbPos, ExportPcbPs, ExportPcbSvg, Job, JobBase, LayerRef, PcbPlot, PdfGenMode, PosFormat,
     PosSide, PsGenMode, SvgGenMode,
 };
+use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
@@ -38,6 +40,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbPs(job) => job_export_ps(job, &mut reporter),
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format == PosFormat::Gerber => job_export_pos_gerber(job, &mut reporter),
+        Job::FpExportSvg(job) => job_export_fp_svg(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -247,14 +250,12 @@ fn job_plot_output_path(base: &JobBase, loaded: &mut LoadedBoard, drawing_sheet:
 }
 
 fn no_layers(reporter: &mut Reporter) -> i32 {
-    reporter.report("At least one layer must be specified
-", Severity::Error);
+    reporter.report("At least one layer must be specified\n", Severity::Error);
     ERR_ARGS
 }
 
 fn output_directory_failed(reporter: &mut Reporter) -> i32 {
-    reporter.report("Failed to create output directory
-", Severity::Error);
+    reporter.report("Failed to create output directory\n", Severity::Error);
     ERR_INVALID_OUTPUT_CONFLICT
 }
 
@@ -424,4 +425,109 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         jobfile_writer.create_job_file(&path, &date);
     }
     exit_code
+}
+
+/// `FP_CACHE::Load`: the footprints of a `.pretty` directory by name.
+fn load_footprint_library(library_path: &Path) -> Result<BTreeMap<String, Footprint>, String> {
+    let entries = fs::read_dir(library_path).map_err(|_| format!("Footprint library '{}' not found.", native(library_path)))?;
+    let mut footprints = BTreeMap::new();
+    let mut cache_error = String::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_mod")) {
+            continue;
+        }
+        let parsed = fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| crate::pcb::parse_footprint(&text).map_err(|error| error.to_string()));
+        match parsed {
+            Ok(mut footprint) => {
+                let fp_name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                footprint.fpid = LibId { library: String::new(), item: fp_name.clone() };
+                footprints.insert(fp_name, footprint);
+            }
+            Err(error) => {
+                if !cache_error.is_empty() {
+                    cache_error += "\n\n";
+                }
+                cache_error += &format!("Unable to read file '{}'\n{error}", native(&path));
+            }
+        }
+    }
+    if cache_error.is_empty() { Ok(footprints) } else { Err(cache_error) }
+}
+
+/// `JobExportFpSvg`.
+fn job_export_fp_svg(job: &FpExportSvg, reporter: &mut Reporter) -> i32 {
+    let mut layers = resolve_layer_refs(&job.plot.plot_layer_sequence);
+    if let Some(arg_layers) = &job.plot.arg_layers {
+        layers = if arg_layers.is_empty() {
+            seq_stackup_for_plotting(all_layers_mask())
+        } else {
+            convert_layer_arg(arg_layers, &Board::default(), reporter)
+        };
+    }
+    let Ok(footprints) = load_footprint_library(Path::new(&job.library_path)) else {
+        reporter.report("Unable to load library\n", Severity::Error);
+        return ERR_UNKNOWN;
+    };
+    let out_path = full_output_path(&job.base);
+    if !ensure_path_exists(&out_path, true) {
+        return output_directory_failed(reporter);
+    }
+    let mut single_fp_plotted = false;
+    for (fp_name, footprint) in &footprints {
+        if !job.footprint.is_empty() {
+            if *fp_name != job.footprint {
+                continue;
+            }
+            single_fp_plotted = true;
+        }
+        if do_fp_export_svg(job, footprint, &out_path, &layers, reporter) != OK {
+            break;
+        }
+    }
+    if !job.footprint.is_empty() && !single_fp_plotted {
+        reporter.report("The given footprint could not be found to export.\n", Severity::Error);
+    }
+    OK
+}
+
+/// `doFpExportSvg`: the footprint alone on an empty board, plotted to one SVG file.
+fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, layers: &[PcbLayerId], reporter: &mut Reporter) -> i32 {
+    let mut board = Board::default();
+    let mut fp = footprint.clone();
+    for pad in &mut fp.pads {
+        pad.net = 0;
+    }
+    if fp.pos != V2::default() || fp.orient.degrees() != 0.0 {
+        todo!("FOOTPRINT::SetOrientation and SetPosition for a library footprint that is not at the origin");
+    }
+    board.footprints.push(fp);
+    let output_file = out_path.join(format!("{}.svg", footprint.fpid.item));
+    reporter.report(format!("Plotting footprint '{}' to '{}'\n", footprint.fpid.item, native(&output_file)), Severity::Action);
+    let mut plot_opts = PlotParams::default();
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::FpSvg(job), layers, &[], reporter);
+    plot_opts.plot_drawing_sheet = false;
+    plot_opts.svg_fit_page_to_board = true;
+    plot_opts.mirror = false;
+    plot_opts.skip_npth_pads = false;
+    if plot_opts.sketch_pads_on_fab_layers {
+        plot_opts.plot_pad_numbers = true;
+    }
+    let connectivity = build_connectivity(&mut board);
+    let mut loaded = LoadedBoard {
+        board,
+        file: BoardFile::new(Path::new("")),
+        project: None,
+        drawing_sheet: DrawingSheet::default_sheet(),
+        visibility: BoardVisibility::default(),
+        connectivity,
+        fab_line_width: project_fab_line_width(None),
+    };
+    if !plot(&mut loaded, "", &mut plot_opts, &output_file, layers, &[], true, &PlotNames::default(), reporter) {
+        reporter.report("Error creating svg file\n", Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    OK
 }

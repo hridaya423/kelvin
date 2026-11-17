@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::font::strings::{expand_text_vars, ExpandFlags};
-use crate::jobs::{DrillMarks, DxfGenMode, DxfUnits, ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, JobBase, PcbPlot};
+use crate::jobs::{DrillMarks, DxfGenMode, DxfUnits, ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, FpExportSvg, JobBase, PcbPlot};
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::export::jobs::native;
 use crate::pcb::export::{DateTime, Reporter, Severity};
@@ -27,6 +27,10 @@ use super::params::{DxfOutlineMode, PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE
 use super::pcbplot::build_plot_file_name;
 use super::start::{setup_plotter_new_pdf_page, start_plot_board, PlotPage};
 
+/// KiCad's `PlotJobToPlotOpts` casts a `JOB_FP_EXPORT_SVG` to `JOB_EXPORT_PCB_SVG` and reads `m_precision` from
+/// the bytes of `m_libraryPath`. The clamped value that `kicad-cli fp export svg` writes is this one.
+const FP_SVG_PRECISION: i32 = 6;
+
 /// The `JOB_EXPORT_PCB_PLOT` subclasses that `PlotJobToPlotOpts` reads.
 pub enum PlotJob<'j> {
     Gerber(&'j ExportPcbGerbers),
@@ -34,6 +38,7 @@ pub enum PlotJob<'j> {
     Dxf(&'j ExportPcbDxf),
     Pdf(&'j ExportPcbPdf),
     Ps(&'j ExportPcbPs),
+    FpSvg(&'j FpExportSvg),
 }
 
 impl PlotJob<'_> {
@@ -44,6 +49,7 @@ impl PlotJob<'_> {
             PlotJob::Dxf(job) => &job.plot,
             PlotJob::Pdf(job) => &job.plot,
             PlotJob::Ps(job) => &job.plot,
+            PlotJob::FpSvg(job) => &job.plot,
         }
     }
 
@@ -54,6 +60,7 @@ impl PlotJob<'_> {
             PlotJob::Dxf(job) => &job.base,
             PlotJob::Pdf(job) => &job.base,
             PlotJob::Ps(job) => &job.base,
+            PlotJob::FpSvg(job) => &job.base,
         }
     }
 
@@ -62,6 +69,7 @@ impl PlotJob<'_> {
             PlotJob::Svg(job) => &job.color_theme,
             PlotJob::Pdf(job) => &job.color_theme,
             PlotJob::Ps(job) => &job.color_theme,
+            PlotJob::FpSvg(job) => &job.color_theme,
             PlotJob::Gerber(_) | PlotJob::Dxf(_) => "",
         }
     }
@@ -133,6 +141,7 @@ pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[Pcb
         PlotJob::Dxf(dxf) => Some(dxf.scale),
         PlotJob::Pdf(pdf) => Some(pdf.scale),
         PlotJob::Ps(ps) => Some(ps.scale),
+        PlotJob::FpSvg(_) => Some(1.0),
     };
     if let Some(scale) = scale {
         opts.scale = scale;
@@ -148,6 +157,9 @@ pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[Pcb
         PlotJob::Svg(svg) => {
             opts.set_svg_precision(svg.precision as i32);
             opts.svg_fit_page_to_board = svg.fit_page_to_board;
+        }
+        PlotJob::FpSvg(_) => {
+            opts.set_svg_precision(FP_SVG_PRECISION);
         }
         PlotJob::Dxf(dxf) => {
             opts.dxf_units_inch = dxf.dxf_units == DxfUnits::Inch;
@@ -188,7 +200,7 @@ pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[Pcb
     opts.set_format(match job {
         PlotJob::Gerber(_) => PlotFormat::Gerber,
         PlotJob::Ps(_) => PlotFormat::Post,
-        PlotJob::Svg(_) => PlotFormat::Svg,
+        PlotJob::Svg(_) | PlotJob::FpSvg(_) => PlotFormat::Svg,
         PlotJob::Dxf(_) => PlotFormat::Dxf,
         PlotJob::Pdf(_) => PlotFormat::Pdf,
     });

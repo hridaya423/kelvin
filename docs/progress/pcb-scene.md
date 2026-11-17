@@ -105,11 +105,12 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 1 of 30. Layers: 6 pass, 1 fail.
+Boards run: 2 of 30. Layers: 12 pass, 2 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
 | CM5_MINIMA_3 | 6 | 1 | 0.9347 | 0.112 | B.SilkS |
+| complex_hierarchy | 6 | 1 | 0.9638 | 0.000 | F.SilkS |
 
 <details><summary>Per layer</summary>
 
@@ -122,6 +123,13 @@ Boards run: 1 of 30. Layers: 6 pass, 1 fail.
 | CM5_MINIMA_3 | B.SilkS | **fail** | 0.9347 | 0.109 at (94.90, 73.55) | 169500 / 181015 |
 | CM5_MINIMA_3 | F.Fab | pass | 0.9748 | 0.000 at (74.85, 20.05) | 142371 / 145615 |
 | CM5_MINIMA_3 | Edge.Cuts | pass | 0.9814 | 0.000 at (74.85, 20.05) | 22146 / 22168 |
+| complex_hierarchy | F.Cu | pass | 0.9960 | 0.000 at (87.70, 51.60) | 882554 / 880592 |
+| complex_hierarchy | B.Cu | pass | 0.9982 | 0.000 at (87.70, 51.60) | 9716252 / 9727439 |
+| complex_hierarchy | F.Mask | pass | 0.9960 | 0.000 at (87.70, 51.60) | 694543 / 692634 |
+| complex_hierarchy | F.SilkS | **fail** | 0.9638 | 0.000 at (87.70, 51.60) | 482655 / 498985 |
+| complex_hierarchy | B.SilkS | pass | 1.0000 | 0.000 at (87.70, 51.60) | 0 / 0 |
+| complex_hierarchy | F.Fab | pass | 0.9760 | 0.000 at (87.70, 51.60) | 576774 / 588634 |
+| complex_hierarchy | Edge.Cuts | pass | 0.9897 | 0.000 at (87.70, 51.60) | 116447 / 117657 |
 
 </details>
 

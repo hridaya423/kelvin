@@ -1,5 +1,6 @@
 pub mod board;
 pub mod common;
+pub mod editor;
 pub mod enums;
 pub mod nng;
 pub mod pcb;

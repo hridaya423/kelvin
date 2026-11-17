@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (PCB_PAINTER::Draw and its helpers) and the display options it reads.
 
 pub mod gal;
+mod barcode;
 mod geometry;
 mod pad;
 mod shape;

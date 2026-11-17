@@ -451,6 +451,9 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
             Drawing::TextBox(textbox) if textbox.layer == layer => {
                 shape_to_polygon(&textbox.shape, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
             }
+            Drawing::Barcode(barcode) if barcode.layer == layer => {
+                barcode.transform_shape_to_polygon(board, footprint, buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
+            }
             _ => {}
         };
         let add_zone = |zone: &crate::pcb::zone::Zone, buffer: &mut ShapePolySet| {

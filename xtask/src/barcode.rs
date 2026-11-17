@@ -33,7 +33,7 @@ fn template_header() -> String {
         .join("kicad/qa/data/pcbnew/issue24525/issue24525.kicad_pcb");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let end = text.find("\t(gr_rect").expect("the template has a board outline after its setup");
-    text[..end].replace("\r\n", "\n")
+    text[..end].replace("\r\n", "\n").replace("\t\t\t(pngdpi 300)\n\t\t\t(pngantialias yes)\n", "")
 }
 
 fn repeated(unit: &str, length: usize) -> String {
@@ -321,6 +321,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
         };
         match port_regions(case) {
             Ok((port, error)) => {
+                let dump = |regions: &[Vec<(i64, i64)>]| regions.iter().map(|r| format!("{r:?}
+")).collect::<String>();
+                let _ = fs::write(directory.join("port.txt"), dump(&port));
+                let _ = fs::write(directory.join("kicad.txt"), dump(&kicad));
                 let difference = first_difference(&port, &kicad);
                 if difference == "equal" {
                     entry.equal += 1;

@@ -377,9 +377,13 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                         vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
                     }
                 }
-                1 => {
+                1 if below(2) == 0 => {
                     let body_style = [json!(1), json!(2), Value::Null][below(3)].clone();
                     vec![call("symbol.set_body_style", json!({ "id": id, "body_style": body_style }))]
+                }
+                1 => {
+                    let unit = [Value::Null, json!(1 + below(4))][below(2)].clone();
+                    vec![call("symbol.place_unit", json!({ "id": id, "at": point(below), "unit": unit }))]
                 }
                 _ => vec![call("symbol.set_unit", json!({ "id": id, "unit": 1 + below(4), "swap": below(2) == 0 }))],
             }

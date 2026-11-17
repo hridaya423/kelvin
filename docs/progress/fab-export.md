@@ -19,6 +19,18 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
       D:/kelvin/fab-export/xtask-oracle.exe fab-export-oracle "$command" > "D:/kelvin/fab-export/oracle-$command.log" 2>&1
   done
   ```
+- `compare_boards.sh <command>` runs the compare one board at a time from a copy of the xtask binary, skips
+  jetson and tinytapeout for `ipc2581` and `odb` (no oracle), and prints the totals:
+  ```
+  command="$1"; log="D:/kelvin/fab-export/compare-$command.log"; : > "$log"
+  export KELVIN_REF=D:/kelvin/ref KELVIN_ORACLE=D:/kelvin/oracle KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp
+  cp D:/kelvin/target-fab-export/debug/xtask.exe D:/kelvin/fab-export/xtask-compare.exe
+  skip='^$'; case "$command" in ipc2581|odb) skip='jetson\|tinytapeout' ;; esac
+  ls D:/kelvin/oracle/fab-export/ | grep -v -e '^work$' -e '^ecc83-pp_v2$' -e '^multichannel_mixer-unrouted$' | grep -v "$skip" |
+  while read -r board; do D:/kelvin/fab-export/xtask-compare.exe fab-export-compare "$command" "$board" < /dev/null >> "$log" 2>&1; done
+  echo "$command: equal $(grep -c '^ok ' "$log") diff-cases $(grep '^DIFF' "$log" | cut -d: -f1 | sort -u | wc -l) kicad-failed $(grep -c '^KICAD-FAILED' "$log")"
+  ```
+  The filters `ecc83-pp` and `multichannel_mixer` also select `ecc83-pp_v2` and `multichannel_mixer-unrouted`.
 - `fab-export-oracle [command] [filter]` runs kicad-cli for every case on a private copy of each board under
   `D:/kelvin/oracle/fab-export/work/<board>/`. Output goes to `D:/kelvin/oracle/fab-export/<board>/<command>-<case>/`.
   A `.done` file there holds the exit code, stdout and stderr; a case with a `.done` file is not run again.
@@ -189,23 +201,24 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   - `GetFpPadsLocalBbox` copies the footprint, flips it when it is flipped and rotates it to 0: `pcb/footprint_flip.rs`
     has the flip. Pad boxes come from `dev`'s `pad_geom.rs`.
   - The board edge needs `BRDITEMS_PLOTTER::PlotShape`, which is plot code.
-- Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library), dimension
-  lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
-  text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
-  `api_kitchen_sink` differs because of them.
-- IPC-2581 (in progress): `export/ipc2581/` is complete and builds: `mod.rs` (header, content, logistic, history,
-  ecad), `cad.rs` (CAD header, specs, layers, stackup, backdrill specs), `shapes.rs`, `step.rs` (profile, pads,
-  vias, padstacks), `package.rs`, `features.rs`, `bom.rs` (BOM, AVL), `xml.rs` (the wxXmlDocument subset). First
-  gate run (before the id masking): interf_u, ecc83-pp equal in all 3 cases; ecc83-pp_v2 2 of 3; CM5_MINIMA_3 and
-  complex_hierarchy differ by KiCad's heap order; the other boards had no oracle yet. Not ported, so missing from
-  the output: text boxes (text and border, in packages and layer features), dimensions and targets (KiCad skips
-  them too), and the bounding hull of text boxes, dimensions, tables and barcodes. `FOOTPRINT::Flip` of the
-  package copy does not flip footprint zones.
-- ODB++: ported (`export/odb/`, 10 files). Not ported: barcodes (zint QR and Data Matrix encoders), targets
-  (KiCad skips them too), knockout text boxes (`PCB_TEXTBOX::TransformTextToPolySet`), hatched fills, the `--check-zones` refill, and the legacy drill-name
-  matching. Outline-font text with a missing font (RoyalBlue54L uses Ubuntu Sans, which this machine lacks) differs
-  by 1 in the last digit and in a few points: that is the outline font fallback, not the ODB++ code.
-- Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
+- Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library; the `barcode`
+  stream ports it), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards,
+  only `api_kitchen_sink` differs, by its 42 × 44 mm QR barcode on F.Cu. Dimensions and tables are now ported.
+- IPC-2581 (`export/ipc2581/`). Done: every section, text boxes in layer features, zip output.
+  Remaining, with reasons:
+  - RoyalBlue54L-Feather (3 cases): outline-font text in Ubuntu Sans, which this machine lacks; KiCad and Kelvin
+    both fall back to Noto Sans Bold and differ by 1 in the last digit. Recheck on a machine with the font.
+  - jetson-agx-thor-baseboard: kicad-cli takes over 900 s for one case and times out, so there is no oracle. The
+    `b-inch-p3-bom` and `compress` cases never ran; the gate script skips jetson and tinytapeout.
+  - Not ported, and no gate board shows them: text boxes inside packages (contour 0 of the compound effective
+    shape), knockout text boxes, barcodes.
+- ODB++ (`export/odb/`, 10 files). Remaining, with reasons:
+  - api_kitchen_sink: QR and Data Matrix barcodes (zint; the `barcode` stream) and a knockout text box on F.Cu
+    (`PCB_TEXTBOX::TransformTextToPolySet`).
+  - jetson (eco1, eco2) and RoyalBlue54L-Feather: the outline-font fallback above.
+  - tinytapeout: kicad-cli times out (900 s) or crashes (-1073740791); no oracle.
+  - Not ported, and no gate board needs them: targets (KiCad skips them too), hatched fills, the `--check-zones`
+    refill, the legacy drill-name matching.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
   with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →
   `set_arc_geometry` → `arc_mid`, on a near-degenerate `gr_arc`. That is pcb-io parser code, outside this stream.

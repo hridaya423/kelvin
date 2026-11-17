@@ -499,12 +499,14 @@ fn array_call(ids: Vec<String>, rng: &mut Rng) -> Call {
             "arrange": rng.below(3) == 0,
         })
     } else {
+        let centre = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+        let angle = [90.0, 45.0, 30.5][rng.below(3)];
         json!({
             "ids": ids,
             "kind": "circular",
-            "centre": [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000],
+            "centre": centre,
             "count": 2 + rng.below(3),
-            "angle": [90.0, 45.0, 30.5][rng.below(3)],
+            "angle": angle,
             "rotate_items": rng.below(2) == 0,
         })
     };

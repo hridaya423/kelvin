@@ -2,14 +2,75 @@
 
 Branch `t3/pcb-edit-commands`. Build directory `D:/kelvin/target-pcb-edit`. Every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-pcb-edit TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp cargo ... -j 4 -p kelvin-engine -p kelvin-cli -p xtask`. Brief: `docs/briefs/pcb-edit.md`.
 
-## Order of work
+## Slice 1 (merge for milestone 1, 2026-11-17)
 
-1. Live connectivity after a commit. Done.
-2. Item operations (`Rotate`, `Flip`, `Mirror`, hit tests, bounding boxes) and the commands move, rotate, flip, delete, duplicate, property edits. Done.
-3. Selection and connectivity queries. In progress.
-4. Creation commands, footprint placement from a library first.
-5. `cargo xtask pcb-edit-oracle`.
-6. The rest of the brief.
+Every board command below is committed, compiled, and tested on the merged head. Each runs as one undoable commit, and connectivity updates after it. `kicad_actions` in each `CommandDef` names the KiCad actions it covers; `cargo xtask pcb-edit-parity` prints the coverage.
+
+Generic item commands that work on boards (`core/commands.rs`):
+
+- `item.move` (`ids`, `dx`, `dy`): moves items; the router-free drag.
+- `item.delete` (`ids`): removes items without KiCad's selection rules.
+- `item.add` (`document`, `text`): adds items from file text.
+- `item.replace` (`id`, `text`): replaces one item by file text.
+
+Board edit commands:
+
+- `board_item.rotate` (`ids`, `angle`, `center`): Rotate CW and CCW.
+- `board_item.flip` (`ids`, `direction`, `center`): Change Side.
+- `board_item.mirror` (`ids`, `flip`, `center`): Mirror horizontally or vertically.
+- `board_item.duplicate` (`ids`, `dx`, `dy`): Duplicate with new uuids, into the parent group.
+- `board_item.move_exact` (`ids`, offset, rotation, anchor): the Move Exactly dialog.
+- `board_item.delete` (`ids`, `cursor`): Delete with KiCad's hierarchy and lock rules.
+- `board_item.set_property` (`ids`, `name`, `value`): a property edit through the property registry.
+- `board_item.lock` (`ids`, `mode`): lock, unlock, toggle.
+- `board_item.group` and `board_item.ungroup` (`ids`).
+- `board_item.align` (`ids`, `edge`, `cursor`) and `board_item.distribute` (`ids`, `axis`, `spacing`).
+- `board_item.swap` (`ids`): Swap positions.
+- `board_item.justify_text` (`ids`, `justify`): left, center, right.
+- `board_item.change_track_width` (`ids`): tracks and vias to their net class sizes.
+- `board_item.toggle_footprint_attribute` (`ids`, `attribute`): exclude from BOM or position files.
+- `board_item.heal_shapes` (`ids`, `tolerance`).
+- `board_item.simplify_polygons` (`ids`, `tolerance`).
+- `board_item.fillet_lines`, `board_item.chamfer_lines`, `board_item.dogbone_corners`, `board_item.extend_lines` (`ids`, size).
+- `board_item.merge_polygons`, `board_item.subtract_polygons`, `board_item.intersect_polygons` (`ids`).
+- `board_item.fillet_tracks` (`ids`, `radius`).
+- `board_item.outset` (`ids`, outset options): Create Outsets.
+- `board_item.create_array` (`ids`, grid or circular options): Create Array, with reannotation.
+- `board_item.pack_footprints` (`ids`, `dx`, `dy`): Pack and Move Footprints.
+
+Board creation commands:
+
+- `board.place_footprint` (`footprint` as `Nickname:Name`, `at`): from the project's or the global footprint libraries.
+- `board.add_track` (`layer`, `start`, `end`, `width`) and `board.add_track_arc` (with `mid`): one routed segment, with net and width as the router takes them.
+- `board.add_via` (`at`, sizes, `net`): with the net of the track, pad, graphic or zone under it.
+- `board.add_line`, `board.add_rectangle`, `board.add_circle`, `board.add_arc`, `board.add_bezier`, `board.add_polygon` (`layer`, points, `width`).
+- `board.add_text` (`layer`, `at`, `text`).
+- `board.add_zone` (`layer`, `points`, `net`, `name`) and `board.add_rule_area` (`layer`, `points`, `name`).
+- `board.add_dimension_aligned`, `board.add_dimension_orthogonal`, `board.add_dimension_center`, `board.add_dimension_radial`.
+
+Queries:
+
+- `board.select_box` (`box`, `mode`, `filter`, `entered_group`): window and crossing selection.
+- `board.select_net` (`net`, `filter`) and `board.select_sheet` (`sheet` or `footprint`, `filter`).
+- `board.expand_connection` (`ids`, `filter`, `entered_group`).
+- `board.nets`, `board.net_items` (`net`), `board.ratsnest` (`net`, `footprint`).
+- `board_item.properties` (`id`): the property list for the properties panel.
+- `board.snap` (`point`, `grid`, options): the grid and object snap of the board editor.
+- `board.statistics` and `board.measure` (`from`, `to`).
+
+Counts: 46 board commands, 4 generic item commands, 11 board queries.
+
+## What remains, in order of value for an interactive editor
+
+1. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
+2. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
+3. Lasso selection and `selectAllConnectedShapes`.
+4. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports. They wait for the drc merge.
+5. Text box, table, leader, reference image and design block creation.
+6. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
+7. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
+8. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
+9. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
 
 ## 1. Live connectivity
 

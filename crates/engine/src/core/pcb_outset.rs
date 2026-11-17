@@ -20,6 +20,7 @@ use crate::pcb::layer::{EDGE_CUTS, F_CU, PcbLayerId};
 use crate::pcb::pad::Pad;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::shape::{Shape, ShapeType};
+use crate::pcb::shape_geom::geom_angle;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -229,7 +230,7 @@ impl Routine<'_> {
                     let rrect = RoundRect::new(ShapeRect::from_box(&bbox), radius, false);
                     let mut poly = ShapePolySet::new();
                     rrect.transform_to_polygon(&mut poly, self.max_error);
-                    poly.rotate(pad.padstack.orientation, pad.pos);
+                    poly.rotate(geom_angle(pad.padstack.orientation), pad.pos);
                     output.add_poly(&mut self.added, &poly);
                     self.successes += 1;
                 }
@@ -308,7 +309,7 @@ impl Routine<'_> {
                 self.successes += 1;
             }
             ShapeType::Arc if base.radius() >= outset => {
-                let arc = ShapeArc::from_center(base.arc_center, base.start, base.arc_angle(), 0);
+                let arc = ShapeArc::from_center(base.arc_center, base.start, geom_angle(base.arc_angle()), 0);
                 let start_norm = (arc.p0() - arc.center()).resize(outset);
                 let inner = ShapeArc::from_center(arc.center(), arc.p0() - start_norm, arc.central_angle(), 0);
                 let outer = ShapeArc::from_center(arc.center(), arc.p0() + start_norm, arc.central_angle(), 0);

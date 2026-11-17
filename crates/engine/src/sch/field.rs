@@ -111,7 +111,7 @@ impl Field {
         if self.id.is_mandatory() {
             self.id.canonical_name()
         } else if self.name.is_empty() {
-            self.id.canonical_name()
+            format!("Field{}", self.ordinal)
         } else {
             self.name.clone()
         }

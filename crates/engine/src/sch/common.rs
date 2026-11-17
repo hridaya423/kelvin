@@ -180,15 +180,12 @@ pub struct LibId {
 }
 
 impl LibId {
-    /// `LIB_ID::Parse` without fixing: the byte offset of the first illegal character is the error.
+    /// `LIB_ID::Parse` without fixing: the byte offset of the first illegal character in the item name is the error.
     pub fn parse(text: &str) -> Result<LibId, usize> {
         let (nickname, item) = match text.find(':') {
             Some(at) => (&text[..at], &text[at + 1..]),
             None => ("", text),
         };
-        if let Some(at) = nickname.bytes().position(|b| !is_legal_library_name_char(b)) {
-            return Err(at);
-        }
         if let Some(at) = item.bytes().position(|b| !is_legal_char(b)) {
             return Err(at);
         }
@@ -208,8 +205,79 @@ fn is_legal_char(byte: u8) -> bool {
     !matches!(byte, b':' | b'\t' | b'\n' | b'\r' | b'\\' | b'<' | b'>' | b'"')
 }
 
-fn is_legal_library_name_char(byte: u8) -> bool {
-    byte >= b' ' && !matches!(byte, b'\\' | b':')
+/// `EscapeString( aSource, CTX_NO_SPACE )`.
+pub fn escape_no_space(text: &str) -> String {
+    text.replace(' ', "{space}")
+}
+
+/// `UnescapeString`.
+pub fn unescape_string(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    if chars.len() <= 2 {
+        return source.to_string();
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut ch = '\0';
+    let mut i = 0;
+    while i < chars.len() {
+        let prev = ch;
+        ch = chars[i];
+        if ch != '{' {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        let mut token = String::new();
+        let mut depth = 1;
+        let mut terminated = false;
+        i += 1;
+        while i < chars.len() {
+            ch = chars[i];
+            if ch == '{' {
+                depth += 1;
+            } else if ch == '}' {
+                depth -= 1;
+            }
+            if depth <= 0 {
+                terminated = true;
+                break;
+            }
+            token.push(ch);
+            i += 1;
+        }
+        if !terminated {
+            out.push('{');
+            out.push_str(&unescape_string(&token));
+        } else if matches!(prev, '$' | '~' | '^' | '_') {
+            out.push('{');
+            out.push_str(&unescape_string(&token));
+            out.push('}');
+        } else {
+            match token.as_str() {
+                "dblquote" => out.push('"'),
+                "quote" => out.push('\''),
+                "lt" => out.push('<'),
+                "gt" => out.push('>'),
+                "backslash" => out.push('\\'),
+                "slash" => out.push('/'),
+                "bar" => out.push('|'),
+                "comma" => out.push(','),
+                "colon" => out.push(':'),
+                "space" => out.push(' '),
+                "dollar" => out.push('$'),
+                "tab" => out.push('\t'),
+                "return" => out.push('\n'),
+                "brace" => out.push('{'),
+                _ => {
+                    out.push('{');
+                    out.push_str(&unescape_string(&token));
+                    out.push('}');
+                }
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]

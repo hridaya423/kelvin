@@ -181,6 +181,18 @@ pub fn parse_fill(list: &List<'_>) -> R<Fill> {
     Ok(fill)
 }
 
+/// `parseHeader`: the version and the items after it.
+pub fn parse_header<'b, 'a>(root: &'b List<'a>, default_version: i32) -> R<(i32, &'b [Node<'a>])> {
+    let args = root.args();
+    let first = args.first().ok_or_else(|| parse_err(root.span.start, "Expecting ("))?;
+    let first = expect_list(first)?;
+    if first.name() == "version" {
+        Ok((strtol(&string_arg(first, 0)?), &args[1..]))
+    } else {
+        Ok((default_version, args))
+    }
+}
+
 pub struct Reader {
     pub version: i32,
     pub generator_version: String,

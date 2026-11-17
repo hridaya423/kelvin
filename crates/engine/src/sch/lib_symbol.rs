@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
-use crate::kiid::Kiid;
 
 use super::common::{DEFAULT_PIN_NAME_OFFSET_MILS, LibId};
 use super::embedded::EmbeddedFiles;

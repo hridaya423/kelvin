@@ -4,6 +4,8 @@ use std::{env, fs};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
+mod sch;
+
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
 fn main() -> ExitCode {
@@ -13,6 +15,7 @@ fn main() -> ExitCode {
         ["roundtrip"] => roundtrip(None),
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
+        ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         _ => {
             eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc");
             ExitCode::FAILURE

@@ -76,3 +76,9 @@ The port equals 10.0.8 in every function named in this table. No difference was 
 ## Kept KiCad bugs
 
 See router-placers for `deduplicate` and the last-line read. New here: the net and hole round trip above.
+
+## Paused 2026-11-17 20:52 (orchestrator: machine at its commit limit)
+
+- Last: merged `dev-next` (`b842467`); the release build of that merged head stopped at the T3 restart, so the gate and the tests have not run on `b842467` (the numbers above are from the head before that merge).
+- Next: build the merged head, run the gate and `cargo test -j 4 --no-fail-fast -p kelvin-engine -p xtask`, update the numbers, commit, send the slice 1 report; then check whether router-board is on `dev-next` (Remaining 2).
+- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-router-logs TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp cargo build --release -j 4 -p xtask` (a rustc abort with 0xc0000409 means the commit limit again).

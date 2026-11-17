@@ -278,10 +278,13 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
     let frame = snap(board, layer, &ours_path).ok_or("pcb_snap failed")?;
     let svg = fs::read_to_string(svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
     let page = work.join(format!("{stem}.html"));
-    fs::write(&page, svg_page(&svg, &frame).ok_or("svg has no root element")?).map_err(|e| e.to_string())?;
+    let html = svg_page(&svg, &frame).ok_or("svg has no root element")?;
     let theirs_path = work.join(format!("{stem}.kicad.png"));
-    if !screenshot(&page, frame.size, &theirs_path, profile) {
-        return Err("edge screenshot failed".into());
+    if !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
+        fs::write(&page, &html).map_err(|e| e.to_string())?;
+        if !screenshot(&page, frame.size, &theirs_path, profile) {
+            return Err("edge screenshot failed".into());
+        }
     }
     let ours = read_png(&ours_path, false).ok_or("read our png")?;
     let theirs = read_png(&theirs_path, true).ok_or("read kicad png")?;
@@ -297,7 +300,7 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-scene");
-    let profile = oracle.join("edge-profile");
+    let profile = env::temp_dir().join("edge-pcb-scene");
     if !pcb_snap().exists() {
         eprintln!("{} is missing: build it with cargo build --release -p kelvin-render --example pcb_snap", pcb_snap().display());
         return ExitCode::FAILURE;

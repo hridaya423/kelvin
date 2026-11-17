@@ -84,8 +84,7 @@ pub fn theme() -> HashMap<i32, Color4d> {
     theme.insert(LAYER_BOARD_OUTLINE_AREA, oklcha(0.185, 0.011, HUE, 1.0));
     theme.insert(LAYER_DRAWINGSHEET, oklch(0.5, 0.02, HUE));
     theme.insert(LAYER_RATSNEST, oklcha(0.82, 0.085, 232.0, 0.45));
-    theme.insert(NETNAMES_LAYER_ID_START, oklcha(0.95, 0.006, HUE, 0.7));
-    theme.insert(LAYER_PAD_NETNAMES, oklcha(0.95, 0.006, HUE, 0.9));
+    theme.insert(NETNAMES_LAYER_ID_START, oklch(0.97, 0.006, HUE));
     theme.insert(LAYER_VIA_NETNAMES, oklcha(0.2, 0.01, HUE, 0.9));
     theme
 }

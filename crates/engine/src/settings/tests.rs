@@ -1,0 +1,297 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::project::json;
+use crate::settings_struct;
+
+use super::builtin_color_themes::{classic_theme, default_theme};
+use super::color_settings::{color_map_params, create_builtin_color_settings, new_color_settings};
+use super::common_settings::new_common_settings;
+use super::cvpcb_settings::new_cvpcb_settings;
+use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
+use super::eeschema_settings::new_eeschema_settings;
+use super::footprint_editor_settings::new_footprint_editor_settings;
+use super::gerbview_settings::new_gerbview_settings;
+use super::json_settings::{JsonSettings, NestedSettings, SettingsLoc};
+use super::kicad_settings::new_kicad_settings;
+use super::params::{Param, Params};
+use super::pcb_calculator_settings::new_pcb_calculator_settings;
+use super::pcbnew_settings::new_pcbnew_settings;
+use super::pl_editor_settings::new_pl_editor_settings;
+use super::symbol_editor_settings::new_symbol_editor_settings;
+
+settings_struct! {
+    pub struct TestNested {
+        param test_value: i32 = Param::new("test_value", 0),
+        param extra_value: i32 = Param::new("extra_value", 42),
+    }
+}
+
+settings_struct! {
+    pub struct TestDisk {
+        param value: i32 = Param::new("value", 0),
+    }
+}
+
+settings_struct! {
+    pub struct TestDiskParent {
+        param own_value: i32 = Param::new("own_value", 0),
+    }
+}
+
+fn scratch_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin_settings_{}_{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("the scratch directory is creatable");
+    dir
+}
+
+fn memory_parent() -> JsonSettings<()> {
+    JsonSettings::with_flags("test_parent", SettingsLoc::None, 0, false, false, false)
+}
+
+fn seed_nested(parent: &mut JsonSettings<()>, nested_json: Value) {
+    parent.doc.set("test_nested", nested_json);
+}
+
+fn load_test_nested(parent: &JsonSettings<()>, reset_params_if_missing: bool) -> NestedSettings<TestNested> {
+    let mut nested = NestedSettings::<TestNested>::new("test_nested", 0, "test_nested");
+    nested.settings.reset_params_if_missing = reset_params_if_missing;
+    let _ = nested.load_from_file(&parent.doc);
+    nested
+}
+
+#[test]
+fn release_does_not_mark_parent_modified() {
+    let mut parent = memory_parent();
+    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
+    assert!(!parent.doc.modified);
+
+    let mut nested = load_test_nested(&parent, true);
+    assert_eq!(nested.settings.values.test_value, 5);
+    assert_eq!(nested.settings.values.extra_value, 42);
+
+    parent.doc.modified = false;
+    parent.doc.release_nested_settings(&mut nested);
+    assert!(!parent.doc.modified);
+}
+
+#[test]
+fn explicit_save_detects_modifications() {
+    let mut parent = memory_parent();
+    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5, "extra_value": 42}));
+
+    let mut nested = load_test_nested(&parent, true);
+    assert_eq!(nested.settings.values.test_value, 5);
+    nested.settings.values.test_value = 99;
+
+    assert!(nested.save_to_file(&mut parent.doc, false));
+    assert_eq!(parent.doc.get::<i32>("test_nested.test_value"), Some(99));
+    parent.doc.release_nested_settings(&mut nested);
+}
+
+#[test]
+fn release_flushes_data_to_parent() {
+    let mut parent = memory_parent();
+    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
+
+    let mut nested = load_test_nested(&parent, true);
+    nested.settings.values.test_value = 77;
+    parent.doc.modified = false;
+    parent.doc.release_nested_settings(&mut nested);
+
+    assert_eq!(parent.doc.get::<i32>("test_nested.test_value"), Some(77));
+}
+
+#[test]
+fn absent_default_is_modified_when_not_reset_if_missing() {
+    let mut parent = memory_parent();
+    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
+
+    let mut nested = load_test_nested(&parent, false);
+    assert_eq!(nested.settings.values.extra_value, 42);
+    assert!(nested.save_to_file(&mut parent.doc, false));
+    assert_eq!(parent.doc.get::<i32>("test_nested.extra_value"), Some(42));
+    parent.doc.release_nested_settings(&mut nested);
+}
+
+fn migrate_added_field(internals: &mut Value) -> bool {
+    json::set(internals, "migrated_field", Value::from(7));
+    true
+}
+
+#[test]
+fn migration_flushes_to_parent() {
+    let mut parent = memory_parent();
+    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}}));
+
+    let mut nested = NestedSettings::<()>::new("test_nested", 1, "test_nested");
+    nested.settings.register_migration(0, 1, migrate_added_field);
+    let _ = nested.load_from_file(&parent.doc);
+
+    assert!(nested.save_to_file(&mut parent.doc, false));
+    assert_eq!(parent.doc.get::<i32>("test_nested.meta.version"), Some(1));
+    assert_eq!(parent.doc.get::<i32>("test_nested.migrated_field"), Some(7));
+    parent.doc.release_nested_settings(&mut nested);
+}
+
+#[test]
+fn save_to_file_skips_write_when_contents_match() {
+    let dir = scratch_dir("skips_write");
+    let file = dir.join("test.json");
+    let mut settings = JsonSettings::<TestDisk>::with_flags("test", SettingsLoc::None, 0, true, true, true);
+    settings.values.value = 7;
+
+    assert!(settings.save_to_file(Some(&dir), true));
+    assert!(file.is_file());
+    let original_modified = fs::metadata(&file).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+
+    settings.doc.modified = true;
+    assert!(!settings.save_to_file(Some(&dir), false));
+    assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), original_modified);
+
+    settings.values.value = 99;
+    settings.doc.modified = true;
+    assert!(settings.save_to_file(Some(&dir), false));
+    assert_ne!(fs::metadata(&file).unwrap().modified().unwrap(), original_modified);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn released_nested_change_persists_to_disk() {
+    let dir = scratch_dir("released_nested");
+    let file = dir.join("parent.json");
+    let mut parent = JsonSettings::<TestDiskParent>::with_flags("parent", SettingsLoc::None, 0, true, true, true);
+
+    let mut nested = load_test_nested_in(&parent);
+    nested.settings.values.test_value = 5;
+    parent.doc.release_nested_settings(&mut nested);
+    assert!(parent.save_to_file(Some(&dir), true));
+    assert!(file.is_file());
+
+    nested.settings.values.test_value = 123;
+    parent.doc.release_nested_settings(&mut nested);
+    assert!(parent.save_to_file(Some(&dir), false));
+
+    let on_disk = json::parse(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(on_disk["test_nested"]["test_value"], 123);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn load_test_nested_in(parent: &JsonSettings<TestDiskParent>) -> NestedSettings<TestNested> {
+    let mut nested = NestedSettings::<TestNested>::new("test_nested", 0, "test_nested");
+    let _ = nested.load_from_file(&parent.doc);
+    nested
+}
+
+#[test]
+fn default_fill_does_not_churn_existing_file() {
+    let dir = scratch_dir("churn");
+    let file = dir.join("parent.json");
+    let mut parent = JsonSettings::<TestDiskParent>::with_flags("parent", SettingsLoc::None, 0, true, true, true);
+    parent.doc.set("test_nested", serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
+    assert!(parent.save_to_file(Some(&dir), true));
+
+    let before = fs::read_to_string(&file).unwrap();
+    assert!(!before.contains("extra_value"));
+
+    let mut nested = load_test_nested_in(&parent);
+    parent.doc.release_nested_settings(&mut nested);
+
+    assert!(!parent.save_to_file(Some(&dir), false));
+    assert_eq!(before, fs::read_to_string(&file).unwrap());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn color_theme_not_rewritten_when_unchanged() {
+    let dir = scratch_dir("theme");
+    let stem = dir.join("theme").to_string_lossy().into_owned();
+    let theme_path = dir.join("theme.json");
+
+    let mut seed = new_color_settings(&stem, true);
+    assert!(seed.save_to_file(None, true));
+
+    let mut document = json::parse(&fs::read_to_string(&theme_path).unwrap()).unwrap();
+    assert!(document.get("gerbview").is_some());
+    document.as_object_mut().unwrap().remove("gerbview");
+    fs::write(&theme_path, json::dump(&document)).unwrap();
+    let before = fs::read_to_string(&theme_path).unwrap();
+
+    let mut cfg = new_color_settings(&stem, true);
+    cfg.load_from_file(None).unwrap();
+    assert!(!cfg.save_to_file(None, false));
+    assert_eq!(before, fs::read_to_string(&theme_path).unwrap());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn defaults_round_trip<T: Params + Default>(make: fn() -> JsonSettings<T>, entries: usize) {
+    let mut written = make();
+    let text = written.format_as_string();
+
+    let mut read = make();
+    read.doc.internals = json::parse(&text).unwrap();
+    read.doc.original = read.doc.internals.clone();
+    read.load();
+    assert_eq!(read.format_as_string(), text, "{}", written.filename);
+
+    let top_level_entries = read.doc.internals.as_object().map_or(0, |members| members.len());
+    assert!(top_level_entries >= entries, "{}: {top_level_entries} top-level keys", written.filename);
+}
+
+#[test]
+fn every_settings_struct_round_trips_its_defaults() {
+    defaults_round_trip(new_common_settings, 5);
+    defaults_round_trip(new_kicad_settings, 3);
+    defaults_round_trip(new_cvpcb_settings, 3);
+    defaults_round_trip(new_pcbnew_settings, 10);
+    defaults_round_trip(new_eeschema_settings, 10);
+    defaults_round_trip(new_symbol_editor_settings, 5);
+    defaults_round_trip(new_footprint_editor_settings, 5);
+    defaults_round_trip(new_gerbview_settings, 3);
+    defaults_round_trip(new_eda_3d_viewer_settings, 3);
+    defaults_round_trip(new_pl_editor_settings, 3);
+    defaults_round_trip(new_pcb_calculator_settings, 5);
+}
+
+#[test]
+fn builtin_colour_themes_round_trip_through_json() {
+    let themes = create_builtin_color_settings();
+    assert_eq!(themes.len(), 2);
+
+    let entries = color_map_params();
+    assert_eq!(entries.len(), 290);
+    assert_eq!(default_theme().len(), 246);
+    assert_eq!(classic_theme().len(), 241);
+
+    let mut classic_with_params = new_color_settings("classic", true);
+    classic_with_params.values.display_name = themes[1].values.display_name.clone();
+    classic_with_params.values.colors = themes[1].values.colors.clone();
+    let mut default_with_params = new_color_settings("default", true);
+    default_with_params.values = themes[0].values.clone();
+
+    for mut theme in [default_with_params, classic_with_params] {
+        let text = theme.format_as_string();
+        let mut read = new_color_settings("round_trip", true);
+        read.doc.internals = json::parse(&text).unwrap();
+        read.doc.original = read.doc.internals.clone();
+        read.load();
+
+        assert_eq!(read.values.display_name, theme.values.display_name);
+        for (path, key, _) in &entries {
+            let built_in = theme.values.colors.get(key).cloned().unwrap_or_default();
+            let loaded = read.values.get_color(*key);
+            assert_eq!(built_in.to_css_string(), loaded.to_css_string(), "{path} in {}", theme.filename);
+            assert!((built_in.r - loaded.r).abs() <= 0.5 / 255.0 + 1e-9, "{path} red");
+            assert!((built_in.g - loaded.g).abs() <= 0.5 / 255.0 + 1e-9, "{path} green");
+            assert!((built_in.b - loaded.b).abs() <= 0.5 / 255.0 + 1e-9, "{path} blue");
+            assert!((built_in.a - loaded.a).abs() <= 0.5 / 255.0 + 0.0005 + 1e-9, "{path} alpha");
+        }
+        assert_eq!(read.format_as_string(), text, "{}", theme.filename);
+    }
+}

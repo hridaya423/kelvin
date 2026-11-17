@@ -9,5 +9,6 @@ pub mod libeval;
 pub mod pcb;
 pub mod project;
 pub mod sch;
+pub mod settings;
 pub mod sexpr;
 pub mod specctra;

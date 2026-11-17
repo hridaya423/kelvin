@@ -50,6 +50,7 @@ pub mod table;
 pub mod target;
 pub mod text;
 pub mod text_polygons;
+pub mod text_vars;
 pub mod textbox;
 pub mod track;
 pub mod track_geom;

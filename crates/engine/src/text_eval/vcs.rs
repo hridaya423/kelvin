@@ -152,6 +152,17 @@ fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
     (String::new(), 0)
 }
 
+/// `PROJECT_GIT_UTILS::GetCurrentHash` of common/git/project_git_utils.cpp: HEAD of the repository that holds the
+/// project file, in 8 characters when short.
+pub fn current_hash(project_file: &Path, short: bool) -> String {
+    let dir = project_file.parent().unwrap_or(Path::new("."));
+    match head_oid(dir) {
+        Some(oid) if short => oid[..8].to_string(),
+        Some(oid) => oid,
+        None => "no hash".to_string(),
+    }
+}
+
 /// `TEXT_EVAL_VCS::GetCommitHash`.
 pub fn commit_hash(context: &Path, path: &str, length: i32) -> String {
     let Some(oid) = open_repo(context, path).and_then(|repo| file_commit(&repo, path)) else { return String::new() };

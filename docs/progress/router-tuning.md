@@ -5,7 +5,9 @@ Build: `CARGO_TARGET_DIR=D:/kelvin/target-router-tuning TMP=D:/kelvin/tmp TEMP=D
 
 ## Status
 
-Part 1 source is complete and passes `cargo check`. The gate tests are written; the first test run is next.
+Part 1 is done and tested. Part 2 waits: `router-placers` is not on `dev` (checked 2026-11-17, `git log dev --oneline | grep -i placer` is empty).
+
+Gate, 2026-11-17: `cargo test -p kelvin-engine -j 4` passes 552 lib tests and 21 integration tests, 0 failed, 0 warnings. 32 of the lib tests are this stream's: `router::tests::diff_pair` 13, `router::tests::meander` 11, `router::tests::tuning_path` 8.
 
 ## Done
 
@@ -17,12 +19,33 @@ Part 1 source is complete and passes `cargo check`. The gate tests are written; 
 - `pcb/length_delay/`: `length_delay_calculation.rs` (`LengthDelayCalculation`, `LengthDelayStats`, `PathOptimisations`, `LengthBoard`, `stackup_height`, `get_layer_distance`, the optimise and merge passes), `length_delay_calculation_item.rs` (`LengthDelayCalculationItem`, `LengthPad`, `LengthVia`), `tuning_profiles.rs`, `tuning_profile_parameters_user_defined.rs`.
 - `libeval/drc_rule.rs`: `MinOptMax` made generic over `i32` and `i64` (trait `MinOptMaxValue`), because `MEANDER_SETTINGS` holds `MINOPTMAX<long long>`. Existing `MinOptMax<i32>` users are unchanged.
 - Shared-file edits: `pcb/track.rs` makes `is_copper_layer_lower_than` public; `router/pns_optimizer.rs` adds the getter `Optimizer::world()`.
-- Tests (written, not yet run): `router/tests/diff_pair.rs`, `router/tests/meander.rs`, `router/tests/tuning_path.rs`.
+- `MEANDER_PLACER_BASE::AmplitudeStep` is a provided method of the trait, because it reads only the settings.
+- Tests: `router/tests/diff_pair.rs`, `router/tests/meander.rs`, `router/tests/tuning_path.rs`. Each expected value is derived from the named C++ function:
+  - `DP_GATEWAYS::BuildFromPrimitivePair` and `BuildGeneric`: round pads (all 15 gateways), SMD rect pads at 0, 45 and 90 degrees (the four fan gateways with entry lines, then the generic tail), misaligned pads (no fan).
+  - `DP_GATEWAYS::buildDpContinuation`: two parallel track ends (5 gateways).
+  - `DIFF_PAIR::BuildInitial`: a straight pair, and a pair rejected by `checkGap`. `DP_GATEWAYS::FitGateways` skips a higher-priority target that fails.
+  - `DIFF_PAIR::CoupledSegmentPairs`, `CoupledLength`, `Skew`, `TotalLength`, `CoupledLengthFactor` on a hand-made pair.
+  - `TOPOLOGY::AssembleDiffPair`: gap, width and polarity; no coupled net; and the port of `test_pns_diff_pair_tuning_width.cpp` `DiffPairTuningStopsAtTrackWidthChanges` on a hand-built pair whose tracks widen.
+  - `MEANDER_SHAPE::Fit` for `MT_SINGLE` (round and chamfer), `MT_START`, `MT_TURN`, `MT_FINISH`, `MT_CHECK_START`, `MT_CHECK_FINISH`; amplitude limits; spacing limits; amplitude lowered under an obstacle; rejected next to an obstacle. `MakeEmpty`. `MEANDERED_LINE::MeanderSegment` on a straight segment (Start, 4 Turns, Finish). The mock placer's `check_fit` is `MEANDER_PLACER::CheckFit`.
+  - `test_meander_corner_radius.cpp` `DefaultSettings`. Its other two cases test arithmetic in the test file only and reach no ported code.
+  - `TOPOLOGY::AssembleTuningPath` through a pad, a via and a pad: without board items, with board items (clipping into pads and via), and starting from the via. The port of `test_pns_tuning_path_through_pad.cpp` `TuningPathWalksThroughInlinePad` on the fixture board's three tracks and three pads, transcribed by hand.
+  - `LENGTH_DELAY_CALCULATION` on a four-layer stackup: `StackupHeight` between layer pairs, length and delay of pad, track, via, track, pad with layer detail, a via override, a board without height, and length for delay.
 
-## Remaining
+## Waiting for router-placers
 
-- Run the tests, fix failures and warnings, record the numbers here.
-- Part 2: the placers, after `router-placers` merges into `dev`.
+Each item names what it needs from `router-placers` (`pns_router`, `pns_line_placer`, `pns_shove`, `pns_walkaround`, `PLACEMENT_ALGO`).
+
+- `MEANDER_PLACER_BASE` constructor, `Clearance`, `SpacingStep`, `lineLength`, `lineDelay`: `PLACEMENT_ALGO` (the base), `ROUTER` (`Router()->GetRuleResolver()`, `Router()->GetInterface()->CalculateRoutedPathLength` and `CalculateRoutedPathDelay`), and the placer's `Traces()` and `CurrentLayer()`. `SpacingStep` also needs `m_currentWidth`, which the placer sets in `Start`.
+- `MEANDER_PLACER` (all of `pns_meander_placer.cpp`: `Start`, `Move`, `doMove`, `FixRoute`, `AbortPlacement`, `CommitPlacement`, `CheckFit`, `Traces`, `TunedPath`, `TuningStatus`, `calculateTimeDomainTargets`, `origPathLength`, `origPathDelay`): `PLACEMENT_ALGO`, `ROUTER` (`GetWorld`, `CommitRouting`, `GetInterface`), `NODE::Branch`. `CheckFit` is already the test mock's `check_fit`.
+- `MEANDER_SKEW_PLACER` (all of `pns_meander_skew_placer.cpp`): `MEANDER_PLACER`, and `ROUTER` for the coupled-net lookup.
+- `DP_MEANDER_PLACER` (all of `pns_dp_meander_placer.cpp`): `PLACEMENT_ALGO`, `ROUTER`, `NODE::Branch`; it calls the ported `assemble_diff_pair`, `assemble_tuning_path`, `MeanderedLine` and `tune_line_length`.
+- `DIFF_PAIR_PLACER` (all of `pns_diff_pair_placer.cpp`): `PLACEMENT_ALGO`, `ROUTER`, `SHOVE` (`rhShoveOnly`), `WALKAROUND` (`attemptWalk`, `tryWalkDp`), `SIZES_SETTINGS` from the router, and `LINE_PLACER` helpers. It calls the ported `DpGateways`, `DiffPair` and `optimize_diff_pair`.
+- `test_pns_diff_pair_tuning_width.cpp` `DiffPairThroughViaSpansFullStack`: `ROUTER::StartRouting`, `Move`, `ToggleViaPlacement`, and `DIFF_PAIR_PLACER`.
+
+## Remaining (not router-placers)
+
+- The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board` waits for the board streams that port `PAD::GetEffectivePolygon` and `PCB_VIA::GetEffectiveShape`. The two QA tests then run on their real fixture boards.
+- `OPTIMIZER::Optimize( DIFF_PAIR* )` has no scenario test: no KiCad QA test reaches it and the brief lists none.
 - The board adapter that fills `LengthPad`, `LengthVia`, `LengthBoard` and `TuningBoardItems` from `pcb::Board` waits for the board streams that port `PAD::GetEffectivePolygon` and `PCB_VIA::GetEffectiveShape`.
 - `BuildDefaultStackupList` is ported only for copper and dielectric items, which is all that `GetLayerDistance` reads.
 
@@ -36,6 +59,10 @@ Part 1 source is complete and passes `cargo check`. The gate tests are written; 
 - `findCoupledVertices` returns a `Vec` in place of the fixed 1024-entry array.
 - A missing net class in the delay-profile lookup counts as "no profile"; the C++ dereferences it.
 - `inferViaInPad` is skipped on an empty item list; the C++ does not guard it.
+
+## Surprise
+
+- `router/tests/fixtures.rs` `round_pad` calls `set_shape` and then `set_pos`. `Solid::set_pos` moves the shape by the position change, as `SOLID::SetPos` does, so a pad whose centre is not the origin gets its circle at twice the centre. `router/tests/optimizer.rs` uses it at (500000, 500000). This stream's tests build their pads with `set_pos` first and leave the shared fixture unchanged for its owner to fix.
 
 ## Kept KiCad bugs
 

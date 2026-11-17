@@ -246,3 +246,17 @@ fn meander_settings_default_settings() {
     assert_eq!(settings.spacing, 600000);
     assert!(settings.min_amplitude > 0);
 }
+
+#[test]
+fn meander_placer_base_amplitude_step() {
+    let resolver = MockRuleResolver::default();
+    let world = world(&resolver);
+    let mut placer = placer(&world, MeanderSettings { max_amplitude: 300000, ..MeanderSettings::default() });
+
+    placer.amplitude_step(1);
+    assert_eq!(placer.settings.max_amplitude, 350000);
+    placer.amplitude_step(-1);
+    placer.amplitude_step(-1);
+    placer.amplitude_step(-1);
+    assert_eq!(placer.settings.max_amplitude, 200000);
+}

@@ -24,6 +24,12 @@ pub trait MeanderPlacerBase {
     fn check_fit(&self, _result: &MeanderedLine, _shape: &MeanderShape) -> bool {
         false
     }
+
+    fn amplitude_step(&mut self, sign: i32) {
+        let mut settings = self.meander_settings().clone();
+        settings.max_amplitude = (settings.max_amplitude + sign * settings.step).max(settings.min_amplitude);
+        self.update_settings(&settings);
+    }
 }
 
 pub fn find_amplitude_binary_search(

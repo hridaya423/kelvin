@@ -106,7 +106,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 28 of 30. Layers: 151 pass, 45 fail.
+Boards run: 29 of 30. Layers: 157 pass, 46 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -130,6 +130,7 @@ Boards run: 28 of 30. Layers: 151 pass, 45 fail.
 | vme-wren | 4 | 3 | 0.9498 | 0.053 | F.SilkS, B.SilkS (pcb_snap failed), F.Fab (pcb_snap failed) |
 | api_kitchen_sink | 3 | 4 | 0.1072 | 233.694 | F.Cu, F.SilkS, F.Fab, Edge.Cuts |
 | custom_pads | 6 | 1 | 0.8692 | 0.000 | F.SilkS |
+| padstacks | 6 | 1 | 0.9501 | 0.050 | F.SilkS |
 | issue18142 | 7 | 0 | 0.9728 | 0.000 | - |
 | issue22536 | 7 | 0 | 0.9778 | 0.000 | - |
 | issue11814 | 6 | 1 | 0.9255 | 0.001 | F.SilkS |
@@ -283,6 +284,13 @@ Boards run: 28 of 30. Layers: 151 pass, 45 fail.
 | custom_pads | B.SilkS | pass | 1.0000 | 0.000 at (49.80, 49.80) | 0 / 0 |
 | custom_pads | F.Fab | pass | 0.9732 | 0.000 at (49.80, 49.80) | 13719 / 14081 |
 | custom_pads | Edge.Cuts | pass | 1.0000 | 0.000 at (49.80, 49.80) | 16000 / 16000 |
+| padstacks | F.Cu | pass | 0.9963 | 0.050 at (121.95, 78.97) | 91889 / 91808 |
+| padstacks | B.Cu | pass | 0.9730 | 0.050 at (121.95, 78.97) | 4584 / 4482 |
+| padstacks | F.Mask | pass | 0.9973 | 0.000 at (117.80, 77.80) | 83397 / 83414 |
+| padstacks | F.SilkS | **fail** | 0.9501 | 0.000 at (117.80, 77.80) | 18984 / 19898 |
+| padstacks | B.SilkS | pass | 1.0000 | 0.000 at (117.80, 77.80) | 0 / 0 |
+| padstacks | F.Fab | pass | 0.9765 | 0.000 at (117.80, 77.80) | 7029 / 7196 |
+| padstacks | Edge.Cuts | pass | 1.0000 | 0.000 at (117.80, 77.80) | 8960 / 8960 |
 | issue18142 | F.Cu | pass | 0.9728 | 0.000 at (152.67, 89.08) | 147 / 143 |
 | issue18142 | B.Cu | pass | 1.0000 | 0.000 at (152.67, 89.08) | 0 / 0 |
 | issue18142 | F.Mask | pass | 1.0000 | 0.000 at (152.67, 89.08) | 0 / 0 |

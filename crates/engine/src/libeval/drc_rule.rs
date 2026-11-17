@@ -112,22 +112,37 @@ pub struct MinOptMax<T> {
     has_max: bool,
 }
 
-impl Default for MinOptMax<i32> {
+pub trait MinOptMaxValue: Copy {
+    const ZERO: Self;
+    const MAX: Self;
+}
+
+impl MinOptMaxValue for i32 {
+    const ZERO: i32 = 0;
+    const MAX: i32 = i32::MAX;
+}
+
+impl MinOptMaxValue for i64 {
+    const ZERO: i64 = 0;
+    const MAX: i64 = i64::MAX;
+}
+
+impl<T: MinOptMaxValue> Default for MinOptMax<T> {
     fn default() -> Self {
-        MinOptMax { is_null: true, min: 0, opt: 0, max: 0, has_min: false, has_opt: false, has_max: false }
+        MinOptMax { is_null: true, min: T::ZERO, opt: T::ZERO, max: T::ZERO, has_min: false, has_opt: false, has_max: false }
     }
 }
 
-impl MinOptMax<i32> {
-    pub fn min(&self) -> i32 {
-        if self.has_min { self.min } else { 0 }
+impl<T: MinOptMaxValue> MinOptMax<T> {
+    pub fn min(&self) -> T {
+        if self.has_min { self.min } else { T::ZERO }
     }
 
-    pub fn max(&self) -> i32 {
-        if self.has_max { self.max } else { i32::MAX }
+    pub fn max(&self) -> T {
+        if self.has_max { self.max } else { T::MAX }
     }
 
-    pub fn opt(&self) -> i32 {
+    pub fn opt(&self) -> T {
         if self.has_opt { self.opt } else { self.min() }
     }
 
@@ -143,19 +158,19 @@ impl MinOptMax<i32> {
         self.has_opt
     }
 
-    pub fn set_min(&mut self, v: i32) {
+    pub fn set_min(&mut self, v: T) {
         self.is_null = false;
         self.min = v;
         self.has_min = true;
     }
 
-    pub fn set_max(&mut self, v: i32) {
+    pub fn set_max(&mut self, v: T) {
         self.is_null = false;
         self.max = v;
         self.has_max = true;
     }
 
-    pub fn set_opt(&mut self, v: i32) {
+    pub fn set_opt(&mut self, v: T) {
         self.is_null = false;
         self.opt = v;
         self.has_opt = true;

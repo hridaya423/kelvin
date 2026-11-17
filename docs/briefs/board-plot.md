@@ -26,6 +26,12 @@ State on `dev` since the connectivity merge (2026-11-17):
 
 From the fab-export stream (2026-11-17): the Gerber X3 position format (`kelvin pcb export pos --format gerber`, `gerber_placefile_writer.cpp`, item 4 of your work) is yours. `cargo xtask fab-export-compare` shows 88 position files different for that reason and 176 equal; after your work it must show 0 different. `docs/progress/fab-export.md` says what the writer gets from the position code.
 
+State on `dev` since the plot merge (2026-11-17):
+
+- The plotters are in `crates/engine/src/plot/`: the `Plotter` trait with `PlotterBase`, `SvgPlotter`, `PsPlotter`, `DxfPlotter`, `PdfPlotter`, `GerberPlotter` with `Aperture`, and `gerber_metadata` (`GbrMetadata`, the aperture and net attributes, the string encoders). `docs/progress/plot.md` lists the API and, under "How the gate compares PDF files", the PDF method to reuse.
+- The Gerber plotter has unit tests only; no oracle has checked it yet. Your Gerber gate is its first real test: expect to fix it. You may edit `plot/gerber*.rs`; for the other plotter files, make the smallest edit, because the stream `plot-2` works in `crates/engine/src/plot/` and `crates/engine/src/sch/plot/` at the same time.
+- Outline fonts differ from KiCad by up to 0.0135 mm on schematic plots. `plot-2` finds out whether TrueType hinting closes that; read its progress file before you decide the same question for Gerber files, and do not add the hinting twice.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

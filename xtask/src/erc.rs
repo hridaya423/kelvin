@@ -1,0 +1,377 @@
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::{env, fs};
+
+use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use kelvin_engine::sch::erc::describe::Units;
+use serde_json::Value;
+
+/// One violation as the gate compares it: type, severity, description, excluded flag, and each item's description,
+/// uuid and position.
+type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
+
+/// The violation types where two `kicad-cli` runs on the same file name different items, because KiCad takes them
+/// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
+const POINTER_ORDER_TYPES: [&str; 7] = [
+    "different_unit_net",
+    "no_connect_connected",
+    "pin_not_connected",
+    "net_not_bus_member",
+    "multiple_net_names",
+    "power_pin_not_driven",
+    "wire_dangling",
+];
+
+/// A violation of a pointer-order type without the part that the pointer order chooses: its items.
+type PointerKey = (String, String, String, bool, usize);
+
+fn pointer_key(v: &Key) -> Option<PointerKey> {
+    POINTER_ORDER_TYPES.contains(&v.0.as_str()).then(|| (v.0.clone(), v.1.clone(), v.2.clone(), v.3, v.4.len()))
+}
+
+/// The violations that only one side reports on a sheet.
+struct SheetDifference {
+    path: String,
+    one_side_only: bool,
+    kicad: Vec<Key>,
+    kelvin: Vec<Key>,
+}
+
+impl SheetDifference {
+    fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.one_side_only {
+            out.push(format!("sheet {} is on one side only", self.path));
+        }
+        out.extend(self.kicad.iter().map(|v| format!("only kicad  {}: {}", self.path, show(v))));
+        out.extend(self.kelvin.iter().map(|v| format!("only kelvin {}: {}", self.path, show(v))));
+        out
+    }
+}
+
+/// Every remaining violation is of a pointer-order type, and both sides agree apart from the items. The sheet is not
+/// compared: KiCad reports a pin of a screen that several sheets share on the sheet of the subgraph that pointer
+/// order picks.
+fn is_pointer_order(differences: &[SheetDifference]) -> bool {
+    let keys = |side: fn(&SheetDifference) -> &Vec<Key>| -> Option<Vec<PointerKey>> {
+        let mut keys = differences.iter().flat_map(side).map(pointer_key).collect::<Option<Vec<_>>>()?;
+        keys.sort();
+        Some(keys)
+    };
+    differences.iter().all(|d| !d.one_side_only) && keys(|d| &d.kicad).is_some_and(|kicad| keys(|d| &d.kelvin) == Some(kicad))
+}
+
+#[derive(Default)]
+struct Tally {
+    equal: usize,
+    pointer_order: Vec<(String, Vec<String>)>,
+    different: Vec<(String, Vec<String>)>,
+    oracle_unreadable: Vec<String>,
+    kelvin_failed: Vec<(String, String)>,
+    expected_types: BTreeMap<String, usize>,
+    written_types: BTreeMap<String, usize>,
+}
+
+/// Runs Kelvin's ERC on a top-level copy of each project directory, as the oracle store was made, and compares each
+/// sheet's violations with what `kicad-cli sch erc --format json --severity-all` wrote, as sets.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let filter = args.first().copied();
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let work = oracle_root.join("erc-work").join("gate");
+    let masks = Masks::new(&work);
+    let mut tally = Tally::default();
+    let mut without_oracle = Vec::new();
+    for design in super::corpus(&["kicad_sch"]) {
+        let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+        let name = relative.to_string_lossy().replace('\\', "/");
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        let oracle = oracle_root.join("erc").join(relative).with_extension("json");
+        let Ok(text) = fs::read_to_string(&oracle) else {
+            without_oracle.push(name);
+            continue;
+        };
+        let Ok(expected) = serde_json::from_str::<Value>(&text) else {
+            tally.oracle_unreadable.push(name);
+            continue;
+        };
+        copy_top_level(&design, &work);
+        let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;
+        let file = work.join(design.file_name().expect("a design file has a name"));
+        let written = match kelvin_engine::sch::erc::json_report_file(&file, severities, Units::Mm) {
+            Ok(text) => serde_json::from_str::<Value>(&text).expect("Kelvin writes valid JSON"),
+            Err(error) => {
+                tally.kelvin_failed.push((name, error));
+                continue;
+            }
+        };
+        let stored = stored_uuids(&work);
+        let expected = sheets(&expected, &masks, &stored);
+        let written = sheets(&written, &masks, &stored);
+        for (side, counts) in [(&expected, &mut tally.expected_types), (&written, &mut tally.written_types)] {
+            for violation in side.values().flatten() {
+                *counts.entry(violation.0.clone()).or_default() += 1;
+            }
+        }
+        let differences = differences(&expected, &written);
+        let lines: Vec<String> = differences.iter().flat_map(SheetDifference::lines).collect();
+        if lines.is_empty() {
+            tally.equal += 1;
+        } else if is_pointer_order(&differences) || equals_a_proof_run(&oracle_root, &name, &written, &stored) {
+            tally.pointer_order.push((name, lines));
+        } else {
+            tally.different.push((name, lines));
+        }
+    }
+    let _ = fs::remove_dir_all(&work);
+    println!(
+        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}",
+        tally.equal,
+        tally.pointer_order.len(),
+        tally.different.len(),
+        tally.kelvin_failed.len(),
+        tally.oracle_unreadable.len(),
+        without_oracle.len()
+    );
+    println!("violations per type (kicad / kelvin):");
+    let mut types: Vec<&String> = tally.expected_types.keys().chain(tally.written_types.keys()).collect();
+    types.sort();
+    types.dedup();
+    for kind in types {
+        let count = |counts: &BTreeMap<String, usize>| counts.get(kind).copied().unwrap_or(0);
+        let (expected, written) = (count(&tally.expected_types), count(&tally.written_types));
+        let mark = if expected == written { ' ' } else { '*' };
+        println!("  {mark} {kind:28} {expected:7} {written:7}");
+    }
+    let mut all = String::new();
+    for (name, differences) in &tally.different {
+        println!("DIFF {name}: {} differences", differences.len());
+        for difference in differences.iter().take(3) {
+            println!("    {difference}");
+        }
+        for difference in differences {
+            all.push_str(&format!("{name}\t{difference}\n"));
+        }
+    }
+    let all_path = oracle_root.join("erc-work").join("differences.txt");
+    fs::write(&all_path, all).expect("write the difference list");
+    println!("every difference: {}", all_path.display());
+    let mut pointer_order = String::new();
+    for (name, differences) in &tally.pointer_order {
+        println!("POINTER ORDER {name}: {} differences", differences.len());
+        for difference in differences {
+            pointer_order.push_str(&format!("{name}\t{difference}\n"));
+        }
+    }
+    let pointer_path = oracle_root.join("erc-work").join("pointer-order.txt");
+    fs::write(&pointer_path, pointer_order).expect("write the pointer-order list");
+    println!("pointer-order differences: {}", pointer_path.display());
+    for (name, error) in &tally.kelvin_failed {
+        println!("KELVIN {name}: {error}");
+    }
+    for name in &tally.oracle_unreadable {
+        println!("ORACLE UNREADABLE {name}");
+    }
+    for name in &without_oracle {
+        println!("NO ORACLE {name}");
+    }
+    if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Whether Kelvin's report equals one of the `kicad-cli` runs that `erc-proof` kept for the file. Pointer order then
+/// chose the reported items, their count or their net names, and Kelvin took one of KiCad's own choices.
+fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
+    let masks = Masks::new(&oracle_root.join("erc-work").join("proof"));
+    let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
+    let Ok(entries) = fs::read_dir(keep) else { return false };
+    entries.flatten().any(|entry| {
+        fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|run| differences(&sheets(&run, &masks, stored), written).is_empty())
+    })
+}
+
+/// Files that an ERC run does not open; the gate leaves them out of the copy to save time.
+const UNREAD_EXTENSIONS: [&str; 18] =
+    ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
+
+/// The oracle ran on a copy of the project directory's files without its subdirectories.
+fn copy_top_level(design: &Path, work: &Path) {
+    let _ = fs::remove_dir_all(work);
+    fs::create_dir_all(work).expect("create work directory");
+    for entry in fs::read_dir(design.parent().expect("a file has a directory")).expect("read project directory").flatten() {
+        let path = entry.path();
+        let unread = path.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+        if path.is_file() && !unread && !entry.file_name().to_string_lossy().starts_with('~') {
+            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
+        }
+    }
+}
+
+struct Masks {
+    kelvin_work: Vec<String>,
+}
+
+const ORACLE_WORK: [&str; 2] = [r"D:\kelvin\oracle\work-erc-", "D:/kelvin/oracle/work-erc-"];
+
+impl Masks {
+    fn new(work: &Path) -> Masks {
+        let display = work.display().to_string();
+        Masks { kelvin_work: vec![display.replace('/', "\\"), display.replace('\\', "/")] }
+    }
+
+    fn apply(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        for prefix in ORACLE_WORK {
+            while let Some(start) = text.find(prefix) {
+                let digits = text[start + prefix.len()..].chars().take_while(char::is_ascii_digit).count();
+                text.replace_range(start..start + prefix.len() + digits, "<WORK>");
+            }
+        }
+        for work in &self.kelvin_work {
+            text = text.replace(work.as_str(), "<WORK>");
+        }
+        text
+    }
+}
+
+/// The uuids that the schematic files of the copy store. A file in an older format stores none for some items, and
+/// KiCad gives each of those a random uuid at load.
+fn stored_uuids(work: &Path) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for entry in fs::read_dir(work).expect("read work directory").flatten() {
+        if entry.path().extension().is_some_and(|e| e == "kicad_sch")
+            && let Ok(text) = fs::read_to_string(entry.path())
+        {
+            out.extend(text.split(|c: char| !(c.is_ascii_hexdigit() || c == '-')).filter(|t| is_uuid(t)).map(str::to_lowercase));
+        }
+    }
+    out
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36 && text.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+fn mask_random(uuid: &str, stored: &HashSet<String>) -> String {
+    if is_uuid(uuid) && !stored.contains(uuid) { "<RANDOM>".to_string() } else { uuid.to_string() }
+}
+
+/// The violations of each sheet, keyed by its uuid path, sorted so that two multisets compare equal.
+fn sheets(report: &Value, masks: &Masks, stored: &HashSet<String>) -> BTreeMap<String, Vec<Key>> {
+    let mut out = BTreeMap::new();
+    for sheet in report["sheets"].as_array().into_iter().flatten() {
+        let mut violations: Vec<Key> = sheet["violations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|v| {
+                let text = |value: &Value| masks.apply(value.as_str().unwrap_or(""));
+                let items = v["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|item| {
+                        let description = text(&item["description"]);
+                        let uuid = if description.starts_with("Field ") {
+                            "<FIELD>".to_string()
+                        } else {
+                            mask_random(&text(&item["uuid"]), stored)
+                        };
+                        (description, uuid, item["pos"]["x"].to_string(), item["pos"]["y"].to_string())
+                    })
+                    .collect();
+                (text(&v["type"]), text(&v["severity"]), text(&v["description"]), v["excluded"].as_bool().unwrap_or(false), items)
+            })
+            .collect();
+        violations.sort();
+        let path = sheet["uuid_path"].as_str().unwrap_or("").split('/').map(|part| mask_random(part, stored)).collect::<Vec<_>>().join("/");
+        out.entry(path).or_insert_with(Vec::new).extend(violations);
+    }
+    out
+}
+
+/// The violations that only one side reports, sheet by sheet.
+fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String, Vec<Key>>) -> Vec<SheetDifference> {
+    let mut out = Vec::new();
+    let empty = Vec::new();
+    let mut paths: Vec<&String> = expected.keys().chain(written.keys()).collect();
+    paths.sort();
+    paths.dedup();
+    for path in paths {
+        let (mut kicad, mut kelvin) = (expected.get(path).unwrap_or(&empty).clone(), written.get(path).unwrap_or(&empty).clone());
+        let one_side_only = !expected.contains_key(path) || !written.contains_key(path);
+        kicad.retain(|v| match kelvin.iter().position(|w| w == v) {
+            Some(i) => {
+                kelvin.remove(i);
+                false
+            }
+            None => true,
+        });
+        if one_side_only || !kicad.is_empty() || !kelvin.is_empty() {
+            out.push(SheetDifference { path: path.clone(), one_side_only, kicad, kelvin });
+        }
+    }
+    out
+}
+
+fn show(v: &Key) -> String {
+    let items: Vec<String> = v.4.iter().map(|(d, u, x, y)| format!("{d} {u} ({x}, {y})")).collect();
+    format!("[{}] {} {}{} | {}", v.0, v.1, v.2, if v.3 { " (excluded)" } else { "" }, items.join(" | "))
+}
+
+/// Runs `kicad-cli sch erc` several times on a top-level copy of the first corpus schematic that matches the filter,
+/// and prints the violation types whose reports differ between the runs. The runs stay in
+/// `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
+pub fn proof(args: &[&str]) -> ExitCode {
+    let Some(&filter) = args.first() else {
+        eprintln!("usage: cargo xtask erc-proof <filter> [runs]");
+        return ExitCode::FAILURE;
+    };
+    let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let Some(design) = super::corpus(&["kicad_sch"]).into_iter().find(|d| d.to_string_lossy().replace('\\', "/").contains(filter)) else {
+        eprintln!("no corpus schematic matches {filter}");
+        return ExitCode::FAILURE;
+    };
+    let name = design.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_string_lossy().replace('\\', "/");
+    let work = oracle_root.join("erc-work").join("proof");
+    let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
+    fs::create_dir_all(&keep).expect("create the proof directory");
+    copy_top_level(&design, &work);
+    let masks = Masks::new(&work);
+    let stored = stored_uuids(&work);
+    let file = work.join(design.file_name().expect("a design file has a name"));
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut reports = Vec::new();
+    for run in 0..runs {
+        let out = keep.join(format!("run{run}.json"));
+        let _ = fs::remove_file(&out);
+        let mut command = std::process::Command::new(&cli);
+        command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) || !out.exists() {
+            eprintln!("kicad-cli run {run} failed on {name}");
+            return ExitCode::FAILURE;
+        }
+        let text = fs::read_to_string(&out).expect("read the kicad-cli report");
+        reports.push(sheets(&serde_json::from_str(&text).expect("kicad-cli writes valid JSON"), &masks, &stored));
+    }
+    let _ = fs::remove_dir_all(&work);
+    let mut types = BTreeMap::<String, usize>::new();
+    for other in &reports[1..] {
+        for difference in differences(&reports[0], other) {
+            for v in difference.kicad.iter().chain(&difference.kelvin) {
+                *types.entry(v.0.clone()).or_default() += 1;
+            }
+        }
+    }
+    println!("erc-proof {name}: {runs} runs; types that differ between runs: {types:?}");
+    println!("runs: {}", keep.display());
+    ExitCode::SUCCESS
+}

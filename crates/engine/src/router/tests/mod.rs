@@ -1,8 +1,13 @@
+mod diff_pair;
 mod fixtures;
+mod kicad_tuning;
+mod meander;
 mod mocks;
 mod optimizer;
 mod placers;
 mod pns_basics;
 mod topology;
+mod tuning_path;
+mod tuning_placers;
 mod walkaround_arcs;
 mod world;

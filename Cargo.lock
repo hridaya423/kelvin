@@ -1462,6 +1462,7 @@ version = "0.0.0"
 dependencies = [
  "flate2",
  "fontdb",
+ "miniz_oxide 0.8.9",
  "regex",
  "rustybuzz",
  "serde",
@@ -4380,6 +4381,8 @@ version = "0.0.0"
 dependencies = [
  "kelvin-cli",
  "kelvin-engine",
+ "miniz_oxide 0.8.9",
+ "png 0.18.1",
  "serde_json",
 ]
 

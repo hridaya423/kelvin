@@ -474,8 +474,8 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             let screen = d.screen(screen_index);
             let prefix = d.path_as_string(sheet);
             let visits = d.sheets.iter().filter(|s| s.screen == screen_index).count();
-            for item in &screen.items {
-                let SchItem::Group(group) = item else { continue };
+            for &index in &self.n.graph.item_orders[screen_index] {
+                let SchItem::Group(group) = &screen.items[index] else { continue };
                 let name =
                     if visits > 1 { format!("{} ({})", group.name, d.path_human_readable(sheet, false, false)) } else { group.name.clone() };
                 let xgroup = groups.add(XNode::new("group", ""));
@@ -630,7 +630,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             nodes: Vec<(usize, usize)>,
         }
         let mut nets: Vec<Record> = Vec::new();
-        for ((key_name, _), subgraphs) in &graph.net_map {
+        for ((key_name, _), subgraphs) in graph.net_map.iter() {
             if subgraphs.is_empty() {
                 continue;
             }

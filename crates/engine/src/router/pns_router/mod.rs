@@ -11,6 +11,9 @@ use crate::settings::layer_ids::EDGE_CUTS;
 
 use super::pns_algo_base::AlgoCtx;
 use super::pns_component_dragger::ComponentDragger;
+use super::pns_diff_pair::DpPrimitivePair;
+use super::pns_diff_pair_placer::DiffPairPlacer;
+use super::pns_dp_meander_placer::DpMeanderPlacer;
 use super::pns_drag_algo::DragAlgo;
 use super::pns_dragger::Dragger;
 use super::pns_item::{
@@ -22,6 +25,8 @@ use super::pns_layerset::PnsLayerRange;
 use super::pns_line::Line;
 use super::pns_line_placer::LinePlacer;
 use super::pns_logger::{EventType, Logger};
+use super::pns_meander_placer::MeanderPlacer;
+use super::pns_meander_skew_placer::MeanderSkewPlacer;
 use super::pns_multi_dragger::MultiDragger;
 use super::pns_node::{CollisionSearchOptions, NodeId, RuleResolver, World};
 use super::pns_placement_algo::Placer;
@@ -88,10 +93,6 @@ pub fn commit_routing(world: &mut World<'_>, node: NodeId) {
 
     iface.commit();
     world.commit(World::ROOT, node);
-}
-
-fn open_point_router_tuning(kicad_function: &str) -> ! {
-    unimplemented!("{kicad_function} belongs to the router-tuning stream")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,7 +383,62 @@ impl<'r> Router<'r> {
                     return false;
                 }
 
-                open_point_router_tuning("DIFF_PAIR_PLACER::FindDpPrimitivePair in ROUTER::isStartingPointRoutable");
+                let mut dp_pair = DpPrimitivePair::default();
+                let mut error_msg = String::new();
+
+                let start_ref = start_item.map(|id| self.world.item(id));
+                if !DiffPairPlacer::find_dp_primitive_pair(&self.world, World::ROOT, where_, start_ref, &mut dp_pair, Some(&mut error_msg))
+                {
+                    self.set_failure_reason(&error_msg);
+                    return false;
+                }
+
+                let mut dummy_start_seg_a = ShapeLineChain::new();
+                let mut dummy_start_seg_b = ShapeLineChain::new();
+                let mut dummy_start_line_a = Line::default();
+                let mut dummy_start_line_b = Line::default();
+
+                dummy_start_seg_a.append(dp_pair.anchor_n(), false);
+                dummy_start_seg_a.append(dp_pair.anchor_n(), true);
+
+                dummy_start_seg_b.append(dp_pair.anchor_p(), false);
+                dummy_start_seg_b.append(dp_pair.anchor_p(), true);
+
+                dummy_start_line_a.set_shape(dummy_start_seg_a);
+                dummy_start_line_a.base.set_layer(layer);
+                dummy_start_line_a.base.net = dp_pair.prim_n().expect("primitive pair has an N item").net();
+                dummy_start_line_a.set_width(self.sizes.diff_pair_width);
+
+                dummy_start_line_b.set_shape(dummy_start_seg_b);
+                dummy_start_line_b.base.set_layer(layer);
+                dummy_start_line_b.base.net = dp_pair.prim_p().expect("primitive pair has a P item").net();
+                dummy_start_line_b.set_width(self.sizes.diff_pair_width);
+
+                let collides = |world: &World<'_>, a: &Line, b: &Line| {
+                    world.check_colliding(World::ROOT, ItemRef::from(a), ANY_T).is_some()
+                        || world.check_colliding(World::ROOT, ItemRef::from(b), ANY_T).is_some()
+                };
+
+                if collides(&self.world, &dummy_start_line_a, &dummy_start_line_b) {
+                    dummy_start_line_a.set_width(self.sizes.board_min_track_width);
+                    dummy_start_line_b.set_width(self.sizes.board_min_track_width);
+
+                    if collides(&self.world, &dummy_start_line_a, &dummy_start_line_b) {
+                        let mut dummy_start_set = ItemSet::new();
+                        let mut highlighted_items = Vec::new();
+
+                        dummy_start_set.add_line(&dummy_start_line_a);
+                        dummy_start_set.add_line(&dummy_start_line_b);
+                        self.mark_violations(World::ROOT, &dummy_start_set, &mut highlighted_items);
+
+                        for item in highlighted_items {
+                            self.iface.hide_item(self.world.item(item));
+                        }
+
+                        self.set_failure_reason("The routing start point violates DRC.");
+                        return false;
+                    }
+                }
             }
             _ => {}
         }
@@ -401,10 +457,10 @@ impl<'r> Router<'r> {
 
         let mut placer = match self.mode {
             RouterMode::RouteSingle => Placer::Line(LinePlacer::new()),
-            RouterMode::RouteDiffPair => open_point_router_tuning("DIFF_PAIR_PLACER"),
-            RouterMode::TuneSingle => open_point_router_tuning("MEANDER_PLACER"),
-            RouterMode::TuneDiffPair => open_point_router_tuning("DP_MEANDER_PLACER"),
-            RouterMode::TuneDiffPairSkew => open_point_router_tuning("MEANDER_SKEW_PLACER"),
+            RouterMode::RouteDiffPair => Placer::DiffPair(DiffPairPlacer::new()),
+            RouterMode::TuneSingle => Placer::Meander(MeanderPlacer::new()),
+            RouterMode::TuneDiffPair => Placer::DpMeander(DpMeanderPlacer::new()),
+            RouterMode::TuneDiffPairSkew => Placer::MeanderSkew(MeanderSkewPlacer::new()),
         };
 
         placer.update_sizes(&self.world, &self.sizes);
@@ -423,7 +479,7 @@ impl<'r> Router<'r> {
         if let Some(logger) = &mut self.logger {
             logger.clear();
             let item = start_item.map(|id| self.world.item(id));
-            logger.log(EventType::StartRoute, p, item, Some(&self.sizes), placer.current_layer());
+            logger.log(EventType::StartRoute, p, item, Some(&self.sizes), placer.current_layer(&self.world));
         }
 
         self.placer = Some(placer);
@@ -469,7 +525,7 @@ impl<'r> Router<'r> {
         }
 
         let start = placer.current_start();
-        let layer = placer.current_layer();
+        let layer = placer.current_layer(&self.world);
         let net = placer.current_nets()[0];
         let jt = self.world.find_joint(last_node, start, layer, net)?;
         let (it, anchor) = topo.nearest_unconnected_item(&self.world, jt, ANY_T)?;
@@ -806,8 +862,9 @@ impl<'r> Router<'r> {
 
     pub fn flip_posture(&mut self) {
         if self.state == RouterState::RouteTrack {
+            let mut ctx = algo_ctx!(self);
             if let Some(placer) = self.placer.as_mut() {
-                placer.flip_posture();
+                placer.flip_posture(&mut ctx);
             }
         }
     }
@@ -826,9 +883,10 @@ impl<'r> Router<'r> {
             return;
         }
 
+        let mut ctx = algo_ctx!(self);
         let placer = self.placer.as_mut().expect("a placer while routing");
         let toggle = !placer.is_placing_via();
-        placer.toggle_via(toggle);
+        placer.toggle_via(&mut ctx, toggle);
 
         if let Some(logger) = &mut self.logger {
             logger.log(EventType::ToggleVia, V2::ZERO, None, Some(&self.sizes), 0);
@@ -847,7 +905,7 @@ impl<'r> Router<'r> {
 
     pub fn get_current_layer(&self) -> i32 {
         if let Some(placer) = &self.placer {
-            placer.current_layer()
+            placer.current_layer(&self.world)
         } else if let Some(dragger) = &self.dragger {
             dragger.current_layer()
         } else {
@@ -875,8 +933,9 @@ impl<'r> Router<'r> {
     }
 
     pub fn set_ortho_mode(&mut self, enable: bool) {
+        let mut ctx = algo_ctx!(self);
         if let Some(placer) = self.placer.as_mut() {
-            placer.set_ortho_mode(enable);
+            placer.set_ortho_mode(&mut ctx, enable);
         }
     }
 
@@ -938,6 +997,10 @@ impl<'r> Router<'r> {
 
     pub fn placer(&self) -> Option<&Placer> {
         self.placer.as_ref()
+    }
+
+    pub fn placer_mut(&mut self) -> Option<&mut Placer> {
+        self.placer.as_mut()
     }
 
     pub fn get_interface(&self) -> &'r dyn RouterIface {

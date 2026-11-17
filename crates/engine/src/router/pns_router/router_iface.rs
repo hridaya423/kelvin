@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_router.h (ROUTER_IFACE).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::vector2d::V2D;
@@ -12,6 +12,7 @@ use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{NodeId, RuleResolver, World};
 use crate::router::pns_sizes_settings::SizesSettings;
 use crate::router::pns_solid::Solid;
+use crate::router::pns_topology_dp::TuningBoardItems;
 
 pub trait RouterIface {
     fn sync_world(&self, world: &mut World<'_>, node: NodeId);
@@ -112,4 +113,14 @@ pub trait RouterIface {
     fn remove_board_connected(&self, _joined: &[ItemRef<'_>], _items: &mut BTreeSet<ItemId>) {}
 
     fn get_zone_name(&self, zone: &BoardItemRef) -> String;
+
+    fn get_effective_net_class(&self, _item: &BoardItemRef) -> Option<String> {
+        None
+    }
+
+    fn tuning_board_items(&self) -> &TuningBoardItems {
+        &EMPTY_TUNING_BOARD_ITEMS
+    }
 }
+
+static EMPTY_TUNING_BOARD_ITEMS: TuningBoardItems = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };

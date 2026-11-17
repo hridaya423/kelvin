@@ -22,6 +22,7 @@ use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::zone::Zone;
@@ -82,8 +83,10 @@ impl Tally {
             self.responses_equal += 1;
             return;
         }
-        let got = ApiResponse::decode(got).map_or_else(|e| format!("undecodable: {e}"), |r| describe(&r));
-        self.failures.push(format!("{board}: {name}: got {got}, expected {}", describe(expected)));
+        let decoded = ApiResponse::decode(got);
+        let detail = decoded.as_ref().ok().and_then(|got| items_difference(got, expected)).unwrap_or_default();
+        let got = decoded.map_or_else(|e| format!("undecodable: {e}"), |r| describe(&r));
+        self.failures.push(format!("{board}: {name}: got {got}, expected {}{detail}", describe(expected)));
     }
 }
 
@@ -91,6 +94,40 @@ fn describe(response: &ApiResponse) -> String {
     let status = response.status.clone().unwrap_or_default();
     let size = response.message.as_ref().map_or(0, |m| m.value.len());
     format!("status {} {:?}, message {} bytes", status.status, status.error_message, size)
+}
+
+/// The first item of two `GetItemsResponse` messages that differs, decoded.
+fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String> {
+    let got = unpack_any::<cmd::GetItemsResponse>(got.message.as_ref()?)?;
+    let expected = unpack_any::<cmd::GetItemsResponse>(expected.message.as_ref()?)?;
+    let at = got.items.iter().zip(&expected.items).position(|(a, b)| a != b)?;
+    let (a, b) = (&got.items[at], &expected.items[at]);
+    let detail = match unpack_any::<bt::FootprintInstance>(a).zip(unpack_any::<bt::FootprintInstance>(b)) {
+        Some((a, b)) => difference(&a, &b),
+        None => match unpack_any::<bt::Pad>(a).zip(unpack_any::<bt::Pad>(b)) {
+            Some((a, b)) => difference(&a, &b),
+            None => Some(first_difference(a, b)),
+        },
+    };
+    Some(format!("; item {at}: {}", detail.unwrap_or_default()))
+}
+
+/// The shape as `PCB_SHAPE::Deserialize` leaves it: an orphaned net (-1) packs as the name "", which `FindNet` gives
+/// as the unconnected net 0. `PCB_SHAPE::operator==` does not compare nets.
+fn unconnected_drawing(drawing: &Drawing) -> Drawing {
+    let mut drawing = drawing.clone();
+    if let Drawing::Shape(shape) = &mut drawing
+        && shape.net < 0
+    {
+        shape.net = 0;
+    }
+    drawing
+}
+
+fn unconnected_footprint(footprint: &Footprint) -> Footprint {
+    let mut footprint = footprint.clone();
+    footprint.drawings = footprint.drawings.iter().map(unconnected_drawing).collect();
+    footprint
 }
 
 /// Where the Debug forms of two unequal values first differ, with some text around it.
@@ -241,7 +278,7 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
         let first = pack_any(&pack_footprint(&ctx, footprint));
         let second = unpack_any::<bt::FootprintInstance>(&first)
             .and_then(|msg| unpack_footprint(&msg, board.copper_layer_count, &mut Nets(&mut nets)))
-            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, footprint)));
+            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, &unconnected_footprint(footprint))));
         tally.round_trip(name, "footprint", first, second);
     }
     for zone in &board.zones {
@@ -265,7 +302,7 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
             _ => "dimension",
         };
         let first = pack_drawing(&ctx, drawing, None);
-        let second = unpack_drawing(&first, None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), difference(&new, drawing)));
+        let second = unpack_drawing(&first, None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), difference(&new, &unconnected_drawing(drawing))));
         tally.round_trip(name, kind, first, second);
     }
 }

@@ -29,7 +29,10 @@ Goal: a pure-Rust, bit-exact port of Clipper2 as KiCad 10.0.8 vendors it (`third
 | --- | --- | --- |
 | 2,000 random, seed 1 | 2,000 | 0 |
 | 200,000 random, seed 1, plus corpus | 209,560 | 0 |
-| 200,000 random, seed 2, plus corpus, after the file split | running | |
+| 200,000 random, seed 2, plus corpus, after the file split | 209,560 | 0 |
+| 20,000 random, seed 3, debug build (overflow checks on) | 20,000 | 0, no panic |
+
+In total, 439,120 cases ran, with 0 mismatches. On seed 2, the total C++/Rust ratio is 1.04. Timings vary by about 30% between runs, because sibling streams load the machine.
 
 The corpus is 19 boards from `D:/kelvin/ref/kicad/demos`, with 775 zones and 1,037 filled polygons. These give 9,560 cases.
 
@@ -75,4 +78,7 @@ Nothing in KiCad calls these, and AGENTS.md forbids code that no file or test re
 
 ## Remaining
 
-- Finish the 200,000-case gate and record its numbers.
+- Nothing blocks the gate. Possible follow-ups:
+  - Profile the offset path, where the port runs at 0.64 to 0.85 times the C++ speed.
+  - Port the items under "Not ported" if a later KiCad port calls them.
+  - Add a libstdc++ sort variant if Linux parity with KiCad becomes a requirement.

@@ -1,5 +1,6 @@
 mod diff_pair;
 mod fixtures;
+mod kicad_tuning;
 mod meander;
 mod mocks;
 mod optimizer;

@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, disallow, footprint_checks, hole_size, schematic_parity, text_dims, text_mirroring, track_angle,
+    annular_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, text_dims, text_mirroring, track_angle,
     track_segment_length, track_width, via_diameter,
 };
 
@@ -46,7 +46,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     },
     ProviderEntry { name: "hole_to_hole", run: None, codes: &[DrilledHolesColocated, DrilledHolesTooClose] },
     ProviderEntry { name: "hole_size", run: Some(hole_size::run), codes: &[DrillOutOfRange, MicroviaDrillOutOfRange] },
-    ProviderEntry { name: "library_parity", run: None, codes: &[LibFootprintIssues, LibFootprintMismatch] },
+    ProviderEntry { name: "library_parity", run: Some(library_parity::run), codes: &[LibFootprintIssues, LibFootprintMismatch] },
     ProviderEntry {
         name: "schematic_parity",
         run: Some(schematic_parity::run),
@@ -54,7 +54,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     },
     ProviderEntry {
         name: "misc",
-        run: None,
+        run: Some(misc::run),
         codes: &[AssertionFailure, DisabledLayerItem, GenericError, GenericWarning, InvalidOutline, MissingTuningProfile, UnresolvedVariable],
     },
     ProviderEntry { name: "text_dims", run: Some(text_dims::run), codes: &[TextHeight, TextThickness] },

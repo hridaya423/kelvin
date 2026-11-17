@@ -1,9 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider.cpp (forEachGeometryItem, isInvisibleText, formatMsg,
 // reportViolation) and the violation path of pcbnew/drc/drc_engine.cpp (ReportViolation).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::eda_angle::EdaAngle;
+use crate::kiid::Kiid;
 use crate::geom::vector2d::V2;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
 use crate::properties::units::{message_text_from_value, string_from_value};
@@ -24,6 +25,7 @@ use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
 use super::code::DrcCode;
 use super::engine::{Constraint, DrcEngine};
+use super::library_parity::FootprintLibraries;
 use super::report::{MarkerLayer, Violation, ViolatingRule};
 
 /// `unityScale`.
@@ -50,6 +52,12 @@ pub struct BoardState {
     pub visible_layers: Lset,
     /// `DRC_ENGINE::SetSchematicNetlist`.
     pub netlist: Option<Netlist>,
+    /// `PROJECT_PCB::FootprintLibAdapter` of the board's project.
+    pub footprint_libraries: FootprintLibraries,
+    /// The non-empty names of the project's tuning profiles.
+    pub tuning_profile_names: BTreeSet<String>,
+    /// The board's `m_Uuid`, which KiCad gives a board at each load.
+    pub board_uuid: Kiid,
 }
 
 /// One run of the providers: the engine, the board, the caches, and the markers reported so far.

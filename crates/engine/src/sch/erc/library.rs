@@ -12,8 +12,8 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 use crate::sch::{SymbolLib, parse_symbol_lib};
 
-use super::Erc;
 use super::item::{ErcCode, ErcItem, ItemRef};
+use super::{Erc, mismatch};
 
 /// The project's library tables, with each library loaded once.
 pub struct Libraries {
@@ -79,37 +79,56 @@ enum FootprintLink {
 }
 
 impl Erc<'_, '_> {
-    /// `ERC_TESTER::TestLibSymbolIssues`, without the comparison with the library copy.
+    /// `ERC_TESTER::TestLibSymbolIssues`.
     pub(super) fn test_lib_symbol_issues(&mut self, libraries: &mut Libraries) {
         let design = self.netlist.design;
+        let check_mismatch = self.enabled(ErcCode::LibSymbolMismatch);
         for screen in 0..design.schematic.screens.len() {
             let mut markers = Vec::new();
             for (index, item) in design.screen(screen).items.iter().enumerate() {
                 let SchItem::Symbol(symbol) = item else { continue };
-                if design.lib_symbol(screen, symbol).is_none() {
-                    continue;
-                }
+                let Some(in_schematic) = design.lib_symbol(screen, symbol) else { continue };
                 let lib_name = &symbol.lib_id.lib_nickname;
+                let symbol_name = &symbol.lib_id.item_name;
                 let row = libraries.symbols.as_ref().and_then(|table| table.row(lib_name)).filter(|row| !row.disabled).cloned();
-                let message = match row {
-                    None => Some(format!("The current configuration does not include the symbol library '{}'", unescape_string(lib_name))),
+                let issue = |message: String| Some((ErcCode::LibSymbolIssues, message));
+                let found = match row {
+                    None => {
+                        issue(format!("The current configuration does not include the symbol library '{}'", unescape_string(lib_name)))
+                    }
                     Some(row) => {
                         let uri = libraries.full_uri(&row.uri);
                         match libraries.symbol_lib(lib_name, &row.uri) {
-                            None => Some(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
-                            Some(lib) if lib.symbol(&symbol.lib_id.item_name).is_none() => Some(format!(
-                                "Symbol '{}' not found in symbol library '{}'",
-                                unescape_string(&symbol.lib_id.item_name),
-                                unescape_string(lib_name)
-                            )),
-                            Some(_) => None,
+                            None => issue(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
+                            Some(lib) => match lib.symbol(symbol_name) {
+                                None => issue(format!(
+                                    "Symbol '{}' not found in symbol library '{}'",
+                                    unescape_string(symbol_name),
+                                    unescape_string(lib_name)
+                                )),
+                                Some(lib_symbol) if check_mismatch => {
+                                    let mut flattened = mismatch::flatten(lib, lib_symbol);
+                                    flattened.lib_id.lib_nickname = row.nickname.clone();
+                                    let duplicates = !in_schematic.duplicate_pin_numbers_are_jumpers
+                                        && mismatch::has_duplicate_pins(in_schematic);
+                                    (!duplicates && !mismatch::matches(&flattened, in_schematic)).then(|| {
+                                        let message = format!(
+                                            "Symbol '{}' doesn't match copy in library '{}'",
+                                            unescape_string(symbol_name),
+                                            unescape_string(lib_name)
+                                        );
+                                        (ErcCode::LibSymbolMismatch, message)
+                                    })
+                                }
+                                Some(_) => None,
+                            },
                         }
                     }
                 };
-                if let Some(message) = message
-                    && self.enabled(ErcCode::LibSymbolIssues)
+                if let Some((code, message)) = found
+                    && (code == ErcCode::LibSymbolMismatch || self.enabled(code))
                 {
-                    markers.push((ErcItem::new(ErcCode::LibSymbolIssues).item(ItemRef::whole(screen, index)).message(message), symbol.position));
+                    markers.push((ErcItem::new(code).item(ItemRef::whole(screen, index)).message(message), symbol.position));
                 }
             }
             for (item, position) in markers {

@@ -6,6 +6,7 @@ mod geometry;
 pub mod item;
 mod labels;
 mod library;
+mod mismatch;
 mod pins;
 pub mod report;
 pub mod settings;

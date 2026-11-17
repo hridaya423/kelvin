@@ -26,8 +26,9 @@ pub static COMMANDS: &[CommandDef] = &[
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
                       from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
-                      list in the text. On a board, a net name that the board lacks is added. Every uuid must be new \
-                      to the document.",
+                      list in the text. A sheet gives each symbol below it an instance on its new sheet paths, as \
+                      KiCad's sheet dialog does for a file that the schematic already uses. On a board, a net name that \
+                      the board lacks is added. Every uuid must be new to the document.",
         args: &[
             ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
             ArgDef::new("text", ArgKind::Text, "One or more items in KiCad file syntax, such as (wire (pts (xy 0 0) (xy 10 0)) (uuid \"…\")).")
@@ -156,7 +157,14 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     stage(commit, doc, &parsed)?;
     for item in parsed.items {
+        let sheet = match &item {
+            Item::Sch(SchItem::Sheet(sheet)) => Some(sheet.uuid),
+            _ => None,
+        };
         commit.add(doc, item)?;
+        if let Some(sheet) = sheet {
+            sch_create::add_new_symbol_instances(commit, sheet)?;
+        }
     }
     Ok(())
 }

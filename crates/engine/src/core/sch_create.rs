@@ -2,7 +2,8 @@
 // DrawSheet, createNewLabel, createNewSheetPin) and eeschema/tools/sch_line_wire_bus_tool.cpp (startSegments with
 // SCH_SCREEN::GetLine), the SCH_SYMBOL constructor from a library symbol with UpdateFields and SetRef
 // (eeschema/sch_symbol.cpp), LIB_SYMBOL::Flatten (eeschema/lib_symbol.cpp), SCH_EDIT_FRAME::InitSheet
-// (eeschema/sheet.cpp) and SCH_SHEET::AutoplaceFields (eeschema/sch_sheet.cpp).
+// (eeschema/sheet.cpp), SCH_SHEET::AutoplaceFields (eeschema/sch_sheet.cpp) and
+// SCH_SHEET_PATH::AddNewSymbolInstances (eeschema/sch_sheet_path.cpp).
 
 use std::path::{Path, PathBuf};
 
@@ -821,7 +822,59 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for path in sheet_paths(design, doc) {
         sheet.instances.push(SheetInstance { path, page_number: page.clone(), project_name: project_name.clone(), variants: Default::default() });
     }
-    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))
+    let id = sheet.uuid;
+    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
+    add_new_symbol_instances(commit, id)
+}
+
+/// `SCH_SHEET_LIST::AddNewSymbolInstances` for a sheet that a document just got, as `SCH_EDIT_FRAME::ChangeSheetFile`
+/// runs it for a sheet that uses a loaded file: each symbol below the sheet gets an instance on every new sheet path.
+pub(super) fn add_new_symbol_instances(commit: &mut Commit, sheet: Kiid) -> Result<(), CommandError> {
+    let schematic = commit.design().schematic();
+    let project_name = schematic.project_name.clone();
+    let paths: Vec<(KiidPath, usize, usize)> = schematic
+        .hierarchy
+        .iter()
+        .filter_map(|path| path.path.0.iter().position(|&id| id == sheet).map(|at| (path.path.clone(), at, path.screen)))
+        .collect();
+    for (path, at, screen) in paths {
+        let relative = &path.0[at..];
+        let instances: Vec<(Kiid, SymbolInstance)> = commit.design().schematic().screens[screen]
+            .screen
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                SchItem::Symbol(symbol) => Some((symbol.uuid, new_symbol_instance(symbol, &path, relative, &project_name))),
+                _ => None,
+            })
+            .collect();
+        for (id, instance) in instances {
+            commit.modify(DocId::Screen(screen), id, |item| {
+                if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                    symbol.add_hierarchical_reference(instance);
+                }
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn new_symbol_instance(symbol: &Symbol, path: &KiidPath, relative: &[Kiid], project_name: &str) -> SymbolInstance {
+    let mut instance = match symbol.instances.iter().find(|instance| instance.path.0.ends_with(relative)) {
+        Some(found) => SymbolInstance { project_name: project_name.to_string(), ..found.clone() },
+        None => match symbol.instances.first() {
+            Some(first) => first.clone(),
+            None => {
+                let mut instance = SymbolInstance::new(path.clone());
+                instance.reference = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map_or(String::new(), |field| field.text.text.clone());
+                instance.unit = symbol.unit;
+                instance.project_name = project_name.to_string();
+                instance
+            }
+        },
+    };
+    instance.path = path.clone();
+    instance
 }
 
 fn sheet_side(name: &str) -> SheetSide {

@@ -1,20 +1,16 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_align_tool.cpp, with EE_GRID_HELPER::GetItemGrid and GetGridSize
-// (eeschema/tools/ee_grid_helper.cpp) for the default grid settings of common/settings/app_settings.cpp, and
-// GRID_HELPER::computeNearest (common/tool/grid_helper.cpp).
+// Port of KiCad 10.0.8 eeschema/tools/sch_align_tool.cpp.
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
-use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
-use crate::sch::format::mils_to_iu;
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
-use crate::sch::wires;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::sch_edit::{Target, Work, apply, clean_up_selection, grid, move_by, selection};
+use super::sch_edit::{Target, Work, apply, clean_up_selection, move_by, selection};
+use super::sch_grid::{Grid, align, grid_size, item_grid};
 use super::{CommandError, sch_item};
 
 const EDGES: &[&str] = &["left", "center_x", "right", "top", "center_y", "bottom"];
@@ -44,50 +40,6 @@ pub(super) const ITEM_ALIGN: CommandDef = CommandDef {
     run: item_align,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Grid {
-    Current,
-    Connectable,
-    Wires,
-    Text,
-    Graphics,
-}
-
-/// `EE_GRID_HELPER::GetGridSize` with the default overrides of the schematic editor: connectable items and wires
-/// on 50 mils, text on 10 mils, graphics on the current grid.
-fn grid_size(kind: Grid) -> i32 {
-    match kind {
-        Grid::Connectable | Grid::Wires => mils_to_iu(50.0),
-        Grid::Text => mils_to_iu(10.0),
-        Grid::Current | Grid::Graphics => grid(),
-    }
-}
-
-/// `EE_GRID_HELPER::GetItemGrid`. A group takes its members in member order, where KiCad iterates an unordered set.
-fn item_grid(work: &Work, item: &SchItem) -> Grid {
-    match item {
-        SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::NoConnect(_) | SchItem::Label(_) | SchItem::RuleArea(_) => Grid::Connectable,
-        SchItem::Text(_) => Grid::Text,
-        SchItem::Shape(_) | SchItem::TextBox(_) | SchItem::Bitmap(_) => Grid::Graphics,
-        SchItem::Junction(_) | SchItem::BusEntry(_) => Grid::Wires,
-        SchItem::Line(_) if wires::is_connectable(item) => Grid::Wires,
-        SchItem::Line(_) => Grid::Graphics,
-        SchItem::Group(group) => {
-            let members: Vec<SchItem> = group.members.iter().filter_map(|&member| work.get(member)).collect();
-            let Some(first) = members.first() else { return Grid::Current };
-            let mut kind = item_grid(work, first);
-            for member in &members {
-                let member_kind = item_grid(work, member);
-                if grid_size(member_kind) > grid_size(kind) {
-                    kind = member_kind;
-                }
-            }
-            kind
-        }
-        SchItem::Table(_) => Grid::Current,
-    }
-}
-
 /// `SCH_ALIGN_TOOL::adjustDeltaForGrid`: a connectable item lands on the grid point nearest its moved position.
 fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2) -> V2 {
     if delta == V2::ZERO || item_grid(work, item) != Grid::Connectable {
@@ -98,9 +50,7 @@ fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2) -> V2 {
         _ => sch_item::position(item).unwrap_or(V2::ZERO),
     };
     let desired = position + delta;
-    let size = grid_size(Grid::Connectable);
-    let snapped = V2::new(ki_round(f64::from(desired.x) / f64::from(size)) * size, ki_round(f64::from(desired.y) / f64::from(size)) * size);
-    snapped - position
+    align(desired, grid_size(Grid::Connectable), true) - position
 }
 
 fn edge_value(edge: &str, bbox: &Box2I) -> i32 {

@@ -98,7 +98,7 @@ pub(super) const ADD_ARC: CommandDef = CommandDef {
 const COORDS_PADDING: i64 = 20_000_000;
 
 /// The cursor that `GetClampedCoords( ..., COORDS_PADDING )` leaves alone: a point outside it is refused.
-fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
     let limit = i64::from(i32::MAX) - COORDS_PADDING;
     let [x, y] = args.point(name);
     if x.abs() > limit || y.abs() > limit {

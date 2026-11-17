@@ -521,3 +521,29 @@ fn drawing_commands_follow_the_drawing_tool() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn add_text_takes_the_layer_defaults_and_cross_references() {
+    let mut engine = board("text", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let place = |engine: &mut Engine, layer: &str, text: &str| {
+        engine.apply_batch(&[call("board.add_text", json!({ "layer": layer, "at": [1_000_000, 2_000_000], "text": text }))])
+    };
+    let last_text = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Text(text) => text.clone(),
+        other => panic!("not a text: {other:?}"),
+    };
+    place(&mut engine, "F.SilkS", "say \"${R1:VALUE}\" and ${R9:VALUE}").unwrap();
+    let silk = last_text(&engine);
+    assert_eq!(silk.base.text, format!("say {{dblquote}}${{{FOOTPRINT}:VALUE}}{{dblquote}} and ${{R9:VALUE}}"));
+    assert_eq!((silk.base.size, silk.base.stroke_width), (V2::new(1_000_000, 1_000_000), 100_000));
+    assert_eq!((silk.base.bold, silk.base.italic, silk.base.keep_upright, silk.base.mirrored), (false, false, true, false));
+    assert_eq!((silk.base.h_align, silk.base.v_align, silk.base.pos), (crate::pcb::text::HAlign::Left, crate::pcb::text::VAlign::Bottom, V2::new(1_000_000, 2_000_000)));
+    place(&mut engine, "B.Cu", "copper").unwrap();
+    let copper = last_text(&engine);
+    assert_eq!((copper.base.size.x, copper.base.stroke_width, copper.base.bold, copper.base.mirrored), (1_500_000, 300_000, true, true));
+    assert!(place(&mut engine, "F.SilkS", " \n ").is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

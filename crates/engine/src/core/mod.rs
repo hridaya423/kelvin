@@ -11,6 +11,7 @@ mod pcb_net_query;
 mod pcb_create;
 mod pcb_via;
 mod pcb_draw;
+mod pcb_text;
 pub mod pcb_item;
 pub mod pcb_transform;
 pub mod queries;

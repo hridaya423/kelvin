@@ -1,0 +1,257 @@
+// Port of KiCad 10.0.8 eeschema/schematic.cpp (ResolveTextVar), eeschema/sch_sheet.cpp (ResolveTextVar),
+// eeschema/sch_symbol.cpp (ResolveTextVar, GetRef, GetUnitSelection, SubReference) and eeschema/sch_field.cpp
+// (GetShownText): the text a sheet shows on one sheet path.
+
+use std::cell::Cell;
+
+use kelvin_engine::drawing_sheet::{Clock, ProjectVars, TitleBlock};
+use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
+use kelvin_engine::sch::field::{Field, FieldId};
+use kelvin_engine::sch::hierarchy::{Schematic, SheetPath};
+use kelvin_engine::sch::screen::{SchItem, Screen};
+use kelvin_engine::sch::sheet::Sheet;
+use kelvin_engine::sch::symbol::Symbol;
+use kelvin_engine::sch::LibSymbol;
+
+pub struct SheetContext<'a> {
+    pub schematic: &'a Schematic,
+    pub path: &'a SheetPath,
+    pub screen: &'a Screen,
+    /// The sheet item that the path ends with, when the path has a parent.
+    pub sheet: Option<&'a Sheet>,
+    pub sheet_names: Vec<String>,
+    pub project: ProjectVars,
+    pub clock: Clock,
+    pub embedded_font_files: Vec<std::path::PathBuf>,
+}
+
+const MAX_DEPTH: i32 = 10;
+
+impl<'a> SheetContext<'a> {
+    pub fn new(schematic: &'a Schematic, path_index: usize, text_vars: &[(String, String)]) -> SheetContext<'a> {
+        let path = &schematic.hierarchy[path_index];
+        let screen = &schematic.screens[path.screen].screen;
+        let mut sheet = None;
+        let mut sheet_names = Vec::new();
+        if let Some(top) = schematic.top_levels.iter().find(|top| path.path.0.first() == Some(&top.uuid)) {
+            let mut current = top.screen;
+            for uuid in &path.path.0[1..] {
+                let screen = &schematic.screens[current].screen;
+                let Some((k, found)) = screen.sheets().enumerate().find(|(_, s)| s.uuid == *uuid) else { break };
+                sheet_names.push(found.name().to_string());
+                sheet = Some(found);
+                current = schematic.sheet_screens[current][k];
+            }
+        }
+        let project = ProjectVars {
+            name: schematic.project_name.clone(),
+            text_vars: text_vars.iter().cloned().collect(),
+            ..ProjectVars::default()
+        };
+        SheetContext {
+            schematic,
+            path,
+            screen,
+            sheet,
+            sheet_names,
+            project,
+            clock: Clock::utc_now(),
+            embedded_font_files: Vec::new(),
+        }
+    }
+
+    pub fn page_number(&self) -> &str {
+        &self.path.page_number
+    }
+
+    pub fn sheet_count(&self) -> usize {
+        self.schematic.hierarchy.len()
+    }
+
+    /// `SCH_SHEET_PATH::PathHumanReadable`.
+    pub fn path_human_readable(&self) -> String {
+        let mut out = String::from("/");
+        for name in &self.sheet_names {
+            out.push_str(name);
+            out.push('/');
+        }
+        out
+    }
+
+    pub fn file_name(&self) -> String {
+        let file = &self.schematic.screens[self.path.screen].file;
+        file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    pub fn title_block(&self) -> TitleBlock {
+        let block = &self.screen.title_block;
+        TitleBlock {
+            title: block.title.clone(),
+            date: block.date.clone(),
+            revision: block.revision.clone(),
+            company: block.company.clone(),
+            comments: block.comments.clone(),
+        }
+    }
+
+    /// `SCHEMATIC::ResolveTextVar` with the title block and project fallbacks.
+    fn resolve_schematic_var(&self, token: &mut String) -> bool {
+        let value = match token.as_str() {
+            "#" => Some(self.page_number().to_string()),
+            "##" => Some(self.sheet_count().to_string()),
+            "SHEETPATH" => Some(self.path_human_readable()),
+            "SHEETNAME" => Some(self.sheet_names.last().cloned().unwrap_or_default()),
+            "FILENAME" => {
+                let first = self.schematic.top_levels.first().map(|top| &self.schematic.screens[top.screen].file);
+                Some(first.and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            }
+            "PROJECTNAME" => Some(self.schematic.project_name.clone()),
+            "VARIANTNAME" | "VARIANT" | "VARIANT_DESC" => Some(String::new()),
+            _ => None,
+        };
+        if let Some(value) = value {
+            *token = value;
+            return true;
+        }
+        if self.title_block().text_var_resolver(token, &self.project, &self.clock, ExpandFlags::default()) {
+            return true;
+        }
+        self.project.text_var_resolver(token, &self.clock)
+    }
+
+    /// `SCH_SHEET::ResolveTextVar` for the sheet that the path ends with, then the schematic.
+    fn resolve_sheet_var(&self, token: &mut String, depth: i32) -> bool {
+        if let Some(sheet) = self.sheet {
+            for field in &sheet.fields {
+                let name = if field.id.is_mandatory() { field.canonical_name(kelvin_engine::sch::field::FieldParent::Sheet).to_uppercase() } else { field.name.clone() };
+                if *token == name {
+                    *token = self.expand(&field.text.text, None, depth + 1);
+                    return true;
+                }
+            }
+        }
+        self.resolve_schematic_var(token)
+    }
+
+    /// `SCH_SYMBOL::ResolveTextVar`, the cases that need no simulator or connection graph.
+    fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
+        for field in &symbol.fields {
+            let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
+            let text_token: String = field.text.text.replace(' ', "");
+            if text_token.eq_ignore_ascii_case(&format!("${{{name}}}")) {
+                return true;
+            }
+            if token.eq_ignore_ascii_case(&name) {
+                *token = if field.id == FieldId::Reference {
+                    self.reference(symbol, lib, true)
+                } else {
+                    self.field_text(field, Some((symbol, lib)), false, depth + 1)
+                };
+                return true;
+            }
+        }
+        let footprint = || symbol.fields.iter().find(|f| f.id == FieldId::Footprint).map(|f| f.text.text.clone()).unwrap_or_default();
+        let value = match token.as_str() {
+            "SIM.DEVICE" | "SIM.TYPE" | "SIM.PINS" | "SIM.PARAMS" | "SIM.LIBRARY" | "SIM.NAME" => Some(String::new()),
+            "FOOTPRINT_LIBRARY" => Some(footprint().split(':').next().unwrap_or("").to_string()),
+            "FOOTPRINT_NAME" => {
+                let parts: Vec<String> = footprint().split(':').map(str::to_string).collect();
+                Some(if parts.len() > 1 { parts[1].clone() } else { String::new() })
+            }
+            "UNIT" => Some(sub_reference(self.unit_selection(symbol))),
+            "SHORT_REFERENCE" => Some(self.reference(symbol, lib, false)),
+            "SYMBOL_LIBRARY" => Some(symbol.lib_id.lib_nickname.clone()),
+            "SYMBOL_NAME" => Some(symbol.lib_id.item_name.clone()),
+            "DNP" => Some(if symbol.dnp { "DNP".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_BOM" => Some(if symbol.excluded_from_bom { "Excluded from BOM".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_BOARD" => Some(if symbol.excluded_from_board { "Excluded from board".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_SIM" => Some(if symbol.excluded_from_sim { "Excluded from simulation".to_string() } else { String::new() }),
+            _ => None,
+        };
+        if let Some(value) = value {
+            *token = value;
+            return true;
+        }
+        self.resolve_sheet_var(token, depth)
+    }
+
+    /// Text variable expansion for an item, with its parent symbol when it has one.
+    pub fn expand(&self, text: &str, symbol: Option<(&Symbol, Option<&LibSymbol>)>, depth: i32) -> String {
+        if !text.contains("${") || depth > MAX_DEPTH {
+            return text.to_string();
+        }
+        let depth_cell = Cell::new(depth);
+        let resolver = |token: &mut String| -> bool {
+            let depth = depth_cell.get();
+            match symbol {
+                Some((s, lib)) => self.resolve_symbol_var(s, lib, token, depth),
+                None => self.resolve_sheet_var(token, depth),
+            }
+        };
+        let expanded = expand_text_vars(text, Some(&resolver), ExpandFlags::default(), depth);
+        expanded.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{")
+    }
+
+    /// `SCH_SYMBOL::GetUnitSelection`.
+    pub fn unit_selection(&self, symbol: &Symbol) -> i32 {
+        symbol.instance(&self.path.path).map_or(symbol.unit, |instance| instance.unit)
+    }
+
+    /// `SCH_SYMBOL::GetRef`.
+    pub fn reference(&self, symbol: &Symbol, lib: Option<&LibSymbol>, include_unit: bool) -> String {
+        let mut reference = match symbol.instance(&self.path.path) {
+            Some(instance) if !instance.reference.is_empty() => instance.reference.clone(),
+            _ => symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone()).unwrap_or_default(),
+        };
+        if reference.is_empty() {
+            reference = format!("{}?", symbol.prefix);
+        }
+        if include_unit && lib.is_some_and(|l| l.unit_count > 1) {
+            reference.push_str(&sub_reference(self.unit_selection(symbol)));
+        }
+        reference
+    }
+
+    /// `SCH_FIELD::GetShownText` on this sheet path.
+    pub fn field_text(&self, field: &Field, symbol: Option<(&Symbol, Option<&LibSymbol>)>, allow_extra_text: bool, depth: i32) -> String {
+        let mut text = kelvin_engine::font::strings::unescape_string(&field.text.text);
+        if let (Some((s, lib)), FieldId::Reference) = (symbol, field.id) {
+            text = self.reference(s, lib, true);
+        }
+        if field.show_name && allow_extra_text {
+            text = format!("{}: {}", field.display_name(), text);
+        }
+        if text.contains("${") {
+            text = self.expand(&text, symbol, depth);
+        }
+        if field.id == FieldId::SheetFilename && allow_extra_text && !field.show_name {
+            text = format!("File: {text}");
+        }
+        text.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{")
+    }
+
+    pub fn items(&self) -> &'a [SchItem] {
+        &self.screen.items
+    }
+}
+
+/// `SCHEMATIC_SETTINGS::SubReference` with the default settings: no separator, units lettered from `A`.
+pub fn sub_reference(unit: i32) -> String {
+    letter_sub_reference(unit, 'A')
+}
+
+/// `LIB_SYMBOL::LetterSubReference`.
+pub fn letter_sub_reference(unit: i32, first_id: char) -> String {
+    let mut suffix = String::new();
+    let base = 26;
+    let mut unit = unit - 1;
+    loop {
+        let digit = (unit % base) as u8;
+        suffix.insert(0, (first_id as u8 + digit) as char);
+        unit = unit / base - 1;
+        if unit < 0 {
+            break;
+        }
+    }
+    suffix
+}

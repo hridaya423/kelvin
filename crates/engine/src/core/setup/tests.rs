@@ -155,3 +155,21 @@ fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_f
     assert_eq!(undone.diff.modified.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["board.design_settings.rule_severities"]);
     assert_eq!(saved(&mut engine, &pro), before);
 }
+
+/// Each page's own values written back through its command leave the project file byte-identical. Severities are
+/// left out: their map follows the rules of KiCad 10, and these files were written by older versions.
+#[test]
+fn every_page_written_back_unchanged_keeps_the_bytes() {
+    let pages = [("text_variables", "text_variables.set"), ("net_classes", "net_classes.set"), ("constraints", "constraints.set"), ("predefined_sizes", "predefined_sizes.set")];
+    for project in ["pic_programmer", "video", "complex_hierarchy"] {
+        let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
+        for (page, command) in pages {
+            let args = engine.query("setup", &json!({ "page": page })).unwrap();
+            apply(&mut engine, command, args);
+        }
+        engine.save().unwrap();
+        let after = std::fs::read_to_string(&pro).unwrap();
+        let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
+        assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));
+    }
+}

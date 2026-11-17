@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::jobs::{DrillMarks, ExportPcbGerbers, Job, LayerRef, PcbPlot};
+use crate::jobs::{DrillMarks, ExportPcbGerbers, ExportPcbPos, Job, LayerRef, PcbPlot, PosFormat, PosSide};
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
-use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
+use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
@@ -16,6 +16,7 @@ use crate::plot::PlotFormat;
 use crate::project::project_file::ProjectFile;
 
 use super::gerber_jobfile::GerberJobfileWriter;
+use super::gerber_placefile::{place_file_name, PlacefileGerberWriter};
 use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
 use super::params::{PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
@@ -26,6 +27,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
+        Job::ExportPcbPos(job) if job.format == PosFormat::Gerber => job_export_pos_gerber(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -166,6 +168,33 @@ pub fn plot_job_scale_opts(opts: &mut PlotParams, plot: &PcbPlot, scale: f64) {
         DrillMarks::Small => SMALL_DRILL_SHAPE,
         DrillMarks::Full => FULL_DRILL_SHAPE,
     };
+}
+
+/// The Gerber part of `JobExportPos`.
+fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
+    let Some(loaded) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let out_path = output_file_path(&job.base, &loaded.file, "gbr");
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let date = DateTime::now();
+    let mut exporter = PlacefileGerberWriter::new(&loaded.board, &loaded.file.path);
+    exporter.set_variant(&job.variant);
+    for (side, layer, label) in [(PosSide::Front, F_CU, "front"), (PosSide::Back, B_CU, "back")] {
+        if job.side != side && job.side != PosSide::Both {
+            continue;
+        }
+        let mut path = out_path.clone();
+        if job.side == PosSide::Both || !job.naked_filename {
+            path = place_file_name(&out_path, layer);
+        }
+        if exporter.create_place_file(&path, layer, job.gerber_board_edge, job.exclude_dnp, job.exclude_bom, &date).is_none() {
+            return ERR_INVALID_OUTPUT_CONFLICT;
+        }
+        reporter.report(format!("Wrote {label} position data to '{}'.\n", native(&path)), Severity::Action);
+    }
+    OK
 }
 
 /// `JobExportGerbers`.

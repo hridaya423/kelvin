@@ -133,7 +133,7 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
 }
 
 /// The default output path of a single-file job: the board's name with `ext`, relative to the working directory.
-fn output_file_path(base: &JobBase, board_file: &BoardFile, ext: &str) -> PathBuf {
+pub fn output_file_path(base: &JobBase, board_file: &BoardFile, ext: &str) -> PathBuf {
     let mut base = base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.{ext}", board_file.name());
@@ -230,7 +230,7 @@ pub fn native(path: &Path) -> String {
     if cfg!(windows) { text.replace('/', "\\") } else { text.into_owned() }
 }
 
-fn with_name(path: &Path, name: &str) -> PathBuf {
+pub fn with_name(path: &Path, name: &str) -> PathBuf {
     let file = match path.extension() {
         Some(ext) => format!("{name}.{}", ext.to_string_lossy()),
         None => name.to_string(),

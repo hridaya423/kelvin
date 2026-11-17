@@ -4,6 +4,7 @@ pub mod brditems_shapes;
 pub mod brditems_text;
 pub mod dimension_shapes;
 pub mod gerber_jobfile;
+pub mod gerber_placefile;
 pub mod jobs;
 pub mod json;
 pub mod layers;

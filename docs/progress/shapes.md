@@ -20,12 +20,10 @@ Memory rule after the 2026-11-17 crash: `-j 4`, one cargo process at a time, not
 - `SHAPE_LINE_CHAIN::Insert( vertex, arc )` shifts all shape indices, as KiCad's `aVertex == 0` path does. KiCad's loop for `aVertex > 0` is undefined behaviour.
 - `GenerateBBoxCache` takes `&mut self` instead of using `mutable`. `SHAPE_POLY_SET::BuildBBoxCaches` also takes `&mut self`.
 - The dead field `SHAPE_LINE_CHAIN::m_accuracy` and the dead `POINT_INSIDE_TRACKER::m_finished` are not ported.
-- Line chain Clipper paths use `(i64, i64, i64)` tuples (x, y, z). Adapt when the Clipper2 branch merges.
 - `SHAPE_POLY_SET` keeps the triangulation cache and the MMH3 checksum (`geom/mmh3_hash.rs`) as KiCad does. `TRI` is `Tri { a, b, c }` plus a borrowed view `TriRef`, not a parent pointer.
 - Only the default fracture algorithm (`fractureSingleCacheFriendly`, `m_EnableCacheFriendlyFracture = true`) is ported.
 - KiCad's `throw std::out_of_range` becomes `Err(VertexOutOfRange)`.
 - `SHAPE_POLY_SET::RemoveNullSegments` on an empty set returns 0; KiCad dereferences an empty iterator there (undefined behaviour).
-- Clipper-dependent poly set methods that ported code calls are present as `todo!()` stubs in `shape_poly_set/clipper_ops.rs`. They are the single place to fill when Clipper2 lands. Methods that nothing calls yet are not stubbed; they are listed below.
 - The SHAPE hierarchy is `enum Shape` (owned) plus `enum ShapeRef<'a>` (borrowed, with an extra `Tri` variant for poly set triangles). Collision and nearest-point dispatch run on `ShapeRef`, in `shape_collisions.rs` and `shape_nearest_points.rs`. The C++ overload set becomes one named function per pair; `CollCaseReversed` becomes a call with swapped arguments plus MTV negation.
 - `dynamic_cast<const SHAPE_LINE_CHAIN*>` on a `SHAPE_LINE_CHAIN_BASE` is `LineChainBase::as_line_chain()`.
 - `SHAPE_POLY_SET::Collide( SHAPE* )` calls `CacheTriangulation` through a `const_cast`. The port keeps `&self`: when the cached triangulation is stale, it triangulates a clone and drops it afterwards. Results are the same; the cache is not refilled.
@@ -87,16 +85,46 @@ Memory rule after the 2026-11-17 crash: `-j 4`, one cargo process at a time, not
 | thirdparty/rtree/geometry/rtree.h (Insert, Search) | geom/rtree.rs | via split-outline tests |
 | corner_strategy.h | geom/corner_strategy.rs | - |
 | SHAPE_LINE_CHAIN::OffsetLine, Clipper path import and export | geom/shape_poly_set/clipper_ops.rs, shape_line_chain/mod.rs | - (no KiCad test) |
-| seeded randomized cross-checks (not a KiCad port) | geom/tests/test_random_cross_checks.rs | 2 tests × 4000 cases against an f64 brute-force reference; a circle-circle mutation fails it |
+| seeded randomized cross-checks (not a KiCad port) | geom/tests/test_random_cross_checks.rs | 3 tests: collision and poly set distance (4000 cases each) against an f64 brute-force reference; POLY_CONTAINMENT_INDEX against SHAPE_POLY_SET::Contains (1000 polygon pairs × 8 points). A mutation in each target fails its test |
+| corner_operations.h/.cpp: ComputeChamferPoints, ComputeDogbone, GetBisectorOfCornerSegments; SHAPE_POLY_SET chamferFilletPolygon, ChamferPolygon, FilletPolygon, Chamfer, Fillet | geom/corner_operations.rs | test_chamfer.cpp: 5; test_dogbone.cpp: 1; test_fillet.cpp: 2 (4 rows each) |
+| vector_utils.h/.cpp | geom/vector_utils.rs | test_vector_utils.cpp: 4 |
+| oval.h/.cpp: GetOvalKeyPoints | geom/oval.rs | test_oval.cpp: 3 |
+| distribute.h/.cpp | geom/distribute.rs | test_distribute.cpp: 6 |
+| shape_rect.h SetRadius | geom/shape_rect.rs | test_shape_rect_corner.cpp: 1 |
+| ellipse.h/.cpp (double), bezier_curves.h `BEZIER`, `TransformEllipseToBeziers` (double) | geom/ellipse.rs, bezier_curves.rs | test_ellipse_to_bezier.cpp: 1 (5 rows) |
+| vector3.h, matrix3x3.h (the tested operations) | geom/vector3.rs, matrix3x3.rs | test_vector3.cpp: 5; test_matrix3x3.cpp: 3 |
+| test_kimath.cpp | geom/tests/test_kimath.rs | InterceptsPositiveX, InterceptsNegativeX, HASH_128, MMH3 (4) |
+| convex_hull.h/.cpp | geom/convex_hull.rs | - (no KiCad test; 3 unit tests) |
+| intersection.h/.cpp (INTERSECTION_VISITOR), nearest.h/.cpp | geom/intersection.rs, nearest.rs | - (no KiCad test; 4 unit tests) |
+| transform.h/.cpp | geom/transform.rs | - (no KiCad test; 4 unit tests) |
+| poly_containment_index.h | geom/poly_containment_index.rs | - (no KiCad test; seeded cross-check above) |
 
-Gate at commit a04c5d6: 212 tests in `geom` pass, 0 fail, 0 ignored. The whole engine suite also passes.
+Gate at commit 0f84cdd: 259 tests in `geom` pass, 0 fail, 0 ignored. The whole `kelvin-engine` suite passes: 414 library tests plus the integration suites (12, 6, 3), 0 failures. There are no build warnings.
 
 ## Clipper-dependent methods
 
 All filled after the `dev` merge. No `todo!()` remains in `geom`. Not ported: `importPaths` (nothing calls it).
 
+## Decisions after the corner-operations work
+
+- `BEZIER_POLY` is already ported by the font stream as `font/bezier.rs` (`flatten`). It is not duplicated in `geom`. A later cleanup should move it to `geom/bezier_curves.rs`, beside `Bezier` and `transform_ellipse_to_beziers`.
+- `ELLIPSE<int>` and `TransformEllipseToBeziers<int>`: not ported, because nothing calls them yet. `BEZIER::PointAt`: not ported for the same reason. The radius constructor of `ELLIPSE` is the struct literal.
+- VECTOR3 and MATRIX3x3: only the operations their KiCad tests use (cross, dot, `*=`, `/=`, row constructor, matrix × vector, matrix × scalar, equality). Inverse, determinant, transpose, rotation, scale, translation, matrix × matrix and matrix × VECTOR2 wait for their first caller (GAL and view code).
+- vector_utils: `SegIsInDirection`, `GetProjectedPointLengthRatio`, `RoundGrid`, `RoundNW`, `RoundSE` are not ported. No kimath code or test calls them.
+- oval: `ConvertToChain` is not ported. No kimath code or test calls it.
+- convex_hull: the two-argument `BuildConvexHull( result, SHAPE_POLY_SET )` overload is `build_convex_hull_of_poly_set( result, polys, V2(0, 0), ANGLE_0 )`.
+- TRANSFORM: the mutable global `DefaultTransform` is not ported (no global state); eeschema code passes it explicitly when it is ported. `std::hash<TRANSFORM>` is not ported (nothing hashes one yet).
+- POLY_CONTAINMENT_INDEX: KiCad's stack-or-heap crossing buffer is a `Vec`. The RTree is the `RTree<usize, i32>` configuration (double volume), as `RTree<intptr_t, int, 2, double>` is in KiCad.
+- test_kimath: `TestCalcArcCenter3Pts` has an empty case list in KiCad (its cases are commented out as failing), so there is nothing to port. The MMH3 test uses a seeded LCG in place of `rand()`, and a Rust copy of the reference MurmurHash3_x64_128.
+
+## Kept KiCad behaviour found in this pass
+
+- `TRANSFORM::MapAngles` swaps when `residualError > 0.1° || residualError < epsilon.Invert().Normalize()`. The right side is `< 359.9°`, so the swap happens for every residual in [0°, 359.9°), a zero residual included. Under the identity transform, 10°..20° comes back swapped as -340°..10°, and `true` is returned. The port keeps this, and `test_transform.rs` pins it. The KiCad callers were not checked, because a full-tree search timed out on the loaded disk. Check eeschema's callers before relying on the result.
+
 ## Remaining
 
-- Port tests: test_shape_rect_corner, test_kimath, test_vector_utils, test_vector3, test_matrix3x3, test_distribute, test_ellipse_to_bezier.
-- Port corner_operations (test_chamfer, test_fillet, test_dogbone; with SHAPE_POLY_SET::chamferFilletPolygon, Chamfer, Fillet, ChamferPolygon, FilletPolygon), oval (test_oval), convex_hull, intersection, nearest.
-- Port vector3, matrix3x3, transform.cpp, bezier_curves.cpp, ellipse, distribute.
+- shape_index.h, shape_index_list.h: their only consumers are in the PNS router, which is not ported, and `SHAPE_INDEX` needs the RTree `Remove` and `RemoveAll` paths, which `geom/rtree.rs` does not have. Port them with the router.
+- shape_file_io.h/.cpp: debug dump I/O for the router. Nothing in Kelvin reads or writes that format.
+- md5_hash.h/.cpp: not geometry; port it with its first caller.
+- vector2wx.h: wxWidgets conversions; Kelvin has no wx.
+- Merge `geom/stl_sort.rs` and `geom/clipper/msvc_sort.rs`, and move `font/bezier.rs` into `geom`, in a cross-stream cleanup.

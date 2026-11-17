@@ -16,7 +16,7 @@ pub struct QueryDef {
     pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
 }
 
-/// The kinds of schematic and board item, each once.
+/// The kinds of schematic and board item and of library footprint child, each once.
 pub const ITEM_KINDS: &[&str] = &[
     "symbol",
     "sheet",
@@ -57,6 +57,16 @@ pub const ITEM_KINDS: &[&str] = &[
     "via",
     "zone",
     "generated",
+    "property",
+    "pad",
+    "fp_line",
+    "fp_rect",
+    "fp_arc",
+    "fp_circle",
+    "fp_poly",
+    "fp_curve",
+    "fp_text",
+    "fp_text_box",
 ];
 
 pub static QUERIES: &[QueryDef] = &[

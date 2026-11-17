@@ -45,6 +45,9 @@ pub enum Child<'a> {
     Group(&'a Group),
 }
 
+/// The kinds of `child_kind` that no board item has.
+pub const CHILD_KINDS: &[&str] = &["property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box"];
+
 /// The footprint file token of a child.
 pub fn child_kind(child: Child) -> &'static str {
     match child {

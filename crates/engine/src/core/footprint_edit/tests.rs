@@ -91,7 +91,7 @@ fn library_operations_write_only_on_save() {
     let new = footprint(&engine, "Test:C");
     assert_eq!((new.reference(), new.value(), new.attributes), ("REF**", "C", crate::pcb::footprint::FP_SMD));
     apply(&mut engine, "footprint.rename", json!({ "footprint": "Test:R", "name": "R2" }));
-    assert!(refused(&mut engine, "footprint.new", json!({ "library": "Test", "name": "" })).contains("Footprint must have a name."));
+    assert!(refused(&mut engine, "footprint.rename", json!({ "footprint": "Test:R2", "name": "" })).contains("Footprint must have a name."));
     apply(&mut engine, "footprint.duplicate", json!({ "footprint": "Test:R2" }));
     engine.save().unwrap();
     let mut files: Vec<String> = std::fs::read_dir(&library).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();

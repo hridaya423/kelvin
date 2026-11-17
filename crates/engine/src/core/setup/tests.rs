@@ -156,8 +156,9 @@ fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_f
     assert_eq!(saved(&mut engine, &pro), before);
 }
 
-/// Each page's own values written back through its command leave the project file byte-identical. Severities are
-/// left out: their map follows the rules of KiCad 10, and these files were written by older versions.
+/// Each page's own values written back through its command leave the project file byte-identical, except the leading
+/// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
+/// their map follows the rules of KiCad 10, and these files were written by older versions.
 #[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
     let pages = [("text_variables", "text_variables.set"), ("net_classes", "net_classes.set"), ("constraints", "constraints.set"), ("predefined_sizes", "predefined_sizes.set")];
@@ -169,7 +170,20 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         }
         engine.save().unwrap();
         let after = std::fs::read_to_string(&pro).unwrap();
-        let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
-        assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));
+        let mut expected: Value = serde_json::from_str(&before).unwrap();
+        let sizes = &mut expected["board"]["design_settings"];
+        let lead = |list: &mut Value, zero: Value| match list.as_array_mut() {
+            Some(entries) if !entries.is_empty() => entries[0] = zero,
+            _ => *list = json!([zero]),
+        };
+        lead(&mut sizes["track_widths"], json!(0.0));
+        lead(&mut sizes["via_dimensions"], json!({ "diameter": 0.0, "drill": 0.0 }));
+        lead(&mut sizes["diff_pair_dimensions"], json!({ "gap": 0.0, "via_gap": 0.0, "width": 0.0 }));
+        if expected == serde_json::from_str::<Value>(&before).unwrap() {
+            let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
+            assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));
+        } else {
+            assert_eq!(serde_json::from_str::<Value>(&after).unwrap(), expected, "{project}: only the leading \"use netclass\" entries change");
+        }
     }
 }

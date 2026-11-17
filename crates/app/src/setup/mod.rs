@@ -233,7 +233,8 @@ impl State {
             Ok(applied) => {
                 self.setup = None;
                 let sections = applied.diff.modified.len();
-                self.toast(label, format!("{sections} settings sections changed."), true);
+                let noun = if sections == 1 { "section" } else { "sections" };
+                self.toast(label, format!("{sections} settings {noun} changed."), true);
                 self.refresh(false);
             }
             Err(error) => {

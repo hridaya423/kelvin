@@ -695,6 +695,7 @@ impl Sweep<'_> {
             if reg == NONE {
                 break;
             }
+            debug_assert!(self.reg(reg).sentinel || self.reg(reg).fix_upper_edge);
             self.delete_region(reg);
         }
     }

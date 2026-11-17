@@ -279,11 +279,11 @@ impl VertexSet {
         area_of(p, q, r)
     }
 
-    fn same_point(&self, a: usize, b: Option<usize>) -> bool {
+    pub fn same_point(&self, a: usize, b: Option<usize>) -> bool {
         b.is_some_and(|b| self.same(a, b))
     }
 
-    fn get_next_outline_vertex(&self, pt: usize) -> usize {
+    pub fn get_next_outline_vertex(&self, pt: usize) -> usize {
         let v = &self.vertices[pt];
         let pt_next = self.next(pt);
         let flat = v.y == self.vertices[pt_next].y;
@@ -304,7 +304,7 @@ impl VertexSet {
         pt_next
     }
 
-    fn get_prev_outline_vertex(&self, pt: usize) -> usize {
+    pub fn get_prev_outline_vertex(&self, pt: usize) -> usize {
         let v = &self.vertices[pt];
         let flat = v.y == self.vertices[self.prev(pt)].y;
         if let Some(nz) = v.next_z

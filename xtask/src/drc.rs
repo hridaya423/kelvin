@@ -12,6 +12,9 @@ use super::connectivity::{anchors, end_match, Match, Ours, Theirs};
 
 const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parity"];
 
+/// The types whose item order KiCad takes from a hash set of item pointers.
+const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -26,7 +29,7 @@ fn stored_uuids(source: &str) -> HashSet<&str> {
 /// description, position and uuid. A uuid that is random per load is left out.
 fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
-    let items: Vec<Value> = marker["items"]
+    let mut items: Vec<Value> = marker["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -39,6 +42,9 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
             serde_json::json!([description, item["pos"]["x"], item["pos"]["y"], uuid])
         })
         .collect();
+    if HASH_ORDERED_ITEMS.contains(&ty.as_str()) {
+        items.sort_by_key(Value::to_string);
+    }
     let key = serde_json::json!([
         ty,
         marker["severity"],

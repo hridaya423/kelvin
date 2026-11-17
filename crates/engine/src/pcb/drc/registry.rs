@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, text_dims, text_mirroring, track_angle,
+    annular_width, connection_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, text_dims, text_mirroring, track_angle,
     track_segment_length, track_width, via_diameter,
 };
 
@@ -26,7 +26,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         run: Some(connectivity::run),
         codes: &[DanglingTrack, DanglingVia, TrackOnPostMachinedLayer, TrackNotCenteredOnVia, IsolatedCopper, UnconnectedItems],
     },
-    ProviderEntry { name: "connection_width", run: None, codes: &[ConnectionWidth] },
+    ProviderEntry { name: "connection_width", run: Some(connection_width::run), codes: &[ConnectionWidth] },
     ProviderEntry {
         name: "copper_clearance",
         run: None,

@@ -95,7 +95,6 @@ pub fn run(run: &mut DrcRun) -> bool {
             Lookup::NotEnabled => format!("The footprint library '{}' is not enabled in the current configuration", unescape_string(lib_name)),
             Lookup::Loaded(dir) => {
                 if dir.join(format!("{fp_name}.kicad_mod")).is_file() {
-                    eprintln!("LIBRARY PARITY REACHED {}", dir.display());
                     continue;
                 }
                 format!("Footprint '{fp_name}' not found in library '{lib_name}'")

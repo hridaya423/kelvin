@@ -3,6 +3,7 @@
 pub mod annular_width;
 pub mod cache;
 pub mod code;
+pub mod connection_width;
 pub mod connectivity;
 pub mod describe;
 pub mod disallow;

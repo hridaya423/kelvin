@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp (the schematic subset),
+// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp and include/render_settings.h (the schematic subset),
 // eeschema/schematic_settings.cpp (the drawing values a painter reads) and the eeschema appearance and selection
 // settings that eeschema/sch_painter.cpp reads through eeconfig().
 
@@ -222,6 +222,7 @@ impl SchRenderSettings {
     }
 
     pub fn layer_color(&self, layer: i32) -> Color4d {
+        let layer = if layer == LAYER_INTERSHEET_REFS { LAYER_GLOBLABEL } else { layer };
         self.layer_colors.get(&layer).cloned().unwrap_or(Color4d::WHITE)
     }
 

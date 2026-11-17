@@ -17,3 +17,4 @@ kelvin-engine.workspace = true
 kelvin-render.workspace = true
 rune = { workspace = true, features = ["tooling"] }
 wgpu.workspace = true
+bytemuck.workspace = true

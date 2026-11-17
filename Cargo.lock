@@ -1398,6 +1398,7 @@ dependencies = [
 name = "kelvin-app"
 version = "0.0.0"
 dependencies = [
+ "bytemuck",
  "kelvin-engine",
  "kelvin-render",
  "rune",

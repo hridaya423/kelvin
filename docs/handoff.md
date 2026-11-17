@@ -26,7 +26,7 @@ Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, 
 
 At 00:15 on 2026-11-17 the machine reached its memory commit limit (141 GB) and six streams died with exit code 3221226505. The cause: thirteen streams, plus workloads that are not ours and must not be touched: a `text-to-cad` engine daemon with 35 Python workers (31 GB), a WSL virtual machine (31 GB), a QEMU machine (7 GB), and jobs of the user's `perry-desktop` project. The page file is on drive C, which has 0.2 GB free, so the limit cannot rise without the user.
 
-At 00:45 drive C had 20 MB free, which endangers every job on the machine. The orchestrator turned hibernation off (`powercfg /h off`): this is a desktop without a battery, the command deletes no data, and it freed the 25.5 GB hibernation file. The page file can now grow into that space. **The user must be told, and can revert it with `powercfg /h on`.** Do not make any other change to the system's configuration.
+Soon after, drive C had 20 MB free, which endangers every job on the machine. The orchestrator turned hibernation off (`powercfg /h off`): this is a desktop without a battery, the command deletes no data, and it freed the 25.5 GB hibernation file. The page file can now grow into that space. **The user must be told, and can revert it with `powercfg /h on`.** Do not make any other change to the system's configuration.
 
 Rules since then:
 
@@ -35,7 +35,7 @@ Rules since then:
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.
 
-Stream state at 01:05: alive: sch-io, clipper, project-io, font, shell, gerber, and the restarted pcb-io, shapes, canvas; dead and waiting for a free slot: calc, specctra (resume each with `t3_thread_send`, `mode: "auto"`, to its child thread); finished and merged into `dev`: parity (`docs/parity.md`, 2,299 features) and libeval (19 tests pass; 54 of 54 corpus rule files parse; the board-specific resolver remains for the drc stream, see `docs/progress/libeval.md`).
+Stream state at 00:35 on 2026-11-17 (commit 114 of 141 GB, drive C 25 GB free): alive and committing: sch-io, clipper, project-io, font, shell, gerber, and the restarted pcb-io, shapes, canvas; dead and waiting for a free slot: calc, specctra (resume each with `t3_thread_send`, `mode: "auto"`, to its child thread, when one of the nine finishes); finished and merged into `dev`: parity (`docs/parity.md`, 2,299 features) and libeval (19 tests pass; 54 of 54 corpus rule files parse; the board-specific resolver remains for the drc stream, see `docs/progress/libeval.md`).
 
 ## Roadmap
 
@@ -95,6 +95,8 @@ After both pcb-io and sch-io are merged, start a small follow-up stream that mov
 | editors | pcb-edit, sch-edit | Symbol editor, footprint editor, library browser with search and previews |
 
 ### Wave 5 (not launched)
+
+Unassigned parity rows: `docs/parity/14-unassigned.md` lists 639 features that no roadmap row names. Decision of 2026-11-17: each row belongs to the stream in its "Nearest stream" column (pcb-edit 119, sch-edit 103, project-io 58, editors 48, cli-mcp 47, shell 43, drc 36, app-wire 30, fab 28, and smaller counts). The brief of each stream from wave 2 on tells the child to read its rows in that file and to port them. About 40 rows carry a theme and no stream (dialogs, preferences, setup panels, printing, version control, jobsets); they form one wave 5 stream, `dialogs`.
 
 3D viewer, STEP export, SPICE through ngspice, importers (Eagle, Altium, EasyEDA), Gerber viewer UI, calculators, drawing-sheet editor, compatibility with KiCad's IPC API. Order by user value. Track each KiCad feature in `docs/parity.md`.
 

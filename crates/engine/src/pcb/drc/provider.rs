@@ -18,7 +18,8 @@ use super::super::item::{
     Drawing, PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T,
     PCB_TARGET_T, PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
-use super::super::layer::{Lset, PcbLayerId};
+use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
 use super::code::DrcCode;
 use super::engine::{Constraint, DrcEngine};
@@ -26,6 +27,8 @@ use super::report::{MarkerLayer, Violation, ViolatingRule};
 
 /// `unityScale`.
 const UNITY_SCALE: IuScale = IuScale::new(1.0);
+
+pub const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
 
 /// What `DRC_ENGINE::RunTests` takes besides the board: the user units, `aReportAllTrackErrors` and
 /// `aTestFootprints`.
@@ -71,6 +74,15 @@ pub fn format_s(format: &str, args: &[&str]) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// `LSET::ExtractLayer`: the one layer of the set, `UNSELECTED_LAYER` for none, `UNDEFINED_LAYER` for more.
+pub fn extract_layer(layers: Lset) -> PcbLayerId {
+    match layers.count() {
+        0 => UNSELECTED_LAYER,
+        1 => layers.first(),
+        _ => UNDEFINED_LAYER,
+    }
 }
 
 /// The connectivity name of a board-connected item.
@@ -170,6 +182,15 @@ impl<'a> DrcRun<'a> {
     /// `isInvisibleText`.
     pub fn is_invisible_text(&self, item: ItemId) -> bool {
         matches!(item.view(self.board.board), ItemRef::PcbField(field) if !field.text.base.visible)
+    }
+
+    /// `PCB_VIA::GetDrillValue`: the via's drill, else the drill of its net class.
+    pub fn via_drill_value(&self, via: &Via, item: ItemId) -> i32 {
+        if via.padstack.drill.size.x > 0 {
+            return via.padstack.drill.size.x;
+        }
+        let netclass = self.board.effective_net_class(item);
+        if via.via_type == ViaType::Micro { netclass.uvia_drill.get() } else { netclass.via_drill.get() }
     }
 
     /// `forEachGeometryItem`: the items of `types` (all types when empty) on `layers`, in board order. `func` returns

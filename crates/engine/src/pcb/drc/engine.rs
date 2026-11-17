@@ -353,6 +353,11 @@ impl DrcEngine {
         self.error_limits.borrow()[code as usize] <= 0
     }
 
+    /// `DRC_RULE::m_ImplicitItem` of an implicit keepout rule: its rule area.
+    pub fn implicit_keepout(&self, rule: usize) -> Option<ItemId> {
+        self.keepout_zones.get(&rule).copied()
+    }
+
     /// The limit step of `DRC_ENGINE::ReportViolation`: false when the code has used its limit, else the limit
     /// drops by one.
     pub fn take_error_slot(&self, code: DrcCode) -> bool {

@@ -77,16 +77,6 @@ fn check_pad_hole(run: &mut DrcRun, item: ItemId) {
     run.report_violation(violation);
 }
 
-/// `PCB_VIA::GetDrillValue`: the via's drill, else the drill of its net class.
-fn via_drill_value(run: &DrcRun, item: ItemId) -> i32 {
-    let ItemRef::Via(via) = item.view(run.board.board) else { unreachable!("a via item is a via") };
-    if via.padstack.drill.size.x > 0 {
-        return via.padstack.drill.size.x;
-    }
-    let netclass = run.board.effective_net_class(item);
-    if via.via_type == ViaType::Micro { netclass.uvia_drill() } else { netclass.via_drill() }
-}
-
 fn check_via_hole(run: &mut DrcRun, item: ItemId, exceed_micro: bool, exceed_std: bool) {
     let ItemRef::Via(via) = item.view(run.board.board) else { unreachable!("a via item is a via") };
     let code = if via.via_type == ViaType::Micro {
@@ -101,7 +91,7 @@ fn check_via_hole(run: &mut DrcRun, item: ItemId, exceed_micro: bool, exceed_std
         DrcCode::DrillOutOfRange
     };
     let constraint = run.engine.eval_rules(run.board, DrcConstraintType::HoleSize, Some(item), None, UNDEFINED_LAYER);
-    let drill = via_drill_value(run, item);
+    let drill = run.via_drill_value(via, item);
     if constraint.severity(run.engine) == Severity::Ignore {
         return;
     }

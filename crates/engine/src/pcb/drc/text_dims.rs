@@ -18,10 +18,10 @@ use super::code::DrcCode;
 use super::describe::item_position;
 use super::provider::DrcRun;
 
-const ITEM_TYPES: [i32; 5] = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLECELL_T, PCB_DIMENSION_T];
+pub const ITEM_TYPES: [i32; 5] = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLECELL_T, PCB_DIMENSION_T];
 
 /// The `EDA_TEXT` of a text item, as a `PCB_TEXT` for `GetShownText`.
-fn text_of(board: &Board, item: ItemId) -> Option<Text> {
+pub fn text_of(board: &Board, item: ItemId) -> Option<Text> {
     let layer = item.layer(board);
     let wrap = |base: &EdaText| Text { base: base.clone(), layer, knockout: false, locked: false, uuid: item.uuid(board) };
     match item.view(board) {

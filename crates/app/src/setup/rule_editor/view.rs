@@ -298,14 +298,17 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
     if let Some(placeholder) = placeholder {
         line = line.child(
             TextInput::new(&r.value)
-                .width(Some(180.0))
+                .width(None)
                 .placeholder(placeholder)
                 .label(r.kind.label())
                 .disabled(d.read_only)
                 .on_edit(move |s: &mut State| &mut draft_mut(s).rows[index].value)
                 .on_change(|s: &mut State, _| edited(s))
                 .build(k)
-                .key(format!("rule-cond-value-{index}")),
+                .key(format!("rule-cond-value-{index}"))
+                .grow(1.0)
+                .min_w(64.0)
+                .max_w(240.0),
         );
     }
     if d.rows.len() > 1 && !d.read_only {
@@ -356,21 +359,23 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
     let c = &s.theme.c;
     let k = &e.kit;
     let name = TextInput::new(&d.name)
-        .width(Some(320.0))
+        .width(None)
         .label("Name")
         .disabled(d.read_only)
         .on_edit(|s: &mut State| &mut draft_mut(s).name)
         .on_change(|s: &mut State, _| edited(s))
         .build(k)
-        .key("rule-name");
+        .key("rule-name")
+        .max_w(320.0);
     let comment = TextInput::new(&d.comment)
-        .width(Some(480.0))
+        .width(None)
         .label("Comment")
         .disabled(d.read_only)
         .on_edit(|s: &mut State| &mut draft_mut(s).comment)
         .on_change(|s: &mut State, _| edited(s))
         .build(k)
-        .key("rule-comment");
+        .key("rule-comment")
+        .max_w(480.0);
     let custom = d.panel == ConstraintName::CustomRule || d.read_only;
     let read_only = d.read_only.then(|| {
         text("KiCad's rule editor has no panel for this rule. Kelvin shows the rule as the file holds it and saves it unchanged.")
@@ -551,6 +556,7 @@ fn footer(s: &State, e: &RuleEditor) -> El {
     let k = &e.kit;
     let message = match (&e.fault, e.merged.first()) {
         (Some(fault), _) => Some((c.error, fault.trim_end().to_string())),
+        (None, _) if e.note.is_some() => e.note.clone().map(|note| (c.accent, note)),
         (None, Some(name)) => Some((
             c.warning,
             if e.merged.len() == 1 {

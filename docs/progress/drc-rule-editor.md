@@ -101,6 +101,18 @@ Entry point: the palette command "DRC Rule Editor" (board scope) runs `State::op
 
 Shell edits (append-only): `pub(crate)` on the `chrome` and `icons` modules and on `State::refresh` and `State::toast`; `List::RuleEditor`; the `rule_editor` field of `State`; `on_key` passes keys to the dialog while it is open; the dialog child of `view`; `Action::DrcRuleEditor` with its keymap row; the `ADD` and `REMOVE` glyphs (the same lines as setup-panels); the scenes; `Document::dirty` also reads `Engine::drc_rules_modified`. The `kit` function in `rule_editor/mod.rs` is a copy of the one in setup-panels' `setup/mod.rs`; after both merge, one of them goes.
 
+## Slice 2 gate (head e3a8ce2)
+
+`cargo xtask rule-editor` (run the binary with `KELVIN_REF=D:/kelvin/ref`) has a third pass, "Kelvin, as loaded": the text that Kelvin's dialog writes after it opens the file and saves (`RuleTree` in `Mode::Kelvin`).
+
+| Pass | Same meaning | Different |
+| --- | --- | --- |
+| KiCad, as loaded | 50 | 4 (unchanged) |
+| KiCad, every rule edited | 43 | 11 (unchanged) |
+| Kelvin, as loaded | 53 | 1 |
+
+The one Kelvin difference is `issue20480`: the two `mains1` rules have one condition, and the saver writes them as one rule with both constraints. The dialog's footer names them before the save. `hole_size` (`issue6879`, `issue6945`) and the second `CASE_7` (`length_calculations`) keep their meaning.
+
 ## Slice 2 decisions (Kelvin differs from KiCad where the engine does better without a change of file meaning)
 
 - **Rules in the engine.** KiCad's dialog writes the `.kicad_dru` file on each Save. Kelvin's Save is the transaction `drc_rules.set` ("Edit design rules", human author): it is undoable, the title bar shows the board as modified, and `Engine::save` (ctrl+S) writes the file, or deletes it when the text is gone. A toast says that the file changes on save.

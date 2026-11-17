@@ -40,6 +40,7 @@ pub struct RuleEditor {
     pub drafts: BTreeMap<usize, Draft>,
     pub filter: TextEdit,
     pub fault: Option<String>,
+    pub note: Option<String>,
     pub prompt: Option<Prompt>,
     pub menu: Option<String>,
     pub merged: Vec<String>,
@@ -81,6 +82,7 @@ pub fn draft_mut(s: &mut State) -> &mut Draft {
 pub fn edited(s: &mut State) {
     let e = editor(s);
     e.fault = None;
+    e.note = None;
     if let Some(Target::Rule(id)) = e.selected
         && let Some(draft) = e.drafts.get_mut(&id)
     {
@@ -148,6 +150,7 @@ impl State {
             drafts: BTreeMap::new(),
             filter: TextEdit::new(""),
             fault: None,
+            note: None,
             prompt: None,
             menu: None,
             merged: Vec::new(),
@@ -264,8 +267,8 @@ impl State {
             Ok(applied) if applied.diff.is_empty() => {}
             Ok(_) => {
                 self.refresh(false);
-                let file = editor(self).file.clone();
-                self.toast(LABEL, format!("{file} changes when you save."), true);
+                let e = editor(self);
+                e.note = Some(format!("Rules saved. {} changes when you save the board.", e.file));
             }
             Err(error) => editor(self).fault = Some(error.error.to_string()),
         }
@@ -316,7 +319,9 @@ impl State {
         }
         e.tree = tree;
         self.write_rules();
-        self.rule_editor = None;
+        if let Some(note) = self.rule_editor.take().and_then(|e| e.note) {
+            self.toast(LABEL, note, false);
+        }
     }
 }
 

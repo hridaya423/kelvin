@@ -633,7 +633,6 @@ fn transform_shallow_arc_to_polygon() {
 }
 
 #[test]
-#[ignore = "the arc is an effective line, so TransformOvalToPolygon runs BooleanIntersection, which waits for the Clipper2 port"]
 fn transform_very_shallow_arc_to_polygon() {
     let buffer = transform_arc(V2::new(0, 0), V2::new(25000000, 1), V2::new(50000000, 0), 250000);
     assert!(buffer.outline_count() >= 1);

@@ -1,0 +1,221 @@
+// Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (outline splitting before Simplify and triangulation).
+
+use super::ShapePolySet;
+use crate::geom::rtree::RTree;
+use crate::geom::seg::Seg;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::stl_sort;
+
+fn ring(outline: &ShapeLineChain, start: usize, size: usize) -> ShapeLineChain {
+    let count = outline.point_count() as usize;
+    let mut chain = ShapeLineChain::new();
+    chain.reserve_points(size);
+    for i in 0..size {
+        chain.append(outline.cpoint(((start + i) % count) as i32), false);
+    }
+    chain.set_closed(true);
+    chain
+}
+
+struct RingAreas<'a> {
+    outline: &'a ShapeLineChain,
+    count: usize,
+    prefix: Vec<f64>,
+}
+
+impl RingAreas<'_> {
+    fn ring_term(&mut self, from: usize, to: usize) -> f64 {
+        let count = self.count;
+        if self.prefix.is_empty() {
+            self.prefix = vec![0.0; count + 1];
+            for ii in 0..count {
+                let a = self.outline.cpoint(ii as i32);
+                let b = self.outline.cpoint(((ii + 1) % count) as i32);
+                self.prefix[ii + 1] = self.prefix[ii] + (a.x as f64 + b.x as f64) * (a.y as f64 - b.y as f64);
+            }
+        }
+        let term = if from <= to {
+            self.prefix[to] - self.prefix[from]
+        } else {
+            self.prefix[count] - self.prefix[from] + self.prefix[to]
+        };
+        let last = self.outline.cpoint(to as i32);
+        let first = self.outline.cpoint(from as i32);
+        term + (last.x as f64 + first.x as f64) * (last.y as f64 - first.y as f64)
+    }
+
+    fn ring_size(&self, from: usize, to: usize) -> usize {
+        if from <= to { to - from + 1 } else { self.count - from + to + 1 }
+    }
+
+    fn splittable(&mut self, vert_idx: usize, seg_idx: usize) -> bool {
+        let start = (seg_idx + 1) % self.count;
+        if self.ring_size(start, vert_idx) < 3 || self.ring_size(vert_idx, seg_idx) < 3 {
+            return false;
+        }
+        let sign = self.ring_term(0, self.count - 1) > 0.0;
+        let term1 = self.ring_term(start, vert_idx);
+        let term2 = self.ring_term(vert_idx, seg_idx);
+        term1 != 0.0 && term2 != 0.0 && (term1 > 0.0) == sign && (term2 > 0.0) == sign
+    }
+
+    fn is_pinch(&mut self, vert_idx: usize, seg_idx: usize) -> bool {
+        let pt = self.outline.cpoint(vert_idx as i32);
+        let a = self.outline.cpoint(seg_idx as i32);
+        let b = self.outline.cpoint(((seg_idx + 1) % self.count) as i32);
+        pt != a && pt != b && Seg::new(a, b).squared_distance(pt) == 0 && self.splittable(vert_idx, seg_idx)
+    }
+}
+
+const RTREE_THRESHOLD: usize = 32;
+
+fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
+    let count = outline.point_count() as usize;
+    let mut areas = RingAreas { outline, count, prefix: Vec::new() };
+    if count < RTREE_THRESHOLD {
+        for vert_idx in 0..count {
+            let prev_seg = (vert_idx + count - 1) % count;
+            for seg_idx in 0..count {
+                if seg_idx == prev_seg || seg_idx == vert_idx {
+                    continue;
+                }
+                if areas.is_pinch(vert_idx, seg_idx) {
+                    return Some((seg_idx, vert_idx));
+                }
+            }
+        }
+        return None;
+    }
+    let mut rtree: RTree<usize, i32> = RTree::new();
+    for i in 0..count {
+        let a = outline.cpoint(i as i32);
+        let b = outline.cpoint(((i + 1) % count) as i32);
+        rtree.insert([a.x.min(b.x), a.y.min(b.y)], [a.x.max(b.x), a.y.max(b.y)], i);
+    }
+    for vert_idx in 0..count {
+        let pt = outline.cpoint(vert_idx as i32);
+        let prev_seg = (vert_idx + count - 1) % count;
+        let mut found = None;
+        rtree.search([pt.x, pt.y], [pt.x, pt.y], |seg_idx| {
+            if seg_idx == prev_seg || seg_idx == vert_idx {
+                return true;
+            }
+            if areas.is_pinch(vert_idx, seg_idx) {
+                found = Some((seg_idx, vert_idx));
+                return false;
+            }
+            true
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+impl ShapePolySet {
+    fn is_exterior_waist(&self, seg_a: &Seg, seg_b: &Seg) -> bool {
+        let da = seg_a.b - seg_a.a;
+        let axis = if da.x.wrapping_abs() >= da.y.wrapping_abs() { 0 } else { 1 };
+        let mut pts = [seg_a.a, seg_a.b, seg_b.a, seg_b.b];
+        stl_sort::sort_by(&mut pts, |p, q| {
+            if axis == 0 { p.x < q.x || (p.x == q.x && p.y < q.y) } else { p.y < q.y || (p.y == q.y && p.x < q.x) }
+        });
+        let s = pts[1];
+        let e = pts[2];
+        let midpoint = (s + e) / 2.0;
+        let seg_dir = e - s;
+        if seg_dir.euclidean_norm() > 25 {
+            let perp = seg_dir.perpendicular().resize(10);
+            let side1 = self.point_inside(midpoint + perp, 0, false);
+            let side2 = self.point_inside(midpoint - perp, 0, false);
+            if !side1 && !side2 {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn find_exterior_waist(&self, outline: &ShapeLineChain) -> Option<(usize, usize)> {
+        let count = outline.point_count() as usize;
+        let mut rtree: RTree<usize, i64> = RTree::new();
+        let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
+        for i in 0..count {
+            let (a, b) = seg_at(i);
+            rtree.insert([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], i);
+        }
+        for i in 0..count {
+            let (a, b) = seg_at(i);
+            let seg = Seg::new(a, b);
+            let mut found = None;
+            rtree.search([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], |j| {
+                if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
+                    return true;
+                }
+                let (oa, ob) = seg_at(j);
+                let other = Seg::new(oa, ob);
+                if (oa == a && ob == b) || (oa == b && ob == a) {
+                    return true;
+                }
+                if seg.approx_collinear(&other, 10) && self.is_exterior_waist(&seg, &other) {
+                    found = Some((i, j));
+                    return false;
+                }
+                true
+            });
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+
+    pub(super) fn split_collinear_outlines(&mut self) {
+        let mut poly_idx = 0;
+        while poly_idx < self.polys.len() {
+            loop {
+                let outline = &self.polys[poly_idx][0];
+                let Some((seg_a, seg_b)) = self.find_exterior_waist(outline) else {
+                    break;
+                };
+                let count = outline.point_count() as usize;
+                let a0 = seg_a;
+                let a1 = (seg_a + 1) % count;
+                let b0 = seg_b;
+                let b1 = (seg_b + 1) % count;
+                let size1 = if a1 <= b0 { b0 - a1 + 1 } else { count - a1 + b0 + 1 };
+                let size2 = if b1 <= a0 { a0 - b1 + 1 } else { count - b1 + a0 + 1 };
+                let lc1 = ring(outline, a1, size1);
+                let lc2 = ring(outline, b1, size2);
+                self.polys[poly_idx][0] = lc1;
+                self.polys.push(vec![lc2]);
+            }
+            poly_idx += 1;
+        }
+    }
+
+    pub(super) fn split_self_touching_outlines(&mut self) {
+        let mut poly_idx = 0;
+        while poly_idx < self.polys.len() {
+            loop {
+                let outline = &self.polys[poly_idx][0];
+                let count = outline.point_count() as usize;
+                if count < 4 {
+                    break;
+                }
+                let Some((insert_seg_idx, insert_vert_idx)) = find_pinch(outline) else {
+                    break;
+                };
+                let areas = RingAreas { outline, count, prefix: Vec::new() };
+                let split_start1 = (insert_seg_idx + 1) % count;
+                let size1 = areas.ring_size(split_start1, insert_vert_idx);
+                let size2 = areas.ring_size(insert_vert_idx, insert_seg_idx);
+                let poly1 = ring(outline, split_start1, size1);
+                let poly2 = ring(outline, insert_vert_idx, size2);
+                self.polys[poly_idx][0] = poly1;
+                self.polys.push(vec![poly2]);
+            }
+            poly_idx += 1;
+        }
+    }
+}

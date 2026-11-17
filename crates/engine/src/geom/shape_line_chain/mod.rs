@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 pub use simplify::PointInsideTracker;
 
 use super::box2::Box2I;
+use super::clipper::{Path64, Point64};
 use super::eda_angle::EdaAngle;
 use super::seg::Seg;
 use super::shape::FlipDirection;
@@ -106,18 +107,14 @@ impl ShapeLineChain {
         c
     }
 
-    pub fn from_clipper_path(
-        path: &[(i64, i64, i64)],
-        z_value_buffer: &[ClipperZValue],
-        arc_buffer: &[ShapeArc],
-    ) -> ShapeLineChain {
+    pub fn from_clipper_path(path: &[Point64], z_value_buffer: &[ClipperZValue], arc_buffer: &[ShapeArc]) -> ShapeLineChain {
         let mut c = ShapeLineChain { closed: true, ..ShapeLineChain::default() };
         let mut loaded_arcs: std::collections::BTreeMap<isize, isize> = Default::default();
         c.points.reserve(path.len());
         c.shapes.reserve(path.len());
-        for (ii, &(x, y, z)) in path.iter().enumerate() {
-            c.append(V2::new(x as i32, y as i32), false);
-            let idx_z = z as i32;
+        for (ii, p) in path.iter().enumerate() {
+            c.append(V2::new(p.x as i32, p.y as i32), false);
+            let idx_z = p.z as i32;
             if idx_z < 0 || idx_z >= z_value_buffer.len() as i32 {
                 continue;
             }
@@ -143,17 +140,17 @@ impl ShapeLineChain {
         required_orientation: bool,
         z_value_buffer: &mut Vec<ClipperZValue>,
         arc_buffer: &mut Vec<ShapeArc>,
-    ) -> Vec<(i64, i64, i64)> {
+    ) -> Path64 {
         let orientation = self.area(false) >= 0.0;
         let shape_offset = arc_buffer.len() as isize;
         let input = if orientation != required_orientation { self.reverse() } else { self.clone() };
-        let mut c_path = Vec::with_capacity(input.point_count() as usize);
+        let mut c_path = Path64::with_capacity(input.point_count() as usize);
         for i in 0..input.point_count() {
             let vertex = input.cpoint(i);
             let z_value = ClipperZValue::new(input.shapes[i as usize], shape_offset);
             let z_value_ptr = z_value_buffer.len();
             z_value_buffer.push(z_value);
-            c_path.push((vertex.x as i64, vertex.y as i64, z_value_ptr as i64));
+            c_path.push(Point64::new_z(vertex.x as i64, vertex.y as i64, z_value_ptr as i64));
         }
         arc_buffer.extend(input.arcs.iter().cloned());
         c_path

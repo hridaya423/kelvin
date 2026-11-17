@@ -2,6 +2,7 @@
 
 use super::fixtures::is_outline_valid;
 use crate::geom::V2;
+use crate::geom::clipper::Point64;
 use crate::geom::eda_angle::ANGLE_180;
 use crate::geom::shape::ARC_HIGH_DEF;
 use crate::geom::shape_arc::ShapeArc;
@@ -135,6 +136,7 @@ fn clipper_constructor_case1() {
     let mut z_values = vec![ClipperZValue::new((-1, -1), 0); 4];
     z_values.extend(std::iter::repeat_n(ClipperZValue::new((0, -1), 0), 37));
     let arcs = [arc((127171000, 123786000), (126231718, 120077003), (124598846, 123537154))];
+    let path: Vec<Point64> = path.iter().map(|&(x, y, z)| Point64::new_z(x, y, z)).collect();
     let chain = ShapeLineChain::from_clipper_path(&path, &z_values, &arcs);
     assert!(is_outline_valid(&chain));
     assert_eq!(chain.point_count(), 37);

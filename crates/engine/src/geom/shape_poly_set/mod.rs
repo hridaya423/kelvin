@@ -4,7 +4,9 @@ mod clipper_ops;
 mod fracture;
 mod iterator;
 mod query;
+mod split;
 mod triangulated;
+mod unfracture;
 
 pub use iterator::{PolyIterator, SegmentIterator};
 pub use triangulated::{Tri, TriRef, TriangulatedPolygon};

@@ -957,6 +957,7 @@ impl Out<'_> {
                 Drawing::Text(text) => self.format_text(text, Some(&frame), false),
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
                 Drawing::Target(target) => self.format_target(target),
+                Drawing::TextBox(textbox) => self.format_text_box(textbox, Some(&frame)),
             }
         }
         let mut points: Vec<&Point> = fp.points.iter().collect();

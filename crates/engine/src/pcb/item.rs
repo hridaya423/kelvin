@@ -7,6 +7,7 @@ use super::layer::{Lset, PcbLayerId};
 use super::shape::Shape;
 use super::target::Target;
 use super::text::Text;
+use super::textbox::TextBox;
 
 pub const PCB_FOOTPRINT_T: i32 = 0;
 pub const PCB_PAD_T: i32 = 1;
@@ -38,6 +39,7 @@ pub enum Drawing {
     Text(Text),
     Dimension(Dimension),
     Target(Target),
+    TextBox(TextBox),
 }
 
 impl Drawing {
@@ -47,6 +49,7 @@ impl Drawing {
             Drawing::Text(_) => PCB_TEXT_T,
             Drawing::Dimension(dimension) => dimension.kicad_type(),
             Drawing::Target(_) => PCB_TARGET_T,
+            Drawing::TextBox(_) => PCB_TEXTBOX_T,
         }
     }
 
@@ -56,13 +59,14 @@ impl Drawing {
             Drawing::Text(text) => text.layer,
             Drawing::Dimension(dimension) => dimension.text.layer,
             Drawing::Target(target) => target.layer,
+            Drawing::TextBox(textbox) => textbox.layer,
         }
     }
 
     pub fn layer_set(&self) -> Lset {
         match self {
             Drawing::Shape(shape) => shape.layer_set(),
-            Drawing::Text(_) | Drawing::Dimension(_) | Drawing::Target(_) => Lset::of(&[self.layer()]),
+            Drawing::Text(_) | Drawing::Dimension(_) | Drawing::Target(_) | Drawing::TextBox(_) => Lset::of(&[self.layer()]),
         }
     }
 
@@ -72,6 +76,7 @@ impl Drawing {
             Drawing::Text(text) => text.uuid,
             Drawing::Dimension(dimension) => dimension.text.uuid,
             Drawing::Target(target) => target.uuid,
+            Drawing::TextBox(textbox) => textbox.uuid,
         }
     }
 }

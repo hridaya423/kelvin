@@ -334,6 +334,10 @@ impl Parser<'_> {
                     let target = self.parse_target()?;
                     self.board_mut().drawings.push(Drawing::Target(target));
                 }
+                "gr_text_box" => {
+                    let textbox = self.parse_text_box()?;
+                    self.board_mut().drawings.push(Drawing::TextBox(textbox));
+                }
                 "module" | "footprint" => {
                     let footprint = self.parse_footprint_body(Vec::new())?;
                     self.board_mut().footprints.push(footprint);
@@ -376,7 +380,7 @@ impl Parser<'_> {
                         self.board_mut().generators.push(generator);
                     }
                 }
-                "image" | "barcode" | "gr_text_box" | "table" => {
+                "image" | "barcode" | "table" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -636,6 +640,10 @@ fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
     match (a, b) {
         (Drawing::Shape(sa), Drawing::Shape(sb)) => sa.base.compare(&sb.base) < 0,
         (Drawing::Text(ta), Drawing::Text(tb)) => ta.base.compare(&tb.base) < 0,
+        (Drawing::TextBox(ta), Drawing::TextBox(tb)) => match ta.shape.compare(&tb.shape) {
+            0 => ta.text.compare(&tb.text) < 0,
+            shape_cmp => shape_cmp < 0,
+        },
         _ => a.uuid() < b.uuid(),
     }
 }
@@ -671,6 +679,7 @@ impl Out<'_> {
                 Drawing::Text(text) => self.format_text(text, None, false),
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
                 Drawing::Target(target) => self.format_target(target),
+                Drawing::TextBox(textbox) => self.format_text_box(textbox, None),
             }
         }
         for point in points {

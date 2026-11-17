@@ -24,6 +24,7 @@ pub mod shape;
 pub mod sort;
 pub mod target;
 pub mod text;
+pub mod textbox;
 pub mod track;
 pub mod trigo;
 pub mod units;

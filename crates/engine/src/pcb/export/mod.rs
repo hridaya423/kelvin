@@ -4,6 +4,7 @@ pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;
 pub mod jobs;
+pub mod place_file_exporter;
 pub mod plotter_gerber;
 
 use std::fmt;

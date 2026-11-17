@@ -4,12 +4,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::jobs::{DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, Job, JobBase, ZerosFormat};
+use crate::jobs::{
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbPos, Job, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+};
 use crate::pcb::board::Board;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
 use super::gendrill_writer_base::ZerosFmt;
+use super::place_file_exporter::PlaceFileExporter;
 use super::{BoardFile, Reporter, Severity};
 
 pub const OK: i32 = 0;
@@ -27,6 +30,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
         Job::ExportPcbDrill(job) => job_export_drill(job, &mut reporter),
+        Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -117,6 +121,86 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
                 return ERR_INVALID_OUTPUT_CONFLICT;
             }
         }
+    }
+    OK
+}
+
+/// `wxFileName::GetFullPath` on Windows: native separators.
+fn native(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) { text.replace('/', "\\") } else { text.into_owned() }
+}
+
+fn with_name(path: &Path, name: &str) -> PathBuf {
+    let file = match path.extension() {
+        Some(ext) => format!("{name}.{}", ext.to_string_lossy()),
+        None => name.to_string(),
+    };
+    path.with_file_name(file)
+}
+
+fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        let ext = match job.format {
+            PosFormat::Ascii => "pos",
+            PosFormat::Csv => "csv",
+            PosFormat::Gerber => "gbr",
+        };
+        base.working_output_path = format!("{}.{ext}", board_file.name());
+    }
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let base_name = out_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let csv = job.format == PosFormat::Csv;
+    let export_place_file = |front: bool, back: bool, path: &Path| -> bool {
+        let mut exporter = PlaceFileExporter::new(
+            &board,
+            job.units == PosUnits::Mm,
+            job.smd_only,
+            job.exclude_footprints_with_th,
+            job.exclude_dnp,
+            job.exclude_bom,
+            front,
+            back,
+            csv,
+            job.use_drill_place_file_origin,
+            job.negate_bottom_x,
+        );
+        exporter.set_variant(&job.variant);
+        fs::write(path, exporter.gen_position_data()).is_ok()
+    };
+    if job.side == PosSide::Both && !job.single_file {
+        for (front, back, label) in [(true, false, "front"), (false, true, "back")] {
+            let mut name = PlaceFileExporter::decorate_filename(&base_name, front, back);
+            if csv && !job.naked_filename {
+                name.push_str("-pos");
+            }
+            let path = with_name(&out_path, &name);
+            if !export_place_file(front, back, &path) {
+                return ERR_INVALID_OUTPUT_CONFLICT;
+            }
+            reporter.report(format!("Wrote {label} position data to '{}'.\n", native(&path)), Severity::Action);
+        }
+    } else {
+        let front = matches!(job.side, PosSide::Front | PosSide::Both);
+        let back = matches!(job.side, PosSide::Back | PosSide::Both);
+        let mut path = out_path.clone();
+        if !job.naked_filename {
+            let mut name = PlaceFileExporter::decorate_filename(&base_name, front, back);
+            if csv {
+                name.push_str("-pos");
+            }
+            path = with_name(&out_path, &name);
+        }
+        if !export_place_file(front, back, &path) {
+            return ERR_INVALID_OUTPUT_CONFLICT;
+        }
+        reporter.report(format!("Wrote position data to '{}'.\n", native(&path)), Severity::Action);
     }
     OK
 }

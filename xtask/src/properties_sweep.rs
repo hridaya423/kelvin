@@ -24,7 +24,7 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("ZONE", "Layer"),
 ];
 
-/// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol of a file without any `(instances` has none.
+/// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.
 const KNOWN_WITHOUT_INSTANCES: &[(&str, &str)] = &[("SCH_SYMBOL", "Reference"), ("SCH_SYMBOL", "Unit")];
 
 #[derive(Default)]
@@ -94,6 +94,10 @@ impl Document for Library {
     fn text(&self) -> String {
         sch::write_symbol_lib(&self.0)
     }
+}
+
+fn adds_instance(reference: &str, written: &str) -> bool {
+    written.lines().filter(|line| line.trim_start().starts_with("(path \"")).any(|line| !reference.contains(line))
 }
 
 fn first_difference(want: &str, got: &str) -> String {
@@ -182,7 +186,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
         });
         let written = single.text();
         let known = KNOWN_CHANGES.contains(&(class.as_str(), name.as_str()))
-            || (!reference.contains("(instances") && KNOWN_WITHOUT_INSTANCES.contains(&(class.as_str(), name.as_str())));
+            || (adds_instance(&reference, &written) && KNOWN_WITHOUT_INSTANCES.contains(&(class.as_str(), name.as_str())));
         if written != reference && known {
             tally.known_changes += 1;
         } else if written != reference {

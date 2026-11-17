@@ -21,6 +21,7 @@ use super::pcb_parser::*;
 
 pub(super) const DEFAULT_TRACK_WIDTH: i32 = 200_000;
 pub(super) const DEFAULT_EDGE_WIDTH: i32 = 50_000;
+const ODD_LAYER_IDS: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
 const KEY_CORE: &str = "core";
 const KEY_PREPREG: &str = "prepreg";
 
@@ -459,10 +460,11 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`.
+    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`. `LSET::ClearCopperLayers` clears every even layer id, the 32
+    /// copper layers and the unused ids above `In30_Cu`.
     fn set_copper_layer_count(&mut self, count: i32) {
         self.board.copper_layer_count = count;
-        let mut enabled = self.board.enabled_layers.without(Lset::all_cu());
+        let mut enabled = Lset(self.board.enabled_layers.0 & ODD_LAYER_IDS);
         if count > 0 {
             enabled = enabled.or(Lset::all_cu_mask(count));
         }

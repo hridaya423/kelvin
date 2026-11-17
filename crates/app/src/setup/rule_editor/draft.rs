@@ -104,7 +104,7 @@ impl Draft {
             layer,
             rows,
             two_objects: constraint_needs_two_objects(panel),
-            fields: fields_of(&data.kind, units),
+            fields: if read_only { Fields::Custom { text: TextEdit::new(&base.original_rule_text) } } else { fields_of(&data.kind, units) },
             read_only,
             edited: false,
         }
@@ -162,7 +162,7 @@ impl Draft {
         let result = checked.validate();
         if !result.is_valid {
             for (index, error) in result.errors.iter().enumerate() {
-                message.push_str(&format_error_message(index as i32 + 1, error));
+                message.push_str(&format_error_message(error_count + index as i32 + 1, error));
             }
         }
         (!message.is_empty()).then_some(message)

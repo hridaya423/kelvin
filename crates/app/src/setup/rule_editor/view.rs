@@ -5,8 +5,9 @@ use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionTyp
 use kelvin_engine::pcb::drc::rule_editor::constraint_data::ViaStyleType;
 use kelvin_engine::pcb::drc::rule_editor::enums::ConstraintName;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{Target, TreeNode, is_read_only};
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Select, TextArea, TextInput};
+use kelvin_engine::pcb::drc::rule_editor::validators::{NumericCtrlState, validate_numeric_text, wx_to_double};
+use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Select, SelectAppearance, TextArea, TextInput};
 
 use super::{Draft, Fields, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
 use crate::shell::chrome::{caps, glide, hovered};
@@ -65,6 +66,7 @@ fn choice(
     let open = e.menu.as_deref() == Some(key.as_str());
     let toggle_key = key.clone();
     Select::new(key.clone(), options)
+        .appearance(SelectAppearance::Field)
         .width(width)
         .current(Some(current))
         .label(label.to_owned())
@@ -209,9 +211,15 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
             Unit::Time => Some("ps"),
             Unit::Count => None,
         };
+        let invalid = e.fault.is_some()
+            && match &d.fields {
+                Fields::Numeric { integer, .. } => !matches!(validate_numeric_text(&edit.text, false, *integer), NumericCtrlState::Valid),
+                _ => !wx_to_double(&edit.text).1,
+            };
         let input = TextInput::new(&edit)
             .width(Some(INPUT_W))
             .label(label.clone())
+            .invalid(invalid)
             .disabled(d.read_only)
             .on_edit(move |s: &mut State| text_field_mut(&mut draft_mut(s).fields, index))
             .on_change(|s: &mut State, _| edited(s))
@@ -228,7 +236,7 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
                 *via_type = VIA_TYPES[index].1;
             }
         });
-        body = body.child(labelled(c, "Via type:", select, None));
+        body = body.child(labelled(c, "Via type", select, None));
     }
     for (index, (label, checked)) in check_boxes(&d.fields).into_iter().enumerate() {
         let units = e.units;
@@ -363,9 +371,9 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
         .on_change(|s: &mut State, _| edited(s))
         .build(k)
         .key("rule-comment");
-    let custom = d.panel == ConstraintName::CustomRule;
+    let custom = d.panel == ConstraintName::CustomRule || d.read_only;
     let read_only = d.read_only.then(|| {
-        text("KiCad's rule editor has no panel for this rule. Kelvin shows it as the file holds it and saves it unchanged.")
+        text("KiCad's rule editor has no panel for this rule. Kelvin shows the rule as the file holds it and saves it unchanged.")
             .font(ty::LABEL)
             .color(c.ink_muted)
             .wrap()
@@ -384,7 +392,7 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
         .child(col().gap(4.0).child(text(format!("{} Constraint", d.title)).font(ty::BODY_STRONG).color(c.ink)).children(read_only))
         .child(section(c, "Name", name))
         .child(section(c, "Comment", comment))
-        .child(section(c, "Constraint", constraint_fields(c, e, d, layer)))
+        .child(section(c, if d.read_only { "Rule text" } else { "Constraint" }, constraint_fields(c, e, d, layer)))
         .children((!custom).then(|| section(c, "Conditions", conditions(c, e, d, layer))))
         .children(layers)
 }
@@ -401,38 +409,37 @@ fn group_panel(s: &State, e: &RuleEditor, node: Option<TreeNode>) -> El {
         .child(text("Rule type").font(ty::MICRO).color(c.ink_muted).w(220.0))
         .child(text("Rule name").font(ty::MICRO).color(c.ink_muted).w(220.0))
         .child(text("Comment").font(ty::MICRO).color(c.ink_muted).grow(1.0).min_w(0.0));
-    let body = if rows.is_empty() {
-        let message = if e.tree.rules.is_empty() {
-            format!("{} has no custom rules yet. Choose a constraint in the tree and add a rule with +.", if e.file.is_empty() { "The board" } else { e.file.as_str() })
-        } else {
-            "No rule of this group yet. Choose a constraint and add a rule with +.".to_string()
+    if rows.is_empty() {
+        let message = match node {
+            _ if e.tree.rules.is_empty() => format!(
+                "{} has no custom rules yet. Choose a constraint in the tree, then press New Rule below it.",
+                if e.file.is_empty() { "The board" } else { e.file.as_str() }
+            ),
+            Some(TreeNode { panel: Some(_), name, .. }) => format!("No {} rules yet. Press New Rule below the tree to add one.", name.to_lowercase()),
+            _ => "No rules in this group yet. Choose a constraint in the tree, then press New Rule below it.".to_string(),
         };
-        col().pt(16.0).child(text(message).font(ty::BODY).color(c.ink_muted).wrap())
-    } else {
-        let count = rows.len();
-        col().key("rule-group-rows").growth(GrowthSpec::default()).virtual_rows(
-            count,
-            space::ROW_H,
-            |_: &State, i| format!("rule-group-{i}").into(),
-            move |s: &State, i| {
-                let c = &s.theme.c;
-                let e = s.rule_editor.as_ref().expect("the rule editor is open");
-                let selected = e.selected.and_then(|t| match t {
-                    Target::Node(n) => Some(n),
-                    Target::Rule(_) => None,
-                });
-                let rows = e.tree.group_rows(selected);
-                let Some(r) = rows.get(i) else { return el() };
-                row()
-                    .h(space::ROW_H)
-                    .gap(12.0)
-                    .items_center()
-                    .child(text(r.rule_type).font(ty::LABEL).color(c.ink_muted).w(220.0).max_lines(1).truncate())
-                    .child(text(r.rule_name.clone()).font(ty::LABEL).color(c.ink).w(220.0).max_lines(1).truncate())
-                    .child(text(r.comment.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).max_lines(1).truncate())
-            },
-        )
-    };
+        return col()
+            .gap(8.0)
+            .child(text(title).font(ty::BODY_STRONG).color(c.ink))
+            .child(text(message).font(ty::BODY).color(c.ink_muted).max_w(480.0).wrap());
+    }
+    let count = rows.len();
+    let body = col().key("rule-group-rows").growth(GrowthSpec::default()).virtual_rows(
+        count,
+        space::ROW_H,
+        |_: &State, i| format!("rule-group-{i}").into(),
+        move |s: &State, i| {
+            let c = &s.theme.c;
+            let Some(r) = rows.get(i) else { return el() };
+            row()
+                .h(space::ROW_H)
+                .gap(12.0)
+                .items_center()
+                .child(text(r.rule_type).font(ty::LABEL).color(c.ink_muted).w(220.0).max_lines(1).truncate())
+                .child(text(r.rule_name.clone()).font(ty::LABEL).color(c.ink).w(220.0).max_lines(1).truncate())
+                .child(text(r.comment.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).max_lines(1).truncate())
+        },
+    );
     col().gap(12.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(header).child(body)
 }
 
@@ -480,6 +487,12 @@ fn tree_row(s: &State, i: usize) -> El {
         .children(count)
 }
 
+fn reveal(s: &State, tx: &mut Tx) {
+    if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected) {
+        tx.scroll_into_view(format!("rule-tree-rule-{id}"));
+    }
+}
+
 fn tree(s: &State, e: &RuleEditor, c: &Colors) -> El {
     let k = &e.kit;
     let filter = TextInput::new(&e.filter)
@@ -520,8 +533,14 @@ fn tree(s: &State, e: &RuleEditor, c: &Colors) -> El {
         .gap(4.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(IconButton::new(&icons::ADD).variant(IconButtonVariant::Ghost).label("New Rule").help("New Rule").disabled(!can_add).on_press(|s: &mut State| s.add_rule()).build(k))
-        .child(IconButton::new(&rune_kit::glyphs::COPY).variant(IconButtonVariant::Ghost).label("Copy Rule").help("Copy Rule").disabled(!can_copy).on_press(|s: &mut State| s.duplicate_rule()).build(k))
+        .child(IconButton::new(&icons::ADD).variant(IconButtonVariant::Ghost).label("New Rule").help("New Rule").disabled(!can_add).on_press_tx(|s: &mut State, tx| {
+            s.add_rule();
+            reveal(s, tx);
+        }).build(k))
+        .child(IconButton::new(&rune_kit::glyphs::COPY).variant(IconButtonVariant::Ghost).label("Copy Rule").help("Copy Rule").disabled(!can_copy).on_press_tx(|s: &mut State, tx| {
+            s.duplicate_rule();
+            reveal(s, tx);
+        }).build(k))
         .child(spacer())
         .child(IconButton::new(&icons::REMOVE).variant(IconButtonVariant::Ghost).label("Delete Rule").help("Delete Rule").disabled(!is_rule).on_press(|s: &mut State| s.remove_rule()).build(k));
     col().grow(1.0).min_h(0.0).child(row().px(12.0).pb(8.0).child(filter)).child(list).child(actions)
@@ -561,7 +580,7 @@ fn footer(s: &State, e: &RuleEditor) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .children(message)
         .child(spacer())
-        .child(Button::new(if e.modified() { "Discard" } else { "Close" }).variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.close_rule_editor()).build(k))
+        .child(Button::new("Close").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.close_rule_editor()).build(k))
         .child(Button::new("Save").variant(ButtonVariant::Submit).disabled(!can_save).on_press(|s: &mut State| s.save_rule()).build(k))
 }
 

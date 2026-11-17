@@ -105,11 +105,6 @@ impl RuleEditor {
         }
     }
 
-    /// Whether anything waits for Save: an edited panel or a new rule.
-    pub fn modified(&self) -> bool {
-        self.drafts.values().any(|draft| draft.edited) || self.tree.rules.iter().any(|(_, rule)| rule.data.base.is_new)
-    }
-
     /// The rules with changes that Save has not taken: KiCad's `collectModifiedRules` for this dialog.
     fn unsaved(&self) -> Vec<String> {
         self.tree

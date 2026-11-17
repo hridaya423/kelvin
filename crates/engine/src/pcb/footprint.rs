@@ -960,6 +960,7 @@ impl Out<'_> {
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, Some(&frame)),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
+                Drawing::Table(table) => self.format_table(table),
             }
         }
         let mut points: Vec<&Point> = fp.points.iter().collect();

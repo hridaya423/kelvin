@@ -6,6 +6,7 @@ use super::dimension::Dimension;
 use super::image::ReferenceImage;
 use super::layer::{Lset, PcbLayerId};
 use super::shape::Shape;
+use super::table::Table;
 use super::target::Target;
 use super::text::Text;
 use super::textbox::TextBox;
@@ -42,6 +43,7 @@ pub enum Drawing {
     Target(Target),
     TextBox(TextBox),
     ReferenceImage(ReferenceImage),
+    Table(Table),
 }
 
 impl Drawing {
@@ -53,6 +55,7 @@ impl Drawing {
             Drawing::Target(_) => PCB_TARGET_T,
             Drawing::TextBox(_) => PCB_TEXTBOX_T,
             Drawing::ReferenceImage(_) => PCB_REFERENCE_IMAGE_T,
+            Drawing::Table(_) => PCB_TABLE_T,
         }
     }
 
@@ -64,6 +67,7 @@ impl Drawing {
             Drawing::Target(target) => target.layer,
             Drawing::TextBox(textbox) => textbox.layer,
             Drawing::ReferenceImage(image) => image.layer,
+            Drawing::Table(table) => table.layer,
         }
     }
 
@@ -82,6 +86,7 @@ impl Drawing {
             Drawing::Target(target) => target.uuid,
             Drawing::TextBox(textbox) => textbox.uuid,
             Drawing::ReferenceImage(image) => image.uuid,
+            Drawing::Table(table) => table.uuid,
         }
     }
 }

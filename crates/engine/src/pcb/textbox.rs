@@ -65,6 +65,17 @@ impl Parser<'_> {
     /// `parsePCB_TEXTBOX` on a board: the current token is `gr_text_box`.
     pub fn parse_text_box(&mut self) -> Result<TextBox> {
         let mut textbox = TextBox::default();
+        self.parse_text_box_content(&mut textbox, None)?;
+        Ok(textbox)
+    }
+
+    /// `parseTextBoxContent`. A table cell passes its column and row span.
+    pub(super) fn parse_text_box_content(&mut self, textbox: &mut TextBox, mut span: Option<&mut (i32, i32)>) -> Result<()> {
+        let expected = if span.is_some() {
+            "locked, start, pts, angle, width, margins, layer, effects, span, render_cache, uuid or tstamp"
+        } else {
+            "locked, start, pts, angle, width, stroke, border, margins, knockout,layer, effects, render_cache, uuid or tstamp"
+        };
         let mut stroke = Stroke::new(-1, LineStyle::Solid);
         let mut found_margins = false;
         let mut tok = self.next()?;
@@ -122,17 +133,26 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "knockout" => {
+                    if span.is_some() {
+                        return Err(self.lx.expecting(expected));
+                    }
                     textbox.knockout = self.parse_bool()?;
+                    self.need_right()?;
+                }
+                "span" => {
+                    let Some(span) = span.as_deref_mut() else {
+                        return Err(self.lx.expecting(
+                            "locked, start, pts, angle, width, stroke, border, margins, knockout, layer, effects, render_cache, uuid or tstamp",
+                        ));
+                    };
+                    span.0 = self.parse_int("column span")?;
+                    span.1 = self.parse_int("row span")?;
                     self.need_right()?;
                 }
                 "tstamp" | "uuid" => textbox.uuid = self.parse_uuid()?,
                 "effects" => self.parse_eda_text(&mut textbox.text)?,
                 "render_cache" => self.parse_render_cache(&mut textbox.text)?,
-                _ => {
-                    return Err(self.lx.expecting(
-                        "locked, start, pts, angle, width, stroke, border, margins, knockout,layer, effects, render_cache, uuid or tstamp",
-                    ))
-                }
+                _ => return Err(self.lx.expecting(expected)),
             }
         }
         textbox.shape.stroke = stroke;
@@ -142,14 +162,24 @@ impl Parser<'_> {
         if !found_margins {
             textbox.set_margins(textbox.legacy_text_margin());
         }
-        Ok(textbox)
+        Ok(())
     }
 }
 
 impl Out<'_> {
-    /// `format( const PCB_TEXTBOX* )`.
     pub fn format_text_box(&mut self, textbox: &TextBox, frame: Option<&FpFrame>) {
-        let kind = if frame.is_some() { "fp_text_box" } else { "gr_text_box" };
+        self.format_text_box_item(textbox, frame, None);
+    }
+
+    /// `format( const PCB_TEXTBOX* )`. A table cell passes its column and row span.
+    pub(super) fn format_text_box_item(&mut self, textbox: &TextBox, frame: Option<&FpFrame>, span: Option<(i32, i32)>) {
+        let kind = if span.is_some() {
+            "table_cell"
+        } else if frame.is_some() {
+            "fp_text_box"
+        } else {
+            "gr_text_box"
+        };
         self.print(&format!("({kind} {}", quote(&textbox.text.text)));
         if textbox.locked {
             self.format_bool("locked", true);
@@ -168,6 +198,9 @@ impl Out<'_> {
             iu(textbox.margin_right),
             iu(textbox.margin_bottom)
         ));
+        if let Some((columns, rows)) = span {
+            self.print(&format!("(span {columns} {rows})"));
+        }
         let mut angle = textbox.text.angle;
         if let Some(frame) = frame {
             angle = (angle - frame.orient).normalize720();
@@ -178,9 +211,11 @@ impl Out<'_> {
         self.format_layer(textbox.layer, false);
         self.format_uuid(&textbox.uuid);
         textbox.text.format(self);
-        self.format_bool("border", textbox.border_enabled);
-        textbox.shape.stroke.format(self);
-        self.format_bool("knockout", textbox.knockout);
+        if span.is_none() {
+            self.format_bool("border", textbox.border_enabled);
+            textbox.shape.stroke.format(self);
+            self.format_bool("knockout", textbox.knockout);
+        }
         if textbox.text.is_outline_font() {
             self.format_render_cache(&textbox.text, textbox.text.angle);
         }

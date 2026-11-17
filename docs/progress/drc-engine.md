@@ -17,7 +17,17 @@ Brief: `docs/briefs/drc.md`, part 1.
 | 6 | `job.rs` (`JobExportDrc`, `LoadBoard`, schematic read for parity), CLI arm (`cli/mod.rs` `finish`) | done, builds |
 | 7 | providers: track_width, via_diameter, annular_width, hole_size, text_dims, disallow, track_angle, track_segment_length, text_mirroring, footprint_checks, connectivity; `run.rs` (`RunTests`) | done, builds; gate not yet run |
 | 8 | `registry.rs`: the 27 providers in link order, `run: None` for parts 2 and 3, `ported_codes()` | done |
-| gate | `cargo xtask drc-compare [filter] [--types a,b]` (`xtask/src/drc.rs`) | written; not yet run |
+| gate | `cargo xtask drc-compare [filter] [--types a,b]` (`xtask/src/drc.rs`) | see "Gate runs" |
+
+## Gate runs
+
+`drc-compare` runs `kicad-cli pcb drc --format json --severity-all --schematic-parity` through `kelvin_cli::cli::execute` on every corpus board with a stored oracle report, and compares the markers of the types in `ported_codes()` as multisets of (type, severity, description, excluded, items with description, position and uuid). Unconnected-items markers that differ only at an end where KiCad names another item with an anchor at the same point pair as ties, with the rule of `connectivity-compare` (KiCad orders co-located anchors by heap address).
+
+Run 1 (b7f9072, before the tie rule): boards equal 250, different 50, no oracle 6, errors 1. Counts equal on both sides for every type except `annular_width` (ours 2336, kicad 318). Two causes:
+- `BOARD_DESIGN_SETTINGS` sets `m_resetParamsIfMissing = false`: a key that the project lacks keeps its constructor value. The port reset it to the parameter default, so boards without a project got a minimum annular width of 0.5 mm instead of 0.1 mm. Fixed in 8659723.
+- Unconnected-items ends at co-located anchors (tie rule above, f3f29a9).
+
+The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 
 ## Merges
 

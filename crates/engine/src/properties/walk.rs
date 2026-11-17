@@ -1,8 +1,12 @@
+use std::collections::HashSet;
+
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::track::BoardTrack;
-use crate::sch::lib_symbol::LibItem;
+use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
 use crate::sch::screen::{SchItem, Screen};
 
 use super::item::{Cx, ItemMut};
@@ -20,42 +24,99 @@ fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     }
 }
 
-fn footprint(cx: &Cx, footprint: &mut Footprint, visit: &mut impl FnMut(ItemMut, &Cx)) {
-    let child = Cx { in_footprint: true, ..*cx };
-    for field in &mut footprint.fields {
-        visit(ItemMut::PcbField(field), &child);
-    }
-    for pad in &mut footprint.pads {
-        visit(ItemMut::Pad(pad), &child);
-    }
-    for item in &mut footprint.drawings {
-        if let Drawing::Table(table) = item {
-            for cell in &mut table.cells {
-                visit(ItemMut::PcbTableCell(cell), &child);
+/// The identifiers of the items whose parent group is locked: the members of a locked group, and the members of those that are groups.
+fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
+    let mut locked: HashSet<Kiid> = HashSet::new();
+    let all = || groups.iter().chain(others);
+    loop {
+        let before = locked.len();
+        for group in all() {
+            if group.locked || locked.contains(&group.uuid) {
+                locked.extend(group.members.iter().copied());
             }
         }
-        visit(drawing(item), &child);
+        if locked.len() == before {
+            return locked;
+        }
+    }
+}
+
+struct BoardCx<'a> {
+    cx: Cx<'a>,
+    locked: HashSet<Kiid>,
+}
+
+impl<'a> BoardCx<'a> {
+    fn of(&self, uuid: Kiid) -> Cx<'a> {
+        Cx { in_locked_group: self.locked.contains(&uuid), ..self.cx }
+    }
+}
+
+fn footprint(board: &BoardCx, footprint: &mut Footprint, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    let reference = footprint.reference().to_string();
+    let child = Cx { in_footprint: true, parent: &reference, ..board.cx };
+    for field in &mut footprint.fields {
+        let cx = Cx { in_locked_group: board.locked.contains(&field.text.uuid), ..child };
+        visit(ItemMut::PcbField(field), &cx);
+    }
+    for pad in &mut footprint.pads {
+        let cx = Cx { in_locked_group: board.locked.contains(&pad.uuid), ..child };
+        visit(ItemMut::Pad(pad), &cx);
+    }
+    for item in &mut footprint.drawings {
+        let cx = Cx { in_locked_group: board.locked.contains(&item.uuid()), ..child };
+        if let Drawing::Table(table) = item {
+            for cell in &mut table.cells {
+                visit(ItemMut::PcbTableCell(cell), &cx);
+            }
+        }
+        visit(drawing(item), &cx);
     }
     for zone in &mut footprint.zones {
-        visit(ItemMut::Zone(zone), &child);
+        let cx = Cx { in_locked_group: board.locked.contains(&zone.uuid), ..child };
+        visit(ItemMut::Zone(zone), &cx);
     }
     for group in &mut footprint.groups {
-        visit(ItemMut::PcbGroup(group), &child);
+        let cx = Cx { in_locked_group: board.locked.contains(&group.uuid), ..child };
+        visit(ItemMut::PcbGroup(group), &cx);
     }
     for point in &mut footprint.points {
-        visit(ItemMut::Point(point), &child);
+        let cx = Cx { in_locked_group: board.locked.contains(&point.uuid), ..child };
+        visit(ItemMut::Point(point), &cx);
     }
-    visit(ItemMut::Footprint(footprint), cx);
+    visit(ItemMut::Footprint(footprint), &board.of(footprint.uuid));
 }
 
 /// Every item of a board, children before the item that holds them, each with its context.
-pub fn walk_board(board: &mut Board, mut visit: impl FnMut(ItemMut, &Cx)) {
+pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
+    walk_board_with(board, &[], visit);
+}
+
+/// `walk_board` with the effective net class name of each net, indexed by net code.
+pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: impl FnMut(ItemMut, &Cx)) {
     let nets = board.nets.clone();
-    let cx = Cx { nets: &nets, has_board: true, legacy_teardrops: board.legacy_teardrops, ..Cx::default() };
+    let mut locked = locked_by_group(&board.groups, &[]);
+    for fp in &board.footprints {
+        locked.extend(locked_by_group(&fp.groups, &board.groups));
+    }
+    let parent = Kiid::default().to_string();
+    let board_cx = BoardCx {
+        cx: Cx {
+            nets: &nets,
+            has_board: true,
+            legacy_teardrops: board.legacy_teardrops,
+            parent: &parent,
+            net_classes,
+            copper_layer_count: board.copper_layer_count,
+            ..Cx::default()
+        },
+        locked,
+    };
     for fp in &mut board.footprints {
-        footprint(&cx, fp, &mut visit);
+        footprint(&board_cx, fp, &mut visit);
     }
     for item in &mut board.drawings {
+        let cx = board_cx.of(item.uuid());
         if let Drawing::Table(table) = item {
             for cell in &mut table.cells {
                 visit(ItemMut::PcbTableCell(cell), &cx);
@@ -65,21 +126,52 @@ pub fn walk_board(board: &mut Board, mut visit: impl FnMut(ItemMut, &Cx)) {
     }
     for track in &mut board.tracks {
         match track {
-            BoardTrack::Track(t) => visit(ItemMut::Track(t), &cx),
-            BoardTrack::Via(v) => visit(ItemMut::Via(v), &cx),
+            BoardTrack::Track(t) => visit(ItemMut::Track(t), &board_cx.of(t.uuid)),
+            BoardTrack::Via(v) => visit(ItemMut::Via(v), &board_cx.of(v.uuid)),
         }
     }
     for zone in &mut board.zones {
-        visit(ItemMut::Zone(zone), &cx);
+        visit(ItemMut::Zone(zone), &board_cx.of(zone.uuid));
     }
     for group in &mut board.groups {
-        visit(ItemMut::PcbGroup(group), &cx);
+        visit(ItemMut::PcbGroup(group), &board_cx.of(group.uuid));
     }
     for generator in &mut board.generators {
-        visit(ItemMut::TuningPattern(generator), &cx);
+        visit(ItemMut::TuningPattern(generator), &board_cx.of(generator.uuid));
     }
     for point in &mut board.points {
-        visit(ItemMut::Point(point), &cx);
+        visit(ItemMut::Point(point), &board_cx.of(point.uuid));
+    }
+}
+
+/// A cached or library symbol with its fields, drawing items, and pins, in the library editor's context.
+pub fn walk_lib_symbol(symbol: &mut LibSymbol, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    let library_cx = Cx {
+        library_editor: true,
+        in_symbol: true,
+        parent_multi_unit: symbol.unit_count > 1,
+        parent_multi_body_style: symbol.is_multi_body_style(),
+        ..*cx
+    };
+    for field in &mut symbol.fields {
+        visit(ItemMut::SchField(field), &library_cx);
+    }
+    for item in &mut symbol.items {
+        match item {
+            LibItem::Shape(s) => visit(ItemMut::SchShape(s), &library_cx),
+            LibItem::Text(t) => visit(ItemMut::SchText(t), &library_cx),
+            LibItem::TextBox(t) => visit(ItemMut::SchTextBox(t), &library_cx),
+            LibItem::Pin(p) => visit(ItemMut::SchPin(p), &library_cx),
+        }
+    }
+    visit(ItemMut::LibSymbol(symbol), &library_cx);
+}
+
+/// Every symbol of a `.kicad_sym` file.
+pub fn walk_symbol_lib(lib: &mut SymbolLib, mut visit: impl FnMut(ItemMut, &Cx)) {
+    let cx = Cx::default();
+    for symbol in &mut lib.symbols {
+        walk_lib_symbol(symbol, &cx, &mut visit);
     }
 }
 
@@ -138,24 +230,6 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
         }
     }
     for symbol in screen.lib_symbols.values_mut() {
-        let library_cx = Cx {
-            library_editor: true,
-            in_symbol: true,
-            parent_multi_unit: symbol.unit_count > 1,
-            parent_multi_body_style: symbol.is_multi_body_style(),
-            ..cx
-        };
-        for field in &mut symbol.fields {
-            visit(ItemMut::SchField(field), &library_cx);
-        }
-        for item in &mut symbol.items {
-            match item {
-                LibItem::Shape(s) => visit(ItemMut::SchShape(s), &library_cx),
-                LibItem::Text(t) => visit(ItemMut::SchText(t), &library_cx),
-                LibItem::TextBox(t) => visit(ItemMut::SchTextBox(t), &library_cx),
-                LibItem::Pin(p) => visit(ItemMut::SchPin(p), &library_cx),
-            }
-        }
-        visit(ItemMut::LibSymbol(symbol), &library_cx);
+        walk_lib_symbol(symbol, &cx, &mut visit);
     }
 }

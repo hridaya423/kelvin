@@ -158,10 +158,10 @@ pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), 
         }
     }
     if let Some(validator) = prop.validator {
-        validator.check(&value)?;
+        validator.check(cx, &view, &value)?;
     }
     let set = core::accessor_of(&listed).and_then(|a| a.set).expect("a writable property has a setter");
-    set(item, value)
+    set(cx, item, value)
 }
 
 /// The getters and setters that are not complete: `(class, property, what is missing)`.

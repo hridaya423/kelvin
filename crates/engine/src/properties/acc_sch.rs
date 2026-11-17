@@ -47,7 +47,7 @@ fn text_size() -> Option<Accessor> {
             TextRef::Sch(t) => Ok(Value::Int(t.size.y)),
             TextRef::Pcb(_) => wrong_item(),
         },
-        |i, v| {
+        |_, i, v| {
             if let TextMut::Sch(t) = text_mut(i) {
                 let size = int(v);
                 t.size = V2 { x: size, y: size };
@@ -68,7 +68,7 @@ fn sch_item(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Int(p.unit)),
                 _ => unported("a unit for this item kind"),
             },
-            |i, v| {
+            |_, i, v| {
                 match i {
                     ItemMut::SchSymbol(s) => s.unit = int(v),
                     ItemMut::SchText(t) => t.unit = int(v),
@@ -88,7 +88,7 @@ fn sch_item(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Int(p.body_style)),
                 _ => unported("a body style for this item kind"),
             },
-            |i, v| {
+            |_, i, v| {
                 match i {
                     ItemMut::SchSymbol(s) => s.body_style = int(v),
                     ItemMut::SchText(t) => t.body_style = int(v),
@@ -108,7 +108,7 @@ fn sch_item(name: &str) -> Option<Accessor> {
                 ItemRef::SchShape(s) => Ok(Value::Bool(s.private)),
                 _ => unported("a private flag for this item kind"),
             },
-            |i, v| {
+            |_, i, v| {
                 match i {
                     ItemMut::SchText(t) => t.private = boolean(v),
                     ItemMut::SchTextBox(t) => t.private = boolean(v),
@@ -148,24 +148,24 @@ const NO_LIB_SYMBOL: &str = "the cached library symbol of the schematic: the pla
 fn sch_symbol(name: &str) -> Option<Accessor> {
     macro_rules! flag {
         ($field:ident) => {
-            read_write(|_, i| Ok(Value::Bool(symbol_of(i).$field)), |i, v| {
+            read_write(|_, i| Ok(Value::Bool(symbol_of(i).$field)), |_, i, v| {
                 symbol_mut(i).$field = boolean(v);
                 Ok(())
             })
         };
     }
     match name {
-        "Position X" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.x)), |i, v| {
+        "Position X" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.x)), |_, i, v| {
             symbol_mut(i).position.x = int(v);
             Ok(())
         }, "the move of the symbol's fields (SCH_SYMBOL::SetPosition)"),
-        "Position Y" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.y)), |i, v| {
+        "Position Y" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.y)), |_, i, v| {
             symbol_mut(i).position.y = int(v);
             Ok(())
         }, "the move of the symbol's fields (SCH_SYMBOL::SetPosition)"),
         "Reference" => partial(
             |_, i| Ok(Value::Str(symbol_field(symbol_of(i), FieldId::Reference).map(|f| f.text.text.clone()).unwrap_or_default())),
-            |i, v| {
+            |_, i, v| {
                 if let Some(f) = symbol_mut(i).fields.iter_mut().find(|f| f.id == FieldId::Reference) {
                     f.text.text = string(v);
                 }
@@ -175,7 +175,7 @@ fn sch_symbol(name: &str) -> Option<Accessor> {
         ),
         "Value" => read_write(
             |_, i| Ok(Value::Str(symbol_field(symbol_of(i), FieldId::Value).map(|f| f.text.text.clone()).unwrap_or_default())),
-            |i, v| {
+            |_, i, v| {
                 if let Some(f) = symbol_mut(i).fields.iter_mut().find(|f| f.id == FieldId::Value) {
                     f.text.text = string(v);
                 }
@@ -205,7 +205,7 @@ fn sch_field(name: &str) -> Option<Accessor> {
                 ItemRef::SchField(f) => Ok(Value::Bool(f.show_name)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchField(f) = i {
                     f.show_name = boolean(v);
                 }
@@ -217,7 +217,7 @@ fn sch_field(name: &str) -> Option<Accessor> {
                 ItemRef::SchField(f) => Ok(Value::Bool(f.can_autoplace)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchField(f) = i {
                     f.can_autoplace = boolean(v);
                 }
@@ -242,10 +242,10 @@ fn sch_textbox(name: &str) -> Option<Accessor> {
 
 fn textbox_margin(side: usize) -> Option<Accessor> {
     match side {
-        0 => read_write(|_, i| margin_of(i, 0), |i, v| set_margin(i, 0, int(v))),
-        1 => read_write(|_, i| margin_of(i, 1), |i, v| set_margin(i, 1, int(v))),
-        2 => read_write(|_, i| margin_of(i, 2), |i, v| set_margin(i, 2, int(v))),
-        _ => read_write(|_, i| margin_of(i, 3), |i, v| set_margin(i, 3, int(v))),
+        0 => read_write(|_, i| margin_of(i, 0), |_, i, v| set_margin(i, 0, int(v))),
+        1 => read_write(|_, i| margin_of(i, 1), |_, i, v| set_margin(i, 1, int(v))),
+        2 => read_write(|_, i| margin_of(i, 2), |_, i, v| set_margin(i, 2, int(v))),
+        _ => read_write(|_, i| margin_of(i, 3), |_, i, v| set_margin(i, 3, int(v))),
     }
 }
 
@@ -301,19 +301,19 @@ fn wire_style_from(value: i32) -> LineStyle {
 
 fn sch_line(name: &str) -> Option<Accessor> {
     match name {
-        "Start X" => read_write(|_, i| Ok(Value::Int(line_of(i).start.x)), |i, v| {
+        "Start X" => read_write(|_, i| Ok(Value::Int(line_of(i).start.x)), |_, i, v| {
             line_mut(i).start.x = int(v);
             Ok(())
         }),
-        "Start Y" => read_write(|_, i| Ok(Value::Int(line_of(i).start.y)), |i, v| {
+        "Start Y" => read_write(|_, i| Ok(Value::Int(line_of(i).start.y)), |_, i, v| {
             line_mut(i).start.y = int(v);
             Ok(())
         }),
-        "End X" => read_write(|_, i| Ok(Value::Int(line_of(i).end.x)), |i, v| {
+        "End X" => read_write(|_, i| Ok(Value::Int(line_of(i).end.x)), |_, i, v| {
             line_mut(i).end.x = int(v);
             Ok(())
         }),
-        "End Y" => read_write(|_, i| Ok(Value::Int(line_of(i).end.y)), |i, v| {
+        "End Y" => read_write(|_, i| Ok(Value::Int(line_of(i).end.y)), |_, i, v| {
             line_mut(i).end.y = int(v);
             Ok(())
         }),
@@ -327,17 +327,17 @@ fn sch_line(name: &str) -> Option<Accessor> {
         ),
         "Wire Style" | "Line Style" => partial(
             |_, i| Ok(Value::Enum(wire_style(line_of(i).stroke.style))),
-            |i, v| {
+            |_, i, v| {
                 line_mut(i).stroke.style = wire_style_from(int(v));
                 Ok(())
             },
             "the two style properties differ in how a default style reads: Line Style reports it as solid",
         ),
-        "Line Width" => read_write(|_, i| Ok(Value::Int(line_of(i).stroke.width)), |i, v| {
+        "Line Width" => read_write(|_, i| Ok(Value::Int(line_of(i).stroke.width)), |_, i, v| {
             line_mut(i).stroke.width = int(v);
             Ok(())
         }),
-        "Color" => read_write(|_, i| Ok(rgba(line_of(i).stroke.color)), |i, v| {
+        "Color" => read_write(|_, i| Ok(rgba(line_of(i).stroke.color)), |_, i, v| {
             line_mut(i).stroke.color = color(v);
             Ok(())
         }),
@@ -352,7 +352,7 @@ fn sch_junction(name: &str) -> Option<Accessor> {
                 ItemRef::SchJunction(j) => Ok(Value::Int(j.diameter)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchJunction(j) = i {
                     j.diameter = int(v);
                 }
@@ -364,7 +364,7 @@ fn sch_junction(name: &str) -> Option<Accessor> {
                 ItemRef::SchJunction(j) => Ok(rgba(j.color)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchJunction(j) = i {
                     j.color = color(v);
                 }
@@ -384,7 +384,7 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                     ItemRef::SchRuleArea(s) => Ok(Value::Bool(s.$field)),
                     _ => wrong_item(),
                 },
-                |i, v| {
+                |_, i, v| {
                     match i {
                         ItemMut::SchSheet(s) => s.$field = boolean(v),
                         ItemMut::SchRuleArea(s) => s.$field = boolean(v),
@@ -401,7 +401,7 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                 ItemRef::SchSheet(s) => Ok(Value::Str(s.fields.iter().find(|f| f.id == FieldId::SheetName).map(|f| f.text.text.clone()).unwrap_or_default())),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchSheet(s) = i {
                     if let Some(f) = s.fields.iter_mut().find(|f| f.id == FieldId::SheetName) {
                         f.text.text = string(v);
@@ -415,7 +415,7 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                 ItemRef::SchSheet(s) => Ok(Value::Int(s.border_width)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchSheet(s) = i {
                     s.border_width = int(v);
                 }
@@ -427,7 +427,7 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                 ItemRef::SchSheet(s) => Ok(rgba(s.border_color)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchSheet(s) = i {
                     s.border_color = color(v);
                 }
@@ -439,7 +439,7 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                 ItemRef::SchSheet(s) => Ok(rgba(s.background_color)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchSheet(s) = i {
                     s.background_color = color(v);
                 }
@@ -461,7 +461,7 @@ fn sch_bitmap(name: &str) -> Option<Accessor> {
                 ItemRef::SchBitmap(b) => Ok(Value::Int(b.position.x)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchBitmap(b) = i {
                     b.position.x = int(v);
                 }
@@ -473,7 +473,7 @@ fn sch_bitmap(name: &str) -> Option<Accessor> {
                 ItemRef::SchBitmap(b) => Ok(Value::Int(b.position.y)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchBitmap(b) = i {
                     b.position.y = int(v);
                 }
@@ -491,7 +491,7 @@ fn sch_group_name() -> Option<Accessor> {
             ItemRef::PcbGroup(g) => Ok(Value::Str(g.name.clone())),
             _ => wrong_item(),
         },
-        |i, v| {
+        |_, i, v| {
             match i {
                 ItemMut::SchGroup(g) => g.name = string(v),
                 ItemMut::PcbGroup(g) => g.name = string(v),
@@ -510,7 +510,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchSymbolPin(p) => Ok(Value::Str(p.base_name.clone())),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 match i {
                     ItemMut::SchPin(p) => p.name = string(v),
                     ItemMut::SchSymbolPin(p) => p.base_name = string(v),
@@ -525,7 +525,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchSymbolPin(p) => Ok(Value::Str(p.number.clone())),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 match i {
                     ItemMut::SchPin(p) => p.number = string(v),
                     ItemMut::SchSymbolPin(p) => p.number = string(v),
@@ -539,7 +539,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Int(p.length)),
                 _ => unported("the length of a placed pin comes from its library pin"),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchPin(p) = i {
                     p.length = int(v);
                 }
@@ -552,7 +552,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Bool(p.visible)),
                 _ => unported("the visibility of a placed pin comes from its library pin"),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchPin(p) = i {
                     p.visible = boolean(v);
                 }
@@ -565,7 +565,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Int(p.name_text_size)),
                 _ => unported("the name size of a placed pin comes from its library pin"),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchPin(p) = i {
                     p.name_text_size = int(v);
                 }
@@ -578,7 +578,7 @@ fn sch_pin(name: &str) -> Option<Accessor> {
                 ItemRef::SchPin(p) => Ok(Value::Int(p.number_text_size)),
                 _ => unported("the number size of a placed pin comes from its library pin"),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::SchPin(p) = i {
                     p.number_text_size = int(v);
                 }
@@ -598,7 +598,7 @@ fn lib_symbol(name: &str) -> Option<Accessor> {
                     ItemRef::LibSymbol(s) => Ok(Value::Bool(s.$field)),
                     _ => wrong_item(),
                 },
-                |i, v| {
+                |_, i, v| {
                     if let ItemMut::LibSymbol(s) = i {
                         s.$field = boolean(v);
                     }
@@ -613,7 +613,7 @@ fn lib_symbol(name: &str) -> Option<Accessor> {
                 ItemRef::LibSymbol(s) => Ok(Value::Str(s.keywords.clone())),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::LibSymbol(s) = i {
                     s.keywords = string(v);
                 }
@@ -631,7 +631,7 @@ fn lib_symbol(name: &str) -> Option<Accessor> {
                 ItemRef::LibSymbol(s) => Ok(Value::Int(s.pin_name_offset)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::LibSymbol(s) = i {
                     s.pin_name_offset = int(v);
                 }
@@ -643,7 +643,7 @@ fn lib_symbol(name: &str) -> Option<Accessor> {
                 ItemRef::LibSymbol(s) => Ok(Value::Int(s.unit_count)),
                 _ => wrong_item(),
             },
-            |i, v| {
+            |_, i, v| {
                 if let ItemMut::LibSymbol(s) = i {
                     s.unit_count = int(v);
                 }

@@ -99,6 +99,14 @@ pub struct Cx<'a> {
     pub parent_multi_unit: bool,
     /// `GetParentSymbol()->IsMultiBodyStyle()`.
     pub parent_multi_body_style: bool,
+    /// `GetParentAsString`: the reference of the parent footprint, else the identifier of the board.
+    pub parent: &'a str,
+    /// The effective net class name of each net, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`). Empty without a project.
+    pub net_classes: &'a [String],
+    /// `BoardCopperLayerCount`.
+    pub copper_layer_count: i32,
+    /// `GetParentGroup()->IsLocked()`.
+    pub in_locked_group: bool,
 }
 
 macro_rules! items {

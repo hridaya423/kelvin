@@ -6,7 +6,7 @@ use super::item::{Cx, ItemMut, ItemRef};
 use super::value::{CoordType, Display, PropError, Validator, Value, ValueKind};
 
 pub type GetFn = fn(&Cx, &ItemRef) -> Result<Value, PropError>;
-pub type SetFn = fn(&mut ItemMut, Value) -> Result<(), PropError>;
+pub type SetFn = fn(&Cx, &mut ItemMut, Value) -> Result<(), PropError>;
 pub type PredFn = fn(&Cx, &ItemRef) -> bool;
 
 pub const HIDE_PROPERTIES_MANAGER: u8 = 1;

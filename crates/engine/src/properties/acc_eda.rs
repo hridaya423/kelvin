@@ -119,7 +119,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.angle,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let degrees = double(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => t.set_text_angle(EdaAngle(degrees)),
@@ -135,7 +135,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.text.clone(),
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let text = string(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -158,7 +158,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.font.clone(),
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let font = string(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => t.font_name = if font == "KiCad Font" { String::new() } else { font },
@@ -175,7 +175,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.thickness == 0,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let auto = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -202,7 +202,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.thickness,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let width = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -219,7 +219,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.italic,
                 TextRef::Sch(t) => t.italic,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -236,7 +236,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.bold,
                 TextRef::Sch(t) => t.bold,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -253,7 +253,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.mirrored,
                 TextRef::Sch(t) => t.mirrored,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -270,7 +270,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.visible,
                 TextRef::Sch(t) => t.visible,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -287,7 +287,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.size.x,
                 TextRef::Sch(t) => t.size.x,
             })),
-            |i, v| {
+            |_, i, v| {
                 let width = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -304,7 +304,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.size.y,
                 TextRef::Sch(t) => t.size.y,
             })),
-            |i, v| {
+            |_, i, v| {
                 let height = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -325,7 +325,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     crate::sch::common::HAlign::Right => 1,
                 },
             })),
-            |i, v| {
+            |_, i, v| {
                 let value = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -346,7 +346,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     crate::sch::common::VAlign::Bottom => 1,
                 },
             })),
-            |i, v| {
+            |_, i, v| {
                 let value = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -363,7 +363,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Sch(t) => Ok(Value::Color(Rgba { r: t.color.r, g: t.color.g, b: t.color.b, a: t.color.a })),
                 TextRef::Pcb(_) => Ok(Value::Color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })),
             },
-            |i, v| {
+            |_, i, v| {
                 let Value::Color(c) = v else { wrong_item() };
                 if let TextMut::Sch(t) = text_mut(i) {
                     t.color = crate::sch::common::Color { r: c.r, g: c.g, b: c.b, a: c.a };
@@ -377,7 +377,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Sch(t) => t.hyperlink.clone(),
                 TextRef::Pcb(_) => String::new(),
             })),
-            |i, v| {
+            |_, i, v| {
                 let link = string(v);
                 if let TextMut::Sch(t) = text_mut(i) {
                     t.hyperlink = link;
@@ -462,7 +462,7 @@ fn eda_shape(name: &str) -> Option<Accessor> {
     }
     macro_rules! set {
         ($shape:ident, $v:ident => $e:expr) => {
-            |i, $v| {
+            |_, i, $v| {
                 if let Some($shape) = pcb_shape_mut(i) {
                     $e
                 }
@@ -497,7 +497,7 @@ fn eda_shape(name: &str) -> Option<Accessor> {
             set!(s, v => if let Value::Color(c) = v { s.stroke.color = to_stroke_color(c) }),
             SCH_SHAPES,
         ),
-        "Angle" => partial(get!(s => Value::Angle(s.arc_angle().degrees())), |_, _| Ok(()), "EDA_SHAPE::SetArcAngle and the schematic shapes"),
+        "Angle" => partial(get!(s => Value::Angle(s.arc_angle().degrees())), |_, _, _| Ok(()), "EDA_SHAPE::SetArcAngle and the schematic shapes"),
         "Fill" => partial(
             get!(s => Value::Enum(fill_mode_prop(s.fill))),
             set!(s, v => s.fill = match int(v) {

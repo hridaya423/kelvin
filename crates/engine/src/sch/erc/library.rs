@@ -235,13 +235,11 @@ impl Libraries {
         let Some(row) = self.footprints.as_ref().and_then(|table| table.row(&id.lib_nickname)).cloned() else {
             return FootprintLink::NoLibrary;
         };
+        let Some(dir) = self.footprint_lib(&id.lib_nickname, &row.uri) else { return FootprintLink::NoLibrary };
         if row.disabled {
             return FootprintLink::LibraryNotEnabled;
         }
-        match self.footprint_lib(&id.lib_nickname, &row.uri) {
-            Some(dir) if !dir.join(format!("{}.kicad_mod", id.item_name)).is_file() => FootprintLink::NoFootprint,
-            _ => FootprintLink::Found,
-        }
+        if dir.join(format!("{}.kicad_mod", id.item_name)).is_file() { FootprintLink::Found } else { FootprintLink::NoFootprint }
     }
 }
 

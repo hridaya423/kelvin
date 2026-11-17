@@ -233,8 +233,12 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
     for (key, n) in counted.iter().take(80) {
         println!("  FAIL {key} x{n}");
     }
-    for line in all.iter().take(20) {
-        println!("  e.g. {line}");
+    let mut shown = std::collections::BTreeSet::new();
+    for line in &all {
+        let key = line.split_once(' ').map_or(line.as_str(), |(_, rest)| rest).split(": ").next().unwrap_or_default();
+        if shown.insert(key.to_string()) && shown.len() <= 80 {
+            println!("  e.g. {line}");
+        }
     }
     *failed |= !all.is_empty();
 }

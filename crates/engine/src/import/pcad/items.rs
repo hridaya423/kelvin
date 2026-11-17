@@ -32,7 +32,7 @@ const ZONE_BORDER_HATCH_MINDIST_MM: f64 = 0.1;
 const ZONE_BORDER_HATCH_MAXDIST_MM: f64 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayerType {
+pub enum PcadLayerType {
     Signal,
     NonSignal,
     Plane,
@@ -42,7 +42,7 @@ pub enum LayerType {
 #[derive(Debug, Clone)]
 pub struct Layer {
     pub kicad_layer: PcbLayerId,
-    pub layer_type: LayerType,
+    pub layer_type: PcadLayerType,
     pub net_name_ref: String,
     pub has_content: bool,
 }
@@ -62,7 +62,7 @@ impl Callbacks<'_> {
         Ok(self.layer(pcad_layer)?.kicad_layer)
     }
 
-    pub fn layer_type(&self, pcad_layer: i32) -> R<LayerType> {
+    pub fn layer_type(&self, pcad_layer: i32) -> R<PcadLayerType> {
         Ok(self.layer(pcad_layer)?.layer_type)
     }
 

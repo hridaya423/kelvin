@@ -27,7 +27,7 @@ fn default_layers() -> BTreeMap<i64, Layer> {
     let mut map = BTreeMap::new();
     let layers = [F_CU, B_CU, EDGE_CUTS, F_MASK, B_MASK, F_SILKS, B_SILKS, F_PASTE, B_PASTE, F_FAB, B_FAB];
     for (index, kicad_layer) in layers.into_iter().enumerate() {
-        let layer_type = if index < 2 { LayerType::Signal } else { LayerType::NonSignal };
+        let layer_type = if index < 2 { PcadLayerType::Signal } else { PcadLayerType::NonSignal };
         map.insert(index as i64 + 1, Layer { kicad_layer, layer_type, net_name_ref: String::new(), has_content: false });
     }
     map
@@ -94,13 +94,13 @@ impl PcadPcb {
         }
         let mut layer = Layer {
             kicad_layer: if kicad_layer == UNDEFINED_LAYER { DWGS_USER } else { kicad_layer },
-            layer_type: LayerType::Signal,
+            layer_type: PcadLayerType::Signal,
             net_name_ref: String::new(),
             has_content: false,
         };
         if let Some(type_node) = doc.find(node, "layerType") {
             let layer_type = trim_left(&doc.content(type_node));
-            for (text, kind) in [("NonSignal", LayerType::NonSignal), ("Signal", LayerType::Signal), ("Plane", LayerType::Plane)] {
+            for (text, kind) in [("NonSignal", PcadLayerType::NonSignal), ("Signal", PcadLayerType::Signal), ("Plane", PcadLayerType::Plane)] {
                 if layer_type.eq_ignore_ascii_case(text) {
                     layer.layer_type = kind;
                 }
@@ -117,7 +117,7 @@ impl PcadPcb {
         if let Some(net) = doc.find(node, "netNameRef") {
             let entry = self.layers_map.entry(num).or_insert_with(|| Layer {
                 kicad_layer: F_CU,
-                layer_type: LayerType::Signal,
+                layer_type: PcadLayerType::Signal,
                 net_name_ref: String::new(),
                 has_content: false,
             });
@@ -424,7 +424,7 @@ impl PcadPcb {
         result?;
         self.layers_map
             .entry(num)
-            .or_insert_with(|| Layer { kicad_layer: F_CU, layer_type: LayerType::Signal, net_name_ref: String::new(), has_content: false })
+            .or_insert_with(|| Layer { kicad_layer: F_CU, layer_type: PcadLayerType::Signal, net_name_ref: String::new(), has_content: false })
             .has_content = true;
         Ok(())
     }
@@ -434,7 +434,7 @@ impl PcadPcb {
         let empty: Vec<(i64, String)> = self
             .layers_map
             .iter()
-            .filter(|(_, layer)| layer.layer_type == LayerType::Plane && !layer.has_content)
+            .filter(|(_, layer)| layer.layer_type == PcadLayerType::Plane && !layer.has_content)
             .map(|(number, layer)| (*number, layer.net_name_ref.clone()))
             .collect();
         for (number, net) in empty {
@@ -543,3 +543,4 @@ impl PcadPcb {
             component.add_to_board(board, None);
         }
     }
+}

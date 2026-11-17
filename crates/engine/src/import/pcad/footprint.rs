@@ -126,7 +126,7 @@ pub fn do_layer_contents_objects(
             list.push(Component::Line(line));
         }
     };
-    let is_plane = ctx.cb.layer_type(pcad_layer)? == LayerType::Plane;
+    let is_plane = ctx.cb.layer_type(pcad_layer)? == PcadLayerType::Plane;
     if is_plane {
         let mut plane_layer = PcadPolygon::new(PolygonKind::Polygon, &ctx.cb, pcad_layer)?;
         plane_layer.assign_net(&ctx.cb, &ctx.cb.layer_net_name_ref(pcad_layer)?);
@@ -159,7 +159,7 @@ pub fn do_layer_contents_objects(
         if tag == "arc" || tag == "triplePointArc" {
             list.push(Component::Arc(PcadArc::parse(ctx, child, pcad_layer)?));
         }
-        if tag == "pcbPoly" && ctx.cb.layer_type(pcad_layer)? != LayerType::Plane {
+        if tag == "pcbPoly" && ctx.cb.layer_type(pcad_layer)? != PcadLayerType::Plane {
             let mut polygon = PcadPolygon::new(PolygonKind::Polygon, &ctx.cb, pcad_layer)?;
             if polygon.parse(ctx, child, PolygonKind::Polygon) {
                 list.push(Component::Polygon(polygon));

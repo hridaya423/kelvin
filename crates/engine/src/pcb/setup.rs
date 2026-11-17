@@ -173,11 +173,15 @@ impl StackupItem {
         matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask | StackupItemType::Silkscreen)
     }
 
-    fn is_thickness_editable(&self) -> bool {
+    pub fn is_color_editable(&self) -> bool {
+        matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask | StackupItemType::Silkscreen)
+    }
+
+    pub fn is_thickness_editable(&self) -> bool {
         matches!(self.item_type, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask)
     }
 
-    fn has_material_value(&self, sublayer: usize) -> bool {
+    pub fn has_material_value(&self, sublayer: usize) -> bool {
         self.is_material_editable() && is_prm_specified(&self.sublayers[sublayer].material)
     }
 }

@@ -17,7 +17,7 @@ use kelvin_engine::sch::text::Text;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
 
-use super::context::Owner;
+use super::context::{LabelVars, Owner};
 use super::dangling::transform_coordinate;
 use super::gal::{Gal, Prim};
 use super::inputs::ItemState;
@@ -296,6 +296,10 @@ impl Painter<'_> {
         }
     }
 
+    pub fn label_vars(&self, label: &Label) -> LabelVars<'_> {
+        LabelVars { net: self.conn.label_nets.get(&label.uuid), intersheet_refs: self.conn.intersheet_refs.get(&label.uuid).map(String::as_str) }
+    }
+
     fn label_key(&self, t: &TextDraw) -> ColorKey {
         ColorKey::Label { text: color4d(t.text.color), net: self.conn.net(t.uuid).color.clone() }
     }
@@ -438,7 +442,7 @@ impl Painter<'_> {
         let t = TextDraw {
             kind,
             text: &label.text,
-            shown: self.sheet.text_shown(&label.text.text, Owner::Label(label)),
+            shown: self.sheet.text_shown(&label.text.text, Owner::Label(label, self.label_vars(label))),
             uuid: label.uuid,
             dimmed: false,
             offset: self.schematic_text_offset(kind, &label.text, label.shape),
@@ -460,7 +464,7 @@ impl Painter<'_> {
         let margin = self.label_box_expansion(&label.text);
         let half_size = label.text.size.y / 2 + margin;
         let line_width = Self::text_pen_width(&label.text);
-        let shown = self.sheet.text_shown(&label.text.text, Owner::Label(label));
+        let shown = self.sheet.text_shown(&label.text.text, Owner::Label(label, self.label_vars(label)));
         let symb_len = text_box(&text_item(&label.text, shown)).width() as i32 + 2 * margin;
         let x = symb_len + line_width + 3;
         let y = half_size + line_width + 3;
@@ -600,10 +604,14 @@ impl Painter<'_> {
             _ => ColorKey::Field(own),
         };
         let color = self.render_color(&key, field_layer, state, shadows, dimmed, false);
-        if !field.text.visible {
+        let visible = match owner {
+            FieldOwner::Label(label) if label.kind == LabelKind::Global && field.id == FieldId::IntersheetRefs => self.schematic.intersheet_refs_show,
+            _ => field.text.visible,
+        };
+        if !visible {
             return;
         }
-        let text_owner = owner.text_owner();
+        let text_owner = owner.text_owner(self);
         let shown = self.sheet.field_text(field, text_owner, true, 0);
         if shown.is_empty() {
             return;
@@ -697,11 +705,14 @@ pub enum FieldOwner<'s> {
 }
 
 impl<'s> FieldOwner<'s> {
-    fn text_owner(self) -> Owner<'s> {
+    fn text_owner<'p>(self, painter: &'p Painter<'_>) -> Owner<'p>
+    where
+        's: 'p,
+    {
         match self {
             FieldOwner::Symbol(symbol, lib) => Owner::Symbol(symbol, lib),
             FieldOwner::Sheet(sheet) => Owner::Sheet(sheet),
-            FieldOwner::Label(label) => Owner::Label(label),
+            FieldOwner::Label(label) => Owner::Label(label, painter.label_vars(label)),
         }
     }
 

@@ -15,6 +15,8 @@ use kelvin_engine::sch::sheet::Sheet;
 use kelvin_engine::sch::symbol::Symbol;
 use kelvin_engine::sch::LibSymbol;
 
+use super::inputs::LabelNet;
+
 pub struct SheetContext<'a> {
     pub schematic: &'a Schematic,
     pub path: &'a SheetPath,
@@ -147,11 +149,21 @@ impl<'a> SheetContext<'a> {
         self.resolve_schematic_var(token)
     }
 
-    /// `SCH_LABEL_BASE::ResolveTextVar`, the cases that need no simulator or connection graph, then the page.
-    fn resolve_label_var(&self, label: &Label, token: &mut String, depth: i32) -> bool {
+    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar` without the cross-references and the
+    /// rule-area tokens, then the page. An operating point without simulation results is "--", or empty on ground.
+    fn resolve_label_var(&self, label: &Label, vars: LabelVars, token: &mut String, depth: i32) -> bool {
+        let net = vars.net;
         let value = match token.as_str() {
+            "INTERSHEET_REFS" if label.kind == LabelKind::Global => Some(vars.intersheet_refs.unwrap_or("?").to_string()),
+            t if is_operating_point(t) => Some(match net {
+                None => "?".to_string(),
+                Some(net) if matches!(net.name.to_lowercase().as_str(), "gnd" | "0") => String::new(),
+                Some(_) => "--".to_string(),
+            }),
             "CONNECTION_TYPE" if matches!(label.kind, LabelKind::Global | LabelKind::Hierarchical) => Some(electrical_type_label(label.shape)),
-            "SHORT_NET_NAME" | "NET_NAME" | "NET_CLASS" => Some(String::new()),
+            "SHORT_NET_NAME" => Some(net.map(|n| n.short_name.clone()).unwrap_or_default()),
+            "NET_NAME" => Some(net.map(|n| n.name.clone()).unwrap_or_default()),
+            "NET_CLASS" => Some(net.map(|n| n.class.clone()).unwrap_or_default()),
             _ => None,
         };
         if let Some(value) = value {
@@ -160,7 +172,7 @@ impl<'a> SheetContext<'a> {
         }
         for field in &label.fields {
             if *token == field.name {
-                *token = self.field_text(field, Owner::Label(label), false, depth + 1);
+                *token = self.field_text(field, Owner::Label(label, vars), false, depth + 1);
                 return true;
             }
         }
@@ -216,7 +228,7 @@ impl<'a> SheetContext<'a> {
                 Owner::Page => self.resolve_sheet_var(self.sheet, token, depth),
                 Owner::Symbol(symbol, lib) => self.resolve_symbol_var(symbol, lib, token, depth),
                 Owner::Sheet(sheet) => self.resolve_sheet_var(Some(sheet), token, depth),
-                Owner::Label(label) => self.resolve_label_var(label, token, depth),
+                Owner::Label(label, vars) => self.resolve_label_var(label, vars, token, depth),
             }
         };
         let expanded = expand_text_vars(text, Some(&resolver), ExpandFlags::default(), depth);
@@ -299,7 +311,26 @@ pub enum Owner<'s> {
     Page,
     Symbol(&'s Symbol, Option<&'s LibSymbol>),
     Sheet(&'s Sheet),
-    Label(&'s Label),
+    Label(&'s Label, LabelVars<'s>),
+}
+
+/// What the connection graph gives the text variables of a label.
+#[derive(Clone, Copy, Default)]
+pub struct LabelVars<'s> {
+    pub net: Option<&'s LabelNet>,
+    pub intersheet_refs: Option<&'s str>,
+}
+
+/// `^OP(.([0-9])?([a-zA-Z]*))?$`.
+fn is_operating_point(token: &str) -> bool {
+    let Some(rest) = token.strip_prefix("OP") else { return false };
+    let mut chars = rest.chars();
+    if chars.next().is_none() {
+        return true;
+    }
+    let rest = chars.as_str();
+    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
+    rest.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 /// `getElectricalTypeLabel`.

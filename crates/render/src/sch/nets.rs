@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/sch_item.cpp (SCH_ITEM::GetEffectiveNetClass) and common/project/net_settings.cpp
-// (NET_SETTINGS::makeEffectiveNetclass) for the values that the schematic painter reads.
+// (NET_SETTINGS::makeEffectiveNetclass) for the values that the schematic painter reads, eeschema/schematic.cpp
+// (RecomputeIntersheetRefs) and eeschema/sch_label.cpp (SCH_GLOBALLABEL::ResolveTextVar, the connection tokens).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::project_file::{NetClass, NetSettings, ProjectFile};
@@ -12,11 +13,12 @@ use kelvin_engine::sch::connectivity::items::{ItemType, build_items};
 use kelvin_engine::sch::connectivity::netclass::{NetClasses, label_assignments};
 use kelvin_engine::sch::connectivity::rule_area::screen_rule_areas;
 use kelvin_engine::sch::hierarchy::Schematic;
+use kelvin_engine::sch::label::{Label, LabelKind};
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::color4d::Color4d;
 
-use super::context::SheetContext;
-use super::inputs::{Connectivity, NetStyle};
+use super::context::{LabelVars, Owner, SheetContext};
+use super::inputs::{Connectivity, LabelNet, NetStyle};
 use super::settings::SchematicSettings;
 
 const SCH_IU_PER_MIL: f64 = 254.0;
@@ -26,12 +28,79 @@ const SCH_IU_PER_MIL: f64 = 254.0;
 pub struct SheetNets {
     pub styles: HashMap<Kiid, NetStyle>,
     pub on_bus: HashSet<Kiid>,
+    pub label_nets: HashMap<Kiid, LabelNet>,
+    pub intersheet_refs: HashMap<Kiid, String>,
 }
 
 impl SheetNets {
     pub fn apply(&self, connectivity: &mut Connectivity) {
         connectivity.nets = self.styles.clone();
         connectivity.on_bus = self.on_bus.clone();
+        connectivity.label_nets = self.label_nets.clone();
+        connectivity.intersheet_refs = self.intersheet_refs.clone();
+    }
+}
+
+/// The `SCHEMATIC_SETTINGS` intersheet reference format, with the editor's defaults.
+struct IntersheetFormat {
+    list_own_page: bool,
+    format_short: bool,
+    prefix: String,
+    suffix: String,
+}
+
+impl IntersheetFormat {
+    fn from_project(project: Option<&ProjectFile>) -> IntersheetFormat {
+        let drawing = project.map(ProjectFile::schematic_drawing).unwrap_or_default();
+        IntersheetFormat {
+            list_own_page: drawing.intersheets_ref_own_page.unwrap_or(true),
+            format_short: drawing.intersheets_ref_short.unwrap_or(false),
+            prefix: drawing.intersheets_ref_prefix.unwrap_or_else(|| "[".to_owned()),
+            suffix: drawing.intersheets_ref_suffix.unwrap_or_else(|| "]".to_owned()),
+        }
+    }
+}
+
+/// `SCHEMATIC::RecomputeIntersheetRefs` and the `INTERSHEET_REFS` case of `SCH_GLOBALLABEL::ResolveTextVar`, with
+/// every sheet of the hierarchy as the current sheet in turn.
+fn intersheet_refs(schematic: &Schematic, settings: &SchematicSettings, format: &IntersheetFormat, out: &mut [SheetNets]) {
+    let shown = |sheet: usize, label: &Label| {
+        let context = SheetContext::new(schematic, sheet, &settings.text_vars);
+        let vars = LabelVars { net: out[sheet].label_nets.get(&label.uuid), intersheet_refs: None };
+        context.text_shown(&label.text.text, Owner::Label(label, vars))
+    };
+    let global_labels = |sheet: usize| {
+        let screen = &schematic.screens[schematic.hierarchy[sheet].screen].screen;
+        screen.items.iter().filter_map(|item| match item {
+            SchItem::Label(label) if label.kind == LabelKind::Global => Some(label),
+            _ => None,
+        })
+    };
+    let mut page_refs: HashMap<String, BTreeSet<usize>> = HashMap::new();
+    let mut texts: Vec<Vec<(Kiid, String)>> = Vec::new();
+    for sheet in 0..schematic.hierarchy.len() {
+        let labels: Vec<(Kiid, String)> = global_labels(sheet).map(|label| (label.uuid, shown(sheet, label))).collect();
+        for (_, text) in &labels {
+            page_refs.entry(text.clone()).or_default().insert(sheet + 1);
+        }
+        texts.push(labels);
+    }
+    for (sheet, labels) in texts.into_iter().enumerate() {
+        for (uuid, text) in labels {
+            let reference = match page_refs.get(&text) {
+                None => "?".to_owned(),
+                Some(pages) => {
+                    let pages: Vec<usize> = pages.iter().copied().filter(|&p| format.list_own_page || p != sheet + 1).collect();
+                    let page_name = |page: usize| schematic.hierarchy[page - 1].page_number.clone();
+                    if format.format_short && pages.len() > 2 {
+                        format!("{}..{}", page_name(pages[0]), page_name(pages[pages.len() - 1]))
+                    } else {
+                        pages.iter().map(|&p| page_name(p)).collect::<Vec<_>>().join(",")
+                    }
+                }
+            };
+            out[sheet].intersheet_refs.insert(uuid, format!("{}{reference}{}", format.prefix, format.suffix));
+        }
     }
 }
 
@@ -76,10 +145,15 @@ pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings
                 nets.on_bus.insert(uuid);
             }
             let class = classes.effective_name(graph.conns.name(conn, false));
+            if let ItemType::Label(_) = item.ty {
+                let net = LabelNet { name: graph.conns.name(conn, false).to_owned(), short_name: graph.conns.get(conn).local_name.clone(), class: class.clone() };
+                nets.label_nets.insert(uuid, net);
+            }
             let style = styles.entry(class).or_insert_with_key(|names| effective_style(names, &net_settings, &default));
             nets.styles.insert(uuid, style.clone());
         }
     }
+    intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
     out
 }
 

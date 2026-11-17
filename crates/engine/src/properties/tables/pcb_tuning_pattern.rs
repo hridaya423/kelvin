@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/generators/pcb_tuning_pattern.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::pcb::generator::TuningMode;
 
 pub static PCB_TUNING_PATTERN: Class = Class {
     name: "PCB_TUNING_PATTERN",
@@ -33,19 +34,19 @@ pub static PCB_TUNING_PATTERN: Class = Class {
     write_overrides: &[],
 };
 
-fn is_length_is_space_domain(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_length_is_space_domain(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::TuningPattern(g) if g.pattern.tuning_mode != TuningMode::DiffPairSkew && !g.pattern.is_time_domain)
 }
 
-fn is_length_is_time_domain(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_length_is_time_domain(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::TuningPattern(g) if g.pattern.tuning_mode != TuningMode::DiffPairSkew && g.pattern.is_time_domain)
 }
 
-fn is_skew_is_space_domain(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_skew_is_space_domain(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::TuningPattern(g) if g.pattern.tuning_mode == TuningMode::DiffPairSkew && !g.pattern.is_time_domain)
 }
 
-fn is_skew_is_time_domain(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_skew_is_time_domain(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::TuningPattern(g) if g.pattern.tuning_mode == TuningMode::DiffPairSkew && g.pattern.is_time_domain)
 }
 

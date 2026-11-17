@@ -89,6 +89,13 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
     for item in &mut screen.items {
         match item {
             SchItem::Symbol(symbol) => {
+                let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                let cx = Cx {
+                    has_lib_part: lib.is_some(),
+                    parent_multi_unit: lib.is_some_and(|l| l.unit_count > 1),
+                    parent_multi_body_style: lib.is_some_and(|l| l.is_multi_body_style()),
+                    ..cx
+                };
                 for field in &mut symbol.fields {
                     visit(ItemMut::SchField(field), &cx);
                 }
@@ -130,8 +137,14 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
             SchItem::Group(i) => visit(ItemMut::SchGroup(i), &cx),
         }
     }
-    let library_cx = Cx { library_editor: true, ..cx };
     for symbol in screen.lib_symbols.values_mut() {
+        let library_cx = Cx {
+            library_editor: true,
+            in_symbol: true,
+            parent_multi_unit: symbol.unit_count > 1,
+            parent_multi_body_style: symbol.is_multi_body_style(),
+            ..cx
+        };
         for field in &mut symbol.fields {
             visit(ItemMut::SchField(field), &library_cx);
         }

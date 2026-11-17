@@ -17,11 +17,11 @@ pub static SCH_ITEM: Class = Class {
     write_overrides: &[],
 };
 
-fn multi_body_style(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn multi_body_style(cx: &Cx, item: &ItemRef) -> bool {
+    cx.parent_multi_body_style
 }
 
-fn multi_unit(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn multi_unit(cx: &Cx, item: &ItemRef) -> bool {
+    cx.parent_multi_unit
 }
 

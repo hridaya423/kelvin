@@ -18,11 +18,11 @@ pub static SCH_FIELD: Class = Class {
     write_overrides: &[("EDA_TEXT", "Text", is_not_generated_field)],
 };
 
-fn is_non_mandatory_field(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_non_mandatory_field(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchField(f) if !f.id.is_mandatory())
 }
 
-fn is_not_generated_field(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_not_generated_field(_: &Cx, item: &ItemRef) -> bool {
+    !matches!(item, ItemRef::SchField(f) if f.generated)
 }
 

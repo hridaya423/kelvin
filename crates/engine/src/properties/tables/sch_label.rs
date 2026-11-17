@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_label.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::sch::label::LabelKind;
 
 pub static SCH_DIRECTIVE_LABEL: Class = Class {
     name: "SCH_DIRECTIVE_LABEL",
@@ -60,7 +61,7 @@ pub static SCH_LABEL_BASE: Class = Class {
     write_overrides: &[],
 };
 
-fn has_label_shape(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn has_label_shape(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchLabel(l) if matches!(l.kind, LabelKind::Global | LabelKind::Hierarchical)) || matches!(item, ItemRef::SchSheetPin(_))
 }
 

@@ -24,7 +24,7 @@ pub static SCH_PIN: Class = Class {
     write_overrides: &[],
 };
 
-fn is_symbol_editor(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_symbol_editor(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchPin(_))
 }
 

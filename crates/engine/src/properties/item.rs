@@ -91,6 +91,14 @@ pub struct Cx<'a> {
     pub library_editor: bool,
     /// `isPadEditMode`: the board is the footprint editor's and holds a footprint with pads.
     pub pad_edit_mode: bool,
+    /// `GetParentSymbol() != nullptr`: the item is a drawing item of a library symbol.
+    pub in_symbol: bool,
+    /// `SCH_SYMBOL::GetLibSymbolRef() != nullptr`: the schematic holds the cached library symbol of the symbol.
+    pub has_lib_part: bool,
+    /// `GetParentSymbol()->IsMultiUnit()`.
+    pub parent_multi_unit: bool,
+    /// `GetParentSymbol()->IsMultiBodyStyle()`.
+    pub parent_multi_body_style: bool,
 }
 
 macro_rules! items {

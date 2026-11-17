@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_line.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::sch::items::LineLayer;
 
 pub static SCH_LINE: Class = Class {
     name: "SCH_LINE",
@@ -22,11 +23,11 @@ pub static SCH_LINE: Class = Class {
     write_overrides: &[],
 };
 
-fn is_graphic_line(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_graphic_line(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchLine(l) if l.layer == LineLayer::Notes)
 }
 
-fn is_wire_or_bus(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_wire_or_bus(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchLine(l) if matches!(l.layer, LineLayer::Wire | LineLayer::Bus))
 }
 

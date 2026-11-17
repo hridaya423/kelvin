@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/sch_shape.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::sch::common::FillType;
+use crate::sch::shape::ShapeKind;
 
 pub static SCH_SHAPE: Class = Class {
     name: "SCH_SHAPE",
@@ -14,19 +16,23 @@ pub static SCH_SHAPE: Class = Class {
     write_overrides: &[("EDA_SHAPE", "Fill Color", is_fill_color_editable)],
 };
 
-fn is_fill_color_editable(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_fill_color_editable(cx: &Cx, item: &ItemRef) -> bool {
+    match item {
+        ItemRef::SchShape(s) if cx.in_symbol => s.fill.kind == FillType::Color,
+        ItemRef::SchShape(s) => matches!(s.fill.kind, FillType::Outline | FillType::Background | FillType::Color),
+        _ => true,
+    }
 }
 
-fn is_polygon(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_polygon(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchShape(s) if s.kind == ShapeKind::Poly)
 }
 
-fn is_schematic_item(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_schematic_item(cx: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchShape(_)) && !cx.in_symbol
 }
 
-fn is_symbol_item(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_symbol_item(cx: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::SchShape(_)) && cx.in_symbol
 }
 

@@ -86,7 +86,7 @@ struct Entry {
     bbox: Box2I,
 }
 
-fn top_items(design: &Design) -> HashMap<Kiid, BoardRef<'_>> {
+pub(super) fn top_items(design: &Design) -> HashMap<Kiid, BoardRef<'_>> {
     design.board_items().map(|(_, item)| (item.uuid(), item)).collect()
 }
 
@@ -191,9 +191,10 @@ fn top_level_group(design: &Design, id: Kiid) -> Option<Kiid> {
 }
 
 /// `FilterCollectorForHierarchy` with multiple selection and no entered group: an item in a group gives way to its
-/// top group, which comes after the other items; a footprint's own item goes when the footprint is named.
-fn hierarchy(design: &Design, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
-    let (mut kept, mut groups) = (Vec::new(), Vec::new());
+/// top group, which comes after the other items; a footprint's own item goes when the footprint is named. With
+/// `FilterCollectorForFreePads`, a pad then gives way to its footprint, which comes last.
+pub(super) fn hierarchy(design: &Design, ids: &[Kiid], promote_pads: bool) -> Result<Vec<Kiid>, CommandError> {
+    let (mut kept, mut groups, mut footprints) = (Vec::new(), Vec::new(), Vec::new());
     for &id in ids {
         let footprint = parent_footprint(design, id);
         if let Some(top) = top_level_group(design, footprint.map_or(id, |footprint| footprint.uuid))
@@ -204,30 +205,37 @@ fn hierarchy(design: &Design, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
         }
         match footprint {
             Some(footprint) if ids.contains(&footprint.uuid) => {}
+            Some(footprint) if promote_pads && footprint.pads.iter().any(|pad| pad.uuid == id) => footprints.push(footprint.uuid),
             Some(footprint) => return Err(child_refused(id, footprint)),
-            None if kept.contains(&id) => {}
             None => kept.push(id),
         }
     }
-    for group in groups {
-        if !kept.contains(&group) {
-            kept.push(group);
+    let mut selection = Vec::new();
+    for id in kept.into_iter().chain(groups).chain(footprints) {
+        if !selection.contains(&id) {
+            selection.push(id);
         }
     }
-    Ok(kept)
+    Ok(selection)
 }
 
-/// `DistributeItems`, with `RequestSelection` refusing locked items and their groups.
-fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let ids = hierarchy(commit.design(), args.ids("ids"))?;
-    for &id in &ids {
-        let members = commit.expand_groups(&[id])?;
-        for &(_, member) in &members {
+/// `FilterCollectorForLockedItems` in `RequestSelection`: a locked item, or a group that holds one, makes the action
+/// do nothing.
+pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Result<(), CommandError> {
+    for &id in ids {
+        for (_, member) in commit.expand_groups(&[id])? {
             if is_locked(commit.design(), member)? {
-                return Err(CommandError::Refused(format!("{id} is locked or holds a locked item, and KiCad distributes nothing")));
+                return Err(CommandError::Refused(format!("{id} is locked or holds a locked item, and KiCad {action} nothing")));
             }
         }
     }
+    Ok(())
+}
+
+/// `DistributeItems`.
+fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ids = hierarchy(commit.design(), args.ids("ids"), false)?;
+    refuse_locked(commit, &ids, "distributes")?;
     if ids.len() < 3 {
         return Err(CommandError::argument("ids", "distributing needs three items".to_string()));
     }

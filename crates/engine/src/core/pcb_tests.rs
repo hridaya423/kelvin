@@ -803,3 +803,32 @@ fn distribute_spaces_gaps_or_centres_and_refuses_locked_items() {
     engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(1)], "mode": "lock" }))]).unwrap();
     assert!(engine.apply_batch(&[distribute("gaps")]).is_err());
 }
+
+#[test]
+fn swap_exchanges_positions_sides_orientations_and_layers() {
+    let first = "eeeeeeee-0000-4000-8000-000000000001";
+    let second = "eeeeeeee-0000-4000-8000-000000000002";
+    let footprints = format!(
+        "(footprint \"A\" (layer \"F.Cu\") (uuid \"{first}\") (at 10 10 90)) (footprint \"B\" (layer \"B.Cu\") (uuid \"{second}\") (at 20 30))"
+    );
+    let other = "(gr_line (start 5 5) (end 6 5) (stroke (width 0.2) (type solid)) (layer \"B.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000009\"))";
+    let track = "(segment (start 0 0) (end 1 0) (width 0.25) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000008\"))";
+    let mut engine = board("swap", &format!("{footprints}{}{other}{track}", line(1, 0.0, 2.0, 0.0)));
+    engine.apply_batch(&[call("board_item.swap", json!({ "ids": [first, second] }))]).unwrap();
+    let state = |engine: &Engine, at: usize| {
+        let footprint = &engine.design().pcb().footprints[at];
+        (footprint.pos, footprint.layer, footprint.orient.0)
+    };
+    assert_eq!(state(&engine, 0), (V2::new(20_000_000, 30_000_000), crate::pcb::layer::B_CU, 0.0));
+    assert_eq!(state(&engine, 1), (V2::new(10_000_000, 10_000_000), crate::pcb::layer::F_CU, 90.0));
+    engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(9), line_id(8)] }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), line_start(&engine, 9)), (V2::new(5_000_000, 5_000_000), V2::new(0, 0)));
+    let layer = |engine: &Engine, id: u32| {
+        let id = Kiid::parse(&line_id(id)).unwrap();
+        engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id).unwrap().layer()
+    };
+    assert_eq!((layer(&engine, 1), layer(&engine, 9)), (crate::pcb::layer::B_SILKS, crate::pcb::layer::F_SILKS));
+    assert!(engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(8)] }))]).is_err());
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(9)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(9)] }))]).is_err());
+}

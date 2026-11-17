@@ -8,6 +8,7 @@ mod pcb_edit;
 mod pcb_group;
 mod pcb_property;
 mod pcb_select;
+mod pcb_swap;
 mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;

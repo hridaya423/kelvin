@@ -4,6 +4,7 @@ use crate::geom::V2;
 use crate::sch::common::Color;
 use crate::sch::common::{FillType, HAlign, LineStyle, VAlign};
 use crate::geom::util::ki_round;
+use crate::sch::field::FieldId;
 use crate::sch::format::mils_to_iu;
 use crate::sch::items::{BusEntry, Line, LineLayer, RuleArea};
 use crate::sch::label::{Label, LabelShape};

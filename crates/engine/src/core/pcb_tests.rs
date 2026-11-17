@@ -101,9 +101,10 @@ fn positions_and_references() -> Vec<(V2, V2)> {
     points.iter().flat_map(|&at| points.iter().map(move |&reference| (at, reference))).collect()
 }
 
-/// `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp`: a move and its
-/// inverse, four turns of 90 degrees, and two equal flips are identities, for each item of the kitchen sink board at
-/// each position and reference. Tables and reference images are refused by the port and left out.
+/// `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp`, for each item of the
+/// kitchen sink board at each position and reference: a move and its inverse, four turns of 90 degrees, and two equal
+/// flips keep the position. KiCad compares the position and the bounding box; the port compares the whole item, after
+/// one cycle, which turns a field that `KeepUpright` corrects. Tables and reference images are refused by the port.
 #[test]
 fn board_item_transforms_are_identities() {
     let (board, items) = kitchen_sink();
@@ -120,16 +121,20 @@ fn board_item_transforms_are_identities() {
             assert_eq!(position(moved.as_ref()), Some(at + reference), "{kind} moves to {reference:?}");
             move_item(&mut moved, V2::ZERO - reference);
             assert_eq!(compared(&moved), compared(&original), "{kind} moves back");
-            let mut turned = original.clone();
-            for _ in 0..4 {
-                rotate_item(&mut turned, reference, EdaAngle(90.0));
-            }
-            assert_eq!(compared(&turned), compared(&original), "{kind} at {at:?} turns four times about {reference:?}");
+            let check = |cycle: &str, transform: &dyn Fn(&mut BoardItem)| {
+                let mut once = original.clone();
+                transform(&mut once);
+                assert_eq!(position(once.as_ref()), Some(at), "{kind} at {at:?}: {cycle} about {reference:?}");
+                let mut twice = once.clone();
+                transform(&mut twice);
+                assert_eq!(compared(&twice), compared(&once), "{kind} at {at:?}: {cycle} about {reference:?}, twice");
+            };
+            check("four turns", &|item| (0..4).for_each(|_| rotate_item(item, reference, EdaAngle(90.0))));
             for direction in [FlipDirection::LeftRight, FlipDirection::TopBottom] {
-                let mut flipped = original.clone();
-                flip_item(&mut flipped, reference, direction, &context);
-                flip_item(&mut flipped, reference, direction, &context);
-                assert_eq!(compared(&flipped), compared(&original), "{kind} at {at:?} flips twice {direction:?} about {reference:?}");
+                check(&format!("two flips {direction:?}"), &|item| {
+                    flip_item(item, reference, direction, &context);
+                    flip_item(item, reference, direction, &context);
+                });
             }
             checked += 1;
         }

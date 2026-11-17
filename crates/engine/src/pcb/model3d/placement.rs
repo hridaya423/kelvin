@@ -3,6 +3,7 @@
 
 use std::f64::consts::PI;
 
+use crate::geom::eda_angle::EdaAngle;
 use crate::geom::trigo::rotate_point_d;
 use crate::geom::vector2d::V2D;
 use crate::pcb::board::Board;
@@ -82,7 +83,7 @@ pub fn model_instances(board: &Board, origin_mm: (f64, f64)) -> Vec<ModelInstanc
             } else {
                 offset.y = -offset.y;
             }
-            rotate_point_d(&mut offset, footprint.orient);
+            rotate_point_d(&mut offset, EdaAngle::degrees(footprint.orient.0));
             let layer_z = if flipped { bottom_z } else { half_thickness };
             instances.push(ModelInstance {
                 footprint: index,

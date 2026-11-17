@@ -1,0 +1,58 @@
+# Stream zones
+
+Branch: `t3/implement-zone-fill`. Build dir: `CARGO_TARGET_DIR=C:/kelvin-build/target-zones` (the orchestrator's order of 2026-11-17 19:08 replaces `D:/kelvin/target-connectivity`; gate binaries run from there too). Add `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` to every cargo command. Build `-p kelvin-engine -p xtask` (xtask pulls in `kelvin-cli`).
+
+Brief: `docs/briefs/zones.md`.
+
+## Oracle
+
+`cargo xtask zones-oracle [filter]` (`xtask/src/zones.rs`) runs `kicad-cli pcb drc --refill-zones --save-board --format json --severity-all` on a private copy of each corpus board that holds a `(zone`, smallest first (159 boards, 273 MB). Under `D:/kelvin/oracle/zones/<path>`: the saved copy is the oracle board, `<board>.json` the DRC report, `<board>.time` the wall time; `<board>.fail` records a failure. A board with a `.time` or `.fail` file is skipped on the next run. The run log is `D:/kelvin/oracle/zones-oracle.log`. Run the release binary with `KELVIN_REF`, `KELVIN_ORACLE` and `KICAD_CLI` set as `.cargo/config.toml` sets them.
+
+`cargo xtask zones-compare [filter]` fills each board that has an oracle with the port (`fill_board_zones`, with the project files next to the corpus board) and compares every zone's fill per layer: equal outlines, else the area of the symmetric difference and the largest distance from a vertex that one side lacks to the other side. It also compares the island lists and `is_filled`, and prints the fill time against KiCad's.
+
+## Public API
+
+- `kelvin_engine::pcb::zone_fill::fill_all_zones(&mut Board, &FillRules) -> FillReport`: `ZONE_FILLER_TOOL::FillAllZones` without teardrops (yet).
+- `fill(&mut Board, &FillRules, zones: &[u32])`: `ZONE_FILLER::Fill` on board zones by index.
+- `fill_board_zones(&mut Board, path)`: the rules read next to the board file (`.kicad_pro`, `.kicad_dru`, `.kicad_prl`).
+- `FillRules { design, net_settings, project, rules_path, prototype_zone_fill }`, `FillReport { refill_converged, unported_knockouts }`, `higher_priority`, `MAX_REFILL_ITERATIONS`.
+- `kelvin pcb drc --refill-zones [--save-board]`: `DrcBoard::refill_zones` before the connectivity rebuild; the board is written after the report ("Saved board").
+- Core command `zone.fill` (`crates/engine/src/core/commands.rs`): fills a copy of the board and stages every zone, via and footprint that changed.
+
+## State
+
+- 2026-11-17: reading done (`zone_filler.cpp` all, `zone.cpp` BuildSmoothedPoly and friends, `zone_filler_tool.cpp::FillAllZones`, `pcbnew_jobs_handler.cpp::JobExportDrc`).
+- `pcb/zone_fill/` compiles: `mod.rs` (Fill, flashing passes, island removal, iterative refill), `zone_geom.rs` (HigherPriority, GetInteractingZones, BuildSmoothedPoly), `items.rs` (addKnockout, CanFlashLayer), `copper.rs` (fillCopperZone and its helpers, fillNonCopperZone), `spokes.rs` (buildThermalSpokes with custom spoke templates), `connect.rs` (VERTEX_CONNECTOR, connect_nearby_polys), `hatch.rs` (thermal rings, hatch holes, refillZoneFromCache), `tests.rs` (ports of `test_zone_filler.cpp`). `geom/vertex_set.rs` gained KiCad's user data, chained lists and `isEar( aMatchUserData )`.
+- Oracle: 132 of 158 boards done (1411 s of KiCad time); the 26 largest remain (resume: `zones-oracle` skips boards with a `.time`).
+- `zones-compare` matches zones by uuid, because KiCad's writer saves zones sorted, and compares island marks with `ZONE::IsIsland` (every outline of a zone without a net is an island).
+- Fixes found by the compare, outside `zone_fill/`: `board_outline.rs`/`board_bbox.rs` infer the outline of a board without Edge.Cuts from the footprint boxes too (`board_polygon_outlines_inferred`; the island removal outside the board used an empty outline and deleted every fill); `pcb/net_settings.rs` reads a netclass assignment written as one string, as nlohmann iterates a JSON string once (`issue23339_zone_layer_rules`, a schema 4 file).
+- Surprise for the orchestrator: `project/project_file.rs:394` reads `netclass_assignments` with the same array-only rule, so a schema 4 project with string assignments loses them on the schematic side too. Not in this stream's paths; not changed.
+
+## Gate numbers
+
+Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in `C:/kelvin-build/target-zones`):
+
+- `zones-compare` (all boards with an oracle): boards 121 equal, 11 different, 26 without oracle; zones 384 equal, 260 different; fill 129.7 s against KiCad's 1411.4 s (KiCad's time includes its start-up per board). No board reported an unported knockout.
+- All 11 different boards hold teardrops: the port does not yet run `UpdateTeardrops`, so KiCad's regenerated teardrop zones (new uuids from `teardropUuid`) are missing: `issue24649`, `two_segment_teardrop`, `large_circle_teardrop`, `teardrop_spike`, `issue18142`, `teardrop_issue_JPC2`, `issue17967`, `teardrop_qfn_thermal_pad_zone`, `issue25580`, `demos/complex_hierarchy`, `issue14549`.
+- `cargo test --release -j 4 -p kelvin-engine -p xtask`: 777 engine tests and 23 others pass, 0 fail.
+- `pcb-roundtrip demos`: identical 310 (1 up to heap-address order), re-save only 1, rejected 0, different 3 (jetson-agx-thor-baseboard, RoyalBlue54L-Feather, tinytapeout-demo, at polygon points). `pcb-roundtrip qa/data/pcbnew`: identical 242 (2 up to heap-address order), re-save only 41, rejected 1, different 2. Both are no worse than the numbers in `engine-core.md` (309/1/0/4 and 239/40/1/6).
+
+## Remaining
+
+1. Teardrops (`pcbnew/teardrop/`, 2,500 lines): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first. Needs `GetConnectedPadsAndVias`, pad and via hit tests, the copper R-tree of `collidesWithOtherNets`, `computeFittedTeardropPolygon`, `KIID::Combine` and `Increment`, `setTeardropPriorities`.
+2. Oracle for the 26 largest boards (`zones-oracle` resumes; one `kicad-cli` at a time).
+3. Knockouts not ported: text boxes, tables, targets, barcodes, dimensions (`FillReport::unported_knockouts` counts them; 0 on the 132 boards).
+4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.
+5. `zone_settings.cpp`, `zone_utils.cpp`, and the parity rows of `docs/parity/14-unassigned.md` for stream `zones`.
+
+## Decisions
+
+- KiCad fills on a thread pool by a dependency DAG; the port fills in `HigherPriority` order on one thread. A fill reads only the fills of its higher-priority dependencies, so the result is the same.
+- `ADVANCED_CFG` values are constants: `m_ExtraClearance` 0.0005 mm, `m_ZoneFillIterativeRefill` on (the off path is not ported: nothing sets it), `m_TriangulateSimplificationLevel` 50, `m_DebugZoneFiller` off.
+- `BOARD_DESIGN_SETTINGS::m_ZoneLayerProperties` is never filled in KiCad, so the hatch offset comes from the zone's own layer properties only.
+- The no-progress-reporter path of the CLI: `Fill` reports nothing. The non-convergence warning goes to the reporter as `wxLogWarning` text.
+
+## KiCad behaviour kept
+
+- `SetIsIsland` marks keep the indices they had before later deletions in the same pass; `SetFilledPolysList` does not clear the island marks; the outside-board island deletion does not renumber them.
+- `TRACK_KNOCKOUT_KEY` ignores an arc's middle point, so an arc and a segment with the same ends and width deduplicate.

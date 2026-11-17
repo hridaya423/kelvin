@@ -107,7 +107,7 @@ fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
 fn board_outline_without_npth(run: &DrcRun) -> (bool, ShapePolySet) {
     let pcb = run.board.board;
     let mut outline = ShapePolySet::new();
-    let success = build_board_polygon_outlines(pcb, &mut outline, false);
+    let success = build_board_polygon_outlines(pcb, &mut outline, false, None);
     for footprint in &pcb.footprints {
         for pad in &footprint.pads {
             if pad.attribute != PadAttrib::Npth {
@@ -128,7 +128,7 @@ fn board_outline_without_npth(run: &DrcRun) -> (bool, ShapePolySet) {
 fn net_bbox(run: &DrcRun, net: i32) -> Box2I {
     const NET_ITEM_TYPES: [i32; 6] = [PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_ZONE_T, PCB_PAD_T, PCB_SHAPE_T];
     let mut bbox = Box2I::default();
-    for item in run.board.connectivity.net_items(run.board.board, net, &NET_ITEM_TYPES) {
+    for item in run.board.connectivity.net_items(net, &NET_ITEM_TYPES) {
         bbox.merge(&run.board.bounding_box(item_of(item)));
     }
     bbox

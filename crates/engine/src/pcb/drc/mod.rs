@@ -27,6 +27,7 @@ pub mod provider;
 pub mod registry;
 pub mod report;
 pub mod rtree;
+pub mod rule_editor;
 pub mod run;
 pub mod schematic_parity;
 pub mod sliver_checker;

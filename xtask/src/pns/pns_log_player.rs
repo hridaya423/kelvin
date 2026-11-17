@@ -104,14 +104,19 @@ pub fn replay_log<'r>(log: &PnsLogFile, iface: &'r KicadIface<'_>) -> Router<'r>
     router
 }
 
-pub fn compare_results(router: &mut Router<'_>, log: &PnsLogFile) -> Result<(), String> {
+pub struct Comparison {
+    pub kicad: Result<(), String>,
+    pub strict: Result<(), String>,
+}
+
+pub fn compare_results(router: &mut Router<'_>, log: &PnsLogFile) -> Comparison {
     let cstate = get_router_updated_items(router);
     println!("  Comparing {} added/{} removed items", cstate.added_items.len(), cstate.removed_ids.len());
     let expected = log.expected_result();
-    println!(
-        "  strict added-items check: {} of {} log items match a router item",
-        cstate.strict_added_matches(&expected),
-        expected.added_items.len()
-    );
-    cstate.compare(&expected)
+    let strict = cstate.strict_compare(&expected);
+    match &strict {
+        Ok(()) => println!("  strict check: the commit equals the log"),
+        Err(difference) => println!("  strict check: FAIL: {difference}"),
+    }
+    Comparison { kicad: cstate.compare(&expected), strict }
 }

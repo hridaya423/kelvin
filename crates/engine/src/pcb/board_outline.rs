@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
+use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::ANGLE_360;
 use crate::geom::roundrect::RoundRect;
 use crate::geom::seg::Seg;
@@ -546,11 +547,11 @@ fn edge_shapes(drawings: &[Drawing]) -> Vec<&EdaShape> {
 }
 
 /// The rectangle `BuildBoardPolygonOutlines` infers when the board has no valid outline. `None` where it needs the
-/// bounding box of a footprint, which is not ported.
-fn inferred_outline(board: &Board) -> Option<ShapePolySet> {
+/// bounding box of a footprint and `footprint_bbox` is `None`.
+fn inferred_outline(board: &Board, footprint_bbox: Option<&dyn Fn(usize) -> Box2I>) -> Option<ShapePolySet> {
     let mut bbox = board_edges_bbox(board);
     if bbox.width() == 0 || bbox.height() == 0 {
-        bbox = board_physical_bbox(board)?;
+        bbox = board_physical_bbox(board, footprint_bbox)?;
     }
     if bbox.width() == 0 || bbox.height() == 0 {
         bbox.inflate_by(mm_to_iu(1.0));
@@ -564,9 +565,15 @@ fn inferred_outline(board: &Board) -> Option<ShapePolySet> {
     Some(outline)
 }
 
-/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons.
-pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet, infer_outline_if_necessary: bool) -> bool {
-    build_board_outlines_reporting(board, outlines, board.design.max_error, infer_outline_if_necessary, None)
+/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons. `footprint_bbox` gives the footprint boxes that an
+/// inferred outline needs.
+pub fn build_board_polygon_outlines(
+    board: &Board,
+    outlines: &mut ShapePolySet,
+    infer_outline_if_necessary: bool,
+    footprint_bbox: Option<&dyn Fn(usize) -> Box2I>,
+) -> bool {
+    build_board_outlines_reporting(board, outlines, board.design.max_error, infer_outline_if_necessary, footprint_bbox, None)
 }
 
 /// `BuildBoardPolygonOutlines` with an error handler, which names shapes by reference.
@@ -575,6 +582,7 @@ pub fn build_board_outlines_reporting<'b>(
     outlines: &mut ShapePolySet,
     error_max: i32,
     infer_outline_if_necessary: bool,
+    footprint_bbox: Option<&dyn Fn(usize) -> Box2I>,
     handler: Option<&mut dyn FnMut(OutlineError<&'b EdaShape>)>,
 ) -> bool {
     let chaining_epsilon = mm_to_iu(DEFAULT_CHAINING_EPSILON_MM);
@@ -605,7 +613,7 @@ pub fn build_board_outlines_reporting<'b>(
         success = convert_outline_reporting(list, outlines, error_max, error_max, chaining_epsilon, true, handler);
     }
     if (!success || outlines.outline_count() == 0) && infer_outline_if_necessary {
-        if let Some(inferred) = inferred_outline(board) {
+        if let Some(inferred) = inferred_outline(board, footprint_bbox) {
             *outlines = inferred;
         }
     }
@@ -614,10 +622,19 @@ pub fn build_board_outlines_reporting<'b>(
     success
 }
 
-/// `BOARD::GetBoardPolygonOutlines`.
+/// `BOARD::GetBoardPolygonOutlines`. An inferred outline is not built for a board with footprints.
 pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -> (bool, ShapePolySet) {
     let mut outlines = ShapePolySet::new();
-    let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary);
+    let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary, None);
+    outlines.simplify();
+    (success, outlines)
+}
+
+/// `BOARD::GetBoardPolygonOutlines( aOutlines, true )`, with `FOOTPRINT::GetBoundingBox( true )` by footprint index
+/// for the inferred outline.
+pub fn board_polygon_outlines_inferred(board: &Board, footprint_bbox: &dyn Fn(usize) -> Box2I) -> (bool, ShapePolySet) {
+    let mut outlines = ShapePolySet::new();
+    let success = build_board_polygon_outlines(board, &mut outlines, true, Some(footprint_bbox));
     outlines.simplify();
     (success, outlines)
 }

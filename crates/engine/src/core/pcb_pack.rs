@@ -1,0 +1,257 @@
+// Port of KiCad 10.0.8 pcbnew/tools/edit_tool_move_fct.cpp (PackAndMoveFootprints) and
+// pcbnew/autorouter/spread_footprints.cpp (SpreadFootprints without grouping by sheet, spreadRectangles and
+// compareFootprintsbyRef) with GetTrailingInt (common/string_utils.cpp) as a command.
+
+use std::cmp::Ordering;
+
+use crate::geom::V2;
+use crate::geom::box2::Box2I;
+use crate::geom::rectpack2d::{RectXywhf, find_best_packing};
+use crate::kiid::Kiid;
+use crate::pcb::item_bbox::footprint_bbox;
+use crate::pcb::units::ki_round;
+use crate::sch::connectivity::design::ref_des_prefix;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::DocId;
+use super::pcb_align::{Children, hierarchy, parent_footprint, refuse_locked};
+use super::pcb_edit::modify_board;
+use super::pcb_item;
+use super::CommandError;
+
+pub(super) const PACK_FOOTPRINTS: CommandDef = CommandDef {
+    name: "board_item.pack_footprints",
+    title: "Pack footprints",
+    description: "Packs footprints together, as KiCad's Pack and Move Footprints does: footprints of one size are laid \
+                  out in rows or columns in reference order, the blocks are packed tightly from the top-left corner of \
+                  the footprints' box, and then all move by the offset of KiCad's interactive move that follows. A pad \
+                  stands for its footprint; other items are left out. A locked footprint makes KiCad pack nothing, so \
+                  it is refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The footprints.").required(),
+        ArgDef::new("dx", ArgKind::Integer, "The offset of the move after the packing, to the right, in nanometres.")
+            .default("0"),
+        ArgDef::new("dy", ArgKind::Integer, "The offset of the move after the packing, down, in nanometres.").default("0"),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.packAndMoveFootprints"],
+    run: pack_footprints,
+};
+
+/// `scale`: 0.01 mm, the unit of the packing.
+const SCALE: i32 = 10_000;
+const COMPONENT_GAP: i32 = 1_000_000;
+const GROUP_GAP: i32 = 1_500_000;
+const SINGLE_LINE_RATIO: u64 = 5;
+
+/// `GetTrailingInt`.
+fn trailing_int(text: &str) -> i32 {
+    let (mut number, mut base) = (0i32, 1i32);
+    for chr in text.chars().rev() {
+        let Some(digit) = chr.to_digit(10).filter(|_| chr.is_ascii_digit()) else { break };
+        number = number.wrapping_add((digit as i32).wrapping_mul(base));
+        base = base.wrapping_mul(10);
+    }
+    number
+}
+
+/// `compareFootprintsbyRef` as an ordering.
+fn compare_by_ref(a: &str, b: &str) -> Ordering {
+    let (a_prefix, b_prefix) = (ref_des_prefix(a), ref_des_prefix(b));
+    if a_prefix != b_prefix {
+        return a_prefix.cmp(b_prefix);
+    }
+    trailing_int(a).cmp(&trailing_int(b))
+}
+
+/// `spreadRectangles`: the bin grows by a fifth until every rectangle fits, at most 2,000 times.
+fn spread_rectangles(rects: &mut [RectXywhf], area_size_x: i32, area_size_y: i32) {
+    let mut max_side = (area_size_x / SCALE).max(area_size_y / SCALE);
+    for _ in 0..2000 {
+        let (result, any_unsuccessful) = find_best_packing(rects, max_side, 1);
+        if result.is_none() || any_unsuccessful {
+            max_side = (f64::from(max_side) * 1.2) as i32;
+            continue;
+        }
+        break;
+    }
+}
+
+fn squared_length(v: V2) -> i64 {
+    i64::from(v.x) * i64::from(v.x) + i64::from(v.y) * i64::from(v.y)
+}
+
+fn packed_rect(bbox: &Box2I) -> RectXywhf {
+    RectXywhf::new(0, 0, (bbox.width() / i64::from(SCALE)) as i32, (bbox.height() / i64::from(SCALE)) as i32, false)
+}
+
+/// The target of a packed rectangle; a target past half the coordinate range moves back by that half.
+fn packed_target(rect: RectXywhf, origin: V2) -> V2 {
+    let mut target_pos = V2::new(rect.x.wrapping_mul(SCALE).wrapping_add(origin.x), rect.y.wrapping_mul(SCALE).wrapping_add(origin.y));
+    let target_size = V2::new(rect.w.wrapping_mul(SCALE), rect.h.wrapping_mul(SCALE));
+    if i64::from(target_pos.x) + i64::from(target_size.x) > i64::from(i32::MAX / 2) {
+        target_pos.x -= i32::MAX / 2;
+    }
+    if i64::from(target_pos.y) + i64::from(target_size.y) > i64::from(i32::MAX / 2) {
+        target_pos.y -= i32::MAX / 2;
+    }
+    target_pos
+}
+
+/// One block: footprints whose box with the gap has the same squared length as the block's size, which is the
+/// size of the first of them, as `std::map< VECTOR2I, ... >` keys them with `VECTOR2::operator<`.
+struct Block {
+    fp_size: V2,
+    bbox: Box2I,
+    footprints: Vec<usize>,
+}
+
+/// `SpreadFootprints( aFootprints, aTargetBoxPosition, false )` with the default gaps: the offset of each footprint,
+/// from its reference and its box without text.
+fn spread_footprints(footprints: &[(String, Box2I)], target_box_position: V2) -> Vec<V2> {
+    let mut offsets = vec![V2::default(); footprints.len()];
+    let moved = |index: usize, offsets: &[V2]| {
+        let mut bbox = footprints[index].1;
+        bbox.move_by(offsets[index]);
+        bbox
+    };
+    let mut blocks: Vec<Block> = Vec::new();
+    for (index, (_, bbox)) in footprints.iter().enumerate() {
+        let size = bbox.size();
+        let size = V2::new(size.x as i32 + COMPONENT_GAP, size.y as i32 + COMPONENT_GAP);
+        match blocks.iter_mut().find(|block| squared_length(block.fp_size) == squared_length(size)) {
+            Some(block) => block.footprints.push(index),
+            None => blocks.push(Block { fp_size: size, bbox: Box2I::default(), footprints: vec![index] }),
+        }
+    }
+    blocks.sort_by_key(|block| squared_length(block.fp_size));
+    for block in &mut blocks {
+        let fp_size = block.fp_size;
+        let count = block.footprints.len();
+        let initial_side = (f64::from(fp_size.x) * f64::from(fp_size.y) * count as f64).sqrt();
+        let vertical = fp_size.x >= fp_size.y;
+        let mut initial_count_per_line = count as i32;
+        if vertical {
+            if fp_size.y as u64 * count as u64 / fp_size.x as u64 > SINGLE_LINE_RATIO {
+                initial_count_per_line = (initial_side / f64::from(fp_size.y)) as i32;
+            }
+        } else if fp_size.x as u64 * count as u64 / fp_size.y as u64 > SINGLE_LINE_RATIO {
+            initial_count_per_line = (initial_side / f64::from(fp_size.x)) as i32;
+        }
+        let mut optimal_count_per_line = initial_count_per_line;
+        let mut optimal_remainder = count % optimal_count_per_line as usize;
+        if optimal_remainder != 0 {
+            for i in 2.max(initial_count_per_line - 2)..=(count as i32 - 2).min(initial_count_per_line + 2) {
+                let r = count % i as usize;
+                if r == 0 || r >= optimal_remainder {
+                    optimal_count_per_line = i;
+                    optimal_remainder = r;
+                }
+            }
+        }
+        block.footprints.sort_by(|&a, &b| compare_by_ref(&footprints[a].0, &footprints[b].0));
+        let per_line = optimal_count_per_line as usize;
+        for (i, &index) in block.footprints.iter().enumerate() {
+            let mut position = fp_size / 2.0;
+            let (along, across) = ((i / per_line) as i32, (i % per_line) as i32);
+            if vertical {
+                position.x = position.x.wrapping_add(fp_size.x.wrapping_mul(along));
+                position.y = position.y.wrapping_add(fp_size.y.wrapping_mul(across));
+            } else {
+                position.x = position.x.wrapping_add(fp_size.x.wrapping_mul(across));
+                position.y = position.y.wrapping_add(fp_size.y.wrapping_mul(along));
+            }
+            offsets[index] = offsets[index] + (position - moved(index, &offsets).origin());
+            let mut new_bbox = moved(index, &offsets);
+            new_bbox.inflate_by(COMPONENT_GAP / 2);
+            block.bbox.merge(&new_bbox);
+        }
+    }
+    let mut block_rects: Vec<RectXywhf> = blocks.iter().map(|block| packed_rect(&block.bbox)).collect();
+    let blocks_area: i64 = blocks.iter().map(|block| block.bbox.area()).sum();
+    let area_side = ki_round((blocks_area as f64).sqrt());
+    spread_rectangles(&mut block_rects, area_side, area_side);
+    let mut sheet_bbox = Box2I::default();
+    for (block, rect) in blocks.iter().zip(&block_rects) {
+        let target_pos = packed_target(*rect, V2::default());
+        for &index in &block.footprints {
+            offsets[index] = offsets[index] + (target_pos - block.bbox.position());
+            sheet_bbox.merge(&moved(index, &offsets));
+        }
+    }
+    let mut rect = sheet_bbox;
+    rect.inflate_by(GROUP_GAP);
+    let mut sheet_rects = vec![packed_rect(&rect)];
+    let area_side = (sheet_bbox.area() as f64).sqrt() as i32;
+    spread_rectangles(&mut sheet_rects, area_side, area_side);
+    let target_pos = packed_target(sheet_rects[0], target_box_position);
+    for offset in &mut offsets {
+        *offset = *offset + (target_pos - sheet_bbox.position());
+    }
+    offsets
+}
+
+/// `EDIT_TOOL::PackAndMoveFootprints`, with the move that follows by `dx` and `dy`. The selection filters are the
+/// hierarchy, free pads with promotion, footprints only, and locked items.
+fn pack_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let (mut footprints, mut promoted) = (Vec::new(), Vec::new());
+    for id in hierarchy(design, args.ids("ids"), Children::Keep)? {
+        match parent_footprint(design, id) {
+            Some(footprint) if footprint.pads.iter().any(|pad| pad.uuid == id) => promoted.push(footprint.uuid),
+            Some(_) => {}
+            None if design.pcb().footprints.iter().any(|footprint| footprint.uuid == id) => footprints.push(id),
+            None => {}
+        }
+    }
+    let mut selection: Vec<Kiid> = Vec::new();
+    for id in footprints.into_iter().chain(promoted) {
+        if !selection.contains(&id) {
+            selection.push(id);
+        }
+    }
+    refuse_locked(commit, &selection, "packs")?;
+    if selection.is_empty() {
+        return Err(CommandError::argument("ids", "no footprint among the ids".to_string()));
+    }
+    let board = commit.design().pcb();
+    let mut items = Vec::new();
+    let mut footprints_bbox = Box2I::default();
+    for &id in &selection {
+        let footprint = board.footprints.iter().find(|footprint| footprint.uuid == id).expect("a selected footprint");
+        let bbox = footprint_bbox(board, footprint, false)
+            .ok_or_else(|| CommandError::Refused(format!("the box of footprint {id} is not ported")))?;
+        footprints_bbox.merge(&bbox);
+        items.push((footprint.reference().to_string(), bbox));
+    }
+    let offsets = spread_footprints(&items, footprints_bbox.normalize().origin());
+    let delta = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+    for (id, offset) in selection.into_iter().zip(offsets) {
+        modify_board(commit, id, |item| pcb_item::move_item(item, offset + delta))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trailing_int_and_reference_order() {
+        assert_eq!((trailing_int("R10"), trailing_int("U"), trailing_int("C2a")), (10, 0, 0));
+        let mut references = vec!["R10", "C3", "R2", "C1"];
+        references.sort_by(|a, b| compare_by_ref(a, b));
+        assert_eq!(references, ["C1", "C3", "R2", "R10"]);
+    }
+
+    #[test]
+    fn wide_footprints_of_one_size_stack_in_reference_order() {
+        let bbox = |x: i32| Box2I::new(V2::new(x, 0), crate::geom::vector2d::V2L::new(2_000_000, 1_000_000));
+        let items = vec![("R2".to_string(), bbox(50_000_000)), ("R1".to_string(), bbox(0))];
+        let offsets = spread_footprints(&items, V2::new(0, 0));
+        let placed: Vec<V2> = items.iter().zip(&offsets).map(|((_, bbox), offset)| bbox.position() + *offset).collect();
+        assert_eq!(placed[0].x, placed[1].x, "{placed:?}");
+        assert_eq!(placed[0].y - placed[1].y, 2_000_000, "{placed:?}");
+    }
+}

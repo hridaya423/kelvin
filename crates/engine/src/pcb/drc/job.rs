@@ -32,7 +32,9 @@ use crate::router::pns_kicad_iface::length_board;
 use super::super::lexer::PcbError;
 use super::super::net_settings::NetSettings;
 use super::super::netlist_reader::{read_netlist, Netlist};
+use super::super::write_board;
 use super::super::zone::TeardropType;
+use super::super::zone_fill::{fill_board_zones, FillReport, MAX_REFILL_ITERATIONS};
 use super::engine::DrcEngine;
 use super::library_parity::FootprintLibraries;
 use super::provider::{BoardState, RunOptions};
@@ -216,6 +218,19 @@ impl DrcBoard {
         let rules = absolute(&self.path).with_extension("kicad_dru");
         DrcEngine::new(board, rules.exists().then_some(rules.as_path())).0
     }
+
+    /// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, with the rules of the project.
+    pub fn refill_zones(&mut self) -> FillReport {
+        fill_board_zones(&mut self.board, &absolute(&self.path))
+    }
+}
+
+/// The `wxLogWarning` of `ZONE_FILLER::Fill` when the iterative refill does not converge.
+fn refill_warning(max_iterations: usize) -> String {
+    format!(
+        "{}: Warning: Zone fills may be incorrect: iterative refill did not converge after {max_iterations} passes.\n\nThis can happen with complex overlapping zones.  Consider simplifying your zones.\n",
+        log_time()
+    )
 }
 
 /// `generateSchematicNetlist` read by `KICAD_NETLIST_READER::LoadNetlist`.
@@ -276,6 +291,10 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     }
 
+    if job.refill_zones && !drc.refill_zones().refill_converged {
+        reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    }
+
     drc.rebuild_connectivity();
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);
@@ -302,6 +321,14 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     reporter.report(format!("Saved DRC Report to {shown}\n"), Severity::Action);
+    if job.refill_zones && job.save_board {
+        if fs::write(input, write_board(&drc.board)).is_ok() {
+            reporter.report("Saved board\n", Severity::Action);
+        } else {
+            reporter.report("Failed to save board.\n", Severity::Error);
+            return ERR_INVALID_OUTPUT_CONFLICT;
+        }
+    }
     let any = !providers.markers.is_empty() || !providers.ratsnest.is_empty() || !providers.parity.is_empty();
     if job.rc.exit_code_violations && any {
         return ERR_RC_VIOLATIONS;

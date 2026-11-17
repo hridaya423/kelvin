@@ -24,7 +24,7 @@ fn has_hole(pad: &Pad) -> bool {
 }
 
 /// `PAD::TransformHoleToPolygon`.
-pub(super) fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
+pub(crate) fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
     if !has_hole(pad) {
         return;
     }

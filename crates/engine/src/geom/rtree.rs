@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert and Search, 2 dimensions, 8 and 4 nodes).
+// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert, Remove, Search and Iterator; 8 and 4 nodes).
 
 use std::num::Wrapping;
 use std::ops::{Add, Neg, Sub};
@@ -11,11 +11,19 @@ pub trait RTreeElem: Copy + Ord {
 
     fn real(v: i32) -> Self::Real;
     fn half_extent(min: Self, max: Self) -> Self::Real;
-    fn unit_sphere_volume() -> Self::Real;
     fn mul(a: Self::Real, b: Self::Real) -> Self::Real;
+    /// `RectSphericalVolume` after the sum of squared half extents.
+    fn sphere_volume(sum_of_squares: Self::Real, dims: usize) -> Self::Real;
 }
 
-const UNIT_SPHERE_VOLUME_2D: f32 = 3.141593;
+/// `UNIT_SPHERE_VOLUMES[NUMDIMS]`.
+fn unit_sphere_volume(dims: usize) -> f32 {
+    match dims {
+        2 => 3.141593,
+        3 => 4.188790,
+        _ => unreachable!("an R-tree of {dims} dimensions"),
+    }
+}
 
 impl RTreeElem for i64 {
     type Real = Wrapping<i64>;
@@ -28,12 +36,13 @@ impl RTreeElem for i64 {
         Wrapping((max.wrapping_sub(min) as f32 * 0.5f32) as i64)
     }
 
-    fn unit_sphere_volume() -> Wrapping<i64> {
-        Wrapping(UNIT_SPHERE_VOLUME_2D as i64)
-    }
-
     fn mul(a: Wrapping<i64>, b: Wrapping<i64>) -> Wrapping<i64> {
         a * b
+    }
+
+    fn sphere_volume(sum_of_squares: Wrapping<i64>, dims: usize) -> Wrapping<i64> {
+        assert_eq!(dims, 2, "an integer R-tree has two dimensions");
+        sum_of_squares * Wrapping(unit_sphere_volume(2) as i64)
     }
 }
 
@@ -48,19 +57,25 @@ impl RTreeElem for i32 {
         (max as f64 - min as f64) * 0.5f32 as f64
     }
 
-    fn unit_sphere_volume() -> f64 {
-        UNIT_SPHERE_VOLUME_2D as f64
-    }
-
     fn mul(a: f64, b: f64) -> f64 {
         a * b
+    }
+
+    fn sphere_volume(sum_of_squares: f64, dims: usize) -> f64 {
+        let unit = unit_sphere_volume(dims) as f64;
+        if dims == 2 {
+            sum_of_squares * unit
+        } else {
+            let radius = sum_of_squares.sqrt();
+            radius * radius * radius * unit
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Rect<E> {
-    min: [E; 2],
-    max: [E; 2],
+struct Rect<E, const N: usize> {
+    min: [E; N],
+    max: [E; N],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -70,62 +85,59 @@ enum Link<D> {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Branch<E, D> {
-    rect: Rect<E>,
+struct Branch<E, D, const N: usize> {
+    rect: Rect<E, N>,
     link: Link<D>,
 }
 
 #[derive(Debug, Clone)]
-struct Node<E, D> {
+struct Node<E, D, const N: usize> {
     level: i32,
-    branch: Vec<Branch<E, D>>,
+    branch: Vec<Branch<E, D, N>>,
 }
 
-struct PartitionVars<E: RTreeElem, D> {
+struct PartitionVars<E: RTreeElem, D, const N: usize> {
     partition: [i32; MAXNODES + 1],
     total: usize,
     min_fill: usize,
     taken: [bool; MAXNODES + 1],
     count: [usize; 2],
-    cover: [Rect<E>; 2],
+    cover: [Rect<E, N>; 2],
     area: [E::Real; 2],
-    branch_buf: Vec<Branch<E, D>>,
+    branch_buf: Vec<Branch<E, D, N>>,
     cover_split_area: E::Real,
 }
 
-pub struct RTree<D, E: RTreeElem> {
-    nodes: Vec<Node<E, D>>,
+pub struct RTree<D, E: RTreeElem, const N: usize = 2> {
+    nodes: Vec<Node<E, D, N>>,
     root: usize,
 }
 
-fn combine_rect<E: RTreeElem>(a: &Rect<E>, b: &Rect<E>) -> Rect<E> {
-    Rect {
-        min: [a.min[0].min(b.min[0]), a.min[1].min(b.min[1])],
-        max: [a.max[0].max(b.max[0]), a.max[1].max(b.max[1])],
-    }
+fn combine_rect<E: RTreeElem, const N: usize>(a: &Rect<E, N>, b: &Rect<E, N>) -> Rect<E, N> {
+    Rect { min: std::array::from_fn(|i| a.min[i].min(b.min[i])), max: std::array::from_fn(|i| a.max[i].max(b.max[i])) }
 }
 
-fn calc_rect_volume<E: RTreeElem>(rect: &Rect<E>) -> E::Real {
+fn calc_rect_volume<E: RTreeElem, const N: usize>(rect: &Rect<E, N>) -> E::Real {
     let mut sum_of_squares = E::real(0);
-    for index in 0..2 {
+    for index in 0..N {
         let half_extent = E::half_extent(rect.min[index], rect.max[index]);
         sum_of_squares = sum_of_squares + E::mul(half_extent, half_extent);
     }
-    E::mul(sum_of_squares, E::unit_sphere_volume())
+    E::sphere_volume(sum_of_squares, N)
 }
 
-fn overlap<E: RTreeElem>(a: &Rect<E>, b: &Rect<E>) -> bool {
-    (0..2).all(|index| !(a.min[index] > b.max[index] || b.min[index] > a.max[index]))
+fn overlap<E: RTreeElem, const N: usize>(a: &Rect<E, N>, b: &Rect<E, N>) -> bool {
+    (0..N).all(|index| !(a.min[index] > b.max[index] || b.min[index] > a.max[index]))
 }
 
-impl<D: Copy, E: RTreeElem> Default for RTree<D, E> {
-    fn default() -> RTree<D, E> {
+impl<D: Copy, E: RTreeElem, const N: usize> Default for RTree<D, E, N> {
+    fn default() -> RTree<D, E, N> {
         RTree::new()
     }
 }
 
-impl<D: Copy, E: RTreeElem> RTree<D, E> {
-    pub fn new() -> RTree<D, E> {
+impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    pub fn new() -> RTree<D, E, N> {
         RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES) }], root: 0 }
     }
 
@@ -134,45 +146,60 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         self.nodes.len() - 1
     }
 
-    pub fn insert(&mut self, min: [E; 2], max: [E; 2], data_id: D) {
+    pub fn insert(&mut self, min: [E; N], max: [E; N], data_id: D) {
         let rect = Rect { min, max };
-        self.insert_rect(&rect, data_id, 0);
+        self.insert_rect(&Branch { rect, link: Link::Data(data_id) }, 0);
     }
 
-    pub fn search(&self, min: [E; 2], max: [E; 2], mut visitor: impl FnMut(D) -> bool) -> i32 {
+    pub fn search(&self, min: [E; N], max: [E; N], mut visitor: impl FnMut(D) -> bool) -> i32 {
         let rect = Rect { min, max };
         let mut found_count = 0;
         self.search_rec(self.root, &rect, &mut found_count, &mut visitor);
         found_count
     }
 
-    fn insert_rect_rec(&mut self, rect: &Rect<E>, id: D, node: usize, level: i32) -> Option<usize> {
+    /// The data in the order of `Iterator`: depth first, each node's branches in index order.
+    pub fn items(&self) -> Vec<D> {
+        let mut out = Vec::new();
+        self.collect(self.root, &mut out);
+        out
+    }
+
+    fn collect(&self, node: usize, out: &mut Vec<D>) {
+        for b in &self.nodes[node].branch {
+            match b.link {
+                Link::Child(child) => self.collect(child, out),
+                Link::Data(id) => out.push(id),
+            }
+        }
+    }
+
+    fn insert_rect_rec(&mut self, branch: &Branch<E, D, N>, node: usize, level: i32) -> Option<usize> {
         if self.nodes[node].level > level {
-            let index = self.pick_branch(rect, node);
+            let index = self.pick_branch(&branch.rect, node);
             let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
-            match self.insert_rect_rec(rect, id, child, level) {
+            match self.insert_rect_rec(branch, child, level) {
                 None => {
                     let b = &mut self.nodes[node].branch[index];
-                    b.rect = combine_rect(rect, &b.rect);
+                    b.rect = combine_rect(&branch.rect, &b.rect);
                     None
                 }
                 Some(other_node) => {
                     self.nodes[node].branch[index].rect = self.node_cover(child);
-                    let branch = Branch { rect: self.node_cover(other_node), link: Link::Child(other_node) };
-                    self.add_branch(&branch, node)
+                    let new_branch = Branch { rect: self.node_cover(other_node), link: Link::Child(other_node) };
+                    self.add_branch(&new_branch, node)
                 }
             }
         } else if self.nodes[node].level == level {
-            let branch = Branch { rect: *rect, link: Link::Data(id) };
-            self.add_branch(&branch, node)
+            self.add_branch(branch, node)
         } else {
             unreachable!("RTree insertion below the leaf level")
         }
     }
 
-    fn insert_rect(&mut self, rect: &Rect<E>, id: D, level: i32) -> bool {
+    fn insert_rect(&mut self, branch: &Branch<E, D, N>, level: i32) -> bool {
         let root = self.root;
-        match self.insert_rect_rec(rect, id, root, level) {
+        match self.insert_rect_rec(branch, root, level) {
             Some(new_node) => {
                 let new_root = self.alloc_node();
                 self.nodes[new_root].level = self.nodes[root].level + 1;
@@ -187,7 +214,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         }
     }
 
-    fn node_cover(&self, node: usize) -> Rect<E> {
+    fn node_cover(&self, node: usize) -> Rect<E, N> {
         let branches = &self.nodes[node].branch;
         let mut rect = branches[0].rect;
         for b in &branches[1..] {
@@ -196,7 +223,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         rect
     }
 
-    fn add_branch(&mut self, branch: &Branch<E, D>, node: usize) -> Option<usize> {
+    fn add_branch(&mut self, branch: &Branch<E, D, N>, node: usize) -> Option<usize> {
         if self.nodes[node].branch.len() < MAXNODES {
             self.nodes[node].branch.push(*branch);
             None
@@ -205,7 +232,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         }
     }
 
-    fn pick_branch(&self, rect: &Rect<E>, node: usize) -> usize {
+    fn pick_branch(&self, rect: &Rect<E, N>, node: usize) -> usize {
         let mut first_time = true;
         let mut best_incr = E::real(-1);
         let mut best_area = E::real(0);
@@ -228,7 +255,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         best
     }
 
-    fn split_node(&mut self, node: usize, branch: &Branch<E, D>) -> usize {
+    fn split_node(&mut self, node: usize, branch: &Branch<E, D, N>) -> usize {
         let level = self.nodes[node].level;
         let mut par_vars = self.get_branches(node, branch);
         choose_partition(&mut par_vars, MINNODES);
@@ -242,7 +269,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         new_node
     }
 
-    fn get_branches(&mut self, node: usize, branch: &Branch<E, D>) -> PartitionVars<E, D> {
+    fn get_branches(&mut self, node: usize, branch: &Branch<E, D, N>) -> PartitionVars<E, D, N> {
         let mut branch_buf = std::mem::take(&mut self.nodes[node].branch);
         branch_buf.push(*branch);
         self.nodes[node].branch = Vec::with_capacity(MAXNODES);
@@ -264,7 +291,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         }
     }
 
-    fn search_rec(&self, node: usize, rect: &Rect<E>, found_count: &mut i32, visitor: &mut impl FnMut(D) -> bool) -> bool {
+    fn search_rec(&self, node: usize, rect: &Rect<E, N>, found_count: &mut i32, visitor: &mut impl FnMut(D) -> bool) -> bool {
         for b in &self.nodes[node].branch {
             if !overlap(rect, &b.rect) {
                 continue;
@@ -287,7 +314,61 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
     }
 }
 
-fn choose_partition<E: RTreeElem, D>(par_vars: &mut PartitionVars<E, D>, min_fill: usize) {
+impl<D: Copy + PartialEq, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    /// `Remove`: true when the data was not found.
+    pub fn remove(&mut self, min: [E; N], max: [E; N], data_id: D) -> bool {
+        let rect = Rect { min, max };
+        let mut reinsert = Vec::new();
+        let root = self.root;
+        if self.remove_rect_rec(&rect, data_id, root, &mut reinsert) {
+            return true;
+        }
+        while let Some(node) = reinsert.pop() {
+            let level = self.nodes[node].level;
+            let branches = std::mem::take(&mut self.nodes[node].branch);
+            for branch in &branches {
+                self.insert_rect(branch, level);
+            }
+        }
+        let root = self.root;
+        if self.nodes[root].branch.len() == 1 && self.nodes[root].level > 0 {
+            let Link::Child(child) = self.nodes[root].branch[0].link else { unreachable!() };
+            self.root = child;
+        }
+        false
+    }
+
+    fn remove_rect_rec(&mut self, rect: &Rect<E, N>, data_id: D, node: usize, reinsert: &mut Vec<usize>) -> bool {
+        if self.nodes[node].level > 0 {
+            for index in 0..self.nodes[node].branch.len() {
+                if !overlap(rect, &self.nodes[node].branch[index].rect) {
+                    continue;
+                }
+                let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
+                if !self.remove_rect_rec(rect, data_id, child, reinsert) {
+                    if self.nodes[child].branch.len() >= MINNODES {
+                        self.nodes[node].branch[index].rect = self.node_cover(child);
+                    } else {
+                        reinsert.push(child);
+                        self.nodes[node].branch.swap_remove(index);
+                    }
+                    return false;
+                }
+            }
+            true
+        } else {
+            match self.nodes[node].branch.iter().position(|b| matches!(b.link, Link::Data(id) if id == data_id)) {
+                Some(index) => {
+                    self.nodes[node].branch.swap_remove(index);
+                    false
+                }
+                None => true,
+            }
+        }
+    }
+}
+
+fn choose_partition<E: RTreeElem, D, const N: usize>(par_vars: &mut PartitionVars<E, D, N>, min_fill: usize) {
     par_vars.min_fill = min_fill;
     pick_seeds(par_vars);
     let mut chosen = 0;
@@ -335,7 +416,7 @@ fn choose_partition<E: RTreeElem, D>(par_vars: &mut PartitionVars<E, D>, min_fil
     }
 }
 
-fn pick_seeds<E: RTreeElem, D>(par_vars: &mut PartitionVars<E, D>) {
+fn pick_seeds<E: RTreeElem, D, const N: usize>(par_vars: &mut PartitionVars<E, D, N>) {
     let mut seed0 = 0;
     let mut seed1 = 0;
     let area: Vec<E::Real> = par_vars.branch_buf.iter().map(|b| calc_rect_volume(&b.rect)).collect();
@@ -355,12 +436,11 @@ fn pick_seeds<E: RTreeElem, D>(par_vars: &mut PartitionVars<E, D>) {
     classify(seed1, 1, par_vars);
 }
 
-fn classify<E: RTreeElem, D>(index: usize, group: usize, par_vars: &mut PartitionVars<E, D>) {
+fn classify<E: RTreeElem, D, const N: usize>(index: usize, group: usize, par_vars: &mut PartitionVars<E, D, N>) {
     par_vars.partition[index] = group as i32;
     par_vars.taken[index] = true;
     let rect = par_vars.branch_buf[index].rect;
-    par_vars.cover[group] =
-        if par_vars.count[group] == 0 { rect } else { combine_rect(&rect, &par_vars.cover[group]) };
+    par_vars.cover[group] = if par_vars.count[group] == 0 { rect } else { combine_rect(&rect, &par_vars.cover[group]) };
     par_vars.area[group] = calc_rect_volume(&par_vars.cover[group]);
     par_vars.count[group] += 1;
 }

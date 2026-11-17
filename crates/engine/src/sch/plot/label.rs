@@ -222,6 +222,16 @@ fn directive_shape(label: &Label) -> Vec<V2> {
     points.into_iter().map(|point| rotate_for_spin(point, spin) + label.text.pos).collect()
 }
 
+/// `CreateGraphicShape` of a label at its text position.
+pub fn label_shape_points(label: &Label, shown: &str, ctx: &PlotContext) -> Vec<V2> {
+    match label.kind {
+        LabelKind::Local => Vec::new(),
+        LabelKind::Global => global_shape(label, shown, ctx),
+        LabelKind::Hierarchical => hier_shape(&label.text, label.shape),
+        LabelKind::Directive => directive_shape(label),
+    }
+}
+
 /// `NET_SETTINGS::ParseBusVector` or `ParseBusGroup` accepts the name: the label's connection is a bus.
 fn is_bus_name(name: &str) -> bool {
     if let Some(open) = name.find('{') {
@@ -306,12 +316,7 @@ fn plot_label_body(plotter: &mut dyn Plotter, label: &LabelPlot, dimmed: bool, c
 pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ctx: &PlotContext) {
     if !background {
         let shown = label_shown_text(label, ctx);
-        let points = match label.kind {
-            LabelKind::Local => Vec::new(),
-            LabelKind::Global => global_shape(label, &shown, ctx),
-            LabelKind::Hierarchical => hier_shape(&label.text, label.shape),
-            LabelKind::Directive => directive_shape(label),
-        };
+        let points = label_shape_points(label, &shown, ctx);
         let body = LabelPlot {
             text: &label.text,
             layer: label_layer(label.kind),

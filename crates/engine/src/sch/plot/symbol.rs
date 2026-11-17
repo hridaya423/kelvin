@@ -3,7 +3,6 @@
 use crate::geom::V2;
 use crate::plot::Plotter;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin};
-use crate::sch::screen::Screen;
 use crate::sch::symbol::{Symbol, Transform};
 use crate::settings::layer_ids::*;
 
@@ -106,13 +105,6 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
         }
     }
     plotter.end_block(None);
-}
-
-/// The symbols whose texts `SCH_SCREEN::Plot` plots a second time because another symbol overlaps them. This needs
-/// `SCH_SYMBOL::GetBoundingBox`, which needs the pin text extents of `PIN_LAYOUT_CACHE`; until that is ported the list
-/// is empty.
-pub fn overlapping_symbols<'a>(_screen: &'a Screen, _ctx: &PlotContext) -> Vec<&'a Symbol> {
-    Vec::new()
 }
 
 /// The second plot of an overlapping symbol's fields and pins in `SCH_SCREEN::Plot`.

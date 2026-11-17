@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_screen.cpp (SCH_SCREEN::Plot), eeschema/sch_render_settings.cpp,
 // eeschema/schematic_settings.cpp (the settings that plotting reads) and eeschema/sch_plotter.h (SCH_PLOT_OPTS).
 
+mod bbox;
 mod eda_text;
 mod field;
 mod items;
@@ -12,6 +13,7 @@ mod shape;
 mod sheet;
 mod symbol;
 mod text;
+mod tree;
 
 use std::collections::HashMap;
 
@@ -416,17 +418,25 @@ fn plot_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &
 /// `SCH_SCREEN::Plot`.
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
     let screen = ctx.screen();
+    let tree = tree::ScreenTree::after_load(screen, ctx);
     let mut junctions = Vec::new();
     let mut bitmaps = Vec::new();
     let mut other: Vec<&SchItem> = Vec::new();
-    for item in &screen.items {
+    let mut overlapping = Vec::new();
+    for index in tree.items() {
+        let item = &screen.items[index];
         match item {
             SchItem::Junction(_) => junctions.push(item),
             SchItem::Bitmap(_) => bitmaps.push(item),
             _ => other.push(item),
         }
+        if let SchItem::Symbol(symbol) = item {
+            let bbox = bbox::item_bbox(item, true, ctx);
+            if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
+                overlapping.push(symbol);
+            }
+        }
     }
-    let overlapping = symbol::overlapping_symbols(screen, ctx);
     crate::geom::stl_sort::sort_by(&mut other, |a, b| {
         let (a, b) = (plot_sort_key(a), plot_sort_key(b));
         if a.0 == b.0 { a.1 > b.1 } else { a.0 > b.0 }

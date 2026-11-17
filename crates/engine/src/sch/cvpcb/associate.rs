@@ -52,6 +52,7 @@ pub struct Assignments {
 pub struct AutoMatch {
     pub equivalences_found: usize,
     pub errors: Vec<String>,
+    /// The components whose footprint changed: the associated ones and every component that shares their identifier.
     pub associated: Vec<usize>,
 }
 
@@ -152,6 +153,7 @@ impl Assignments {
         sort_by_component_value(&mut equivalences);
         result.equivalences_found = equivalences.len();
         let mut first_association = true;
+        let before: Vec<LibId> = self.netlist.components.iter().map(|component| component.fpid.clone()).collect();
         for kk in 0..self.netlist.components.len() {
             let component = self.netlist.components[kk].clone();
             if !component.fpid.is_empty() {
@@ -197,9 +199,9 @@ impl Assignments {
             if let Some(footprint) = chosen {
                 let _ = self.associate_footprint(&Association::new(kk, &footprint), first_association, true);
                 first_association = false;
-                result.associated.push(kk);
             }
         }
+        result.associated = (0..self.netlist.components.len()).filter(|&index| self.netlist.components[index].fpid != before[index]).collect();
         result
     }
 

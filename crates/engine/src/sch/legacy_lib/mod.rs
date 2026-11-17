@@ -194,7 +194,7 @@ impl LegacyLibCache {
     pub fn convert(&self) -> SymbolLib {
         let mut symbols: Vec<LibSymbol> = Vec::new();
         let mut new_names: HashMap<usize, String> = HashMap::new();
-        let mut add = |symbols: &mut Vec<LibSymbol>, symbol: LibSymbol| {
+        let add = |symbols: &mut Vec<LibSymbol>, symbol: LibSymbol| {
             symbols.retain(|existing| existing.name != symbol.name);
             symbols.push(symbol);
         };

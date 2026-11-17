@@ -9,7 +9,8 @@ use kelvin_engine::sch::write_symbol_lib;
 use crate::{corpus, run_with_timeout};
 
 /// The gate of the legacy `.lib` reader: every corpus library with a legacy header loads, and its conversion equals
-/// what `kicad-cli sym upgrade` writes for a private copy.
+/// what `kicad-cli sym upgrade` writes for a private copy. `kicad-cli` on Windows ends its lines with CRLF; the gate
+/// compares the lines.
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
@@ -34,7 +35,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
                 continue;
             }
         };
-        let expected = fs::read_to_string(&expected_path).expect("read the kicad-cli library");
+        let expected = fs::read_to_string(&expected_path).expect("read the kicad-cli library").replace("\r\n", "\n");
         if ours == expected {
             equal += 1;
         } else {
@@ -68,7 +69,7 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
     let mut command = Command::new(cli);
     command.args(["sym", "upgrade", "--output"]).arg(&converted).arg(work.join(name));
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    let finished = run_with_timeout(&mut command, Duration::from_secs(120)) && converted.is_file();
+    let finished = run_with_timeout(&mut command, Duration::from_secs(900)) && converted.is_file();
     if finished {
         fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
         fs::copy(&converted, out).expect("store the kicad-cli library");

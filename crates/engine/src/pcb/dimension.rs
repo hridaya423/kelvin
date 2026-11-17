@@ -526,7 +526,7 @@ impl Out<'_> {
             DimensionKind::Radial { .. } => "radial",
         };
         self.print(&format!("(dimension (type {kind})"));
-        if dim.text.locked {
+        if dim.text.locked || self.group_locked.contains(&dim.text.uuid) {
             self.format_bool("locked", true);
         }
         self.format_layer(dim.text.layer, false);

@@ -674,6 +674,7 @@ impl Out<'_> {
         stable_sort_by_less(&mut tracks, &cmp_tracks);
         let mut points: Vec<&Point> = board.points.iter().collect();
         stable_sort_by_less(&mut points, &cmp_points);
+        self.group_locked = board.group_locked_items();
         self.format_board_header(board);
         for (name, value) in &board.properties {
             self.print(&format!("(property {} {})", quote(name), quote(value)));

@@ -390,9 +390,11 @@ fn item_properties(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 }
 
 /// `BOARD_ITEM::IsLocked`: an item in a locked group is locked; otherwise its own lock, read through the registry,
-/// where an item kind without a lock reads as unlocked.
+/// where an item kind without a lock reads as unlocked. `FOOTPRINT::IsLocked` reads the footprint's own lock only.
 pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool, CommandError> {
-    if let Some(group) = design.parent_group(DocId::Board, id)
+    let footprint = design.pcb().footprints.iter().any(|footprint| footprint.uuid == id);
+    if !footprint
+        && let Some(group) = design.parent_group(DocId::Board, id)
         && is_locked(design, group)?
     {
         return Ok(true);

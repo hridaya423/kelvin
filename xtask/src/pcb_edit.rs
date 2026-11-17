@@ -52,6 +52,7 @@ struct Tally {
     sequences: usize,
     equal: usize,
     reload_order: usize,
+    reloaded: Vec<String>,
     different: Vec<String>,
     unconnected_equal: usize,
     unconnected_different: Vec<String>,
@@ -88,6 +89,12 @@ enum Resaved {
     /// zones that KiCad writes without a uuid (teardrops) stand: each load gives such a zone a new uuid, and zones are
     /// written sorted by uuid.
     ReloadOrder,
+    /// KiCad's re-save equals what the port's own reader and writer make of the saved file, with other lines: a load
+    /// normalizes what an edit left, such as a board rectangle whose corners a mirror swapped (`Normalize` in the
+    /// parser) or a zone fill point that a rotation rounded onto its neighbour (`SHAPE_LINE_CHAIN::Append` skips it).
+    /// Each case is listed with its first line, to be checked against KiCad's command: one that normalizes would
+    /// hide a port difference here.
+    Reloaded(String),
     Different(String),
 }
 
@@ -158,6 +165,9 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         let Some(difference) = first_line_difference(&theirs, &text) else { return Resaved::Same };
         if reload_order(&text, &theirs) || uuidless_zones_apart(&text) == uuidless_zones_apart(&theirs) {
             return Resaved::ReloadOrder;
+        }
+        if kelvin_engine::pcb::parse_board(&text).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs) {
+            return Resaved::Reloaded(difference);
         }
         let _ = fs::write(board.with_extension("kicad"), &theirs);
         let _ = fs::write(board.with_extension("kelvin"), &text);
@@ -286,6 +296,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             match upgraded {
                 Ok(Resaved::Same) => tally.equal += 1,
                 Ok(Resaved::ReloadOrder) => tally.reload_order += 1,
+                Ok(Resaved::Reloaded(line)) => tally.reloaded.push(format!("{name}: {line}; {sequence:?}")),
                 Ok(Resaved::Different(_)) => {
                     let cause = culprit(&mut engine, &board, &sequence);
                     tally.different.push(format!("{name}: {cause}"));
@@ -301,16 +312,20 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         println!("{relative}: {} sequences so far, {:.0} s", tally.sequences, started.elapsed().as_secs_f64());
     }
     println!(
-        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
+        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
         tally.sequences,
         tally.equal,
         tally.reload_order,
+        tally.reloaded.len(),
         tally.different.len(),
         tally.unconnected_equal,
         tally.unconnected_different.len(),
         tally.kicad_failed.len(),
         tally.errors.len()
     );
+    for line in &tally.reloaded {
+        println!("RELOADED {line}");
+    }
     for line in &tally.different {
         println!("DIFF {line}");
     }

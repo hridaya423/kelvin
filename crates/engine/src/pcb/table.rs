@@ -239,7 +239,7 @@ impl Out<'_> {
     pub fn format_table(&mut self, table: &Table) {
         self.print(&format!("(table (column_count {})", table.col_count));
         self.format_uuid(&table.uuid);
-        if table.locked {
+        if table.locked || self.group_locked.contains(&table.uuid) {
             self.format_bool("locked", true);
         }
         self.format_layer(table.layer, false);

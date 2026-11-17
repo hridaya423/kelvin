@@ -181,7 +181,7 @@ impl Out<'_> {
             "gr_text_box"
         };
         self.print(&format!("({kind} {}", quote(&textbox.text.text)));
-        if textbox.locked {
+        if textbox.locked || self.group_locked.contains(&textbox.uuid) {
             self.format_bool("locked", true);
         }
         match textbox.shape.shape {

@@ -244,7 +244,7 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
 
 /// Runs a command with its output in a log file. `None` when it ran out of time; else whether it succeeded, and what
 /// it printed.
-fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
+pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
     let file = fs::File::create(log).ok()?;
     let copy = file.try_clone().ok()?;
     command.stdin(Stdio::null()).stdout(file).stderr(copy);
@@ -299,7 +299,7 @@ fn mirror_corpus() -> Result<(), String> {
 }
 
 /// Replaces the run-specific parts of a netlist: the directory of the exported copy, the date and the tool version.
-fn normalize(text: &str, root: &Path) -> String {
+pub(crate) fn normalize(text: &str, root: &Path) -> String {
     let root = root.to_string_lossy().to_string();
     let forms = [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")];
     let mut out = String::with_capacity(text.len());
@@ -354,7 +354,7 @@ fn mask_timestamps(line: &str) -> String {
     out
 }
 
-fn first_difference(written: &str, expected: &str) -> Option<String> {
+pub(crate) fn first_difference(written: &str, expected: &str) -> Option<String> {
     if written == expected {
         return None;
     }

@@ -391,8 +391,12 @@ impl ProjectFile {
             Some(Value::Object(members)) => members
                 .iter()
                 .map(|(net, classes)| {
-                    let classes = classes.as_array().map(|c| c.iter().filter_map(Value::as_str).map(String::from).collect());
-                    (net.clone(), classes.unwrap_or_default())
+                    let classes = match classes {
+                        Value::Array(names) => names.iter().filter_map(Value::as_str).map(String::from).collect(),
+                        Value::String(name) if !name.is_empty() => vec![name.clone()],
+                        _ => Vec::new(),
+                    };
+                    (net.clone(), classes)
                 })
                 .collect(),
             _ => BTreeMap::new(),
@@ -514,5 +518,17 @@ mod tests {
         assert_eq!(project.get("net_settings.unknown"), Some(&json!(1)));
         assert_eq!(project.get("net_settings.netclass_assignments"), Some(&Value::Null));
         assert_eq!(project.net_settings(), net_settings);
+    }
+
+    #[test]
+    fn net_class_assignment_reads_the_string_form_of_older_files() {
+        let project = ProjectFile::parse(
+            r#"{"net_settings": {"netclass_assignments": {"/A": "Power", "/B": ["USB", "HV"], "/C": ""}}}"#,
+        )
+        .unwrap();
+        let assignments = project.net_settings().netclass_assignments;
+        assert_eq!(assignments["/A"], ["Power"]);
+        assert_eq!(assignments["/B"], ["USB", "HV"]);
+        assert!(assignments["/C"].is_empty());
     }
 }

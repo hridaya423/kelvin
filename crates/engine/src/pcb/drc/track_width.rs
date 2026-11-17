@@ -18,7 +18,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         let item = ItemId::Track(index);
         let ItemRef::Track(track) = item.view(run.board.board) else { continue };
         let actual = track.width;
-        let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2 };
+        let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2.0 };
         let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TrackWidth, Some(item), None, track.layer);
         let mut fail_min = false;
         let mut fail_max = false;

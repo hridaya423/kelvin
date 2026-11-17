@@ -7,7 +7,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::geom::shape::{Shape, ShapeRef, ShapeType};
 use crate::geom::shape_line_chain_base::LineChainBase;
-use crate::geom::shape_poly_set::triangulated::TriRef;
+use crate::geom::shape_poly_set::TriRef;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::vector2d::V2;
@@ -29,7 +29,7 @@ pub enum ParentShape {
 impl ParentShape {
     pub fn as_ref(&self) -> ShapeRef<'_> {
         match self {
-            ParentShape::Shape(shape) => shape.as_ref(),
+            ParentShape::Shape(shape) => Shape::as_ref(shape),
             ParentShape::Poly(poly) => ShapeRef::PolySet(poly),
         }
     }
@@ -197,7 +197,7 @@ impl DrcRtree {
         *self = DrcRtree::new();
     }
 
-    fn search(&self, layer: PcbLayerId, min: [i32; 2], max: [i32; 2], mut visit: impl FnMut(&ItemWithShape) -> bool) {
+    fn search<'s>(&'s self, layer: PcbLayerId, min: [i32; 2], max: [i32; 2], mut visit: impl FnMut(&'s ItemWithShape) -> bool) {
         if let Some(tree) = self.tree(layer) {
             tree.search(min, max, |index| visit(&self.items[index as usize]));
         }

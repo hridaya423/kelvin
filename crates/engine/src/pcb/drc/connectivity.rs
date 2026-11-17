@@ -78,7 +78,7 @@ fn check_post_machined(run: &mut DrcRun) {
             } else if hit(track.end) {
                 track.end
             } else {
-                (track.start + track.end) / 2
+                (track.start + track.end) / 2.0
             };
             let violation = run.item(DrcCode::TrackOnPostMachinedLayer, &[item, other], pos, layer);
             run.report_violation(violation);

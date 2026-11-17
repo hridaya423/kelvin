@@ -60,7 +60,7 @@ Brief: `docs/briefs/drc.md`, part 1.
 - **Micro-via diameter rule.** `makeNetclassRules` sets the minimum twice (board minimum, then the class value) and sets no optimum; the port keeps that.
 - **Courtyard implicit rule.** It has no value: KiCad sets the minimum of the hole-to-hole copy after adding it.
 - **`ProcessAssertions`** reports a layer mismatch but still tests the assertion.
-- **Tuning profile rules are not made in `TUNING_PROFILE` rules' clearance part:** KiCad does not set `m_hasDiffPairClearanceOverrides` for them, so the fast path can skip them.
+- **Tuning-profile diff-pair clearance rules** do not set `m_hasDiffPairClearanceOverrides` in KiCad, so the clearance fast path skips them. No corpus project makes one.
 - **Own-clearance cache** is keyed by (uuid, layer), as in KiCad; items with the same uuid share an entry.
 - **Net-tie cache** is built per footprint on first use. KiCad builds it in `DRC_CACHE_GENERATOR`, so an `EvalRules` call before `RunTests` (zone refill) sees no net ties in KiCad.
 - **`IsConnected`** is now ported (`item_props::is_connected`): a footprint's copper shape and a rule area are not connected. `hasNetclass`, `hasExactNetclass` and `inDiffPair` test it; the `NetClass` property and `isCoupledDiffPair` test the `BOARD_CONNECTED_ITEM` cast (`ItemId::is_connected_item`).

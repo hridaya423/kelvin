@@ -34,7 +34,7 @@ pub(super) const HEAL_SHAPES: CommandDef = CommandDef {
 };
 
 /// A graphic shape and the top-level item that holds it: itself, or its footprint.
-fn find_shape(design: &Design, id: Kiid) -> Option<(Kiid, &EdaShape)> {
+pub(super) fn find_shape(design: &Design, id: Kiid) -> Option<(Kiid, &EdaShape)> {
     fn in_drawings(drawings: &[Drawing], id: Kiid) -> Option<&EdaShape> {
         drawings.iter().find_map(|drawing| match drawing {
             Drawing::Shape(shape) if shape.uuid == id => Some(&shape.base),
@@ -48,7 +48,7 @@ fn find_shape(design: &Design, id: Kiid) -> Option<(Kiid, &EdaShape)> {
     board.footprints.iter().find_map(|footprint| in_drawings(&footprint.drawings, id).map(|shape| (footprint.uuid, shape)))
 }
 
-fn set_shape(commit: &mut Commit, owner: Kiid, id: Kiid, base: EdaShape) -> Result<(), CommandError> {
+pub(super) fn set_shape(commit: &mut Commit, owner: Kiid, id: Kiid, base: EdaShape) -> Result<(), CommandError> {
     commit.modify(DocId::Board, owner, |item| {
         let drawings = match item {
             Item::Board(BoardItem::Drawing(drawing)) => std::slice::from_mut(drawing),
@@ -97,7 +97,10 @@ fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 pub(super) const SIMPLIFY_POLYGONS: CommandDef = CommandDef {
     name: "board_item.simplify_polygons",
     title: "Simplify polygons",
-    description: "Removes the points of graphic polygons and zone outlines that lie within the tolerance of the line                   that skips them, as KiCad's Simplify Polygons does. Arc points stay. A polygon or zone of a                   footprint changes in its footprint. Teardrop zones and other items among the ids are left out. A                   locked item makes KiCad do nothing, so it is refused.",
+    description: "Removes the points of graphic polygons and zone outlines that lie within the tolerance of the line \
+                  that skips them, as KiCad's Simplify Polygons does. Arc points stay. A polygon or zone of a \
+                  footprint changes in its footprint. Teardrop zones and other items among the ids are left out. A \
+                  locked item makes KiCad do nothing, so it is refused.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The graphic polygons and zones, on the board or in footprints.").required(),
         ArgDef::new("tolerance", ArgKind::Integer, "The largest distance of a removed point from the new line, in nanometres.")
@@ -121,25 +124,25 @@ fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
     }
 }
 
-/// A zone that is not a teardrop, by the top-level item that holds it: itself, or its footprint.
-fn find_zone(design: &Design, id: Kiid) -> Option<Kiid> {
+/// A zone that is not a teardrop, and the top-level item that holds it: itself, or its footprint.
+pub(super) fn find_zone(design: &Design, id: Kiid) -> Option<(Kiid, &Zone)> {
     let board = design.pcb();
-    let wanted = |zone: &Zone| zone.uuid == id && zone.teardrop_type == TeardropType::None;
-    if board.zones.iter().any(wanted) {
-        return Some(id);
+    let wanted = |zone: &&Zone| zone.uuid == id && zone.teardrop_type == TeardropType::None;
+    if let Some(zone) = board.zones.iter().find(wanted) {
+        return Some((id, zone));
     }
-    board.footprints.iter().find(|footprint| footprint.zones.iter().any(wanted)).map(|footprint| footprint.uuid)
+    board.footprints.iter().find_map(|footprint| footprint.zones.iter().find(wanted).map(|zone| (footprint.uuid, zone)))
 }
 
-fn simplify_zone(commit: &mut Commit, owner: Kiid, id: Kiid, tolerance: i32) -> Result<(), CommandError> {
+pub(super) fn modify_zone(commit: &mut Commit, owner: Kiid, id: Kiid, change: impl FnOnce(&mut Zone)) -> Result<(), CommandError> {
     commit.modify(DocId::Board, owner, |item| {
         let zones = match item {
             Item::Board(BoardItem::Zone(zone)) => std::slice::from_mut(zone),
             Item::Board(BoardItem::Footprint(footprint)) => &mut footprint.zones[..],
             _ => unreachable!("a zone is a board zone or a footprint's zone"),
         };
-        for zone in zones.iter_mut().filter(|zone| zone.uuid == id) {
-            zone.outline.iter_mut().for_each(|chain| simplify_chain(chain, tolerance));
+        if let Some(zone) = zones.iter_mut().find(|zone| zone.uuid == id) {
+            change(zone);
         }
     })
 }
@@ -157,7 +160,7 @@ fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             && shape.shape == ShapeType::Poly
         {
             found.push((owner, id, Some(shape.clone())));
-        } else if let Some(owner) = find_zone(commit.design(), id) {
+        } else if let Some((owner, _)) = find_zone(commit.design(), id) {
             found.push((owner, id, None));
         }
     }
@@ -172,7 +175,7 @@ fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
                 shape.poly.iter_mut().flatten().for_each(|chain| simplify_chain(chain, tolerance));
                 set_shape(commit, owner, id, shape)?;
             }
-            None => simplify_zone(commit, owner, id, tolerance)?,
+            None => modify_zone(commit, owner, id, |zone| zone.outline.iter_mut().for_each(|chain| simplify_chain(chain, tolerance)))?,
         }
     }
     Ok(())

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 thirdparty/clipper2/Clipper2Lib/include/clipper2/clipper.h.
 // Clipper2 is copyright Angus Johnson 2010-2025 and is under the Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt).
 
+mod ael;
 mod build;
 pub mod core;
 mod engine;
@@ -9,6 +10,7 @@ mod msvc_sort;
 mod offset;
 mod polytree;
 mod rectclip;
+mod scanbeam;
 mod stripe;
 
 pub use build::ClipperD;

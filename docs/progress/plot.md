@@ -324,3 +324,24 @@ Three causes:
 - A drawing-sheet file that does not exist (4 roots: `issue18092`, `issue19951`, `issue22938`, `issue14494`):
   `FILENAME_RESOLVER::ResolvePath` returns an empty name, and `LoadDrawingSheet( "" )` loads the default layout without an
   error, so kicad-cli exits 0. Kelvin reported an error and exited 2.
+
+### The `vme-wren.pdf` oracle was corrupt
+
+The KiCad oracle `nosheet/pdf/demos/vme-wren/vme-wren/vme-wren.pdf` held binary bytes, which began with a zlib header
+(`0x78`), in place of the stroke-font `ToUnicode` CMaps. The garbage had the same length as the CMap that
+`PDF_STROKE_FONT_SUBSET::BuildToUnicodeCMap` writes. A second `kicad-cli` run on a private copy (14:22) writes the CMap,
+and its inflated streams differ from the first run only there. So another process wrote into the temporary work file of
+`startPdfStream` during the first run. Every stream shared `TMP=D:/kelvin/tmp` then, and other streams ran `kicad-cli`
+at the same time. The bad file is kept as `vme-wren.pdf.tempfile-collision`, and the oracle is now the second run. The
+oracle scripts (`tools/gen.sh`, `tools/gensym.sh`) now use their own `TMP=D:/kelvin/tmp/plot-2-oracle`. This is not a KiCad
+bug, so the earlier "Kept KiCad bugs" entry for it is withdrawn.
+
+### Kept KiCad behaviour (plot-2)
+
+- PDF bookmarks: `PDF_PLOTTER::ClosePage` reassigns `actionHandle` inside the bookmark loop, so the second and later group
+  nodes of a page ("Symbols", "Labels", ...) jump to the last bookmark of the group before them, not to the page
+  (`PDF_plotter.cpp` 1146 to 1164). The port does the same (214ae2c).
+- Outline-font `/W` widths: `EnsureGlyph` loads with `FT_LOAD_NO_SCALE`, so `advance.x` is in font units, but it is still
+  divided by 64 as if it were 26.6; `BuildWidthsArray` then divides by `0.0072 * 2.25`. The port computes
+  `lrint( hmtx / 64 * 1000 / units_per_em / 0.0162 )` the same way.
+- Outline-font subsets are keyed by the font pointer (see the decision under "PDF outline-font embedding").

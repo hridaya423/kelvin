@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod json;
 pub mod layers;
 pub mod params;
+pub mod pcb_plotter;
 pub mod pcbplot;
 pub mod start;
 pub mod stroke;

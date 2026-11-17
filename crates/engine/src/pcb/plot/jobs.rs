@@ -1,25 +1,25 @@
-// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (getBoard, convertLayerArg, JobExportGerbers) and
-// pcbnew/pcb_plotter.cpp (PlotJobToPlotOpts).
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (getBoard, loadOverrideDrawingSheet, convertLayerArg,
+// JobExportSvg, JobExportGerbers).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::jobs::{DrillMarks, ExportPcbGerbers, ExportPcbPos, Job, LayerRef, PcbPlot, PosFormat, PosSide};
+use crate::jobs::{ExportPcbGerbers, ExportPcbPos, ExportPcbSvg, Job, LayerRef, PosFormat, PosSide, SvgGenMode};
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
-use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
+use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
-use crate::plot::PlotFormat;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::project_file::ProjectFile;
 
 use super::gerber_jobfile::GerberJobfileWriter;
 use super::gerber_placefile::{place_file_name, PlacefileGerberWriter};
 use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
-use super::params::{PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
+use super::params::PlotParams;
+use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use super::start::{start_plot_board, PlotPage};
 
@@ -27,6 +27,7 @@ use super::start::{start_plot_board, PlotPage};
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
+        Job::ExportPcbSvg(job) => job_export_svg(job, &mut reporter),
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format == PosFormat::Gerber => job_export_pos_gerber(job, &mut reporter),
         _ => return None,
@@ -166,47 +167,6 @@ pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
         .collect()
 }
 
-/// The common part of `PCB_PLOTTER::PlotJobToPlotOpts`, after the format-specific options.
-pub fn plot_job_common_opts(opts: &mut PlotParams, plot: &PcbPlot, layers: &[PcbLayerId], common_layers: &[PcbLayerId]) {
-    opts.use_aux_origin = plot.use_drill_origin;
-    opts.plot_drawing_sheet = plot.plot_drawing_sheet;
-    opts.subtract_mask_from_silk = plot.subtract_solder_mask_from_silk;
-    opts.plot_reference = plot.plot_ref_des;
-    opts.plot_value = plot.plot_footprint_values;
-    opts.sketch_pads_on_fab_layers = plot.sketch_pads_on_fab_layers;
-    opts.hide_dnp_fps_on_fab_layers = plot.hide_dnp_fps_on_fab_layers;
-    opts.sketch_dnp_fps_on_fab_layers = plot.sketch_dnp_fps_on_fab_layers;
-    opts.crossout_dnp_fps_on_fab_layers = plot.crossout_dnp_fps_on_fab_layers;
-    opts.plot_pad_numbers = plot.plot_pad_numbers;
-    opts.black_and_white = plot.black_and_white;
-    opts.mirror = plot.mirror;
-    opts.negative = plot.negative;
-    opts.layer_selection = Lset::of(layers);
-    opts.plot_on_all_layers_sequence = common_layers.to_vec();
-}
-
-/// The non-Gerber drill-mark and scale options of `PlotJobToPlotOpts`.
-pub fn plot_job_scale_opts(opts: &mut PlotParams, plot: &PcbPlot, scale: f64) {
-    opts.scale = scale;
-    opts.auto_scale = scale == 0.0;
-    opts.scale_selection = if scale == 0.0 {
-        0
-    } else if scale == 1.5 {
-        2
-    } else if scale == 2.0 {
-        3
-    } else if scale == 3.0 {
-        4
-    } else {
-        1
-    };
-    opts.drill_marks = match plot.drill_shape_option {
-        DrillMarks::None => NO_DRILL_SHAPE,
-        DrillMarks::Small => SMALL_DRILL_SHAPE,
-        DrillMarks::Full => FULL_DRILL_SHAPE,
-    };
-}
-
 /// The Gerber part of `JobExportPos`.
 fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let Some(loaded) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
@@ -230,6 +190,45 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_OUTPUT_CONFLICT;
         }
         reporter.report(format!("Wrote {label} position data to '{}'.\n", native(&path)), Severity::Action);
+    }
+    OK
+}
+
+const ERR_ARGS: i32 = 1;
+
+/// `JobExportSvg`.
+fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
+    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let single = job.gen_mode == SvgGenMode::Single;
+    let mut base = job.base.clone();
+    if single && base.output_path.is_empty() {
+        base.working_output_path = format!("{}.svg", loaded.file.name());
+    }
+    loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, single) {
+        reporter.report("Failed to create output directory
+", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
+    let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
+    if let Some(arg_layers) = &job.plot.arg_layers {
+        plot_layer_sequence = convert_layer_arg(arg_layers, &loaded.board, reporter);
+    }
+    if let Some(arg_common) = &job.plot.arg_common_layers {
+        plot_on_all_layers_sequence = convert_layer_arg(arg_common, &loaded.board, reporter);
+    }
+    if plot_layer_sequence.is_empty() {
+        reporter.report("At least one layer must be specified
+", Severity::Error);
+        return ERR_ARGS;
+    }
+    let mut plot_opts = PlotParams::default();
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &plot_layer_sequence, &plot_on_all_layers_sequence, reporter);
+    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &plot_layer_sequence, &plot_on_all_layers_sequence, single, &names, reporter) {
+        return ERR_UNKNOWN;
     }
     OK
 }
@@ -289,15 +288,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             board_plot_options.clone()
         } else {
             let mut opts = PlotParams::default();
-            opts.gerber_disable_apert_macros = job.gerber.disable_aperture_macros;
-            opts.use_gerber_protel_extensions = job.gerber.use_protel_file_extension;
-            opts.use_gerber_x2_format = job.gerber.use_x2_format;
-            opts.include_gerber_netlist_info = job.gerber.include_netlist_attributes;
-            opts.create_gerber_job_file = job.create_jobs_file;
-            opts.set_gerber_precision(job.gerber.precision);
-            opts.drill_marks = NO_DRILL_SHAPE;
-            plot_job_common_opts(&mut opts, &job.plot, &plot_layer_sequence, &plot_on_all_layers_sequence);
-            opts.set_format(PlotFormat::Gerber);
+            plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, reporter);
             opts
         };
         let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".to_string() };

@@ -23,7 +23,7 @@ use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::{LAYER_DNP_MARKER, LAYER_VIAS};
 use crate::geom::shape::ErrorLoc;
 
-use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
+use super::brditems::{light_gray, metadata, AnyPlotter, BoardPlotter, BrdItemsPlotter};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
 /// What a board plot reads beyond the items: the file and project, the drawing sheet, the connectivity that
@@ -611,6 +611,8 @@ pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt:
         if !out.plotted_footprints.contains(&index) {
             continue;
         }
-        todo!("PlotInteractiveLayer needs the footprint bounding boxes")
+        if let AnyPlotter::Pdf(_) = out.plotter {
+            todo!("PlotInteractiveLayer needs the footprint bounding boxes for the PDF menus and bookmarks")
+        }
     }
 }

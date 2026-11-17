@@ -237,9 +237,9 @@ struct ParsedLayer {
 }
 
 impl Parser<'_> {
-    /// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a board, after `(kicad_pcb`.
-    pub fn parse_board_file(&mut self) -> Result<Board> {
-        let board = Board::default();
+    /// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a board, after `(kicad_pcb`. The file's sections fill `board`, which is
+    /// `Board::default()` for a whole file.
+    pub fn parse_board_file(&mut self, board: Board) -> Result<Board> {
         self.net_index = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
         self.board = Some(board);
         let result = self.parse_board_unchecked();
@@ -662,10 +662,6 @@ fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
 impl Out<'_> {
     /// `FormatBoardToFormatter` and `format( const BOARD* )`.
     pub fn format_board(&mut self, board: &Board) {
-        self.print(&format!(
-            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
-            quote(MAJOR_MINOR_VERSION)
-        ));
         let mut footprints: Vec<&Footprint> = board.footprints.iter().collect();
         stable_sort_by_less(&mut footprints, &ptr_cmp_footprints);
         let drawings = ordered_set_by_less(board.drawings.iter().collect(), cmp_drawings);
@@ -673,9 +669,7 @@ impl Out<'_> {
         stable_sort_by_less(&mut tracks, &cmp_tracks);
         let mut points: Vec<&Point> = board.points.iter().collect();
         stable_sort_by_less(&mut points, &cmp_points);
-        self.format_general(board);
-        self.format_board_layers(board);
-        self.format_setup(&board.design, &board.plot_params);
+        self.format_board_header(board);
         for (name, value) in &board.properties {
             self.print(&format!("(property {} {})", quote(name), quote(value)));
         }
@@ -722,6 +716,17 @@ impl Out<'_> {
             self.format_embedded_files(files_to_write.into_values(), true);
         }
         self.print(")");
+    }
+
+    /// The start of `format_board` up to the board's properties: the sections that the reader needs before items.
+    pub fn format_board_header(&mut self, board: &Board) {
+        self.print(&format!(
+            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
+            quote(MAJOR_MINOR_VERSION)
+        ));
+        self.format_general(board);
+        self.format_board_layers(board);
+        self.format_setup(&board.design, &board.plot_params);
     }
 
     fn format_general(&mut self, board: &Board) {

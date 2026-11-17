@@ -4,24 +4,25 @@ use crate::kiid::Kiid;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
-use super::design::{Design, DocId, Item};
-use super::sch_item::reader_ids;
+use super::design::{Design, DocId, Item, Slot};
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
-/// other on undo; `Changed` and `LibSymbol` hold the other state of what they name.
+/// other on undo; `Changed`, `LibSymbol` and `Nets` hold the other state of what they name.
 #[derive(Debug)]
 pub(super) enum Picker {
-    New { doc: DocId, index: usize, id: Kiid, kind: &'static str },
-    Deleted { doc: DocId, index: usize, item: Item },
-    Changed { doc: DocId, index: usize, item: Item },
+    New { doc: DocId, slot: Slot, id: Kiid, kind: &'static str },
+    Deleted { doc: DocId, slot: Slot, item: Item },
+    Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
+    Nets { other: Vec<String> },
 }
 
 impl Picker {
     pub(super) fn doc(&self) -> DocId {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
+            Picker::Nets { .. } => DocId::Board,
         }
     }
 
@@ -29,7 +30,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
         }
     }
 
@@ -37,23 +38,24 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
         }
     }
 
     fn invert(self, design: &mut Design) -> Picker {
         match self {
-            Picker::New { doc, index, .. } => Picker::Deleted { doc, index, item: design.take(doc, index) },
-            Picker::Deleted { doc, index, item } => {
+            Picker::New { doc, slot, .. } => Picker::Deleted { doc, slot, item: design.take(doc, slot) },
+            Picker::Deleted { doc, slot, item } => {
                 let (id, kind) = (item.uuid(), item.kind());
-                design.insert(doc, index, item);
-                Picker::New { doc, index, id, kind }
+                design.insert(doc, slot.index, item);
+                Picker::New { doc, slot, id, kind }
             }
-            Picker::Changed { doc, index, item } => Picker::Changed { doc, index, item: design.swap(doc, index, item) },
+            Picker::Changed { doc, slot, item } => Picker::Changed { doc, slot, item: design.swap(doc, slot, item) },
             Picker::LibSymbol { doc, name, other } => {
                 let other = design.swap_lib_symbol(doc, &name, other);
                 Picker::LibSymbol { doc, name, other }
             }
+            Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
         }
     }
 }
@@ -92,19 +94,18 @@ impl<'a> Commit<'a> {
                 continue;
             }
             out.push((doc, id));
-            if let Some(index) = self.design.locate(doc, id) {
-                pending.extend(self.design.group_members(doc, index).into_iter().rev().map(|member| (Some(doc), member)));
+            if let Some(slot) = self.design.locate(doc, id) {
+                pending.extend(self.design.group_members(doc, slot).into_iter().rev().map(|member| (Some(doc), member)));
             }
         }
         Ok(out)
     }
 
-    /// Appends an item. Its identifiers must be new to the document, because the reader would change a repeated one on
-    /// the next load (`parseKIID`), and its own identifier must be new to the design.
+    /// Appends an item to its list. Its identifiers must be new to the document, and its own identifier new to the
+    /// design.
     pub fn add(&mut self, doc: DocId, item: Item) -> Result<(), CommandError> {
         let id = item.uuid();
-        let Item::Sch(sch_item) = &item;
-        let new_ids = reader_ids(sch_item);
+        let new_ids = item.ids();
         let taken = self.design.reader_ids(doc);
         for (at, new_id) in new_ids.iter().enumerate() {
             if taken.contains(new_id) || new_ids[..at].contains(new_id) {
@@ -115,32 +116,32 @@ impl<'a> Commit<'a> {
             return Err(CommandError::DuplicateItem(id));
         }
         self.check_links(doc, &item)?;
-        let index = self.design.item_count(doc);
+        let slot = self.design.end_slot(doc, item.list());
         let kind = item.kind();
-        self.design.insert(doc, index, item);
-        self.design.update_pins(doc, index);
-        self.pickers.push(Picker::New { doc, index, id, kind });
+        self.design.insert(doc, slot.index, item);
+        self.design.update_pins(doc, slot.index);
+        self.pickers.push(Picker::New { doc, slot, id, kind });
         if kind == "sheet" {
             self.design.relink_sheets();
         }
         Ok(())
     }
 
-    /// Removes an item. Its group loses it first, as in `SCH_COMMIT::pushSchEdit`, and a cached library symbol that no
-    /// symbol uses any more goes, as in `SCH_SCREEN::Remove`.
+    /// Removes an item. Its group loses it first, as in `SCH_COMMIT::pushSchEdit` and `BOARD_COMMIT::Push`, and a
+    /// cached library symbol that no symbol uses any more goes, as in `SCH_SCREEN::Remove`.
     pub fn remove(&mut self, doc: DocId, id: Kiid) -> Result<(), CommandError> {
         if let Some(group) = self.design.parent_group(doc, id) {
             self.modify(doc, group, |item| {
-                if let Item::Sch(SchItem::Group(group)) = item {
-                    group.members.retain(|member| *member != id);
+                if let Some(members) = item.members_mut() {
+                    members.retain(|member| *member != id);
                 }
             })?;
         }
-        let index = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
-        let item = self.design.take(doc, index);
+        let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+        let item = self.design.take(doc, slot);
         let old_lib = lib_name(&item);
         let kind = item.kind();
-        self.pickers.push(Picker::Deleted { doc, index, item });
+        self.pickers.push(Picker::Deleted { doc, slot, item });
         if let Some(name) = old_lib {
             self.drop_unused_lib_symbol(doc, &name);
         }
@@ -153,26 +154,31 @@ impl<'a> Commit<'a> {
     /// Changes an item in place. The first change of an item in a commit keeps a copy of it; an item that this commit
     /// added needs none. The change keeps the item's identifier and kind.
     pub fn modify(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
-        let index = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
-        let mut item = self.design.get(doc, index);
-        let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item_ids(&item));
+        let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+        let mut item = self.design.get(doc, slot);
+        let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item.ids());
         change(&mut item);
         if item.uuid() != id || item.kind() != kind {
             return Err(CommandError::Refused(format!("a change keeps the identifier and the kind of {kind} {id}")));
         }
-        let taken = self.design.reader_ids(doc);
-        if let Some(duplicate) = item_ids(&item).into_iter().find(|new_id| !old_ids.contains(new_id) && taken.contains(new_id)) {
-            return Err(CommandError::DuplicateItem(duplicate));
+        let new_ids = item.ids();
+        if new_ids != old_ids {
+            let taken = self.design.reader_ids(doc);
+            for (at, new_id) in new_ids.iter().enumerate() {
+                if new_ids[..at].contains(new_id) || (!old_ids.contains(new_id) && taken.contains(new_id)) {
+                    return Err(CommandError::DuplicateItem(*new_id));
+                }
+            }
         }
         let new_lib = lib_name(&item);
         if new_lib != old_lib || kind == "sheet" {
             self.check_links(doc, &item)?;
         }
-        let old = self.design.swap(doc, index, item);
-        self.design.update_pins(doc, index);
+        let old = self.design.swap(doc, slot, item);
+        self.design.update_pins(doc, slot.index);
         let captured = self.pickers.iter().rev().find(|picker| picker.target() == Some((doc, id)));
         if !matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) {
-            self.pickers.push(Picker::Changed { doc, index, item: old });
+            self.pickers.push(Picker::Changed { doc, slot, item: old });
         }
         if let Some(old_lib) = old_lib
             && new_lib.as_ref() != Some(&old_lib)
@@ -199,6 +205,14 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
+    pub fn set_nets(&mut self, nets: Vec<String>) {
+        if nets.as_slice() != self.design.nets() {
+            let other = self.design.swap_nets(nets);
+            self.pickers.push(Picker::Nets { other });
+        }
+    }
+
     /// A symbol needs its library symbol in the cache; a sheet needs a loaded file that keeps the hierarchy a tree.
     fn check_links(&mut self, doc: DocId, item: &Item) -> Result<(), CommandError> {
         match item {
@@ -212,7 +226,7 @@ impl<'a> Commit<'a> {
                 Ok(())
             }
             Item::Sch(SchItem::Sheet(sheet)) => self.design.link_sheet(doc, sheet),
-            Item::Sch(_) => Ok(()),
+            Item::Sch(_) | Item::Board(_) => Ok(()),
         }
     }
 
@@ -239,18 +253,12 @@ impl<'a> Commit<'a> {
 fn lib_name(item: &Item) -> Option<String> {
     match item {
         Item::Sch(SchItem::Symbol(symbol)) => Some(symbol.sch_symbol_library_name()),
-        Item::Sch(_) => None,
+        Item::Sch(_) | Item::Board(_) => None,
     }
 }
 
-fn item_ids(item: &Item) -> Vec<Kiid> {
-    match item {
-        Item::Sch(item) => reader_ids(item),
-    }
-}
-
-/// `SCH_EDIT_FRAME::PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last
-/// to the first and each turns into its inverse, so the returned list undoes this call in the same way.
+/// `PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last to the first
+/// and each turns into its inverse, so the returned list undoes this call in the same way.
 pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picker>) -> Vec<Picker> {
     let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {

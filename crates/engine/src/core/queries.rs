@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use crate::geom::V2;
+
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, sch_item};
+use super::{CommandError, Engine, pcb_item, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -13,6 +15,49 @@ pub struct QueryDef {
     pub args: &'static [ArgDef],
     pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
 }
+
+/// The kinds of schematic and board item, each once.
+pub const ITEM_KINDS: &[&str] = &[
+    "symbol",
+    "sheet",
+    "junction",
+    "no_connect",
+    "bus_entry",
+    "wire",
+    "bus",
+    "polyline",
+    "arc",
+    "circle",
+    "rectangle",
+    "bezier",
+    "rule_area",
+    "text",
+    "label",
+    "global_label",
+    "hierarchical_label",
+    "netclass_flag",
+    "text_box",
+    "table",
+    "image",
+    "group",
+    "footprint",
+    "gr_line",
+    "gr_rect",
+    "gr_arc",
+    "gr_circle",
+    "gr_poly",
+    "gr_curve",
+    "gr_text",
+    "gr_text_box",
+    "dimension",
+    "target",
+    "barcode",
+    "point",
+    "segment",
+    "via",
+    "zone",
+    "generated",
+];
 
 pub static QUERIES: &[QueryDef] = &[
     QueryDef {
@@ -27,10 +72,11 @@ pub static QUERIES: &[QueryDef] = &[
         name: "items",
         title: "List items",
         description: "Lists the items of one document in file order with id, kind, position in nanometres, and a short \
-                      label, one page at a time.",
+                      label, one page at a time. A board lists footprints, graphics, tracks, zones, points, groups, and \
+                      generators in that order.",
         args: &[
             ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
-            ArgDef::new("kind", ArgKind::Text, "Only items of this kind.").values(sch_item::KINDS),
+            ArgDef::new("kind", ArgKind::Text, "Only items of this kind.").values(ITEM_KINDS),
             ArgDef::new("box", ArgKind::Box, "Only items whose position is inside [x1, y1, x2, y2], in nanometres."),
             ArgDef::new("offset", ArgKind::Integer, "The number of matching items to skip.").default("0"),
             ArgDef::new("limit", ArgKind::Integer, "The largest number of items to return.").default("100"),
@@ -50,9 +96,13 @@ pub fn find_query(name: &str) -> Option<&'static QueryDef> {
     QUERIES.iter().find(|def| def.name == name)
 }
 
-/// Schematic units are 100 nm.
-fn nanometres(value: i32) -> i64 {
-    i64::from(value) * 100
+/// A position in nanometres: schematic units are 100 nm, board units 1 nm.
+fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
+    let unit = match doc {
+        DocId::Screen(_) => 100,
+        DocId::Board => 1,
+    };
+    (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
 
 fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
@@ -62,12 +112,12 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         .into_iter()
         .map(|doc| {
             let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-            for item in &design.screen(doc).items {
-                *counts.entry(sch_item::kind(item)).or_default() += 1;
+            for (_, _, kind) in design.entries(doc) {
+                *counts.entry(kind).or_default() += 1;
             }
             json!({
                 "document": design.name(doc),
-                "kind": "schematic",
+                "kind": if doc == DocId::Board { "board" } else { "schematic" },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -103,21 +153,51 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     }))
 }
 
+/// One listed item before the filters: id, kind, position in internal units, and label.
+struct Listed {
+    id: String,
+    kind: &'static str,
+    position: Option<V2>,
+    label: String,
+}
+
 fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = &engine.design;
     let doc = design.document(args.text("document"))?;
-    let DocId::Screen(index) = doc;
-    let ordinal_path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| &path.path);
+    let all: Vec<Listed> = match doc {
+        DocId::Screen(index) => {
+            let ordinal_path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| &path.path);
+            let items = &design.screen(doc).items;
+            items
+                .iter()
+                .map(|item| Listed {
+                    id: item.uuid().to_string(),
+                    kind: sch_item::kind(item),
+                    position: sch_item::position(item),
+                    label: sch_item::label(item, ordinal_path),
+                })
+                .collect()
+        }
+        DocId::Board => design
+            .board_items()
+            .map(|(_, item)| Listed {
+                id: item.uuid().to_string(),
+                kind: item.kind(),
+                position: pcb_item::position(item),
+                label: pcb_item::label(item, design.pcb()),
+            })
+            .collect(),
+    };
     let kind = args.opt_text("kind");
     let area = args.opt_box("box");
     let (offset, limit) = (args.int("offset").max(0) as usize, args.int("limit").max(0) as usize);
     let mut total = 0;
     let mut listed = Vec::new();
-    for item in &design.screen(doc).items {
-        if kind.is_some_and(|kind| kind != sch_item::kind(item)) {
+    for item in all {
+        if kind.is_some_and(|kind| kind != item.kind) {
             continue;
         }
-        let position = sch_item::position(item).map(|at| (nanometres(at.x), nanometres(at.y)));
+        let position = item.position.map(|at| nanometres(doc, at));
         if let Some([x1, y1, x2, y2]) = area {
             let inside = position.is_some_and(|(x, y)| x >= x1.min(x2) && x <= x1.max(x2) && y >= y1.min(y2) && y <= y1.max(y2));
             if !inside {
@@ -128,14 +208,13 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         if total <= offset || listed.len() >= limit {
             continue;
         }
-        let mut entry = json!({ "id": item.uuid().to_string(), "kind": sch_item::kind(item) });
+        let mut entry = json!({ "id": item.id, "kind": item.kind });
         if let Some((x, y)) = position {
             entry["x"] = json!(x);
             entry["y"] = json!(y);
         }
-        let label = sch_item::label(item, ordinal_path);
-        if !label.is_empty() {
-            entry["label"] = json!(label);
+        if !item.label.is_empty() {
+            entry["label"] = json!(item.label);
         }
         listed.push(entry);
     }
@@ -145,14 +224,17 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = &engine.design;
-    let (doc, index) = design.find_one(id)?;
-    let DocId::Screen(screen) = doc;
-    let schematic = design.schematic();
-    let item = &schematic.screens[screen].screen.items[index];
-    Ok(json!({
-        "document": design.name(doc),
-        "id": id.to_string(),
-        "kind": sch_item::kind(item),
-        "text": crate::sch::write_item(item, &schematic.save_context(screen)),
-    }))
+    let (doc, slot) = design.find_one(id)?;
+    let (kind, text) = match doc {
+        DocId::Screen(screen) => {
+            let schematic = design.schematic();
+            let item = &schematic.screens[screen].screen.items[slot.index];
+            (sch_item::kind(item), crate::sch::write_item(item, &schematic.save_context(screen)))
+        }
+        DocId::Board => {
+            let (_, item) = design.board_items().find(|(at, _)| *at == slot).expect("find_one gives a slot of the board");
+            (item.kind(), pcb_item::write_item(design.pcb(), item))
+        }
+    };
+    Ok(json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "text": text }))
 }

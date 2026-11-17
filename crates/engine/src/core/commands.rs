@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, sch_item};
+use super::{CommandError, pcb_item, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -23,7 +23,8 @@ pub static COMMANDS: &[CommandDef] = &[
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
                       from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
-                      list in the text. Every uuid must be new to the document.",
+                      list in the text. On a board, a net name that the board lacks is added. Every uuid must be new \
+                      to the document.",
         args: &[
             ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
             ArgDef::new("text", ArgKind::Text, "One or more items in KiCad file syntax, such as (wire (pts (xy 0 0) (xy 10 0)) (uuid \"…\")).")
@@ -35,8 +36,8 @@ pub static COMMANDS: &[CommandDef] = &[
     CommandDef {
         name: "item.delete",
         title: "Delete items",
-        description: "Deletes items. Deleting a group deletes its members; an item in a group leaves the group. Wires are \
-                      not merged and junctions stay.",
+        description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
+                      the group. Wires are not merged and junctions stay.",
         args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete.").required()],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
@@ -44,21 +45,21 @@ pub static COMMANDS: &[CommandDef] = &[
     CommandDef {
         name: "item.move",
         title: "Move items",
-        description: "Moves items by an offset in nanometres; moving a group moves its members. Connected wires do not \
-                      follow. A schematic offset is a multiple of 100 nm.",
+        description: "Moves items by an offset in nanometres; moving a group or a generator moves its members. \
+                      Connected wires and tracks do not follow. A schematic offset is a multiple of 100 nm.",
         args: &[
             ArgDef::new("ids", ArgKind::Ids, "The items to move.").required(),
             ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
             ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
         ],
-        kicad_actions: &["eeschema.InteractiveMove.move"],
+        kicad_actions: &["eeschema.InteractiveMove.move", "pcbnew.InteractiveMove.move"],
         run: item_move,
     },
     CommandDef {
         name: "item.replace",
         title: "Replace item",
         description: "Replaces one item with new KiCad file text of the same kind and uuid, as the item query writes it. \
-                      A group keeps its members.",
+                      A group or a generator keeps its members.",
         args: &[
             ArgDef::new("id", ArgKind::Id, "The item to replace.").required(),
             ArgDef::new("text", ArgKind::Text, "The new item in KiCad file syntax.").required(),
@@ -75,15 +76,29 @@ pub fn find_command(name: &str) -> Option<&'static CommandDef> {
 struct ParsedText {
     items: Vec<Item>,
     lib_symbols: BTreeMap<String, LibSymbol>,
+    nets: Option<Vec<String>>,
 }
 
-fn parse_text(doc: DocId, text: &str) -> Result<ParsedText, CommandError> {
+fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, CommandError> {
     match doc {
         DocId::Screen(_) => {
             let (items, lib_symbols) = sch_item::parse_text(text).map_err(CommandError::Text)?;
-            Ok(ParsedText { items: items.into_iter().map(Item::Sch).collect(), lib_symbols })
+            Ok(ParsedText { items: items.into_iter().map(Item::Sch).collect(), lib_symbols, nets: None })
+        }
+        DocId::Board => {
+            let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
+            Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
         }
     }
+}
+
+/// Stages what the items need besides themselves: the library symbol of each symbol that the document's cache lacks,
+/// and the board's net list with the new nets of the text.
+fn stage(commit: &mut Commit, doc: DocId, parsed: &ParsedText) -> Result<(), CommandError> {
+    if let Some(nets) = &parsed.nets {
+        commit.set_nets(nets.clone());
+    }
+    stage_lib_symbols(commit, doc, &parsed.items, &parsed.lib_symbols)
 }
 
 /// Puts the library symbol of each symbol into the document's cache when the cache lacks it.
@@ -102,11 +117,11 @@ fn stage_lib_symbols(commit: &mut Commit, doc: DocId, items: &[Item], lib_symbol
 
 fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = commit.design().document(args.text("document"))?;
-    let parsed = parse_text(doc, args.text("text"))?;
+    let parsed = parse_text(commit, doc, args.text("text"))?;
     if parsed.items.is_empty() {
         return Err(CommandError::argument("text", "the text holds no item".to_string()));
     }
-    stage_lib_symbols(commit, doc, &parsed.items, &parsed.lib_symbols)?;
+    stage(commit, doc, &parsed)?;
     for item in parsed.items {
         commit.add(doc, item)?;
     }
@@ -133,7 +148,7 @@ fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let doc = commit.find(id)?;
-    let mut parsed = parse_text(doc, args.text("text"))?;
+    let mut parsed = parse_text(commit, doc, args.text("text"))?;
     if parsed.items.len() != 1 {
         return Err(CommandError::argument("text", format!("the text holds {} items, not one", parsed.items.len())));
     }
@@ -141,14 +156,16 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if item.uuid() != id {
         return Err(CommandError::argument("text", format!("the item's uuid is {}, not {id}", item.uuid())));
     }
-    let index = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
-    let current = commit.design().get(doc, index);
+    let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let current = commit.design().get(doc, slot);
     if item.kind() != current.kind() {
         return Err(CommandError::argument("text", format!("the item is a {}, and {id} is a {}", item.kind(), current.kind())));
     }
-    if let (Item::Sch(SchItem::Group(new)), Item::Sch(SchItem::Group(old))) = (&mut item, &current) {
-        new.members = old.members.clone();
+    if let (Some(new), Some(old)) = (item.members_mut(), current.members()) {
+        new.clone_from(old);
     }
-    stage_lib_symbols(commit, doc, std::slice::from_ref(&item), &parsed.lib_symbols)?;
+    parsed.items = vec![item];
+    stage(commit, doc, &parsed)?;
+    let item = parsed.items.remove(0);
     commit.modify(doc, id, |slot| *slot = item)
 }

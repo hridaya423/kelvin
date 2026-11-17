@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
 #[cfg(test)]
@@ -15,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::lexer::PcbError;
 use crate::project::{Project, ProjectError};
 use crate::sch::{self, LoadError};
 
@@ -67,6 +70,7 @@ pub enum CommandError {
     Argument { name: String, reason: String },
     UnknownDocument(String),
     UnknownItem(Kiid),
+    InsideItem { id: Kiid, parent: Kiid },
     AmbiguousItem(Kiid),
     DuplicateItem(Kiid),
     Text(String),
@@ -86,6 +90,9 @@ impl fmt::Display for CommandError {
             CommandError::Argument { name, reason } => write!(f, "argument `{name}`: {reason}"),
             CommandError::UnknownDocument(name) => write!(f, "no document is named {name:?}; summary lists the documents"),
             CommandError::UnknownItem(id) => write!(f, "no item has id {id}"),
+            CommandError::InsideItem { id, parent } => {
+                write!(f, "id {id} is inside item {parent}; commands take {parent}, and item.replace changes what is inside it")
+            }
             CommandError::AmbiguousItem(id) => write!(f, "more than one item has id {id}"),
             CommandError::DuplicateItem(id) => write!(f, "id {id} is already in use"),
             CommandError::Text(message) => write!(f, "the item text does not parse: {message}"),
@@ -118,15 +125,17 @@ pub enum OpenError {
     Io { path: PathBuf, error: std::io::Error },
     Project(ProjectError),
     Schematic(LoadError),
+    Board { path: PathBuf, error: PcbError },
 }
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro or a .kicad_sch file", path.display()),
+            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro, .kicad_sch, or .kicad_pcb file", path.display()),
             OpenError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             OpenError::Project(error) => error.fmt(f),
             OpenError::Schematic(error) => error.fmt(f),
+            OpenError::Board { path, error } => write!(f, "{}: {error}", path.display()),
         }
     }
 }
@@ -165,19 +174,19 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Opens a project file, or a schematic with the project file of the same name beside it, as
-    /// `SCH_EDIT_FRAME::OpenProjectFiles` does. A schematic without a project file opens alone, with an empty project
-    /// name, as `kicad-cli` opens it.
+    /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
+    /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
+    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it.
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
         let path = sch::hierarchy::normalize(&path);
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        let project_file = match path.extension().and_then(|e| e.to_str()) {
-            Some("kicad_pro") => path.clone(),
-            Some("kicad_sch") => path.with_extension("kicad_pro"),
-            _ => return Err(OpenError::Unsupported(path)),
-        };
-        let (project, schematic) = if project_file.is_file() {
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_string();
+        if !["kicad_pro", "kicad_sch", "kicad_pcb"].contains(&extension.as_str()) {
+            return Err(OpenError::Unsupported(path));
+        }
+        let project_file = path.with_extension("kicad_pro");
+        let (project, schematic, board) = if project_file.is_file() {
             let project = Project::open(&project_file).map_err(OpenError::Project)?;
             let json = std::fs::read_to_string(&project_file).map_err(|error| OpenError::Io { path: project_file.clone(), error })?;
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
@@ -185,14 +194,19 @@ impl Engine {
                 sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
             let schematic =
                 if files.is_empty() { None } else { Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?) };
-            (Some(project), schematic)
-        } else if path.extension().is_some_and(|e| e == "kicad_sch") {
-            (None, Some(sch::load_schematic(&path, "").map_err(OpenError::Schematic)?))
+            let board = project.board_file.clone().map(load_board).transpose()?;
+            (Some(project), schematic, board)
+        } else if !path.is_file() {
+            return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
+        } else if extension == "kicad_sch" {
+            (None, Some(sch::load_schematic(&path, "").map_err(OpenError::Schematic)?), None)
+        } else if extension == "kicad_pcb" {
+            (None, None, Some(load_board(path)?))
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         Ok(Engine {
-            design: Design::new(dir, schematic),
+            design: Design::new(dir, schematic, board),
             project,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -296,6 +310,15 @@ impl Engine {
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
         self.modified.extend(pickers.iter().map(Picker::doc));
+    }
+}
+
+/// Reads a board file. Bytes that are not UTF-8 become U+FFFD.
+fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
+    let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+    match crate::pcb::parse_board(&String::from_utf8_lossy(&bytes)) {
+        Ok(board) => Ok((path, board)),
+        Err(error) => Err(OpenError::Board { path, error }),
     }
 }
 

@@ -10,6 +10,7 @@ use skrifa::{FontRef, MetadataProvider, OutlineGlyphCollection};
 use super::attributes::{Metrics, TextStyle};
 use super::bezier;
 use super::fontconfig::{find_font, FindResult};
+use super::ft_outline::Outline;
 use super::geometry::{ki_round, rotate_point_d_about, Angle, Box2I, V2D};
 use super::glyph::{Glyph, OutlineGlyph, Polygon};
 use super::stroke::TextRun;
@@ -34,7 +35,7 @@ fn subscript_size() -> i32 {
     ki_round(face_size() as f64 * SUPER_SUB_SIZE)
 }
 
-fn ft_mul_fix(a: i64, b: i64) -> i64 {
+pub(super) fn ft_mul_fix(a: i64, b: i64) -> i64 {
     let sign = if (a < 0) != (b < 0) { -1 } else { 1 };
     sign * ((a.abs() * b.abs() + 0x8000) >> 16)
 }
@@ -46,46 +47,41 @@ fn ft_div_fix(a: i64, b: i64) -> i64 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Orientation {
+pub(super) enum Orientation {
     TrueType,
     PostScript,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Pt {
-    x: i64,
-    y: i64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Pt {
+    pub(super) x: i64,
+    pub(super) y: i64,
 }
 
-enum Segment {
+pub(super) enum Segment {
     Line(Pt),
     Quad(Pt, Pt),
     Cubic(Pt, Pt, Pt),
 }
 
-struct RawContour {
-    start: Pt,
-    segments: Vec<Segment>,
+pub(super) struct RawContour {
+    pub(super) start: Pt,
+    pub(super) segments: Vec<Segment>,
 }
 
 struct Contour {
     points: Vec<V2D>,
     winding: i32,
-    orientation: Orientation,
+    orientation: Option<Orientation>,
 }
 
 struct Collector {
-    transform: Option<(i64, i64)>,
     contours: Vec<RawContour>,
 }
 
 impl Collector {
     fn point(&self, x: f32, y: f32) -> Pt {
-        let (x, y) = ((x * 64.0).round() as i64, (y * 64.0).round() as i64);
-        match self.transform {
-            Some((xx, xy)) => Pt { x: ft_mul_fix(x, xx) + ft_mul_fix(y, xy), y },
-            None => Pt { x, y },
-        }
+        Pt { x: (x * 64.0).round() as i64, y: (y * 64.0).round() as i64 }
     }
 
     fn current(&mut self) -> &mut RawContour {
@@ -117,89 +113,6 @@ impl OutlinePen for Collector {
     fn close(&mut self) {}
 }
 
-fn contour_points(contour: &RawContour) -> Vec<Pt> {
-    let mut points = vec![contour.start];
-    for segment in &contour.segments {
-        match segment {
-            Segment::Line(p) => points.push(*p),
-            Segment::Quad(c, p) => points.extend([*c, *p]),
-            Segment::Cubic(c1, c2, p) => points.extend([*c1, *c2, *p]),
-        }
-    }
-    points
-}
-
-fn orientation_of(contours: &[RawContour]) -> Orientation {
-    let mut area: i128 = 0;
-    for contour in contours {
-        let points = contour_points(contour);
-        let mut previous = points[points.len() - 1];
-        for current in points {
-            area += (current.y - previous.y) as i128 * (current.x + previous.x) as i128;
-            previous = current;
-        }
-    }
-    if area > 0 { Orientation::PostScript } else { Orientation::TrueType }
-}
-
-fn embolden(contours: &mut [RawContour], strength: i64) {
-    let orientation = orientation_of(contours);
-    let half = strength / 2;
-    for contour in contours {
-        let points = contour_points(contour);
-        let count = points.len();
-        let mut shifted = Vec::with_capacity(count);
-        for j in 0..count {
-            let previous = points[(j + count - 1) % count];
-            let current = points[j];
-            let next = points[(j + 1) % count];
-            let unit = |from: Pt, to: Pt| {
-                let (dx, dy) = ((to.x - from.x) as f64, (to.y - from.y) as f64);
-                let length = dx.hypot(dy);
-                if length == 0.0 { (0.0, 0.0, 0.0) } else { (dx / length, dy / length, length) }
-            };
-            let (in_x, in_y, in_length) = unit(previous, current);
-            let (out_x, out_y, out_length) = unit(current, next);
-            let d = in_x * out_x + in_y * out_y;
-            let (mut shift_x, mut shift_y) = (0.0, 0.0);
-            if d > -0.9375 {
-                let d = d + 1.0;
-                let (mut sx, mut sy) = (in_y + out_y, in_x + out_x);
-                if orientation == Orientation::TrueType {
-                    sx = -sx;
-                } else {
-                    sy = -sy;
-                }
-                let mut q = out_x * in_y - out_y * in_x;
-                if orientation == Orientation::TrueType {
-                    q = -q;
-                }
-                let length = in_length.min(out_length);
-                let strength = half as f64;
-                shift_x = if strength * q <= length * d { sx * strength / d } else { sx * length / q };
-                shift_y = if strength * q <= length * d { sy * strength / d } else { sy * length / q };
-            }
-            shifted.push(Pt { x: current.x + half + shift_x as i64, y: current.y + half + shift_y as i64 });
-        }
-        let mut iterator = shifted.into_iter();
-        contour.start = iterator.next().expect("a contour has a start point");
-        for segment in &mut contour.segments {
-            match segment {
-                Segment::Line(p) => *p = iterator.next().expect("point"),
-                Segment::Quad(c, p) => {
-                    *c = iterator.next().expect("point");
-                    *p = iterator.next().expect("point");
-                }
-                Segment::Cubic(c1, c2, p) => {
-                    *c1 = iterator.next().expect("point");
-                    *c2 = iterator.next().expect("point");
-                    *p = iterator.next().expect("point");
-                }
-            }
-        }
-    }
-}
-
 fn to_vector(point: Pt) -> V2D {
     V2D::new(point.x as f64 * GLYPH_SIZE_SCALER, point.y as f64 * GLYPH_SIZE_SCALER)
 }
@@ -223,8 +136,7 @@ fn winding(points: &[V2D]) -> i32 {
     }
 }
 
-fn decompose(contours: &[RawContour]) -> Vec<Contour> {
-    let orientation = orientation_of(contours);
+fn decompose(contours: &[RawContour], orientation: Option<Orientation>) -> Vec<Contour> {
     let mut result = Vec::with_capacity(contours.len());
     for raw in contours {
         let mut points: Vec<V2D> = Vec::new();
@@ -267,8 +179,9 @@ fn decompose(contours: &[RawContour]) -> Vec<Contour> {
 
 fn contour_is_filled(contour: &Contour) -> bool {
     match contour.orientation {
-        Orientation::TrueType => contour.winding == 1,
-        Orientation::PostScript => contour.winding == -1,
+        Some(Orientation::TrueType) => contour.winding == 1,
+        Some(Orientation::PostScript) => contour.winding == -1,
+        None => false,
     }
 }
 
@@ -381,21 +294,22 @@ impl OutlineFont {
     }
 
     fn glyph_contours(&self, glyph_id: u16, scales: &Scales) -> Vec<Contour> {
-        let transform = self.fake_italic.then(|| {
-            let angle = (-std::f64::consts::PI * 12.0f32 as f64 / 180.0) as f32 as f64;
-            ((angle.cos() * 65536.0) as i64, (-angle.sin() * 65536.0) as i64)
-        });
-        let mut collector = Collector { transform, contours: Vec::new() };
+        let mut collector = Collector { contours: Vec::new() };
         let (Some(glyph), Some(hinting)) = (self.outlines.get(skrifa::GlyphId::new(glyph_id as u32)), self.hinting(scales)) else {
             return Vec::new();
         };
         if glyph.draw(DrawSettings::hinted(hinting, false), &mut collector).is_err() {
             return Vec::new();
         }
-        if self.fake_bold {
-            embolden(&mut collector.contours, 1 << 6);
+        let mut outline = Outline::from_path(&collector.contours);
+        if self.fake_italic {
+            let angle = (-std::f64::consts::PI * 12.0f32 as f64 / 180.0) as f32 as f64;
+            outline.shear((angle.cos() * 65536.0) as i64, (-angle.sin() * 65536.0) as i64);
         }
-        decompose(&collector.contours)
+        if self.fake_bold {
+            outline.embolden(1 << 6);
+        }
+        decompose(&outline.to_path(), outline.orientation())
     }
 
     #[allow(clippy::too_many_arguments)]

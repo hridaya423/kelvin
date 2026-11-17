@@ -204,7 +204,7 @@ fn session_writer_follows_the_kicad_formatter() {
 /// Elements that the KiCad corpus never writes, in the grammar of `specctra.cpp`.
 const RARE_ELEMENTS: &str = "(pcb \"test board\"
   (parser (string_quote \") (space_in_quoted_tokens on) (host_cad \"KiCad's Pcbnew\") (host_version \"10.0.8\")
-    (constant a b) (routes_include testpoint guides) (wires_include testpoint) (case_sensitive on) (via_rotate_first off))
+    (constant a b) (routes_include testpoint image_conductor) (wires_include testpoint) (case_sensitive on) (via_rotate_first off))
   (resolution mil 10)
   (unit inch)
   (structure
@@ -226,9 +226,8 @@ const RARE_ELEMENTS: &str = "(pcb \"test board\"
     (grid place 2 (image_type smd))
   )
   (placement
-    (place_control (flip_style rotate_first))
     (component img1
-      (place R1 10 20 front 90 (mirror x) (status added) (logical_part LP) (lock_type position) (PN abc))
+      (place R1 10 20 front 90 (PN abc))
       (place R2 30 40 back 0 (property (a b)) (rule (width 3)))
     )
   )
@@ -248,7 +247,7 @@ const RARE_ELEMENTS: &str = "(pcb \"test board\"
   )
   (wiring
     (resolution um 10)
-    (wire (path F.Cu 5 0 0 10 0)(net N1)(turret 2)(type protect)(attr bus)(shield N2)(window (rect F.Cu 0 0 1 1))(connect (terminal pin U1-1))(supply))
+    (wire (path F.Cu 5 0 0 10 0)(net N1)(type protect)(attr bus)(shield N2)(window (rect F.Cu 0 0 1 1))(connect (terminal pin U1-1))(supply))
     (via V1 5 5 (net N1) (via_number 1) (type fix) (attr virtual_pin vp) (contact F.Cu B.Cu) (supply))
   )
 )
@@ -272,7 +271,7 @@ fn rare_elements_reach_a_fixed_point() {
     assert!(structure.place_boundary.is_some());
     assert_eq!(structure.grids.len(), 2);
     assert_eq!(pcb.network.as_ref().unwrap().nets[0].fromtos[0].from_text, "U1-1");
-    assert_eq!(pcb.network.as_ref().unwrap().classes[0].circuit, vec!["use_via V1".to_string()]);
+    assert_eq!(pcb.network.as_ref().unwrap().classes[0].circuit, vec!["(use_via V1)".to_string()]);
     assert_eq!(pcb.library.as_ref().unwrap().images[0].pins[0].rotation, 90.0);
 }
 

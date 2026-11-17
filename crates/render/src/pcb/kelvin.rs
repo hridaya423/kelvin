@@ -11,6 +11,9 @@ const COPPER_L: f64 = 0.72;
 const COPPER_C: f64 = 0.13;
 const INNER_HUES: [f64; 6] = [180.0, 305.0, 145.0, 215.0, 340.0, 105.0];
 pub const ZONE_FILL_MIX: f64 = 0.28;
+/// Text shorter on screen than this many points draws at `FAINT_TEXT_ALPHA` of its layer's alpha.
+pub const READABLE_TEXT_POINTS: f64 = 5.0;
+pub const FAINT_TEXT_ALPHA: f64 = 0.35;
 
 pub fn oklch(l: f64, c: f64, h: f64) -> Color4d {
     oklcha(l, c, h, 1.0)

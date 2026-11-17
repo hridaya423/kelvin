@@ -2,22 +2,23 @@
 
 Branch `t3/kelvin-app-wire`. Build directory `D:/kelvin/target-shell`. Every cargo command runs alone with `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`.
 
-Brief: `docs/briefs/app-wire.md`. The board scene builder (`pcb-scene`) is not on `dev` yet, so the work runs in this order: open, schematic view, panels on engine data, palette and keys, then the board canvas after the orchestrator reports the pcb-scene merge.
+Brief: `docs/briefs/app-wire.md`.
 
-`dev` was merged on 2026-11-17 (properties, plotters, router tuning, fab exporters).
+`dev` was merged twice on 2026-11-17: properties, plotters, router tuning and fab exporters; then pcb-scene, ERC and the simulation models (merge `19d100e`).
 
 ## Plan and state
 
 | Step | State |
 | --- | --- |
-| 1. Open off the UI thread, shell at once, canvas fades in | built; first numbers below; release numbers to do |
+| 1. Open off the UI thread, shell at once, canvas fades in | built; the board scene builds on the open thread too; release numbers to do |
 | 2. Canvas in the shell; delete the mock and the placeholders | built: `shell/board.rs`, `shell/sheet.rs`, `shell/mock.rs`, `shell/placeholder/` deleted |
-| 3. Layers panel on the board layer table and `.kicad_prl` | panel reads the `layers` query; scene part waits for pcb-scene |
+| 3. Layers panel on the board layer table and `.kicad_prl` | built: rows drive `BoardScene` visibility, active layer (drawn on top) and palette; opacity keys step the layer alpha as `PCB_CONTROL::LayerAlphaInc` does (`shell/pcb.rs`) |
 | 4. Palette and keys from `COMMANDS` and `engine::action` | built (`shell/keymap.rs`) |
-| 5. Selection, hover, inspector | schematic click and box select built; inspector on `kelvin_engine::properties` (`shell/props.rs`); net hover waits for pcb-scene |
-| 6. Search: nets, parts, violations; travel | parts with travel built; nets wait for the board canvas |
-| 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`) |
-| 8. Checks panel | empty state until erc or drc is merged |
+| 5. Selection, hover, inspector | click and box select on both canvases; board inspector on `props::board_items`; net highlight (`pcbnew.EditorControl.highlightNet`, backquote) instead of a hover, see Decisions |
+| 6. Search: nets, parts, violations; travel | built: `#` nets highlight and frame the net on the board, `@` parts cross-probe, `!` violations travel to their sheet |
+| 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`); cross-probe uses the board's `ZoomFitCrossProbeBBox` table on the board |
+| 8. Checks panel | ERC built (`shell/checks.rs`, "Electrical Rules Checker" command); DRC is not on `dev` |
+| 12. Ratsnest | KiCad's static ratsnest (`RATSNEST_VIEW_ITEM::ViewDraw`) from `ConnectivityData::build`; per-net and net-class colours not drawn |
 | 9. History: author and label, history query, scrubber | built (`shell/history.rs`) |
 | 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); end-to-end check to do |
 | 11. Status strip | built: live cursor, grid, zoom |

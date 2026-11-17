@@ -234,9 +234,9 @@ impl BoardScene {
         let scale = view_scale(self.pixels_per_nm);
         let mut lods = (f64::MAX, 0.0_f64);
         let mut handles = Vec::with_capacity(prims.len());
-        for Prim { layer, paint, lod, shape } in prims {
-            if lod > 0.0 {
-                lods = (lods.0.min(lod), lods.1.max(lod));
+        for Prim { layer, paint, lod, fade, shape } in prims {
+            for threshold in [lod, fade].into_iter().filter(|&t| t > 0.0) {
+                lods = (lods.0.min(threshold), lods.1.max(threshold));
             }
             if lod >= scale {
                 continue;

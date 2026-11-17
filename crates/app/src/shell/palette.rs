@@ -412,6 +412,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
     let rows = col()
         .key("palette-tree-rows")
         .w_full()
+        .growth(rune::GrowthSpec::default())
         .virtual_rows(
             count,
             ITEM_H,

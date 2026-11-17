@@ -66,6 +66,14 @@ impl Field {
         (self.is_length() || self.holds_points()).then(|| length(0, units).1)
     }
 
+    /// The argument's description, with the unit that the field takes in place of the engine's nanometres.
+    fn note(&self, units: Units) -> String {
+        match self.unit(units) {
+            Some(unit) => self.def.description.replace("nanometres", unit),
+            None => self.def.description.to_owned(),
+        }
+    }
+
     fn placeholder(&self, units: Units) -> String {
         let default: Option<Value> = self.def.default.and_then(|d| serde_json::from_str(d).ok());
         match (default, self.is_length()) {
@@ -404,7 +412,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
         .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
     let note = match &field.error {
         Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
-        None => text(field.def.description).font(ty::LABEL).color(c.ink_muted).wrap(),
+        None => text(field.note(form.units)).font(ty::LABEL).color(c.ink_muted).wrap(),
     };
     col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
 }
@@ -444,7 +452,7 @@ pub fn view(s: &State, form: &Form) -> El {
         .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = el().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(3).truncate());
+    let about = el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().wrap().max_lines(3).truncate());
     let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c)));
     let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     col().key("arg-form")

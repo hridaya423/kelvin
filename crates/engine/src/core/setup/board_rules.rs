@@ -374,6 +374,73 @@ fn tuning_patterns_set(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     })
 }
 
+/// The flags of the Formatting page: the argument name and the key under `board.design_settings.defaults`.
+pub const STYLE_FLAGS: [(&str, &str); 5] = [
+    ("style_fp_fields", "apply_defaults_to_fp_fields"),
+    ("style_fp_text", "apply_defaults_to_fp_text"),
+    ("style_fp_shapes", "apply_defaults_to_fp_shapes"),
+    ("style_fp_dimensions", "apply_defaults_to_fp_dimensions"),
+    ("style_fp_barcodes", "apply_defaults_to_fp_barcodes"),
+];
+
+/// The Formatting page of Board Setup: the dashed line ratios of the board's plot parameters and the footprint style
+/// flags of the project.
+pub fn read_formatting(file: &ProjectFile, board: Option<&Board>) -> Value {
+    let fallback = Board::default();
+    let plot = &board.unwrap_or(&fallback).plot_params;
+    let mut out = json!({ "dash_ratio": plot.dashed_line_dash_ratio, "gap_ratio": plot.dashed_line_gap_ratio });
+    for (arg, key) in STYLE_FLAGS {
+        out[arg] = json!(file.get(&format!("{DESIGN_SETTINGS}.defaults.{key}")).and_then(Value::as_bool).unwrap_or(false));
+    }
+    out
+}
+
+pub const FORMATTING: CommandDef = CommandDef {
+    name: "board_formatting.set",
+    title: "Set board formatting",
+    description: "Sets the dash and gap lengths of dashed lines, as ratios of the line width, and whether the board \
+                  defaults apply to footprints added to the board, as the Formatting page of Board Setup does. An \
+                  absent argument keeps its value. The setup query with page board_formatting returns them.",
+    args: &[
+        ArgDef::new("dash_ratio", ArgKind::Json, "Dash length as a ratio of the line width."),
+        ArgDef::new("gap_ratio", ArgKind::Json, "Gap length as a ratio of the line width."),
+        ArgDef::new("style_fp_fields", ArgKind::Bool, "Apply board defaults to footprint fields."),
+        ArgDef::new("style_fp_text", ArgKind::Bool, "Apply board defaults to footprint text."),
+        ArgDef::new("style_fp_shapes", ArgKind::Bool, "Apply board defaults to non-copper footprint shapes."),
+        ArgDef::new("style_fp_dimensions", ArgKind::Bool, "Apply board defaults to footprint dimensions."),
+        ArgDef::new("style_fp_barcodes", ArgKind::Bool, "Apply board defaults to footprint barcodes."),
+    ],
+    kicad_actions: &[],
+    run: formatting_set,
+};
+
+fn formatting_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ratio = |name: &str| match args.opt_json(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value.as_f64().map(Some).ok_or_else(|| CommandError::argument(name, "the ratio is a number".to_string())),
+    };
+    let (dash, gap) = (ratio("dash_ratio")?, ratio("gap_ratio")?);
+    commit.edit_board_settings(|settings| {
+        if let Some(dash) = dash {
+            settings.plot.dashed_line_dash_ratio = dash;
+        }
+        if let Some(gap) = gap {
+            settings.plot.dashed_line_gap_ratio = gap;
+        }
+        Ok(())
+    })?;
+    let flags: Vec<(&str, bool)> = STYLE_FLAGS.iter().filter_map(|(arg, key)| args.opt_bool(arg).map(|on| (*key, on))).collect();
+    if flags.is_empty() {
+        return Ok(());
+    }
+    commit.edit_project(|file| {
+        for (key, on) in flags {
+            file.set(&format!("{DESIGN_SETTINGS}.defaults.{key}"), json!(on));
+        }
+        Ok(())
+    })
+}
+
 /// The Solder Mask/Paste page. The clearance to copper is a project value; the others are in the board file.
 pub fn read_mask_paste(file: &ProjectFile, board: Option<&Board>) -> Value {
     let fallback = Board::default();

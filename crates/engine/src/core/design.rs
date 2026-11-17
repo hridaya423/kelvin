@@ -6,6 +6,7 @@ use crate::kiid::Kiid;
 use crate::pcb::board::{Board, LayerDescr};
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::layer::Lset;
+use crate::pcb::plot::PlotParams;
 use crate::pcb::setup::DesignSettings;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
@@ -18,13 +19,15 @@ use crate::sch::{LibSymbol, Schematic, SymbolLib};
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
 
-/// What Board Setup changes in the board file: the layer table, the enabled layers, and the `setup` section.
+/// What Board Setup changes in the board file: the layer table, the enabled layers, and the `setup` section with its
+/// plot parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardSettings {
     pub layers: Vec<LayerDescr>,
     pub enabled_layers: Lset,
     pub copper_layer_count: i32,
     pub design: DesignSettings,
+    pub plot: PlotParams,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -562,6 +565,7 @@ impl Design {
             enabled_layers: board.enabled_layers,
             copper_layer_count: board.copper_layer_count,
             design: board.design.clone(),
+            plot: board.plot_params.clone(),
         }
     }
 
@@ -572,6 +576,7 @@ impl Design {
             enabled_layers: std::mem::replace(&mut board.enabled_layers, settings.enabled_layers),
             copper_layer_count: std::mem::replace(&mut board.copper_layer_count, settings.copper_layer_count),
             design: std::mem::replace(&mut board.design, settings.design),
+            plot: std::mem::replace(&mut board.plot_params, settings.plot),
         }
     }
 

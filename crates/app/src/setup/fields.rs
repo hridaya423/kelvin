@@ -2,7 +2,7 @@
 // common/widgets/margin_offset_binder.cpp for the fields of the setup pages.
 
 use kelvin_engine::libeval::numeric::NumericEvaluator;
-use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE, format_g};
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, double_value_from_string_units, format_g};
 use kelvin_engine::properties::units::{string_from_value, value_from_string};
 use rune::{El, TextEdit, row, text};
 use rune_kit::{Kit, TextInput};
@@ -74,6 +74,30 @@ impl Number {
         let typed = self.edit.text.trim();
         let text = if evaluator.process(typed) { evaluator.result().to_string() } else { typed.to_string() };
         text.parse::<f64>().map_or(self.value, |value| value.clamp(self.range.0, self.range.1))
+    }
+}
+
+/// A unitless number as `StringFromValue( unityScale, EDA_UNITS::UNSCALED, … )` writes it and
+/// `DoubleValueFromString` reads it.
+pub struct Ratio {
+    pub edit: TextEdit,
+    shown: String,
+    value: f64,
+}
+
+const UNITY: IuScale = IuScale::new(1.0);
+
+impl Ratio {
+    pub fn new(value: f64) -> Ratio {
+        let shown = string_from_value(&UNITY, EdaUnits::Unscaled, value, false, EdaDataType::Distance);
+        Ratio { edit: TextEdit::new(&shown), shown, value }
+    }
+
+    pub fn get(&self) -> f64 {
+        if self.edit.text == self.shown {
+            return self.value;
+        }
+        double_value_from_string_units(&UNITY, EdaUnits::Unscaled, &self.edit.text, EdaDataType::Distance)
     }
 }
 

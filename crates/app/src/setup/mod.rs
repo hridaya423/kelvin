@@ -3,6 +3,7 @@
 
 mod constraints;
 mod fields;
+mod formatting;
 mod import;
 mod mask_paste;
 mod net_classes;
@@ -57,6 +58,7 @@ pub enum Body {
     Teardrops(teardrops::Draft),
     Tuning(tuning::Draft),
     MaskPaste(mask_paste::Draft),
+    Formatting(formatting::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -135,6 +137,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
     match kind {
         Kind::Board => vec![
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
+            ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
             ("Design Rules", "Constraints", "constraints", "Design rule constraints", "constraints.set"),
             ("Design Rules", "Pre-defined Sizes", "predefined_sizes", "Predefined track & via dimensions", "predefined_sizes.set"),
@@ -161,6 +164,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "teardrops" => Body::Teardrops(teardrops::Draft::load(value, units)),
         "tuning_patterns" => Body::Tuning(tuning::Draft::load(value, units)),
         "mask_paste" => Body::MaskPaste(mask_paste::Draft::load(value, units)),
+        "board_formatting" => Body::Formatting(formatting::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -176,6 +180,7 @@ impl Body {
             Body::Teardrops(d) => d.args(units),
             Body::Tuning(d) => d.args(units),
             Body::MaskPaste(d) => d.args(units),
+            Body::Formatting(d) => Ok(d.args()),
         }
     }
 }
@@ -187,14 +192,14 @@ impl Page {
         Page { group, title, query, import, command, body, loaded }
     }
 
-    /// The command of a page whose values differ from the ones it opened with. Constraints and mask and paste send
-    /// only the fields that changed, so that a field the user did not touch is not written.
+    /// The command of a page whose values differ from the ones it opened with. Constraints, mask and paste, and
+    /// formatting send only the fields that changed, so that a field the user did not touch is not written.
     fn call(&self, units: EdaUnits) -> Result<Option<Call>, (String, String)> {
         let mut args = self.body.args(units)?;
         if self.loaded.as_ref() == Some(&args) {
             return Ok(None);
         }
-        if let (Body::Constraints(_) | Body::MaskPaste(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
+        if let (Body::Constraints(_) | Body::MaskPaste(_) | Body::Formatting(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
             fields.retain(|key, value| loaded.get(key) != Some(value));
         }
         Ok(Some(Call { command: self.command.to_owned(), args }))
@@ -383,6 +388,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Teardrops(draft) => draft.view(s, k, d.units),
         Body::Tuning(draft) => draft.view(s, k, d.units),
         Body::MaskPaste(draft) => draft.view(s, k, d.units),
+        Body::Formatting(draft) => draft.view(s, k),
     };
     col()
         .key(format!("setup-body-{}", d.current))

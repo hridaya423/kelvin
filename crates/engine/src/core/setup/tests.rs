@@ -212,6 +212,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("teardrops", "teardrops.set"),
         ("tuning_patterns", "tuning_patterns.set"),
         ("mask_paste", "mask_paste.set"),
+        ("board_formatting", "board_formatting.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };

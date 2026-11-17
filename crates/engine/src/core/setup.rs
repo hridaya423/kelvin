@@ -25,7 +25,7 @@ use super::commit::Commit;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-pub use board_rules::{MASK_PASTE, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
+pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -235,6 +235,7 @@ pub const PAGES: &[&str] = &[
     "teardrops",
     "tuning_patterns",
     "mask_paste",
+    "board_formatting",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -270,6 +271,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board: Option<&Board>) -> Optio
         "teardrops" => board_rules::read_teardrops(file),
         "tuning_patterns" => board_rules::read_tuning(file),
         "mask_paste" => board_rules::read_mask_paste(file, board),
+        "board_formatting" => board_rules::read_formatting(file, board),
         _ => return None,
     })
 }

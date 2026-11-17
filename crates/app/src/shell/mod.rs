@@ -958,6 +958,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),
+    ("board-setup-formatting", |s| setup_page(s, Action::BoardSetup, "Formatting")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

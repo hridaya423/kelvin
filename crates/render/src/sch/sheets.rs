@@ -10,6 +10,7 @@ use kelvin_engine::settings::layer_ids::*;
 
 use super::gal::Prim;
 use super::painter::{color4d, ColorKey, Painter};
+use super::settings::EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS;
 use super::text::{is_fields_layer, FieldOwner};
 
 /// `SCH_SHEET::ViewGetLayers`.
@@ -78,7 +79,7 @@ impl Painter<'_> {
             let color = self.settings.layer_color(LAYER_EXCLUDED_FROM_SIM);
             let mut bbox = Box2I::by_corners(sheet.position, sheet.position + sheet.size);
             bbox.inflate_by(self.sheet_pen_width(sheet) / 2);
-            let stroke_width = f64::from(mils_to_iu(25.0));
+            let stroke_width = f64::from(mils_to_iu(EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS));
             bbox.inflate_by((stroke_width * 0.5).round() as i32);
             let mut gal = self.gal(out, layer, item);
             gal.is_stroke = true;

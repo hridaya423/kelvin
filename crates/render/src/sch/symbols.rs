@@ -22,6 +22,7 @@ use super::context::Owner;
 use super::dangling::transform_coordinate;
 use super::gal::Prim;
 use super::painter::Painter;
+use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
 use super::shapes::{mirror_shape, move_shape, rotate_shape_ccw, shape_bounding_box, shape_view_layers};
 use super::text::{is_fields_layer, text_box, text_item, FieldOwner, TextDraw, TextKind};
@@ -512,7 +513,7 @@ impl Painter<'_> {
                 f64::from((bbox.x() - pins.x()).max(pins.end().x - bbox.end().x)),
                 f64::from((bbox.y() - pins.y()).max(pins.end().y - bbox.end().y)),
             );
-            let stroke_width = f64::from(3 * mils_to_iu(6.0));
+            let stroke_width = f64::from(3 * mils_to_iu(DEFAULT_LINE_WIDTH_MILS));
             margins.x = (margins.x * 0.6).max(margins.y * 0.3);
             margins.y = (margins.y * 0.6).max(margins.x * 0.3);
             bbox.inflate(margins.x.round() as i32, margins.y.round() as i32);
@@ -530,7 +531,7 @@ impl Painter<'_> {
         if mark_exclusion {
             let color = self.settings.layer_color(LAYER_EXCLUDED_FROM_SIM);
             let mut bbox = self.symbol_body_box(symbol, lib, false);
-            let stroke_width = f64::from(mils_to_iu(25.0));
+            let stroke_width = f64::from(mils_to_iu(EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS));
             bbox.inflate_by((stroke_width * 0.5).round() as i32);
             let mut gal = self.gal(out, LAYER_DEVICE, item);
             gal.is_stroke = true;

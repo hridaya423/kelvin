@@ -12,12 +12,10 @@ use kelvin_engine::settings::layer_ids::*;
 
 pub const DANGLING_SYMBOL_SIZE: i32 = 12;
 pub const UNSELECTED_END_SIZE: i32 = 4;
-pub const TEXT_ANCHOR_SIZE: i32 = 8;
 pub const DEFAULT_LINE_WIDTH_MILS: f64 = 6.0;
 pub const DEFAULT_WIRE_WIDTH_MILS: f64 = 6.0;
 pub const DEFAULT_BUS_WIDTH_MILS: f64 = 12.0;
 pub const DEFAULT_NOCONNECT_SIZE: f64 = 48.0;
-pub const DEFAULT_JUNCTION_DIAM: f64 = 36.0;
 pub const DEFAULT_TEXT_SIZE: f64 = 50.0;
 pub const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
 pub const DEFAULT_LABEL_SIZE_RATIO: f64 = 0.375;

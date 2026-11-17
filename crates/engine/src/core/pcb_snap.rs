@@ -79,8 +79,7 @@ pub(super) const SNAP: QueryDef = QueryDef {
             .default("false"),
         ArgDef::new("magnetic_graphics", ArgKind::Bool, "Graphic shapes, text boxes and tables attract.").default("true"),
         ArgDef::new("all_layers", ArgKind::Bool, "Items on every layer attract.").default("false"),
-        ArgDef::new("skip", ArgKind::Ids, "Items that do not attract, with their children and members, such as the items that move.")
-            .default("[]"),
+        ArgDef::new("skip", ArgKind::Ids, "Items that do not attract, with their children and members, such as the items that move."),
         ArgDef::new("held", ArgKind::Point, "The anchor that the previous call snapped to: it holds while the cursor stays within the range plus the hysteresis."),
         ArgDef::new("aux_axis", ArgKind::Point, "An origin whose x and y attract the grid point, as during a move."),
     ],
@@ -619,7 +618,7 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     };
 
     let mut skipped: HashSet<Kiid> = HashSet::new();
-    let mut pending: Vec<Kiid> = args.ids("skip").to_vec();
+    let mut pending: Vec<Kiid> = args.opt_ids("skip").unwrap_or_default().to_vec();
     while let Some(id) = pending.pop() {
         if !skipped.insert(id) {
             continue;

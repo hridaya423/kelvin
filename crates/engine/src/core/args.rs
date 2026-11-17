@@ -109,8 +109,13 @@ impl Args {
     }
 
     pub fn ids(&self, name: &str) -> &[Kiid] {
+        self.opt_ids(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_ids(&self, name: &str) -> Option<&[Kiid]> {
         match self.get(name) {
-            Some(ArgValue::Ids(ids)) => ids,
+            Some(ArgValue::Ids(ids)) => Some(ids),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not a list of ids"),
         }
     }

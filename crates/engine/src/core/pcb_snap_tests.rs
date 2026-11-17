@@ -29,7 +29,7 @@ fn snap_takes_an_anchor_in_range_else_the_grid_or_the_line() {
 #[test]
 fn an_intersection_that_no_hover_activated_snaps_nothing() {
     let crossing = format!(
-        "{}(gr_line (start 3 -5) (end 3 5) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"{}\"))",
+        "{}(gr_line (start 3 -5) (end 3 7) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"{}\"))",
         line(1, 0.0, 10.0, 0.0),
         line_id(2)
     );

@@ -22,6 +22,14 @@ A file is "equal" when the masked texts are equal, and "equal as a set of items"
 
 Result on 2026-11-17: equal 0, equal as a set of items 10, different 0, failed 0, no oracle 0.
 
+## Paused 2026-11-17 20:52 (orchestrator: memory limit)
+
+- Last: legacy schematic reader (`import/kicad_legacy/schematic.rs`, `schematic_symbol.rs`, unit test passes), the dispatch in `sch/hierarchy.rs`, the gate `import-misc kicad_legacy_sch` (SVG plot and ERC set), and a fix in `sch/plot/symbol.rs` (overplot of an overlapping symbol without a library symbol). The gate with the plot fix has not run yet. Before the fix, ecc83: SVG different (missing symbol fields), ERC different only in `wire_dangling` items (pointer order; the gate now compares those by item count).
+- Next: run the gate on ecc83 and read the SVG differences (first one was a text `textLength` 9.8 against 21.09 at line 3329), then all 30 legacy files; then merge dev-next, tests, slice report.
+- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-import-misc TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo xtask import-misc kicad_legacy_sch ecc83`
+
+Found: `kicad-cli sch upgrade` cannot upgrade a legacy `.sch` in KiCad 10.0.8. `JobUpgrade` loads the file with the legacy reader, then loads it again with the S-expression reader, which fails with "Expecting '(' … line 1, offset 1" (exit 2). The schematic gate therefore compares the SVG plot and the ERC. In `kicad-cli` a legacy symbol has no library symbol (no netlist component, no body in the plot), but its fields are plotted where it overlaps another symbol.
+
 ## Decisions
 
 - A via without a drill in the file (`-1`) gets the drill of the default net class (the `ViaDrill` / `MicroViaDrill` of `$SETUP`) at load. KiCad keeps the drill undefined and writes `GetDrillValue()`, which reads the same default net class; the saved file is the same.

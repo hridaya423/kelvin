@@ -54,7 +54,7 @@ impl ShapeSegment {
         if seg.a == seg.b {
             return self.collide_point(seg.a, clearance, actual, location);
         }
-        let min_dist = (self.width + 1) / 2 + clearance;
+        let min_dist = ((self.width + 1) / 2).wrapping_add(clearance);
         let dist_sq = self.seg.squared_distance_seg(seg);
         if dist_sq == 0 || dist_sq < Seg::square(min_dist) {
             if let Some(l) = location {
@@ -69,7 +69,7 @@ impl ShapeSegment {
     }
 
     pub fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
-        let min_dist = (self.width + 1) / 2 + clearance;
+        let min_dist = ((self.width + 1) / 2).wrapping_add(clearance);
         let dist_sq = self.seg.squared_distance(p);
         if dist_sq == 0 || dist_sq < Seg::square(min_dist) {
             if let Some(l) = location {

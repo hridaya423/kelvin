@@ -38,6 +38,19 @@ State on `dev` since the connectivity merge (2026-11-17):
 - An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
 - Build connectivity off the UI thread at open: it takes seconds on a large board. The ratsnest lines come from `ConnectivityData::unconnected_edges`; drawing them is yours (`ratsnest_view_item.cpp` is the KiCad source).
 
+State on `dev` since the sch-scene merge (2026-11-17). **You start before pcb-scene is merged.** Order of work for that reason: steps that need no board scene first (project open, the schematic view of step 7, the panels on engine data, the palette), then the board canvas. The board scene builder is on branch `t3/pcb-scene-builder` (`git show t3/pcb-scene-builder:docs/progress/pcb-scene.md` has its state; its API section is not written yet). The orchestrator sends you a message when it is on `dev`; then merge `dev` and mount the board. Do not copy code from that branch.
+
+- The schematic scene: `kelvin_render::sch::build_sheet_scene(&SheetContext, &SchRenderSettings, &SchematicSettings, &Connectivity) -> SheetScene` (`docs/progress/sch-scene.md` has the details).
+  - `SheetContext::new(&schematic, path_index, text_vars)`; set `drawing_sheet` when the project names one.
+  - `SchRenderSettings::editor(&SchematicSettings)` holds the theme in `layer_colors`; set `world_per_pixel` from the camera, because it sizes the selection shadows.
+  - Selection: `Connectivity.states[uuid] = ItemState { selected, brightened }`.
+  - Net colours: `Connectivity.nets[uuid] = NetStyle`. With the defaults, label text uses the layer colour where KiCad uses the net-class colour. Yours: fill `nets`, `on_bus`, and `intersheet_refs` from the connection graph on `dev` (`engine::sch::connectivity`; `docs/progress/sch-connectivity.md`).
+  - Output: `SheetScene { scene, items: Vec<ItemHandles { uuid, handles }>, drawing_sheet, page_size }`. `items` maps a uuid to its primitives: use it for hit results and for a change of one item.
+- Speed in release: the largest real sheets (1,453 and 1,356 items) build in 48 to 49 ms; a synthetic sheet of 10,806 items in 136 to 146 ms. So rebuild the whole sheet scene after an edit; write no incremental path for schematics.
+- The renderer has an image layer for bitmaps; `Renderer`'s public signatures did not change.
+- Load the schematic with `engine::sch::eeschema_helpers::load_schematic`, which runs KiCad's post-load fix-ups. Three older QA files (`issue13112`, `netlists/complex_hierarchy`, `spice_netlists/legacy_sources`) load without a page number "1" through the plain reader; check that they show the right root page through that loader, and report it if they do not.
+- Not drawn yet (a later stream `sch-scene-2`): hatch fills, net highlight, operating-point values, hop-overs, the sheet DNP cross, net-name tokens in labels. Leave room for net highlight in your selection model; do not port these.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

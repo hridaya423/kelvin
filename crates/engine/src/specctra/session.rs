@@ -36,7 +36,7 @@ impl Pcb {
     }
 
     /// Port of SPECCTRA_DB::MakePCB.
-    pub fn make(host_version: &str) -> Pcb {
+    pub fn make() -> Pcb {
         let mut structure = Structure::default();
         structure.boundary = Some(super::model::Boundary::new(T::boundary));
         structure.via = Some(super::model::Via::default());
@@ -44,7 +44,7 @@ impl Pcb {
 
         Pcb {
             pcbname: String::new(),
-            parser: Some(Parser::new(host_version)),
+            parser: Some(Parser::new()),
             resolution: Some(UnitRes::new(T::resolution)),
             unit: Some(UnitRes::new(T::unit)),
             structure: Some(structure),

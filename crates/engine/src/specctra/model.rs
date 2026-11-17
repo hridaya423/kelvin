@@ -5,6 +5,8 @@ use super::tokens::T;
 
 pub const T_NONE_CODE: i32 = -12;
 
+pub const BUILD_VERSION: &str = "10.0.8";
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Point {
     pub x: f64,
@@ -72,7 +74,7 @@ pub struct Parser {
 }
 
 impl Parser {
-    pub fn new(host_version: &str) -> Parser {
+    pub fn new() -> Parser {
         Parser {
             string_quote: '"',
             space_in_quoted_tokens: false,
@@ -85,7 +87,7 @@ impl Parser {
             generated_by_freeroute: false,
             constants: Vec::new(),
             host_cad: "KiCad's Pcbnew".to_string(),
-            host_version: host_version.to_string(),
+            host_version: BUILD_VERSION.to_string(),
         }
     }
 

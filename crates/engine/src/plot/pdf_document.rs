@@ -121,6 +121,7 @@ impl PdfPlotter {
         self.total_outline_nodes = 0;
         self.outline_nodes = vec![OutlineNode { action_handle: 0, title: String::new(), entry_handle: 0, children: Vec::new() }];
         self.stroke_fonts.reset();
+        self.outline_fonts.reset();
         self.output.extend_from_slice(b"%PDF-1.5\n%\x80\x81\x82\x83\n");
         self.page_tree_handle = self.alloc_pdf_object();
         self.font_res_dict_handle = self.alloc_pdf_object();
@@ -553,11 +554,78 @@ impl PdfPlotter {
         self.close_pdf_object();
     }
 
-    /// `PDF_PLOTTER::endPlotEmitResources`. The outline-font subsets are not ported: no subset is ever created.
+    fn emit_outline_fonts(&mut self) {
+        let mut fonts = std::mem::take(&mut self.outline_fonts);
+        for subset in fonts.all_subsets_mut() {
+            if !subset.has_glyphs() {
+                continue;
+            }
+            let font_data = std::fs::read(&subset.font.file).unwrap_or_default();
+            if font_data.is_empty() {
+                continue;
+            }
+            let font_file_handle = self.start_pdf_stream(-1);
+            self.base.out.extend_from_slice(&font_data);
+            self.close_pdf_stream();
+            let cid_map_handle = self.start_pdf_stream(-1);
+            self.base.out.extend_from_slice(&subset.build_cid_to_gid_stream());
+            self.close_pdf_stream();
+            let to_unicode_handle = self.start_pdf_stream(-1);
+            self.base.write(&subset.build_to_unicode_cmap());
+            self.close_pdf_stream();
+            let descriptor_handle = self.start_pdf_object(-1);
+            let s = format!(
+                "<<\n/Type /FontDescriptor\n/FontName /{}\n/Flags {}\n/ItalicAngle {}\n/Ascent {}\n/Descent {}\n/CapHeight {}\n/StemV {}\n/FontBBox [ {} {} {} {} ]\n/FontFile2 {} 0 R\n>>\n",
+                subset.base_font_name(),
+                subset.flags,
+                encode_double(subset.italic_angle),
+                encode_double(subset.ascent),
+                encode_double(subset.descent),
+                encode_double(subset.cap_height),
+                encode_double(subset.stem_v),
+                encode_double(subset.bbox_min_x),
+                encode_double(subset.bbox_min_y),
+                encode_double(subset.bbox_max_x),
+                encode_double(subset.bbox_max_y),
+                font_file_handle
+            );
+            self.out(&s);
+            self.close_pdf_object();
+            let cid_font_handle = self.start_pdf_object(-1);
+            let s = format!(
+                "<<\n/Type /Font\n/Subtype /CIDFontType2\n/BaseFont /{}\n/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>\n/FontDescriptor {} 0 R\n/W {}\n/CIDToGIDMap {} 0 R\n>>\n",
+                subset.base_font_name(),
+                descriptor_handle,
+                subset.build_widths_array(),
+                cid_map_handle
+            );
+            self.out(&s);
+            self.close_pdf_object();
+            let font_handle = self.start_pdf_object(-1);
+            let s = format!(
+                "<<\n/Type /Font\n/Subtype /Type0\n/BaseFont /{}\n/Encoding /Identity-H\n/DescendantFonts [ {} 0 R ]\n/ToUnicode {} 0 R\n>>\n",
+                subset.base_font_name(),
+                cid_font_handle,
+                to_unicode_handle
+            );
+            self.out(&s);
+            self.close_pdf_object();
+            subset.font_handle = font_handle;
+        }
+        self.outline_fonts = fonts;
+    }
+
+    /// `PDF_PLOTTER::endPlotEmitResources`.
     fn end_plot_emit_resources(&mut self) {
+        self.emit_outline_fonts();
         self.emit_stroke_fonts();
         self.start_pdf_object(self.font_res_dict_handle);
         let mut s = String::from("<<\n");
+        for subset in self.outline_fonts.all_subsets() {
+            if subset.font_handle >= 0 {
+                s.push_str(&format!("    {} {} 0 R\n", subset.resource_name(), subset.font_handle));
+            }
+        }
         for subset in self.stroke_fonts.all_subsets() {
             if subset.font_handle >= 0 {
                 s.push_str(&format!("    {} {} 0 R\n", subset.resource_name(), subset.font_handle));

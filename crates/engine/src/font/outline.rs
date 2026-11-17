@@ -309,6 +309,14 @@ struct Scales {
     descender: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbeddingPermission {
+    Installable,
+    Editable,
+    PrintPreviewOnly,
+    Restricted,
+}
+
 pub struct OutlineFont {
     face: rustybuzz::Face<'static>,
     outlines: OutlineGlyphCollection<'static>,
@@ -342,6 +350,61 @@ impl OutlineFont {
             units_per_em,
             rounds_ppem: is_truetype && head_flags & 8 != 0,
         })
+    }
+
+    pub fn face(&self) -> &rustybuzz::Face<'static> {
+        &self.face
+    }
+
+    /// FreeType's `FT_STYLE_FLAG_BOLD` and `FT_STYLE_FLAG_ITALIC`: from the OS/2 `fsSelection`, else the head `macStyle`.
+    fn style_flags(&self) -> (bool, bool) {
+        let raw = self.face.raw_face();
+        match raw.table(Tag::from_bytes(b"OS/2")).filter(|os2| os2.len() >= 64) {
+            Some(os2) => {
+                let selection = u16::from_be_bytes([os2[62], os2[63]]);
+                (selection & 32 != 0, selection & (512 | 1) != 0)
+            }
+            None => {
+                let mac_style = raw.table(Tag::from_bytes(b"head")).filter(|head| head.len() >= 46).map_or(0, |head| u16::from_be_bytes([head[44], head[45]]));
+                (mac_style & 1 != 0, mac_style & 2 != 0)
+            }
+        }
+    }
+
+    pub fn face_is_bold(&self) -> bool {
+        self.style_flags().0
+    }
+
+    pub fn face_is_italic(&self) -> bool {
+        self.style_flags().1
+    }
+
+    pub fn is_bold(&self) -> bool {
+        self.fake_bold || self.face_is_bold()
+    }
+
+    pub fn is_italic(&self) -> bool {
+        self.fake_italic || self.face_is_italic()
+    }
+
+    pub fn is_fake_italic(&self) -> bool {
+        self.fake_italic
+    }
+
+    pub fn get_embedding_permission(&self) -> EmbeddingPermission {
+        let Some(os2) = self.face.raw_face().table(Tag::from_bytes(b"OS/2")).filter(|os2| os2.len() >= 10) else {
+            return EmbeddingPermission::Restricted;
+        };
+        let fs_type = u16::from_be_bytes([os2[8], os2[9]]);
+        if fs_type & 0x200 != 0 {
+            return EmbeddingPermission::Restricted;
+        }
+        match fs_type & 0xF {
+            0 => EmbeddingPermission::Installable,
+            bits if bits & 8 != 0 => EmbeddingPermission::Editable,
+            bits if bits & 4 != 0 => EmbeddingPermission::PrintPreviewOnly,
+            _ => EmbeddingPermission::Restricted,
+        }
     }
 
     pub fn interline(&self, glyph_height: f64, metrics: &Metrics) -> f64 {

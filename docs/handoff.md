@@ -37,8 +37,8 @@ Rules since then:
 
 Stream state at 00:55 on 2026-11-17 (commit 118 of 134 GB, drive C 32 GB free):
 
-- Merged into `dev`: parity, libeval, project-io, font, actions (`engine::action`: 893 KiCad actions and the hotkey logic; engine-core binds handlers by `Action::name`). Gate numbers are in `progress.md`.
-- Alive from wave 1: pcb-io, sch-io, clipper, shapes, canvas, shell, gerber, calc, specctra.
+- Merged into `dev`: parity, libeval, project-io, font, calc, actions (`engine::action`: 893 KiCad actions and the hotkey logic; engine-core binds handlers by `Action::name`). Gate numbers are in `progress.md`.
+- Alive from wave 1: pcb-io, sch-io, clipper, shapes, canvas, shell, gerber, specctra.
 - Alive, added by the orchestrator because they need nothing that is unmerged:
   - `cli-surface` (Sonnet 5.5 high, child uuid `06687cb2-1a0e-475d-9039-436584d837b5`): `crates/engine/src/jobs/`, `crates/cli/src/cli/`, `crates/cli/src/main.rs`, `xtask/src/cli.rs`. Every `kicad-cli` command as a table, a parser, the `Job` definitions, the jobset file, and a JSON Schema per command. Gate: `cargo xtask cli-parity` reports 0 differences against `kicad-cli --help`. The later cli-mcp stream only has to connect jobs to the engine.
   - `settings` (Sonnet 5.5 high, child uuid `9860420d-400f-4f19-a399-b9a0e2843bfd`): `crates/engine/src/settings/`. Port of `common/settings/`: colours, built-in colour themes, common and per-editor settings, the settings manager. The scene streams need it for layer colours.

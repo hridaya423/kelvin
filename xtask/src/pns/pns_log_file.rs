@@ -127,17 +127,12 @@ fn deduplicate<'a>(items: &[ItemRef<'a>]) -> Vec<ItemRef<'a>> {
     let mut rv: Vec<ItemRef<'a>> = Vec::new();
 
     for item in items {
-        let mut is_duplicate = false;
-
         for i in 0..rv.len() {
             if compare_pns_items(rv[i], *item) {
-                is_duplicate = true;
                 break;
             }
 
-            if !is_duplicate {
-                rv.push(*item);
-            }
+            rv.push(*item);
         }
     }
 

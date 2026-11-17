@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_shape.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::pcb_shape::*;
 
 pub static PCB_SHAPE: Class = Class {
     name: "PCB_SHAPE",
@@ -17,36 +18,4 @@ pub static PCB_SHAPE: Class = Class {
     avail_overrides: &[("BOARD_CONNECTED_ITEM", "Net", is_copper), ("BOARD_ITEM", "Position X", is_polygon), ("BOARD_ITEM", "Position Y", is_polygon), ("EDA_SHAPE", "Center X", is_circle), ("EDA_SHAPE", "Center Y", is_circle), ("EDA_SHAPE", "End X", is_not_circle), ("EDA_SHAPE", "End Y", is_not_circle), ("EDA_SHAPE", "Fill", is_not_bezier), ("EDA_SHAPE", "Radius", is_circle), ("EDA_SHAPE", "Start X", is_not_circle), ("EDA_SHAPE", "Start Y", is_not_circle)],
     write_overrides: &[],
 };
-
-fn is_circle(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_copper(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_external_cu_layer(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_not_bezier(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_not_circle(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_polygon(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn show_number_box_property(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn show_spoke_template_property(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

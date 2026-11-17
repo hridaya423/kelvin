@@ -90,6 +90,7 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     super::acc_eda::accessor(class, name)
         .or_else(|| super::acc_board::accessor(class, name))
         .or_else(|| super::acc_pcb::accessor(class, name))
+        .or_else(|| super::acc_sch::accessor(class, name))
 }
 
 /// The two kinds of `EDA_TEXT` in the model.

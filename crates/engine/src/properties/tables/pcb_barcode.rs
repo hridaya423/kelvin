@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_barcode.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::pcb_barcode::*;
 
 pub static PCB_BARCODE: Class = Class {
     name: "PCB_BARCODE",
@@ -23,12 +24,4 @@ pub static PCB_BARCODE: Class = Class {
     avail_overrides: &[],
     write_overrides: &[],
 };
-
-fn has_knockout(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_q_r_code(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

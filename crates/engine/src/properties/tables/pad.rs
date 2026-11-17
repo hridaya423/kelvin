@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pad.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::pad::*;
 
 pub static PAD: Class = Class {
     name: "PAD",
@@ -50,76 +51,4 @@ pub static PAD: Class = Class {
     avail_overrides: &[("BOARD_CONNECTED_ITEM", "Net", is_copper_pad), ("BOARD_CONNECTED_ITEM", "Net Class", is_copper_pad)],
     write_overrides: &[],
 };
-
-fn has_normal_padstack(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn has_round_radius(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_copper_pad(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_backdrill_must_cut_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_backdrill_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_counterbore_depth_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_countersink_angle_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_post_machining_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_bottom_post_machining_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_can_have_hole(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_hole_size_y_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_size_y_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_backdrill_must_cut_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_backdrill_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_counterbore_depth_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_countersink_angle_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_post_machining_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pad_top_post_machining_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

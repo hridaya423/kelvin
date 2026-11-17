@@ -89,6 +89,8 @@ pub struct Cx<'a> {
     pub in_footprint: bool,
     /// The editor is a library editor (symbol or footprint editor).
     pub library_editor: bool,
+    /// `isPadEditMode`: the board is the footprint editor's and holds a footprint with pads.
+    pub pad_edit_mode: bool,
 }
 
 macro_rules! items {

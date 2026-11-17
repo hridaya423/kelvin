@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/zone.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::zone::*;
 
 pub static ZONE: Class = Class {
     name: "ZONE",
@@ -39,20 +40,4 @@ pub static ZONE: Class = Class {
     avail_overrides: &[("BOARD_CONNECTED_ITEM", "Net", is_copper_zone), ("BOARD_CONNECTED_ITEM", "Net Class", is_copper_zone)],
     write_overrides: &[],
 };
-
-fn is_area_based_island_removal(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_copper_zone(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_hatched_fill(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_rule_area(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_track.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::pcb_track::*;
 
 pub static PCB_ARC: Class = Class {
     name: "PCB_ARC",
@@ -68,52 +69,4 @@ pub static PCB_VIA: Class = Class {
     avail_overrides: &[],
     write_overrides: &[],
 };
-
-fn can_have_backdrill(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_external_layer_track(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_back_post_machining_angle_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_back_post_machining_depth_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_back_post_machining_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_bottom_backdrill_must_cut_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_bottom_backdrill_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_front_post_machining_angle_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_front_post_machining_depth_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_front_post_machining_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_top_backdrill_must_cut_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn pcb_via_top_backdrill_size_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

@@ -3,11 +3,14 @@
 pub mod acc_board;
 pub mod acc_eda;
 pub mod acc_pcb;
+pub mod acc_sch;
 pub mod access;
 pub mod core;
 pub mod enums;
 pub mod item;
+pub mod pred;
 pub mod tables;
+pub mod units;
 pub mod value;
 pub mod walk;
 

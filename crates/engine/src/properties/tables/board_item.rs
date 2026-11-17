@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/board_item.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::board_item::*;
 
 pub static BOARD_ITEM: Class = Class {
     name: "BOARD_ITEM",
@@ -17,8 +18,4 @@ pub static BOARD_ITEM: Class = Class {
     avail_overrides: &[],
     write_overrides: &[],
 };
-
-fn is_not_footprint_holder(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

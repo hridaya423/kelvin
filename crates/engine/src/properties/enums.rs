@@ -97,7 +97,7 @@ pub static UNCONNECTED_LAYER_MODE: Map = &[
 ];
 pub static VIATYPE: Map = &[(4, "Through"), (2, "Blind"), (3, "Buried"), (1, "Micro")];
 pub static WIRE_STYLE: Map = &[(-1, "Default"), (0, "Solid"), (1, "Dashed"), (2, "Dotted"), (3, "Dash-Dot"), (4, "Dash-Dot-Dot")];
-pub static ZONE_CONNECTION: Map = &[(0, "Inherited"), (1, "None"), (2, "Thermal reliefs"), (3, "Solid"), (4, "Thermal reliefs for PTH")];
+pub static ZONE_CONNECTION: Map = &[(-1, "Inherited"), (0, "None"), (1, "Thermal reliefs"), (2, "Solid"), (3, "Thermal reliefs for PTH")];
 pub static ZONE_FILL_MODE: Map = &[(0, "Solid fill"), (1, "Hatch pattern")];
 
 pub static KICAD_T: Map = &[

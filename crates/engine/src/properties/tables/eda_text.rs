@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/eda_text.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::eda_text::*;
 
 pub static EDA_TEXT: Class = Class {
     name: "EDA_TEXT",
@@ -27,8 +28,4 @@ pub static EDA_TEXT: Class = Class {
     avail_overrides: &[],
     write_overrides: &[],
 };
-
-fn is_field(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

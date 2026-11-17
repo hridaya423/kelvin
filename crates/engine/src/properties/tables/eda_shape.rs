@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/eda_shape.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::eda_shape::*;
 
 pub static EDA_SHAPE: Class = Class {
     name: "EDA_SHAPE",
@@ -29,24 +30,4 @@ pub static EDA_SHAPE: Class = Class {
     avail_overrides: &[],
     write_overrides: &[],
 };
-
-fn eda_shape_angle_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn fill_available(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_circle(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_not_polygon_or_circle(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
-
-fn is_rectangle(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

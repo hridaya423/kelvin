@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (the property registrations).
 
 use crate::properties::prelude::*;
+use crate::properties::pred::pcb_text::*;
 
 pub static PCB_TEXT: Class = Class {
     name: "PCB_TEXT",
@@ -14,8 +15,4 @@ pub static PCB_TEXT: Class = Class {
     avail_overrides: &[("EDA_TEXT", "Keep Upright", is_footprint_text)],
     write_overrides: &[],
 };
-
-fn is_footprint_text(_: &Cx, _: &ItemRef) -> bool {
-    pending()
-}
 

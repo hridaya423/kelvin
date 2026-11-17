@@ -610,14 +610,18 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        let mut before: Vec<Vec<u8>> = all.iter().map(|(_, item)| item.encode_to_vec()).collect();
-        let mut after: Vec<Vec<u8>> = with_server(shared, |api| {
+        let after: BTreeMap<Kiid, Any> = with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
-            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().map(|(_, item)| item.encode_to_vec()).collect()
+            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().collect()
         });
-        before.sort();
-        after.sort();
-        tally.check(name, "items after the delete and the create", before == after, || format!("{} items before, {} after", before.len(), after.len()));
+        let changed = all.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == all.len(), || match changed {
+            Some((id, item)) => match after.get(id) {
+                Some(new) => format!("{id} {}: {}", item.type_url, first_difference(item, new)),
+                None => format!("{id} {} is missing", item.type_url),
+            },
+            None => format!("{} items before, {} after", all.len(), after.len()),
+        });
     }
 
     if let Some((id, existing)) = all.first() {

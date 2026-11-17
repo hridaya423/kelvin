@@ -303,7 +303,7 @@ fn resize(v: V2, length: i32) -> V2 {
         ((rescale(length_sq, x_sq, l_sq) as f64).sqrt(), (rescale(length_sq, y_sq, l_sq) as f64).sqrt())
     };
     let signed = |coord: i32, magnitude: f64| if coord < 0 { -ki_round(magnitude) } else { ki_round(magnitude) };
-    V2 { x: signed(v.x, new_x), y: signed(v.y, new_y) }
+    scale(V2 { x: signed(v.x, new_x), y: signed(v.y, new_y) }, length.signum())
 }
 
 impl Parser<'_> {

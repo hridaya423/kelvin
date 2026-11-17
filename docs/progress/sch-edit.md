@@ -30,20 +30,24 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `Design` holds the drawing settings and the project's text variables; `Engine::open` reads both.
 - Ported tests: `test_ee_item.cpp` `Rotate`, `RotateTextRoundTrip`, `MirrorHorizontally`, `MirrorVertically` (5 tests in `sch/transform/tests.rs`; the sheet-pin case is its own test).
 - core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `annotate`, `annotation.clear`. `xtask/src/core.rs` has a three-line hook.
+- `symbol.place` and `label.add` autoplace the new item's fields (`AutoplaceFields( screen, AUTOPLACE_AUTO )`, as `PlaceSymbol` and `TwoClickPlace` do). A global label's intersheet-references field now gets its place.
+- `sch/eeschema_helpers.rs::loaded_from` runs `LoadSchematic`'s fix-ups on a schematic in memory, and `sch/netlist::export_loaded` writes its netlist. The oracle uses both for the netlist of the edited document.
+- `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
 
 ## Gate numbers
 
 - `cargo xtask sch-build` (2026-11-17, with annotation): 44 calls, 50 items, 2 files; `annotation.check` 0 errors; netlist equal to `kicad-cli sch export netlist --format kicadsexpr`; 5 of 5 intended nets present; `kicad-cli sch erc` 0 violations (the port has no ERC on this branch: erc is not merged); `kicad-cli sch upgrade --force` writes both files byte-identical. Drawing checked by eye through `kicad-cli sch export svg`.
 - `cargo test -p kelvin-engine --lib annotate` 5 passed; `--lib refdes_tracker` 22 passed; `--lib transform` 13 passed (5 of them the `test_ee_item.cpp` port).
 - `cargo xtask core-fuzz demos/complex_hierarchy` (2026-11-17, with the schematic commands): 2 files, 100 steps, 3 rejected batches, 13 previews, 0 failures.
+- `cargo xtask core-fuzz demos` (2026-11-17, with rotate and mirror): schematics 13 files, 650 steps, 18 rejected batches, 77 previews, 0 failures; boards 13 files, 650 steps, 0 failures.
+- `cargo xtask sch-build` again with placement autoplace (2026-11-17): passed, the same numbers as above.
 
 ## Remaining
 
-- `AutoplaceFields` for a placed symbol (KiCad autoplaces on placement when `autoplace_fields` is set); fields keep the library positions now.
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
 - Edit commands besides rotate and mirror: delete with junction cleanup, duplicate, repeat, swap, change unit and body style, field edits, label conversion, break wire, DNP and exclude flags, align, move and drag, paste, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet).
-- The oracle `sch-edit-oracle`, the command table, parity rows, the in-memory netlist for the oracle.
+- The oracle's 2,000 sequences, the command table, parity rows.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.
 
 ## Decisions
@@ -66,6 +70,8 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `TrimOverLappingWires` takes every line of the screen, not only those over the selection's box; a wire through two connection points of an item crosses the item's box, so the result is the same. KiCad iterates a `std::set` of line pointers; Kelvin iterates the lines in item order.
 - Field shown texts for boxes resolve with the project's text variables on the first sheet path of the screen, without top-level sheet names (`${SHEETNAME}` of a root sheet resolves empty).
 - `SCH_SYMBOL::IsInNetlist` (the autoplacer's power test) is the reference on the first sheet path starting with `#`. KiCad keeps the result of the last `SetRef`.
+- The oracle compares `kicad-cli sch upgrade --force` output with `upgrade_written` (the sch-roundtrip gate's model of the upgrade) applied to the saved file. The upgrade saves a fresh load of the one file, with no ordinal sheet path and no embedded data, so a sub-sheet of a shared sheet can differ from the editor's save in its `(unit ...)` even in KiCad.
+- Process note: one append to `xtask/src/sch_edit.rs` (`fuzz_calls`) went through a shell heredoc, against the rule for this stream. Its text has no backslash, and the compiled file is as intended. The `pub(crate)` edits in `xtask/src/sch.rs` and `core.rs`, the arm in `main.rs`, and one `mut` in `eeschema_helpers.rs` went through `sed`; their diffs were read and hold no backslash. Rust edits from 2026-11-17 on use the Edit and Write tools only.
 
 ## Surprises
 

@@ -2,7 +2,7 @@
 
 use crate::geom::V2;
 
-use super::trigo::{calc_arc_center, EdaAngle, ANGLE_0, ANGLE_360};
+use super::trigo::{calc_arc_center, rotate_point_about, EdaAngle, ANGLE_0, ANGLE_360};
 use super::units::ki_round;
 
 pub const SHAPE_IS_PT: isize = -1;
@@ -54,6 +54,26 @@ impl ShapeArc {
             angle = angle - ANGLE_360;
         }
         angle
+    }
+
+    fn update_values(&mut self) {
+        let fresh = ShapeArc::new(self.start, self.mid, self.end);
+        self.center = fresh.center;
+        self.radius = fresh.radius;
+    }
+
+    pub fn rotate(&mut self, angle: EdaAngle, centre: V2) {
+        self.start = rotate_point_about(self.start, centre, angle);
+        self.end = rotate_point_about(self.end, centre, angle);
+        self.mid = rotate_point_about(self.mid, centre, angle);
+        self.update_values();
+    }
+
+    pub fn translate(&mut self, offset: V2) {
+        self.start = self.start + offset;
+        self.end = self.end + offset;
+        self.mid = self.mid + offset;
+        self.update_values();
     }
 
     pub fn convert_to_polyline(&self, max_error: i32) -> Vec<V2> {
@@ -220,6 +240,24 @@ impl LineChain {
             }
         }
         self.merge_first_last_point_if_needed();
+    }
+
+    pub fn rotate(&mut self, angle: EdaAngle, centre: V2) {
+        for point in &mut self.points {
+            *point = rotate_point_about(*point, centre, angle);
+        }
+        for arc in &mut self.arcs {
+            arc.rotate(angle, centre);
+        }
+    }
+
+    pub fn translate(&mut self, offset: V2) {
+        for point in &mut self.points {
+            *point = *point + offset;
+        }
+        for arc in &mut self.arcs {
+            arc.translate(offset);
+        }
     }
 
     pub fn set_closed(&mut self, closed: bool) {

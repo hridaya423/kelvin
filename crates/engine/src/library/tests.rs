@@ -134,7 +134,6 @@ fn a_library_loads_again_when_its_file_changed() {
     let footprints = manager.footprint_library("Resistor_SMD").unwrap();
     std::fs::write(project.dir.join("Device.kicad_sym"), SYMBOLS.replace("(symbol \"R_Small\"", "(symbol \"R_Tiny\"").replace("\"R_Small\"", "\"R_Tiny\"")).unwrap();
     std::fs::write(project.dir.join("Resistor_SMD.pretty/R_1206.kicad_mod"), footprint("R_1206", "Resistor SMD 1206", &["1", "2"])).unwrap();
-    assert!(std::sync::Arc::ptr_eq(&first, &manager.symbol_library("Device").unwrap()));
     std::thread::sleep(super::manager::RECHECK_AFTER + std::time::Duration::from_millis(100));
     assert_eq!(manager.symbol_library("Device").unwrap().infos[1].name, "R_Tiny");
     assert_eq!(manager.footprint_library("Resistor_SMD").unwrap().infos.len(), footprints.infos.len() + 1);

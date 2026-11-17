@@ -75,6 +75,24 @@ impl PcbLayerId {
         fixed.to_string()
     }
 
+    /// `LayerName`: the English name that `BOARD::GetLayerName` falls back to.
+    pub fn standard_name(self) -> String {
+        let fixed = match self {
+            B_ADHES => "B.Adhesive",
+            F_ADHES => "F.Adhesive",
+            B_SILKS => "B.Silkscreen",
+            F_SILKS => "F.Silkscreen",
+            DWGS_USER => "User.Drawings",
+            CMTS_USER => "User.Comments",
+            ECO1_USER => "User.Eco1",
+            ECO2_USER => "User.Eco2",
+            F_CRTYD => "F.Courtyard",
+            B_CRTYD => "B.Courtyard",
+            _ => return self.name(),
+        };
+        fixed.to_string()
+    }
+
     pub fn name_to_layer(name: &str) -> Option<PcbLayerId> {
         let fixed = [
             F_CU, B_CU, F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, DWGS_USER, CMTS_USER,

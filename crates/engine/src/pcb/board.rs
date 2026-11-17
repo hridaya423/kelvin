@@ -115,7 +115,7 @@ impl Board {
                 return descr.user_name.clone();
             }
         }
-        layer.name()
+        layer.standard_name()
     }
 
     pub fn layer_type(&self, layer: PcbLayerId) -> LayerType {

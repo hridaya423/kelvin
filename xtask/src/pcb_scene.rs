@@ -309,7 +309,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let (mut passed, mut failed) = (0, Vec::new());
     for source in boards() {
         let name = source.file_stem().expect("board stem").to_string_lossy().to_string();
-        if filter.is_some_and(|f| !name.contains(f)) {
+        if filter.is_some_and(|f| name != f) {
             continue;
         }
         let work = oracle.join(&name);

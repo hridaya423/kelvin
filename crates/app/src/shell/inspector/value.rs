@@ -141,8 +141,10 @@ pub fn parse(prop: &Prop, text: &str, doc: Doc) -> Result<Value, String> {
 
 /// `wxString::ToDouble`, `ToLongLong` and `ToULongLong` of the wx property for the type.
 fn plain(kind: ValueKind, text: &str) -> Result<Value, String> {
+    fn bad<E>(_: E) -> String {
+        NOT_A_VALUE.to_owned()
+    }
     let t = text.trim();
-    let bad = |_| NOT_A_VALUE.to_owned();
     match kind {
         ValueKind::Str => Ok(Value::Str(escape_string(text, EscapeContext::QuotedStr))),
         ValueKind::Int => t.parse::<i64>().map(|v| Value::Int(v as i32)).map_err(bad),

@@ -1,0 +1,247 @@
+use std::path::{Path, PathBuf};
+
+use super::backup::sha256_hex;
+use super::pcm::{ContentManager, PackageState, prepare_package, repository_id, search_rank, split_archive_entry_name};
+use super::pcm_data::{Package, PackageType};
+use super::platform::LocalTime;
+use super::zip::ZipWriter;
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from("D:/kelvin/tmp/project-manager/pcm").join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
+    dir
+}
+
+fn url(path: &Path) -> String {
+    format!("file:///{}", path.to_string_lossy().replace('\\', "/").trim_start_matches('/'))
+}
+
+fn package_zip(identifier: &str, version: &str, files: &[(&str, &str)]) -> Vec<u8> {
+    let mut zip = ZipWriter::new();
+    let time = LocalTime { year: 2026, month: 11, day: 17, hour: 12, minute: 0, second: 0 };
+    let metadata = serde_json::json!({
+        "$schema": "https://go.kicad.org/pcm/schemas/v1",
+        "name": "Fancy Footprints",
+        "description": "Footprints for fancy parts",
+        "description_full": "A library of footprints.",
+        "identifier": identifier,
+        "type": "library",
+        "author": { "name": "A. Maker", "contact": { "web": "https://example.org" } },
+        "license": "CC-BY-SA-4.0",
+        "resources": {},
+        "versions": [{ "version": version, "status": "stable", "kicad_version": "8.0" }],
+    });
+    zip.add("metadata.json", time, metadata.to_string().as_bytes());
+    for (name, text) in files {
+        zip.add(name, time, text.as_bytes());
+    }
+    zip.finish()
+}
+
+fn version(v: &str, status: &str, kicad: &str, archive: Option<(&Path, &[u8])>) -> serde_json::Value {
+    let mut js = serde_json::json!({ "version": v, "status": status, "kicad_version": kicad });
+    if let Some((path, bytes)) = archive {
+        js["download_url"] = url(path).into();
+        js["download_sha256"] = sha256_hex(bytes).into();
+        js["download_size"] = (bytes.len() as u64).into();
+    }
+    js
+}
+
+struct Fixture {
+    root: PathBuf,
+    repository_url: String,
+    v1: Vec<u8>,
+    v2: Vec<u8>,
+}
+
+fn repository(name: &str) -> Fixture {
+    let root = scratch(name);
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let v1 = package_zip("org.example.fancy", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")"), ("footprints/user.txt", "one")]);
+    let v2 = package_zip("org.example.fancy", "1.1.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A2\")"), ("footprints/user.txt", "two")]);
+    std::fs::write(repo.join("fancy-1.0.0.zip"), &v1).unwrap();
+    std::fs::write(repo.join("fancy-1.1.0.zip"), &v2).unwrap();
+    let packages = serde_json::json!({ "packages": [
+        {
+            "name": "Fancy Footprints",
+            "description": "Footprints for fancy parts",
+            "description_full": "A library of footprints.",
+            "identifier": "org.example.fancy",
+            "type": "library",
+            "author": { "name": "A. Maker", "contact": {} },
+            "license": "CC-BY-SA-4.0",
+            "resources": { "homepage": "https://example.org/fancy" },
+            "tags": ["footprints", "connectors"],
+            "keep_on_update": ["^footprints/org_example_fancy/user\\.txt$"],
+            "versions": [
+                version("1.0.0", "stable", "8.0", Some((&repo.join("fancy-1.0.0.zip"), &v1))),
+                version("1.1.0", "stable", "9.0", Some((&repo.join("fancy-1.1.0.zip"), &v2))),
+                version("2.0.0", "testing", "11.0", None),
+            ],
+        },
+        {
+            "name": "Fab Exporter",
+            "description": "Exports for a fab",
+            "description_full": "Writes the files a fab asks for.",
+            "identifier": "org.example.fab",
+            "type": "plugin",
+            "category": "fab",
+            "author": { "name": "B. Fab", "contact": {} },
+            "license": "MIT",
+            "resources": {},
+            "versions": [version("0.3", "stable", "10.0", None)],
+        },
+        {
+            "name": "Old Theme",
+            "description": "A colour theme",
+            "description_full": "Colours.",
+            "identifier": "org.example.theme",
+            "type": "hologram",
+            "author": { "name": "C. Old", "contact": {} },
+            "license": "MIT",
+            "resources": {},
+            "versions": [version("1.0", "stable", "5.1", None)],
+        },
+    ]});
+    let packages_text = serde_json::to_string_pretty(&packages).unwrap();
+    std::fs::write(repo.join("packages.json"), &packages_text).unwrap();
+    let repository = serde_json::json!({
+        "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+        "name": "Example repository",
+        "maintainer": { "name": "Example", "contact": {} },
+        "packages": { "url": url(&repo.join("packages.json")), "sha256": sha256_hex(packages_text.as_bytes()), "update_timestamp": 1_763_000_000u64 },
+    });
+    std::fs::write(repo.join("repository.json"), serde_json::to_string_pretty(&repository).unwrap()).unwrap();
+    Fixture { repository_url: url(&repo.join("repository.json")), root, v1, v2 }
+}
+
+fn manager(fixture: &Fixture) -> ContentManager {
+    let (mut pcm, reports) = ContentManager::new(fixture.root.join("3rdparty"), fixture.root.join("settings"), fixture.root.join("cache"));
+    assert!(reports.is_empty(), "{reports:?}");
+    pcm.set_repository_list(&[("Example".into(), fixture.repository_url.clone())]);
+    pcm
+}
+
+#[test]
+fn a_repository_on_disk_caches_and_its_packages_prepare() {
+    let fixture = repository("cache");
+    let mut pcm = manager(&fixture);
+    let id = repository_id(&fixture.repository_url);
+    assert_eq!(id.len(), 16);
+    pcm.cache_repository(&id).unwrap();
+    let packages = pcm.repository_packages(&id);
+    assert_eq!(packages.iter().map(|p| p.identifier.as_str()).collect::<Vec<_>>(), ["org.example.fancy", "org.example.fab", "org.example.theme"]);
+    let fancy = &packages[0];
+    assert_eq!(fancy.versions.iter().map(|v| v.version.as_str()).collect::<Vec<_>>(), ["2.0.0", "1.1.0", "1.0.0"]);
+    assert_eq!(fancy.versions.iter().map(|v| v.compatible).collect::<Vec<_>>(), [false, true, true]);
+    assert_eq!(packages[1].kind, PackageType::Fab);
+    assert_eq!(packages[2].kind, PackageType::Invalid);
+    let cache = fixture.root.join("cache/pcm").join(&id);
+    assert!(cache.join("repository.json").is_file() && cache.join("packages.json").is_file());
+    assert!(std::fs::read_to_string(cache.join("packages.json")).unwrap().starts_with("{\n    \"packages\": [\n        {\n"));
+    assert_eq!(pcm.package_state(&id, "org.example.fancy"), PackageState::Available);
+    assert_eq!(pcm.package_state(&id, "org.example.missing"), PackageState::Unavailable);
+    assert_eq!(pcm.package_state("", "org.example.fancy"), PackageState::Unavailable);
+
+    let mut again = manager(&fixture);
+    std::fs::write(fixture.root.join("repo/packages.json"), "not json").unwrap();
+    again.cache_repository(&id).expect("the cached packages are current, so the broken file is not read");
+    assert_eq!(again.repository_packages(&id).len(), 3);
+}
+
+#[test]
+fn packages_install_update_keep_files_and_uninstall() {
+    let fixture = repository("install");
+    let mut pcm = manager(&fixture);
+    let id = repository_id(&fixture.repository_url);
+    let reports = pcm.download_and_install(&id, "org.example.fancy", "1.0.0", false).unwrap();
+    assert!(reports.iter().all(|r| matches!(r, super::archiver::Report::Info(_))), "{reports:?}");
+    let third = fixture.root.join("3rdparty");
+    assert_eq!(std::fs::read_to_string(third.join("footprints/org_example_fancy/Fancy.pretty/A.kicad_mod")).unwrap(), "(footprint \"A\")");
+    assert!(!third.join("metadata.json").exists());
+    assert_eq!(pcm.package_state(&id, "org.example.fancy"), PackageState::UpdateAvailable);
+    let fancy = pcm.repository_packages(&id)[0].clone();
+    assert_eq!(pcm.package_update_version(&fancy).as_deref(), Some("1.1.0"));
+
+    std::fs::write(third.join("footprints/org_example_fancy/user.txt"), "mine").unwrap();
+    pcm.download_and_install(&id, "org.example.fancy", "1.1.0", true).unwrap();
+    assert_eq!(std::fs::read_to_string(third.join("footprints/org_example_fancy/Fancy.pretty/A.kicad_mod")).unwrap(), "(footprint \"A2\")");
+    assert_eq!(std::fs::read_to_string(third.join("footprints/org_example_fancy/user.txt")).unwrap(), "two");
+    assert_eq!(pcm.package_state(&id, "org.example.fancy"), PackageState::Installed);
+
+    pcm.set_pinned("org.example.fancy", true);
+    pcm.save_installed_packages().unwrap();
+    let saved = std::fs::read_to_string(fixture.root.join("settings/installed_packages.json")).unwrap();
+    assert!(saved.starts_with("{\n    \"packages\": [\n        {\n            \"current_version\": \"1.1.0\",\n"), "{saved}");
+    assert!(saved.contains("\"pinned\": true") && saved.contains("\"repository_name\": \"Example repository\""));
+    let (reloaded, reports) = ContentManager::new(third.clone(), fixture.root.join("settings"), fixture.root.join("cache"));
+    assert!(reports.is_empty());
+    assert_eq!(reloaded.installed_packages().iter().map(|e| (e.package.identifier.as_str(), e.current_version.as_str(), e.pinned)).collect::<Vec<_>>(), [("org.example.fancy", "1.1.0", true)]);
+
+    pcm.uninstall("org.example.fancy");
+    assert!(!third.join("footprints/org_example_fancy").exists());
+    assert!(pcm.installed_packages().is_empty());
+    let _ = (&fixture.v1, &fixture.v2);
+}
+
+#[test]
+fn a_wrong_hash_refuses_the_archive() {
+    let fixture = repository("hash");
+    std::fs::write(fixture.root.join("repo/fancy-1.0.0.zip"), &fixture.v2).unwrap();
+    let mut pcm = manager(&fixture);
+    let id = repository_id(&fixture.repository_url);
+    let error = pcm.download_and_install(&id, "org.example.fancy", "1.0.0", false).unwrap_err();
+    assert!(error.to_string().starts_with("Downloaded archive hash for package Fancy Footprints does not match"), "{error}");
+    assert!(!fixture.root.join("3rdparty/footprints/org_example_fancy").exists());
+}
+
+#[test]
+fn install_from_file_reads_its_metadata_and_folders_without_records_count_as_installed() {
+    let fixture = repository("file");
+    let mut pcm = manager(&fixture);
+    let archive = package_zip("org.example.local", "0.1", &[("symbols/Local.kicad_sym", "(kicad_symbol_lib)"), ("README.md", "root files stay out")]);
+    let (package, update, _) = pcm.install_from_file(&archive).unwrap();
+    assert_eq!((package.identifier.as_str(), update), ("org.example.local", false));
+    assert!(fixture.root.join("3rdparty/symbols/org_example_local/Local.kicad_sym").is_file());
+    assert!(!fixture.root.join("3rdparty/README.md").exists());
+    assert_eq!(pcm.installed["org.example.local"].repository_name, "Local file");
+
+    std::fs::create_dir_all(fixture.root.join("3rdparty/plugins/com_github_someone_tool")).unwrap();
+    let (fresh, _) = ContentManager::new(fixture.root.join("3rdparty"), fixture.root.join("settings"), fixture.root.join("cache"));
+    let found = &fresh.installed["com.github.someone.tool"];
+    assert_eq!((found.current_version.as_str(), found.repository_name.as_str(), found.package.name.as_str()), ("0.0", "<unknown>", "com_github_someone_tool"));
+}
+
+#[test]
+fn archive_entry_names_split_as_wx_filename_does() {
+    assert_eq!(split_archive_entry_name("footprints\\a//./b.kicad_mod"), Some(vec!["footprints".into(), "a".into(), "b.kicad_mod".into()]));
+    assert_eq!(split_archive_entry_name("footprints/../../evil"), None);
+    assert_eq!(split_archive_entry_name("/etc/passwd"), None);
+    assert_eq!(split_archive_entry_name("C:/evil"), None);
+    assert_eq!(split_archive_entry_name("./"), None);
+    assert_eq!(split_archive_entry_name(""), None);
+}
+
+#[test]
+fn search_ranks_and_versions_follow_kicad() {
+    let mut package: Package = serde_json::from_value(serde_json::json!({
+        "name": "Fancy Footprints", "description": "Footprints for fancy parts", "description_full": "",
+        "identifier": "org.example.fancy", "type": "library", "author": { "name": "A. Maker", "contact": {} },
+        "license": "MIT", "resources": {}, "tags": ["footprints"],
+        "versions": [
+            { "version": "1.2", "status": "stable", "kicad_version": "10.0", "kicad_version_max": "10.0.7" },
+            { "version": "1.10", "status": "stable", "kicad_version": "10.0.8", "platforms": ["plan9"] },
+            { "version": "1.2", "version_epoch": 1, "status": "stable", "kicad_version": "6" },
+        ],
+    }))
+    .unwrap();
+    prepare_package(&mut package);
+    assert_eq!(package.versions.iter().map(|v| (v.parsed_version, v.compatible)).collect::<Vec<_>>(), [((1, 1, 2, 0), true), ((0, 1, 10, 0), false), ((0, 1, 2, 0), false)]);
+    assert_eq!(search_rank(&package, "org.example.fancy"), 10000 + 1000);
+    assert_eq!(search_rank(&package, "Fancy footprints"), 500 * 2 + 100 + 10 * 2);
+    assert_eq!(search_rank(&package, "mit"), 0);
+    assert_eq!(search_rank(&package, "MIT"), 0);
+}

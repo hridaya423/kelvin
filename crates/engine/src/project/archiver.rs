@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -148,24 +148,10 @@ pub fn are_zip_archives_identical(a: &Path, b: &Path) -> bool {
     matches!((crcs(a), crcs(b)), (Some(x), Some(y)) if x == y)
 }
 
-/// `WX_FILENAME::ResolveArchiveEntryPath`: the entry's path under `dest_dir`, or `None` if it leaves it.
+/// `WX_FILENAME::ResolveArchiveEntryPath`: the entry's path under `dest_dir`, or `None` if it could leave it.
 fn resolve_entry(dest_dir: &Path, name: &str) -> Option<PathBuf> {
     let mut target = dest_dir.to_path_buf();
-    let mut depth = 0usize;
-    for component in Path::new(&name.replace('\\', "/")).components() {
-        match component {
-            Component::Normal(part) => {
-                target.push(part);
-                depth += 1;
-            }
-            Component::CurDir => {}
-            Component::ParentDir if depth > 0 => {
-                target.pop();
-                depth -= 1;
-            }
-            _ => return None,
-        }
-    }
+    target.extend(super::pcm::split_archive_entry_name(name)?);
     Some(target)
 }
 

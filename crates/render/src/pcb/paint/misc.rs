@@ -64,7 +64,8 @@ impl Painter<'_> {
             Drawing::Target(t) => self.paint_target(t),
             Drawing::TextBox(t) => self.paint_textbox(t, fp, false),
             Drawing::Table(t) => self.paint_table(t, fp),
-            Drawing::ReferenceImage(_) | Drawing::Barcode(_) => {}
+            Drawing::Barcode(b) => self.paint_barcode(b, fp),
+            Drawing::ReferenceImage(_) => {}
         }
     }
 

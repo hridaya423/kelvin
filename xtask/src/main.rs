@@ -1,4 +1,5 @@
 mod actions;
+mod barcode;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -33,6 +34,7 @@ mod connectivity;
 mod drc;
 mod pcb_edit;
 mod pns;
+mod model3d;
 mod rule_editor;
 mod zones;
 
@@ -78,7 +80,9 @@ fn main() -> ExitCode {
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
+        ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
+        ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),

@@ -32,7 +32,7 @@ fn mirror_y(point: V2, centre_y: i32) -> V2 {
     V2::new(point.x, -(point.y - centre_y) + centre_y)
 }
 
-fn side_specific_mask() -> Lset {
+pub(crate) fn side_specific_mask() -> Lset {
     Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB])
         .or(Lset::all_cu())
 }

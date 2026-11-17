@@ -16,7 +16,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 
 ## This machine
 
-- Builds go under `C:/kelvin-build/target-<stream>` since 2026-11-17 19:08: drive D is saturated by its own load and drive C has the space now. Keep 60 GB free on drive C. References, oracle output, snapshots, and temporary files stay under `D:/kelvin`.
+- Builds go under `C:/kelvin-build/target-<stream>` since 2026-11-17 19:08: drive D is saturated by its own load and drive C has the space now. Keep 40 GB free on drive C (the user's decision of 2026-11-17 21:30; the page file is fixed at 64 GB). References, oracle output, snapshots, and temporary files stay under `D:/kelvin`.
 - KiCad 10.0.8 source: `D:/kelvin/ref/kicad`. Rune source at the pinned rev: `D:/kelvin/ref/rune`.
 - `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe`. The env var `KICAD_CLI` is not set on this machine. The engine finds KiCad's stock libraries through it: set `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe` on every command that runs the engine, the app, or a gate.
 - The KiCad install is partial: the installer was stopped while it extracted 3D models. Programs, symbols, footprints, and templates are complete. The 3D model folders after `Transformer_THT` are missing, and Windows has no uninstall entry. The installer is at `D:/kelvin/dl/kicad-10.0.8-x86_64.exe`. Re-run it (`/S /D=D:\KiCad`) only when no stream uses `kicad-cli`, and before any work that needs 3D models.

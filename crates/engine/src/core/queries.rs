@@ -92,6 +92,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: item,
     },
     sch_annotate::ANNOTATION_CHECK,
+    crate::pcb::model3d::BOARD_MODEL3D,
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
@@ -148,7 +149,7 @@ pub static QUERIES: &[QueryDef] = &[
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
-    QUERIES.iter().find(|def| def.name == name)
+    QUERIES.iter().chain(super::vcs::VCS_QUERIES).find(|def| def.name == name)
 }
 
 /// A position in nanometres: schematic units are 100 nm, board units 1 nm.

@@ -341,15 +341,14 @@ impl RnNet {
     }
 
     /// `RN_NET::GetEdges`: the missing connections, stably sorted by source position, weight, and visibility.
-    pub fn edges(&mut self, list: &CnList) -> &[CnEdge] {
-        let key = |net: &RnNet, e: &CnEdge| {
-            let p = net.anchor(e.source.expect("a ratsnest edge has a source"), list).pos;
+    pub fn edges(&self, list: &CnList) -> Vec<CnEdge> {
+        let key = |e: &CnEdge| {
+            let p = self.anchor(e.source.expect("a ratsnest edge has a source"), list).pos;
             (p.x, p.y, e.weight, !e.visible)
         };
-        let mut edges = std::mem::take(&mut self.rn_edges);
-        edges.sort_by(|a, b| key(self, a).cmp(&key(self, b)));
-        self.rn_edges = edges;
-        &self.rn_edges
+        let mut edges = self.rn_edges.clone();
+        edges.sort_by(|a, b| key(a).cmp(&key(b)));
+        edges
     }
 
     /// `RN_NET::NearestBicoloredPair`. `list` holds this net's anchors and `other_list` those of `other`.

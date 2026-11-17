@@ -26,7 +26,7 @@ impl Picker {
         }
     }
 
-    fn target(&self) -> Option<(DocId, Kiid)> {
+    pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
@@ -241,7 +241,8 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub(super) fn finish(self) -> Vec<Picker> {
+    pub(super) fn finish(mut self) -> Vec<Picker> {
+        super::pcb_commit::recalculate(self.design, &mut self.pickers);
         self.pickers
     }
 
@@ -260,10 +261,11 @@ fn lib_name(item: &Item) -> Option<String> {
 /// `PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last to the first
 /// and each turns into its inverse, so the returned list undoes this call in the same way.
 pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picker>) -> Vec<Picker> {
-    let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
+    let mut inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }
+    super::pcb_commit::recalculate(design, &mut inverted);
     inverted
 }
 

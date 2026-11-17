@@ -2,9 +2,12 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+mod pcb_commit;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
+#[cfg(test)]
+mod pcb_tests;
 #[cfg(test)]
 mod tests;
 

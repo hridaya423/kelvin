@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::stl_sort;
@@ -35,6 +36,7 @@ pub struct ConnectivityAlgo {
     pub item_map: HashMap<ItemRef, Vec<ItemId>>,
     pub conn_clusters: Vec<CnCluster>,
     pub ratsnest_clusters: Vec<CnCluster>,
+    pub net_changes: Vec<(ItemRef, i32)>,
     dirty_nets: Vec<bool>,
     next_cluster_serial: u64,
 }
@@ -48,6 +50,29 @@ fn zone_fill_poly_set(zone: &Zone, layer: PcbLayerId) -> ShapePolySet {
 
 fn is_teardrop(zone: &Zone) -> bool {
     zone.teardrop_type != TeardropType::None
+}
+
+/// The zone layers of each (zone, layer) fill of `jobs`, triangulated on scoped threads as `BOARD::CacheTriangulation`
+/// does on its thread pool. The result is in `jobs` order whatever the thread count.
+fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<ZoneLayer>> {
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(jobs.len());
+    let worker = || {
+        let mut done = Vec::new();
+        loop {
+            let job = next.fetch_add(1, Ordering::Relaxed);
+            let Some(&(zi, layer)) = jobs.get(job) else { return done };
+            let zone = &board.zones[zi];
+            let fill = zone_fill_poly_set(zone, layer);
+            done.push((job, (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()));
+        }
+    };
+    let mut done: Vec<(usize, Vec<ZoneLayer>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
+        workers.into_iter().flat_map(|w| w.join().expect("a triangulation thread finishes")).collect()
+    });
+    done.sort_by_key(|(job, _)| *job);
+    done.into_iter().map(|(_, zitems)| zitems).collect()
 }
 
 impl ConnectivityAlgo {
@@ -93,25 +118,22 @@ impl ConnectivityAlgo {
 
     /// `CN_CONNECTIVITY_ALGO::Build`.
     pub fn build(&mut self, board: &Board) {
-        let mut zitems = Vec::new();
+        let mut jobs = Vec::new();
         for (zi, zone) in board.zones.iter().enumerate() {
             if !zone.layers.and(Lset::all_cu()).any() {
                 continue;
             }
-            let parent = ItemRef::Zone(zi as u32);
-            self.item_map.insert(parent, Vec::new());
+            self.item_map.insert(ItemRef::Zone(zi as u32), Vec::new());
             self.mark_net_as_dirty(zone.net);
             let layers = board.enabled_layers.and(zone.layers).and(Lset::all_cu());
-            for layer in layers.seq() {
-                let fill = zone_fill_poly_set(zone, layer);
-                for j in 0..fill.outline_count() {
-                    zitems.push((parent, ZoneLayer::new(&fill, layer, j, is_teardrop(zone))));
-                }
-            }
+            jobs.extend(layers.seq().into_iter().map(|layer| (zi, layer)));
         }
-        for (parent, zitem) in zitems {
-            let id = self.list.add_zone_layer(board, parent, zitem);
-            self.item_map.entry(parent).or_default().push(id);
+        for (&(zi, _), zitems) in jobs.iter().zip(zone_layers_in_parallel(board, &jobs)) {
+            let parent = ItemRef::Zone(zi as u32);
+            for zitem in zitems {
+                let id = self.list.add_zone_layer(board, parent, zitem);
+                self.item_map.entry(parent).or_default().push(id);
+            }
         }
         for ti in 0..board.tracks.len() {
             self.add(board, ItemRef::Track(ti as u32));
@@ -226,6 +248,7 @@ impl ConnectivityAlgo {
                     let keep_existing = deferred[it..group_end].iter().any(|e| e.1 == existing);
                     if !keep_existing {
                         let best = deferred[it..group_end].iter().map(|e| e.1).min().unwrap_or(i32::MAX);
+                        self.net_changes.push((parent, existing));
                         board.set_item_net(parent, best);
                     }
                 }
@@ -419,6 +442,7 @@ impl ConnectivityAlgo {
                 if item.valid() && item.can_change_net() && net != cluster.origin_net() {
                     self.mark_net_as_dirty(net);
                     self.mark_net_as_dirty(cluster.origin_net());
+                    self.net_changes.push((parent, net));
                     board.set_item_net(parent, cluster.origin_net());
                 }
             }

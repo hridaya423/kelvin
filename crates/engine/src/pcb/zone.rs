@@ -2,6 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::geom::corner_strategy::CornerStrategy;
+use crate::geom::shape::ARC_HIGH_DEF;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -229,6 +232,28 @@ pub fn cmp_footprint_zones(a: &&Zone, b: &&Zone) -> bool {
         }
     }
     a.uuid < b.uuid
+}
+
+/// The conversion of a stroked fill (before KiCad 6): `InflateWithLinkedHoles( thickness / 2, ROUND_ALL_CORNERS,
+/// ARC_HIGH_DEF / 2 )` on the layer's polygon set, one outline per `filled_polygon`.
+fn inflate_legacy_fill(outlines: &[LineChain], radius: i32) -> Vec<LineChain> {
+    let mut set = ShapePolySet::new();
+    for chain in outlines {
+        let outline = set.new_outline();
+        for point in &chain.points {
+            set.append(*point, outline, -1);
+        }
+    }
+    set.inflate_with_linked_holes(radius, CornerStrategy::RoundAllCorners, ARC_HIGH_DEF / 2);
+    (0..set.outline_count())
+        .map(|index| {
+            let mut chain = LineChain { closed: true, ..LineChain::default() };
+            for point in set.coutline(index).cpoints() {
+                chain.append(*point);
+            }
+            chain
+        })
+        .collect()
 }
 
 impl Parser<'_> {
@@ -481,7 +506,9 @@ impl Parser<'_> {
         }
         if added_filled_polygons {
             if is_stroked_fill && !zone.is_rule_area && zone.min_thickness > 0 {
-                return Err(self.lx.error("a zone fill older than KiCad 6 needs InflateWithLinkedHoles, which is not ported"));
+                for fill in filled.values_mut() {
+                    fill.outlines = inflate_legacy_fill(&fill.outlines, zone.min_thickness / 2);
+                }
             }
             for (layer, fill) in filled {
                 zone.fills.entry(layer).or_default().outlines = fill.outlines;

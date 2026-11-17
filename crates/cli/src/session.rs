@@ -1,9 +1,12 @@
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::path::Path;
 
 use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, args};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
+use crate::render;
 
 /// The state behind `kelvin mcp`: at most one open project.
 #[derive(Default)]
@@ -30,6 +33,73 @@ pub fn serve(project: Option<&str>) -> i32 {
             eprintln!("{error}");
             1
         }
+    }
+}
+
+const ATTACH_PORT: u16 = 47913;
+
+/// The connection behind `kelvin mcp --attach`: the app that holds the engine answers every tool call.
+pub struct Remote {
+    reader: BufReader<TcpStream>,
+    writer: TcpStream,
+}
+
+/// Serves MCP on standard input and output for the project that a running Kelvin app has open. Each tool call goes to
+/// the app; an edit there waits for the user to accept or reject it.
+pub fn attach(port: Option<&str>) -> i32 {
+    let port = port
+        .map(str::to_string)
+        .or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok())
+        .map_or(Ok(ATTACH_PORT), |p| p.parse::<u16>())
+        .unwrap_or(ATTACH_PORT);
+    let stream = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(stream) => stream,
+        Err(error) => {
+            eprintln!("no Kelvin app accepts agents on port {port} ({error}); start kelvin-app with a project first");
+            return 1;
+        }
+    };
+    let name = std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_string());
+    let mut remote = match stream.try_clone() {
+        Ok(writer) => Remote { reader: BufReader::new(stream), writer },
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name })) {
+        eprintln!("{error}");
+        return 1;
+    }
+    let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
+    let tools: Vec<Tool<Remote>> = tools()
+        .into_iter()
+        .filter(|tool| tool.name != "open" && tool.name != "render")
+        .map(|tool| {
+            let review = if edits.contains(&tool.name) { " In an attached session the change is a proposal: the call returns when the user accepts or rejects it." } else { "" };
+            Tool { description: format!("{}{review}", tool.description), name: tool.name, input_schema: tool.input_schema, call: forward }
+        })
+        .collect();
+    let stdin = std::io::stdin();
+    match mcp::serve(&mut remote, &tools, stdin.lock(), std::io::stdout().lock()) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("{error}");
+            1
+        }
+    }
+}
+
+fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    writeln!(remote.writer, "{}", json!({ "tool": tool, "args": args })).map_err(|error| error.to_string())?;
+    let mut line = String::new();
+    if remote.reader.read_line(&mut line).map_err(|error| error.to_string())? == 0 {
+        return Err("the app closed the session".to_string());
+    }
+    let reply: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+    match reply.get("error") {
+        Some(message) => Err(message.as_str().unwrap_or("the app refused the call").to_string()),
+        None => Ok(ToolOutput::json(reply["ok"].clone())),
     }
 }
 
@@ -100,6 +170,7 @@ pub fn tools() -> Vec<Tool<Session>> {
             preview_batch,
         ),
     ];
+    tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
     tools.extend(QUERIES.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
     tools
@@ -128,6 +199,10 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     output(json!({ "written": names }))
+}
+
+fn render(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    render::render(engine(session)?, &args)
 }
 
 fn undo(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {

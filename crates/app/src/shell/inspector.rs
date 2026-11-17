@@ -180,7 +180,8 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
         }
     };
     let error = editing.then(|| d.error.clone()).flatten();
-    col().child(line).children(error.map(|m| row().px(space::ROW_PAD).pb(6.0).child(text(m).font(ty::LABEL).color(c.error).wrap())))
+    let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(6.0).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
+    col().w_full().child(line).children(message)
 }
 
 enum Entry<'a> {

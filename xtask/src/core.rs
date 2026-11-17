@@ -21,6 +21,7 @@ const BOARD_SIZE_LIMIT: u64 = 4_000_000;
 struct Tally {
     files: usize,
     steps: usize,
+    set_steps: usize,
     rejected: usize,
     previews: usize,
     empty: usize,
@@ -117,9 +118,10 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
-            "{kind}: files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
+            "{kind}: files: {}, steps: {} ({} of them item.set), rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
             tally.files,
             tally.steps,
+            tally.set_steps,
             tally.rejected,
             tally.previews,
             tally.failures.len(),
@@ -270,6 +272,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                 }
                 applied += 1;
                 tally.steps += 1;
+                tally.set_steps += calls.iter().filter(|call| call.command == "item.set").count();
             }
             Err(_) => {
                 tally.rejected += 1;
@@ -323,11 +326,11 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 30 } else { 20 });
-    if roll >= 20 {
+    let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 36 } else { 24 });
+    if roll >= 24 {
         return super::sch_edit::fuzz_calls(engine, doc, &ids, &mut |n| rng.below(n));
     }
-    let roll = if ids.len() < 6 && (roll < 4 || roll == 19) { 11 } else { roll };
+    let roll = if ids.len() < 6 && (roll < 4 || roll == 23) { 11 } else { roll };
     let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],
         4..11 => {
@@ -341,6 +344,17 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             let text = engine.query("item", &json!({ "id": id.to_string() })).ok()?["text"].as_str()?.to_string();
             vec![call("item.replace", json!({ "id": id.to_string(), "text": shift_first_point(&text)? }))]
         }
+        19..23 => {
+            let id = pick(rng).to_string();
+            let listed = engine.query("item.properties", &json!({ "id": id })).ok()?;
+            let writable: Vec<&Value> = listed["properties"].as_array()?.iter().filter(|property| property["writable"] == true).collect();
+            if writable.is_empty() {
+                return None;
+            }
+            let property = writable[rng.below(writable.len())];
+            let value = changed_value(property, rng)?;
+            vec![call("item.set", json!({ "id": id, "property": property["name"], "value": value }))]
+        }
         _ => {
             let id = pick(rng).to_string();
             let last = if rng.below(3) == 0 { json!({ "ids": [rng.uuid()] }) } else { json!({ "ids": some(rng) }) };
@@ -352,6 +366,28 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
         }
     };
     Some(calls)
+}
+
+/// A value for the property that differs from its present value: a flipped boolean, a stepped number, another choice, or a longer string.
+fn changed_value(property: &Value, rng: &mut Rng) -> Option<Value> {
+    let present = &property["value"];
+    match property["type"].as_str()? {
+        "boolean" => Some(json!(!present.as_bool()?)),
+        "integer" => {
+            let step = if property.get("unit").is_some() { 254_000 } else { 1 };
+            Some(json!(present.as_i64()? + step))
+        }
+        "number" | "angle" => Some(json!(present.as_f64()? + 1.0)),
+        "string" => Some(json!(format!("{}x", present.as_str()?))),
+        "enum" => {
+            let choices = property["choices"].as_array()?;
+            if choices.is_empty() {
+                return None;
+            }
+            Some(choices[rng.below(choices.len())]["value"].clone())
+        }
+        _ => None,
+    }
 }
 
 /// The item's text with every quoted identifier replaced by a new one, and with its library symbol when it is a symbol.

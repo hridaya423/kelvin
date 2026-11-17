@@ -7,8 +7,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::{
-    CommandError, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
-    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+    CommandError, item_properties, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item,
+    sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
 };
 
 pub struct CommandDef {
@@ -103,6 +103,18 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_symbol::SYMBOL_SET_BODY_STYLE,
     sch_fields::SYMBOL_SET_FIELDS,
     sch_find::SCHEMATIC_REPLACE_ALL,
+    CommandDef {
+        name: "item.set",
+        title: "Set property",
+        description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter.                       The item.properties query lists the properties with type, unit, choices, and whether they are writable.                       A length is in nanometres (a multiple of 100 in a schematic), an angle in degrees, a choice by name or                       number, a colour as {r, g, b, a} between 0 and 1, an optional value as null or a number.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item.").required(),
+            ArgDef::new("property", ArgKind::Text, "The property name, as item.properties lists it.").required(),
+            ArgDef::new("value", ArgKind::Json, "The new value.").required(),
+        ],
+        kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
+        run: item_set,
+    },
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {
@@ -211,5 +223,14 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     parsed.items = vec![item];
     stage(commit, doc, &parsed)?;
     let item = parsed.items.remove(0);
+    commit.modify(doc, id, |slot| *slot = item)
+}
+
+fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let doc = commit.find(id)?;
+    let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let mut item = commit.design().get(doc, slot);
+    item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
     commit.modify(doc, id, |slot| *slot = item)
 }

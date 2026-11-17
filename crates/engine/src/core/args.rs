@@ -11,6 +11,7 @@ pub enum ArgKind {
     Text,
     Integer,
     Box,
+    Json,
     Bool,
     /// `[x, y]` in nanometres.
     Point,
@@ -77,6 +78,7 @@ enum ArgValue {
     Text(String),
     Integer(i64),
     Box([i64; 4]),
+    Json(Value),
     Bool(bool),
     Point([i64; 2]),
     Points(Vec<[i64; 2]>),
@@ -105,7 +107,7 @@ impl Args {
         }
         let mut values = Vec::with_capacity(defs.len());
         for def in defs {
-            let given = object.get(def.name).filter(|value| !value.is_null());
+            let given = object.get(def.name).filter(|value| def.kind == ArgKind::Json || !value.is_null());
             let default = def.default.map(|text| serde_json::from_str(text).expect("a default is valid JSON"));
             let value = match given.or(default.as_ref()) {
                 Some(value) => Some(parse_value(def, value).map_err(|reason| CommandError::argument(def.name, reason))?),
@@ -151,6 +153,13 @@ impl Args {
         match self.get(name) {
             Some(ArgValue::Integer(value)) => *value,
             other => panic!("argument `{name}` is {other:?}, not an integer"),
+        }
+    }
+
+    pub fn json(&self, name: &str) -> &Value {
+        match self.get(name) {
+            Some(ArgValue::Json(value)) => value,
+            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
         }
     }
 
@@ -295,6 +304,7 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             Ok(ArgValue::Text(text.to_string()))
         }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
+        ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
             let list = value.as_array().filter(|list| list.len() == 4).ok_or_else(|| format!("expected [x1, y1, x2, y2], found {value}"))?;
             let numbers: Vec<i64> = list.iter().map(parse_integer).collect::<Result<_, _>>()?;
@@ -331,6 +341,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Ids => json!({ "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 }),
             ArgKind::Text => json!({ "type": "string" }),
             ArgKind::Integer => json!({ "type": "integer" }),
+            ArgKind::Json => json!({}),
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),
             ArgKind::Bool => json!({ "type": "boolean" }),
             ArgKind::Point => point_schema(),

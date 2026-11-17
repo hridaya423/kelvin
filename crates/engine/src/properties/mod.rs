@@ -2,16 +2,26 @@
 
 pub mod acc_board;
 pub mod acc_eda;
+pub mod acc_generator;
+mod acc_image;
+pub mod acc_padstack;
 pub mod acc_pcb;
 pub mod acc_sch;
+pub mod acc_sch_symbol;
+pub mod acc_shape;
+pub mod acc_table;
 pub mod access;
 pub mod core;
 pub mod enums;
+pub mod field_justify;
 pub mod item;
 pub mod pred;
+pub mod single;
+pub mod symbol_view;
 pub mod tables;
 pub mod units;
 pub mod value;
+pub mod via_validators;
 pub mod walk;
 
 pub use core::{Class, Listed, Property};
@@ -116,7 +126,7 @@ pub fn available(cx: &Cx, item: &ItemRef) -> Vec<Listed> {
 }
 
 /// A name can occur twice in a class (a dimension's "Text" and the text's "Text"): the one that is available for the item wins, else the first.
-fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
+pub fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     let class = class_of(item.kind())?;
     let named: Vec<Listed> = properties(item.kind()).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect();
     named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())
@@ -158,10 +168,21 @@ pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), 
         }
     }
     if let Some(validator) = prop.validator {
-        validator.check(&value)?;
+        validator.check(cx, &view, &value)?;
     }
     let set = core::accessor_of(&listed).and_then(|a| a.set).expect("a writable property has a setter");
-    set(item, value)
+    set(cx, item, value)
+}
+
+/// The effective net class name of each net of a board, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`).
+pub fn net_class_names(nets: &[String], settings: &crate::project::project_file::NetSettings) -> Vec<String> {
+    let assignments = settings
+        .netclass_assignments
+        .iter()
+        .map(|(net, names)| (net.clone(), names.iter().cloned().collect::<std::collections::BTreeSet<String>>()))
+        .collect();
+    let classes = crate::sch::connectivity::netclass::NetClasses::new(settings, assignments);
+    nets.iter().map(|net| classes.effective_name(net)).collect()
 }
 
 /// The getters and setters that are not complete: `(class, property, what is missing)`.

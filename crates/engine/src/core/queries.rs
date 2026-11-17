@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use super::{CommandError, Engine, item_properties, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -94,6 +94,13 @@ pub static QUERIES: &[QueryDef] = &[
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
+    QueryDef {
+        name: "item.properties",
+        title: "Show properties",
+        description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
+        args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
+        run: item_properties_query,
+    },
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
@@ -230,4 +237,17 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         }
     };
     Ok(json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "text": text }))
+}
+
+fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = args.id("id");
+    let design = engine.design();
+    let (doc, slot) = design.find_one(id)?;
+    let item = design.get(doc, slot);
+    Ok(json!({
+        "document": design.name(doc),
+        "id": id.to_string(),
+        "kind": item.kind(),
+        "properties": item_properties::describe(design, doc, &item),
+    }))
 }

@@ -13,15 +13,15 @@ use super::drc_rule::{
 };
 use super::layers::{LayerSet, RESCUE, layers_matching};
 use super::units::{EdaDataType, EdaUnits, PcbUnitResolver, PcbUnitlessResolver, get_type_from_units};
-use super::vm::ErrorCallback;
+use super::vm::{EnvFamily, ErrorCallback};
 
 pub const DRC_RULE_FILE_VERSION: i32 = 20200610;
 
 type Fallible<T> = Result<T, DsnParseError>;
 
-pub struct DrcRulesParser<'h, E> {
+pub struct DrcRulesParser<'h, F: EnvFamily> {
     lexer: DsnLexer,
-    host: &'h dyn ExprHost<E>,
+    host: &'h dyn ExprHost<F>,
     pub required_version: i32,
     pub too_recent: bool,
     reporter: Option<Reporter>,
@@ -73,8 +73,8 @@ fn constraint_type(kw: Kw) -> Option<DrcConstraintType> {
     })
 }
 
-impl<'h, E: 'static> DrcRulesParser<'h, E> {
-    pub fn new(source: &str, source_description: &str, host: &'h dyn ExprHost<E>) -> DrcRulesParser<'h, E> {
+impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
+    pub fn new(source: &str, source_description: &str, host: &'h dyn ExprHost<F>) -> DrcRulesParser<'h, F> {
         DrcRulesParser {
             lexer: DsnLexer::new(source, source_description),
             host,
@@ -178,7 +178,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         Ok(expr)
     }
 
-    fn compile_condition(&mut self, text: &str) -> (DrcRuleCondition<E>, bool) {
+    fn compile_condition(&mut self, text: &str) -> (DrcRuleCondition<F>, bool) {
         let mut condition = DrcRuleCondition::new(text);
         let ok = condition.compile(self.host, self.reporter.as_ref(), self.lexer.cur_line_number(), self.lexer.cur_offset());
         (condition, ok)
@@ -186,7 +186,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
 
     /// Parses `aRules` out of the whole source. With a reporter, errors go to the reporter and parsing continues; without one,
     /// the first error is returned.
-    pub fn parse(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<DrcRule<E>>> {
+    pub fn parse(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<DrcRule<F>>> {
         let mut rules = Vec::new();
         let mut have_version = false;
         self.reporter = reporter.cloned();
@@ -251,7 +251,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         self.reporter = None;
     }
 
-    pub fn parse_component_class_assignment_rules(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<Option<ComponentClassAssignmentRule<E>>>> {
+    pub fn parse_component_class_assignment_rules(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<Option<ComponentClassAssignmentRule<F>>>> {
         let mut rules = Vec::new();
         let mut have_version = false;
         self.reporter = reporter.cloned();
@@ -287,7 +287,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         Ok(rules)
     }
 
-    fn parse_condition_clause(&mut self, token: Tok) -> Fallible<Option<DrcRuleCondition<E>>> {
+    fn parse_condition_clause(&mut self, token: Tok) -> Fallible<Option<DrcRuleCondition<F>>> {
         match token {
             Tok::Right => {
                 self.report_error("Missing condition expression.", 0)?;
@@ -312,7 +312,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         }
     }
 
-    fn parse_drc_rule(&mut self) -> Fallible<DrcRule<E>> {
+    fn parse_drc_rule(&mut self) -> Fallible<DrcRule<F>> {
         let mut rule = DrcRule::default();
 
         let mut token = self.next_tok()?;
@@ -367,7 +367,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         Ok(rule)
     }
 
-    fn parse_component_class_assignment(&mut self) -> Fallible<Option<ComponentClassAssignmentRule<E>>> {
+    fn parse_component_class_assignment(&mut self) -> Fallible<Option<ComponentClassAssignmentRule<F>>> {
         let mut condition = None;
 
         let mut token = self.next_tok()?;
@@ -413,8 +413,8 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
         if token == Tok::Str { self.lexer.cur_str_as_token() } else { token }
     }
 
-    fn parse_constraint(&mut self, rule: &mut DrcRule<E>) -> Fallible<()> {
-        let mut c: DrcConstraint<E> = DrcConstraint::new(DrcConstraintType::Null);
+    fn parse_constraint(&mut self, rule: &mut DrcRule<F>) -> Fallible<()> {
+        let mut c: DrcConstraint<F> = DrcConstraint::new(DrcConstraintType::Null);
         let mut units_type = EdaDataType::Unitless;
 
         let mut token = self.next_tok()?;
@@ -602,7 +602,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
 
     fn validate_and_set_value_with_units(
         &mut self,
-        c: &mut DrcConstraint<E>,
+        c: &mut DrcConstraint<F>,
         units_type: &mut EdaDataType,
         allows_time_domain: bool,
         value: i32,
@@ -657,7 +657,7 @@ impl<'h, E: 'static> DrcRulesParser<'h, E> {
             }
         });
 
-        let compiler: Compiler<E> = Compiler::new(if unitless { Box::new(PcbUnitlessResolver) } else { Box::new(PcbUnitResolver) });
+        let compiler: Compiler<F> = Compiler::new(if unitless { Box::new(PcbUnitlessResolver) } else { Box::new(PcbUnitResolver) });
         let mut evaluator = ExprEvaluator::new(compiler);
         evaluator.set_error_callback(callback);
 

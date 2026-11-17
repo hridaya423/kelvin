@@ -45,6 +45,10 @@ impl PcbLayerId {
         matches!(self, B_CU | B_MASK | B_SILKS | B_ADHES | B_PASTE | B_CRTYD | B_FAB)
     }
 
+    pub fn is_front(self) -> bool {
+        matches!(self, F_CU | F_MASK | F_SILKS | F_ADHES | F_PASTE | F_CRTYD | F_FAB)
+    }
+
     pub fn name(self) -> String {
         let fixed = match self {
             F_CU => "F.Cu",
@@ -241,6 +245,21 @@ impl Lset {
             layer += 2;
         }
         layers
+    }
+
+    /// `LSET::UIOrder`: the copper stack, then the technical and user layers.
+    pub fn ui_order(self) -> Vec<PcbLayerId> {
+        let mut layers = self.cu_stack();
+        layers.extend(self.tech_and_user_ui_order());
+        layers
+    }
+
+    pub fn front_mask() -> Lset {
+        Lset::of(&[F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB, F_CU])
+    }
+
+    pub fn back_mask() -> Lset {
+        Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, B_CU])
     }
 
     /// The first set layer, or `UNDEFINED_LAYER`.

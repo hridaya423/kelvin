@@ -59,7 +59,7 @@ fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> 
     }
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();
     }
@@ -67,13 +67,13 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 /// `JOB::GetFullOutputPath` without path variable expansion, which needs the project.
-fn full_output_path(base: &JobBase) -> PathBuf {
+pub(crate) fn full_output_path(base: &JobBase) -> PathBuf {
     let path = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
     PathBuf::from(path.replace('\\', "/"))
 }
 
 /// `PATHS::EnsurePathExists`: for a file path, its directory.
-fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
+pub(crate) fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
     let dir = if path_to_file { path.parent().unwrap_or(Path::new("")) } else { path };
     dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_ok()
 }

@@ -201,7 +201,7 @@ fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clear
 }
 
 /// `GetKnockoutTextMargin`.
-fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
+pub fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
     ki_round(thickness as f64 / 2.0).max(ki_round(size.y as f64 / 9.0))
 }
 

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -5,6 +6,7 @@ use std::{env, fs};
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::connectivity::{build_connectivity, ConnectivityData};
 use kelvin_engine::pcb::{self};
 use serde_json::Value;
@@ -19,6 +21,7 @@ struct Report {
     has_fills: bool,
     expected: usize,
     differences: Vec<String>,
+    ties: usize,
 }
 
 /// Compares the missing connections of each corpus board with the `unconnected_items` of the stored kicad-cli DRC report.
@@ -60,13 +63,20 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
         let expected = expected_edges(&oracle);
         let has_fills = board.zones.iter().any(|z| z.fills.values().any(|f| !f.outlines.is_empty()));
-        reports.push(Report { shown, has_fills, expected: expected.len(), differences: differences(&expected, &ours) });
+        let (differences, ties) = differences(&expected, &ours, &item_positions(&board));
+        reports.push(Report { shown, has_fills, expected: expected.len(), differences, ties });
     }
     for zones in [false, true] {
         let group: Vec<&Report> = reports.iter().filter(|r| r.has_fills == zones).collect();
         let different: Vec<&&Report> = group.iter().filter(|r| !r.differences.is_empty()).collect();
         let label = if zones { "boards with zone fills" } else { "boards without zone fills" };
-        println!("{label}: equal {}, different {}", group.len() - different.len(), different.len());
+        let edges: usize = group.iter().map(|r| r.expected).sum();
+        let ties: usize = group.iter().map(|r| r.ties).sum();
+        println!(
+            "{label}: equal {}, different {} ({edges} expected edges, {ties} co-located ties)",
+            group.len() - different.len(),
+            different.len()
+        );
         for report in different {
             println!("DIFF {} ({} expected, {} differences)", report.shown, report.expected, report.differences.len());
             for line in report.differences.iter().take(3) {
@@ -115,9 +125,31 @@ fn expected_edges(oracle: &Value) -> Vec<Edge> {
         .collect()
 }
 
-/// The edges that only one side has, compared as multisets. Positions decide; a uuid that differs at the same positions is its own difference.
-fn differences(expected: &[Edge], ours: &[Edge]) -> Vec<String> {
+/// The position of every connectable item, by uuid.
+fn item_positions(board: &Board) -> HashMap<String, (i64, i64)> {
+    let mut refs: Vec<ItemRef> = Vec::new();
+    for (fi, footprint) in board.footprints.iter().enumerate() {
+        refs.extend((0..footprint.pads.len()).map(|pi| ItemRef::Pad { footprint: fi as u32, pad: pi as u32 }));
+    }
+    refs.extend((0..board.tracks.len()).map(|i| ItemRef::Track(i as u32)));
+    refs.extend((0..board.zones.len()).map(|i| ItemRef::Zone(i as u32)));
+    refs.extend(
+        board.drawings.iter().enumerate().filter(|(_, d)| matches!(d, Drawing::Shape(_))).map(|(i, _)| ItemRef::Shape(i as u32)),
+    );
+    refs.into_iter()
+        .map(|r| {
+            let p = board.item_position(r);
+            (board.item_uuid(r).to_string(), (p.x as i64, p.y as i64))
+        })
+        .collect()
+}
+
+/// The edges that only one side has, compared as multisets by position. At equal positions a different uuid is a tie when
+/// KiCad's item lies at that position too: KiCad orders co-located anchors by heap address. Ties are counted, not listed.
+fn differences(expected: &[Edge], ours: &[Edge], positions: &HashMap<String, (i64, i64)>) -> (Vec<String>, usize) {
     let key = |e: &Edge| ((e.0 .0, e.0 .1), (e.1 .0, e.1 .1));
+    let same_place = |theirs: &End, mine: &End| theirs.2 == mine.2 || positions.get(&theirs.2) == Some(&(mine.0, mine.1));
+    let mut ties = 0;
     let mut theirs: Vec<&Edge> = expected.iter().collect();
     let mut mine: Vec<&Edge> = ours.iter().collect();
     theirs.sort_by_key(|e| key(e));
@@ -128,8 +160,10 @@ fn differences(expected: &[Edge], ours: &[Edge]) -> Vec<String> {
     while i < theirs.len() || j < mine.len() {
         match (theirs.get(i), mine.get(j)) {
             (Some(a), Some(b)) if key(a) == key(b) => {
-                if a.0 .2 != b.0 .2 || a.1 .2 != b.1 .2 {
+                if !same_place(&a.0, &b.0) || !same_place(&a.1, &b.1) {
                     out.push(format!("uuid: kicad {} ours {}", show(a), show(b)));
+                } else if a.0 .2 != b.0 .2 || a.1 .2 != b.1 .2 {
+                    ties += 1;
                 }
                 i += 1;
                 j += 1;
@@ -149,5 +183,5 @@ fn differences(expected: &[Edge], ours: &[Edge]) -> Vec<String> {
             (None, None) => unreachable!(),
         }
     }
-    out
+    (out, ties)
 }

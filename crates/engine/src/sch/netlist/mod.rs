@@ -21,6 +21,7 @@ use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
+use crate::sch::plot::job::screen_load_orders;
 use crate::sch::symbol::Variant;
 
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
@@ -41,6 +42,8 @@ pub struct Netlist<'a> {
     net_classes: NetClasses,
     /// The rule areas of each screen, as `SCH_RULE_AREA::UpdateRuleAreasInScreens` leaves them.
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
+    /// The item indices of each screen in the order of `SCH_SCREEN::Items()` after loading.
+    pub item_orders: Vec<Vec<usize>>,
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
@@ -78,7 +81,10 @@ impl<'a> Netlist<'a> {
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
+        let schematic = &loaded.schematic;
+        let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
+        let item_orders = screen_load_orders(root_file, schematic, loaded.top_names.clone());
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders }
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {

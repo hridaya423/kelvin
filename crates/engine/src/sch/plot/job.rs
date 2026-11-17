@@ -123,7 +123,30 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         None => (load_schematic(&root_file, ""), vec!["Root".to_string()]),
     };
     let schematic = schematic.map_err(SchPlotError::Load)?;
+    Ok(session_for(job, root_file, project, schematic, top_level_names))
+}
 
+/// The item order of each screen when `LoadSchematic` returns, by screen index of `schematic`: the iteration order of
+/// `SCH_SCREEN::Items()`, which the netlist exporters follow. `file` is the root schematic file, for the project.
+pub fn screen_load_orders(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<Vec<usize>> {
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let project_file = root_file.with_extension("kicad_pro");
+    let project = if project_file.exists() { Project::open(&project_file).ok() } else { None };
+    let session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
+    (0..schematic.screens.len())
+        .map(|screen| {
+            session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(
+                || (0..schematic.screens[screen].screen.items.len()).collect(),
+                |sheet| crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).items(),
+            )
+        })
+        .collect()
+}
+
+fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>, schematic: Schematic, top_level_names: Vec<String>) -> SchPlotSession {
+    let plot = &job.plot;
     let settings_dir = user_settings_dir();
     let (app_defaults, app_font) = eeschema_defaults(settings_dir.as_deref());
     let drawing = project.as_ref().map(|project| project.file.schematic_drawing()).unwrap_or_default();
@@ -201,7 +224,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         output_file: String::new(),
         variant,
     };
-    Ok(SchPlotSession {
+    SchPlotSession {
         schematic,
         project: project_info,
         settings,
@@ -210,7 +233,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         drawing_sheet: drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet),
         opts,
         errors,
-    })
+    }
 }
 
 /// `SCH_SCREEN::GetPageSettings` as the drawing sheet's `PAGE_INFO`.

@@ -12,6 +12,7 @@ pub mod field;
 pub mod format;
 pub mod hierarchy;
 pub mod items;
+pub mod bbox;
 pub mod label;
 mod lib_read;
 pub mod lib_symbol;
@@ -28,6 +29,7 @@ pub mod sheet;
 pub mod std_sort;
 pub mod symbol;
 pub mod text;
+pub mod tree;
 mod write;
 
 pub use lib_read::parse_symbol_lib;

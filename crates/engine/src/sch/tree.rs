@@ -11,8 +11,8 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
-use super::PlotContext;
-use super::bbox::{item_bbox, kicad_type, load_pen_width};
+use crate::sch::plot::PlotContext;
+use crate::sch::bbox::{item_bbox, kicad_type, load_pen_width};
 
 const SCH_SYMBOL_T: i32 = 80;
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
@@ -109,10 +109,10 @@ impl ScreenTree {
         }
     }
 
-    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the parser appends the items in
-    /// file order and links the library symbols; `LoadSchematic` links them again and updates the references of every
-    /// sheet; the plotter updates the references of each sheet it plots, up to this one.
-    pub fn at_plot(ctx: &PlotContext) -> ScreenTree {
+    /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order and
+    /// links the library symbols; `LoadSchematic` links them again and updates the references of every sheet while the
+    /// root is the current sheet.
+    pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
@@ -134,6 +134,15 @@ impl ScreenTree {
                 tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), &root);
             }
         }
+        tree
+    }
+
+    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the tree at load, then the plotter
+    /// updates the references of each sheet it plots, up to this one.
+    pub fn at_plot(ctx: &PlotContext) -> ScreenTree {
+        let screen = ctx.screen();
+        let screen_index = ctx.sheet().screen;
+        let mut tree = ScreenTree::at_load(ctx);
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 let sheet_ctx = ctx.with_sheet(sheet);

@@ -1,21 +1,21 @@
 // Port of KiCad 10.0.8 eeschema/sch_screen.cpp (SCH_SCREEN::Plot), eeschema/sch_render_settings.cpp,
 // eeschema/schematic_settings.cpp (the settings that plotting reads) and eeschema/sch_plotter.h (SCH_PLOT_OPTS).
 
-mod bbox;
-mod eda_text;
-mod field;
+pub(crate) mod eda_text;
+pub(crate) mod field;
 mod items;
 pub mod job;
-mod label;
-mod pin;
-mod resolve;
-mod shape;
+pub(crate) mod label;
+pub(crate) mod pin;
+pub(crate) mod resolve;
+pub(crate) mod shape;
 mod sheet;
 mod symbol;
 mod text;
-mod tree;
 
 use std::collections::HashMap;
+
+use crate::sch::{bbox, tree};
 
 use crate::font::Metrics;
 use crate::geom::V2;

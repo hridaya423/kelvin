@@ -18,12 +18,12 @@ use crate::sch::sheet::Sheet;
 use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::text::TextBox;
 
-use super::eda_text::{self, effective_text_pen_width, rotate_point, text_angle};
-use super::field::field_bounding_box;
-use super::pin::pin_draw_orient;
-use super::resolve::FieldOwner;
-use super::shape::bezier_points;
-use super::{MILS, PlotContext, transform_coordinate};
+use crate::sch::plot::eda_text::{self, effective_text_pen_width, rotate_point, text_angle};
+use crate::sch::plot::field::field_bounding_box;
+use crate::sch::plot::pin::pin_draw_orient;
+use crate::sch::plot::resolve::FieldOwner;
+use crate::sch::plot::shape::bezier_points;
+use crate::sch::plot::{MILS, PlotContext, transform_coordinate};
 
 const SCH_LIBRARY_TYPE_SHAPE: i32 = 61;
 const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
@@ -320,7 +320,7 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
             let field_shown = ctx.field_shown_text(field, FieldOwner::Label(label), true, 0);
             let mut field_box = field_bounding_box(field, &field_shown, FieldOwner::Label(label), ctx);
             if matches!(label.kind, LabelKind::Local | LabelKind::Global) {
-                field_box.offset(super::label::schematic_text_offset(label, ctx));
+                field_box.offset(crate::sch::plot::label::schematic_text_offset(label, ctx));
             }
             bbox.merge(&field_box);
         }
@@ -332,7 +332,7 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
 /// `GetBodyBoundingBox` of a label: the label without its fields.
 pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let text = &label.text;
-    let shown = super::label::label_shown_text(label, ctx);
+    let shown = crate::sch::plot::label::label_shown_text(label, ctx);
     match label.kind {
         LabelKind::Local => {
             let mut rect = eda_text::text_box(text, &shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
@@ -352,7 +352,7 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
         LabelKind::Hierarchical => hier_body_bbox(text, &shown, ctx),
         LabelKind::Global | LabelKind::Directive => {
             let mut b = Box2I::default();
-            for p in super::label::label_shape_points(label, &shown, ctx) {
+            for p in crate::sch::plot::label::label_shape_points(label, &shown, ctx) {
                 b.merge_point(p);
             }
             let half = effective_text_pen_width(text, 0) / 2;
@@ -367,7 +367,7 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
 pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
-    let half = super::sheet::sheet_pen_width(sheet, ctx) / 2;
+    let half = crate::sch::plot::sheet::sheet_pen_width(sheet, ctx) / 2;
     bbox.inflate(half, half);
     for field in &sheet.fields {
         let shown = ctx.field_shown_text(field, FieldOwner::Sheet(sheet), true, 0);
@@ -401,8 +401,8 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
         SchItem::RuleArea(area) => area.polyline.stroke.width,
         SchItem::TextBox(text_box) => text_box.stroke.width,
         SchItem::Text(text) => effective_text_pen_width(&text.text, 0),
-        SchItem::Label(label) => super::label::label_pen_width(label, ctx),
-        SchItem::Sheet(sheet) => super::sheet::sheet_pen_width(sheet, ctx),
+        SchItem::Label(label) => crate::sch::plot::label::label_pen_width(label, ctx),
+        SchItem::Sheet(sheet) => crate::sch::plot::sheet::sheet_pen_width(sheet, ctx),
         SchItem::Table(table) => table.border_stroke.width,
         _ => 0,
     }

@@ -630,7 +630,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             nodes: Vec<(usize, usize)>,
         }
         let mut nets: Vec<Record> = Vec::new();
-        for ((key_name, _), subgraphs) in &graph.net_map {
+        for ((key_name, _), subgraphs) in graph.net_map.iter() {
             if subgraphs.is_empty() {
                 continue;
             }

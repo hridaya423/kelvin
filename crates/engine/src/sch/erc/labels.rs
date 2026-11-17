@@ -41,7 +41,7 @@ impl Erc<'_, '_> {
         let design = self.netlist.design;
         let mut globals: HashMap<String, Entry> = HashMap::new();
         let mut locals: HashMap<String, Entry> = HashMap::new();
-        for (_, subgraphs) in &graph.net_map {
+        for (_, subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &id in &graph.subgraphs[sg].items {
@@ -142,7 +142,7 @@ impl Erc<'_, '_> {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
         let mut general: HashMap<String, Vec<Entry>> = HashMap::new();
-        for (_, subgraphs) in &graph.net_map {
+        for (_, subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &id in &graph.subgraphs[sg].items {

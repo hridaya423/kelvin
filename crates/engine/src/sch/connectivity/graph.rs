@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::geom::V2;
+use crate::geom::stl_unordered_map::{StlUnorderedMap, hash_int, hash_wstring};
 use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
@@ -105,14 +106,18 @@ pub struct ConnectionGraph<'a> {
     local_label_cache: BTreeMap<(usize, String), Vec<SgId>>,
     pub(super) net_name_to_subgraphs: HashMap<String, Vec<SgId>>,
     item_to_subgraph: HashMap<ItemId, Vec<SgId>>,
-    /// `m_net_code_to_subgraphs_map`, in insertion order.
-    pub net_map: Vec<((String, i32), Vec<SgId>)>,
-    net_map_index: HashMap<(String, i32), usize>,
+    /// `m_net_code_to_subgraphs_map`.
+    pub net_map: StlUnorderedMap<(String, i32), Vec<SgId>>,
     last_net_code: i32,
     pub(super) last_bus_code: i32,
     last_subgraph_code: i64,
     /// The item indices of each screen in the order of `SCH_SCREEN::Items()`.
     pub item_orders: Vec<Vec<usize>>,
+}
+
+/// `std::hash<NET_NAME_CODE_CACHE_KEY>`.
+fn net_name_code_hash(key: &(String, i32)) -> u64 {
+    hash_wstring(&key.0) ^ hash_int(key.1).wrapping_mul(19937)
 }
 
 impl<'a> ConnectionGraph<'a> {
@@ -143,8 +148,7 @@ impl<'a> ConnectionGraph<'a> {
             local_label_cache: BTreeMap::new(),
             net_name_to_subgraphs: HashMap::new(),
             item_to_subgraph: HashMap::new(),
-            net_map: Vec::new(),
-            net_map_index: HashMap::new(),
+            net_map: StlUnorderedMap::new(net_name_code_hash),
             last_net_code: 1,
             last_bus_code: 1,
             last_subgraph_code: 1,
@@ -704,19 +708,9 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
+    /// `m_net_code_to_subgraphs_map[ key ].push_back( aSubgraph )`.
     pub(super) fn net_map_push(&mut self, key: (String, i32), sg: SgId) {
-        match self.net_map_index.get(&key) {
-            Some(&at) => self.net_map[at].1.push(sg),
-            None => {
-                self.net_map_index.insert(key.clone(), self.net_map.len());
-                self.net_map.push((key, vec![sg]));
-            }
-        }
-    }
-
-    pub(super) fn clear_net_map(&mut self) {
-        self.net_map.clear();
-        self.net_map_index.clear();
+        self.net_map.entry(key, Vec::new).push(sg);
     }
 
     /// `CONNECTION_GRAPH::generateBusAliasMembers`.

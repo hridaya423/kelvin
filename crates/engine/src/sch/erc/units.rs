@@ -158,7 +158,7 @@ impl Erc<'_, '_> {
         let design = self.netlist.design;
         let mut markers = Vec::new();
         let mut pin_to_net: HashMap<String, (String, ItemId)> = HashMap::new();
-        for ((net_name, _), subgraphs) in &graph.net_map {
+        for ((net_name, _), subgraphs) in graph.net_map.iter() {
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &id in &graph.subgraphs[sg].items {

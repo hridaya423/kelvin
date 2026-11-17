@@ -101,10 +101,10 @@ fn board_item(design: &Design, id: Kiid) -> Result<BoardItem, CommandError> {
     }
 }
 
-fn group_like(item: &BoardItem) -> Option<(Kiid, &str, Option<&String>, &Vec<Kiid>)> {
+fn group_like(item: &BoardItem) -> Option<(Kiid, Option<&String>, &Vec<Kiid>)> {
     match item {
-        BoardItem::Group(group) => Some((group.uuid, &group.name, group.lib_id.as_ref(), &group.members)),
-        BoardItem::Generator(generator) => Some((generator.uuid, &generator.name, None, &generator.members)),
+        BoardItem::Group(group) => Some((group.uuid, group.lib_id.as_ref(), &group.members)),
+        BoardItem::Generator(generator) => Some((generator.uuid, None, &generator.members)),
         _ => None,
     }
 }
@@ -234,7 +234,7 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
     let mut group: Option<(Kiid, Option<String>, Vec<Kiid>)> = None;
     if let [only] = ids {
         let item = board_item(design, *only)?;
-        if let Some((uuid, _, lib_id, members)) = group_like(&item) {
+        if let Some((uuid, lib_id, members)) = group_like(&item) {
             group = Some((uuid, lib_id.cloned(), members.clone()));
         }
     } else {

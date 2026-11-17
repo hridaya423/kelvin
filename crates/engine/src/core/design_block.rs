@@ -5,6 +5,8 @@
 
 mod pcb;
 mod sch;
+#[cfg(test)]
+mod tests;
 
 use std::path::PathBuf;
 

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::refdes_tracker::RefDesTracker;
@@ -12,7 +14,7 @@ use crate::sch::sheet::Sheet;
 use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
-use super::{CommandError, sch_item};
+use super::{CommandError, pcb_commit, sch_item};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocId {
@@ -122,6 +124,9 @@ pub struct Design {
     pub schematic: Option<Schematic>,
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
+    connectivity: Option<ConnectivityData>,
+    /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
+    pub footprint_libraries: Vec<(String, String, PathBuf)>,
     /// The symbol libraries of the project's tables by nickname, the project table first.
     pub symbol_libraries: Vec<(String, PathBuf)>,
     /// Libraries read so far. They are not part of the design: undo leaves them.
@@ -137,7 +142,9 @@ pub struct Design {
 }
 
 impl Design {
-    pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Board)>) -> Design {
+    /// The board's connectivity is built here, as `BOARD::BuildConnectivity` after a load, and net propagation may
+    /// change the nets of its tracks and vias.
+    pub fn new(dir: PathBuf, schematic: Option<Schematic>, mut board: Option<(PathBuf, Board)>) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {
             for (parent, loaded) in schematic.screens.iter().enumerate() {
@@ -146,11 +153,18 @@ impl Design {
                 }
             }
         }
+        let connectivity = board.as_mut().map(|(_, board)| {
+            let mut data = build_connectivity(board);
+            data.algo.net_changes.clear();
+            data
+        });
         Design {
             dir,
             schematic,
             board,
             sheet_links,
+            connectivity,
+            footprint_libraries: Vec::new(),
             symbol_libraries: Vec::new(),
             symbol_lib_cache: BTreeMap::new(),
             annotation: AnnotationSettings::default(),
@@ -273,9 +287,19 @@ impl Design {
     pub fn find(&self, id: Kiid) -> Vec<(DocId, Slot)> {
         let mut found = Vec::new();
         for doc in self.documents() {
-            found.extend(self.entries(doc).into_iter().filter(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| (doc, slot)));
+            found.extend(self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| (doc, slot)));
         }
         found
+    }
+
+    /// The slot and identifier of each item of the document, in file order.
+    fn uuids(&self, doc: DocId) -> Box<dyn Iterator<Item = (Slot, Kiid)> + '_> {
+        match doc {
+            DocId::Screen(_) => {
+                Box::new(self.screen(doc).items.iter().enumerate().map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid())))
+            }
+            DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
+        }
     }
 
     /// The one place that holds the item. An identifier held twice does not name one item, and an identifier inside
@@ -301,7 +325,7 @@ impl Design {
     }
 
     pub fn locate(&self, doc: DocId, id: Kiid) -> Option<Slot> {
-        self.entries(doc).into_iter().find(|(_, uuid, _)| *uuid == id).map(|(slot, _, _)| slot)
+        self.uuids(doc).find(|(_, uuid)| *uuid == id).map(|(slot, _)| slot)
     }
 
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {
@@ -346,7 +370,34 @@ impl Design {
         Slot { list, index }
     }
 
+    /// The board's connectivity with the board, for the updates that follow each change of a board list.
+    fn live(&mut self) -> Option<(&mut ConnectivityData, &Board)> {
+        self.connectivity.as_mut().zip(self.board.as_ref().map(|(_, board)| board))
+    }
+
+    pub fn connectivity(&self) -> Option<&ConnectivityData> {
+        self.connectivity.as_ref()
+    }
+
+    /// `RecalculateRatsnest` with net propagation, and each connected item whose net it changed with its net before.
+    pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
+        let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
+        data.recalculate_ratsnest(board);
+        Some(std::mem::take(&mut data.algo.net_changes))
+    }
+
+    /// `RecalculateRatsnest` after an undo, a redo, or a revert. They give back nets that the board held before, so
+    /// no net changes: neither propagation nor the net that a via takes from a zone.
+    pub(super) fn refresh_board(&mut self) {
+        if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board)) {
+            data.algo.keep_nets = true;
+            data.recalculate_ratsnest(board);
+            data.algo.keep_nets = false;
+        }
+    }
+
     pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Item) {
+        let list = item.list();
         match (doc, item) {
             (DocId::Screen(_), Item::Sch(item)) => self.screen_mut(doc).items.insert(index, item),
             (DocId::Board, Item::Board(item)) => {
@@ -360,6 +411,10 @@ impl Design {
                     BoardItem::Group(item) => board.groups.insert(index, item),
                     BoardItem::Generator(item) => board.generators.insert(index, item),
                 }
+                let len = self.end_slot(doc, list).index;
+                if let Some((data, board)) = self.live() {
+                    pcb_commit::inserted(data, board, Slot { list, index }, len);
+                }
             }
             _ => panic!("an item goes into a document of its own format"),
         }
@@ -370,6 +425,10 @@ impl Design {
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen_mut(doc).items.remove(index)),
             DocId::Board => {
+                let len = self.end_slot(doc, slot.list).index;
+                if let Some((data, board)) = self.live() {
+                    pcb_commit::removing(data, board, slot, len);
+                }
                 let board = self.pcb_mut();
                 Item::Board(match slot.list {
                     List::Footprints => BoardItem::Footprint(board.footprints.remove(index)),
@@ -391,8 +450,11 @@ impl Design {
         match (doc, item) {
             (DocId::Screen(_), Item::Sch(item)) => Item::Sch(std::mem::replace(&mut self.screen_mut(doc).items[index], item)),
             (DocId::Board, Item::Board(item)) => {
+                if let Some((data, board)) = self.live() {
+                    pcb_commit::changing(data, board, slot);
+                }
                 let board = self.pcb_mut();
-                Item::Board(match item {
+                let old = Item::Board(match item {
                     BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item)),
                     BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
                     BoardItem::Track(item) => BoardItem::Track(std::mem::replace(&mut board.tracks[index], item)),
@@ -400,7 +462,11 @@ impl Design {
                     BoardItem::Point(item) => BoardItem::Point(std::mem::replace(&mut board.points[index], item)),
                     BoardItem::Group(item) => BoardItem::Group(std::mem::replace(&mut board.groups[index], item)),
                     BoardItem::Generator(item) => BoardItem::Generator(std::mem::replace(&mut board.generators[index], item)),
-                })
+                });
+                if let Some((data, board)) = self.live() {
+                    pcb_commit::changed(data, board, slot);
+                }
+                old
             }
             _ => panic!("an item goes into a document of its own format"),
         }

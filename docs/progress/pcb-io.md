@@ -39,14 +39,19 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - Board reader and writer: header, general, page, title block, layers (with v3 names), setup with stackup and plot params, properties, variants, legacy nets and net classes, footprints, drawings (shapes, text), points, segments, arcs, vias (padstack modes, backdrills, post machining, tenting, covering, plugging, filling, capping, zone layer connections, teardrops), embedded files and fonts flag, undefined-layer error.
 - Zones for boards and footprints (4c28969), with the layer-set cleanup after load.
 - Groups for boards and footprints (27e38f8).
+- Dimensions: aligned, orthogonal, leader, center, radial, on boards and in footprints (`dimension.rs`). `Dimension::update` ports the parts of `updateGeometry` and `updateText` that decide the written text: value, units, prefix and suffix, position, angle. The arrow and crossbar shapes are not ported (nothing writes them). The KiCad 5 dimension format (`(dimension <value> (width ...)`) is an error: no corpus file has it.
+- Generators: the tuning pattern (`generator.rs`), with `SetProperties` and `GetProperties` ported for every key. KiCad reuses one uninitialised variable for the target length and delay reads, so a missing `target_delay` takes the last length value read; the port keeps that order (the corpus shows it). The variable starts at 0 in the port, where KiCad has an undefined value. Generators share membership with groups in `resolve_groups`, groups first. A generator's layer becomes the layer of a member track; KiCad takes the first in an `unordered_set`, the port the first in uuid order (they differ only when a pattern spans layers).
+- `format_internal_units` uses integer arithmetic. It is exact: see the test `internal_units_match_the_float_formatting`.
+- Dimension text uses '.' as the decimal separator. KiCad uses the locale's separator: `video.kicad_pcb` holds "20,5740 mm" from its author's locale, and kicad-cli on this machine re-saves it as "20.5740 mm". The port's output equals that re-save byte for byte (`D:/kelvin/oracle/upgrade/pcb-io/probe/video`).
+- Footprint text keeps its render cache through the footprint-relative angle fix-up. KiCad clears it there and regenerates it on save; for a file that KiCad 10 wrote, the regenerated cache equals the stored one.
 
 ## Remaining
 
-- Dimensions (next: the jetson board stops at a footprint dimension), generators (`PCB_TUNING_PATTERN`), text boxes, tables, images, barcodes, targets. A file with one of these is an error for now.
+- Text boxes, tables, images, barcodes, targets, footprint variants. A file with one of these is an error for now. None is in `demos/`.
+- Render-cache regeneration for outline fonts: needs a font engine. Three demo boards differ only inside render caches (checked by stripping the caches from both sides).
 - `FootprintSave` resets the orientation and flips a back-side footprint. Not ported yet.
 - `ROUNDRECT` with a radius above 0, for a rect rotated by a non-cardinal angle.
 - The 3 files that the raw S-expression parser rejects.
-- Release timing of `demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb`.
 - `qa/data/pcbnew` gate run.
 
 ## Gate numbers
@@ -54,3 +59,8 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - `demos/` at 8f2cea9: 291 identical, 0 rejected by both, 0 different, 23 errors. Every error is an unported family: zone, dimension, group (the boards also stopped at point and component classes, which da80a9b adds).
 - `demos/` at 4c28969: 296 identical, 2 different (complex_hierarchy: KiCad nondeterminism; RoyalBlue54L-Feather: render cache), 16 errors (dimension 9, group 7).
 - At 43bc7a5, filtered runs: `multichannel` 9/9 identical, `StickHub` 2/2, `SparkFun_ThingPlus` 1/1. `One-Air-Max` stops at `generated`, `tinytapeout-demo` and `jetson-agx-thor-baseboard` at `dimension`.
+- `demos/` at da22e0e (`D:/kelvin/pcb-io/gate-demos.txt`): 309 identical, 0 rejected by both, 5 different, 0 errors. Every difference is explained:
+  - `complex_hierarchy.kicad_pcb`: KiCad's random teardrop-zone order.
+  - `jetson-agx-thor-baseboard.kicad_pcb`, `RoyalBlue54L-Feather.kicad_pcb`, `tinytapeout-demo.kicad_pcb`: only inside outline-font render caches, which KiCad 10 regenerates.
+  - `video.kicad_pcb`: the locale's decimal separator in dimension text; equal to kicad-cli's re-save on this machine.
+- Release timing, `jetson-agx-thor-baseboard.kicad_pcb` (84 MB): parse 1.2–2.3 s, write 5.8–8.6 s at da22e0e, varying with the machine's load. `vme-wren.kicad_pcb` (70 MB): parse 0.7–0.9 s, write 1.9–2.3 s.

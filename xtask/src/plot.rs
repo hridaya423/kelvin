@@ -353,6 +353,10 @@ fn variant_args(variant: &str) -> Vec<String> {
     match variant {
         "bw" => vec!["--black-and-white".into()],
         "nosheet" => vec!["--exclude-drawing-sheet".into()],
+        "nobg" => vec!["--no-background-color".into()],
+        "pages" => vec!["--pages".into(), "1,2".into()],
+        "hopover" => vec!["--draw-hop-over".into()],
+        "classic" => vec!["--theme".into(), "_builtin_classic".into()],
         _ => Vec::new(),
     }
 }

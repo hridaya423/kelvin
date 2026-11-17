@@ -232,7 +232,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The subdirectories whose name, followed by `/` or an escaped `\`, is in a top-level `.kicad_sch`, `.kicad_pro`,
+/// The subdirectories whose name, after or before `/` or an escaped `\`, is in a top-level `.kicad_sch`, `.kicad_pro`,
 /// `sym-lib-table` or `fp-lib-table`.
 fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
     let entries: Vec<fs::DirEntry> = fs::read_dir(project_dir).expect("read project directory").flatten().collect();
@@ -254,8 +254,8 @@ fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
         .into_iter()
         .filter(|name| {
             let name = name.to_string_lossy();
-            let (slash, backslash) = (format!("{name}/"), format!("{name}\\\\"));
-            texts.iter().any(|text| text.contains(&slash) || text.contains(&backslash))
+            let forms = [format!("{name}/"), format!("/{name}"), format!("{name}\\\\"), format!("\\\\{name}")];
+            texts.iter().any(|text| forms.iter().any(|form| text.contains(form.as_str())))
         })
         .collect()
 }

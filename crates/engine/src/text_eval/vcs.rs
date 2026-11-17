@@ -1,0 +1,168 @@
+// Port of KiCad 10.0.8 common/text_eval/text_eval_vcs.cpp (TEXT_EVAL_VCS). KiCad reads the repository with libgit2;
+// this port runs the `git` program for the same queries.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// The output of a successful `git` run in `dir`, without the final line break.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut text = String::from_utf8(output.stdout).ok()?;
+    while text.ends_with('\n') || text.ends_with('\r') {
+        text.pop();
+    }
+    Some(text)
+}
+
+/// `ResolveEffectivePath` and `git_repository_discover`: the directory to run `git` in, inside a work tree.
+fn open_repo(context: &Path, path: &str) -> Option<PathBuf> {
+    let effective = if path.is_empty() || path == "." { context.to_path_buf() } else { PathBuf::from(path) };
+    if !effective.exists() {
+        return None;
+    }
+    let dir = match effective.parent() {
+        _ if effective.is_dir() => effective.clone(),
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    git(&dir, &["rev-parse", "--git-dir"])?;
+    Some(dir)
+}
+
+/// `GetFileCommit`: HEAD for the repository, else the oldest commit of the newest run in which `path` holds the
+/// blob it holds first, on the commit-time walk from HEAD.
+fn file_commit(repo: &Path, path: &str) -> Option<String> {
+    let head = git(repo, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    if path.is_empty() || path == "." {
+        return Some(head);
+    }
+    let commits = git(repo, &["rev-list", &head])?;
+    let commits: Vec<&str> = commits.lines().collect();
+    let entries = batch_check(repo, commits.iter().map(|commit| format!("{commit}:{path}")))?;
+    let mut result = None;
+    let mut first_blob: Option<&str> = None;
+    for (commit, entry) in commits.iter().zip(&entries) {
+        match (entry, first_blob) {
+            (Some(blob), None) => {
+                first_blob = Some(blob);
+                result = Some(commit.to_string());
+            }
+            (Some(blob), Some(first)) if blob != first => break,
+            (Some(_), Some(_)) => result = Some(commit.to_string()),
+            (None, Some(_)) => break,
+            (None, None) => {}
+        }
+    }
+    result
+}
+
+/// `git cat-file --batch-check` of each object name: its id, or `None` for a missing object.
+fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<Option<String>>> {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["cat-file", "--batch-check=%(objectname)"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = String::new();
+    for name in names {
+        input.push_str(&name);
+        input.push('\n');
+    }
+    child.stdin.take()?.write_all(input.as_bytes()).ok()?;
+    let output = child.wait_with_output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    Some(text.lines().map(|line| if line.ends_with(" missing") { None } else { Some(line.to_string()) }).collect())
+}
+
+/// `GetDescribeInfo`: the nearest tag on the topological walk from HEAD and the count of commits before it.
+fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
+    let Some(repo) = open_repo(context, ".") else { return (String::new(), 0) };
+    let Some(head) = git(&repo, &["rev-parse", "--verify", "-q", "HEAD"]) else { return (String::new(), 0) };
+    let pattern = if pattern.is_empty() { "*" } else { pattern };
+    let format = "--format=%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objectname)";
+    let Some(tags) = git(&repo, &["for-each-ref", format, &format!("refs/tags/{pattern}")]) else { return (String::new(), 0) };
+    let mut commit_to_tag: HashMap<String, String> = HashMap::new();
+    for line in tags.lines() {
+        let fields: Vec<&str> = line.split('\0').collect();
+        let [name, kind, object, peeled] = fields[..] else { continue };
+        match kind {
+            "tag" => {
+                commit_to_tag.insert(peeled.to_string(), name.to_string());
+            }
+            "commit" if any_tags => {
+                commit_to_tag.insert(object.to_string(), name.to_string());
+            }
+            _ => {}
+        }
+    }
+    let Some(walk) = git(&repo, &["rev-list", "--date-order", &head]) else { return (String::new(), 0) };
+    for (distance, commit) in walk.lines().enumerate() {
+        if let Some(tag) = commit_to_tag.get(commit) {
+            return (tag.clone(), distance as i32);
+        }
+    }
+    (String::new(), 0)
+}
+
+/// `TEXT_EVAL_VCS::GetCommitHash`.
+pub fn commit_hash(context: &Path, path: &str, length: i32) -> String {
+    let Some(oid) = open_repo(context, path).and_then(|repo| file_commit(&repo, path)) else { return String::new() };
+    let length = length.clamp(4, 40) as usize;
+    oid[..length.min(oid.len())].to_string()
+}
+
+/// `TEXT_EVAL_VCS::GetNearestTag`.
+pub fn nearest_tag(context: &Path, pattern: &str, any_tags: bool) -> String {
+    describe(context, pattern, any_tags).0
+}
+
+/// `TEXT_EVAL_VCS::GetDistanceFromTag`.
+pub fn distance_from_tag(context: &Path, pattern: &str, any_tags: bool) -> i32 {
+    describe(context, pattern, any_tags).1
+}
+
+/// `TEXT_EVAL_VCS::IsDirty`: any change in the index or the work tree; untracked files only on request, and then
+/// with the submodules.
+pub fn is_dirty(context: &Path, include_untracked: bool) -> bool {
+    let Some(repo) = open_repo(context, ".") else { return false };
+    let args: &[&str] = if include_untracked {
+        &["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
+    } else {
+        &["status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"]
+    };
+    git(&repo, args).is_some_and(|status| !status.is_empty())
+}
+
+/// `GetCommitSignatureField`: the author or committer name or e-mail of the commit of `path`.
+pub fn signature(context: &Path, path: &str, committer: bool, email: bool) -> String {
+    let Some(repo) = open_repo(context, path) else { return String::new() };
+    let Some(oid) = file_commit(&repo, path) else { return String::new() };
+    let format = match (committer, email) {
+        (false, false) => "--format=%an",
+        (false, true) => "--format=%ae",
+        (true, false) => "--format=%cn",
+        (true, true) => "--format=%ce",
+    };
+    git(&repo, &["show", "-s", format, &oid]).unwrap_or_default()
+}
+
+/// `TEXT_EVAL_VCS::GetBranch`: the short name of the branch that HEAD names.
+pub fn branch(context: &Path) -> String {
+    open_repo(context, ".").and_then(|repo| git(&repo, &["symbolic-ref", "--short", "-q", "HEAD"])).unwrap_or_default()
+}
+
+/// `TEXT_EVAL_VCS::GetCommitTimestamp`: the commit time in seconds, or 0.
+pub fn commit_timestamp(context: &Path, path: &str) -> i64 {
+    let Some(repo) = open_repo(context, path) else { return 0 };
+    let Some(oid) = file_commit(&repo, path) else { return 0 };
+    git(&repo, &["show", "-s", "--format=%ct", &oid]).and_then(|time| time.parse().ok()).unwrap_or(0)
+}

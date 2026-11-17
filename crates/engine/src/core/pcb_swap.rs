@@ -14,7 +14,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
-use super::pcb_align::{hierarchy, refuse_locked, top_items};
+use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_property::{get_property, set_property};
 use super::pcb_select::group_bbox;
@@ -140,7 +140,7 @@ fn swap_pair(commit: &mut Commit, context: &FlipContext, a: Kiid, b: Kiid) -> Re
 /// `EDIT_TOOL::Swap` with the selection of `RequestSelection`.
 fn swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
-    let mut ids = hierarchy(design, args.ids("ids"), true)?;
+    let mut ids = hierarchy(design, args.ids("ids"), Children::PromotePads)?;
     let items = top_items(design);
     ids.retain(|id| !matches!(items.get(id), Some(BoardRef::Track(BoardTrack::Track(track))) if track.mid.is_none()));
     refuse_locked(commit, &ids, "swaps")?;

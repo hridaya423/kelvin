@@ -832,3 +832,29 @@ fn swap_exchanges_positions_sides_orientations_and_layers() {
     engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(9)], "mode": "lock" }))]).unwrap();
     assert!(engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(9)] }))]).is_err());
 }
+
+#[test]
+fn justify_track_width_and_footprint_attribute_edits() {
+    let text = "(gr_text \"T\" (at 1 1) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))";
+    let track = "(segment (start 0 0) (end 1 0) (width 0.25) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000008\"))";
+    let via = "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000006\"))";
+    let mut engine = board("attributes", &format!("{}{text}{track}{via}", footprint("")));
+    let reference = "cccccccc-0000-4000-8000-000000000004";
+    engine.apply_batch(&[call("board_item.justify_text", json!({ "ids": [line_id(7), reference, line_id(8)], "justify": "right" }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let Some(Drawing::Text(text)) = pcb.drawings.first() else { panic!("no text") };
+    assert_eq!(text.base.h_align, crate::pcb::text::HAlign::Right);
+    assert_eq!(pcb.footprints[0].fields[0].text.base.h_align, crate::pcb::text::HAlign::Right);
+    engine.apply_batch(&[call("board_item.change_track_width", json!({ "ids": [line_id(8), line_id(6), FOOTPRINT] }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let [BoardTrack::Track(track), BoardTrack::Via(via)] = &pcb.tracks[..] else { panic!("a track and a via") };
+    assert_eq!(track.width, 200_000);
+    assert_eq!((via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x, via.padstack.drill.size.x), (600_000, 300_000));
+    let toggle = call("board_item.toggle_footprint_attribute", json!({ "ids": [FOOTPRINT, line_id(8)], "attribute": "exclude_from_bom" }));
+    engine.apply_batch(std::slice::from_ref(&toggle)).unwrap();
+    assert_ne!(engine.design().pcb().footprints[0].attributes & crate::pcb::footprint::FP_EXCLUDE_FROM_BOM, 0);
+    engine.apply_batch(&[toggle]).unwrap();
+    assert_eq!(engine.design().pcb().footprints[0].attributes & crate::pcb::footprint::FP_EXCLUDE_FROM_BOM, 0);
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(8)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.change_track_width", json!({ "ids": [line_id(8)] }))]).is_err());
+}

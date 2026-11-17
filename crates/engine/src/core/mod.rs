@@ -5,6 +5,7 @@ pub mod design;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
+mod pcb_edit_attributes;
 mod pcb_group;
 mod pcb_property;
 mod pcb_select;

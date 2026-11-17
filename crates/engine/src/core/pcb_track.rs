@@ -163,7 +163,7 @@ fn inherit_track_width(board: &Board, item: Picked, layer: PcbLayerId, start: V2
 
 /// The track width of the net's net class: `QueryConstraint( CT_WIDTH )` on the implicit net class rules, or
 /// `GetCurrentTrackWidth` (the default net class) without a start item.
-fn net_class_track_width(board: &Board, project: Option<&Project>, net: Option<i32>) -> Result<i32, CommandError> {
+pub(super) fn net_class_track_width(board: &Board, project: Option<&Project>, net: Option<i32>) -> Result<i32, CommandError> {
     let Some(project) = project else { return Ok(mm_to_iu(DEFAULT_TRACK_WIDTH)) };
     let settings = project.file.net_settings();
     let class = match net {

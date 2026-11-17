@@ -190,10 +190,21 @@ fn top_level_group(design: &Design, id: Kiid) -> Option<Kiid> {
     Some(group)
 }
 
+/// What the selection keeps of a footprint's own item whose footprint is not named.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Children {
+    /// Refused: the command does not move an item inside its footprint.
+    Refuse,
+    /// `FilterCollectorForFreePads`: a pad gives way to its footprint; any other child is refused.
+    PromotePads,
+    /// Kept: the command edits the child in place.
+    Keep,
+}
+
 /// `FilterCollectorForHierarchy` with multiple selection and no entered group: an item in a group gives way to its
-/// top group, which comes after the other items; a footprint's own item goes when the footprint is named. With
-/// `FilterCollectorForFreePads`, a pad then gives way to its footprint, which comes last.
-pub(super) fn hierarchy(design: &Design, ids: &[Kiid], promote_pads: bool) -> Result<Vec<Kiid>, CommandError> {
+/// top group, which comes after the other items; a footprint's own item goes when the footprint is named, and is
+/// otherwise kept, promoted or refused as `children` says. A promoted pad's footprint comes last.
+pub(super) fn hierarchy(design: &Design, ids: &[Kiid], children: Children) -> Result<Vec<Kiid>, CommandError> {
     let (mut kept, mut groups, mut footprints) = (Vec::new(), Vec::new(), Vec::new());
     for &id in ids {
         let footprint = parent_footprint(design, id);
@@ -205,7 +216,10 @@ pub(super) fn hierarchy(design: &Design, ids: &[Kiid], promote_pads: bool) -> Re
         }
         match footprint {
             Some(footprint) if ids.contains(&footprint.uuid) => {}
-            Some(footprint) if promote_pads && footprint.pads.iter().any(|pad| pad.uuid == id) => footprints.push(footprint.uuid),
+            Some(_) if children == Children::Keep => kept.push(id),
+            Some(footprint) if children == Children::PromotePads && footprint.pads.iter().any(|pad| pad.uuid == id) => {
+                footprints.push(footprint.uuid)
+            }
             Some(footprint) => return Err(child_refused(id, footprint)),
             None => kept.push(id),
         }
@@ -223,7 +237,11 @@ pub(super) fn hierarchy(design: &Design, ids: &[Kiid], promote_pads: bool) -> Re
 /// do nothing.
 pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Result<(), CommandError> {
     for &id in ids {
-        for (_, member) in commit.expand_groups(&[id])? {
+        let members = match parent_footprint(commit.design(), id) {
+            Some(_) => vec![id],
+            None => commit.expand_groups(&[id])?.into_iter().map(|(_, member)| member).collect(),
+        };
+        for member in members {
             if is_locked(commit.design(), member)? {
                 return Err(CommandError::Refused(format!("{id} is locked or holds a locked item, and KiCad {action} nothing")));
             }
@@ -234,7 +252,7 @@ pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Resu
 
 /// `DistributeItems`.
 fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let ids = hierarchy(commit.design(), args.ids("ids"), false)?;
+    let ids = hierarchy(commit.design(), args.ids("ids"), Children::Refuse)?;
     refuse_locked(commit, &ids, "distributes")?;
     if ids.len() < 3 {
         return Err(CommandError::argument("ids", "distributing needs three items".to_string()));

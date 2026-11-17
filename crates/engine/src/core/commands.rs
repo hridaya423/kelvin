@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_align, pcb_create, pcb_dimension, pcb_draw, pcb_edit, pcb_group, pcb_item, pcb_property, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create, sch_item};
+use super::{CommandError, pcb_align, pcb_create, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_group, pcb_item, pcb_property, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -78,6 +78,9 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_align::ALIGN,
     pcb_align::DISTRIBUTE,
     pcb_swap::SWAP,
+    pcb_edit_attributes::JUSTIFY_TEXT,
+    pcb_edit_attributes::CHANGE_TRACK_WIDTH,
+    pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
     pcb_create::PLACE_FOOTPRINT,
     pcb_via::ADD_VIA,
     pcb_draw::ADD_LINE,

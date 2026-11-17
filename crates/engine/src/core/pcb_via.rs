@@ -54,7 +54,7 @@ const GEOMETRY_MIN_SIZE: i32 = 1_000;
 
 /// `GetCurrentViaSize` and `GetCurrentViaDrill` with the via size index 0: the default net class of the project, or
 /// a default net class with KiCad's defaults when the project has none.
-fn current_via_size(project: Option<&Project>) -> (i32, i32) {
+pub(super) fn current_via_size(project: Option<&Project>) -> (i32, i32) {
     let settings = project.map(|project| project.file.net_settings());
     let default = settings.as_ref().and_then(|settings| settings.classes.iter().rev().find(|class| class.name == "Default"));
     let (diameter, drill) = match default {

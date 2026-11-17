@@ -3,6 +3,7 @@ pub mod pns_arc;
 pub mod pns_component_dragger;
 pub mod pns_debug_decorator;
 pub mod pns_diff_pair;
+pub mod pns_dp_meander_placer;
 pub mod pns_drag_algo;
 pub mod pns_dragger;
 pub mod pns_hole;

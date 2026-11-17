@@ -135,6 +135,11 @@ impl ErcSettings {
         }
     }
 
+    /// `m_ERCSeverities[ aCode ] = aSeverity`.
+    pub fn set_severity(&mut self, code: ErcCode, severity: i32) {
+        self.severities.insert(code, severity);
+    }
+
     pub fn is_test_enabled(&self, code: ErcCode) -> bool {
         self.severity(code) != RPT_SEVERITY_IGNORE
     }

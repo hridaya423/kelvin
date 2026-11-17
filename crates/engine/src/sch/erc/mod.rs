@@ -11,6 +11,8 @@ mod mismatch;
 mod pins;
 pub mod report;
 pub mod settings;
+#[cfg(test)]
+mod tests;
 mod texts;
 mod units;
 
@@ -58,22 +60,35 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Re
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
 /// on the screens of the schematic.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    let mut dangling = netlist.graph.dangling();
-    for (screen, areas) in netlist.rule_areas.iter().enumerate() {
-        for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
-            if let SchItem::Label(label) = item
-                && areas.iter().any(|area| area.directives.iter().any(|&d| std::ptr::eq(d, label)))
-                && let Some(id) = netlist.graph.table.first[screen][index]
-            {
-                dangling.start[id] = false;
-            }
-        }
-    }
-    let mut erc = Erc { netlist, settings, dangling, markers: Vec::new() };
+    let mut erc = Erc::new(netlist, settings);
     erc.run_tests();
     let mut markers = erc.markers;
     report::resolve_exclusions(netlist, &mut markers, settings);
     markers
+}
+
+impl<'n, 'a> Erc<'n, 'a> {
+    /// An `ERC_TESTER` with the dangling flags that `TestDanglingEnds` left on the screens.
+    pub fn new(netlist: &'n mut Netlist<'a>, settings: &'n ErcSettings) -> Erc<'n, 'a> {
+        let mut dangling = netlist.graph.dangling();
+        for (screen, areas) in netlist.rule_areas.iter().enumerate() {
+            for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
+                if let SchItem::Label(label) = item
+                    && areas.iter().any(|area| area.directives.iter().any(|&d| std::ptr::eq(d, label)))
+                    && let Some(id) = netlist.graph.table.first[screen][index]
+                {
+                    dangling.start[id] = false;
+                }
+            }
+        }
+        Erc { netlist, settings, dangling, markers: Vec::new() }
+    }
+
+    /// `CONNECTION_GRAPH::RunERC`.
+    fn run_graph_erc(&mut self) {
+        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
+        self.markers.extend(graph_markers);
+    }
 }
 
 impl Erc<'_, '_> {
@@ -95,8 +110,7 @@ impl Erc<'_, '_> {
         if self.enabled(ErcCode::DuplicateSheetName) {
             self.test_duplicate_sheet_names();
         }
-        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
-        self.markers.extend(graph_markers);
+        self.run_graph_erc();
         if self.enabled(ErcCode::DifferentUnitFp) {
             self.test_multiunit_footprints();
         }

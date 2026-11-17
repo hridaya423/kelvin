@@ -42,7 +42,7 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
     let mut fp = footprint.clone();
     let origin = V2::ZERO - fp.pos;
     move_footprint(&mut fp, origin);
-    set_footprint_orientation(&mut fp, ANGLE_0);
+    set_footprint_orientation(&mut fp, ANGLE_0, board.design.max_error);
     if fp.is_flipped() {
         flip_footprint(board, &mut fp);
     }

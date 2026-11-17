@@ -222,10 +222,10 @@ impl EdaData {
         move_footprint(&mut fp, delta);
         if footprint.is_flipped() {
             flip_footprint(board, &mut fp);
-            rotate_footprint(&mut fp, ANGLE_180);
+            rotate_footprint(&mut fp, ANGLE_180, board.design.max_error);
             flip_footprint(board, &mut fp);
         }
-        set_footprint_orientation(&mut fp, ANGLE_0);
+        set_footprint_orientation(&mut fp, ANGLE_0, board.design.max_error);
         let key = footprint_key(board, &fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false));
         self.eda_footprint_keys.push(key.clone());
         let pkg_index = self.packages_map.len();

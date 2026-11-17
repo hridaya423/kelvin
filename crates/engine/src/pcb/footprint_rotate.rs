@@ -8,7 +8,7 @@ use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180};
 
 /// `FOOTPRINT::SetOrientation`. `false`, with the footprint unchanged, when the orientation changes and the footprint
 /// has a graphic whose rotation is not ported: a text box, target, image, table or barcode.
-pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) -> bool {
+pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) -> bool {
     let change = angle - footprint.orient;
     if change.degrees() != 0.0 && footprint.drawings.iter().any(|d| !matches!(d, Drawing::Shape(_) | Drawing::Text(_) | Drawing::Dimension(_))) {
         return false;
@@ -34,7 +34,7 @@ pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) -> 
     }
     for drawing in &mut footprint.drawings {
         match drawing {
-            Drawing::Shape(shape) => shape.base.rotate(centre, change),
+            Drawing::Shape(shape) => shape.base.rotate(centre, change, max_error),
             Drawing::Text(text) => text.rotate(centre, change),
             Drawing::Dimension(dimension) => dimension.rotate(centre, change),
             _ => {}
@@ -68,11 +68,11 @@ fn keep_upright(text: &mut EdaText) {
 }
 
 /// `FOOTPRINT::Rotate` about the footprint's own position. `false` when `set_footprint_orientation` refuses.
-pub fn rotate_footprint(footprint: &mut Footprint, angle: EdaAngle) -> bool {
+pub fn rotate_footprint(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) -> bool {
     if angle.degrees() == 0.0 {
         return true;
     }
-    if !set_footprint_orientation(footprint, footprint.orient + angle) {
+    if !set_footprint_orientation(footprint, footprint.orient + angle, max_error) {
         return false;
     }
     for field in &mut footprint.fields {

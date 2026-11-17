@@ -274,11 +274,11 @@ impl<'a> ExporterPcbVrml<'a> {
     }
 
     fn layer_z(&self, layer: PcbLayerId) -> f64 {
-        self.layer_z[layer as usize]
+        self.layer_z[layer.0 as usize]
     }
 
     fn set_layer_z(&mut self, layer: PcbLayerId, z: f64) {
-        self.layer_z[layer as usize] = z;
+        self.layer_z[layer.0 as usize] = z;
     }
 
     /// `SetOffset`.

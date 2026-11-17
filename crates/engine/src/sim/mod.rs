@@ -20,7 +20,6 @@ pub mod source;
 pub mod spice;
 pub mod spice_grammar;
 pub mod spice_model_parser;
-pub mod spice_value;
 pub mod subckt;
 pub mod switch;
 pub mod tline;

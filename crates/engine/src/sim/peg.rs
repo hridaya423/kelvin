@@ -50,11 +50,18 @@ pub struct Peg<'a, K> {
     pub pos: usize,
     source: &'a str,
     frames: Vec<Vec<Node<K>>>,
+    select: fn(K) -> bool,
 }
 
 impl<'a, K: Copy> Peg<'a, K> {
+    /// A parse that keeps a node for every rule `node` names.
     pub fn new(input: &'a str, source: &'a str) -> Peg<'a, K> {
-        Peg { input: input.as_bytes(), pos: 0, source, frames: vec![Vec::new()] }
+        Peg::with_selector(input, source, |_| true)
+    }
+
+    /// A parse that keeps a node only for the rules `select` accepts, like a `parse_tree` selector.
+    pub fn with_selector(input: &'a str, source: &'a str, select: fn(K) -> bool) -> Peg<'a, K> {
+        Peg { input: input.as_bytes(), pos: 0, source, frames: vec![Vec::new()], select }
     }
 
     /// The children of the root node.
@@ -93,6 +100,9 @@ impl<'a, K: Copy> Peg<'a, K> {
 
     /// A rule that the parse tree selects.
     pub fn node(&mut self, kind: K, rule: impl FnOnce(&mut Self) -> Matched) -> Matched {
+        if !(self.select)(kind) {
+            return self.attempt(rule);
+        }
         let start = self.pos;
         self.frames.push(Vec::new());
         let matched = rule(self);

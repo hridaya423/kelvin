@@ -156,17 +156,24 @@ pub enum Kind {
     SpiceFallback,
 }
 
-/// One field as the simulation code reads it: `SCH_FIELD::GetName()` and `GetText()`.
+/// One field as the simulation code reads it: `SCH_FIELD::GetName()`, `GetText()` and whether its id is
+/// `FIELD_T::REFERENCE`. The netlist exporter and `SIM_LIB_MGR::CreateModel` copy every field as a user field.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimField {
     pub name: String,
     pub text: String,
+    pub is_reference: bool,
 }
 
 impl SimField {
     pub fn new(name: &str, text: &str) -> SimField {
-        SimField { name: name.to_string(), text: text.to_string() }
+        SimField { name: name.to_string(), text: text.to_string(), is_reference: false }
     }
+}
+
+/// `GetFieldValue( aFields, FIELD_T::REFERENCE )`.
+pub fn reference_field_value(fields: &[SimField]) -> String {
+    fields.iter().find(|f| f.is_reference).map_or(String::new(), |f| f.text.clone())
 }
 
 /// `SCH_FIELD::GetShownText( false, aDepth )` for the fields of one symbol; `None` reads `GetText()`.
@@ -209,7 +216,7 @@ pub struct SimModel {
 }
 
 impl SimModel {
-    fn with_kind(kind: Kind, model_type: Type, infos: Vec<Arc<ParamInfo>>) -> SimModel {
+    pub(super) fn with_kind(kind: Kind, model_type: Type, infos: Vec<Arc<ParamInfo>>) -> SimModel {
         let mut model = SimModel {
             kind,
             model_type,
@@ -324,7 +331,7 @@ impl SimModel {
             reporter.report(
                 &format!(
                     "Error reading simulation model from symbol '{}':\n{}",
-                    get_field_value(Some(fields), SIM_REFERENCE_FIELD, None, 0),
+                    reference_field_value(fields),
                     error.0
                 ),
                 Severity::Error,
@@ -352,7 +359,7 @@ impl SimModel {
                 reporter.report(
                     &format!(
                         "Error reading simulation model from symbol '{}':\n{}",
-                        get_field_value(Some(fields), SIM_REFERENCE_FIELD, None, 0),
+                        reference_field_value(fields),
                         error.0
                     ),
                     Severity::Error,
@@ -786,7 +793,7 @@ pub fn read_type_from_fields(fields: &[SimField], resolve: Resolve, depth: i32, 
     if type_value.is_empty() {
         return Type::None;
     }
-    let reference = get_field_value(Some(fields), SIM_REFERENCE_FIELD, None, 0);
+    let reference = reference_field_value(fields);
     if reference.is_empty() {
         reporter.report("No simulation model definition found.", Severity::Error);
     } else {

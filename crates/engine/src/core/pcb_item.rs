@@ -335,7 +335,8 @@ fn drawing_ids(drawing: &Drawing) -> Vec<Kiid> {
 /// Items from file text, read as the board reader reads them inside `board`, with the board's net list after the
 /// read: a net name that the board lacks is appended to it, as `BOARD::MapNets` does for a paste.
 pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<String>), String> {
-    let tree = crate::sexpr::parse(&format!("(items\n{text}\n)")).map_err(|error| error.to_string())?;
+    let source = format!("(items\n{text}\n)");
+    let tree = crate::sexpr::parse(&source).map_err(|error| error.to_string())?;
     for node in tree.args() {
         let Some(list) = node.as_list() else {
             return Err("the text holds an atom outside an item".to_string());

@@ -184,6 +184,77 @@ fn commands_refuse_what_the_file_cannot_hold() {
     assert!(matches!(refuse(&mut engine, "noun.verb", json!({})), CommandError::UnknownCommand(_)));
 }
 
+const FOOTPRINT: &str = "bbbbbbbb-0000-4000-8000-000000000001";
+const PAD: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+const TRACK: &str = "bbbbbbbb-0000-4000-8000-000000000003";
+
+/// An engine on a board that holds one footprint with one pad.
+fn board(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-core-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("b.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let property = |name: &str, value: &str, y: i32, id: &str| {
+        format!("(property \"{name}\" \"{value}\" (at 0 {y} 0) (layer \"F.Fab\") (uuid \"{id}\") (effects (font (size 1 1) (thickness 0.15))))")
+    };
+    let text = format!(
+        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) {} {} \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\")))",
+        property("Reference", "R1", -2, "bbbbbbbb-0000-4000-8000-000000000004"),
+        property("Value", "10k", 2, "bbbbbbbb-0000-4000-8000-000000000005"),
+    );
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    engine
+}
+
+#[test]
+fn a_footprint_moves_with_its_pads_and_fields_and_its_pad_is_not_an_item() {
+    let mut engine = board("footprint");
+    let before = text(&engine);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [FOOTPRINT], "dx": 1_000_000, "dy": -500_000 }))]).unwrap();
+    let footprint = &engine.design.pcb().footprints[0];
+    assert_eq!((footprint.pos.x, footprint.pos.y), (11_000_000, 9_500_000));
+    assert_eq!((footprint.pads[0].pos.x, footprint.pads[0].pos.y), (10_000_000, 9_500_000));
+    assert_eq!(footprint.fields[0].text.base.pos.y, 7_500_000);
+    let shown = engine.query("item", &json!({ "id": FOOTPRINT })).unwrap();
+    assert_eq!(shown["kind"], "footprint");
+    let shown = shown["text"].as_str().unwrap();
+    assert!(shown.starts_with("(footprint \"R\"\n") && shown.contains("(at 11 9.5)") && shown.contains("(at -1 0)"), "{shown}");
+    let indented: String = shown.lines().map(|line| format!("\t{line}\n")).collect();
+    assert!(text(&engine).contains(&indented), "{indented}");
+    let listed = engine.query("items", &json!({ "document": "b.kicad_pcb" })).unwrap();
+    assert_eq!(listed["items"][0], json!({ "id": FOOTPRINT, "kind": "footprint", "x": 11_000_000, "y": 9_500_000, "label": "R1 10k" }));
+
+    let inside = engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap_err().error;
+    assert_eq!(inside, CommandError::InsideItem { id: Kiid::parse(PAD).unwrap(), parent: Kiid::parse(FOOTPRINT).unwrap() });
+    engine.undo().unwrap();
+    assert_eq!(text(&engine), before);
+}
+
+#[test]
+fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
+    let mut engine = board("nets");
+    let (before, nets) = (text(&engine), engine.design.pcb().nets.clone());
+    let segment = format!("(segment (start 0 0) (end 5 0) (width 0.25) (layer \"F.Cu\") (net \"N9\") (uuid \"{TRACK}\"))");
+    let added = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": segment }))]).unwrap();
+    assert_eq!(added.diff.added[0].kind, "segment");
+    assert_eq!(engine.design.pcb().nets, [nets.clone(), vec!["N9".to_string()]].concat());
+    assert!(text(&engine).contains("(net \"N9\")"));
+    engine.undo().unwrap();
+    assert_eq!((text(&engine), engine.design.pcb().nets.clone()), (before, nets));
+    let refused = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": "(net 3 \"N3\")" }))]).unwrap_err();
+    assert!(matches!(refused.error, CommandError::Text(_)));
+}
+
+#[test]
+fn item_kinds_hold_each_kind_of_both_documents_once() {
+    let union: BTreeSet<&str> = sch_item::KINDS.iter().chain(pcb_item::KINDS).copied().collect();
+    let listed: BTreeSet<&str> = queries::ITEM_KINDS.iter().copied().collect();
+    assert_eq!(listed, union);
+    assert_eq!(listed.len(), queries::ITEM_KINDS.len());
+}
+
 #[test]
 fn queries_list_and_show_items() {
     let engine = engine("query");

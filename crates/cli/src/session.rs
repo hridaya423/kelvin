@@ -70,10 +70,10 @@ pub fn tools() -> Vec<Tool<Session>> {
     let mut tools = vec![
         tool(
             "open",
-            "Opens a KiCad project (.kicad_pro) or schematic (.kicad_sch) and returns its summary. A project that is open closes without a save.",
+            "Opens a KiCad project (.kicad_pro), schematic (.kicad_sch), or board (.kicad_pcb) and returns its summary. A project holds its schematic and its board. A project that is open closes without a save.",
             json!({
                 "type": "object",
-                "properties": { "path": { "type": "string", "description": "The path of the .kicad_pro or .kicad_sch file." } },
+                "properties": { "path": { "type": "string", "description": "The path of the .kicad_pro, .kicad_sch, or .kicad_pcb file." } },
                 "required": ["path"],
                 "additionalProperties": false,
             }),

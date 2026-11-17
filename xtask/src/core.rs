@@ -1,17 +1,21 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::env;
 use std::process::ExitCode;
 
-use kelvin_engine::core::{Call, DocId, Engine};
+use kelvin_engine::core::{Call, DocId, Engine, Item};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::{self};
-use kelvin_engine::sexpr;
+use kelvin_engine::{pcb, sexpr};
 use serde_json::{Value, json};
+
+use crate::pcb::Outcome;
 
 const STEPS: usize = 50;
 const ATTEMPTS: usize = 400;
+const BOARD_SIZE_LIMIT: u64 = 4_000_000;
 
 #[derive(Default)]
 struct Tally {
@@ -23,8 +27,8 @@ struct Tally {
     failures: Vec<String>,
 }
 
-/// Opens every corpus schematic that the sch gate saves byte-identical to its source through `Engine`, applies seeded
-/// random commands to it, and checks after each step that undo and redo give back the exact text.
+/// Opens every corpus schematic and board that the sch and pcb gates save as KiCad does through `Engine`, applies
+/// seeded random commands to it, and checks after each step that undo and redo give back the exact text.
 pub fn fuzz(args: &[&str]) -> ExitCode {
     let mut filter = None;
     let mut seed = 1;
@@ -35,16 +39,15 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
             other => filter = Some(other),
         }
     }
-    let mut selected: BTreeMap<PathBuf, Vec<DocId>> = BTreeMap::new();
-    let mut engines: HashMap<PathBuf, Option<Engine>> = HashMap::new();
-    let mut skipped = 0;
+    let shown = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let mut selected: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut identical_files: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    let mut sch_skipped = 0;
     for path in super::corpus(&["kicad_sch"]) {
-        let display = path.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !display.contains(f)) {
+        if filter.is_some_and(|f| !shown(&path).contains(f)) {
             continue;
         }
         let Ok(source) = fs::read_to_string(&path) else { continue };
-        let source = source.replace("\r\n", "\n");
         if !source[..source.len().min(200)].contains(&format!("(version {})", sch::SEXPR_SCHEMATIC_FILE_VERSION)) {
             continue;
         }
@@ -52,38 +55,112 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         if !path.with_extension("kicad_pro").exists() {
             owners.push(path.clone());
         }
-        let found = owners.into_iter().find_map(|owner| {
-            let engine = engines.entry(owner.clone()).or_insert_with(|| Engine::open(&owner).ok()).as_ref()?;
-            let doc = engine.design.documents().into_iter().find(|&doc| engine.design.file(doc) == path)?;
-            (engine.design.render(doc) == source).then_some((owner, doc))
+        let owner = owners.into_iter().find(|owner| {
+            identical_files.entry(owner.clone()).or_insert_with(|| identical_schematics(owner)).contains(&path)
         });
-        match found {
-            Some((owner, doc)) => selected.entry(owner).or_default().push(doc),
-            None => skipped += 1,
+        match owner {
+            Some(owner) => selected.entry(owner).or_default().push(path),
+            None => sch_skipped += 1,
+        }
+    }
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
+    let (mut too_large, mut board_skipped) = (0, Vec::new());
+    for path in super::corpus(&["kicad_pcb"]) {
+        if filter.is_some_and(|f| !shown(&path).contains(f)) {
+            continue;
+        }
+        if fs::metadata(&path).map_or(0, |meta| meta.len()) > BOARD_SIZE_LIMIT {
+            too_large += 1;
+            continue;
+        }
+        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+        if matches!(super::pcb::check(&path, relative, &oracle_root), Outcome::Identical) {
+            let project = path.with_extension("kicad_pro");
+            selected.entry(if project.exists() { project } else { path.clone() }).or_default().push(path);
+        } else {
+            board_skipped.push(shown(relative));
         }
     }
 
-    let mut tally = Tally::default();
-    for (owner, docs) in selected {
-        let mut engine = engines.remove(&owner).flatten().expect("a selected owner opened");
-        let name = owner.to_string_lossy().replace('\\', "/");
+    let (mut schematics, mut boards) = (Tally::default(), Tally::default());
+    let mut order_dependent = Vec::new();
+    for (owner, files) in selected {
+        let name = shown(&owner);
+        let tally = if files.iter().any(|file| file.extension().is_some_and(|e| e == "kicad_pcb")) { &mut boards } else { &mut schematics };
+        let mut engine = match Engine::open(&owner) {
+            Ok(engine) => engine,
+            Err(error) => {
+                tally.failures.push(format!("{name}: does not open: {error}"));
+                continue;
+            }
+        };
+        let docs: Vec<DocId> = files
+            .iter()
+            .filter_map(|file| engine.design.documents().into_iter().find(|&doc| engine.design.file(doc) == file))
+            .collect();
+        if docs.len() != files.len() {
+            tally.failures.push(format!("{name}: the project does not hold all of {files:?}"));
+            continue;
+        }
+        if docs.contains(&DocId::Board) && !board_order_free(&engine) {
+            order_dependent.push(name.clone());
+        }
         let mut rng = Rng::new(seed ^ hash(&name));
-        fuzz_engine(&mut engine, &docs, &mut rng, &name, &mut tally);
+        fuzz_engine(&mut engine, &docs, &mut rng, &name, &mut schematics, &mut boards);
     }
 
-    println!(
-        "files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {skipped} current-format files not saved identical",
-        tally.files,
-        tally.steps,
-        tally.rejected,
-        tally.previews,
-        tally.failures.len(),
-        tally.empty
-    );
-    for failure in &tally.failures {
+    for (kind, tally, not_fuzzed) in [
+        ("schematics", &schematics, format!("{sch_skipped} current-format files not saved identical")),
+        ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
+    ] {
+        println!(
+            "{kind}: files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {not_fuzzed}",
+            tally.files,
+            tally.steps,
+            tally.rejected,
+            tally.previews,
+            tally.failures.len(),
+            tally.empty
+        );
+    }
+    println!("boards whose text depends on the order of the board's lists: {}", order_dependent.len());
+    for name in &order_dependent {
+        println!("ORDER {name}");
+    }
+    for path in &board_skipped {
+        println!("SKIP {path}");
+    }
+    let failures: Vec<&String> = schematics.failures.iter().chain(&boards.failures).collect();
+    for failure in &failures {
         println!("FAIL {failure}");
     }
-    if tally.failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// The schematic files of the owner that a save writes as they are on disk.
+fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
+    let Ok(engine) = Engine::open(owner) else { return Vec::new() };
+    let design = &engine.design;
+    let screens = design.documents().into_iter().filter(|doc| *doc != DocId::Board);
+    screens
+        .filter(|&doc| fs::read_to_string(design.file(doc)).is_ok_and(|source| source.replace("\r\n", "\n") == design.render(doc)))
+        .map(|doc| design.file(doc).to_path_buf())
+        .collect()
+}
+
+/// Whether the board's text stays the same when every list of the board is in reverse order: the writer sorts the
+/// items itself.
+fn board_order_free(engine: &Engine) -> bool {
+    let mut board = engine.design.pcb().clone();
+    board.footprints.reverse();
+    board.drawings.reverse();
+    board.tracks.reverse();
+    board.zones.reverse();
+    board.points.reverse();
+    board.groups.reverse();
+    board.generators.reverse();
+    pcb::write_board(&board) == engine.design.render(DocId::Board)
 }
 
 fn render_all(engine: &Engine) -> Vec<String> {
@@ -100,14 +177,16 @@ fn first_difference(a: &[String], b: &[String]) -> String {
     format!("{} documents vs {}", a.len(), b.len())
 }
 
-fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, tally: &mut Tally) {
+fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, schematics: &mut Tally, boards: &mut Tally) {
     let original = render_all(engine);
     for &doc in docs {
         let name = format!("{name} {}", engine.design.name(doc));
+        let tally = if doc == DocId::Board { &mut *boards } else { &mut *schematics };
         if !fuzz_document(engine, doc, rng, &name, tally) {
             return;
         }
     }
+    let tally = if docs[0] == DocId::Board { boards } else { schematics };
     let before = render_all(engine);
     let doc = docs[0];
     let ids = unique_ids(engine, doc);
@@ -129,26 +208,28 @@ fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, t
     }
 }
 
-/// Applies `STEPS` random batches to one document and checks each with undo and redo. False after a failure.
+/// Applies `STEPS` random batches to one document and checks each with undo and redo. The calls touch only `doc`, so
+/// each step renders only `doc`; the undo of everything at the end compares every document. False after a failure.
 fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tally: &mut Tally) -> bool {
     if unique_ids(engine, doc).is_empty() {
         tally.empty += 1;
         return true;
     }
     tally.files += 1;
+    let render = |engine: &Engine| vec![engine.design.render(doc)];
     let mut applied = 0;
     for attempt in 0..ATTEMPTS {
         if applied >= STEPS {
             break;
         }
         let Some(calls) = random_calls(engine, doc, rng) else { continue };
-        let before = render_all(engine);
+        let before = render(engine);
         if attempt % 10 == 0 {
             match engine.preview_batch(&calls) {
                 Ok(diff) => {
                     tally.previews += 1;
-                    if render_all(engine) != before {
-                        tally.failures.push(format!("{name}: a preview changed the design: {}", first_difference(&before, &render_all(engine))));
+                    if render(engine) != before {
+                        tally.failures.push(format!("{name}: a preview changed the design: {}", first_difference(&before, &render(engine))));
                         return false;
                     }
                     if let Ok(done) = engine.apply_batch(&calls) {
@@ -158,7 +239,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                         engine.undo();
                     }
                 }
-                Err(_) if render_all(engine) != before => {
+                Err(_) if render(engine) != before => {
                     tally.failures.push(format!("{name}: a refused preview changed the design"));
                     return false;
                 }
@@ -167,18 +248,18 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
         }
         match engine.apply_batch(&calls) {
             Ok(done) => {
-                let after = render_all(engine);
+                let after = render(engine);
                 if done.diff.is_empty() {
                     continue;
                 }
                 engine.undo();
-                let undone = render_all(engine);
+                let undone = render(engine);
                 if undone != before {
                     tally.failures.push(format!("{name}: undo of {calls:?}: {}", first_difference(&undone, &before)));
                     return false;
                 }
                 engine.redo();
-                let redone = render_all(engine);
+                let redone = render(engine);
                 if redone != after {
                     tally.failures.push(format!("{name}: redo of {calls:?}: {}", first_difference(&redone, &after)));
                     return false;
@@ -188,7 +269,7 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
             }
             Err(_) => {
                 tally.rejected += 1;
-                if render_all(engine) != before {
+                if render(engine) != before {
                     tally.failures.push(format!("{name}: refused {calls:?} changed the design"));
                     return false;
                 }
@@ -205,11 +286,11 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
 fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
     for other in engine.design.documents() {
-        for item in &engine.design.screen(other).items {
-            *counts.entry(item.uuid()).or_default() += 1;
+        for (_, id, _) in engine.design.entries(other) {
+            *counts.entry(id).or_default() += 1;
         }
     }
-    engine.design.screen(doc).items.iter().map(SchItem::uuid).filter(|id| counts[id] == 1).collect()
+    engine.design.entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
 fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
@@ -270,8 +351,8 @@ fn copy_text(engine: &Engine, doc: DocId, id: Kiid, rng: &mut Rng) -> Option<Str
         }
     }
     out.push_str(rest);
-    let index = engine.design.locate(doc, id)?;
-    if let SchItem::Symbol(symbol) = &engine.design.screen(doc).items[index] {
+    let slot = engine.design.locate(doc, id)?;
+    if let Item::Sch(SchItem::Symbol(symbol)) = engine.design.get(doc, slot) {
         let name = symbol.sch_symbol_library_name();
         let document = engine.design.render(doc);
         let tree = sexpr::parse(&document).ok()?;

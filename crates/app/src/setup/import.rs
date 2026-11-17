@@ -69,6 +69,7 @@ fn read_other(kind: Kind, path: &Path) -> Result<(ProjectFile, Option<Board>), S
 /// Puts the other project's values on the chosen pages. Nothing is written until OK.
 fn run(s: &mut State) {
     let d = dialog(s);
+    let offered = options(d);
     let Some(import) = d.import.as_mut() else { return };
     let path = PathBuf::from(import.path.text.trim());
     if !path.is_file() {
@@ -82,7 +83,7 @@ fn run(s: &mut State) {
             return;
         }
     };
-    let chosen: Vec<&'static str> = options(d).into_iter().zip(&import.chosen).filter(|(_, on)| **on).map(|(o, _)| o).collect();
+    let chosen: Vec<&'static str> = offered.into_iter().zip(&import.chosen).filter(|(_, on)| **on).map(|(o, _)| o).collect();
     let (kind, units) = (d.kind, d.units);
     for page in &mut d.pages {
         if chosen.contains(&page.import)
@@ -116,7 +117,7 @@ pub fn view(s: &State, d: &Dialog, import: &Import) -> El {
     let sheet = col()
         .key("setup-import")
         .w(WIDTH)
-        .p(20.0)
+        .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)
         .radius(radius::SHEET)

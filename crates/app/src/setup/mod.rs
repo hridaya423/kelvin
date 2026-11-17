@@ -7,6 +7,8 @@ mod import;
 mod net_classes;
 mod severities;
 mod sizes;
+#[cfg(test)]
+mod tests;
 mod text_variables;
 
 use kelvin_engine::core::{Author, Call, Transaction};

@@ -233,7 +233,7 @@ impl Draft {
             .w(LIST_W)
             .gap(6.0)
             .child(text("Netclasses").font(ty::MICRO).color(c.ink_muted))
-            .child(col().p(4.0).radius(radius::PANEL).border(0.5, c.edge).children(rows))
+            .child(col().padding(4.0).radius(radius::PANEL).border(0.5, c.edge).children(rows))
             .child(actions)
             .child(text(help).font(ty::LABEL).color(c.ink_muted).wrap())
             .children(import)

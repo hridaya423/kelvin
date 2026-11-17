@@ -42,6 +42,7 @@ Rules since then:
 
 - Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is at least 12 GB below the limit (`TotalVirtualMemorySize`) and drive C has more than 8 GB free. Start streams one at a time, two minutes apart.
 - Seven streams alive left 1.5 GB of headroom at 05:17, so the count is not the limit: the headroom rule above decides, and it applies to a resume too. Measure before every single start. Do not wait for headroom only: when a stream finishes and is merged, measure again and start the next one in the resume order. Every brief includes the memory rules from `AGENTS.md`.
+- Decision at 05:34 (session 3 orchestrator): after the resumes of sch-connectivity (05:28) and sch-scene (05:31), headroom fell from 14.7 to 12.1 GB in six minutes while the two streams started their builds. The rule passed by 0.1 GB, and the last two crashes happened with eight and seven streams alive. The next start (`properties`) therefore waits until headroom is at least 14 GB five minutes after the last start, or until a stream finishes. Nothing waits for `properties` before `connectivity` reports.
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.
 

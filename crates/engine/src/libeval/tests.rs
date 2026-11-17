@@ -135,3 +135,44 @@ fn numeric_evaluator_degree_sign() {
     assert!(eval.is_valid());
     assert_eq!(eval.original_text(), "1\u{b0}");
 }
+
+fn compile_error(expr: &str) -> (String, i32) {
+    let mut compiler: Compiler<()> = Compiler::new(Box::new(PcbUnitResolver));
+    let mut ucode = Ucode::new(Box::new(NullResolver));
+    let mut preflight = Context::new(());
+    assert!(!compiler.compile(expr, &mut ucode, &mut preflight), "{expr} should fail");
+    (compiler.error().message.clone(), compiler.error().src_pos)
+}
+
+#[test]
+fn error_positions_follow_the_lexer_position_before_whitespace() {
+    assert_eq!(compile_error("1 +"), ("Syntax error".to_string(), 3));
+    assert_eq!(compile_error("1 2"), ("Syntax error".to_string(), 1));
+    assert_eq!(compile_error("(1"), ("Syntax error".to_string(), 2));
+    assert_eq!(compile_error("10mm + 20)"), ("Syntax error".to_string(), 9));
+    assert_eq!(compile_error("1 & 2"), ("Unrecognized character '&'".to_string(), 1));
+    assert_eq!(compile_error("1 == 2 == 3"), ("Syntax error".to_string(), 6));
+    assert_eq!(compile_error("a ; b"), ("Syntax error".to_string(), 1));
+    assert_eq!(compile_error("${x}"), ("Unresolved text variable reference".to_string(), 2));
+}
+
+#[test]
+fn or_binds_tighter_than_and() {
+    assert_eq!(eval("1 || 0 && 0").unwrap().as_double(), 0.0);
+    assert_eq!(eval("0 && 1 || 1").unwrap().as_double(), 0.0);
+    assert_eq!(eval("!0 + 1").unwrap().as_double(), 0.0);
+}
+
+#[test]
+fn empty_expression_is_true() {
+    assert_eq!(eval("").unwrap().as_double(), 1.0);
+    assert_eq!(eval("   ").unwrap().as_double(), 1.0);
+}
+
+#[test]
+fn string_comparison_is_case_insensitive_and_wildcards_match() {
+    assert_eq!(eval("'abc' == 'ABC'").unwrap().as_double(), 1.0);
+    assert_eq!(eval("'HV_LINE' == 'hv_*'").unwrap().as_double(), 1.0);
+    assert_eq!(eval("'a' != 'b'").unwrap().as_double(), 1.0);
+    assert_eq!(eval(r"'it\'s' == 'IT\'s'").unwrap().as_double(), 1.0);
+}

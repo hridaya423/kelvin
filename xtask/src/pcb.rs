@@ -18,7 +18,7 @@ enum Outcome {
 /// Re-saves every corpus board and footprint and compares the result with what KiCad 10 writes.
 pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
     let (mut identical, mut different, mut errors) = (0, Vec::new(), Vec::new());
     for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
@@ -117,35 +117,70 @@ fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
     out
 }
 
-/// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file, cached under the oracle directory.
+/// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file. Every run works on a private copy, because
+/// two KiCad processes on one project wait on its lock file, and the result is cached with a `.done` marker that
+/// holds KiCad's failure, if any.
 fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
-    let copy = oracle_root.join(relative);
-    let done = copy.with_extension(format!("{}.done", copy.extension().expect("an extension").to_string_lossy()));
-    let result = if is_board { copy.clone() } else { copy.with_extension("out").join(copy.file_name().expect("a file name")) };
-    if !done.exists() {
-        let dir = copy.parent().expect("a parent directory");
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        fs::copy(path, &copy).map_err(|e| e.to_string())?;
-        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-        let mut command = Command::new(cli);
-        if is_board {
-            let stem = path.file_stem().expect("a file name");
-            for sibling in ["kicad_pro", "kicad_prl", "kicad_dru"] {
-                let from = path.with_extension(sibling);
-                if from.exists() {
-                    fs::copy(&from, dir.join(stem).with_extension(sibling)).map_err(|e| e.to_string())?;
-                }
-            }
-            command.args(["pcb", "upgrade", "--force"]).arg(&copy);
-        } else {
-            let out_dir = copy.with_extension("out");
-            fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-            command.args(["fp", "upgrade", "--force", "--output"]).arg(&out_dir).arg(&copy);
-        }
-        run_with_timeout(command)?;
-        fs::write(&done, "").map_err(|e| e.to_string())?;
+    if is_board {
+        let copy = oracle_root.join(relative);
+        let mut files = vec![path.to_path_buf()];
+        files.extend(["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| path.with_extension(e)).into_iter().filter(|p| p.exists()));
+        run_cached(&suffixed(&copy, ".done"), &files, copy.parent().expect("a parent directory"), |cli| {
+            cli.args(["pcb", "upgrade", "--force"]).arg(&copy);
+        })?;
+        return read(&copy);
     }
-    let bytes = fs::read(&result).map_err(|e| format!("{}: {e}", result.display()))?;
+    let name = path.file_name().expect("a file name");
+    let source_library = path.parent().expect("a library directory");
+    let library = oracle_root.join(relative.parent().expect("a library directory"));
+    let footprints: Vec<PathBuf> = fs::read_dir(source_library)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "kicad_mod"))
+        .collect();
+    let whole = upgrade_library(&library, &footprints);
+    let saved = suffixed(&library, ".out").join(name);
+    if whole.is_ok() && saved.exists() {
+        return read(&saved);
+    }
+    let single = suffixed(&library, ".one").join(path.file_stem().expect("a file name"));
+    upgrade_library(&single, &[path.to_path_buf()])?;
+    read(&suffixed(&single, ".out").join(name))
+}
+
+/// `fp upgrade` loads a whole library and fails if one file in it fails, so a failed library is retried file by file.
+fn upgrade_library(library: &Path, footprints: &[PathBuf]) -> Result<(), String> {
+    let out = suffixed(library, ".out");
+    run_cached(&suffixed(library, ".done"), footprints, library, |cli| {
+        let _ = fs::remove_dir_all(&out);
+        cli.args(["fp", "upgrade", "--force", "--output"]).arg(&out).arg(library);
+    })
+}
+
+fn run_cached(done: &Path, files: &[PathBuf], into: &Path, args: impl FnOnce(&mut Command)) -> Result<(), String> {
+    if let Ok(failure) = fs::read_to_string(done) {
+        return if failure.is_empty() { Ok(()) } else { Err(failure) };
+    }
+    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    for file in files {
+        fs::copy(file, into.join(file.file_name().expect("a file name"))).map_err(|e| e.to_string())?;
+    }
+    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    args(&mut command);
+    let result = run_with_timeout(command);
+    fs::write(done, result.as_ref().err().map_or("", String::as_str)).map_err(|e| e.to_string())?;
+    result
+}
+
+fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+    let mut text = path.as_os_str().to_owned();
+    text.push(suffix);
+    PathBuf::from(text)
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

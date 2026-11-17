@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::kiid::Kiid;
 use crate::pcb::footprint::{FP_SMD, Footprint, LibId};
 use crate::pcb::footprint_editor::create_new_footprint;
 use crate::pcb::text::FieldId;
@@ -395,6 +396,7 @@ fn duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         index += 1;
     }
     retarget(&mut footprint, &nickname, &name, &new_name);
+    footprint.uuid = Kiid::random();
     open_new(commit, &nickname, &dir, &new_name, footprint)?;
     Ok(())
 }

@@ -1,9 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/pcbexpr_functions.cpp. The results that KiCad defers with SetDeferredEval are computed
-// when the function runs; the memo caches of BOARD are left out.
+// when the function runs.
 
 use std::rc::Rc;
 
-use crate::geom::box2::Box2I;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
@@ -22,6 +21,7 @@ use super::super::layer::{Lset, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS, UNDEFI
 use super::super::pad::PadAttrib;
 use super::super::track::{Via, ViaType};
 use super::item::{find_by_uuid, ItemId};
+use super::memo::CourtyardSide;
 use super::resolver::object_of;
 use super::{ExprBoard, PcbContext, PcbExpr};
 
@@ -167,8 +167,7 @@ fn collides_with_courtyard(board: &ExprBoard, item: ItemId, layer: PcbLayerId, f
     courtyard.collide_shape(board.effective_shape(item, layer).as_ref(), 0, None, None)
 }
 
-/// `searchFootprintsNearItem`. `FOOTPRINT_COURTYARD_INDEX` holds the footprints with a courtyard, by the box of
-/// their courtyards; a scan of the footprints in board order with the same box test stands in for it.
+/// `searchFootprintsNearItem`.
 fn search_footprints_near_item(
     board: &ExprBoard,
     selector: &str,
@@ -185,28 +184,24 @@ fn search_footprints_near_item(
         "B" => return footprint_in(1).is_some_and(&mut test),
         _ => {}
     }
-    let item_box = board.bounding_box(item);
-    for footprint in 0..board.board.footprints.len() {
-        let mut reach = Box2I::default();
-        let mut has_courtyard = false;
-        for side in [F_CU, B_CU] {
-            let courtyard = board.courtyard(footprint, side);
-            if courtyard.outline_count() > 0 {
-                reach.merge(&courtyard.bbox(0));
-                has_courtyard = true;
-            }
-        }
-        if !has_courtyard || !reach.intersects(&item_box) {
-            continue;
-        }
+    let mut found = false;
+    board.query_courtyard_index(&board.bounding_box(item), |footprint| {
         if test_footprint_selector(board, footprint, selector) && test(footprint) {
-            return true;
+            found = true;
+            return false;
         }
-    }
-    false
+        true
+    });
+    found
 }
 
-fn courtyard_function(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &str, sides: fn(bool) -> &'static [PcbLayerId]) {
+fn courtyard_function(
+    ctx: &mut PcbContext,
+    vref: Option<&dyn VarRef<PcbExpr>>,
+    name: &str,
+    which: CourtyardSide,
+    sides: fn(bool) -> &'static [PcbLayerId],
+) {
     let Some(selector) = string_argument(ctx, &format!("Missing footprint argument (A, B, or reference designator) to {name}."))
     else {
         return;
@@ -216,23 +211,39 @@ fn courtyard_function(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         return;
     };
     let layer = ctx.env.layer;
+    let memoize = selector != "A" && selector != "B";
+    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    if memoize {
+        if let Some(&whole) = board.memo.borrow().courtyard_results[which as usize].get(&key) {
+            push_number(ctx, whole);
+            return;
+        }
+    }
     let result = search_footprints_near_item(board, &selector, ctx, item, |footprint| {
+        if let Some(&cached) = board.memo.borrow().courtyard[which as usize].get(&(footprint, item)) {
+            return cached;
+        }
         let flipped = board.board.footprints[footprint].is_flipped();
-        sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side))
+        let hit = sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side));
+        board.memo.borrow_mut().courtyard[which as usize].insert((footprint, item), hit);
+        hit
     });
+    if memoize {
+        board.memo.borrow_mut().courtyard_results[which as usize].insert(key, result);
+    }
     push_number(ctx, result);
 }
 
 fn intersects_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsCourtyard()", |_| &[F_CU, B_CU]);
+    courtyard_function(ctx, vref, "intersectsCourtyard()", CourtyardSide::Any, |_| &[F_CU, B_CU]);
 }
 
 fn intersects_front_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsFrontCourtyard()", |flipped| if flipped { &[B_CU] } else { &[F_CU] });
+    courtyard_function(ctx, vref, "intersectsFrontCourtyard()", CourtyardSide::Front, |flipped| if flipped { &[B_CU] } else { &[F_CU] });
 }
 
 fn intersects_back_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsBackCourtyard()", |flipped| if flipped { &[F_CU] } else { &[B_CU] });
+    courtyard_function(ctx, vref, "intersectsBackCourtyard()", CourtyardSide::Back, |flipped| if flipped { &[F_CU] } else { &[B_CU] });
 }
 
 /// `collidesWithArea`, with `area_layers` for the area's layer set as `SCOPED_LAYERSET` leaves it.
@@ -336,6 +347,14 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         return;
     };
     let layer = ctx.env.layer;
+    let memoize = selector != "A" && selector != "B";
+    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    if memoize {
+        if let Some(&whole) = board.memo.borrow().area_results.get(&key) {
+            push_number(ctx, whole);
+            return;
+        }
+    }
     let item_bbox = board.bounding_box(item);
     let mut result = false;
     for area in search_areas(board, &selector, ctx).into_iter().flatten() {
@@ -353,16 +372,32 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
             continue;
         }
         let test_layers = if layer != UNDEFINED_LAYER { Lset::of(&[layer]) } else { common };
+        let mut to_compute = Vec::new();
         let mut any = false;
         for test_layer in test_layers.ui_order() {
-            if collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout) {
-                any = true;
+            match board.memo.borrow().area.get(&(area, item, test_layer)) {
+                Some(true) => {
+                    any = true;
+                    break;
+                }
+                Some(false) => {}
+                None => to_compute.push(test_layer),
+            }
+        }
+        if !any {
+            for test_layer in to_compute {
+                let collides = collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout);
+                board.memo.borrow_mut().area.insert((area, item, test_layer), collides);
+                any |= collides;
             }
         }
         if any {
             result = true;
             break;
         }
+    }
+    if memoize {
+        board.memo.borrow_mut().area_results.insert(key, result);
     }
     push_number(ctx, result);
 }
@@ -405,6 +440,14 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         return;
     };
     let layer = ctx.env.layer;
+    let memoize = selector != "A" && selector != "B";
+    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    if memoize {
+        if let Some(&whole) = board.memo.borrow().enclosed_results.get(&key) {
+            push_number(ctx, whole);
+            return;
+        }
+    }
     let max_error = board.design.max_error;
     let item_bbox = board.bounding_box(item);
     let item_type = item.kicad_type(board.board);
@@ -418,6 +461,9 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         if !board.bounding_box(area).intersects(&item_bbox) {
             return false;
         }
+        if let Some(&cached) = board.memo.borrow().enclosed.get(&(area, item, layer)) {
+            return cached;
+        }
         let mut item_shape = ShapePolySet::new();
         match item {
             ItemId::Footprint(footprint) => {
@@ -428,13 +474,19 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
             _ if item_type == PCB_ZONE_T => item_shape = board.zone_outline(item).clone_drop_triangulation(),
             _ => board.transform_shape_to_polygon(item, &mut item_shape, layer, 0, max_error, ErrorLoc::Outside),
         }
-        if item_shape.is_empty() {
-            return false;
-        }
-        item_shape.clear_arcs();
-        item_shape.boolean_subtract(&board.zone_outline(area));
-        item_shape.is_empty()
+        let enclosed = if item_shape.is_empty() {
+            false
+        } else {
+            item_shape.clear_arcs();
+            item_shape.boolean_subtract(&board.zone_outline(area));
+            item_shape.is_empty()
+        };
+        board.memo.borrow_mut().enclosed.insert((area, item, layer), enclosed);
+        enclosed
     });
+    if memoize {
+        board.memo.borrow_mut().enclosed_results.insert(key, result);
+    }
     push_number(ctx, result);
 }
 

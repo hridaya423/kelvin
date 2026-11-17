@@ -25,6 +25,7 @@ pub const PCB_TABLECELL_T: i32 = 9;
 pub const PCB_TRACE_T: i32 = 10;
 pub const PCB_VIA_T: i32 = 11;
 pub const PCB_ARC_T: i32 = 12;
+pub const PCB_DIMENSION_T: i32 = 14;
 pub const PCB_BARCODE_T: i32 = 15;
 pub const PCB_DIM_ALIGNED_T: i32 = 16;
 pub const PCB_DIM_LEADER_T: i32 = 17;

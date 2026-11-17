@@ -3,6 +3,7 @@
 
 pub mod functions;
 pub mod item;
+pub mod memo;
 pub mod resolver;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use std::rc::Rc;
 
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
+use crate::geom::rtree::RTree;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::libeval::vm::{Context, EnvFamily, Resolver};
 
@@ -86,6 +88,8 @@ pub struct ExprBoard<'a> {
     pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
     pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
     pub(crate) net_ties: Vec<OnceCell<NetTieCache>>,
+    pub(crate) memo: RefCell<memo::FunctionMemo>,
+    pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -114,6 +118,8 @@ impl<'a> ExprBoard<'a> {
             deflated_outlines: RefCell::default(),
             zone_fills: RefCell::default(),
             net_ties: board.footprints.iter().map(|_| OnceCell::new()).collect(),
+            memo: RefCell::default(),
+            courtyard_index: OnceCell::new(),
         }
     }
 

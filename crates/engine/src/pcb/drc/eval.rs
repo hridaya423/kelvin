@@ -25,7 +25,7 @@ use super::engine::{Constraint, DrcEngine, EngineConstraint};
 use super::item_props::*;
 
 /// `MAXIMUM_CLEARANCE`.
-fn maximum_clearance() -> i32 {
+pub(crate) fn maximum_clearance() -> i32 {
     mm_to_iu(500.0)
 }
 

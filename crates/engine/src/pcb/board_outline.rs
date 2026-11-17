@@ -351,7 +351,7 @@ fn report_gap(
     let effective_b = ShapeCompound::from_shapes(shapes[shape_b].make_effective_shapes(false, false, error_max));
     let (mut pt_a, mut pt_b) = (V2::ZERO, V2::ZERO);
     let point = if ShapeRef::Compound(&effective_a).nearest_points(&ShapeRef::Compound(&effective_b), &mut pt_a, &mut pt_b) {
-        (pt_a + pt_b) / 2
+        (pt_a + pt_b) / 2.0
     } else {
         pt
     };

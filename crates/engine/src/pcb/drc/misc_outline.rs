@@ -20,7 +20,7 @@ const DEFAULT_CHAINING_EPSILON_MM: f64 = 0.01;
 
 /// The Edge.Cuts shapes that `PCB_TYPE_COLLECTOR` collects for `PCB_SHAPE_T`: the footprints' shapes, then the
 /// board's.
-fn edge_shapes(run: &DrcRun) -> Vec<(ItemId, &EdaShape)> {
+fn edge_shapes<'a>(run: &DrcRun<'a>) -> Vec<(ItemId, &'a EdaShape)> {
     let pcb = run.board.board;
     let mut shapes = Vec::new();
     for (f, footprint) in pcb.footprints.iter().enumerate() {
@@ -57,7 +57,7 @@ fn find_closest_outline_gap(shapes: &[(ItemId, &EdaShape)], max_error: i32) -> O
             if ShapeRef::Compound(&shape_a).nearest_points(&ShapeRef::Compound(&shape_b), &mut pt_a, &mut pt_b) {
                 let dist = (pt_a - pt_b).euclidean_norm();
                 if best.is_none_or(|(_, _, _, best_dist)| dist < best_dist) {
-                    best = Some((ii, jj, (pt_a + pt_b) / 2, dist));
+                    best = Some((ii, jj, (pt_a + pt_b) / 2.0, dist));
                 }
             }
         }
@@ -103,7 +103,7 @@ fn outline_marker(run: &DrcRun, shapes: &[(ItemId, &EdaShape)], error: OutlineEr
             let (mut pt_a, mut pt_b) = (V2::ZERO, V2::ZERO);
             if ShapeRef::Compound(&shape_a).nearest_points(&ShapeRef::Compound(&shape_b), &mut pt_a, &mut pt_b) {
                 gap = (pt_a - pt_b).euclidean_norm();
-                marker_pos = (pt_a + pt_b) / 2;
+                marker_pos = (pt_a + pt_b) / 2.0;
                 used_gap = true;
             }
         }

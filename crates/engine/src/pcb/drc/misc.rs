@@ -10,7 +10,7 @@ use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TARGET_T,
     PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
-use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use super::super::layer::{Lset, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::text_polygons::shown_text;
 use super::code::DrcCode;

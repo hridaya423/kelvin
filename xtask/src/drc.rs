@@ -15,6 +15,10 @@ const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parit
 /// The types whose item order KiCad takes from a hash set of item pointers.
 const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 
+/// The types whose items KiCad picks from equal-length paths in a graph that its thread pool builds: two runs of
+/// kicad-cli on one board can name different items. The gate compares the number of items only.
+const RACE_CHOSEN_ITEMS: [&str; 1] = ["creepage"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -44,6 +48,9 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
         .collect();
     if HASH_ORDERED_ITEMS.contains(&ty.as_str()) {
         items.sort_by_key(Value::to_string);
+    }
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) {
+        items = vec![Value::from(items.len())];
     }
     let key = serde_json::json!([
         ty,

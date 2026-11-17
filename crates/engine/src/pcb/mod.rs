@@ -8,6 +8,7 @@ pub mod dimension;
 pub mod embedded;
 pub mod export;
 pub mod footprint;
+pub mod footprint_flip;
 pub mod footprint_query;
 pub mod footprint_variant;
 pub mod generator;

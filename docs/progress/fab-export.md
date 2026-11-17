@@ -83,5 +83,9 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   boxes from font metrics. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
   (`pad_geom.rs`, `shape_geom.rs`, `track_geom.rs`); reuse them after that branch merges, do not copy them.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
+- `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
+  with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →
+  `set_arc_geometry` → `arc_mid`, on a near-degenerate `gr_arc`. That is pcb-io parser code, outside this stream.
+  The corpus files were rewritten on 2026-11-16 at 23:13, after the baseline numbers were taken.
 
 ## Gate log

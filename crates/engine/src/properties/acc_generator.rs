@@ -53,11 +53,12 @@ pub fn tuning_pattern(name: &str) -> Option<Accessor> {
         "Layer" => read_write(
             |cx, i| Ok(Value::Enum(cx.generator.track.map_or(generator_of(i).layer, |t| t.layer).0)),
             |cx, i, v| {
+                let layer = PcbLayerId(int(v));
                 match i {
-                    ItemMut::TuningPattern(g) => g.layer = PcbLayerId(int(v)),
+                    ItemMut::TuningPattern(g) => g.layer = layer,
                     _ => wrong_item(),
                 }
-                cx.emit(Effect::MemberLayer(PcbLayerId(int(v))))
+                cx.emit(Effect::MemberLayer(layer))
             },
         ),
         "Width" => read_write(

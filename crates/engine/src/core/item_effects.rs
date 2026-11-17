@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::kiid::Kiid;
 use crate::pcb::track::BoardTrack;
 use crate::properties::effects::{self, Effect, LabelOrigin};
+use crate::sch::Schematic;
 use crate::sch::screen::{SchItem, Screen};
 
 use super::commit::Commit;
@@ -27,25 +28,24 @@ fn apply_label_shapes(commit: &mut Commit, doc: DocId, effects: &[Effect]) -> Re
     let mut copies: BTreeMap<usize, Screen> = BTreeMap::new();
     {
         let schematic = commit.design().schematic();
-        let mut copy = |index: usize| -> &mut Screen { copies.entry(index).or_insert_with(|| schematic.screens[index].screen.clone()) };
         for effect in effects {
             let Effect::LabelShape { text, shape, origin } = effect else { continue };
             match origin {
                 LabelOrigin::HierLabel => {
-                    effects::set_hier_labels(copy(own), text, *shape);
+                    effects::set_hier_labels(copy_of(&mut copies, schematic, own), text, *shape);
                     for (parent, loaded) in schematic.screens.iter().enumerate() {
                         for (sheet, &child) in loaded.screen.sheets().zip(&schematic.sheet_screens[parent]) {
                             if child == own {
-                                effects::set_sheet_pins(copy(parent), text, *shape, |id| *id == sheet.uuid);
+                                effects::set_sheet_pins(copy_of(&mut copies, schematic, parent), text, *shape, |id| *id == sheet.uuid);
                             }
                         }
                     }
                 }
                 LabelOrigin::SheetPin(Some(sheet)) => {
-                    effects::set_sheet_pins(copy(own), text, *shape, |id| id == sheet);
+                    effects::set_sheet_pins(copy_of(&mut copies, schematic, own), text, *shape, |id| id == sheet);
                     let child = schematic.screens[own].screen.sheets().zip(&schematic.sheet_screens[own]).find(|(found, _)| found.uuid == *sheet).map(|(_, &child)| child);
                     if let Some(child) = child {
-                        effects::set_hier_labels(copy(child), text, *shape);
+                        effects::set_hier_labels(copy_of(&mut copies, schematic, child), text, *shape);
                     }
                 }
                 LabelOrigin::SheetPin(None) => {}
@@ -66,6 +66,10 @@ fn apply_label_shapes(commit: &mut Commit, doc: DocId, effects: &[Effect]) -> Re
         }
     }
     Ok(())
+}
+
+fn copy_of<'a>(copies: &'a mut BTreeMap<usize, Screen>, schematic: &Schematic, index: usize) -> &'a mut Screen {
+    copies.entry(index).or_insert_with(|| schematic.screens[index].screen.clone())
 }
 
 fn apply_members(commit: &mut Commit, holder: Kiid, effects: &[Effect]) -> Result<(), CommandError> {

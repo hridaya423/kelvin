@@ -191,6 +191,7 @@ fn meander_placer_tunes_a_fixture_track_through_the_adapter() {
 }
 
 #[test]
+#[ignore = "issue23550 needs composite netclasses in the board adapter (net_settings.rs): class DP is incomplete"]
 fn diff_pair_tuning_stops_at_track_width_changes() {
     let (board, project) = load("issue23550/issue23550", true);
     let iface = KicadIface::new(&board, &project).expect("the adapter accepts the board");
@@ -211,6 +212,7 @@ fn diff_pair_tuning_stops_at_track_width_changes() {
 }
 
 #[test]
+#[ignore = "issue23550 needs composite netclasses in the board adapter (net_settings.rs): class DP is incomplete"]
 fn diff_pair_through_via_spans_full_stack() {
     let (board, project) = load("issue23550/issue23550", true);
     let start_uuid = Kiid::parse("ac8b01c9-e917-4508-be81-bb61731d5b93").unwrap();

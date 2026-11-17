@@ -2,15 +2,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_circle::ShapeCircle;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::libeval::drc_rule::{ConstraintOption, DrcConstraintType, Severity};
-use crate::router::pns_kicad_iface::{length_calculation_item, tuning_board_items};
+use crate::properties::ItemRef;
+use crate::router::pns_kicad_iface::length_calculation_item;
+use crate::router::pns_topology_dp::TuningBoardItems;
 
+use super::super::board_connected_item::ItemRef as CnItemRef;
 use super::super::expr::item::ItemId;
 use super::super::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
 use super::super::layer::Lset;
 use super::super::length_delay::length_delay_calculation::{LengthDelayDomainOpt, LengthDelayLayerOpt, PathOptimisations};
-use super::super::length_delay::length_delay_calculation_item::ItemType;
+use super::super::length_delay::length_delay_calculation_item::{ItemType, LengthPad, LengthVia};
+use super::super::track::Via;
+use super::geometry::flash_layer;
 use super::code::DrcCode;
 use super::describe::item_position;
 use super::dp_suffix::match_dp_suffix;
@@ -35,6 +43,71 @@ fn file_order(item: &ItemId) -> (u8, u32, u32) {
         ItemId::Track(index) => (1, index, 0),
         _ => (2, 0, 0),
     }
+}
+
+/// The `PAD` that a `LENGTH_DELAY_CALCULATION_ITEM` reads: `GetEffectivePolygon( layer, ERROR_INSIDE )` on each
+/// enabled copper layer and the layers it flashes.
+fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
+    let pcb = run.board.board;
+    let fp = &pcb.footprints[footprint as usize];
+    let data = &fp.pads[pad as usize];
+    let item = ItemId::Pad { footprint, pad };
+    let copper = pcb.enabled_layers.cu_stack();
+    let polygon = |layer| {
+        let mut poly = ShapePolySet::new();
+        data.transform_shape_to_polygon(&mut poly, layer, 0, run.board.design.max_error, ErrorLoc::Inside);
+        poly
+    };
+    LengthPad {
+        position: data.pos,
+        effective_polygons: copper.iter().map(|&layer| (layer, polygon(layer))).collect(),
+        flashed_layers: Lset::of(&copper.iter().copied().filter(|&layer| flash_layer(run.board, item, layer)).collect::<Vec<_>>()),
+        layer_set: data.padstack.layer_set,
+        attribute: data.attribute,
+        footprint_layer: fp.layer,
+        pad_to_die_length: data.pad_to_die_length,
+        pad_to_die_delay: data.pad_to_die_delay,
+    }
+}
+
+/// The `PCB_VIA` that a `LENGTH_DELAY_CALCULATION_ITEM` reads, with the first pad connected to it.
+fn length_via(run: &DrcRun, index: u32, via: &Via) -> LengthVia {
+    let pcb = run.board.board;
+    let connected_pad = run.board.connectivity.connected_pads(CnItemRef::Track(index)).into_iter().find_map(|pad| match pad {
+        CnItemRef::Pad { footprint, pad } => Some(length_pad(run, footprint, pad)),
+        _ => None,
+    });
+    let (start, end) = (via.padstack.drill.start, via.padstack.drill.end);
+    let copper = via.layer_set(pcb.copper_layer_count, false, false).cu_stack();
+    LengthVia {
+        position: via.pos,
+        layer: start,
+        start_layer: start,
+        end_layer: end,
+        top_layer: start,
+        bottom_layer: end,
+        flashed_shapes: copper.into_iter().map(|layer| (layer, ShapeCircle::new(via.pos, via.width(layer) / 2))).collect(),
+        unique_layer_widths: via.padstack.unique_layers().into_iter().map(|layer| via.width(layer)).collect(),
+        connected_pad,
+    }
+}
+
+/// The length records of the pads and vias that a length rule matches.
+fn length_records(run: &DrcRun, item_sets: &BTreeMap<usize, BTreeSet<ItemId>>) -> TuningBoardItems {
+    let pcb = run.board.board;
+    let mut records = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };
+    for &item in item_sets.values().flatten() {
+        match (item, item.view(pcb)) {
+            (ItemId::Pad { footprint, pad }, ItemRef::Pad(data)) => {
+                records.pads.entry(data.uuid).or_insert_with(|| length_pad(run, footprint, pad));
+            }
+            (ItemId::Track(index), ItemRef::Via(via)) => {
+                records.vias.entry(via.uuid).or_insert_with(|| length_via(run, index, via));
+            }
+            _ => {}
+        }
+    }
+    records
 }
 
 /// `DRC_RULE::FindConstraint` as a `DRC_CONSTRAINT` whose parent is the rule.
@@ -190,7 +263,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
-    let tuning_items = tuning_board_items(pcb, Some(run.board.connectivity), run.board.design.max_error);
+    let tuning_items = length_records(run, &item_sets);
     let calc = &run.state.length_calculation;
     let optimisations = PathOptimisations { optimise_vias: true, merge_tracks: true, optimise_traces_in_pads: true, infer_via_in_pad: false };
     let mut matches: BTreeMap<usize, Vec<Connection>> = BTreeMap::new();

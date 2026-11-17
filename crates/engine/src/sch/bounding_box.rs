@@ -39,6 +39,8 @@ pub struct DrawingSettings {
     pub label_size_ratio: f64,
     pub junction_size_choice: usize,
     pub intersheets_ref_show: bool,
+    /// The project's field name templates (`TEMPLATES`), each name with its visibility.
+    pub template_field_names: Vec<(String, bool)>,
     pub max_error: i32,
     pub wire_width: i32,
     pub bus_width: i32,
@@ -53,6 +55,7 @@ impl Default for DrawingSettings {
             label_size_ratio: 0.375,
             junction_size_choice: 3,
             intersheets_ref_show: false,
+            template_field_names: Vec::new(),
             max_error: 200,
             wire_width: mils_to_iu(6.0),
             bus_width: mils_to_iu(12.0),

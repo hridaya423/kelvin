@@ -22,6 +22,16 @@ pub enum ArgKind {
     Anchors,
     /// An angle in degrees: 0, 90, 180 or 270.
     Angle,
+    /// A list of objects `{ "reference", "field", "value" }`, each a string.
+    FieldEdits,
+}
+
+/// One edit of the symbol fields table: the value of one field of the symbols with one reference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldEdit {
+    pub reference: String,
+    pub field: String,
+    pub value: String,
 }
 
 /// Where a command puts or connects something: a point, or a pin of a symbol.
@@ -72,6 +82,7 @@ enum ArgValue {
     Points(Vec<[i64; 2]>),
     Anchor(Anchor),
     Anchors(Vec<Anchor>),
+    FieldEdits(Vec<FieldEdit>),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -224,6 +235,22 @@ impl Args {
             other => panic!("argument `{name}` is {other:?}, not a list of anchors"),
         }
     }
+
+    pub fn field_edits(&self, name: &str) -> &[FieldEdit] {
+        match self.get(name) {
+            Some(ArgValue::FieldEdits(edits)) => edits,
+            other => panic!("argument `{name}` is {other:?}, not a list of field edits"),
+        }
+    }
+}
+
+fn parse_field_edit(value: &Value) -> Result<FieldEdit, String> {
+    let object = value.as_object().ok_or_else(|| format!("expected an object with reference, field, and value, found {value}"))?;
+    if let Some(unknown) = object.keys().find(|key| !matches!(key.as_str(), "reference" | "field" | "value")) {
+        return Err(format!("a field edit has no member {unknown:?}"));
+    }
+    let text = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("a field edit needs the string {key:?}"));
+    Ok(FieldEdit { reference: text("reference")?, field: text("field")?, value: text("value")? })
 }
 
 fn parse_point(value: &Value) -> Result<[i64; 2], String> {
@@ -288,6 +315,10 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             angle @ (0 | 90 | 180 | 270) => Ok(ArgValue::Integer(angle)),
             other => Err(format!("{other} is not one of 0, 90, 180, 270")),
         },
+        ArgKind::FieldEdits => {
+            let list = value.as_array().filter(|list| !list.is_empty()).ok_or_else(|| format!("expected a list of field edits, found {value}"))?;
+            list.iter().map(parse_field_edit).collect::<Result<_, _>>().map(ArgValue::FieldEdits)
+        }
     }
 }
 
@@ -307,6 +338,16 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Anchor => anchor_schema(),
             ArgKind::Anchors => json!({ "type": "array", "items": anchor_schema(), "minItems": 1 }),
             ArgKind::Angle => json!({ "type": "integer", "enum": [0, 90, 180, 270] }),
+            ArgKind::FieldEdits => json!({
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "properties": { "reference": { "type": "string" }, "field": { "type": "string" }, "value": { "type": "string" } },
+                    "required": ["reference", "field", "value"],
+                    "additionalProperties": false
+                }
+            }),
         };
         property["description"] = json!(def.description);
         if let Some(default) = def.default {

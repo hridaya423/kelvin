@@ -264,7 +264,15 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(19) {
+    let calls = match below(20) {
+        19 => {
+            let table = engine.query("symbol.fields", &json!({})).ok()?;
+            let rows = table["rows"].as_array().filter(|rows| !rows.is_empty())?;
+            let reference = rows[below(rows.len())]["reference"].clone();
+            let field = ["Value", "Footprint", "Datasheet", "MPN", "${DNP}", "${EXCLUDE_FROM_BOM}"][below(6)];
+            let value = ["FUZZ", "", "1", "0"][below(4)];
+            vec![call("symbol.set_fields", json!({ "edits": [{ "reference": reference, "field": field, "value": value }] }))]
+        }
         18 if below(2) == 0 => {
             let h_justify = ["left", "center", "right"][below(3)];
             let v_justify = ["top", "center", "bottom"][below(3)];

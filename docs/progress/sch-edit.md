@@ -29,7 +29,7 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `core/sch_edit.rs`: `item.rotate` and `item.mirror` (`SCH_EDIT_TOOL::Rotate` and `Mirror`): the single-item rules (anchor of a connectable item, text in place, sheet pin about its sheet, group and table re-centred on the half grid, sheet about the half-grid centre of its body), several items about the half-grid point of `SELECTION::GetCenter`, autoplace of symbols whose fields are autoplaced, no-connect flags that follow their sheet pins, then `TrimOverLappingWires`, `AddJunctionsIfNeeded`, `CleanUp`. `ids` may name sheet pins.
 - `Design` holds the drawing settings and the project's text variables; `Engine::open` reads both.
 - Ported tests: `test_ee_item.cpp` `Rotate`, `RotateTextRoundTrip`, `MirrorHorizontally`, `MirrorVertically` (5 tests in `sch/transform/tests.rs`; the sheet-pin case is its own test).
-- core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `schematic.annotate`, `annotation.clear`, `item.set_attribute`, `field.set`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `sheet.cleanup_pins`, `label.convert`, `item.align`, `item.swap`, `item.repeat`, `line.add`, `bus_entry.add`, `text.add`, `text_box.add`, `shape.add`. `xtask/src/core.rs` has a three-line hook.
+- core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `schematic.annotate`, `annotation.clear`, `item.set_attribute`, `field.set`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `sheet.cleanup_pins`, `label.convert`, `item.align`, `item.swap`, `item.repeat`, `line.add`, `bus_entry.add`, `text.add`, `text_box.add`, `shape.add`, `symbol.set_fields`. `xtask/src/core.rs` has a three-line hook.
 - `symbol.place` and `label.add` autoplace the new item's fields (`AutoplaceFields( screen, AUTOPLACE_AUTO )`, as `PlaceSymbol` and `TwoClickPlace` do). A global label's intersheet-references field now gets its place.
 - `sch/eeschema_helpers.rs::loaded_from` runs `LoadSchematic`'s fix-ups on a schematic in memory, and `sch/netlist::export_loaded` writes its netlist. The oracle uses both for the netlist of the edited document.
 - `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted, and a different one keeps the port's netlist as `kelvin.net` beside KiCad's `kicad.net`. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
@@ -46,11 +46,12 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `schematic.annotate` is the new name of `annotate`: the registry test requires `noun.verb`, and it failed before the rename.
 - `core/sch_grid.rs`: the query `grid.snap` (`EE_GRID_HELPER::BestSnapAnchor` with `computeAnchors` without text, `nearestAnchor`, `GRID_HELPER::Align` and `computeNearest`, for a view that shows every item, with the grid origin at zero and no construction lines). Arguments: `document`, `at`, `grid` (connectable, wires, text, graphics), `snap_to_grid`. It returns the point, the grid size, `grid`, `anchor`, or `none`, and the anchor's item. With grid snapping on, the grid point always wins, because it lies within 50·√2/2 mils and the snap distance is 55·√2 mils. `GetGridSize`, `GetItemGrid`, and `Align` moved here from `sch_align.rs`, which imports them.
 - `sheet.add` and `item.add` give the symbols below a new sheet instances on its new sheet paths (`AddNewSymbolInstances`; see the decision on `item.add` of a sheet copy).
+- `core/sch_fields.rs` (item 8 of the brief): `symbol.set_fields` (`FIELDS_EDITOR_GRID_DATA_MODEL::SetValue` and `ApplyData` without a variant: the edits of a reference reach every unit on every sheet path, the storage of a symbol is shared across its paths, the fields apply in name order as the `std::map` store holds them; attributes `${DNP}` and the four exclusions; a new field at the symbol's position with the reference's angle and the template's visibility; a private field becomes public with a value; `ConvertRefsToKIIDs`) and the query `symbol.fields` (one row for each unit on each sheet path, from `GetSymbols( SYMBOL_FILTER_NON_POWER )`). `DrawingSettings` holds the project's field name templates (`drawing.field_names`, `TEMPLATES::AddTemplateFieldName`). The argument kind `FieldEdits` (`core/args.rs`) holds the edits. The command refuses the reference and other generated names, where the table ignores them, and an unknown reference. core-fuzz and the oracle call it through `fuzz_calls`.
 - Ported tests: `test_junction_helpers.cpp` (16 cases in `sch/wires/tests.rs`), `test_junction_place.cpp` (`CrossingSegmentsKeepJunction` in `core/sch_wire/tests.rs`), and a pin test there for the wire merge of `DeleteJunction`.
 
 ## Command table
 
-Counts on 2026-11-17: 32 commands edit a schematic (4 generic commands of engine-core, 28 of this stream). They bind 49 of the 226 actions of `docs/parity/03-actions-sch.md`: 27 of the 47 sch-edit rows and 22 of the 97 unassigned rows. 177 actions have no command; the reasons follow the table.
+Counts on 2026-11-17: 33 commands edit a schematic (4 generic commands of engine-core, 29 of this stream). They bind 50 of the 226 actions of `docs/parity/03-actions-sch.md`: 28 of the 47 sch-edit rows and 22 of the 97 unassigned rows. 176 actions have no command; the reasons follow the table.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -86,10 +87,11 @@ Counts on 2026-11-17: 32 commands edit a schematic (4 generic commands of engine
 | `item.swap` | core/sch_swap.rs | `eeschema.InteractiveEdit.swap` |
 | `item.repeat` | core/sch_repeat.rs | `eeschema.InteractiveEdit.repeatDrawItem` (items other than symbols, sheets, tables, and groups; the items are named, where KiCad keeps the last drawn ones) |
 | `label.convert` | core/sch_label.rs | `eeschema.InteractiveEdit.toLabel`, `toCLabel`, `toHLabel`, `toGLabel` (labels only; texts and text boxes are not converted) |
+| `symbol.set_fields` | core/sch_fields.rs | `eeschema.EditorControl.editSymbolFields` (cell edits of the table's rows by reference; column add, rename, and remove, variants, and the BOM export are not ported) |
 
-The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, and `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move.
+The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, and `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping.
 
-The 20 actions of the sch-edit rows without a command, with the reason:
+The 19 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
@@ -98,7 +100,6 @@ The 20 actions of the sch-edit rows without a command, with the reason:
 | `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
 | `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
-| `eeschema.EditorControl.editSymbolFields` | Not ported yet: `fields_data_model.cpp` (item 8 of the brief). |
 | `eeschema.EditorControl.incrementAnnotations` | Not ported yet. |
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
 | `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
@@ -142,6 +143,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 | `SCH_EDIT_TOOL::RepeatDrawItem` | `item.repeat` with the ids of the last drawn items, `dx`, `dy`, and `increment` from the user settings | Not needed. |
 | `SCH_EDIT_TOOL::ChangeTextType`, `EditPageNumber`, `CleanupSheetPins` | `label.convert` with `ids`, `kind`; `sheet.set_page_number` with `id`, `page`; `sheet.cleanup_pins` with `id` after the question | Not needed. |
 | `DIALOG_ANNOTATE` | `schematic.annotate` with the dialog's options; `annotation.clear` for the clear button; the query `annotation.check` for the message list | Not needed. |
+| `DIALOG_SYMBOL_FIELDS_TABLE` | The query `symbol.fields` fills the grid; the dialog groups its rows; OK sends one `symbol.set_fields` with an edit for each changed cell and each reference of the cell's row | Not needed. |
 | `SCH_MOVE_TOOL` (move) | `item.move` with `ids`, `dx`, `dy` when the move ends | The moved items at the cursor offset. Drag is not ported. |
 
 ## Gate numbers

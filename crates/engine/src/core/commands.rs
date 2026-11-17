@@ -7,8 +7,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::{
-    CommandError, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_item, sch_label, sch_properties, sch_repeat,
-    sch_sheet, sch_swap, sch_symbol,
+    CommandError, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_item, sch_label, sch_properties,
+    sch_repeat, sch_sheet, sch_swap, sch_symbol,
 };
 
 pub struct CommandDef {
@@ -101,6 +101,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_repeat::ITEM_REPEAT,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,
+    sch_fields::SYMBOL_SET_FIELDS,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

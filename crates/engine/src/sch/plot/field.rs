@@ -83,10 +83,7 @@ pub fn plot_field(
     dimmed: bool,
     ctx: &PlotContext,
 ) {
-    let text = match owner {
-        FieldOwner::LibSymbol(_) => field.text.text.clone(),
-        _ => ctx.field_shown_text(field, owner, true, 0),
-    };
+    let text = ctx.field_shown_text(field, owner, true, 0);
     plot_field_text(plotter, field, &text, owner, background, transform, offset, dimmed, ctx);
 }
 

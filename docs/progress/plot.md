@@ -229,5 +229,40 @@ FreeType runs the TrueType interpreter (v40 by default: vertical moves only) at 
 (1/64 pt) and 1152 dpi, that is 358 ppem after the integer-ppem rounding that the port already does. One pixel is 1/358
 em: 10 to 20 µm at the cm5 text sizes, which matches the residual (largest 0.0135 mm). The text boxes that the R-tree and
 the layout use come from the ascender, descender and HarfBuzz advances, not from the hinted outline, so hinting cannot
-change the item order. The font stream reached the same cause (`docs/progress/font.md` on the board-plot branch). Next
-step: hint with `skrifa` (`Engine::Interpreter`, smooth normal target) and measure.
+change the item order. The font stream reached the same cause (`docs/progress/font.md` on the board-plot branch).
+
+Done (ffcb66f): `font/outline.rs` draws glyphs with `skrifa` 0.44 (already in `Cargo.lock` through Rune; MIT or
+Apache-2.0) and `HintingOptions::default()` (`AutoFallback`, smooth normal), which runs the TrueType interpreter for a
+hinted font and the autohinter for a font without instructions, as FreeType does. The size is the `ppem` of the char size
+(`FT_Set_Char_Size` at 1152 dpi), and skrifa rounds it for `FORCE_INTEGER_PPEM` as FreeType does. One `HintingInstance`
+per face and size (normal and super/subscript) is cached in the font. Outline residual on the cm5 pages after it: 0.
+
+### The cm5 item order (01b3e59)
+
+Cause: `SCH_IO_KICAD_SEXPR_PARSER` keeps a text's face name unresolved (`SetUnresolvedFontName`), so `Append` inserts
+every item into the R-tree with a box measured in the default stroke font. At the end of `ParseSchematic`,
+`FixupEmbeddedData` resolves the names (`ResolveFont`, which clears the box cache) and calls `Update( item )` in
+`Items()` order for each item whose own text, or a child text (symbol and label fields, sheet fields and pins, table
+cells), names a font. Remove and re-insert at the new box changes the tree shape. Kelvin measured with the resolved font
+from the first insert, so its tree differed on the cm5 sheets, which use "Avenir Black". `ScreenTree::at_load` now
+inserts the parsed form (font names cleared), runs the first `UpdateLocalLibSymbolLinks`, then the `FixupEmbeddedData`
+re-inserts, then the second link and `UpdateAllScreenReferences`. Library symbols resolve their fonts in
+`parseLibSymbol`, so the link step that runs before the fix-up sees parsed fields only on the schematic symbol.
+
+### Demo gates after the order fix and hinting (build of 61331ca)
+
+`plot-compare <format> nosheet demos`:
+
+| Format | Equal | Pixels | Outline | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SVG | 132 | 20 | 0 | - | 0 | 0 | 0 |
+| PS | 152 | - | - | - | 0 | 0 | 0 |
+| DXF | 152 | - | - | - | 0 | 0 | 0 |
+| PDF | 32 | - | - | 0 | - | - | 2 |
+
+PDF: the intersheet-reference menus and the outline group action (214ae2c) closed 13 `Streams` files. The `Streams` file
+`generic_opamp_bip.pdf` was a harness fault: the gate ran the xtask binary directly, without the `KICAD_CLI` that
+`.cargo/config.toml` sets, so `stock_data_dir()` found no stock directory and `${KICAD7_SYMBOL_DIR}` stayed unexpanded.
+`tools/gate.sh` now exports the `[env]` values. The 2 `Different` files: `CM5_MINIMA_3.pdf` (KiCad embeds the outline
+font, see "Not ported") and `vme-wren.pdf` (KiCad writes heap bytes into the stroke-font `ToUnicode` streams, see "Kept
+KiCad bugs").

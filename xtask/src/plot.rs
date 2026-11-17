@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 const ORACLE: &str = "D:/kelvin/oracle/plot";
 const ROOTS: &str = "D:/kelvin/oracle/plot_roots.txt";
+const SYM_LIBS: &str = "D:/kelvin/oracle/sym_libs.txt";
 const REF: &str = "D:/kelvin/ref/kicad";
 const OUT: &str = "D:/kelvin/plot-out";
 
@@ -402,31 +403,92 @@ pub fn compare(args: &[&str]) -> ExitCode {
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
             continue;
         }
-        let theirs = files_in(&oracle, format);
-        let ours = files_in(&out, format);
-        for name in &theirs {
-            let (class, detail) = if ours.contains(name) {
-                compare_file(&out.join(name), &oracle.join(name), format)
-            } else {
-                (Class::Missing, String::new())
-            };
-            *tally.entry(class).or_default() += 1;
-            if class != Class::Equal {
-                reports.push(format!("{class:?} {rel} {name}: {detail}"));
-            }
-        }
-        for name in ours.iter().filter(|name| !theirs.contains(name)) {
-            *tally.entry(Class::Extra).or_default() += 1;
-            reports.push(format!("Extra {rel} {name}"));
+        compare_dirs(&out, &oracle, format, rel, &mut tally, &mut reports);
+    }
+    report(&format!("plot-compare {format} {variant}"), roots_run, kicad_failed, kelvin_failed, &tally, &reports)
+}
+
+fn compare_dirs(out: &Path, oracle: &Path, format: &str, rel: &str, tally: &mut BTreeMap<Class, usize>, reports: &mut Vec<String>) {
+    let theirs = files_in(oracle, format);
+    let ours = files_in(out, format);
+    for name in &theirs {
+        let (class, detail) = if ours.contains(name) {
+            compare_file(&out.join(name), &oracle.join(name), format)
+        } else {
+            (Class::Missing, String::new())
+        };
+        *tally.entry(class).or_default() += 1;
+        if class != Class::Equal {
+            reports.push(format!("{class:?} {rel} {name}: {detail}"));
         }
     }
-    for report in &reports {
+    for name in ours.iter().filter(|name| !theirs.contains(name)) {
+        *tally.entry(Class::Extra).or_default() += 1;
+        reports.push(format!("Extra {rel} {name}"));
+    }
+}
+
+fn report(title: &str, runs: usize, kicad_failed: usize, kelvin_failed: usize, tally: &BTreeMap<Class, usize>, reports: &[String]) -> ExitCode {
+    for report in reports {
         println!("{report}");
     }
-    println!("plot-compare {format} {variant}: {roots_run} roots, {kicad_failed} KiCad failed, {kelvin_failed} Kelvin failed");
-    for (class, count) in &tally {
+    println!("{title}: {runs} roots, {kicad_failed} KiCad failed, {kelvin_failed} Kelvin failed");
+    for (class, count) in tally {
         println!("  {class:?}: {count}");
     }
     let clean = tally.keys().all(|class| *class == Class::Equal) && kelvin_failed == 0;
     if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn sym_variant_args(variant: &str) -> Vec<String> {
+    match variant {
+        "hidden" => vec!["--include-hidden-pins".into(), "--include-hidden-fields".into()],
+        "bw" => vec!["--black-and-white".into()],
+        "classic" => vec!["--theme".into(), "_builtin_classic".into()],
+        _ => Vec::new(),
+    }
+}
+
+/// `cargo xtask sym-compare [variant] [filter]`: export every corpus symbol library that the oracle holds with
+/// `sym export svg` and compare. The oracle of `<dir>/<lib>.kicad_sym` is `<ORACLE>/sym-<variant>/<dir>/<lib>`.
+pub fn sym_compare(args: &[&str]) -> ExitCode {
+    let variant = args.first().copied().unwrap_or("default");
+    let filter = args.get(1).copied();
+    let libs = fs::read_to_string(SYM_LIBS).unwrap_or_default();
+    let mut tally: BTreeMap<Class, usize> = BTreeMap::new();
+    let (mut kicad_failed, mut kelvin_failed, mut runs) = (0, 0, 0);
+    let mut reports = Vec::new();
+    for rel in libs.lines().filter(|line| !line.is_empty()) {
+        if filter.is_some_and(|filter| !rel.starts_with(filter)) {
+            continue;
+        }
+        let stem = Path::new(rel).with_extension("");
+        let oracle = Path::new(ORACLE).join(format!("sym-{variant}")).join(&stem);
+        if !oracle.join(".done").exists() {
+            continue;
+        }
+        runs += 1;
+        let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
+        if status.trim() != "0" {
+            kicad_failed += 1;
+            reports.push(format!("KICAD FAILED {rel}: exit {}", status.trim()));
+            continue;
+        }
+        let out = Path::new(OUT).join(format!("sym-{variant}")).join(&stem);
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::create_dir_all(&out);
+        let mut argv: Vec<String> = vec!["kelvin".into(), "sym".into(), "export".into(), "svg".into()];
+        argv.extend(sym_variant_args(variant));
+        argv.push("-o".into());
+        argv.push(out.to_string_lossy().into_owned());
+        argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
+        let outcome = kelvin_cli::cli::execute(&argv);
+        if outcome.code != 0 {
+            kelvin_failed += 1;
+            reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
+            continue;
+        }
+        compare_dirs(&out, &oracle, "svg", rel, &mut tally, &mut reports);
+    }
+    report(&format!("sym-compare {variant}"), runs, kicad_failed, kelvin_failed, &tally, &reports)
 }

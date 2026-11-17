@@ -11,6 +11,7 @@ pub(crate) mod pin;
 pub(crate) mod resolve;
 pub(crate) mod shape;
 pub(crate) mod sheet;
+pub mod sym_export;
 mod symbol;
 mod text;
 
@@ -38,7 +39,7 @@ pub use resolve::ProjectInfo;
 pub(crate) const MILS: i32 = 254;
 pub(super) const DEFAULT_LINE_WIDTH_MILS: i32 = 6;
 const DEFAULT_TEXT_SIZE: i32 = 50;
-const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
+pub(crate) const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
 const DEFAULT_LABEL_SIZE_RATIO: f64 = 0.375;
 const JUNCTION_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 const HOPOVER_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];

@@ -91,7 +91,7 @@ fn load_drawing_sheet(path: &Path) -> Result<DrawingSheet, String> {
     DrawingSheet::parse(&text).map_err(|error| error.to_string())
 }
 
-fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawingDefaults, String) {
+pub(super) fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawingDefaults, String) {
     let mut eeschema = new_eeschema_settings();
     let _ = eeschema.load_from_file(settings_dir);
     let values = &eeschema.values;
@@ -579,7 +579,7 @@ fn unix_seconds() -> i64 {
 }
 
 /// KiCad opens text plot files with mode `"wt"`, so on Windows every line feed is written as CR LF.
-fn text_mode(data: Vec<u8>) -> Vec<u8> {
+pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
     if !cfg!(windows) {
         return data;
     }

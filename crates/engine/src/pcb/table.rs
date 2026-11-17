@@ -6,7 +6,7 @@ use crate::kiid::Kiid;
 use super::layer::{PcbLayerId, F_CU};
 use super::lexer::{Result, Tok};
 use super::out::{iu, Out};
-use super::parser::Parser;
+use super::parser::{FpFrame, Parser};
 use super::shape::{LineStyle, Stroke};
 use super::textbox::TextBox;
 
@@ -100,7 +100,7 @@ fn set_at(values: &mut Vec<i32>, index: usize, value: i32) {
 
 impl Parser<'_> {
     /// `parsePCB_TABLE` on a board: the current token is `table`.
-    pub fn parse_table(&mut self) -> Result<Table> {
+    pub fn parse_table(&mut self, frame: Option<&FpFrame>) -> Result<Table> {
         let mut table = Table {
             col_count: 0,
             col_widths: Vec::new(),
@@ -164,7 +164,7 @@ impl Parser<'_> {
                         if !self.is("table_cell") {
                             return Err(self.lx.expecting("table_cell"));
                         }
-                        let cell = self.parse_table_cell(table.layer)?;
+                        let cell = self.parse_table_cell(table.layer, frame)?;
                         table.cells.push(cell);
                     }
                 }
@@ -223,12 +223,12 @@ impl Parser<'_> {
     }
 
     /// `parsePCB_TABLECELL`, then `PCB_TABLE::AddCell`: the current token is `table_cell`.
-    fn parse_table_cell(&mut self, table_layer: PcbLayerId) -> Result<TableCell> {
+    fn parse_table_cell(&mut self, table_layer: PcbLayerId, frame: Option<&FpFrame>) -> Result<TableCell> {
         let mut textbox = TextBox::default();
         textbox.text.mirrored = table_layer.is_back();
         textbox.shape.end = V2 { x: i32::MAX / 2, y: i32::MAX / 2 };
         let mut span = (1, 1);
-        self.parse_text_box_content(&mut textbox, Some(&mut span))?;
+        self.parse_text_box_content(&mut textbox, Some(&mut span), frame)?;
         textbox.layer = table_layer;
         Ok(TableCell { textbox, col_span: span.0, row_span: span.1 })
     }
@@ -236,7 +236,7 @@ impl Parser<'_> {
 
 impl Out<'_> {
     /// `format( const PCB_TABLE* )`.
-    pub fn format_table(&mut self, table: &Table) {
+    pub fn format_table(&mut self, table: &Table, frame: Option<&FpFrame>) {
         self.print(&format!("(table (column_count {})", table.col_count));
         self.format_uuid(&table.uuid);
         if table.locked {
@@ -269,7 +269,7 @@ impl Out<'_> {
         self.print(")");
         self.print("(cells");
         for cell in &table.cells {
-            self.format_text_box_item(&cell.textbox, None, Some((cell.col_span, cell.row_span)));
+            self.format_text_box_item(&cell.textbox, frame, Some((cell.col_span, cell.row_span)));
         }
         self.print(")");
         self.print(")");

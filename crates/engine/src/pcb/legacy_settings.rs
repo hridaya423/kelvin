@@ -2,6 +2,8 @@
 // parseSetup and parseNETCLASS read from a board file of KiCad 5 and older: m_LegacyDesignSettingsLoaded and
 // m_LegacyNetclassesLoaded).
 
+use super::track::{DEFAULT_UVIA_DRILL, DEFAULT_VIA_DRILL};
+
 /// The rule values of a legacy `(setup ...)`. KiCad writes them into the board's design settings and its default net
 /// class; `design_settings_loaded` is `m_LegacyDesignSettingsLoaded`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,6 +22,27 @@ pub struct LegacySettings {
     pub default_net_class: LegacyNetClassValues,
     /// The `(net_class ...)` sections in file order; a non-empty list is `m_LegacyNetclassesLoaded`.
     pub net_classes: Vec<LegacyNetClass>,
+}
+
+impl LegacySettings {
+    /// The drill that `PCB_VIA::GetDrillValue` takes from the net class of a net when the via has none of its own: the
+    /// class that lists the net, then the default class, then KiCad's built-in default. The project file is not read,
+    /// so a board without legacy net classes gets the built-in default.
+    pub fn via_drill(&self, net_name: &str, micro: bool) -> i32 {
+        let pick = |values: &LegacyNetClassValues| if micro { values.uvia_drill } else { values.via_drill };
+        let default_values = self
+            .net_classes
+            .iter()
+            .rev()
+            .find(|class| class.name == "Default")
+            .map_or(&self.default_net_class, |class| &class.values);
+        self.net_classes
+            .iter()
+            .find(|class| class.name != "Default" && class.nets.iter().any(|net| net == net_name))
+            .and_then(|class| pick(&class.values))
+            .or_else(|| pick(default_values))
+            .unwrap_or(if micro { DEFAULT_UVIA_DRILL } else { DEFAULT_VIA_DRILL })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

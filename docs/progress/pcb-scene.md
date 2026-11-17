@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 29 of 30. Layers: 155 pass, 48 fail.
+Boards run: 30 of 30. Layers: 161 pass, 49 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -138,6 +138,7 @@ Boards run: 29 of 30. Layers: 155 pass, 48 fail.
 | issue6945 | 7 | 0 | 0.9737 | 0.000 | - |
 | issue24312 | 7 | 0 | 0.9758 | 0.000 | - |
 | issue24525 | 5 | 2 | 0.2688 | 15.825 | F.Mask (edge screenshot failed), Edge.Cuts |
+| textbox-border | 6 | 1 | 0.7461 | 0.003 | F.SilkS |
 
 <details><summary>Per layer</summary>
 
@@ -346,6 +347,13 @@ Boards run: 29 of 30. Layers: 155 pass, 48 fail.
 | issue24525 | B.SilkS | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
 | issue24525 | F.Fab | pass | 1.0000 | 0.000 at (99.80, 70.30) | 0 / 0 |
 | issue24525 | Edge.Cuts | **fail** | 0.2688 | 15.825 at (123.12, 97.07) | 89253 / 312484 |
+| textbox-border | F.Cu | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
+| textbox-border | B.Cu | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
+| textbox-border | F.Mask | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
+| textbox-border | F.SilkS | **fail** | 0.7461 | 0.003 at (110.72, 110.42) | 10327 / 13541 |
+| textbox-border | B.SilkS | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
+| textbox-border | F.Fab | pass | 1.0000 | 0.000 at (99.80, 99.80) | 0 / 0 |
+| textbox-border | Edge.Cuts | pass | 0.9998 | 0.000 at (99.80, 99.80) | 22396 / 22400 |
 
 </details>
 

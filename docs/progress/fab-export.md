@@ -47,6 +47,22 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   rendered text). Text variables resolve from the footprint, the title block and the board properties; project
   text variables, `FILENAME`, `PROJECTNAME` and `CURRENT_DATE` stay unresolved.
 
+- GenCAD shape sharing: KiCad sums `hash_fp_item` hashes per footprint. Kelvin keys a footprint by the sorted
+  list of the hashed fields of its items, which is the same equality without hash collisions. Barcodes, tables,
+  dimensions and images give no key (KiCad hashes dimensions and images as 0; barcodes and tables in footprints
+  appear in no gate board).
+- GenCAD `PAD::Compare` keeps KiCad's layer-set bug (`return Seq() < Seq()`, a `bool`) and sorts with MSVC
+  `std::sort` (`geom::stl_sort`). `PAD::FlashLayer` for pads that remove unconnected layers needs
+  `CONNECTIVITY_DATA`; Kelvin treats those layers as flashed (it only feeds the shape key).
+- GenCAD `$DEVICES`: KiCad walks `std::map<FOOTPRINT*, int>`, so the footprint that gives `PART` and `PACKAGE`
+  for a shape is the one with the lowest heap address. Two kicad-cli runs on `interf_u` gave different `PART`
+  lines. Kelvin takes the first footprint in file order; the gate masks the `PART` and `PACKAGE` lines of GenCAD
+  files.
+- GenCAD `DRAWING` is the board path as given on the command line; the gate matches `/` and `\` as one.
+- Inferred board outline (`GetBoardPolygonOutlines( …, true )`): `pcb/board_bbox.rs` ports the edge-cuts box and
+  `ComputeBoundingBox( false, true )` for shapes, board text, tracks, vias and zones, with every layer visible
+  (the `.kicad_prl` files of the gate boards show all layers). Footprint boxes are not ported.
+
 ## Done
 
 - Drill (Excellon and Gerber X2): tool tables, hole classes, blind and buried pairs, backdrills, origin, units,
@@ -58,6 +74,9 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 - Board outline: `pcb/board_outline.rs` (`ConvertOutlineToPolygon`, `BuildBoardPolygonOutlines` without the
   inferred bounding-box outline). Item polygons: `pcb/item_polygons.rs` (shapes, pads, custom pads) and
   `pcb/text_polygons.rs` (text bounding hulls).
+- GenCAD: `export/export_gencad_writer.rs` (all sections, `fmt::format` double text), `export/pad_compare.rs`
+  (`PAD::Compare`, `PADSTACK::Compare`, `PAD::FlashLayer`), `pcb/footprint_flip.rs` (`FOOTPRINT::Flip` top to
+  bottom for fields, pads, padstacks, shapes, text and text boxes), `pcb/board_bbox.rs`, `JobExportGencad`.
 - Board helpers added: `pcb/board_stackup.rs` (default stackup, layer distance), `pcb/footprint_query.rs`
   (reference, value, variant DNP/BOM/pos flags, variant field values). `Via::drill_value` and `Via::layer_pair`
   are public.
@@ -69,6 +88,7 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 | drill | 7 × 44 | 308 | 0 | 0 | |
 | pos | 6 × 44 | 176 | 88 | 0 | all 88 are the Gerber X3 format (`pos-gerber-*`): not ported, Kelvin exits 70 |
 | ipcd356 | 1 × 44 | 44 | 0 | 0 | |
+| gencad | 2 × 44 | 84 | 4 | 0 | `issue4257` and `variant_test`: the inferred outline needs footprint bounding boxes (see Remaining) |
 | stats | 2 × 44 | 86 | 2 | 0 | both cases of `api_kitchen_sink`: a 42 × 44 mm QR barcode and an orthogonal dimension on F.Cu are not in the copper area (see Remaining) |
 
 ## Remaining
@@ -79,8 +99,11 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
   text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
   `api_kitchen_sink` differs because of them.
-- GenCAD, IPC-2581, ODB++: the board outline and item polygons now exist. GenCAD also needs `FOOTPRINT::Flip` for every footprint item, `PAD::Compare`, `hash_fp_item` and text
-  boxes from font metrics. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
+- GenCAD: 4 cases differ, the two cases each of `issue4257` and `variant_test`. Neither board has an Edge.Cuts
+  outline, so KiCad infers one from `ComputeBoundingBox( false, true )`, which includes `FOOTPRINT::GetBoundingBox(
+  true )`: pad boxes from effective shapes and holes, visible field and text boxes, and the `LAYER_FP_*` element
+  visibility of the project local settings. Not ported; Kelvin writes no outline for such a board.
+- IPC-2581, ODB++: not started. The board outline, item polygons and text polygons exist. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
   (`pad_geom.rs`, `shape_geom.rs`, `track_geom.rs`); reuse them after that branch merges, do not copy them.
 - Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract

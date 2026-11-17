@@ -299,6 +299,8 @@ impl PdfPlotter {
         if size.x == 0 || size.y == 0 {
             return;
         }
+        let evaluated = crate::text_eval::evaluate_expressions(text);
+        let text: &str = &evaluated;
         let font = font.unwrap_or_else(|| crate::font::get_font(&self.base.render_settings.default_font, false, false, &[]));
         self.set_color(color);
         self.set_current_line_width(width, None);

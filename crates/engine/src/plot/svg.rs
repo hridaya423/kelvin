@@ -596,5 +596,5 @@ impl Plotter for SvgPlotter {
 
 /// `GRTextWidth`.
 pub fn ki_round_width(font: &Font, text: &str, size: V2, thickness: i32, bold: bool, italic: bool, metrics: &Metrics) -> i32 {
-    font.string_boundary_limits(text, size, thickness, bold, italic, metrics).x
+    font.string_boundary_limits(&crate::text_eval::evaluate_expressions(text), size, thickness, bold, italic, metrics).x
 }

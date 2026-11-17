@@ -8,6 +8,7 @@ pub mod value;
 pub mod vcs;
 pub mod visitor;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,12 @@ pub use visitor::{EvalVisitor, VariableCallback};
 /// `EXPRESSION_EVALUATOR().Evaluate( aInput )`: each `@{...}` that evaluates is replaced by its value.
 pub fn evaluate(input: &str) -> String {
     ExpressionEvaluator::new().evaluate(input)
+}
+
+/// `if( text.Contains( "@{" ) ) text = evaluator.Evaluate( text )` of the plotters, `GRTextWidth` and
+/// `DS_DRAW_ITEM_LIST::BuildFullText`.
+pub fn evaluate_expressions(text: &str) -> Cow<'_, str> {
+    if text.contains("@{") { Cow::Owned(evaluate(text)) } else { Cow::Borrowed(text) }
 }
 
 /// The ranges of the balanced `@{...}` of `text`, each from its `@` to after its `}`.

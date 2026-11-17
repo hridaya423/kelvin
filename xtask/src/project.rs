@@ -89,10 +89,7 @@ fn classify(written: String, text: &str, older: Option<String>) -> Outcome {
     if written == text {
         return Outcome::Identical;
     }
-    if text.contains("
-") && written == text.replace("
-", "
-") {
+    if text.contains("\r\n") && written == text.replace("\r\n", "\n") {
         return Outcome::OlderFormat("CRLF line endings".into());
     }
     match older {
@@ -123,8 +120,7 @@ fn rewrite(kind: Kind, text: &str) -> Result<(String, Option<String>), String> {
         }
         Kind::SymbolTable | Kind::FootprintTable => {
             let table = LibraryTable::parse(text).map_err(|e| e.to_string())?;
-            let old_layout = text.contains("\")(") || text.contains("
-  (");
+            let old_layout = text.contains("\")(") || text.contains("\n  (");
             let older = (table.version != Some(7) || old_layout)
                 .then(|| if old_layout { "KiCad 6-9 row layout".to_string() } else { "no (version 7)".to_string() });
             Ok((table.write(), older))
@@ -142,7 +138,11 @@ fn check(kind: Kind, text: &str) -> Outcome {
     if kind == Kind::DrawingSheet && older.is_none() {
         let generator = text.split("(generator_version \"").nth(1).and_then(|rest| rest.split('"').next()).unwrap_or("");
         comparable = written.replacen("(generator_version \"10.0\")", &format!("(generator_version \"{generator}\")"), 1);
-        generator_note = (comparable == text && written != text).then(|| format!("identical except generator_version \"{generator}\""));
+        let same_body = comparable.trim_end_matches('\n') == text.trim_end_matches('\n');
+        generator_note = (same_body && written != text).then(|| {
+            let missing_newline = if comparable == text { "" } else { " and the final newline" };
+            format!("identical except generator_version \"{generator}\"{missing_newline}")
+        });
     }
     let outcome = match generator_note {
         Some(reason) => Outcome::OlderFormat(reason),

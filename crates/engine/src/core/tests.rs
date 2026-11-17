@@ -341,3 +341,22 @@ fn a_hierarchical_label_shape_goes_to_the_labels_of_the_same_text_and_undo_gives
     engine.undo().unwrap();
     assert_eq!(text(&engine), before);
 }
+
+#[test]
+fn the_font_property_offers_the_stroke_font_first_and_stores_the_face_that_the_font_module_finds() {
+    let mut engine = engine("set-font");
+    let listed = engine.query("item.properties", &json!({ "id": LABEL })).unwrap();
+    let choices = property(&listed, "Font")["choices"].as_array().unwrap().clone();
+    assert_eq!((choices[0].as_str(), choices[1].as_str()), (Some("Default Font"), Some("KiCad Font")));
+    assert_eq!(property(&listed, "Font")["value"], "Default Font");
+    let installed: Vec<&str> = choices.iter().skip(2).filter_map(|name| name.as_str()).collect();
+    eprintln!("FONTS {} {:?}", installed.len(), installed);
+    if let Some(&face) = installed.first() {
+        engine.apply_batch(&[call("item.set", json!({ "id": LABEL, "property": "Font", "value": face }))]).unwrap();
+        assert!(text(&engine).contains(&format!("(face \"{face}\")")), "{}", text(&engine));
+        engine.undo().unwrap();
+    }
+    engine.apply_batch(&[call("item.set", json!({ "id": LABEL, "property": "Font", "value": "No Such Family 7" }))]).unwrap();
+    let after = engine.query("item.properties", &json!({ "id": LABEL })).unwrap();
+    assert!(["KiCad Font", "No Such Family 7"].contains(&property(&after, "Font")["value"].as_str().unwrap()));
+}

@@ -5,8 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::common::LineStyle;
+use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::settings::color4d::Color4d;
 
+use super::markers::ErcMarker;
 use super::settings::SchematicSettings;
 
 /// The schematic values of a net class.
@@ -43,7 +45,12 @@ pub struct Connectivity {
     pub label_nets: HashMap<Kiid, LabelNet>,
     /// `SCH_LINE::GetOperatingPoint` and `SCH_PIN::GetOperatingPoint` by line or pin.
     pub operating_points: HashMap<Kiid, String>,
+    /// The ERC markers of the shown sheet.
+    pub markers: Vec<ErcMarker>,
     pub states: HashMap<Kiid, ItemState>,
+    /// The flags of single fields, by owner and field: KiCad brightens the reference and value of a highlighted power
+    /// symbol, not the symbol.
+    pub field_states: HashMap<(Kiid, FieldId), ItemState>,
 }
 
 impl Connectivity {
@@ -60,7 +67,9 @@ impl Connectivity {
             intersheet_refs: HashMap::new(),
             label_nets: HashMap::new(),
             operating_points: HashMap::new(),
+            markers: Vec::new(),
             states: HashMap::new(),
+            field_states: HashMap::new(),
         }
     }
 

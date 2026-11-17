@@ -584,7 +584,11 @@ impl Painter<'_> {
         if self.settings.is_printing && shadows {
             return;
         }
-        let state = owner.state(self);
+        let mut state = owner.state(self);
+        if let Some(own) = self.conn.field_states.get(&(owner.uuid(), field.id)) {
+            state.selected |= own.selected;
+            state.brightened |= own.brightened;
+        }
         if shadows && !(state.brightened || state.selected) {
             return;
         }
@@ -603,13 +607,16 @@ impl Painter<'_> {
             FieldOwner::Label(label) if own == Color4d::UNSPECIFIED => ColorKey::Field(self.conn.net(label.uuid).color.clone()),
             _ => ColorKey::Field(own),
         };
-        let color = self.render_color(&key, field_layer, state, shadows, dimmed, false);
+        let mut color = self.render_color(&key, field_layer, state, shadows, dimmed, false);
         let visible = match owner {
             FieldOwner::Label(label) if label.kind == LabelKind::Global && field.id == FieldId::IntersheetRefs => self.schematic.intersheet_refs_show,
             _ => field.text.visible,
         };
         if !visible {
-            return;
+            if !self.settings.show_hidden_fields {
+                return;
+            }
+            color = self.render_color(&key, LAYER_HIDDEN, state, shadows, dimmed, false);
         }
         let text_owner = owner.text_owner(self);
         let shown = self.sheet.field_text(field, text_owner, true, 0);
@@ -724,12 +731,16 @@ impl<'s> FieldOwner<'s> {
         }
     }
 
-    fn state(self, painter: &Painter) -> ItemState {
+    fn uuid(self) -> Kiid {
         match self {
-            FieldOwner::Symbol(symbol, _) => painter.state(symbol.uuid),
-            FieldOwner::Sheet(sheet) => painter.state(sheet.uuid),
-            FieldOwner::Label(label) => painter.state(label.uuid),
+            FieldOwner::Symbol(symbol, _) => symbol.uuid,
+            FieldOwner::Sheet(sheet) => sheet.uuid,
+            FieldOwner::Label(label) => label.uuid,
         }
+    }
+
+    fn state(self, painter: &Painter) -> ItemState {
+        painter.state(self.uuid())
     }
 }
 

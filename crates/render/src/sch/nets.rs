@@ -41,7 +41,8 @@ impl SheetNets {
     }
 }
 
-/// The `SCHEMATIC_SETTINGS` intersheet reference format, with the editor's defaults.
+/// The `SCHEMATIC_SETTINGS` intersheet reference format. Without a project value each takes the value-initialised
+/// `EESCHEMA_SETTINGS::m_Drawing` member, which no parameter loads: false or empty.
 struct IntersheetFormat {
     list_own_page: bool,
     format_short: bool,
@@ -53,10 +54,10 @@ impl IntersheetFormat {
     fn from_project(project: Option<&ProjectFile>) -> IntersheetFormat {
         let drawing = project.map(ProjectFile::schematic_drawing).unwrap_or_default();
         IntersheetFormat {
-            list_own_page: drawing.intersheets_ref_own_page.unwrap_or(true),
+            list_own_page: drawing.intersheets_ref_own_page.unwrap_or(false),
             format_short: drawing.intersheets_ref_short.unwrap_or(false),
-            prefix: drawing.intersheets_ref_prefix.unwrap_or_else(|| "[".to_owned()),
-            suffix: drawing.intersheets_ref_suffix.unwrap_or_else(|| "]".to_owned()),
+            prefix: drawing.intersheets_ref_prefix.unwrap_or_default(),
+            suffix: drawing.intersheets_ref_suffix.unwrap_or_default(),
         }
     }
 }
@@ -104,9 +105,8 @@ fn intersheet_refs(schematic: &Schematic, settings: &SchematicSettings, format: 
     }
 }
 
-/// The effective net class and the bus state of every connected item, for each entry of `schematic.hierarchy`.
-pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
-    let net_settings = project.map(ProjectFile::net_settings).unwrap_or_default();
+/// The connection graph of `schematic` after `Recalculate`, handed to `f`.
+pub(super) fn with_graph<R>(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, f: impl FnOnce(&ConnectionGraph) -> R) -> R {
     let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
     for screen in &schematic.screens {
         aliases.extend(screen.screen.bus_aliases.iter().map(|alias| (alias.name.clone(), alias.members.clone())));
@@ -123,9 +123,22 @@ pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings
     let design = Design::new(schematic, top_names, settings.text_vars.iter().cloned().collect());
     let table = build_items(&design, default.wire_width, default.bus_width);
     let item_orders = schematic.screens.iter().map(|s| (0..s.screen.items.len()).collect()).collect();
-    let graph = ConnectionGraph::recalculate(&design, table, aliases, item_orders);
+    f(&ConnectionGraph::recalculate(&design, table, aliases, item_orders))
+}
+
+/// The effective net class and the bus state of every connected item, for each entry of `schematic.hierarchy`.
+pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
+    let mut out = with_graph(schematic, project, settings, |graph| graph_nets(schematic, project, settings, graph));
+    intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
+    out
+}
+
+fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, graph: &ConnectionGraph) -> Vec<SheetNets> {
+    let net_settings = project.map(ProjectFile::net_settings).unwrap_or_default();
+    let default = Connectivity::defaults(settings).default_net;
+    let design = graph.design;
     let rule_areas: Vec<_> = schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
-    let classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
+    let classes = NetClasses::new(&net_settings, label_assignments(graph, &rule_areas));
     let mut styles: HashMap<String, NetStyle> = HashMap::new();
     let mut out = vec![SheetNets::default(); design.sheets.len()];
     for (sheet, nets) in out.iter_mut().enumerate() {
@@ -153,7 +166,6 @@ pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings
             nets.styles.insert(uuid, style.clone());
         }
     }
-    intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
     out
 }
 

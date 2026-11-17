@@ -2,7 +2,11 @@
 // draw( SCH_BUS_ENTRY_BASE ), drawDanglingIndicator and drawLine, with the pen widths, colours and line styles of
 // eeschema/sch_line.cpp, eeschema/sch_junction.cpp, eeschema/sch_no_connect.cpp and eeschema/sch_bus_entry.cpp.
 
+use kelvin_engine::geom::eda_angle::EdaAngle;
+use kelvin_engine::geom::trigo::calc_arc_center_d;
 use kelvin_engine::geom::{V2, V2D};
+use kelvin_engine::sch::hop_over::{build_wire_with_hop_shape, HopPiece};
+use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::items::{BusEntry, Junction, Line, LineLayer, NoConnect};
@@ -17,7 +21,9 @@ use super::stroke::{stroke, StrokeShape};
 
 /// The values `draw( SCH_LINE )` reads from a line, so that a bus entry can draw through a temporary line.
 #[derive(Clone)]
-struct LineDraw {
+struct LineDraw<'l> {
+    /// The line itself; a bus entry's temporary line has no schematic, so it draws no hop-overs.
+    source: Option<&'l Line>,
     start: V2,
     end: V2,
     layer: i32,
@@ -83,6 +89,7 @@ impl Painter<'_> {
             return;
         }
         let draw = LineDraw {
+            source: Some(line),
             start: line.start,
             end: line.end,
             layer: line_layer,
@@ -96,7 +103,7 @@ impl Painter<'_> {
         self.draw_line_draw(out, item, &draw, state, layer);
     }
 
-    fn draw_line_draw(&self, out: &mut Vec<Prim>, item: usize, line: &LineDraw, state: ItemState, layer: i32) {
+    fn draw_line_draw(&self, out: &mut Vec<Prim>, item: usize, line: &LineDraw<'_>, state: ItemState, layer: i32) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let drawing_dangling = layer == LAYER_DANGLING;
         let drawing_highlights = layer == LAYER_NET_COLOR_HIGHLIGHT;
@@ -148,19 +155,40 @@ impl Painter<'_> {
         gal.stroke_color = line.color.clone();
         gal.line_width = line.width;
         let direct = matches!(line.style, LineStyle::Default | LineStyle::Solid) || shadows;
-        if direct {
-            gal.draw_line(V2D::from(line.start), V2D::from(line.end));
-        } else {
-            stroke(
-                &StrokeShape::Segment(line.start, line.end),
-                line.style,
-                line.width.round() as i32,
-                &self.settings.dash_ratios(),
-                &mut |a, b| {
-                    let a = if a == b { a + V2::new(1, 1) } else { a };
-                    gal.draw_line(V2D::from(a), V2D::from(b));
-                },
-            );
+        let hop_over_scale = self.schematic.hop_over_scale();
+        let pieces = match line.source {
+            Some(source) if wire_or_bus && hop_over_scale > 0.0 => {
+                let lines = self.sheet.items().iter().filter_map(|item| match item {
+                    SchItem::Line(other) => Some(other),
+                    _ => None,
+                });
+                build_wire_with_hop_shape(source, lines, f64::from(self.schematic.default_line_width) * hop_over_scale)
+            }
+            _ => vec![HopPiece::Segment { start: line.start, end: line.end }],
+        };
+        for piece in pieces {
+            match piece {
+                HopPiece::Segment { start, end } if direct => gal.draw_line(V2D::from(start), V2D::from(end)),
+                HopPiece::Segment { start, end } => stroke(
+                    &StrokeShape::Segment(start, end),
+                    line.style,
+                    line.width.round() as i32,
+                    &self.settings.dash_ratios(),
+                    &mut |a, b| {
+                        let a = if a == b { a + V2::new(1, 1) } else { a };
+                        gal.draw_line(V2D::from(a), V2D::from(b));
+                    },
+                ),
+                HopPiece::Arc { start, mid, end } => {
+                    let (start, mid, end) = (V2D::from(start), V2D::from(mid), V2D::from(end));
+                    let center = calc_arc_center_d(start, mid, end);
+                    let start_angle = EdaAngle::from_vector_d(start - center);
+                    let mid_angle = EdaAngle::from_vector_d(mid - center);
+                    let end_angle = EdaAngle::from_vector_d(end - center);
+                    let angle = (mid_angle - start_angle).normalized180() + (end_angle - mid_angle).normalized180();
+                    gal.draw_arc(center, (start - center).euclidean_norm(), start_angle, angle);
+                }
+            }
         }
     }
 
@@ -259,6 +287,7 @@ impl Painter<'_> {
             style => style,
         };
         let draw = LineDraw {
+            source: None,
             start: entry.position,
             layer: LAYER_WIRE,
             end: entry.position + entry.size,

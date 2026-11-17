@@ -5,11 +5,33 @@ use std::time::Instant;
 use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::project_file::ProjectFile;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::hierarchy::Schematic;
+use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::load_schematic;
-use kelvin_render::sch::{build_sheet_scene, Connectivity, SchRenderSettings, SchematicSettings, SheetContext};
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
+use kelvin_render::sch::{build_sheet_scene, net_highlight, sheet_nets, Connectivity, ErcMarker, SchRenderSettings, SchematicSettings, SheetContext};
 use kelvin_render::{render_png, render_rgba, Camera};
 
-const USAGE: &str = "usage: sch_snap <file.kicad_sch> <sheet path | page number> <width>x<height> <scale> <out.png | out.pbm> [--view x0,y0,x1,y1 (mm)] [--plot-bw] [--time]";
+const USAGE: &str = "usage: sch_snap <file.kicad_sch> <sheet path | page number> <width>x<height> <scale> <out.png | out.pbm> [--view x0,y0,x1,y1 (mm)] [--plot-bw] [--time] \
+[--nets] [--hop <choice>] [--netclass-highlight] [--highlight <net name>] [--select <uuid>] [--brighten <uuid>] [--op] \
+[--marker <x,y (mm),err|warn|excl>] [--hidden-fields] [--hidden-pins] [--intersheet-refs]";
+
+#[derive(Default)]
+struct Extras {
+    nets: bool,
+    hop: Option<usize>,
+    netclass_highlight: bool,
+    highlight: Option<String>,
+    select: Vec<String>,
+    brighten: Vec<String>,
+    op: bool,
+    markers: Vec<String>,
+    hidden_fields: bool,
+    hidden_pins: bool,
+    intersheet_refs: bool,
+}
 
 struct Args {
     file: PathBuf,
@@ -20,21 +42,35 @@ struct Args {
     view: Option<[f64; 4]>,
     plot_bw: bool,
     time: bool,
+    extras: Extras,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut positional = Vec::new();
     let (mut view, mut plot_bw, mut time) = (None, false, false);
+    let mut extras = Extras::default();
     let mut raw = std::env::args().skip(1);
     while let Some(arg) = raw.next() {
+        let mut value = || raw.next().ok_or(USAGE.to_string());
         match arg.as_str() {
             "--view" => {
-                let numbers: Vec<f64> = raw.next().ok_or(USAGE)?.split(',').map(|v| v.parse().map_err(|_| USAGE.to_string())).collect::<Result<_, _>>()?;
+                let numbers: Vec<f64> = value()?.split(',').map(|v| v.parse().map_err(|_| USAGE.to_string())).collect::<Result<_, _>>()?;
                 let [x0, y0, x1, y1] = numbers[..] else { return Err(USAGE.to_string()) };
                 view = Some([x0, y0, x1, y1]);
             }
             "--plot-bw" => plot_bw = true,
             "--time" => time = true,
+            "--nets" => extras.nets = true,
+            "--hop" => extras.hop = Some(value()?.parse().map_err(|_| USAGE)?),
+            "--netclass-highlight" => extras.netclass_highlight = true,
+            "--highlight" => extras.highlight = Some(value()?),
+            "--select" => extras.select.push(value()?),
+            "--brighten" => extras.brighten.push(value()?),
+            "--op" => extras.op = true,
+            "--marker" => extras.markers.push(value()?),
+            "--hidden-fields" => extras.hidden_fields = true,
+            "--hidden-pins" => extras.hidden_pins = true,
+            "--intersheet-refs" => extras.intersheet_refs = true,
             _ => positional.push(arg),
         }
     }
@@ -49,13 +85,64 @@ fn parse_args() -> Result<Args, String> {
         view,
         plot_bw,
         time,
+        extras,
     })
 }
 
-fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>) {
+/// The inputs that the editor takes from the connection graph, the simulator, ERC and the selection, as the flags ask.
+fn connectivity(args: &Args, schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, index: usize) -> Result<Connectivity, String> {
+    let extras = &args.extras;
+    let mut connectivity = Connectivity::defaults(settings);
+    if extras.nets {
+        if let Some(nets) = sheet_nets(schematic, project, settings).get(index) {
+            nets.apply(&mut connectivity);
+        }
+    }
+    if let Some(net) = &extras.highlight {
+        net_highlight(schematic, project, settings, index, net, false).apply(&mut connectivity);
+    }
+    let uuid = |text: &str| Kiid::parse(text).ok_or_else(|| format!("not a uuid: {text}"));
+    for text in &extras.select {
+        connectivity.states.entry(uuid(text)?).or_default().selected = true;
+    }
+    for text in &extras.brighten {
+        connectivity.states.entry(uuid(text)?).or_default().brightened = true;
+    }
+    if extras.op {
+        let screen = &schematic.screens[schematic.hierarchy[index].screen].screen;
+        for item in &screen.items {
+            match item {
+                SchItem::Line(line) if line.layer == LineLayer::Wire => {
+                    connectivity.operating_points.insert(line.uuid, "1.234V".to_owned());
+                }
+                SchItem::Symbol(symbol) => {
+                    for pin in &symbol.pins {
+                        connectivity.operating_points.insert(pin.uuid, "12.3mA".to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for (k, text) in extras.markers.iter().enumerate() {
+        let parts: Vec<&str> = text.split(',').collect();
+        let [x, y, kind] = parts[..] else { return Err(USAGE.to_string()) };
+        let mm = |v: &str| v.parse::<f64>().map(|v| (v * 10_000.0).round() as i32).map_err(|_| USAGE.to_string());
+        let layer = match kind {
+            "err" => LAYER_ERC_ERR,
+            "warn" => LAYER_ERC_WARN,
+            "excl" => LAYER_ERC_EXCLUSION,
+            _ => return Err(USAGE.to_string()),
+        };
+        connectivity.markers.push(ErcMarker { uuid: Kiid::parse(&format!("00000000-0000-0000-0000-{k:012}")).expect("a uuid"), position: V2::new(mm(x)?, mm(y)?), layer });
+    }
+    Ok(connectivity)
+}
+
+fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>, Option<ProjectFile>) {
     let project = file.with_extension("kicad_pro");
-    let Ok(text) = std::fs::read_to_string(&project) else { return (SchematicSettings::default(), None) };
-    let Ok(project_file) = ProjectFile::parse(&text) else { return (SchematicSettings::default(), None) };
+    let Ok(text) = std::fs::read_to_string(&project) else { return (SchematicSettings::default(), None, None) };
+    let Ok(project_file) = ProjectFile::parse(&text) else { return (SchematicSettings::default(), None, None) };
     let settings = SchematicSettings::from_project(&project_file);
     let sheet_file = project_file.schematic_drawing_sheet_file();
     let drawing_sheet = (!sheet_file.is_empty())
@@ -66,7 +153,7 @@ fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>) {
             std::fs::read_to_string(path).ok().and_then(|text| DrawingSheet::parse(&text).ok())
         })
         .flatten();
-    (settings, drawing_sheet)
+    (settings, drawing_sheet, Some(project_file))
 }
 
 /// A binary PBM of the pixels whose mean channel value is below 128.
@@ -89,7 +176,11 @@ fn pbm(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
 fn run(args: Args) -> Result<(), String> {
     let project_name = args.file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let schematic = load_schematic(&args.file, &project_name).map_err(|e| format!("{}: {e:?}", args.file.display()))?;
-    let (schematic_settings, drawing_sheet) = project_settings(&args.file);
+    let (mut schematic_settings, drawing_sheet, project) = project_settings(&args.file);
+    if let Some(choice) = args.extras.hop {
+        schematic_settings.hop_over_size_choice = choice;
+    }
+    schematic_settings.intersheet_refs_show |= args.extras.intersheet_refs;
     let index = (0..schematic.hierarchy.len())
         .find(|&k| {
             let context = SheetContext::new(&schematic, k, &schematic_settings.text_vars);
@@ -111,7 +202,10 @@ fn run(args: Args) -> Result<(), String> {
         None => Camera::fit(V2::new(0, 0), page_size, pixels, 0.0),
     };
     settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
-    let connectivity = Connectivity::defaults(&schematic_settings);
+    settings.highlight_netclass_colors = args.extras.netclass_highlight;
+    settings.show_hidden_fields = args.extras.hidden_fields;
+    settings.show_hidden_pins = args.extras.hidden_pins;
+    let connectivity = connectivity(&args, &schematic, project.as_ref(), &schematic_settings, index)?;
     let started = Instant::now();
     let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     let build_time = started.elapsed();

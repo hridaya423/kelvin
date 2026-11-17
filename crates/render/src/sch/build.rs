@@ -81,6 +81,8 @@ pub struct SheetScene {
     pub scene: Scene,
     /// One entry per screen item, in screen order.
     pub items: Vec<ItemHandles>,
+    /// One entry per `Connectivity::markers` entry.
+    pub markers: Vec<ItemHandles>,
     pub drawing_sheet: Vec<Handle>,
     /// The page size in schematic internal units.
     pub page_size: V2,
@@ -114,6 +116,12 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
             painter.draw_item(&mut prims, index, item, layer);
         }
     }
+    let item_count = sheet.items().len();
+    for (k, marker) in conn.markers.iter().enumerate() {
+        for layer in painter.marker_view_layers(marker) {
+            painter.draw_marker(&mut prims, item_count + k, marker, layer);
+        }
+    }
     painter.draw_drawing_sheet(&mut prims);
 
     let background = settings.background();
@@ -124,6 +132,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         by_layer.entry(prim.layer).or_default().push(k);
     }
     let mut items: Vec<ItemHandles> = sheet.items().iter().map(|item| ItemHandles { uuid: item.uuid(), handles: Vec::new() }).collect();
+    let mut markers: Vec<ItemHandles> = conn.markers.iter().map(|marker| ItemHandles { uuid: marker.uuid, handles: Vec::new() }).collect();
     let mut drawing_sheet = Vec::new();
     let mut backgrounds = HashSet::new();
     for view_layer in draw_order() {
@@ -138,6 +147,8 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
             let handle = scene.insert(layer, &prim.shape);
             if prim.item == DRAWING_SHEET_ITEM {
                 drawing_sheet.push(handle);
+            } else if prim.item >= item_count {
+                markers[prim.item - item_count].handles.push(handle);
             } else {
                 items[prim.item].handles.push(handle);
                 if is_background_layer(view_layer) {
@@ -147,7 +158,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         }
     }
     let page_size = sheet.page_size();
-    SheetScene { scene, items, drawing_sheet, page_size, backgrounds }
+    SheetScene { scene, items, markers, drawing_sheet, page_size, backgrounds }
 }
 
 impl Painter<'_> {

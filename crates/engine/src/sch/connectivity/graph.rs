@@ -104,7 +104,7 @@ pub struct ConnectionGraph<'a> {
     pub(super) bus_name_to_code: HashMap<String, i32>,
     global_label_cache: HashMap<String, Vec<SgId>>,
     local_label_cache: BTreeMap<(usize, String), Vec<SgId>>,
-    pub(super) net_name_to_subgraphs: HashMap<String, Vec<SgId>>,
+    pub net_name_to_subgraphs: HashMap<String, Vec<SgId>>,
     item_to_subgraph: HashMap<ItemId, Vec<SgId>>,
     /// `m_net_code_to_subgraphs_map`.
     pub net_map: StlUnorderedMap<(String, i32), Vec<SgId>>,

@@ -250,7 +250,7 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     if anchors.is_empty() {
         return None;
     }
-    let mut point = |below: &mut dyn FnMut(usize) -> usize| {
+    let point = |below: &mut dyn FnMut(usize) -> usize| {
         let [x, y] = anchors[below(anchors.len())];
         let step = |below: &mut dyn FnMut(usize) -> usize| (below(7) as i64 - 3) * GRID_NM;
         json!([x + step(below), y + step(below)])
@@ -259,7 +259,10 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let calls = match below(10) {
         0 | 1 => vec![call("item.rotate", json!({ "ids": some, "clockwise": below(2) == 0 }))],
-        2 | 3 => vec![call("item.mirror", json!({ "ids": some, "flip": ["left_right", "top_bottom"][below(2)] }))],
+        2 | 3 => {
+            let flip = ["left_right", "top_bottom"][below(2)];
+            vec![call("item.mirror", json!({ "ids": some, "flip": flip }))]
+        }
         4 => {
             let names: Vec<&String> = screen.lib_symbols.keys().filter(|name| name.contains(':')).collect();
             if names.is_empty() {

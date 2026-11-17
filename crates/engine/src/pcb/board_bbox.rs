@@ -154,12 +154,10 @@ pub fn board_edges_bbox(board: &Board) -> Box2I {
     bbox
 }
 
-/// `BOARD::ComputeBoundingBox( false, true )` with every layer visible. Footprints are not ported: they need the
-/// pad, field and text boxes of `FOOTPRINT::GetBoundingBox`; the result is `None` when the board has one.
-pub fn board_physical_bbox(board: &Board) -> Option<Box2I> {
-    if !board.footprints.is_empty() {
-        return None;
-    }
+/// `BOARD::ComputeBoundingBox( false, true )` with every layer visible. `footprint_bbox` gives
+/// `FOOTPRINT::GetBoundingBox( true )` by footprint index; without it the result is `None` when the board has a
+/// footprint.
+pub fn board_physical_bbox(board: &Board, footprint_bbox: Option<&dyn Fn(usize) -> Box2I>) -> Option<Box2I> {
     let physical = Lset::all_cu().or(Lset::of(&[F_SILKS, B_SILKS, F_MASK, B_MASK, F_PASTE, B_PASTE, F_ADHES, B_ADHES]));
     let mut bbox = Box2I::default();
     for drawing in &board.drawings {
@@ -172,6 +170,12 @@ pub fn board_physical_bbox(board: &Board) -> Option<Box2I> {
             }
             Drawing::Shape(_) | Drawing::Text(_) => {}
             _ => return None,
+        }
+    }
+    if !board.footprints.is_empty() {
+        let footprint_bbox = footprint_bbox?;
+        for index in 0..board.footprints.len() {
+            bbox.merge(&footprint_bbox(index));
         }
     }
     for track in &board.tracks {

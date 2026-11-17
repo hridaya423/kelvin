@@ -186,12 +186,20 @@ impl Zone {
     }
 
     /// `ZONE::IsIsland`: every filled polygon of a zone without a net is an island.
-    fn is_island(&self, layer: PcbLayerId, index: usize) -> bool {
+    pub fn is_island(&self, layer: PcbLayerId, index: usize) -> bool {
         self.net < 1 || self.fills.get(&layer).is_some_and(|fill| fill.islands.contains(&index))
     }
 
     pub fn total_vertices(&self) -> usize {
         self.outline.iter().map(LineChain::point_count).sum()
+    }
+
+    pub fn has_keepout_parameters_set(&self) -> bool {
+        self.do_not_allow_tracks || self.do_not_allow_vias || self.do_not_allow_pads || self.do_not_allow_footprints || self.do_not_allow_zone_fills
+    }
+
+    pub fn is_teardrop_area(&self) -> bool {
+        self.teardrop_type != TeardropType::None
     }
 }
 

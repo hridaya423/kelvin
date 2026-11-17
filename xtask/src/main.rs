@@ -33,6 +33,7 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod rule_editor;
+mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -78,6 +79,8 @@ fn main() -> ExitCode {
         ["pns-regressions"] => pns::regressions(),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
+        ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
+        ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

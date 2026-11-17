@@ -12,3 +12,4 @@ path = "src/main.rs"
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
 rune.workspace = true
+rune-kit.workspace = true

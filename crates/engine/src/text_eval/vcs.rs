@@ -19,19 +19,18 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     Some(text)
 }
 
-/// `ResolveEffectivePath` and `git_repository_discover`: the directory to run `git` in, inside a work tree.
+/// `ResolveEffectivePath`: the directory to run `git` in. `git` itself finds the repository above it, as
+/// `git_repository_discover` does, and fails outside one.
 fn open_repo(context: &Path, path: &str) -> Option<PathBuf> {
     let effective = if path.is_empty() || path == "." { context.to_path_buf() } else { PathBuf::from(path) };
     if !effective.exists() {
         return None;
     }
-    let dir = match effective.parent() {
+    Some(match effective.parent() {
         _ if effective.is_dir() => effective.clone(),
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
-    };
-    git(&dir, &["rev-parse", "--git-dir"])?;
-    Some(dir)
+    })
 }
 
 /// `GetFileCommit`: HEAD for the repository, else the oldest commit of the newest run in which `path` holds the
@@ -86,7 +85,6 @@ fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<O
 /// `GetDescribeInfo`: the nearest tag on the topological walk from HEAD and the count of commits before it.
 fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
     let Some(repo) = open_repo(context, ".") else { return (String::new(), 0) };
-    let Some(head) = git(&repo, &["rev-parse", "--verify", "-q", "HEAD"]) else { return (String::new(), 0) };
     let pattern = if pattern.is_empty() { "*" } else { pattern };
     let format = "--format=%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objectname)";
     let Some(tags) = git(&repo, &["for-each-ref", format, &format!("refs/tags/{pattern}")]) else { return (String::new(), 0) };
@@ -104,7 +102,7 @@ fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
             _ => {}
         }
     }
-    let Some(walk) = git(&repo, &["rev-list", "--date-order", &head]) else { return (String::new(), 0) };
+    let Some(walk) = git(&repo, &["rev-list", "--date-order", "HEAD"]) else { return (String::new(), 0) };
     for (distance, commit) in walk.lines().enumerate() {
         if let Some(tag) = commit_to_tag.get(commit) {
             return (tag.clone(), distance as i32);

@@ -272,7 +272,8 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 [below(3)]
             .clone();
             let at = if below(2) == 0 { point(below) } else { Value::Null };
-            vec![call("field.set", json!({ "id": id, "field": field, "text": text, "at": at, "visible": [json!(true), json!(false), Value::Null][below(3)] }))]
+            let visible = [json!(true), json!(false), Value::Null][below(3)].clone();
+            vec![call("field.set", json!({ "id": id, "field": field, "text": text, "at": at, "visible": visible }))]
         }
         12 => {
             let id = &symbols[below(symbols.len())];
@@ -287,7 +288,10 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                         vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
                     }
                 }
-                1 => vec![call("symbol.set_body_style", json!({ "id": id, "body_style": [json!(1), json!(2), Value::Null][below(3)] }))],
+                1 => {
+                    let body_style = [json!(1), json!(2), Value::Null][below(3)].clone();
+                    vec![call("symbol.set_body_style", json!({ "id": id, "body_style": body_style }))]
+                }
                 _ => vec![call("symbol.set_unit", json!({ "id": id, "unit": 1 + below(4), "swap": below(2) == 0 }))],
             }
         }

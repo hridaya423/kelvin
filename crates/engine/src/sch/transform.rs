@@ -277,7 +277,7 @@ pub fn label_mirror(label: &mut Label, centre: i32, direction: FlipDirection) {
             FlipDirection::LeftRight => spin_mirror_x(spin),
             FlipDirection::TopBottom => spin_mirror_y(spin),
         };
-        set_spin_style(&mut label.text, spin, label.centers_vertically());
+        set_spin_style(&mut label.text, spin, false);
         mirror_point(&mut label.text.pos, centre, direction);
     } else {
         text_mirror(&mut label.text, centre, direction);

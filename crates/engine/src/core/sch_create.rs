@@ -11,7 +11,6 @@ use crate::sch::common::{KiidPath, LibId};
 use crate::sch::connectivity::design::ref_des_prefix;
 use crate::sch::connectivity::items::is_point_on_segment;
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
-use crate::sch::format::ki_round;
 use crate::sch::items::{Line, LineLayer, NoConnect};
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style};
 use crate::sch::lib_symbol::{LibItem, PinOrientation, PowerKind, SymbolLib};

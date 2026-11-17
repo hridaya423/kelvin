@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_track.cpp: PCB_VIA::ValidateViaParameters and the via property validators.
 
 use crate::pcb::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::pcb::track::Via;
 
 use super::item::{Cx, ItemRef};
@@ -29,17 +30,26 @@ fn positive(size: i32) -> Option<i32> {
     (size > 0).then_some(size)
 }
 
+/// `PCB_VIA::GetDrillValue`.
+pub(super) fn drill_value(cx: &Cx, via: &Via) -> i32 {
+    let net_name = usize::try_from(via.net).ok().and_then(|code| cx.nets.get(code)).map_or("", String::as_str);
+    match cx.legacy {
+        Some(legacy) => via.drill_value(legacy, net_name),
+        None => via.drill_value(&LegacySettings::default(), net_name),
+    }
+}
+
 /// `BoardCopperLayerCount`: 32 for an item that has no board.
 pub(super) fn copper_layer_count(cx: &Cx) -> i32 {
     if cx.has_board { cx.copper_layer_count } else { 32 }
 }
 
 impl Parameters {
-    fn of(via: &Via, secondary: bool, tertiary: bool) -> Parameters {
+    fn of(cx: &Cx, via: &Via, secondary: bool, tertiary: bool) -> Parameters {
         let ps = &via.padstack;
         Parameters {
             diameter: Some(ps.copper_layer(crate::pcb::layer::F_CU).shape.size.x),
-            primary_drill: Some(via.drill_value(&crate::pcb::legacy_settings::LegacySettings::default(), "")),
+            primary_drill: Some(drill_value(cx, via)),
             primary_start: defined(ps.drill.start),
             primary_end: defined(ps.drill.end),
             secondary_drill: if secondary { positive(ps.secondary_drill.size.x) } else { None },
@@ -118,28 +128,28 @@ fn via<'a>(item: &'a ItemRef) -> Option<&'a Via> {
 
 pub fn diameter(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Int(diameter)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, false, false);
+    let mut parameters = Parameters::of(cx, via, false, false);
     parameters.diameter = Some(*diameter);
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn drill(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Int(drill)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, true);
+    let mut parameters = Parameters::of(cx, via, true, true);
     parameters.primary_drill = Some(*drill);
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn start_layer(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Enum(layer)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, false);
+    let mut parameters = Parameters::of(cx, via, true, false);
     parameters.primary_start = Some(PcbLayerId(*layer));
     parameters.validate(copper_layer_count(cx))
 }
 
 pub fn end_layer(cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let (Some(via), Value::Enum(layer)) = (via(item), value) else { return Ok(()) };
-    let mut parameters = Parameters::of(via, true, false);
+    let mut parameters = Parameters::of(cx, via, true, false);
     parameters.primary_end = Some(PcbLayerId(*layer));
     parameters.validate(copper_layer_count(cx))
 }

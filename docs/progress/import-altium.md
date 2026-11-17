@@ -39,3 +39,9 @@ Nothing is built yet. No gate has run.
 - KiCad's `wxLogError` messages from the parser are collected in a `Log` (a list of strings) on the importer; where `kicad-cli` shows them is not checked yet.
 - `ReadWxString` decodes the bytes as Latin-1 up to the first NUL inside the length.
 - `ReadUnicodeString` keeps 16 bits per code, as a Windows `wchar_t` does (the oracle runs on Windows).
+
+## Paused 2026-11-17 20:52 (orchestrator: memory limit)
+
+- Last: wrote `pcb.rs`, `pcb_board.rs`, `pcb_dimensions.rs`, `pcb_primitives.rs`, `pcb_regions.rs`, `pcb_pads.rs`, `project_variants.rs`, `import/common/embedded_files.rs` (all unbuilt WIP); was reading `HelperCreateTuningPatterns` (altium_pcb.cpp 5352-5493) — `Generator` needs a `name` field (oracle keeps Altium union names), a small shared edit in `pcb/generator.rs`.
+- Next: write `pcb_fold.rs` (tuning patterns, mounting styles, fold copper into pads, stackups), `pcb_texts.rs`, fix `pcb.rs` (`polygon_fills`, `fix_radial_dimensions`, `center_board`), register modules in `altium/mod.rs`, write `designer.rs`, then build and fix errors.
+- First command on resume: `CARGO_TARGET_DIR=C:/kelvin-build/target-import-altium TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo build -j 4 -p kelvin-engine` only after the files above exist; before that, `sed -n 5534,5811p D:/kelvin/ref/kicad/pcbnew/pcb_io/altium/altium_pcb.cpp` to continue the fold port.

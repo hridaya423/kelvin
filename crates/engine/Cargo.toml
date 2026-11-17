@@ -11,3 +11,4 @@ rustybuzz.workspace = true
 fontdb.workspace = true
 miniz_oxide = "0.8"
 regex.workspace = true
+zstd-safe = { version = "7.2", default-features = false }

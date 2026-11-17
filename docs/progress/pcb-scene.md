@@ -49,6 +49,58 @@ Boards: the 18 demos, plus these QA boards:
 
 Run one board per process: `cargo xtask pcb-scene-compare <board>` (exact board name). `D:/kelvin/tmp/pcb-scene-gate.sh` runs all 30 boards this way, writes each log to `D:/kelvin/oracle/pcb-scene-logs/<board>.log`, and rewrites the results below after each board.
 
+## Public API for app-wire
+
+Module `kelvin_render::pcb`. `crates/render/examples/pcb_snap.rs` is a complete caller.
+
+### Build a scene for a board
+
+```rust
+let inputs = Inputs::default();                       // or from connectivity, see below
+let view = ViewOptions::default();                    // Kelvin palette, all layers, F.Cu active
+let camera = Camera::fit(lo, hi, (w, h), margin_px);  // kelvin_render::Camera
+let mut bs = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
+```
+
+- `board: &kelvin_engine::pcb::board::Board`, as the parser returns it.
+- `inputs: &Inputs` holds what KiCad computes outside the painter. All three fields may stay empty:
+  - `unconnected: HashSet<(Kiid, PcbLayerId)>`: pad and via copper that `IsConnectedOnLayer` removes (unconnected-layer removal).
+  - `clearance: HashMap<(Kiid, PcbLayerId), i32>`: `GetOwnClearance` per item and copper layer, for the clearance outlines.
+  - `net_names: HashMap<i32, String>`: `GetDisplayNetname` by net code.
+- `pixels_per_nm`: the zoom. It selects KiCad's level of detail (`ViewGetLOD`): which labels, pad numbers, and small items are drawn. `Camera::fit(lo, hi, size, margin)` gives a first value; `bs.bounds()` gives the extent of what was drawn.
+
+The output is `bs.scene: kelvin_render::Scene`. Draw it with `Renderer::sync(device, queue, &mut bs.scene)` and then `render_layers` and `composite`, or headless with `render_png(&bs.scene, &camera, size)`. `Renderer::sync` uploads only the ranges that changed since the last call.
+
+### Inputs of the view: `ViewOptions`
+
+| Field | What it sets | Call that changes it | Cost |
+| --- | --- | --- | --- |
+| `visibility.layers: Lset` | visible board layers | `set_visibility(&board, &inputs, v)` | repaints the items whose LOD reads visibility (pads, vias, footprint text), then restyles |
+| `visibility.hidden_elements: HashSet<i32>` | hidden GAL layers (`LAYER_*`, for example `LAYER_PADS`, `LAYER_ZONES`) | `set_visibility` | as above |
+| `active_layer: i32`, `high_contrast: HighContrastMode` | active layer and Normal, Dimmed, or Hidden inactive layers | `set_active_layer(&board, &inputs, layer, mode)` | in Normal mode: restyle and reorder only; with Dimmed or Hidden: also repaints the items that read the active layer |
+| `palette: Palette` | `Kelvin`, `KiCad`, `KiCadClassic` | `set_palette(p)` | restyle only, no repaint |
+| `display: DisplayOptions` | net names, clearance outlines, sketch (outline) modes for pads, tracks, vias, graphics, and text, pad numbers, zone display mode, printing | `set_view(&board, &inputs, view)` | full rebuild |
+| `flipped: bool` | board viewed from the back | `set_view` | full rebuild |
+| zoom | `pixels_per_nm` | `set_zoom(&board, &inputs, ppnm)` | repaints only the items whose LOD threshold lies between the old and the new zoom |
+
+Layer order: KiCad's rendering order for the active layer (`pcb_draw_panel_gal.cpp`), applied by every restyle. Colours: one scene layer per (KiCad view layer, paint class); `bs.layers()` lists `(view_layer, paint, LayerId)`, and `bs.settings()` holds the `RenderSettings` (colours by view layer).
+
+### From an item to its primitives
+
+- `ItemId` names a board item by its index in the `Board`: `Track(i)`, `Drawing(i)`, `Zone(i)`, `Point(i)`, `Footprint(f)`, `FpPad(f, i)`, `FpDrawing(f, i)`, `FpField(f, i)`, `FpZone(f, i)`, `FpPoint(f, i)`, `BoardOutline`. `board_items(&board)` lists them all.
+- `bs.handles(item) -> &[Handle]`: the scene primitives of one item.
+- `bs.update_item(&board, &inputs, item)`: after an edit, removes the item's primitives and paints it again. The cost is one item's painter run plus the GPU upload of its slots. Indices shift when items are added or removed: after such an edit, call `update_item` for the changed indices or rebuild.
+
+### Selection and highlight
+
+- `bs.set_emphasis(item, Emphasis::Highlight | Emphasis::Dim | Emphasis::Normal)` sets every primitive of the item. The emphasis buffer is uploaded by range; no repaint.
+- Net highlight (KiCad's `highlightNet`): set `Highlight` on the items of the net. Set `bs.scene.dim_normal = true` to dim every item with `Normal` emphasis, as KiCad dims what is not highlighted. The map from net to items comes from the board (`net` of tracks, pads, zones) or from connectivity.
+- Selection: KiCad draws a selected item brightened, plus a selection shadow. The scene has `Highlight` only; the shadow is not drawn yet (see Remaining).
+
+### Build time
+
+BUILD_TIME_PENDING
+
 ## Results
 
 <!-- gate:start -->

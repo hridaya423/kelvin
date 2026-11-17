@@ -7,6 +7,7 @@ mod export3d;
 mod misc;
 mod pcb;
 mod sch;
+mod sch_jobs;
 pub mod schema;
 #[cfg(test)]
 mod tests;
@@ -124,8 +125,11 @@ pub fn command_path(job: &Job) -> &'static str {
     }
 }
 
-pub fn run(job: &Job) -> Result<(), CliError> {
+pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
     match job {
+        Job::ExportSchNetlist(job) => sch_jobs::export_netlist(job, out),
+        Job::ExportSchPythonBom(job) => sch_jobs::export_python_bom(job, out),
+        Job::SchErc(job) => sch_jobs::erc(job, out),
         Job::ExportSchPlot(plot)
             if matches!(
                 plot.plot.plot_format,
@@ -135,7 +139,7 @@ pub fn run(job: &Job) -> Result<(), CliError> {
         {
             use kelvin_engine::sch::plot::job::{SchPlotError, run_export};
             match run_export(plot) {
-                Ok((_, errors)) if errors.is_empty() => Ok(()),
+                Ok((_, errors)) if errors.is_empty() => Ok(EXIT_OK),
                 Ok((_, errors)) => Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))),
                 Err(error @ SchPlotError::Load(_)) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
                 Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
@@ -144,7 +148,7 @@ pub fn run(job: &Job) -> Result<(), CliError> {
         Job::SymExportSvg(svg) => {
             use kelvin_engine::sch::plot::sym_export::{SymExportError, run_sym_export_svg};
             match run_sym_export_svg(svg) {
-                Ok(_) => Ok(()),
+                Ok(_) => Ok(EXIT_OK),
                 Err(error @ SymExportError::NoSymbol) => Err(CliError::Failed(common::ERR_ARGS, error.to_string())),
                 Err(error @ SymExportError::Open { .. }) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
                 Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
@@ -294,8 +298,8 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
         out.code = result.code;
         return out;
     }
-    match run(job) {
-        Ok(()) => out.code = EXIT_OK,
+    match run(job, &mut out) {
+        Ok(code) => out.code = code,
         Err(error) => {
             out.err(&error.to_string());
             out.code = error.code();

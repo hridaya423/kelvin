@@ -28,7 +28,15 @@ use crate::sch::plot::resolve::FieldOwner;
 use crate::sch::plot::shape::bezier_points;
 use crate::sch::plot::{DEFAULT_TEXT_OFFSET_RATIO, MILS, PlotContext, transform_coordinate};
 
-const SCH_SHAPE_T: i32 = 51;
+pub const SCH_SHAPE_T: i32 = 51;
+pub const SCH_MARKER_T: i32 = 56;
+pub const SCH_LINE_T: i32 = 61;
+pub const SCH_LABEL_T: i32 = 65;
+pub const SCH_GLOBAL_LABEL_T: i32 = 66;
+pub const SCH_HIER_LABEL_T: i32 = 67;
+pub const SCH_DIRECTIVE_LABEL_T: i32 = 69;
+pub const SCH_SYMBOL_T: i32 = 70;
+pub const SCH_SHEET_T: i32 = 73;
 const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
 const DEFAULT_BUS_WIDTH: i32 = 12 * MILS;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;

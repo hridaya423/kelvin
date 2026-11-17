@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::geom::V2;
+use crate::geom::stl_unordered_map::{StlUnorderedMap, hash_int, hash_wstring};
 use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
@@ -105,17 +106,28 @@ pub struct ConnectionGraph<'a> {
     local_label_cache: BTreeMap<(usize, String), Vec<SgId>>,
     pub(super) net_name_to_subgraphs: HashMap<String, Vec<SgId>>,
     item_to_subgraph: HashMap<ItemId, Vec<SgId>>,
-    /// `m_net_code_to_subgraphs_map`, in insertion order.
-    pub net_map: Vec<((String, i32), Vec<SgId>)>,
-    net_map_index: HashMap<(String, i32), usize>,
+    /// `m_net_code_to_subgraphs_map`.
+    pub net_map: StlUnorderedMap<(String, i32), Vec<SgId>>,
     last_net_code: i32,
     pub(super) last_bus_code: i32,
     last_subgraph_code: i64,
+    /// The item indices of each screen in the order of `SCH_SCREEN::Items()`.
+    pub item_orders: Vec<Vec<usize>>,
+}
+
+/// `std::hash<NET_NAME_CODE_CACHE_KEY>`.
+fn net_name_code_hash(key: &(String, i32)) -> u64 {
+    hash_wstring(&key.0) ^ hash_int(key.1).wrapping_mul(19937)
 }
 
 impl<'a> ConnectionGraph<'a> {
     /// `CONNECTION_GRAPH::Recalculate( aSheetList, true )` over the design's sheets in their order.
-    pub fn recalculate(design: &'a Design<'a>, table: ItemTable, aliases: HashMap<String, Vec<String>>) -> ConnectionGraph<'a> {
+    pub fn recalculate(
+        design: &'a Design<'a>,
+        table: ItemTable,
+        aliases: HashMap<String, Vec<String>>,
+        item_orders: Vec<Vec<usize>>,
+    ) -> ConnectionGraph<'a> {
         let item_count = table.items.len();
         let sheet_paths = (0..design.sheets.len()).map(|s| design.path_human_readable(s, false, true)).collect();
         let mut graph = ConnectionGraph {
@@ -136,11 +148,11 @@ impl<'a> ConnectionGraph<'a> {
             local_label_cache: BTreeMap::new(),
             net_name_to_subgraphs: HashMap::new(),
             item_to_subgraph: HashMap::new(),
-            net_map: Vec::new(),
-            net_map_index: HashMap::new(),
+            net_map: StlUnorderedMap::new(net_name_code_hash),
             last_net_code: 1,
             last_bus_code: 1,
             last_subgraph_code: 1,
+            item_orders,
         };
         graph.mark_bus_junctions();
         for sheet in 0..design.sheets.len() {
@@ -156,6 +168,11 @@ impl<'a> ConnectionGraph<'a> {
         &self.table.items[id]
     }
 
+    /// `m_global_label_cache.count( aName ) || m_local_label_cache.count( { aSheet, aLocalName } )`.
+    pub(super) fn label_cache_has(&self, name: &str, sheet: usize, local_name: &str) -> bool {
+        self.global_label_cache.contains_key(name) || self.local_label_cache.contains_key(&(sheet, local_name.to_string()))
+    }
+
     /// A junction on a bus takes the bus junction layer in the first connectivity pass of a load, before the pass
     /// whose result is used.
     fn mark_bus_junctions(&mut self) {
@@ -167,13 +184,12 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// The items of a sheet's screen in `Items()` order: by type, then file order.
+    /// The items of a sheet's screen in `Items()` order.
     fn sheet_items(&self, sheet: usize) -> Vec<usize> {
         let screen = self.design.sheet_screen(sheet);
-        let mut order: Vec<usize> = (0..screen.items.len()).collect();
-        order.sort_by_key(|&i| screen.items[i].type_rank());
-        order
-            .into_iter()
+        self.item_orders[self.design.sheets[sheet].screen]
+            .iter()
+            .copied()
             .filter(|&i| match &screen.items[i] {
                 SchItem::Line(_) => {
                     let id = self.table.first[self.design.sheets[sheet].screen][i];
@@ -355,8 +371,7 @@ impl<'a> ConnectionGraph<'a> {
     fn test_dangling_ends(&mut self, sheet: usize) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
-        let mut order: Vec<usize> = (0..screen.items.len()).collect();
-        order.sort_by_key(|&i| screen.items[i].type_rank());
+        let order = self.item_orders[screen_index].clone();
         let mut ends: Vec<(EndType, Option<ItemId>, V2)> = Vec::new();
         let mut labels: Vec<ItemId> = Vec::new();
         for index in order {
@@ -693,19 +708,9 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
+    /// `m_net_code_to_subgraphs_map[ key ].push_back( aSubgraph )`.
     pub(super) fn net_map_push(&mut self, key: (String, i32), sg: SgId) {
-        match self.net_map_index.get(&key) {
-            Some(&at) => self.net_map[at].1.push(sg),
-            None => {
-                self.net_map_index.insert(key.clone(), self.net_map.len());
-                self.net_map.push((key, vec![sg]));
-            }
-        }
-    }
-
-    pub(super) fn clear_net_map(&mut self) {
-        self.net_map.clear();
-        self.net_map_index.clear();
+        self.net_map.entry(key, Vec::new).push(sg);
     }
 
     /// `CONNECTION_GRAPH::generateBusAliasMembers`.

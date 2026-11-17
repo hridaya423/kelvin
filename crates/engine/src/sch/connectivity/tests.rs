@@ -80,7 +80,7 @@ fn issue17771_implicit_bus_members_connect_across_the_hierarchy() {
     let netlist = Netlist::new(&loaded, &design);
     let graph = &netlist.graph;
     let mut net_codes: BTreeMap<String, i32> = BTreeMap::new();
-    for ((_, code), subgraphs) in &graph.net_map {
+    for ((_, code), subgraphs) in graph.net_map.iter() {
         for &sg in subgraphs {
             let sheet = graph.subgraphs[sg].sheet;
             for &item in &graph.subgraphs[sg].items {

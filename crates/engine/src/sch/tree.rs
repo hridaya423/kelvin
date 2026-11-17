@@ -13,9 +13,8 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::PlotContext;
-use crate::sch::bbox::{item_bbox, kicad_type, load_pen_width};
+use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width};
 
-const SCH_SYMBOL_T: i32 = 70;
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 
@@ -204,6 +203,11 @@ impl ScreenTree {
     /// The item indices in iteration order.
     pub fn items(&self) -> Vec<usize> {
         self.tree.items()
+    }
+
+    /// The R-tree itself, whose data are the item indices.
+    pub fn into_rtree(self) -> RTree<usize, i32, 3> {
+        self.tree
     }
 
     /// `EE_RTREE::Overlapping( SCH_SYMBOL_T, aRect )`.

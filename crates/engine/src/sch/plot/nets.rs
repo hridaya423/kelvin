@@ -10,7 +10,7 @@ use crate::sch::connectivity::items::{ItemType, build_items};
 use crate::sch::connectivity::netclass::{DEFAULT, NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::screen_rule_areas;
 use crate::sch::eeschema_helpers::LoadedSchematic;
-use crate::sch::netlist::{DEFAULT_BUS_WIDTH, DEFAULT_WIRE_WIDTH, bus_aliases, new_design};
+use crate::sch::netlist::{DEFAULT_BUS_WIDTH, DEFAULT_WIRE_WIDTH, bus_aliases, load_item_orders, new_design};
 use crate::sch::screen::SchItem;
 use crate::settings::color4d::Color4d;
 
@@ -69,7 +69,7 @@ pub fn default_net_class_style(settings: &NetSettings) -> NetClassStyle {
 pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let design = new_design(loaded);
     let table = build_items(&design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
-    let graph = ConnectionGraph::recalculate(&design, table, bus_aliases(loaded));
+    let graph = ConnectionGraph::recalculate(&design, table, bus_aliases(loaded), load_item_orders(loaded));
     let rule_areas: Vec<_> = loaded.schematic.screens.iter().map(|screen| screen_rule_areas(&screen.screen.items)).collect();
     let net_settings = loaded.project.as_ref().map(|project| project.net_settings()).unwrap_or_default();
     let default_net_class = default_net_class_style(&net_settings);

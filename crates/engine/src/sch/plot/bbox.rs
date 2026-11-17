@@ -165,7 +165,7 @@ fn pin_bbox(pin: &Pin) -> Box2I {
         deco.move_by(V2::new(pin.length, 0));
         bbox.merge(&deco);
     }
-    match pin_draw_orient(pin.orientation, &Transform { x1: 1, y1: 0, x2: 0, y2: -1 }) {
+    match pin_draw_orient(pin.orientation, &Transform::IDENTITY) {
         PinOrientation::Up => {
             let c1 = rotate_point(V2::new(bbox.left(), bbox.top()), V2::ZERO, ANGLE_90);
             let c2 = rotate_point(V2::new(bbox.right(), bbox.bottom()), V2::ZERO, ANGLE_90);

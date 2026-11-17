@@ -49,6 +49,38 @@ fn svg_elements(text: &str) -> Vec<String> {
     elements
 }
 
+/// The elements of two sorted lists that the other list lacks, counting repeats.
+fn multiset_difference<'a>(a: &'a [String], b: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
+    let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        match (a.get(i), b.get(j)) {
+            (Some(x), Some(y)) if x == y => {
+                i += 1;
+                j += 1;
+            }
+            (Some(x), Some(y)) if x < y => {
+                only_a.push(x);
+                i += 1;
+            }
+            (Some(_), Some(y)) => {
+                only_b.push(y);
+                j += 1;
+            }
+            (Some(x), None) => {
+                only_a.push(x);
+                i += 1;
+            }
+            (None, Some(y)) => {
+                only_b.push(y);
+                j += 1;
+            }
+            (None, None) => break,
+        }
+    }
+    (only_a, only_b)
+}
+
 fn first_difference(ours: &str, theirs: &str) -> String {
     for (index, (a, b)) in ours.lines().zip(theirs.lines()).enumerate() {
         if a != b {
@@ -71,9 +103,12 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
         if ea == eb {
             return (Class::Order, first_difference(&a, &b));
         }
-        let only_kicad = eb.iter().filter(|e| ea.binary_search(e).is_err()).count();
-        let only_kelvin = ea.iter().filter(|e| eb.binary_search(e).is_err()).count();
-        return (Class::Different, format!("{only_kicad} elements only in kicad, {only_kelvin} only in kelvin; {}", first_difference(&a, &b)));
+        let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
+        let example = only_kicad.first().or(only_kelvin.first()).map(|e| e.chars().take(120).collect::<String>()).unwrap_or_default();
+        return (
+            Class::Different,
+            format!("{} elements only in kicad, {} only in kelvin; e.g. `{example}`; {}", only_kicad.len(), only_kelvin.len(), first_difference(&a, &b)),
+        );
     }
     (Class::Different, first_difference(&a, &b))
 }

@@ -103,8 +103,10 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
             tally.failures.push(format!("{name}: the project does not hold all of {files:?}"));
             continue;
         }
-        if docs.contains(&DocId::Board) && !board_order_free(&engine) {
-            order_dependent.push(name.clone());
+        if docs.contains(&DocId::Board)
+            && let Some(difference) = board_order_difference(&engine)
+        {
+            order_dependent.push(format!("{name}: {difference}"));
         }
         let mut rng = Rng::new(seed ^ hash(&name));
         fuzz_engine(&mut engine, &docs, &mut rng, &name, &mut schematics, &mut boards);
@@ -149,9 +151,9 @@ fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether the board's text stays the same when every list of the board is in reverse order: the writer sorts the
+/// The first line that changes when every list of the board is in reverse order, if one does: the writer sorts the
 /// items itself.
-fn board_order_free(engine: &Engine) -> bool {
+fn board_order_difference(engine: &Engine) -> Option<String> {
     let mut board = engine.design.pcb().clone();
     board.footprints.reverse();
     board.drawings.reverse();
@@ -160,7 +162,9 @@ fn board_order_free(engine: &Engine) -> bool {
     board.points.reverse();
     board.groups.reverse();
     board.generators.reverse();
-    pcb::write_board(&board) == engine.design.render(DocId::Board)
+    let reversed = pcb::write_board(&board);
+    let text = engine.design.render(DocId::Board);
+    (reversed != text).then(|| first_difference(&[text], &[reversed]))
 }
 
 fn render_all(engine: &Engine) -> Vec<String> {

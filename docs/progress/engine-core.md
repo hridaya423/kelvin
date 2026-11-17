@@ -159,6 +159,9 @@ A new schematic or board item type needs an arm in `sch_item.rs` or `pcb_item.rs
 - A group without members is not written, in both formats. `item.add` of a group whose members are not in the same text adds a group that the file does not hold (paste semantics).
 - Deleting a sheet leaves its screen in `Schematic::screens`; the screen is no longer in the hierarchy and no save writes it again.
 - Schematic files with CRLF line ends: the fuzz compares with LF text, as the writer writes LF.
+- `Engine::open`: the file that the path names must read. A schematic or a board that only the project names and that does not read is a load error (`summary.load_errors`), and the project opens without it, as each KiCad editor opens without the other's file.
+- A teardrop zone has no uuid in the file: KiCad's writer leaves it out (`if( !aZone->IsTeardropArea() ) FormatUuid`), so each read mints one. A copy of a teardrop zone therefore gets a new identifier at each `preview_batch` and `apply_batch`, and every teardrop zone gets a new identifier when the board is opened again. core-fuzz compares preview and apply diffs with the identifiers of such added items masked.
+- core-fuzz runs in release (`cargo run --release -p xtask -- core-fuzz`). A debug build panics on an `i32` overflow in pcb-io's `EdaShape::calc_arc_angles` (`pcb/shape.rs:239`) on a corpus board; pcb-io runs its gate in release, where the subtraction wraps as it does in KiCad.
 
 ## Done
 

@@ -310,7 +310,6 @@ impl Network {
     }
 }
 
-/// `(connect ...)`: the reader discards its terminals, as KiCad does.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Connect;
 

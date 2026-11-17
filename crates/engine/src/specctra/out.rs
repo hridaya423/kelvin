@@ -37,7 +37,6 @@ fn get_quote_char(wrapee: &str) -> bool {
     wrapee.bytes().enumerate().any(|(index, byte)| matches!(byte, b'\t' | b' ' | b'(' | b')' | b'%' | b'{' | b'}') || (index > 0 && byte == b'-'))
 }
 
-/// C `%.<precision>g`.
 pub fn format_g(value: f64, precision: usize) -> String {
     let precision = precision.max(1);
     let sign = if value.is_sign_negative() { "-" } else { "" };
@@ -65,12 +64,10 @@ fn strip_zeros(number: &str) -> &str {
     }
 }
 
-/// `%.6g`, the coordinate format of every Specctra element.
 pub fn g6(value: f64) -> String {
     format_g(value, 6)
 }
 
-/// Port of KiCad 10.0.8 common/string_utils.cpp FormatDouble2Str.
 pub fn format_double_2_str(value: f64) -> String {
     if value != 0.0 && value.abs() <= 0.0001 {
         let text = format!("{value:.16}");

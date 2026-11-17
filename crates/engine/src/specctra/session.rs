@@ -35,7 +35,6 @@ impl Pcb {
         }
     }
 
-    /// Port of SPECCTRA_DB::MakePCB.
     pub fn make() -> Pcb {
         let mut structure = Structure::default();
         structure.boundary = Some(super::model::Boundary::new(T::boundary));
@@ -93,8 +92,6 @@ impl Default for Pcb {
     }
 }
 
-/// The `<time_stamp>` of a session file, kept as the written calendar fields.
-/// KiCad stores a `time_t` through local `mktime` and `localtime`; this keeps the fields as read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timestamp {
     pub month: usize,
@@ -114,7 +111,6 @@ impl Default for Timestamp {
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 impl Timestamp {
-    /// strftime "%b %d %H : %M : %S %Y".
     pub fn format(&self) -> String {
         format!(
             "{} {:02} {:02} : {:02} : {:02} {}",

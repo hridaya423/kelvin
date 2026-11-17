@@ -138,7 +138,6 @@ fn on_off(value: bool) -> &'static str {
     }
 }
 
-/// A `(unit ...)` or `(resolution ...)` element; `kind` is `T::unit` or `T::resolution`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitRes {
     pub kind: T,
@@ -191,7 +190,6 @@ impl Rectangle {
     }
 }
 
-/// A `<rule_descriptor>`; `kind` is `T::rule` or `T::place_rule`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rule {
     pub kind: T,
@@ -243,7 +241,6 @@ impl LayerRule {
     }
 }
 
-/// A `<path_descriptor>` or `<polygon_descriptor>`; `kind` is `T::path` or `T::polygon`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
     pub kind: T,
@@ -361,7 +358,6 @@ impl Qarc {
     }
 }
 
-/// The `<shape_descriptor>` that a window, keepout, wire, or shape holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShapeDescriptor {
     Rect(Rectangle),
@@ -396,8 +392,6 @@ impl Window {
     }
 }
 
-/// A `<keepout_descriptor>` or `<plane_descriptor>`; `kind` is `T::keepout`, `T::place_keepout`,
-/// `T::via_keepout`, `T::wire_keepout`, `T::bend_keepout`, `T::elongate_keepout`, or `T::plane`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Keepout {
     pub kind: T,
@@ -518,7 +512,6 @@ pub enum ClassClassKid {
     LayerRule(LayerRule),
 }
 
-/// `kind` is `T::class_class` or `T::region_class_class`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClassClass {
     pub kind: T,
@@ -548,7 +541,6 @@ impl ClassClass {
     }
 }
 
-/// A property whose value is another keyword; `kind` names the property.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokProp {
     pub kind: T,
@@ -561,7 +553,6 @@ impl TokProp {
     }
 }
 
-/// A property whose value is a string; `kind` names the property.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StringProp {
     pub kind: T,
@@ -602,7 +593,6 @@ pub struct Layer {
     pub name: String,
     pub layer_type: T,
     pub direction: T,
-    /// A keyword code, or a positive integer stored negated, or -1 for none.
     pub cost: i32,
     pub cost_type: T,
     pub rules: Option<Rule>,

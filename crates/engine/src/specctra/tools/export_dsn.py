@@ -30,8 +30,11 @@ for board_path in boards:
     private = os.path.join(WORK_ROOT, stem)
     os.makedirs(private, exist_ok=True)
     source_dir = os.path.dirname(board_path)
+    board_stem = os.path.basename(board_path)[: -len(".kicad_pcb")]
     for name in os.listdir(source_dir):
         source_file = os.path.join(source_dir, name)
+        if os.environ.get("SPECCTRA_STEM_ONLY") and not name.startswith(board_stem + "."):
+            continue
         if os.path.isfile(source_file):
             shutil.copy(source_file, os.path.join(private, name))
     started = time.time()

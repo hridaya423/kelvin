@@ -432,8 +432,6 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// Reads the shape element named by `tok` into `slot`, as the keepout, window, and wire readers do.
-    /// Returns false when `tok` does not start a shape.
     fn do_shape_descriptor(&mut self, tok: T, slot: &mut Option<ShapeDescriptor>) -> PResult<bool> {
         let tok = match tok {
             T::polyline_path => T::path,

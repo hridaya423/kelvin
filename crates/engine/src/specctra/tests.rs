@@ -28,7 +28,6 @@ fn first_difference(expected: &str, actual: &str) -> String {
     )
 }
 
-/// Every DSN file that KiCad wrote must come back byte for byte. KiCad writes `\r\n` on Windows.
 #[test]
 fn kicad_dsn_files_round_trip() {
     let files = files_with_extension(&corpus_dir(), "dsn");
@@ -63,7 +62,6 @@ fn kicad_dsn_files_round_trip() {
     assert!(failures.is_empty());
 }
 
-/// Written by hand after the grammar in `specctra.cpp` (`doSESSION`, `doROUTE`, `doNET_OUT`, `doWIRE`, `doWIRE_VIA`, `doPLACEMENT`, `doWAS_IS`), in the layout that Freerouting writes.
 const SESSION: &str = "(session board.ses
   (base_design board.dsn)
   (placement
@@ -201,7 +199,6 @@ fn session_writer_follows_the_kicad_formatter() {
     assert_eq!(written, expected);
 }
 
-/// Elements that the KiCad corpus never writes, in the grammar of `specctra.cpp`.
 const RARE_ELEMENTS: &str = "(pcb \"test board\"
   (parser (string_quote \") (space_in_quoted_tokens on) (host_cad \"KiCad's Pcbnew\") (host_version \"10.0.8\")
     (constant a b) (routes_include testpoint image_conductor) (wires_include testpoint) (case_sensitive on) (via_rotate_first off))

@@ -424,9 +424,7 @@ impl ConnectionGraph {
         while let Some(current) = stack.last_mut() {
             nloops += 1;
             let r = current.reference;
-            if let Some(target_cmp) = current.locked.iter().find(|&(_, &locked_ref)| locked_ref == r).map(|(&t, _)| t) {
-                current.locked.remove(&target_cmp);
-            }
+            current.locked.retain(|_, locked_ref| *locked_ref != r);
             if nloops >= ITER_LIMIT {
                 mismatch_reasons.insert(0, TopologyMismatchReason { reason: "Iteration count exceeded (timeout)".to_string(), ..Default::default() });
                 return Err(mismatch_reasons);

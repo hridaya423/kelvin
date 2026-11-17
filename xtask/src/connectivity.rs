@@ -263,10 +263,10 @@ pub fn ipc356_compare(filter: Option<&str>) -> ExitCode {
 }
 
 /// The netlist that kicad-cli writes for a private copy of the board, cached next to the copy. A `.fail` file holds a failure.
-fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<String, String> {
+fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<Vec<u8>, String> {
     let (out, fail) = (copy.with_extension("d356"), copy.with_extension("d356.fail"));
     if let Ok(text) = fs::read(&out) {
-        return Ok(String::from_utf8_lossy(&text).into_owned());
+        return Ok(text);
     }
     if let Ok(failure) = fs::read_to_string(&fail) {
         return Err(failure);
@@ -285,7 +285,7 @@ fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<String
         let _ = fs::remove_file(dir.join(file.file_name().expect("a file name")));
     }
     match fs::read(&out) {
-        Ok(text) if finished => Ok(String::from_utf8_lossy(&text).into_owned()),
+        Ok(text) if finished => Ok(text),
         _ => {
             let failure = if finished { "no output".to_string() } else { "timed out or failed to start".to_string() };
             let _ = fs::write(&fail, &failure);
@@ -295,18 +295,18 @@ fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<String
 }
 
 /// The test records of a D-356 file. 027 continuation records repeat their parent and are skipped.
-fn d356_records(text: &str) -> Vec<String> {
-    text.lines()
-        .map(|l| l.as_bytes())
+fn d356_records(text: &[u8]) -> Vec<String> {
+    text.split(|&b| b == b'\n')
         .filter(|l| l.len() >= 57 && [b"317", b"327", b"307", b"367"].iter().any(|t| l.starts_with(*t)))
         .map(|l| format!("{}{}", String::from_utf8_lossy(&l[3..32]), String::from_utf8_lossy(&l[41..57])))
         .collect()
 }
 
-/// `printf( "%-W.Ws" )`: the first W bytes, padded with spaces.
+/// `printf( "%-W.Ws" )`: the first W bytes, padded with spaces to W bytes.
 fn printf_field(text: &str, width: usize) -> String {
-    let bytes = &text.as_bytes()[..text.len().min(width)];
-    format!("{:<width$}", String::from_utf8_lossy(bytes))
+    let mut bytes = text.as_bytes()[..text.len().min(width)].to_vec();
+    bytes.resize(width, b' ');
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// `sanitize_d356_name` in pcbnew/exporters/export_d356.cpp.
@@ -367,7 +367,7 @@ fn our_d356_records(board: &Board) -> Vec<String> {
     }
     for footprint in &board.footprints {
         for pad in footprint.pads.iter().filter(|p| p.padstack.layer_set.and(Lset::all_cu()).any()) {
-            raw.push((net_name(pad.net), footprint.reference(), &pad.number, pad.pos));
+            raw.push((net_name(pad.net), footprint.reference(), pad.number.as_str(), pad.pos));
         }
     }
     let names: BTreeSet<String> = raw.iter().filter(|r| !r.0.is_empty()).map(|r| r.0.clone()).collect();
@@ -376,8 +376,8 @@ fn our_d356_records(board: &Board) -> Vec<String> {
     let iu_to_d356 = |iu: i32| ki_round(iu as f64 / 2540.0).clamp(-999_999, 999_999);
     raw.iter()
         .map(|(net, refdes, pin, pos)| {
-            let signal = if net.is_empty() { "N/C" } else { &signals[net] };
-            let (dash, midpoint) = (if pin.is_empty() { ' ' } else { '-' }, if pin.is_empty() || *refdes == "VIA" { 'M' } else { ' ' });
+            let signal = if net.is_empty() { "N/C" } else { signals[net].as_str() };
+            let (dash, midpoint) = if pin.is_empty() { (' ', 'M') } else { ('-', ' ') };
             format!(
                 "{}   {}{dash}{}{midpoint}X{:+07}Y{:+07}",
                 printf_field(signal, 14),

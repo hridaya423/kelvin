@@ -210,7 +210,8 @@ fn sch_subjects(ref_root: &Path) -> Vec<Subject> {
 
 fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
     let mut tally = Tally::default();
-    for subject in subjects {
+    let only = env::var("KELVIN_SWEEP_ONLY").ok();
+    for subject in subjects.iter().filter(|s| only.as_ref().is_none_or(|o| s.name.contains(o.as_str()))) {
         tally.files += 1;
         sweep(subject, &mut tally);
     }

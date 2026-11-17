@@ -84,6 +84,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_edit::ITEM_MIRROR,
     sch_properties::ITEM_SET_ATTRIBUTE,
     sch_properties::FIELD_SET,
+    sch_properties::SHEET_SET_PAGE_NUMBER,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,
 ];

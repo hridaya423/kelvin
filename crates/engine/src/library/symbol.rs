@@ -1,0 +1,211 @@
+// Port of KiCad 10.0.8 eeschema/lib_symbol.cpp (Flatten and the accessors that a library chooser reads) over the library files of eeschema/sch_io.
+
+use serde::Serialize;
+
+use crate::sch::erc::mismatch::flatten;
+use crate::sch::field::FieldId;
+use crate::sch::legacy_lib::LegacyLibCache;
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinShape, PinType, PowerKind, SymbolLib, str_num_cmp_ignore_case};
+use crate::sch::parse_symbol_lib;
+
+use super::tables::LibraryRow;
+use super::{FileStamp, LibraryError};
+
+/// A symbol library that has been read: the file's symbols, and one summary per symbol in natural name order.
+#[derive(Debug)]
+pub struct SymbolLibrary {
+    pub nickname: String,
+    pub stamp: FileStamp,
+    pub lib: SymbolLib,
+    pub infos: Vec<SymbolInfo>,
+}
+
+/// What a chooser shows for one symbol. A derived symbol shows what it inherits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SymbolInfo {
+    pub name: String,
+    pub description: String,
+    pub keywords: String,
+    pub footprint_filters: Vec<String>,
+    pub derived_from: Option<String>,
+    pub power: bool,
+    pub units: i32,
+    pub body_styles: i32,
+    pub pins: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldInfo {
+    pub name: String,
+    pub value: String,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PinInfo {
+    pub unit: i32,
+    pub body_style: i32,
+    pub number: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub electrical_type: &'static str,
+    pub shape: &'static str,
+    pub visible: bool,
+    pub alternates: Vec<String>,
+}
+
+/// The detail of one symbol: `library.item` for a symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SymbolDetail {
+    #[serde(flatten)]
+    pub info: SymbolInfo,
+    pub lib_id: String,
+    pub datasheet: String,
+    pub reference: String,
+    pub value: String,
+    pub default_footprint: String,
+    pub fields: Vec<FieldInfo>,
+    pub unit_names: Vec<UnitName>,
+    pub body_style_names: Vec<String>,
+    pub units_locked: bool,
+    pub exclude_from_bom: bool,
+    pub exclude_from_board: bool,
+    pub exclude_from_sim: bool,
+    pub pin_list: Vec<PinInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnitName {
+    pub unit: i32,
+    pub name: String,
+}
+
+impl SymbolLibrary {
+    pub fn load(row: &LibraryRow) -> Result<SymbolLibrary, LibraryError> {
+        let path = &row.path;
+        let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
+        let read_error = |message: String| LibraryError::Read { path: path.clone(), message };
+        let lib = match row.library_type.as_str() {
+            "KiCad" => {
+                let text = std::fs::read_to_string(path).map_err(|error| read_error(error.to_string()))?;
+                parse_symbol_lib(&text).map_err(|error| read_error(error.to_string()))?
+            }
+            "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string()))?.symbol_lib(),
+            other => return Err(LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: other.to_string() }),
+        };
+        let mut infos: Vec<SymbolInfo> = lib.symbols.iter().map(|symbol| SymbolInfo::new(&lib, symbol)).collect();
+        infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
+        Ok(SymbolLibrary { nickname: row.nickname.clone(), stamp, lib, infos })
+    }
+
+    pub fn symbol(&self, name: &str) -> Result<&LibSymbol, LibraryError> {
+        self.lib.symbol(name).ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })
+    }
+
+    /// The symbol with its parents' drawing, fields, keywords and filters merged in (`LIB_SYMBOL::Flatten`), with the
+    /// library nickname in its identifier.
+    pub fn flattened(&self, name: &str) -> Result<LibSymbol, LibraryError> {
+        let mut flat = flatten(&self.lib, self.symbol(name)?);
+        flat.lib_id.lib_nickname = self.nickname.clone();
+        Ok(flat)
+    }
+
+    pub fn detail(&self, name: &str) -> Result<SymbolDetail, LibraryError> {
+        let symbol = self.symbol(name)?;
+        let flat = self.flattened(name)?;
+        let text = |id: FieldId| flat.field(id).map(|field| field.text.text.clone()).unwrap_or_default();
+        let fields = flat
+            .ordered_fields()
+            .into_iter()
+            .map(|field| FieldInfo { name: field.display_name(), value: field.text.text.clone(), visible: field.text.visible })
+            .collect();
+        let mut pin_list: Vec<PinInfo> = flat
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                LibItem::Pin(pin) => Some(pin_info(pin)),
+                _ => None,
+            })
+            .collect();
+        pin_list.sort_by(|a, b| (a.unit, a.body_style).cmp(&(b.unit, b.body_style)).then_with(|| crate::sch::lib_symbol::str_num_cmp(&a.number, &b.number)));
+        Ok(SymbolDetail {
+            info: SymbolInfo::new(&self.lib, symbol),
+            lib_id: format!("{}:{}", self.nickname, name),
+            datasheet: text(FieldId::Datasheet),
+            reference: text(FieldId::Reference),
+            value: text(FieldId::Value),
+            default_footprint: text(FieldId::Footprint),
+            fields,
+            unit_names: flat.unit_display_names.iter().map(|(unit, name)| UnitName { unit: *unit, name: name.clone() }).collect(),
+            body_style_names: flat.body_style_names.clone(),
+            units_locked: flat.units_locked,
+            exclude_from_bom: flat.excluded_from_bom,
+            exclude_from_board: flat.excluded_from_board,
+            exclude_from_sim: flat.excluded_from_sim,
+            pin_list,
+        })
+    }
+}
+
+impl SymbolInfo {
+    pub fn new(lib: &SymbolLib, symbol: &LibSymbol) -> SymbolInfo {
+        let flat = flatten(lib, symbol);
+        let derived_from = symbol.is_derived.then(|| symbol.parent_name.clone());
+        let pins = flat.items.iter().filter(|item| matches!(item, LibItem::Pin(_))).count();
+        SymbolInfo {
+            name: symbol.name.clone(),
+            description: flat.field(FieldId::Description).map(|field| field.text.text.clone()).unwrap_or_default(),
+            keywords: flat.keywords.clone(),
+            footprint_filters: flat.fp_filters.clone(),
+            derived_from,
+            power: flat.power != PowerKind::Normal,
+            units: flat.unit_count,
+            body_styles: flat.body_style_count(),
+            pins,
+        }
+    }
+}
+
+fn pin_info(pin: &Pin) -> PinInfo {
+    PinInfo {
+        unit: pin.unit,
+        body_style: pin.body_style,
+        number: pin.number.clone(),
+        name: pin.name.clone(),
+        electrical_type: pin_type_name(pin.kind),
+        shape: pin_shape_name(pin.shape),
+        visible: pin.visible,
+        alternates: pin.alternates.keys().cloned().collect(),
+    }
+}
+
+pub fn pin_type_name(kind: PinType) -> &'static str {
+    match kind {
+        PinType::Input => "input",
+        PinType::Output => "output",
+        PinType::Bidi => "bidirectional",
+        PinType::TriState => "tri_state",
+        PinType::Passive => "passive",
+        PinType::Nic => "free",
+        PinType::Unspecified => "unspecified",
+        PinType::PowerIn => "power_in",
+        PinType::PowerOut => "power_out",
+        PinType::OpenCollector => "open_collector",
+        PinType::OpenEmitter => "open_emitter",
+        PinType::Nc => "no_connect",
+    }
+}
+
+fn pin_shape_name(shape: PinShape) -> &'static str {
+    match shape {
+        PinShape::Line => "line",
+        PinShape::Inverted => "inverted",
+        PinShape::Clock => "clock",
+        PinShape::InvertedClock => "inverted_clock",
+        PinShape::InputLow => "input_low",
+        PinShape::ClockLow => "clock_low",
+        PinShape::OutputLow => "output_low",
+        PinShape::FallingEdgeClock => "edge_clock_high",
+        PinShape::NonLogic => "non_logic",
+    }
+}

@@ -8,6 +8,7 @@ pub mod gerber;
 pub mod jobs;
 pub mod kiid;
 pub mod libeval;
+pub mod library;
 pub mod pcb;
 pub mod plot;
 pub mod project;

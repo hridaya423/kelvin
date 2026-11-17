@@ -1,0 +1,145 @@
+// Port of KiCad 10.0.8 common/libraries/library_manager.cpp (LIBRARY_MANAGER and LIBRARY_MANAGER_ADAPTER: row lookup, load on first use).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::pcb::footprint::Footprint;
+use crate::project::Project;
+use crate::project::env_vars::{Environment, stock_data_dir};
+use crate::project::user_settings_dir;
+use crate::sch::lib_symbol::LibSymbol;
+
+use super::footprint::{FootprintLibrary, directory_stamp};
+use super::symbol::SymbolLibrary;
+use super::tables::{LibraryRow, TableFiles, TableProblem, add_common_settings, merged_rows};
+use super::{FileStamp, LibraryError, LibraryKind, split_lib_id};
+
+#[derive(Debug)]
+struct Cached<T> {
+    stamp: Option<FileStamp>,
+    result: Result<Arc<T>, LibraryError>,
+}
+
+type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
+
+/// The library tables of a project and of the user, and the libraries behind them. A library is read the first time
+/// something asks for it, and again when its file changed since.
+#[derive(Debug)]
+pub struct LibraryManager {
+    pub environment: Environment,
+    symbol_rows: Vec<LibraryRow>,
+    footprint_rows: Vec<LibraryRow>,
+    problems: Vec<TableProblem>,
+    symbols: Cache<SymbolLibrary>,
+    footprints: Cache<FootprintLibrary>,
+}
+
+impl LibraryManager {
+    /// `settings_dir` holds the user's tables and `kicad_common.json`; `stock_dir` holds `symbols`, `footprints` and
+    /// `template`. The environment gets the project directory as `KIPRJMOD` and the variables of `kicad_common.json`.
+    pub fn new(mut environment: Environment, project_dir: Option<&Path>, settings_dir: Option<&Path>, stock_dir: Option<&Path>) -> LibraryManager {
+        add_common_settings(&mut environment, settings_dir);
+        if let Some(dir) = project_dir {
+            environment.set("KIPRJMOD", &dir.to_string_lossy());
+        }
+        let mut problems = Vec::new();
+        let mut rows = |kind: LibraryKind| {
+            let files = TableFiles::find(kind, settings_dir, stock_dir, project_dir);
+            let (rows, found) = merged_rows(kind, &files, &environment);
+            problems.extend(found);
+            rows
+        };
+        let (symbol_rows, footprint_rows) = (rows(LibraryKind::Symbol), rows(LibraryKind::Footprint));
+        LibraryManager {
+            environment,
+            symbol_rows,
+            footprint_rows,
+            problems,
+            symbols: Mutex::default(),
+            footprints: Mutex::default(),
+        }
+    }
+
+    /// The manager of an opened project, with the project's environment and text variables.
+    pub fn for_project(project: &Project) -> LibraryManager {
+        let dir = project.path.parent().map(Path::to_path_buf);
+        LibraryManager::new(project.environment.clone(), dir.as_deref(), user_settings_dir().as_deref(), stock_data_dir().as_deref())
+    }
+
+    /// The manager of the user's tables, with a project directory when the caller has one.
+    pub fn for_directory(project_dir: Option<&Path>) -> LibraryManager {
+        LibraryManager::new(Environment::from_process(), project_dir, user_settings_dir().as_deref(), stock_data_dir().as_deref())
+    }
+
+    pub fn rows(&self, kind: LibraryKind) -> &[LibraryRow] {
+        match kind {
+            LibraryKind::Symbol => &self.symbol_rows,
+            LibraryKind::Footprint => &self.footprint_rows,
+        }
+    }
+
+    pub fn problems(&self) -> &[TableProblem] {
+        &self.problems
+    }
+
+    pub fn row(&self, kind: LibraryKind, nickname: &str) -> Result<&LibraryRow, LibraryError> {
+        self.rows(kind)
+            .iter()
+            .find(|row| row.nickname == nickname)
+            .ok_or_else(|| LibraryError::NoSuchLibrary { kind, nickname: nickname.to_string() })
+    }
+
+    /// The rows that a chooser lists: not disabled and not hidden (`SYMBOL_TREE_MODEL_ADAPTER::AddLibraries`).
+    pub fn chooser_rows(&self, kind: LibraryKind) -> impl Iterator<Item = &LibraryRow> {
+        self.rows(kind).iter().filter(|row| !row.disabled && !row.hidden)
+    }
+
+    fn enabled_row(&self, kind: LibraryKind, nickname: &str) -> Result<&LibraryRow, LibraryError> {
+        let row = self.row(kind, nickname)?;
+        if row.disabled { Err(LibraryError::Disabled(nickname.to_string())) } else { Ok(row) }
+    }
+
+    pub fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, LibraryError> {
+        let row = self.enabled_row(LibraryKind::Symbol, nickname)?;
+        cached(&self.symbols, row, FileStamp::of(&row.path), SymbolLibrary::load)
+    }
+
+    pub fn footprint_library(&self, nickname: &str) -> Result<Arc<FootprintLibrary>, LibraryError> {
+        let row = self.enabled_row(LibraryKind::Footprint, nickname)?;
+        cached(&self.footprints, row, directory_stamp(&row.path), FootprintLibrary::load)
+    }
+
+    /// A symbol by `Nickname:Name`, flattened (`LIB_SYMBOL::Flatten`).
+    pub fn symbol(&self, lib_id: &str) -> Result<LibSymbol, LibraryError> {
+        let (nickname, name) = split_lib_id(lib_id)?;
+        self.symbol_library(nickname)?.flattened(name)
+    }
+
+    /// A footprint by `Nickname:Name`, read from its file.
+    pub fn footprint(&self, lib_id: &str) -> Result<Footprint, LibraryError> {
+        let (nickname, name) = split_lib_id(lib_id)?;
+        self.footprint_library(nickname)?.footprint(name)
+    }
+
+    pub fn library_path(&self, kind: LibraryKind, nickname: &str) -> Result<PathBuf, LibraryError> {
+        Ok(self.row(kind, nickname)?.path.clone())
+    }
+}
+
+fn cached<T>(
+    cache: &Cache<T>,
+    row: &LibraryRow,
+    stamp: Option<FileStamp>,
+    load: impl FnOnce(&LibraryRow) -> Result<T, LibraryError>,
+) -> Result<Arc<T>, LibraryError> {
+    let mut cache = cache.lock().expect("a library load does not panic");
+    if let Some(entry) = cache.get(&row.nickname)
+        && entry.stamp == stamp
+    {
+        return entry.result.clone();
+    }
+    let result = load(row).map(Arc::new);
+    cache.insert(row.nickname.clone(), Cached { stamp, result: result.clone() });
+    result
+}

@@ -159,16 +159,20 @@ fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<
 }
 
 /// The files of the board's directory copied to `work`, as `xtask oracle` copied them for kicad-cli: subdirectories
-/// such as footprint libraries and sub-sheet folders stay behind. Returns the copied board.
-fn private_copy(board: &Path, work: &Path) -> PathBuf {
-    let _ = fs::remove_dir_all(work);
-    fs::create_dir_all(work).expect("create the work directory");
+/// such as footprint libraries and sub-sheet folders stay behind. The engine writes nothing there, so the copy of
+/// the previous board serves while the directory stays the same. Returns the copied board.
+fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> PathBuf {
     let project_dir = board.parent().expect("a file has a parent");
-    for entry in fs::read_dir(project_dir).expect("read the project directory").flatten() {
-        let path = entry.path();
-        if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
-            fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
+    if copied.as_deref() != Some(project_dir) {
+        let _ = fs::remove_dir_all(work);
+        fs::create_dir_all(work).expect("create the work directory");
+        for entry in fs::read_dir(project_dir).expect("read the project directory").flatten() {
+            let path = entry.path();
+            if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+                fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
+            }
         }
+        *copied = Some(project_dir.to_path_buf());
     }
     work.join(board.file_name().expect("a board file has a name"))
 }
@@ -193,6 +197,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     let (mut boards, mut missing, mut errors, mut ties) = (Vec::new(), 0, Vec::new(), 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
+    let mut copied = None;
     for path in super::corpus(&["kicad_pcb"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -206,7 +211,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
         let out = out_dir.join("report.json");
         let _ = fs::remove_file(&out);
-        let board = private_copy(&path, &out_dir.join("work"));
+        let board = private_copy(&path, &out_dir.join("work"), &mut copied);
         let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
             .into_iter()
             .map(str::to_string)

@@ -69,6 +69,13 @@ impl BoardPlotter {
             AnyPlotter::Pdf(_) => PlotFormat::Pdf,
         }
     }
+
+    pub fn take_output(&mut self) -> Vec<u8> {
+        if let AnyPlotter::Pdf(p) = &mut self.plotter {
+            return std::mem::take(&mut p.output);
+        }
+        std::mem::take(&mut self.p().base_mut().out)
+    }
 }
 
 /// The light gray that replaces white items, which white paper would hide.

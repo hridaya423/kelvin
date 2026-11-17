@@ -31,15 +31,16 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A loaded board with the connectivity that `LoadBoard` builds.
+/// A loaded board with its project and the connectivity that `LoadBoard` builds.
 pub struct LoadedBoard {
     pub board: Board,
     pub file: BoardFile,
+    pub project: Option<ProjectFile>,
     pub connectivity: ConnectivityData,
     pub fab_line_width: i32,
 }
 
-/// `getBoard` with `LoadBoard`'s `BuildConnectivity`.
+/// `getBoard` with `LoadBoard`'s project load and `BuildConnectivity`.
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
     let file = Path::new(path);
     let loaded = fs::read(file)
@@ -50,8 +51,11 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
         Ok(mut board) => {
             let connectivity = build_connectivity(&mut board);
             let board_file = BoardFile::new(&absolute(file));
-            let fab_line_width = project_fab_line_width(&board_file.path.with_extension("kicad_pro"));
-            Some(LoadedBoard { board, file: board_file, connectivity, fab_line_width })
+            let project = fs::read_to_string(board_file.path.with_extension("kicad_pro"))
+                .ok()
+                .and_then(|text| ProjectFile::parse(&text).ok());
+            let fab_line_width = project_fab_line_width(project.as_ref());
+            Some(LoadedBoard { board, file: board_file, project, connectivity, fab_line_width })
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
@@ -61,11 +65,8 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
 }
 
 /// `m_LineThickness[ LAYER_CLASS_FAB ]` of the project's board design settings.
-fn project_fab_line_width(project: &Path) -> i32 {
-    let width = fs::read_to_string(project)
-        .ok()
-        .and_then(|text| ProjectFile::parse(&text).ok())
-        .and_then(|file| file.get("board.design_settings.defaults.fab_line_width").and_then(|v| v.as_f64()));
+fn project_fab_line_width(project: Option<&ProjectFile>) -> i32 {
+    let width = project.and_then(|file| file.get("board.design_settings.defaults.fab_line_width").and_then(|v| v.as_f64()));
     mm_to_iu(width.unwrap_or(0.1))
 }
 
@@ -191,7 +192,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
     }
     let board_plot_options = &board.plot_params;
-    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file);
+    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref());
     if job.use_board_plot_params {
         let plot_layers = board_plot_options
             .layer_selection
@@ -236,9 +237,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         if let Some(value) = job.base.var_overrides.get("LAYER") {
             layer_name = value.clone();
         }
-        let sheet_name = job.base.var_overrides.get("SHEETNAME").cloned().unwrap_or_default();
-        let sheet_path = job.base.var_overrides.get("SHEETPATH").cloned().unwrap_or_default();
-        let mut plotter = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, &sheet_name, &sheet_path, "1", "", 1, &date);
+        let mut plotter = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, "1", &date);
         reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
         plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
         plotter.p().end_plot();
@@ -249,7 +248,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     }
     if job.create_jobs_file {
         let path = build_plot_file_name(&loaded.file.name(), &out_path, "job", "gbrjob");
-        jobfile_writer.create_job_file(&path, &date, reporter);
+        jobfile_writer.create_job_file(&path, &date);
     }
     exit_code
 }

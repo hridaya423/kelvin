@@ -221,3 +221,71 @@ fn set_property_edits_as_the_properties_panel() {
     assert_eq!(net["value"], json!(""));
     assert_eq!(net["type"], json!("net"));
 }
+
+const SHAPE: &str = "cccccccc-0000-4000-8000-000000000020";
+const GROUP: &str = "cccccccc-0000-4000-8000-000000000021";
+const DIMENSION: &str = "cccccccc-0000-4000-8000-000000000022";
+
+fn mirrored_group(members: &str, extra: &str) -> Engine {
+    let shape = format!("(gr_line (start 1 2) (end 3 4) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\" {members}))");
+    let mut engine = board("mirror", &format!("{shape}\n{extra}\n{group}"));
+    engine.apply_batch(&[call("board_item.mirror", json!({ "ids": [GROUP], "flip": "left_right", "center": [0, 0] }))]).unwrap();
+    engine
+}
+
+fn the_shape(engine: &Engine) -> (V2, V2) {
+    let Drawing::Shape(shape) = &engine.design().pcb().drawings[0] else { panic!("a shape") };
+    (shape.base.start, shape.base.end)
+}
+
+/// `GroupWithFootprintIsLeftIntact` (`qa/tests/pcbnew/test_group_mirror.cpp`).
+#[test]
+fn group_with_footprint_is_left_intact() {
+    let engine = mirrored_group(&format!("\"{FOOTPRINT}\""), &footprint(""));
+    assert_eq!(the_shape(&engine), (V2::new(1_000_000, 2_000_000), V2::new(3_000_000, 4_000_000)));
+    assert_eq!(the_footprint(&engine).pos, V2::new(10_000_000, 10_000_000));
+}
+
+/// `GroupWithoutFootprintStillMirrors`.
+#[test]
+fn group_without_footprint_still_mirrors() {
+    let engine = mirrored_group("", "");
+    assert_eq!(the_shape(&engine), (V2::new(-1_000_000, 2_000_000), V2::new(-3_000_000, 4_000_000)));
+}
+
+/// `GroupWithDimensionStillMirrors`.
+#[test]
+fn group_with_dimension_still_mirrors() {
+    let dimension = format!(
+        "(dimension (type aligned) (layer \"F.SilkS\") (uuid \"{DIMENSION}\") (pts (xy 1 0) (xy 5 0)) (height 0) \
+         (gr_text \"4.0000 mm\" (at 3 -1 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000023\") \
+         (effects (font (size 1 1) (thickness 0.15)))) (format (prefix \"\") (suffix \"\") (units 3) (units_format 1) \
+         (precision 4)) (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (extension_height 0.58642) \
+         (extension_offset 0.5) (keep_text_aligned yes)))"
+    );
+    let engine = mirrored_group(&format!("\"{DIMENSION}\""), &dimension);
+    assert_eq!(the_shape(&engine).0, V2::new(-1_000_000, 2_000_000));
+    let Some(Drawing::Dimension(dimension)) = engine.design().pcb().drawings.iter().find(|d| matches!(d, Drawing::Dimension(_))) else {
+        panic!("a dimension")
+    };
+    assert_eq!((dimension.start, dimension.end), (V2::new(-1_000_000, 0), V2::new(-5_000_000, 0)));
+}
+
+/// `FootprintBoundingBoxWithoutMandatoryFields` (`qa/tests/pcbnew/test_footprint.cpp`): hidden reference and value
+/// fields do not count, so removing them keeps the box.
+#[test]
+fn footprint_box_without_mandatory_fields() {
+    let rect = "(fp_rect (start 0 0) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Cu\") \
+                (uuid \"cccccccc-0000-4000-8000-000000000030\"))";
+    let board = crate::pcb::board::Board::default();
+    let (mut items, _) = super::pcb_item::parse_text(&board, &footprint(rect)).unwrap();
+    let BoardItem::Footprint(footprint) = &mut items[0] else { panic!("a footprint") };
+    footprint.fields.iter_mut().for_each(|field| field.text.base.visible = false);
+    let with_fields = crate::pcb::item_bbox::footprint_bbox(&board, footprint, true).unwrap();
+    footprint.fields.retain(|field| !matches!(field.id, crate::pcb::text::FieldId::Reference | crate::pcb::text::FieldId::Value));
+    assert_eq!(crate::pcb::item_bbox::footprint_bbox(&board, footprint, true).unwrap(), with_fields);
+    let corner = crate::geom::V2::new(10_000_000 + 3_000_000, 10_000_000 + 3_000_000);
+    assert!(crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner, 0).unwrap());
+    assert!(!crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner + V2::new(200_000, 0), 0).unwrap());
+}

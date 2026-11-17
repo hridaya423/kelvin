@@ -44,6 +44,13 @@ struct WalkResult {
     length: i64,
 }
 
+struct CoupledSearch {
+    ref_item: Option<ItemId>,
+    coupled_item: Option<ItemId>,
+    min_dist_sq: Ecoord,
+    min_dist_target_sq: Ecoord,
+}
+
 struct WalkState {
     endpoint: V2,
     path_items: ItemSet,
@@ -415,13 +422,10 @@ impl Topology<'_> {
             })
             .collect();
 
-        let mut ref_item: Option<ItemId> = None;
-        let mut coupled_item: Option<ItemId> = None;
-        let mut min_dist_sq = Ecoord::MAX;
-        let mut min_dist_target_sq = Ecoord::MAX;
+        let mut best = CoupledSearch { ref_item: None, coupled_item: None, min_dist_sq: Ecoord::MAX, min_dist_target_sq: Ecoord::MAX };
         let target_point = start_ref.shape(-1).expect("start item has a shape").centre();
 
-        let mut find_n_item = |p_id: ItemId| {
+        let find_n_item = |best: &mut CoupledSearch, p_id: ItemId| {
             let p_item = world.item(p_id);
             for &n_id in &n_items {
                 let n_item = world.item(n_id);
@@ -454,32 +458,32 @@ impl Topology<'_> {
                     dist_sq = Seg::square((p_arc.arc.radius() - n_arc.arc.radius()) as i32);
                 }
 
-                if dist_sq <= min_dist_sq {
+                if dist_sq <= best.min_dist_sq {
                     let dist_target_sq = n_item.shape(-1).expect("coupled item has a shape").squared_distance(target_point, false);
-                    if dist_target_sq < min_dist_target_sq {
-                        min_dist_target_sq = dist_target_sq;
-                        min_dist_sq = dist_sq;
-                        ref_item = Some(p_id);
-                        coupled_item = Some(n_id);
+                    if dist_target_sq < best.min_dist_target_sq {
+                        best.min_dist_target_sq = dist_target_sq;
+                        best.min_dist_sq = dist_sq;
+                        best.ref_item = Some(p_id);
+                        best.coupled_item = Some(n_id);
                     }
                 }
             }
         };
 
-        find_n_item(start);
+        find_n_item(&mut best, start);
 
-        if coupled_item.is_none() {
+        if best.coupled_item.is_none() {
             let mut links_to_test = BTreeSet::new();
             for i in 0..start_ref.anchor_count() {
                 let Some(jt) = world.find_joint_for(self.node, start_ref.anchor(i), &start_ref) else { continue };
                 links_to_test.extend(jt.link_list().iter().copied().filter(|link| *link != start));
             }
             for link in links_to_test {
-                find_n_item(link);
+                find_n_item(&mut best, link);
             }
         }
 
-        let (Some(ref_item), Some(coupled_item)) = (ref_item, coupled_item) else {
+        let (Some(ref_item), Some(coupled_item)) = (best.ref_item, best.coupled_item) else {
             return false;
         };
 

@@ -79,3 +79,23 @@ KiCad registers each provider from a static object, so they run in the link orde
 
 - **Component classes: assignment rules, cache and manager** (1 row): ported. `component_class::combined_component_classes` (`SyncDynamicComponentClassAssignments`, `GetCombinedComponentClass`) runs in `DrcBoard::expr_board`, as `LoadBoard` calls `SynchronizeComponentClasses`. Rules that test `hasComponentClass` see the assigned classes.
 - **DRC rule editor** (35 rows: the action, the dialogs and panels, the overlay panels, validators, rule loader and saver, utils): not ported. It is a wxWidgets dialog that writes `.kicad_dru` text; `kicad-cli` never reaches it. Its non-GUI parts (`drc_re_rule_loader.cpp`, `drc_re_rule_saver.cpp`, `drc_rule_editor_utils.cpp`, tested by `test_drc_rule_editor.cpp`) serve only the dialog. They belong with the app stream that builds the dialog.
+
+## Interface for later streams
+
+Everything below is `kelvin_engine::pcb::drc::*` unless named otherwise.
+
+**Running DRC.** `job::DrcBoard::load(path)` does `LoadBoard` (board, project, design settings, net settings, visible layers, load-time connectivity). `rebuild_connectivity()` is the connectivity step of `DRC_CACHE_GENERATOR` (fresh build, isolated-island map, unconnected edges in `state`). `expr_board()` gives the `ExprBoard` with dynamic component classes; `engine(&expr)` gives the `DrcEngine` with the project's `.kicad_dru`. `run::run_tests(&engine, &expr, &state, RunOptions)` returns the markers in report order. `report::{effective_exclusions, resolve_exclusions, Providers, ReportContext}` turn them into the job's output. `job::run(&Job)` is the whole `kicad-cli pcb drc`.
+
+**Writing a provider** (drc-clearance, drc-misc, zones): add a module with `pub fn run(run: &mut provider::DrcRun) -> bool` and put it in its slot of `registry::PROVIDERS` (`run: Some(module::run)`); the slot already lists the codes it reports, and `ported_codes()` then adds them to the gate. `DrcRun` gives:
+- `engine.eval_rules(board, ty, Some(a), b, layer)`, `engine.eval_hole_proxy_rules`, `has_rules_for_constraint_type`, `query_worst_constraint`; `Constraint::{name, severity}`; `run.violating_rule(&constraint)`, `run.rule_of(rule)`.
+- `run.item(code, &[items], position, layer)` makes a marker; `set_error_detail`; `run.report_violation(v)` applies the error limit; `run.is_error_limit_exceeded(code)`.
+- `run.format_msg`, `format_msg_with`, `format_msg_angle`, `message_text`, `string_from_value` (`formatMsg` and the units provider).
+- `run.for_each_geometry_item(types, layers, f)` (`forEachGeometryItem`), `run.is_invisible_text(item)`, `run.via_drill_value(via, item)`, `provider::extract_layer(lset)`.
+- `run.caches` (`DrcCaches`): `max_clearance`, `max_physical_clearance`, `zones`, `copper_zones`, `copper_item_tree(board)` (`m_copperTree`, built on first use), `copper_zone_tree(board, zone)` (`m_CopperZoneRTreeCache`).
+- `run.state` (`BoardState`): `isolated_islands`, `unconnected`, `visible_layers`.
+- `rtree::DrcRtree`: `insert`, `insert_on`, `check_colliding`, `check_colliding_resolved`, `query_colliding`, `query_colliding_actual`, `query_colliding_box`, `query_colliding_pairs`, `on_layer`, `overlapping`, `overlapping_point`.
+- Board geometry on `ExprBoard`: `bounding_box`, `effective_shape`, `effective_hole_shape`, `transform_shape_to_polygon`, `pad_shapes`, `courtyard`, `zone_outline`, `zone_fill`, `deflated_zone_outline`, `net_tie_cache`; `describe::{item_position, item_description}`.
+
+**Zones.** `PcbDrc.refill_zones` and `save_board` are read but not acted on: the job needs `FillAllZones` on `DrcBoard.board` before `rebuild_connectivity()`. The `zone_connections` and `sliver_checker` slots are empty.
+
+**Router-board and live clearance.** Build the `ExprBoard` and the `DrcEngine` once per board state (`DrcBoard::expr_board`, `DrcBoard::engine`). After an edit, call `engine.clear_clearance_cache()` (`ClearClearanceCache`) and `ExprBoard::increment_time_stamp()` (clears the function memo caches); the `ExprBoard`'s lazy shape caches hold the old geometry, so rebuild the `ExprBoard` when items move. Clearance queries are `engine.eval_rules(board, DrcConstraintType::Clearance, Some(a), Some(b), layer)`; a live checker inserts the edited items into a `DrcRtree` and calls `query_colliding` with `caches.max_clearance`.

@@ -77,7 +77,7 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
         let version = rest.split(')').next().unwrap_or_default();
         return future_format_text(version, &header_generator_version(text));
     }
-    format!("{} in '{source}', line {}, offset {}.", dsn_problem(&error.message), error.line, error.offset)
+    format!("{} in '{source}', line {}, offset {}.", dsn_problem(&error.message), error.line, error.offset + 1)
 }
 
 /// `PCB_IO_MGR::Load`. The error is the message that `getBoard` prints after "Failed to load board: ".

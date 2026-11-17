@@ -123,6 +123,11 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
+    /// Replaces the static classes with the combined classes of `component_class::combined_component_classes`.
+    pub fn set_component_classes(&mut self, classes: Vec<ComponentClass>) {
+        self.component_classes = classes.into_iter().map(Rc::new).collect();
+    }
+
     pub fn component_class(&self, footprint: usize) -> Rc<ComponentClass> {
         self.component_classes[footprint].clone()
     }

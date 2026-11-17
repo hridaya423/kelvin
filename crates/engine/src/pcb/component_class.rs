@@ -1,14 +1,18 @@
 // Port of KiCad 10.0.8 common/project/component_class_settings.cpp and pcbnew/component_classes/
 // component_class_manager.cpp (assignment data, its rule source, the sheet classes, and the names of effective
-// classes).
+// classes), pcbnew/component_classes/component_class_assignment_rule.cpp (Matches).
 
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::libeval::drc_rule::{ComponentClassAssignmentRule, Reporter, Severity};
+use crate::libeval::drc_rules_parser::DrcRulesParser;
 use crate::project::project_file::ProjectFile;
 use crate::sch::connectivity::graph::wx_cmp;
 
+use super::expr::item::ItemId;
+use super::expr::{evaluate_for, ExprBoard, PcbExpr, PcbExprHost};
 use super::footprint::Footprint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,4 +255,43 @@ impl ComponentClass {
     pub fn contains_class_name(&self, name: &str) -> bool {
         self.constituents.iter().any(|c| c == name)
     }
+}
+
+/// `COMPONENT_CLASS_MANAGER::CompileAssignmentRule`.
+fn compile_assignment_rule(assignment: &ComponentClassAssignment) -> Option<ComponentClassAssignmentRule<PcbExpr>> {
+    let source = assignment.assignment_in_drc_language();
+    if source.is_empty() {
+        return None;
+    }
+    let reporter = Reporter::default();
+    let mut parsed = DrcRulesParser::new(&source, "Component class assignment rule", &PcbExprHost)
+        .parse_component_class_assignment_rules(Some(&reporter))
+        .ok()?;
+    if reporter.messages().iter().any(|(severity, _)| *severity == Severity::Error) || parsed.len() != 1 {
+        return None;
+    }
+    parsed.pop().flatten()
+}
+
+/// `COMPONENT_CLASS_MANAGER::SyncDynamicComponentClassAssignments`, then `GetCombinedComponentClass` of each
+/// footprint: its static classes and the classes of the assignment rules that match it.
+pub fn combined_component_classes(board: &ExprBoard, settings: &ComponentClassSettings) -> Vec<ComponentClass> {
+    let rules: Vec<_> = settings.all_assignments(&board.board.footprints).iter().filter_map(compile_assignment_rule).collect();
+    (0..board.board.footprints.len())
+        .map(|index| {
+            let item = ItemId::Footprint(index as u32);
+            let side = board.board.footprints[index].side();
+            let mut names: BTreeSet<&str> = board.component_class(index).constituents().iter().map(String::as_str).collect();
+            for rule in &rules {
+                let matches = rule
+                    .condition
+                    .as_ref()
+                    .is_none_or(|condition| evaluate_for(condition, board, Some(item), None, 0, side, None));
+                if matches {
+                    names.insert(&rule.component_class);
+                }
+            }
+            ComponentClass::of(names)
+        })
+        .collect()
 }

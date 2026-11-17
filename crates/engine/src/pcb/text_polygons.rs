@@ -75,6 +75,7 @@ fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|n| (1..=9).contains(n))
             .map(|n| title_block.comments[n - 1].clone())
+            .or_else(|| board.project_text_vars.get(name).cloned())
             .or_else(|| board.properties.get(name).cloned()),
     };
     match value {

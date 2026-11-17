@@ -259,3 +259,30 @@ pub fn view(s: &State, calculator: &Calculator) -> El {
         .children(menu)
         .children(regulator_dialogs::view(s, form))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_file_keeps_the_page_the_values_and_the_transline_type_and_rewrites_byte_identical() {
+        let dir = std::env::temp_dir().join(format!("kelvin-calculator-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("pcb_calculator.json");
+        let wavelength = panels::all().position(|p| p.slug == "wavelength").unwrap();
+        let coplanar = panels::all().position(|p| p.slug == "transline_coplanar").unwrap();
+        let mut calculator = Calculator::open(Some("wavelength"), true, dir.clone());
+        calculator.forms[0].set_text(0, "2.5");
+        calculator.go(coplanar);
+        let first = std::fs::read(&file).unwrap();
+        let mut again = Calculator::open(None, true, dir.clone());
+        assert_eq!(again.page, coplanar);
+        assert_eq!(again.forms[0].text(0), "2.5");
+        again.go(wavelength);
+        assert_eq!(Calculator::open(None, true, dir.clone()).page, wavelength);
+        again.go(coplanar);
+        assert!(again.settings.save_to_file(Some(&dir), true));
+        assert_eq!(std::fs::read(&file).unwrap(), first);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

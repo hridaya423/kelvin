@@ -580,7 +580,7 @@ mod coplanar {
     const COLUMNS: [&[Row]; 2] = super::halves(ROWS);
 
     pub static PANEL: Panel = Panel { slug: SPEC.slug, title: "Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&COLUMNS), on, load, save };
-    pub static GROUNDED_PANEL: Panel = Panel { slug: GROUNDED_SPEC.slug, title: "Grounded Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&[ROWS]), on, load, save };
+    pub static GROUNDED_PANEL: Panel = Panel { slug: GROUNDED_SPEC.slug, title: "Grounded Coplanar Waveguide", fields: FIELDS, choices: SELECT_WIDTH_GAP, body: Body::Rows(&COLUMNS), on, load, save };
 }
 
 mod rect_waveguide {

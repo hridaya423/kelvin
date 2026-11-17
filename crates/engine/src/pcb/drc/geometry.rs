@@ -28,7 +28,7 @@ use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
-use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, shown_text};
+use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, shown_text, text_effective_shape};
 use super::super::track::Via;
 use super::super::track_geom::is_solder_mask_layer;
 use super::super::units::mm_to_iu;
@@ -293,8 +293,8 @@ impl ExprBoard<'_> {
         bbox
     }
 
-    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text items give `SHAPE_NULL`: their effective text
-    /// shape is not ported.
+    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text boxes, tables, dimensions and barcodes give
+    /// `SHAPE_NULL`: their effective shapes are not ported.
     pub fn effective_shape(&self, item: ItemId, layer: PcbLayerId) -> Shape {
         let board = self.board;
         match item {
@@ -306,6 +306,8 @@ impl ExprBoard<'_> {
             ItemRef::Track(track) => track.effective_shape(layer, board),
             ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer))),
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
+            ItemRef::PcbText(text) => self.text_effective_shape(item, text),
+            ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
             ItemRef::Zone(zone) => {
                 if zone.is_rule_area {
                     Shape::PolySet((*self.zone_outline(item)).clone())
@@ -317,6 +319,11 @@ impl ExprBoard<'_> {
             }
             _ => Shape::Null,
         }
+    }
+
+    fn text_effective_shape(&self, item: ItemId, text: &Text) -> Shape {
+        let footprint = item.parent_footprint().map(|index| &self.board.footprints[index]);
+        text_effective_shape(self.board, footprint, text, self.design.max_error)
     }
 
     fn pad_effective_shape(&self, footprint: u32, pad_index: u32, layer: PcbLayerId) -> Shape {

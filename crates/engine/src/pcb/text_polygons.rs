@@ -5,8 +5,11 @@ use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_
 use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
-use crate::geom::shape::ErrorLoc;
+use crate::geom::shape::{ErrorLoc, Shape};
+use crate::geom::shape_compound::ShapeCompound;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -186,6 +189,75 @@ fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32
         }
     }
     shape
+}
+
+fn glyph_poly_set(chains: &[Vec<V2>]) -> ShapePolySet {
+    let mut set = ShapePolySet::new();
+    let Some((outline, holes)) = chains.split_first() else { return set };
+    let index = set.add_outline(&ShapeLineChain::from_points(outline, true));
+    for hole in holes {
+        set.add_hole(&ShapeLineChain::from_points(hole, true), index);
+    }
+    set
+}
+
+/// `EDA_TEXT::GetEffectiveTextShape( true )`: a segment per stroke, the glyph area per outline glyph. KiCad adds the
+/// triangles of each outline glyph; the glyph's polygon covers the same area.
+pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
+    let base = &text.base;
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(base, footprint.is_some());
+    let pen_width = base.effective_pen_width();
+    let mut compound = ShapeCompound::new();
+    let cache = base.render_cache.as_ref().filter(|c| base.is_outline_font() && c.text == shown && c.angle == rotation);
+    if let Some(cache) = cache {
+        for polygon in cache.glyphs.iter().flatten() {
+            let chains: Vec<Vec<V2>> = polygon.iter().map(|chain| chain.points.clone()).collect();
+            compound.add_shape(Shape::PolySet(glyph_poly_set(&chains)));
+        }
+        return compound;
+    }
+    let font = get_font(&base.font_name, base.bold, base.italic, &[]);
+    for glyph in font.draw(&shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
+        match &glyph {
+            Glyph::Stroke(_) => {
+                for segment in glyph.stroke_segments() {
+                    compound.add_shape(Shape::Segment(ShapeSegment::new(segment.start, segment.end, pen_width)));
+                }
+            }
+            Glyph::Outline(outline) => {
+                for polygon in &outline.polygons {
+                    let chains: Vec<Vec<V2>> = std::iter::once(polygon.outline.clone()).chain(polygon.holes.iter().cloned()).collect();
+                    compound.add_shape(Shape::PolySet(glyph_poly_set(&chains)));
+                }
+            }
+        }
+    }
+    compound
+}
+
+/// `PCB_TEXT::TransformTextToPolySet( aBuffer, 0, aMaxError, ERROR_INSIDE )`.
+pub fn text_to_poly_set(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> ShapePolySet {
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    let mut rendered = rendered_text(&text.base, &shown, rotation, max_error, ErrorLoc::Inside);
+    rendered.simplify();
+    if !text.knockout {
+        return rendered;
+    }
+    let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
+    let mut hull = ShapePolySet::new();
+    build_bounding_hull(&mut hull, &rendered, margin, rotation, text.base.pos);
+    hull.boolean_subtract(&rendered);
+    hull
+}
+
+/// `PCB_TEXT::GetEffectiveShape`.
+pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> Shape {
+    if text.knockout {
+        return Shape::PolySet(text_to_poly_set(board, footprint, text, max_error));
+    }
+    Shape::Compound(effective_text_shape(board, footprint, text))
 }
 
 /// `PCB_TEXT::buildBoundingHull`.

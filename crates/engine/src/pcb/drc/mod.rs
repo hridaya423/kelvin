@@ -4,6 +4,7 @@ pub mod annular_width;
 pub mod cache;
 pub mod code;
 pub mod connectivity;
+pub mod copper_clearance;
 pub mod describe;
 pub mod disallow;
 pub mod dp_suffix;

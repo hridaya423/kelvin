@@ -4,7 +4,9 @@
 
 use std::cell::Cell;
 
-use kelvin_engine::drawing_sheet::{Clock, ProjectVars, TitleBlock};
+use kelvin_engine::drawing_sheet::{Clock, PageInfo, PageSizeType, ProjectVars, TitleBlock};
+use kelvin_engine::geom::V2;
+use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::field::{Field, FieldId};
@@ -59,6 +61,18 @@ impl<'a> SheetContext<'a> {
             clock: Clock::utc_now(),
             drawing_sheet: DrawingSheet::default_sheet(),
         }
+    }
+
+    /// The screen's `PAGE_INFO`, with the standard size of its paper type.
+    pub fn page_info(&self) -> PageInfo {
+        let page = &self.screen.page;
+        let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
+        PageInfo::new(kind, page.portrait, (page.width_mils, page.height_mils))
+    }
+
+    pub fn page_size(&self) -> V2 {
+        let page = self.page_info();
+        V2::new(mils_to_iu(page.width_mils), mils_to_iu(page.height_mils))
     }
 
     pub fn page_number(&self) -> &str {

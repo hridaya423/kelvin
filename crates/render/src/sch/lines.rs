@@ -107,7 +107,7 @@ impl Painter<'_> {
                 if dangling || selected_end {
                     let mut indicator = line.color.clone();
                     if selected_end {
-                        indicator = indicator.invert();
+                        indicator = indicator.inverted();
                     }
                     self.draw_dangling_indicator(out, item, layer, point, &indicator, line.width.round() as i32, dangling, shadows, state.brightened);
                 }

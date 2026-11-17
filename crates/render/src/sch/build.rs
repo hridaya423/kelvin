@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::*;
 
@@ -127,8 +126,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
             }
         }
     }
-    let page = &sheet.screen.page;
-    let page_size = V2::new(mils_to_iu(page.width_mils), mils_to_iu(page.height_mils));
+    let page_size = sheet.page_size();
     SheetScene { scene, items, drawing_sheet, page_size }
 }
 

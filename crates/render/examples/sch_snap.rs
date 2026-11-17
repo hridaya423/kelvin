@@ -82,8 +82,7 @@ fn run(args: Args) -> Result<(), String> {
         context.drawing_sheet = sheet;
     }
     let mut settings = if args.plot_bw { SchRenderSettings::black_and_white_plot(&schematic_settings) } else { SchRenderSettings::editor(&schematic_settings) };
-    let page = &context.screen.page;
-    let page_size = V2::new(kelvin_engine::sch::format::mils_to_iu(page.width_mils), kelvin_engine::sch::format::mils_to_iu(page.height_mils));
+    let page_size = context.page_size();
     let pixels = ((f64::from(args.size.0) * args.scale).round() as u32, (f64::from(args.size.1) * args.scale).round() as u32);
     let camera = match args.view {
         Some([x0, y0, x1, y1]) => {

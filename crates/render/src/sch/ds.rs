@@ -1,16 +1,15 @@
 // Port of KiCad 10.0.8 common/drawing_sheet/ds_painter.cpp (DS_PAINTER::draw, DrawBorder, DS_RENDER_SETTINGS::GetColor)
 // and common/drawing_sheet/ds_proxy_view_item.cpp (buildDrawList, ViewDraw) as eeschema/sch_view.cpp sets them up.
 
-use kelvin_engine::drawing_sheet::{build_draw_items, DrawItem, PageInfo, PageSizeType, SheetContext as DsContext};
+use kelvin_engine::drawing_sheet::{build_draw_items, DrawItem, SheetContext as DsContext};
 use kelvin_engine::font::{self, Metrics};
 use kelvin_engine::geom::V2D;
-use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
 
 use super::build::DRAWING_SHEET_ITEM;
 use super::gal::Prim;
-use super::painter::{color4d, Painter};
+use super::painter::Painter;
 
 /// `RENDER_SETTINGS::m_drawingSheetLineWidth`.
 const DRAWING_SHEET_LINE_WIDTH: i32 = 100_000;
@@ -28,13 +27,12 @@ impl Painter<'_> {
         context.is_first_page = sheet.path.virtual_page_number == 1;
         context.project = sheet.project.clone();
         context.clock = sheet.clock.clone();
+        context.kicad_version = Some("10.0.8".to_string());
         context
     }
 
     pub fn draw_drawing_sheet(&self, out: &mut Vec<Prim>) {
-        let page = &self.sheet.screen.page;
-        let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
-        let page_info = PageInfo::new(kind, page.portrait, (page.width_mils, page.height_mils));
+        let page_info = self.sheet.page_info();
         let items = build_draw_items(&self.sheet.drawing_sheet, &page_info, &self.sheet.title_block(), &self.drawing_sheet_context());
         let normal = self.settings.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);
         let default_pen = 0;
@@ -66,8 +64,8 @@ impl Painter<'_> {
                 }
                 DrawItem::Text(text) => {
                     let color = match text.color {
-                        Some(c) if color4d(c) != Color4d::UNSPECIFIED => color4d(c),
-                        _ => normal.clone(),
+                        Some(c) => Color4d::new(f64::from(c.r) / 255.0, f64::from(c.g) / 255.0, f64::from(c.b) / 255.0, c.a),
+                        None => normal.clone(),
                     };
                     gal.stroke_color = color.clone();
                     gal.fill_color = color;
@@ -87,7 +85,8 @@ impl Painter<'_> {
             gal.stroke_color = self.settings.layer_color(LAYER_SCHEMATIC_PAGE_LIMITS);
             gal.is_fill = false;
             gal.line_width = self.settings.world_per_pixel.max(1.0);
-            let end = V2D::new(f64::from(mils_to_iu(page.width_mils)), f64::from(mils_to_iu(page.height_mils)));
+            let size = self.sheet.page_size();
+            let end = V2D::new(f64::from(size.x), f64::from(size.y));
             gal.draw_rectangle(V2D::new(0.0, 0.0), end);
         }
     }

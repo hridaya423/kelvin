@@ -541,10 +541,10 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
 pub fn groups(s: &State, q: &str) -> Vec<Group> {
     bar(s)
         .iter()
-        .map(|Menu(title, items)| {
+        .map(|menu| {
             let mut hits = Vec::new();
-            walk(s, q, "", items, &mut hits);
-            Group { title, hits }
+            walk(s, q, "", menu.1, &mut hits);
+            Group { title: menu.0, hits }
         })
         .filter(|g| !g.hits.is_empty())
         .collect()
@@ -568,15 +568,15 @@ mod tests {
     fn every_menu_item_is_a_kicad_action() {
         for bar in [BOARD, SCHEMATIC] {
             let mut all = Vec::new();
-            for Menu(_, items) in bar {
-                names(items, &mut all);
+            for menu in bar {
+                names(menu.1, &mut all);
             }
             let missing: Vec<_> = all.iter().filter(|n| find_action(n).is_none()).collect();
             assert!(missing.is_empty(), "{missing:?}");
         }
         let count = |bar: &'static [Menu]| {
             let mut all = Vec::new();
-            bar.iter().for_each(|Menu(_, items)| names(items, &mut all));
+            bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
         assert_eq!((count(BOARD), count(SCHEMATIC)), (158, 126));

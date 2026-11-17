@@ -17,7 +17,8 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-- Wave 1 streams, listed in `docs/handoff.md`. Six died at 00:15 from memory exhaustion; three are restarted, three wait for a free slot.
+- Wave 1 streams, listed in `docs/handoff.md`. Six died at 00:15 on 2026-11-17 from memory exhaustion. All are restarted; every stream now builds with `-j 4`.
+- Stream `actions` (started 00:35): KiCad's 892 actions as a generated table, and the hotkey logic, for the command registry.
 - `cargo xtask oracle drc` and `oracle erc` are writing KiCad's expected results into `D:/kelvin/oracle`.
 
 ## Known gaps

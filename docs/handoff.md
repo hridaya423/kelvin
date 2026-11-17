@@ -31,11 +31,11 @@ Soon after, drive C had 20 MB free, which endangers every job on the machine. Th
 Rules since then:
 
 - Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is at least 12 GB below the limit (`TotalVirtualMemorySize`) and drive C has more than 8 GB free. Start streams one at a time, two minutes apart.
-- Keep at most nine streams alive. Every brief includes the memory rules from `AGENTS.md`.
+- The limit of nine streams is lifted since every stream builds with `-j 4`: twelve ran at 00:40 with 22 GB of headroom. The headroom rule above decides. Every brief includes the memory rules from `AGENTS.md`.
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.
 
-Stream state at 00:35 on 2026-11-17 (commit 114 of 141 GB, drive C 25 GB free): alive and committing: sch-io, clipper, project-io, font, shell, gerber, and the restarted pcb-io, shapes, canvas; dead and waiting for a free slot: calc, specctra (resume each with `t3_thread_send`, `mode: "auto"`, to its child thread, when one of the nine finishes); finished and merged into `dev`: parity (`docs/parity.md`, 2,299 features) and libeval (19 tests pass; 54 of 54 corpus rule files parse; the board-specific resolver remains for the drc stream, see `docs/progress/libeval.md`).
+Stream state at 00:40 on 2026-11-17 (commit 111 of 134 GB, drive C 32 GB free): twelve streams alive: sch-io, clipper, project-io, font, shell, gerber, the restarted pcb-io, shapes, canvas, calc, specctra, and the new `actions` stream (Sonnet 5.5 high; child thread uuid `a9c0630f-9d2b-4a46-bb70-9787cf094d3b`; owns `crates/engine/src/action/` and `xtask/src/actions.rs`; delivers KiCad's 892 actions as a generated table plus the hotkey logic, for the engine-core command registry). Finished and merged into `dev`: parity (`docs/parity.md`, 2,299 features) and libeval (19 tests pass; 54 of 54 corpus rule files parse; the board-specific resolver remains for the drc stream, see `docs/progress/libeval.md`).
 
 ## Roadmap
 

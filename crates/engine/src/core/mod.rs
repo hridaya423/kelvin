@@ -10,6 +10,9 @@ mod pcb_group;
 mod pcb_property;
 mod pcb_select;
 mod pcb_snap;
+mod pcb_inspect;
+mod pcb_shape_edit;
+mod pcb_modify_lines;
 mod pcb_swap;
 mod pcb_expand;
 mod pcb_net_query;
@@ -28,6 +31,8 @@ pub mod sch_item;
 mod pcb_connectivity_tests;
 #[cfg(test)]
 mod pcb_snap_tests;
+#[cfg(test)]
+mod pcb_shape_edit_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]

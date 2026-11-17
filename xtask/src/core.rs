@@ -425,6 +425,39 @@ fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
+/// A shape edit of a board graphic and up to three graphics with an end within 3 mm of its ends.
+fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let shapes: Vec<&pcb::shape::Shape> = engine
+        .design()
+        .pcb()
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            pcb::item::Drawing::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    if shapes.is_empty() {
+        return None;
+    }
+    let first = shapes[rng.below(shapes.len())];
+    let ends = [first.base.start, first.base.end];
+    let near = |shape: &pcb::shape::Shape| {
+        [shape.base.start, shape.base.end].iter().any(|&point| ends.iter().any(|&end| (point - end).euclidean_norm() <= 3_000_000))
+    };
+    let mut ids = vec![first.uuid.to_string()];
+    ids.extend(shapes.iter().filter(|shape| shape.uuid != first.uuid && near(shape)).take(3).map(|shape| shape.uuid.to_string()));
+    let size = [500_000, 1_000_000, 2_000_000][rng.below(3)];
+    let (command, args) = match rng.below(5) {
+        0 => ("board_item.heal_shapes", json!({ "ids": ids })),
+        1 => ("board_item.fillet_lines", json!({ "ids": ids, "radius": size })),
+        2 => ("board_item.chamfer_lines", json!({ "ids": ids, "setback": size })),
+        3 => ("board_item.dogbone_corners", json!({ "ids": ids, "radius": size, "add_slots": rng.below(2) == 0 })),
+        _ => ("board_item.extend_lines", json!({ "ids": ids[..ids.len().min(2)] })),
+    };
+    Some(Call { command: command.to_string(), args })
+}
+
 /// A point at the middle of a straight track, at a pad, or at random.
 fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
     let board = engine.design().pcb();
@@ -498,7 +531,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(12) {
+        let calls = match rng.below(13) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -513,6 +546,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             8 => vec![track_call(engine, rng)],
             9 => vec![zone_call(engine, rng)],
             10 => vec![arrange_call(engine, some(rng), rng)],
+            11 => vec![shape_call(engine, rng)?],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

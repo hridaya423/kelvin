@@ -1,0 +1,106 @@
+use serde_json::json;
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::pcb::item::Drawing;
+use crate::pcb::shape::ShapeType;
+
+use super::pcb_tests::{board, call, line, line_id};
+
+fn ends(engine: &super::Engine, id: u32) -> (V2, V2) {
+    let id = Kiid::parse(&line_id(id)).unwrap();
+    match engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id) {
+        Some(Drawing::Shape(shape)) => (shape.base.start, shape.base.end),
+        _ => panic!("no line {id}"),
+    }
+}
+
+fn corner(locked: &str) -> String {
+    format!(
+        "{}(gr_line (start 10 0.001) (end 10 10) (stroke (width 0.2) (type solid)) {locked}(layer \"F.SilkS\") (uuid \"{}\"))",
+        line(1, 0.0, 9.999, 0.0),
+        line_id(2)
+    )
+}
+
+#[test]
+fn heal_shapes_extends_a_corner_to_the_crossing() {
+    let mut engine = board("heal", &corner(""));
+    let ids = json!([line_id(1), line_id(2)]);
+    engine.apply_batch(&[call("board_item.heal_shapes", json!({ "ids": ids }))]).unwrap();
+    assert_eq!(ends(&engine, 1), (V2::new(0, 0), V2::new(10_000_000, 0)));
+    assert_eq!(ends(&engine, 2), (V2::new(10_000_000, 0), V2::new(10_000_000, 10_000_000)));
+    let short = engine.apply_batch(&[call("board_item.heal_shapes", json!({ "ids": ids, "tolerance": 0 }))]);
+    assert!(short.is_err());
+}
+
+#[test]
+fn heal_shapes_refuses_a_locked_shape() {
+    let mut engine = board("heal-locked", &corner("(locked yes) "));
+    let healed = engine.apply_batch(&[call("board_item.heal_shapes", json!({ "ids": [line_id(1), line_id(2)] }))]);
+    assert!(healed.is_err());
+    assert_eq!(ends(&engine, 1).1, V2::new(9_999_000, 0));
+}
+
+fn segment_text(id: u32, start: (f64, f64), end: (f64, f64)) -> String {
+    format!(
+        "(gr_line (start {} {}) (end {} {}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"{}\"))",
+        start.0,
+        start.1,
+        end.0,
+        end.1,
+        line_id(id)
+    )
+}
+
+fn shapes(engine: &super::Engine) -> Vec<(ShapeType, V2, V2)> {
+    engine
+        .design()
+        .pcb()
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) => Some((shape.base.shape, shape.base.start, shape.base.end)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn fillet_lines_rounds_a_shared_corner() {
+    let text = segment_text(1, (0.0, 0.0), (10.0, 0.0)) + &segment_text(2, (10.0, 0.0), (10.0, 10.0));
+    let mut engine = board("fillet", &text);
+    engine.apply_batch(&[call("board_item.fillet_lines", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    assert_eq!(ends(&engine, 1), (V2::new(0, 0), V2::new(9_000_000, 0)));
+    assert_eq!(ends(&engine, 2), (V2::new(10_000_000, 1_000_000), V2::new(10_000_000, 10_000_000)));
+    let arcs: Vec<_> = shapes(&engine).into_iter().filter(|(kind, _, _)| *kind == ShapeType::Arc).collect();
+    assert_eq!(arcs.len(), 1);
+    let (_, start, end) = arcs[0];
+    assert!([start, end].contains(&V2::new(9_000_000, 0)) && [start, end].contains(&V2::new(10_000_000, 1_000_000)), "{arcs:?}");
+}
+
+#[test]
+fn chamfer_lines_replaces_a_rectangle_by_cut_edges() {
+    let rect = format!(
+        "(gr_rect (start 0 0) (end 10 10) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))",
+        line_id(1)
+    );
+    let mut engine = board("chamfer", &rect);
+    engine.apply_batch(&[call("board_item.chamfer_lines", json!({ "ids": [line_id(1)] }))]).unwrap();
+    let all = shapes(&engine);
+    assert_eq!(all.len(), 8, "{all:?}");
+    assert!(all.iter().all(|(kind, _, _)| *kind == ShapeType::Segment));
+    let chamfer = (ShapeType::Segment, V2::new(1_000_000, 0), V2::new(0, 1_000_000));
+    assert!(all.iter().any(|shape| *shape == chamfer || *shape == (chamfer.0, chamfer.2, chamfer.1)), "{all:?}");
+}
+
+#[test]
+fn extend_lines_meets_at_the_crossing() {
+    let text = segment_text(1, (0.0, 0.0), (5.0, 0.0)) + &segment_text(2, (10.0, 2.0), (10.0, 10.0));
+    let mut engine = board("extend", &text);
+    engine.apply_batch(&[call("board_item.extend_lines", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    assert_eq!(ends(&engine, 1), (V2::new(0, 0), V2::new(10_000_000, 0)));
+    assert_eq!(ends(&engine, 2), (V2::new(10_000_000, 10_000_000), V2::new(10_000_000, 0)));
+    let crossing = engine.apply_batch(&[call("board_item.extend_lines", json!({ "ids": [line_id(1), line_id(2)] }))]);
+    assert!(crossing.is_err());
+}

@@ -10,6 +10,7 @@ pub mod connectivity;
 pub mod dimension;
 pub mod embedded;
 pub mod export;
+pub mod fix_board_shape;
 pub mod footprint;
 pub mod footprint_flip;
 pub mod footprint_query;

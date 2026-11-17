@@ -417,6 +417,7 @@ const QUERY_ACTIONS: &[(&str, &str)] = &[
     ("board.select_net", "pcbnew.InteractiveSelection.SelectNet"),
     ("board.select_sheet", "pcbnew.InteractiveSelection.SelectOnSheet"),
     ("board.select_sheet", "pcbnew.InteractiveSelection.SelectSameSheet"),
+    ("board.statistics", "pcbnew.InspectionTool.ShowBoardStatistics"),
 ];
 
 const INTERACTIVE: &str = "a step of an interactive tool; the command takes the final points and values";

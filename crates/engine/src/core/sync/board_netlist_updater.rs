@@ -128,7 +128,7 @@ pub(super) struct Updater<'a> {
     pub(super) warning_count: i32,
     pub(super) error_count: i32,
     new_footprints_count: i32,
-    text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::pcb::setup::TextDefaults,
+    text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults,
 }
 
 /// `BOARD_NETLIST_UPDATER::fpidsEquivalent`.
@@ -154,7 +154,7 @@ impl<'a> Updater<'a> {
         design: &'a Design,
         options: UpdateOptions,
         dry_run: bool,
-        text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::pcb::setup::TextDefaults,
+        text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults,
     ) -> Updater<'a> {
         let board = design.pcb().clone();
         Updater {
@@ -197,7 +197,7 @@ impl<'a> Updater<'a> {
         }
     }
 
-    pub(super) fn text_style(&self, layer: crate::pcb::layer::PcbLayerId) -> crate::pcb::setup::TextDefaults {
+    pub(super) fn text_style(&self, layer: crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults {
         (self.text_style)(layer)
     }
 

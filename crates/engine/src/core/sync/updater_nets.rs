@@ -9,8 +9,8 @@ use crate::pcb::drc::describe::layer_mask_describe;
 use crate::pcb::item::Drawing;
 use crate::pcb::netlist_reader::{Component, Netlist};
 use crate::pcb::track::BoardTrack;
-use crate::properties::units::{EdaDataType, EdaUnits, message_text_from_value};
-use crate::libeval::units::PCB_IU_SCALE;
+use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+use crate::properties::units::message_text_from_value;
 use crate::sch::common::unescape_string;
 
 use super::board_netlist_updater::{Fp, ReportRow, Severity, Updater};
@@ -97,7 +97,6 @@ impl Updater<'_> {
                         let message = format!("Add net {}.", unescape_string(&net_name));
                         self.report(ReportRow::new(Severity::Action, "add_net", message).change("", net_name.clone()));
                     }
-                    let footprint = self.fp(fp);
                     let (old, new) = (unescape_string(&current_net), unescape_string(&net_name));
                     let (kind, message) = if !current_net.is_empty() {
                         self.old_to_new_nets.insert(current_net.clone(), net_name.clone());
@@ -109,7 +108,7 @@ impl Updater<'_> {
                     } else {
                         ("connect_pad", self.verb(format!("Connect {reference} pin {number} to {new}."), format!("Connected {reference} pin {number} to {new}.")))
                     };
-                    let row = ReportRow::new(Severity::Action, kind, message).on(footprint).change(current_net, net_name.clone());
+                    let row = ReportRow::new(Severity::Action, kind, message).on(self.fp(fp)).change(current_net, net_name.clone());
                     self.report(row);
                     if self.dry_run {
                         self.pad_nets.insert((fp, pad_index), net_name);

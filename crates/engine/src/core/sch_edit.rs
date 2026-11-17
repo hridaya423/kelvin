@@ -17,6 +17,7 @@ use crate::sch::connectivity::design::Design as TextResolver;
 use crate::sch::field::Field;
 use crate::sch::format::mils_to_iu;
 use crate::sch::items::{NoConnect, Table};
+use crate::sch::label::Label;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol};
@@ -433,15 +434,31 @@ fn autoplace_symbol(work: &mut Work, id: Kiid) {
     if !symbol.fields_autoplaced {
         return;
     }
-    let shown: Vec<(Field, String)> = symbol.fields.iter().map(|field| (field.clone(), work.symbol_field(&symbol, field))).collect();
+    autoplace(work, &mut symbol);
+    work.put(SchItem::Symbol(symbol));
+}
+
+/// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `PlaceSymbol` runs on a new symbol.
+pub(super) fn autoplace_placed_symbol(design: &Design, doc: DocId, symbol: &mut Symbol) {
+    autoplace(&Work::new(design, doc), symbol);
+}
+
+/// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `TwoClickPlace` runs on a new label.
+pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut Label) {
+    let work = Work::new(design, doc);
+    let shown = work.text(&label.text.text);
+    tf::label_autoplace_fields(label, &shown, work.settings());
+}
+
+fn autoplace(work: &Work, symbol: &mut Symbol) {
+    let shown: Vec<(Field, String)> = symbol.fields.iter().map(|field| (field.clone(), work.symbol_field(symbol, field))).collect();
     let lookup = |field: &Field| {
         shown.iter().find(|(known, _)| known.id == field.id && known.name == field.name).map_or_else(String::new, |(_, text)| text.clone())
     };
-    let is_power = sch_create::shown_reference(work.design, work.doc, &symbol).starts_with('#');
-    let lib = work.lib(&symbol);
+    let is_power = sch_create::shown_reference(work.design, work.doc, symbol).starts_with('#');
+    let lib = work.lib(symbol);
     let unit = symbol.unit;
-    autoplace_fields(&mut symbol, lib, unit, is_power, AutoplaceAlgo::Auto, &lookup, &[], Box2I::default(), work.settings());
-    work.put(SchItem::Symbol(symbol));
+    autoplace_fields(symbol, lib, unit, is_power, AutoplaceAlgo::Auto, &lookup, &[], Box2I::default(), work.settings());
 }
 
 /// Writes the edited items through the commit, in the order the edit changed them first.

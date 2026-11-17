@@ -504,6 +504,7 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
         commit.set_refdes_tracker(tracker);
     }
+    super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
     let screen = commit.design().screen(doc);
@@ -683,6 +684,7 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let centers = label.centers_vertically();
     set_spin_style(&mut label.text, spin, centers);
+    super::sch_edit::autoplace_placed_label(commit.design(), doc, &mut label);
     commit.add(doc, Item::Sch(SchItem::Label(label)))
 }
 

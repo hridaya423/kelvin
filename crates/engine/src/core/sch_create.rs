@@ -14,7 +14,7 @@ use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::format::ki_round;
 use crate::sch::items::{Line, LineLayer, NoConnect};
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style};
-use crate::sch::lib_symbol::{LibItem, PinOrientation, SymbolLib};
+use crate::sch::lib_symbol::{LibItem, PinOrientation, PowerKind, SymbolLib};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::{Sheet, SheetInstance, SheetSide};
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance};
@@ -35,8 +35,9 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
     title: "Place symbol",
     description: "Places a symbol from a library of the project's symbol library tables, such as Device:R or power:GND, \
                   with the library's fields. The symbol gets an instance on every sheet path of the document, with \
-                  the reference given or an unannotated one such as R?. Wires that the symbol shorts are trimmed and \
-                  junctions are added where its pins land on wires.",
+                  the reference given or, as KiCad's automatic annotation does, the first free number after the \
+                  existing references (power symbols always). Wires that the symbol shorts are trimmed and junctions \
+                  are added where its pins land on wires.",
     args: &[
         DOCUMENT.required(),
         ArgDef::new("lib_id", ArgKind::Text, "The library and the symbol, as LIBRARY:NAME.").required(),
@@ -47,7 +48,8 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
         ArgDef::new("mirror", ArgKind::Text, "Mirror about the X axis (top to bottom) or the Y axis (left to right).")
             .values(&["none", "x", "y"])
             .default("\"none\""),
-        ArgDef::new("reference", ArgKind::Text, "The reference designator, such as R1. Left out, the symbol is unannotated."),
+        ArgDef::new("reference", ArgKind::Text, "The reference designator, such as R1. Left out, annotation numbers the symbol."),
+        ArgDef::new("annotate", ArgKind::Bool, "Number a symbol placed without a reference; false leaves it as R?.").default("true"),
         ArgDef::new("value", ArgKind::Text, "The value field; left out, the library's value."),
         ArgDef::new("footprint", ArgKind::Text, "The footprint field, as LIBRARY:FOOTPRINT; left out, the library's."),
         NEW_ID,
@@ -497,6 +499,10 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     if let Some(footprint) = args.opt_text("footprint") {
         symbol.field_mut(FieldId::Footprint).set_text(footprint);
+    }
+    let always = lib.power != PowerKind::Normal || reference.starts_with('#');
+    if args.opt_text("reference").is_none() && (args.bool("annotate") || always) {
+        super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
     }
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;

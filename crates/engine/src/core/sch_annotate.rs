@@ -1,0 +1,437 @@
+// Port of KiCad 10.0.8 eeschema/annotate.cpp (AnnotateSymbols, DeleteAnnotation, CheckAnnotate), the annotation of a
+// placed symbol in SCH_DRAWING_TOOLS::PlaceSymbol (eeschema/tools/sch_drawing_tools.cpp), and
+// SCH_SHEET_PATH::UpdateAllScreenReferences (eeschema/sch_sheet_path.cpp) for symbols.
+
+use serde_json::{Value, json};
+
+use crate::kiid::Kiid;
+use crate::sch::annotate::{
+    self, AnnotateAlgo, AnnotateOrder, AnnotateScope, MultiUnitMap, Reference, SymbolFilter, page_number_as_int, symbol_ref,
+};
+use crate::sch::common::KiidPath;
+use crate::sch::field::FieldId;
+use crate::sch::hierarchy::{Schematic, SheetPath};
+use crate::sch::screen::SchItem;
+use crate::sch::symbol::Symbol;
+use crate::sch::LibSymbol;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, DocId, Item};
+use super::queries::QueryDef;
+use super::sch_create::screen_document;
+use super::{CommandError, Engine};
+
+const SCOPE: ArgDef = ArgDef::new(
+    "scope",
+    ArgKind::Text,
+    "all: the whole schematic. sheet: the sheet that document and page name. selection: the symbols that ids names, \
+     with the sheets it names when recursive.",
+)
+.values(&["all", "sheet", "selection"])
+.default("\"all\"");
+const DOCUMENT: ArgDef = ArgDef::new("document", ArgKind::Text, "The schematic document of the sheet; needed for the sheet and selection scopes.");
+const PAGE: ArgDef = ArgDef::new(
+    "page",
+    ArgKind::Text,
+    "The page number of the sheet when the document's file is used by several sheets; left out, the first page of the document.",
+);
+const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selection: symbols, groups, and sheets, all in the document.");
+const RECURSIVE: ArgDef = ArgDef::new("recursive", ArgKind::Bool, "Include the sheets below the sheet or the selected sheets.").default("true");
+
+pub(super) const ANNOTATE: CommandDef = CommandDef {
+    name: "annotate",
+    title: "Annotate",
+    description: "Gives reference designators to the symbols in a scope, as KiCad's Annotate Schematic dialog does. \
+                  Symbols keep an existing reference unless reset is true. The order, the numbering method and the first \
+                  number default to the project's annotation settings.",
+    args: &[
+        SCOPE,
+        DOCUMENT,
+        PAGE,
+        IDS,
+        RECURSIVE,
+        ArgDef::new("order", ArgKind::Text, "Number by X position (left to right) or by Y position (top to bottom).").values(&["x", "y"]),
+        ArgDef::new(
+            "method",
+            ArgKind::Text,
+            "incremental: the first free number. sheet_x100 and sheet_x1000: start at the page number times 100 or 1000.",
+        )
+        .values(&["incremental", "sheet_x100", "sheet_x1000"]),
+        ArgDef::new("start_number", ArgKind::Integer, "Numbers start above this value with the incremental method."),
+        ArgDef::new("reset", ArgKind::Bool, "Renumber symbols that already have a reference.").default("false"),
+        ArgDef::new("regroup_units", ArgKind::Bool, "With reset, let the units of multi-unit symbols form new packages.").default("false"),
+    ],
+    kicad_actions: &["eeschema.EditorControl.annotate"],
+    run: annotate_command,
+};
+
+pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
+    name: "annotation.clear",
+    title: "Clear annotation",
+    description: "Makes the references in a scope unannotated (R5 becomes R?), as the Clear Annotation button of KiCad's \
+                  Annotate Schematic dialog does.",
+    args: &[SCOPE, DOCUMENT, PAGE, IDS, RECURSIVE],
+    kicad_actions: &[],
+    run: annotation_clear,
+};
+
+pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
+    name: "annotation.check",
+    title: "Check annotation",
+    description: "The annotation errors of the whole schematic that ERC and netlisting report: unannotated symbols, \
+                  units beyond the symbol's unit count, duplicate references, and units of one reference with different \
+                  values.",
+    args: &[],
+    run: annotation_check,
+};
+
+/// `SCH_SHEET_PATH::IsContainedWithin`.
+fn contained_within(path: &KiidPath, base: &KiidPath) -> bool {
+    path.0.starts_with(&base.0)
+}
+
+/// The sheet path that a command works on, as the editor's current sheet.
+fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<SheetPath, CommandError> {
+    let schematic = design.schematic();
+    let Some(name) = args.opt_text("document") else {
+        if scope != AnnotateScope::All {
+            return Err(CommandError::argument("document", "the sheet and selection scopes need a document".to_string()));
+        }
+        return schematic.hierarchy.first().cloned().ok_or_else(|| CommandError::Refused("the schematic has no sheets".to_string()));
+    };
+    let DocId::Screen(screen) = screen_document(design, name)? else { unreachable!("screen_document returns a screen") };
+    let mut paths = schematic.hierarchy.iter().filter(|path| path.screen == screen);
+    let found = match args.opt_text("page") {
+        Some(page) => paths.find(|path| path.page_number == page),
+        None => paths.next(),
+    };
+    found.cloned().ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))
+}
+
+/// `GetSheetsWithinPath` for each sheet of the current screen, as `AnnotateSymbols` collects the sub-sheets.
+fn sub_sheets(schematic: &Schematic, current: &SheetPath, only: Option<&[Kiid]>) -> Vec<SheetPath> {
+    let mut sheets: Vec<&crate::sch::sheet::Sheet> = schematic.screens[current.screen]
+        .screen
+        .sheets()
+        .filter(|sheet| only.is_none_or(|ids| ids.contains(&sheet.uuid)))
+        .collect();
+    crate::sch::std_sort::sort_by(&mut sheets, |a, b| {
+        if a.position.x == b.position.x {
+            if a.position.y == b.position.y { a.uuid < b.uuid } else { a.position.y < b.position.y }
+        } else {
+            a.position.x < b.position.x
+        }
+    });
+    let mut out = Vec::new();
+    for sheet in sheets {
+        let mut base = current.path.clone();
+        base.0.push(sheet.uuid);
+        out.extend(schematic.hierarchy.iter().filter(|path| contained_within(&path.path, &base)).cloned());
+    }
+    out
+}
+
+/// The selected symbols, with the symbols of selected groups, and the selected sheets (`getInferredSymbols`).
+fn selection(design: &Design, current: &SheetPath, args: &Args) -> Result<(Vec<Kiid>, Vec<Kiid>), CommandError> {
+    let screen = &design.schematic().screens[current.screen].screen;
+    let mut symbols = Vec::new();
+    let mut sheets = Vec::new();
+    let mut pending: Vec<Kiid> = args.opt_ids("ids").unwrap_or_default();
+    while let Some(id) = pending.pop() {
+        match screen.items.iter().find(|item| item.uuid() == id) {
+            Some(SchItem::Symbol(_)) if !symbols.contains(&id) => symbols.push(id),
+            Some(SchItem::Sheet(_)) if !sheets.contains(&id) => sheets.push(id),
+            Some(SchItem::Group(group)) => pending.extend(group.members.iter().copied()),
+            Some(_) => {}
+            None => return Err(CommandError::argument("ids", format!("item {id} is not in the document"))),
+        }
+    }
+    Ok((symbols, sheets))
+}
+
+fn symbol_on<'a>(schematic: &'a Schematic, screen: usize, id: Kiid) -> Option<&'a Symbol> {
+    schematic.screens[screen].screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
+        _ => None,
+    })
+}
+
+fn all_references(schematic: &Schematic) -> Vec<Reference> {
+    let mut list = Vec::new();
+    for path in &schematic.hierarchy {
+        annotate::sheet_symbols(&mut list, schematic, path, SymbolFilter::All, false);
+    }
+    list
+}
+
+fn parse_order(design: &Design, args: &Args) -> AnnotateOrder {
+    match args.opt_text("order") {
+        Some("x") => AnnotateOrder::XPosition,
+        Some("y") => AnnotateOrder::YPosition,
+        _ => design.annotation.sort_order,
+    }
+}
+
+fn parse_method(design: &Design, args: &Args) -> AnnotateAlgo {
+    match args.opt_text("method") {
+        Some("incremental") => AnnotateAlgo::IncrementalByRef,
+        Some("sheet_x100") => AnnotateAlgo::SheetNumberX100,
+        Some("sheet_x1000") => AnnotateAlgo::SheetNumberX1000,
+        _ => design.annotation.method,
+    }
+}
+
+fn parse_scope(args: &Args) -> AnnotateScope {
+    match args.text("scope") {
+        "sheet" => AnnotateScope::CurrentSheet,
+        "selection" => AnnotateScope::Selection,
+        _ => AnnotateScope::All,
+    }
+}
+
+/// `SCH_EDIT_FRAME::AnnotateSymbols` with the dialog's symbol filter, which leaves power symbols out of a selection.
+fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let scope = parse_scope(args);
+    let current = current_sheet(design, args, scope)?;
+    let (selected_symbols, selected_sheets) = selection(design, &current, args)?;
+    let order = parse_order(design, args);
+    let method = parse_method(design, args);
+    let start_number = match args.opt_int("start_number") {
+        Some(number) => i32::try_from(number).map_err(|_| CommandError::argument("start_number", "the number is too large".to_string()))?,
+        None => design.annotation.start_number,
+    };
+    let recursive = args.bool("recursive");
+    let reset = args.bool("reset");
+    let regroup = args.bool("regroup_units");
+    let filter = SymbolFilter::NonPower;
+    let schematic = design.schematic();
+    let selected_paths = sub_sheets(schematic, &current, Some(&selected_sheets));
+    let subs = sub_sheets(schematic, &current, None);
+
+    let mut locked = MultiUnitMap::new();
+    if !regroup {
+        match scope {
+            AnnotateScope::All => {
+                for path in &schematic.hierarchy {
+                    annotate::sheet_multi_unit_symbols(&mut locked, schematic, path, SymbolFilter::All);
+                }
+            }
+            AnnotateScope::CurrentSheet => {
+                annotate::sheet_multi_unit_symbols(&mut locked, schematic, &current, SymbolFilter::All);
+                if recursive {
+                    for path in &subs {
+                        annotate::sheet_multi_unit_symbols(&mut locked, schematic, path, SymbolFilter::All);
+                    }
+                }
+            }
+            AnnotateScope::Selection => {
+                for &id in &selected_symbols {
+                    let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
+                    annotate::append_multi_unit_symbol(&mut locked, schematic, &current, symbol, filter);
+                }
+                if recursive {
+                    for path in &selected_paths {
+                        annotate::sheet_multi_unit_symbols(&mut locked, schematic, path, filter);
+                    }
+                }
+            }
+        }
+        if reset {
+            locked.retain(|_, list| {
+                let mut seen = std::collections::BTreeSet::new();
+                list.iter().all(|reference| seen.insert(reference.unit))
+            });
+        }
+    }
+
+    let mut references = Vec::new();
+    match scope {
+        AnnotateScope::All => references = all_references(schematic),
+        AnnotateScope::CurrentSheet => {
+            annotate::sheet_symbols(&mut references, schematic, &current, SymbolFilter::All, false);
+            if recursive {
+                for path in subs.iter().filter(|path| contained_within(&path.path, &current.path)) {
+                    annotate::sheet_symbols(&mut references, schematic, path, SymbolFilter::NonPower, true);
+                }
+            }
+        }
+        AnnotateScope::Selection => {
+            for &id in &selected_symbols {
+                let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
+                annotate::append_symbol(&mut references, schematic, &current, symbol, filter, true);
+            }
+            if recursive {
+                for path in selected_paths.iter().filter(|path| contained_within(&path.path, &current.path)) {
+                    annotate::sheet_symbols(&mut references, schematic, path, filter, true);
+                }
+            }
+        }
+    }
+    if reset {
+        annotate::remove_annotation(&mut references);
+    }
+    let additional: Vec<Reference> = if scope == AnnotateScope::All {
+        Vec::new()
+    } else {
+        all_references(schematic).into_iter().filter(|candidate| !references.iter().any(|r| r.is_same_instance(candidate))).collect()
+    };
+    annotate::split_references(&mut references);
+    annotate::annotate_by_options(&mut references, order, method, start_number, &locked, &additional, false);
+    for reference in &mut references {
+        reference.annotate();
+        let is_current = reference.sheet_path == current.path;
+        let applied = reference.clone();
+        commit.modify(DocId::Screen(reference.screen), reference.symbol, |item| {
+            if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                applied.apply(symbol, is_current);
+            }
+        })?;
+    }
+    update_all_screen_references(commit, &current)
+}
+
+/// `SCH_SYMBOL::IsAnnotated`.
+fn is_annotated(symbol: &Symbol, path: &KiidPath) -> bool {
+    symbol.instance(path).is_some_and(|instance| !instance.reference.ends_with('?'))
+}
+
+/// `SCH_EDIT_FRAME::DeleteAnnotation`.
+fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let scope = parse_scope(args);
+    let current = current_sheet(design, args, scope)?;
+    let (selected_symbols, selected_sheets) = selection(design, &current, args)?;
+    let recursive = args.bool("recursive");
+    let schematic = design.schematic();
+    let mut targets: Vec<(usize, Kiid, KiidPath)> = Vec::new();
+    let mut whole_sheet = |path: &SheetPath| {
+        for item in &schematic.screens[path.screen].screen.items {
+            if let SchItem::Symbol(symbol) = item {
+                targets.push((path.screen, symbol.uuid, path.path.clone()));
+            }
+        }
+    };
+    match scope {
+        AnnotateScope::All => schematic.hierarchy.iter().for_each(&mut whole_sheet),
+        AnnotateScope::CurrentSheet => {
+            whole_sheet(&current);
+            if recursive {
+                sub_sheets(schematic, &current, None).iter().for_each(&mut whole_sheet);
+            }
+        }
+        AnnotateScope::Selection => {
+            if recursive {
+                sub_sheets(schematic, &current, Some(&selected_sheets)).iter().for_each(&mut whole_sheet);
+            }
+            let mut selected: Vec<(usize, Kiid, KiidPath)> =
+                selected_symbols.iter().map(|&id| (current.screen, id, current.path.clone())).collect();
+            selected.append(&mut targets);
+            targets = selected;
+        }
+    }
+    for (screen, id, path) in targets {
+        let annotated = symbol_on(commit.design().schematic(), screen, id).is_some_and(|symbol| is_annotated(symbol, &path));
+        if annotated {
+            commit.modify(DocId::Screen(screen), id, |item| {
+                if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                    annotate::clear_annotation(symbol, Some(&path), false);
+                }
+            })?;
+        }
+    }
+    update_all_screen_references(commit, &current)
+}
+
+/// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the symbols of the current sheet: the field shows the sheet's
+/// reference and the symbol takes the sheet's unit.
+fn update_all_screen_references(commit: &mut Commit, current: &SheetPath) -> Result<(), CommandError> {
+    let screen = &commit.design().schematic().screens[current.screen].screen;
+    let changes: Vec<(Kiid, String, i32)> = screen
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => {
+                let reference = symbol_ref(symbol, &current.path);
+                let unit = symbol.instance(&current.path).map_or(symbol.unit, |instance| instance.unit);
+                let shown = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.as_str());
+                (shown != Some(reference.as_str()) || symbol.unit != unit).then_some((symbol.uuid, reference, unit))
+            }
+            _ => None,
+        })
+        .collect();
+    for (id, reference, unit) in changes {
+        commit.modify(DocId::Screen(current.screen), id, |item| {
+            if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                symbol.field_mut(FieldId::Reference).set_text(&reference);
+                symbol.unit = unit;
+            }
+        })?;
+    }
+    Ok(())
+}
+
+/// `SCH_EDIT_FRAME::CheckAnnotate` on the whole schematic.
+fn annotation_check(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    if design.schematic.is_none() {
+        return Ok(json!([]));
+    }
+    let mut references = all_references(design.schematic());
+    let errors = annotate::check_annotation(&mut references, &design.annotation);
+    let describe = |reference: &Reference| {
+        json!({
+            "symbol": reference.symbol.to_string(),
+            "document": design.name(DocId::Screen(reference.screen)),
+            "sheet_path": reference.sheet_path.as_string(),
+        })
+    };
+    let kind = |kind: annotate::AnnotationErrorKind| match kind {
+        annotate::AnnotationErrorKind::Unannotated => "unannotated",
+        annotate::AnnotationErrorKind::ExtraUnits => "extra_units",
+        annotate::AnnotationErrorKind::DuplicateReference => "duplicate_reference",
+        annotate::AnnotationErrorKind::DifferentUnitValue => "different_unit_value",
+    };
+    Ok(Value::Array(
+        errors
+            .iter()
+            .map(|error| {
+                let items: Vec<Value> = std::iter::once(&error.first).chain(error.second.as_ref()).map(describe).collect();
+                json!({ "kind": kind(error.kind), "message": error.message.trim_end(), "items": items })
+            })
+            .collect(),
+    ))
+}
+
+/// The `annotate` step of `SCH_DRAWING_TOOLS::PlaceSymbol` for a symbol that is not on its screen yet: each sheet path of
+/// the screen, in page order, gets the first free number after the existing references.
+pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, lib: &LibSymbol) {
+    let DocId::Screen(screen) = doc else { return };
+    let schematic = design.schematic();
+    let settings = design.annotation;
+    let mut existing = all_references(schematic);
+    let instances: Vec<&SheetPath> = schematic.hierarchy.iter().filter(|path| path.screen == screen).collect();
+    let current = instances.first().map(|path| path.path.clone());
+    let sheet_numbers = |path: &KiidPath| schematic.hierarchy.iter().find(|candidate| &candidate.path == path).map(page_number_as_int);
+    for sheet in instances {
+        let mut references = vec![Reference::new(screen, symbol, Some(lib), &sheet.path, page_number_as_int(sheet))];
+        let placed: &Symbol = symbol;
+        annotate::reannotate_by_options(
+            &mut references,
+            settings.sort_order,
+            settings.method,
+            settings.start_number,
+            &existing,
+            false,
+            &|reference: &Reference| symbol_ref(placed, &reference.sheet_path),
+            Some(&sheet_numbers),
+        );
+        annotate::update_annotation(&mut references);
+        for reference in &references {
+            reference.apply(symbol, current.as_ref() == Some(&reference.sheet_path));
+        }
+        existing.extend(references);
+    }
+}

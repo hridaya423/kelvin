@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::sch::annotate::AnnotationSettings;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::{LibSymbol, Schematic, SymbolLib};
@@ -123,6 +124,8 @@ pub struct Design {
     pub symbol_libraries: Vec<(String, PathBuf)>,
     /// Libraries read so far. They are not part of the design: undo leaves them.
     symbol_lib_cache: BTreeMap<PathBuf, SymbolLib>,
+    /// The project's annotation settings.
+    pub annotation: AnnotationSettings,
 }
 
 impl Design {
@@ -135,7 +138,15 @@ impl Design {
                 }
             }
         }
-        Design { dir, schematic, board, sheet_links, symbol_libraries: Vec::new(), symbol_lib_cache: BTreeMap::new() }
+        Design {
+            dir,
+            schematic,
+            board,
+            sheet_links,
+            symbol_libraries: Vec::new(),
+            symbol_lib_cache: BTreeMap::new(),
+            annotation: AnnotationSettings::default(),
+        }
     }
 
     /// The symbol library of a nickname, read on first use.

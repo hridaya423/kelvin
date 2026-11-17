@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::sexpr;
 
+pub mod annotate;
 pub mod common;
 pub mod connectivity;
 pub mod eeschema_helpers;

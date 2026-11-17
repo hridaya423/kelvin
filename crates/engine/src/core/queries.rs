@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, pcb_item, sch_item};
+use super::{CommandError, Engine, pcb_item, sch_annotate, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -90,6 +90,7 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item,
     },
+    sch_annotate::ANNOTATION_CHECK,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

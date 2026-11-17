@@ -4,6 +4,7 @@ pub mod commit;
 pub mod design;
 pub mod pcb_item;
 pub mod queries;
+pub mod sch_annotate;
 pub mod sch_create;
 pub mod sch_item;
 pub mod sch_wire;
@@ -224,6 +225,7 @@ impl Engine {
         };
         let mut design = Design::new(dir, schematic, board);
         if let Some(project) = &project {
+            design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
                 if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
                     design.symbol_libraries.push((library.nickname, library.path));

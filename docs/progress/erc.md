@@ -22,7 +22,7 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
   - `TestSameLocalGlobalLabel`, `TestSimilarLabels` and `TestMissingNetclasses` (`labels.rs`).
   - `TestOffGridEndpoints` (`geometry.rs`).
   - `TestLabelMultipleWires`, `TestFourWayJunction` and `TestNoConnectPins` (`connections.rs`).
-  - `TestTextVars` for the schematic items, `TestDuplicateSheetNames` and `TestFieldNameWhitespace` (`texts.rs`).
+  - `TestTextVars` for the schematic items and the drawing sheet, `TestDuplicateSheetNames` and `TestFieldNameWhitespace` (`texts.rs`). `kicad-cli` loads no drawing sheet for the ERC, so `BuildDrawItemsList` builds the default one, from the root screen's page and title block, with the dummy names that `TestTextVars` sets.
 - `crates/engine/src/sch/connectivity/dangling.rs`: the dangling flags that `TestDanglingEnds` leaves on each screen.
 - `xtask/src/erc.rs`: `cargo xtask erc-compare [filter]`.
   - It writes every difference to `D:/kelvin/oracle/erc-work/differences.txt`.
@@ -31,13 +31,21 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - `label_text.rs`: the shown text of labels: `INTERSHEET_REFS` (page refs built as `RecomputeIntersheetRefs` builds them), the `OP` token, label fields and project variables.
 - `report.rs` `text_report`: the `.rpt` of `GetTextReport`. `mod.rs` `report_file` returns the report and the violation count.
 - `crates/cli/src/cli/sch_jobs.rs` `erc`: the `sch erc` arm (`JobSchErc`): `<name>-erc.json` or `<name>-erc.rpt`, `Found %d violations`, `Saved ERC Report to %s`, exit 5 with `--exit-code-violations`, exit 3 with `Failed to load schematic`.
+- `tests.rs`: the tests of `qa/tests/eeschema/erc/` (27 tests, all pass). Not ported: `test_erc_signal_pin_to_pin.cpp` (not in KiCad's test build, and `GetPotentialSignals` does not exist in 10.0.8), `Issue22371LegacyLibrary` (needs the legacy `.lib` reader), and the two `Issue1768_NetlistPreferUserNet` cases (they test logic written inside the test file, not product code).
+- `Erc::new` builds an `ERC_TESTER` (with the directive-label dangling fix-up); `ErcSettings::set_severity` sets one severity.
 - `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
 
 ## Remaining
 
-- `TestTextVars` for the drawing sheet (12 oracle reports) and for the text items inside library symbols.
-- The tests of `qa/tests/eeschema/erc/`.
-- Legacy `.lib` symbol libraries (`complex_hierarchy` reports every symbol as not found in Kelvin).
+- `TestTextVars` for the text items inside library symbols (no oracle report needs it).
+- Legacy `.lib` symbol libraries: `qa/data/eeschema/netlists/complex_hierarchy` has a `Legacy` row in `sym-lib-table`. Kelvin reports 74 `lib_symbol_issues` ("not found at") where KiCad loads the library and reports 74 `lib_symbol_mismatch`. The reader is `sch_io_kicad_legacy_lib_cache.cpp` (1,981 lines); one corpus project and one test need it.
+- R-tree order (the brief: do not port it; it comes from the plot branch). These differences depend on it:
+  - `ercCheckHierSheets` appends markers while it walks the R-tree, and KiCad skips some hierarchical labels (53 `pin_not_connected` "cannot be connected to non-existent parent sheet" only in Kelvin, 15 files).
+  - `m_refMap` lists the units of a symbol in R-tree order, so `TestMissingUnits` reports on a different unit (`missing_*`, 2 files).
+  - `TestLabelMultipleWires` takes the wire from `Items().Overlapping()` (4 pairs, vme-wren).
+  - The provider keeps the first of equal-key markers in R-tree order; the key omits the message, so `issue23962` keeps `Ch14` where Kelvin keeps `Ch6`.
+- Pointer order (not reproducible; `kicad-cli` itself changes between runs): `CONNECTION_SUBGRAPH::m_items` and `m_drivers` are `std::set<SCH_ITEM*>`. The first or second item of `wire_dangling`, `bus_to_net_conflict`, `multiple_net_names` (16 pairs), `no_connect_connected`, `net_not_bus_member` and `hier_label_mismatch` comes from them.
+- `power_pin_not_driven` on unannotated `#PWR?` symbols (14 pairs): the sort in `TestPinToPin` ties on reference and pin number and falls back to `lhs < rhs` on the pin hash. KiCad also runs `AnnotatePowerSymbols` at load, which Kelvin does not port.
 - The order of `different_unit_net` (89 paired differences) comes from `CONNECTION_GRAPH::m_nets`, a `std::unordered_map` with MSVC's FNV-1a hash of the name xor `hash<int>(code) * 19937`. Not emulated.
 - The two warnings of both export jobs (`CheckAnnotation`, `TestDuplicateSheetNames`) need the ERC annotation code.
 
@@ -65,6 +73,10 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - The oracle files of `ecc83-pp`, `ecc83-pp_v2` and `interf_u` had stale footprint link results; fresh runs agree with Kelvin. The old files are in `D:/kelvin/oracle/erc-work/stale/`.
 - The intersheet reference prefix and suffix default to empty and `ListOwnPage` to false when the project file sets nothing: `EESCHEMA_SETTINGS::m_Drawing.intersheets_ref_*` have no `PARAM` (evidence: `issue25508` gives `foo ()`).
 - This machine has no global library tables, so `kicad-cli` resolves only project rows.
+
+- `TestSimModelIssues`: no oracle file holds a `simulation_model_issue` violation (its default severity is ignore). It is not ported.
+- A sheet pin's text resolves in its own sheet (`SCH_SHEET::ResolveTextVar` on the parent sheet's fields). `ercCheckBusToNetConflicts` had resolved `${param}` in the parent path and read `${param}` as a bus group (`ERC_dynamic_power_symbol_test`).
+- Every `GetShownText` of a schematic text class turns `<<<ESC_DOLLAR:` back into `${` (`sch_text.cpp`, `sch_label.cpp`, `sch_field.cpp`, `sch_textbox.cpp`, `sch_tablecell.cpp`). `describe::shown_text` now does; `Design::symbol_field_text` and `field_shown_text` in `connectivity/text_vars.rs` do not (no corpus file shows it).
 
 ## Oracle store notes
 

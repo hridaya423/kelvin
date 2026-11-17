@@ -493,7 +493,7 @@ impl<'r> World<'r> {
         id
     }
 
-    fn delete_node(&mut self, node: NodeId) {
+    pub fn delete_node(&mut self, node: NodeId) {
         debug_assert!(self.node(node).children.is_empty());
         let data = self.nodes[node.0 as usize].take().expect("node released twice");
         let to_delete: Vec<ItemId> =

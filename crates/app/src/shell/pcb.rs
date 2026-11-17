@@ -11,18 +11,24 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
-use kelvin_render::{Emphasis, LayerId, LayerStyle, Scene, Shape};
+use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
-use super::model::LayerRow;
+use super::POINTS_PER_INCH;
+use super::model::{LayerRow, Severity};
 use super::sheets::{box_of, join};
 
 const REPAINT_ZOOM_STEP: f64 = 0.05;
 /// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
 const CROSS_SIZE: i32 = 200_000;
+/// `MarkerShapeCorners` of common/marker_base.cpp, in units of the marker scale.
+const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
+/// `SCALING_FACTOR` of pcbnew/pcb_marker.cpp: 0.1625 mm.
+const MARKER_SCALE_NM: f64 = 162_500.0;
+const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
 
 /// The board view: KiCad's board painter as an incremental scene. The board canvas holds the scene; each change hands it
 /// back to the builder for the call.
@@ -31,6 +37,10 @@ pub struct Pcb {
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
     ratsnest: LayerId,
+    /// The scene layers of `MARKER_LAYERS`.
+    marker_layers: [LayerId; 3],
+    markers: Vec<(V2, Severity)>,
+    marker_shapes: Vec<Handle>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
 }
@@ -72,8 +82,33 @@ impl Pcb {
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
-        let ratsnest = scene.add_layer(ratsnest_style(&builder));
-        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
+        let ratsnest = scene.add_layer(view_layer_style(&builder, LAYER_RATSNEST));
+        let marker_layers = MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(&builder, layer)));
+        let pcb = Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, marker_layers, markers: Vec::new(), marker_shapes: Vec::new(), extent };
+        (pcb, scene)
+    }
+
+    /// Shows `markers`, the DRC violations with their severity, instead of the ones before.
+    pub fn mark(&mut self, scene: &mut Scene, markers: Vec<(V2, Severity)>) {
+        self.markers = markers;
+        self.draw_markers(scene);
+    }
+
+    /// `PCB_PAINTER::draw( PCB_MARKER* )`: the marker shape filled on its severity's layer and stroked on the shadow
+    /// layer, at the scale that `PCB_MARKER::SetZoom( 1 / sqrt( zoom ) )` gives it.
+    fn draw_markers(&mut self, scene: &mut Scene) {
+        for handle in self.marker_shapes.drain(..) {
+            scene.remove(handle);
+        }
+        let zoom = self.builder.pixels_per_nm() * 25.4e6 / POINTS_PER_INCH;
+        let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
+        let [shadow, warning, error] = self.marker_layers;
+        for &(at, severity) in &self.markers {
+            let outline: Vec<V2> = MARKER_SHAPE.iter().map(|&(x, y)| at + V2::new(x * scale, y * scale)).collect();
+            let fill = if severity == Severity::Error { error } else { warning };
+            self.marker_shapes.push(scene.insert(shadow, &Shape::Polyline { points: outline.clone(), width: scale }));
+            self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
+        }
     }
 
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
@@ -108,6 +143,7 @@ impl Pcb {
             return false;
         }
         self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
+        self.draw_markers(scene);
         true
     }
 
@@ -121,7 +157,10 @@ impl Pcb {
                 b.set_palette(palette);
             }
         });
-        scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));
+        scene.set_layer_style(self.ratsnest, view_layer_style(&self.builder, LAYER_RATSNEST));
+        for (id, layer) in self.marker_layers.into_iter().zip(MARKER_LAYERS) {
+            scene.set_layer_style(id, view_layer_style(&self.builder, layer));
+        }
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -214,10 +253,11 @@ impl Pcb {
     }
 }
 
-/// `RATSNEST_VIEW_ITEM::ViewDraw`'s colour for a net without its own: `LAYER_RATSNEST`.
-fn ratsnest_style(builder: &BoardScene) -> LayerStyle {
-    let c = builder.settings().layer_color(LAYER_RATSNEST);
-    let visible = builder.view().visibility.is_view_layer_visible(LAYER_RATSNEST);
+/// The colour and visibility of a view layer that the app draws on the board scene: the ratsnest (the colour of a net
+/// without its own) and the markers.
+fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
+    let c = builder.settings().layer_color(layer);
+    let visible = builder.view().visibility.is_view_layer_visible(layer);
     LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
 }
 

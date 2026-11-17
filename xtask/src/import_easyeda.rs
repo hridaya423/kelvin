@@ -137,6 +137,8 @@ fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, String, Str
 /// The schematic gate. `kicad-cli` imports no EasyEDA schematic, so each import that KiCad's `CanReadSchematicFile`
 /// accepts is checked three ways: its saved text reads back and saves byte-identical in Kelvin; its item counts equal
 /// the counts of the source shapes; and `kicad-cli sch upgrade --force` on a private copy re-saves it byte-identical.
+/// That re-save never writes the top-level `(embedded_fonts ...)`: the sheet it saves is not the schematic's first
+/// top-level sheet (`sch_io_kicad_sexpr.cpp:537`), so the line is removed from Kelvin's text first.
 fn sch_compare(filter: Option<&str>) -> ExitCode {
     use kelvin_engine::import::easyeda::sch;
     let out_dir = work_root().join("sch");
@@ -193,7 +195,9 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
             problems.push(format!("KiCad did not re-save the file: {}", output.trim()));
         } else {
             let resaved = fs::read_to_string(&resave_path).unwrap_or_default();
-            if let Some((line, a, b)) = first_line_difference(&text, &resaved) {
+            let expected: String =
+                text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
+            if let Some((line, a, b)) = first_line_difference(&expected, &resaved) {
                 problems.push(format!("KiCad's re-save differs at line {line}: ours {a:?}, KiCad {b:?}"));
             }
         }

@@ -96,6 +96,13 @@ fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32
     shape
 }
 
+/// `PCB_TEXT::TransformTextToPolySet` for text that is not a knockout, with no clearance and `ERROR_INSIDE`.
+pub fn text_to_poly_set(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32) -> ShapePolySet {
+    let mut shape = rendered_text(text, shown, rotation, max_error, ErrorLoc::Inside);
+    shape.simplify();
+    shape
+}
+
 /// `PCB_TEXT::buildBoundingHull`.
 fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clearance: i32, rotation: EdaAngle, draw_pos: V2) {
     let mut poly = rendered.clone();

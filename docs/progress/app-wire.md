@@ -54,6 +54,10 @@ Release build of `655697f` (after the `dev` merge), second run of each board, wh
 
 After the Windows restart at 16:27 the first opens read from a cold disk cache: `Engine::open` took 1,610 ms on `pic_programmer` and 12,088 ms on `royalblue54L_feather` (it reads KiCad's stock library folders through `KICAD_CLI`), against 21 to 24 ms and 51 ms on the next runs.
 
+### Tests
+
+`cargo test -p kelvin-engine -p kelvin-render -p kelvin-cli -j 4` on `655697f` (log `D:/kelvin/app-wire/test.log`): 740 passed, 0 failed, 0 ignored. `kelvin-engine` 722 (lib 701, `font_expand_text_vars` 12, `font_kicad_tests` 6, `font_oracle` 3 in 323 s), `kelvin-cli` 16 (lib 14, main 1, `tests/mcp.rs` 1), `kelvin-render` 2.
+
 ### Frame time
 
 Not measured to the gate yet. A first headless run of `scripts/bench.json` on jetson (click, ERC from the palette, pans and 40 wheel steps, 1,100 frames at 120 fps, `--scale 0.5`, commit `2191f75` before the virtual checks list) gave frame CPU p50 24.7 ms and p95 34.5 ms with 18,392 layout nodes: the checks panel built a row for every one of jetson's ERC violations each frame. The list is now virtual (`392b40e`). The same run gave scene GPU p50 11.5 ms and p95 20.6 ms at half scale: every visible layer of the 99 has a full-window coverage slice and draws all its primitives and fill triangles (`kelvin_render::Renderer::render_layers`), which is render work for the `canvas` and `pcb-scene` streams. The run at scale 1 after the fix was stopped by the change of plan; it is slice 2.

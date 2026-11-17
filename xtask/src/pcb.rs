@@ -84,10 +84,10 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     if expected == written {
         return Outcome::Identical;
     }
-    let line = expected.lines().zip(written.lines()).position(|(a, b)| a != b).unwrap_or_else(|| expected.lines().count().min(written.lines().count()));
-    let want = expected.lines().nth(line).unwrap_or("<end>");
-    let got = written.lines().nth(line).unwrap_or("<end>");
-    Outcome::Different(format!("line {}: want `{}` got `{}`", line + 1, want.trim(), got.trim()))
+    let (want_lines, got_lines): (Vec<&str>, Vec<&str>) = (expected.split('\n').collect(), written.split('\n').collect());
+    let line = want_lines.iter().zip(&got_lines).position(|(a, b)| a != b).unwrap_or(want_lines.len().min(got_lines.len()));
+    let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));
+    Outcome::Different(format!("line {}: want {} got {}", line + 1, shown(&want_lines), shown(&got_lines)))
 }
 
 fn uuids(text: &str) -> impl Iterator<Item = &str> {
@@ -179,9 +179,10 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
+/// KiCad opens its output in text mode, so the Windows build writes CRLF where every other build writes LF.
 fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
 fn run_with_timeout(mut command: Command) -> Result<(), String> {

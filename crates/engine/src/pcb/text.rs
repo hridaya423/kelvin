@@ -472,6 +472,7 @@ impl Parser<'_> {
         Ok(match field_id {
             Some(id) => FpText::Field(Field { text, id, ordinal: 0, name: String::new() }),
             None if !text.base.visible => {
+                let text = Text { uuid: Kiid::random(), ..text };
                 FpText::Field(Field { text, id: FieldId::User, ordinal: 0, name: format!("Field{field_count}") })
             }
             None => FpText::Text(text),

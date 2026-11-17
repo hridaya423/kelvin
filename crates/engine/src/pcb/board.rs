@@ -151,12 +151,12 @@ pub enum PageSizeType {
 }
 
 const PAGE_SIZE_TYPES: [(PageSizeType, &str, f64, f64); 16] = [
-    (PageSizeType::A5, "A5", 210.0 * 1000.0 / 25.4, 148.0 * 1000.0 / 25.4),
-    (PageSizeType::A4, "A4", 297.0 * 1000.0 / 25.4, 210.0 * 1000.0 / 25.4),
-    (PageSizeType::A3, "A3", 420.0 * 1000.0 / 25.4, 297.0 * 1000.0 / 25.4),
-    (PageSizeType::A2, "A2", 594.0 * 1000.0 / 25.4, 420.0 * 1000.0 / 25.4),
-    (PageSizeType::A1, "A1", 841.0 * 1000.0 / 25.4, 594.0 * 1000.0 / 25.4),
-    (PageSizeType::A0, "A0", 1189.0 * 1000.0 / 25.4, 841.0 * 1000.0 / 25.4),
+    (PageSizeType::A5, "A5", 8268.0, 5827.0),
+    (PageSizeType::A4, "A4", 11693.0, 8268.0),
+    (PageSizeType::A3, "A3", 16535.0, 11693.0),
+    (PageSizeType::A2, "A2", 23386.0, 16535.0),
+    (PageSizeType::A1, "A1", 33110.0, 23386.0),
+    (PageSizeType::A0, "A0", 46811.0, 33110.0),
     (PageSizeType::A, "A", 11000.0, 8500.0),
     (PageSizeType::B, "B", 17000.0, 11000.0),
     (PageSizeType::C, "C", 22000.0, 17000.0),

@@ -12,6 +12,7 @@ use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_FOR_BOARD, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
 use super::pad::Pad;
+use super::point::{cmp_points, Point};
 use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
 use super::shape::{poly_set_total_vertices, poly_set_vertices, ShapeType};
@@ -113,6 +114,8 @@ pub struct Footprint {
     pub models: Vec<Model3d>,
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
+    pub component_classes: Vec<String>,
+    pub points: Vec<Point>,
 }
 
 impl Footprint {
@@ -166,6 +169,8 @@ impl Footprint {
             models: Vec::new(),
             embedded_fonts: false,
             embedded_files: EmbeddedFiles::new(),
+            component_classes: Vec::new(),
+            points: Vec::new(),
         }
     }
 
@@ -468,6 +473,25 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
+                "point" => fp.points.push(self.parse_point()?),
+                "component_classes" => {
+                    let mut names = BTreeSet::new();
+                    while self.next()? != Tok::Right {
+                        if self.lx.cur_tok() != Tok::Left {
+                            return Err(self.lx.expecting("("));
+                        }
+                        self.next()?;
+                        if !self.is("class") {
+                            return Err(self.lx.expecting("class"));
+                        }
+                        self.lx.need_symbol_or_number()?;
+                        names.insert(self.text());
+                        self.need_right()?;
+                    }
+                    if self.board.is_some() {
+                        fp.component_classes = names.into_iter().collect();
+                    }
+                }
                 _ => return Err(self.lx.error(format!("not yet supported in a footprint: '{token}'"))),
             }
         }
@@ -792,6 +816,13 @@ impl Out<'_> {
             self.format_text(&field.text, Some(&frame), true);
             self.print(")");
         }
+        if !fp.component_classes.is_empty() {
+            self.print("(component_classes");
+            for name in &fp.component_classes {
+                self.print(&format!("(class {})", quote(name)));
+            }
+            self.print(")");
+        }
         if !fp.filters.is_empty() {
             self.print(&format!("(property ki_fp_filters {})", quote(&fp.filters)));
         }
@@ -894,6 +925,11 @@ impl Out<'_> {
                 Drawing::Shape(shape) => self.format_shape(shape, Some(&frame)),
                 Drawing::Text(text) => self.format_text(text, Some(&frame), false),
             }
+        }
+        let mut points: Vec<&Point> = fp.points.iter().collect();
+        stable_sort_by_less(&mut points, &cmp_points);
+        for point in points {
+            self.format_point(point);
         }
         for pad in pads {
             self.format_pad(pad, Some(&frame), board_cu_stack);

@@ -11,8 +11,9 @@ use super::out::{iu, quote, Out};
 use super::page::{PageInfo, TitleBlock};
 use super::parser::Parser;
 use super::plot::PlotParams;
+use super::point::{cmp_points, Point};
 use super::setup::DesignSettings;
-use super::sort::ordered_set_by_less;
+use super::sort::{ordered_set_by_less, stable_sort_by_less};
 use super::track::{cmp_tracks, BoardTrack};
 
 pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
@@ -40,6 +41,7 @@ pub struct Board {
     pub tracks: Vec<BoardTrack>,
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
+    pub points: Vec<Point>,
 }
 
 impl Default for Board {
@@ -78,6 +80,7 @@ impl Default for Board {
             tracks: Vec::new(),
             embedded_fonts: false,
             embedded_files: EmbeddedFiles::new(),
+            points: Vec::new(),
         }
     }
 }
@@ -324,8 +327,12 @@ impl Parser<'_> {
                     self.parse_embedded_files(&mut files)?;
                     self.board_mut().embedded_files = files;
                 }
+                "point" => {
+                    let point = self.parse_point()?;
+                    self.board_mut().points.push(point);
+                }
                 "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated"
-                | "zone" | "target" | "point" => {
+                | "zone" | "target" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -582,9 +589,13 @@ impl Out<'_> {
             "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
             quote(MAJOR_MINOR_VERSION)
         ));
-        let footprints = ordered_set_by_less(board.footprints.iter().collect(), ptr_cmp_footprints);
+        let mut footprints: Vec<&Footprint> = board.footprints.iter().collect();
+        stable_sort_by_less(&mut footprints, &ptr_cmp_footprints);
         let drawings = ordered_set_by_less(board.drawings.iter().collect(), cmp_drawings);
-        let tracks = ordered_set_by_less(board.tracks.iter().collect(), cmp_tracks);
+        let mut tracks: Vec<&BoardTrack> = board.tracks.iter().collect();
+        stable_sort_by_less(&mut tracks, &cmp_tracks);
+        let mut points: Vec<&Point> = board.points.iter().collect();
+        stable_sort_by_less(&mut points, &cmp_points);
         self.format_general(board);
         self.format_board_layers(board);
         self.format_setup(&board.design, &board.plot_params);
@@ -601,6 +612,9 @@ impl Out<'_> {
                 Drawing::Shape(shape) => self.format_shape(shape, None),
                 Drawing::Text(text) => self.format_text(text, None, false),
             }
+        }
+        for point in points {
+            self.format_point(point);
         }
         for track in tracks {
             self.format_track(track, &cu_stack);

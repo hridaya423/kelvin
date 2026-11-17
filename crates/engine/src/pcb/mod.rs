@@ -13,6 +13,7 @@ pub mod padstack;
 pub mod page;
 pub mod parser;
 pub mod plot;
+pub mod point;
 pub mod polyline;
 pub mod roundrect;
 pub mod setup;

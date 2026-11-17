@@ -29,13 +29,16 @@ const DANGLING_SYMBOL_SIZE: f64 = 12.0;
 const TARGET_PIN_RADIUS: f64 = 15.0;
 const JUNCTION_SIZE_MULT: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 
-/// The `SCHEMATIC_SETTINGS` that the boxes read, with the default net class wire and bus widths.
+/// The `SCHEMATIC_SETTINGS` that the boxes and the creation commands read, with the default net class wire and bus
+/// widths.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingSettings {
     pub default_line_width: i32,
+    pub default_text_size: i32,
     pub text_offset_ratio: f64,
     pub label_size_ratio: f64,
     pub junction_size_choice: usize,
+    pub intersheets_ref_show: bool,
     pub max_error: i32,
     pub wire_width: i32,
     pub bus_width: i32,
@@ -45,9 +48,11 @@ impl Default for DrawingSettings {
     fn default() -> DrawingSettings {
         DrawingSettings {
             default_line_width: mils_to_iu(6.0),
+            default_text_size: mils_to_iu(50.0),
             text_offset_ratio: 0.15,
             label_size_ratio: 0.375,
             junction_size_choice: 3,
+            intersheets_ref_show: false,
             max_error: 200,
             wire_width: mils_to_iu(6.0),
             bus_width: mils_to_iu(12.0),
@@ -56,13 +61,16 @@ impl Default for DrawingSettings {
 }
 
 impl DrawingSettings {
-    /// The `schematic.drawing` parameters of the project file. A value outside its range keeps the default, as a
-    /// `PARAM` with limits does.
+    /// The numeric `schematic.drawing` parameters of the project file. A value outside its range keeps the default,
+    /// as a `PARAM` with limits does.
     pub fn from_project(get: impl Fn(&str) -> Option<f64>) -> DrawingSettings {
         let mut settings = DrawingSettings::default();
         let ranged = |key: &str, min: f64, max: f64| get(key).filter(|value| (min..=max).contains(value));
-        if let Some(mils) = ranged("schematic.drawing.default_line_thickness", 0.0, 1000.0) {
+        if let Some(mils) = ranged("schematic.drawing.default_line_thickness", 5.0, 1000.0) {
             settings.default_line_width = mils_to_iu(mils);
+        }
+        if let Some(mils) = ranged("schematic.drawing.default_text_size", 5.0, 1000.0) {
+            settings.default_text_size = mils_to_iu(mils);
         }
         if let Some(ratio) = ranged("schematic.drawing.text_offset_ratio", 0.0, 2.0) {
             settings.text_offset_ratio = ratio;

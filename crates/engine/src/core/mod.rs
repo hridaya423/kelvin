@@ -236,6 +236,8 @@ impl Engine {
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
+            design.drawing.intersheets_ref_show =
+                project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.text_vars = project.file.text_variables();
             let tracker = &mut design.refdes_tracker;
             tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);

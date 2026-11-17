@@ -659,8 +659,16 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut label = Label::new(kind);
     label.uuid = new_id(args);
     label.text.pos = position;
+    let size = design.drawing.default_text_size;
+    label.text.size = V2::new(size, size);
     match kind {
-        LabelKind::Global | LabelKind::Hierarchical => label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape),
+        LabelKind::Global => {
+            label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape);
+            for field in label.fields.iter_mut().filter(|field| field.id == FieldId::IntersheetRefs) {
+                field.text.visible = design.drawing.intersheets_ref_show;
+            }
+        }
+        LabelKind::Hierarchical => label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape),
         LabelKind::Directive => {
             label.shape = args.opt_text("shape").map_or(LabelShape::Round, parse_shape);
             let mut netclass = Field::new(FieldId::User, "Netclass", label.next_field_ordinal());

@@ -117,7 +117,23 @@ fn mask_paths(text: &str, input: &Path, out: &Path) -> String {
         let shown = path.to_string_lossy().into_owned();
         text = text.replace(&shown, token).replace(&shown.replace('/', "\\"), token);
     }
-    text
+    mask_log_times(&text)
+}
+
+/// Replaces the `HH:MM:SS: ` stamp that wxLog puts before each logged line.
+fn mask_log_times(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let stamp = line.as_bytes().get(..10).is_some_and(|b| {
+                b.iter().enumerate().all(|(i, c)| match i {
+                    2 | 5 | 8 => *c == b':',
+                    9 => *c == b' ',
+                    _ => c.is_ascii_digit(),
+                })
+            });
+            if stamp { format!("<time>: {}", &line[10..]) } else { line.to_string() }
+        })
+        .collect()
 }
 
 fn store_outputs(out: &Path, input: &Path, code: i32, stdout: &str, stderr: &str) {

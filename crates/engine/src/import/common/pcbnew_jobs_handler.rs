@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::jobs::{ImportFormat, ImportReportFormat, Job, PcbImport};
 use crate::pcb::board::Board;
 use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, OK};
-use crate::pcb::export::{Reporter, Severity};
+use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
 use super::super::{eagle, kicad_legacy};
@@ -20,7 +20,8 @@ pub struct ImportPlugin {
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
-    pub load_board: fn(&Path) -> Result<Board, String>,
+    /// Loads the board; the second argument receives the messages that KiCad logs with `wxLogWarning`.
+    pub load_board: fn(&Path, &mut Vec<String>) -> Result<Board, String>,
 }
 
 /// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
@@ -31,7 +32,7 @@ const FILE_TYPE_NONE: i32 = 18;
 pub const PLUGINS: &[ImportPlugin] = &[
     ImportPlugin {
         format: ImportFormat::Auto,
-        name: "KiCad-Legacy",
+        name: "Legacy",
         can_read_board: kicad_legacy::board::can_read_board,
         load_board: kicad_legacy::board::load_board_file,
     },
@@ -39,7 +40,7 @@ pub const PLUGINS: &[ImportPlugin] = &[
         format: ImportFormat::Eagle,
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
-        load_board: eagle::pcb_io_eagle::load_board,
+        load_board: |path, _| eagle::pcb_io_eagle::load_board(path),
     },
 ];
 
@@ -60,6 +61,12 @@ fn native(path: &str) -> String {
 
 fn file_name(path: &str) -> String {
     Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// A `wxLogWarning` line as kicad-cli prints it on stderr, which the reporter gives only to errors. The time is UTC.
+fn log_warning(warning: &str) -> String {
+    let now = DateTime::now();
+    format!("{:02}:{:02}:{:02}: Warning: {warning}\n", now.hour, now.minute, now.second)
 }
 
 /// `PCBNEW_JOBS_HANDLER::JobImport`.
@@ -83,7 +90,12 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
         job.base.output_path.clone()
     };
     reporter.report(format!("Importing '{}' using {} format...\n", job.input_file, plugin.name), Severity::Info);
-    let board = match (plugin.load_board)(Path::new(&job.input_file)) {
+    let mut warnings = Vec::new();
+    let loaded = (plugin.load_board)(Path::new(&job.input_file), &mut warnings);
+    for warning in &warnings {
+        reporter.report(log_warning(warning), Severity::Error);
+    }
+    let board = match loaded {
         Ok(board) => board,
         Err(error) => {
             reporter.report(format!("Error during import: {error}\n"), Severity::Error);

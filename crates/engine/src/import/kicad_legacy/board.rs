@@ -48,14 +48,14 @@ pub fn can_read_board(path: &Path) -> bool {
 }
 
 /// `PCB_IO_KICAD_LEGACY::LoadBoard` on a file.
-pub fn load_board_file(path: &Path) -> Result<Board, String> {
+pub fn load_board_file(path: &Path, warnings: &mut Vec<String>) -> Result<Board, String> {
     let source = path.display().to_string();
     let bytes = fs::read(path).map_err(|_| format!("Unable to open file '{source}'"))?;
-    load_board(&source, &bytes).map_err(|error| error.0)
+    load_board(&source, &bytes, warnings).map_err(|error| error.0)
 }
 
-/// `PCB_IO_KICAD_LEGACY::LoadBoard`. `source` names the file in messages.
-pub fn load_board(source: &str, bytes: &[u8]) -> Result<Board, IoError> {
+/// `PCB_IO_KICAD_LEGACY::LoadBoard`. `source` names the file in messages; `warnings` receives what KiCad logs with `wxLogWarning`.
+pub fn load_board(source: &str, bytes: &[u8], warnings: &mut Vec<String>) -> Result<Board, IoError> {
     let mut reader = LineReader::new(bytes);
     let version = get_version(&mut reader, source)?;
     let mut board = Board::default();
@@ -72,8 +72,12 @@ pub fn load_board(source: &str, bytes: &[u8]) -> Result<Board, IoError> {
         uvia_drill: DEFAULT_UVIA_DRILL,
         zone_clearance: mm_to_iu(0.5),
         net_classes: HashSet::new(),
+        warnings: Vec::new(),
+        show_legacy_segment_zone_warning: true,
     };
-    legacy.load_all_sections()?;
+    let loaded = legacy.load_all_sections();
+    warnings.append(&mut legacy.warnings);
+    loaded?;
     let (via_drill, uvia_drill) = (legacy.via_drill, legacy.uvia_drill);
     for track in &mut legacy.board.tracks {
         if let BoardTrack::Via(via) = track {
@@ -229,6 +233,8 @@ pub struct LegacyBoard {
     uvia_drill: i32,
     zone_clearance: i32,
     net_classes: HashSet<String>,
+    warnings: Vec<String>,
+    show_legacy_segment_zone_warning: bool,
 }
 
 impl LegacyBoard {
@@ -836,8 +842,14 @@ impl LegacyBoard {
                     token = line.strtok(None, &mut save);
                 }
             } else if line.testline("ZOptions") {
-                let (_, end) = line.int_parse(8);
+                let (fill_mode, end) = line.int_parse(8);
                 let (_, end) = line.int_parse(end);
+                if fill_mode != 0 && self.show_legacy_segment_zone_warning {
+                    self.warnings.push(
+                        "The legacy segment zone fill mode is no longer supported.\nZone fills will be converted on a best-effort basis.".into(),
+                    );
+                    self.show_legacy_segment_zone_warning = false;
+                }
                 let fill_state = line.at(end + 1);
                 let (gap, end) = self.biu_parse(&line, end + 2)?;
                 let (spoke, _) = self.biu_parse(&line, end)?;

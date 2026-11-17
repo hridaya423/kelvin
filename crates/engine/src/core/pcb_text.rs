@@ -92,11 +92,9 @@ fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> TextDefaults {
     }
 }
 
-/// `BOARD::IsBackLayer`: a back layer by id, or an enabled user layer of type back.
+/// `BOARD::IsBackLayer`.
 fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {
-    layer.is_back()
-        || board.enabled_layers.contains(layer)
-            && board.layers.get(layer.0 as usize).is_some_and(|descr| descr.layer_type == LayerType::Back)
+    layer.is_back() || board.layer_type(layer) == LayerType::Back
 }
 
 /// `NoPrintableChars`.

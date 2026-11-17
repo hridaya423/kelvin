@@ -15,6 +15,7 @@ use super::bitmaps::{decode_png, draw_centred};
 use super::gal::{Gal, Prim};
 
 const PAGE_LIMITS_ITEM: usize = usize::MAX;
+const PAGE_LIMITS_WIDTH: f64 = 1500.0;
 
 /// The colours and fonts of the drawing sheet editor's view.
 pub struct DsLook {
@@ -48,7 +49,7 @@ pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look:
         gal.is_stroke = true;
         gal.is_fill = false;
         gal.stroke_color = look.page_limits.clone();
-        gal.line_width = 1.0;
+        gal.line_width = PAGE_LIMITS_WIDTH;
         gal.draw_rectangle(V2D::new(0.0, 0.0), V2D::new(f64::from(page_size.x), f64::from(page_size.y)));
     }
     for (draw, item) in items.iter().enumerate() {

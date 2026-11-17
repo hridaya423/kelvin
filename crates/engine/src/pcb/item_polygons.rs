@@ -237,8 +237,16 @@ pub fn merge_primitives_as_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32,
     merged
 }
 
-/// `PAD::TransformShapeToPolygon`.
-pub fn pad_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
+/// `PAD::TransformShapeToPolygon`. `board_max_error` is `GetMaxError()`, which custom pad primitives use.
+pub fn pad_to_polygon(
+    pad: &Pad,
+    buffer: &mut ShapePolySet,
+    layer: PcbLayerId,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+    board_max_error: i32,
+) {
     const PAD_MIN_SEG_PER_CIRCLE_COUNT: i32 = 16;
     let props = &pad.padstack.copper_layer(layer).shape;
     let (dx, dy) = (props.size.x / 2, props.size.y / 2);
@@ -281,7 +289,7 @@ pub fn pad_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, layer: PcbLayerId, c
             buffer.append_set(&outline);
         }
         PadShape::Custom => {
-            let mut outline = merge_primitives_as_polygon(pad, layer, max_error, error_loc);
+            let mut outline = merge_primitives_as_polygon(pad, layer, board_max_error, error_loc);
             outline.rotate(geom_angle(orientation), V2::default());
             outline.move_by(pos);
             let mut clearance = clearance;
@@ -303,6 +311,6 @@ pub fn pad_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, layer: PcbLayerId, c
 /// `PAD::GetEffectivePolygon`.
 pub fn pad_effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let mut polygon = ShapePolySet::new();
-    pad_to_polygon(pad, &mut polygon, layer, 0, max_error, error_loc);
+    pad_to_polygon(pad, &mut polygon, layer, 0, max_error, error_loc, max_error);
     polygon
 }

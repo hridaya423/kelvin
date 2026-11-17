@@ -8,6 +8,7 @@ use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 
 use super::board::Board;
 use super::footprint::Footprint;
@@ -32,13 +33,37 @@ fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, d
         "FOOTPRINT_NAME" => *token = footprint.fpid.item.clone(),
         name => match field_shown(None, name) {
             Some(text) => *token = text,
-            None => return board_resolve(board, token),
+            None => return board_resolve(board, token, depth + 1),
         },
     }
     true
 }
 
-fn board_resolve(board: &Board, token: &mut String) -> bool {
+fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
+    if let Some((reference, remainder)) = token.split_once(':') {
+        let by_uuid = Kiid::parse(reference).and_then(|id| board.footprints.iter().find(|fp| fp.uuid == id));
+        if let Some(footprint) = by_uuid {
+            let mut remainder = remainder.to_string();
+            if footprint_resolve(board, footprint, &mut remainder, depth + 1) {
+                *token = remainder;
+                return true;
+            }
+        } else {
+            let reference_lower = reference.to_lowercase();
+            *token = match board.footprints.iter().find(|fp| fp.reference().to_lowercase() == reference_lower) {
+                Some(footprint) => {
+                    let mut resolved = remainder.to_string();
+                    if footprint_resolve(board, footprint, &mut resolved, depth + 1) {
+                        resolved
+                    } else {
+                        format!("<Unresolved: {}:{}>", footprint.reference(), remainder)
+                    }
+                }
+                None => format!("<Unknown reference: {reference}>"),
+            };
+            return true;
+        }
+    }
     let title_block = &board.title_block;
     let value = match token.as_str() {
         "ISSUE_DATE" => Some(title_block.date.clone()),
@@ -69,11 +94,11 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
             return true;
         }
         if let Some(footprint) = footprint {
-            if footprint_resolve(board, footprint, token, depth) {
+            if footprint_resolve(board, footprint, token, depth + 1) {
                 return true;
             }
         }
-        board_resolve(board, token)
+        board_resolve(board, token, depth + 1)
     };
     let mut shown = unescape_string(&text.base.text);
     if shown.contains("${") || shown.contains("@{") {

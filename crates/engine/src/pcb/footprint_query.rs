@@ -2,7 +2,7 @@
 
 use super::footprint::{Footprint, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES};
 use super::footprint_variant::FootprintVariant;
-use super::layer::B_CU;
+use super::layer::*;
 use super::text::FieldId;
 
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
@@ -33,6 +33,18 @@ impl Footprint {
 
     pub fn is_flipped(&self) -> bool {
         self.layer == B_CU
+    }
+
+    /// `GetSide` on a board that is not a footprint holder.
+    pub fn side(&self) -> PcbLayerId {
+        let side_specific = Lset::of(&[
+            B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB,
+        ])
+        .or(Lset::all_cu());
+        let on_side = self.pads.iter().any(|pad| side_specific.and(pad.padstack.layer_set).any())
+            || self.drawings.iter().any(|drawing| side_specific.contains(drawing.layer()))
+            || self.zones.iter().any(|zone| side_specific.and(zone.layers).any());
+        if on_side { self.layer } else { UNDEFINED_LAYER }
     }
 
     pub fn is_dnp(&self) -> bool {

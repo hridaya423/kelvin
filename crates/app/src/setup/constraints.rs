@@ -95,7 +95,7 @@ impl Draft {
                     Field::Length(length) => labelled(
                         c,
                         field.label,
-                        input(k, &length.edit, format!("constraint-{name}"), invalid, INPUT_W, move |s: &mut State| match &mut draft(s).fields[i] {
+                        input(k, &length.edit, name.to_owned(), invalid, INPUT_W, move |s: &mut State| match &mut draft(s).fields[i] {
                             Field::Length(length) => &mut length.edit,
                             _ => unreachable!("a length field"),
                         }),

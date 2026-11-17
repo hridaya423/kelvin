@@ -58,8 +58,8 @@ impl Draft {
                 .key(format!("textvar-{i}"))
                 .gap(8.0)
                 .items_center()
-                .child(input(k, name, format!("textvar-name-{i}"), invalid, NAME_W, move |s: &mut State| &mut draft(s).rows[i].0))
-                .child(input(k, value, format!("textvar-value-{i}"), false, VALUE_W, move |s: &mut State| &mut draft(s).rows[i].1))
+                .child(input(k, name, format!("variables[{i}].name"), invalid, NAME_W, move |s: &mut State| &mut draft(s).rows[i].0))
+                .child(input(k, value, format!("variables[{i}].value"), false, VALUE_W, move |s: &mut State| &mut draft(s).rows[i].1))
                 .child(
                     IconButton::new(&icons::REMOVE)
                         .variant(IconButtonVariant::Ghost)
@@ -73,7 +73,7 @@ impl Draft {
         let empty = self.rows.is_empty().then(|| text("The project has no text variables.").font(ty::BODY).color(c.ink_muted));
         col()
             .gap(8.0)
-            .child(header)
+            .children((!self.rows.is_empty()).then_some(header))
             .children(rows)
             .children(empty)
             .child(

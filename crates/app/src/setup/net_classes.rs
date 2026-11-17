@@ -6,16 +6,17 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::settings::color4d::Color4d;
 use rune::color::srgb_decode;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Select};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Select, glyphs};
 use serde_json::{Value, json};
 
-use super::fields::{INPUT_W, Length, input, labelled, units_label};
+use super::fields::{INPUT_W, Length, input, labelled_at, units_label};
 use super::{Body, Fault, body_mut, dialog};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const DEFAULT: &str = "Default";
 const LIST_W: f32 = 200.0;
+const FORM_LABEL_W: f32 = 112.0;
 /// The length columns: the row field, KiCad's column label, and whether the board editor shows it.
 const LENGTHS: [(&str, &str, bool); 10] = [
     ("clearance", "Clearance", true),
@@ -201,7 +202,7 @@ impl Draft {
             )
             .child(spacer())
             .child(
-                IconButton::new(&icons::BACK)
+                IconButton::new(&glyphs::CHEVRON_UP)
                     .variant(IconButtonVariant::Ghost)
                     .label("Move Up")
                     .disabled(default || selected == 0)
@@ -213,7 +214,7 @@ impl Draft {
                     .build(k),
             )
             .child(
-                IconButton::new(&icons::FORWARD)
+                IconButton::new(&glyphs::CHEVRON_DOWN)
                     .variant(IconButtonVariant::Ghost)
                     .label("Move Down")
                     .disabled(default || selected >= last_other)
@@ -258,15 +259,15 @@ impl Draft {
         let name = if default {
             text(DEFAULT).font(ty::BODY).color(c.ink_muted).h(28.0)
         } else {
-            input(k, &class.name, "netclass-name".into(), invalid("name"), 220.0, move |s: &mut State| &mut draft(s).classes[selected].name)
+            input(k, &class.name, format!("classes[{selected}].name"), invalid("name"), 220.0, move |s: &mut State| &mut draft(s).classes[selected].name)
         };
-        let mut rows = vec![labelled(c, "Name", name, None)];
+        let mut rows = vec![field_row(c, "Name", name, None)];
         for (index, (key, label, board)) in LENGTHS.iter().enumerate() {
             if *board == self.schematic {
                 continue;
             }
-            let field = input(k, &class.lengths[index].edit, format!("netclass-{key}"), invalid(key), INPUT_W, move |s: &mut State| &mut draft(s).classes[selected].lengths[index].edit);
-            rows.push(labelled(c, label, field, Some(unit)));
+            let field = input(k, &class.lengths[index].edit, format!("classes[{selected}].{key}"), invalid(key), INPUT_W, move |s: &mut State| &mut draft(s).classes[selected].lengths[index].edit);
+            rows.push(field_row(c, label, field, Some(unit)));
         }
         if self.schematic {
             let menu = dialog_menu(s);
@@ -285,12 +286,12 @@ impl Draft {
                     draft(s).classes[selected].line_style = LINE_STYLES.iter().position(|l| *l == choice).map(|i| i as i64);
                 })
                 .build(k, layer);
-            rows.push(labelled(c, "Color", swatch(c, &class.schematic_color), None));
-            rows.push(labelled(c, "Line Style", style, None));
+            rows.push(field_row(c, "Color", swatch(c, &class.schematic_color), None));
+            rows.push(field_row(c, "Line Style", style, None));
         } else {
             let profile = input(k, &class.tuning_profile, "netclass-tuning".into(), false, 220.0, move |s: &mut State| &mut draft(s).classes[selected].tuning_profile);
-            rows.push(labelled(c, "Tuning Profile", profile, None));
-            rows.push(labelled(c, "PCB Color", swatch(c, &class.pcb_color), None));
+            rows.push(field_row(c, "Tuning Profile", profile, None));
+            rows.push(field_row(c, "PCB Color", swatch(c, &class.pcb_color), None));
         }
         col().key(format!("netclass-form-{selected}")).gap(8.0).grow(1.0).min_w(0.0).children(rows)
     }
@@ -355,6 +356,10 @@ impl Draft {
                 ),
             )
     }
+}
+
+fn field_row(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {
+    labelled_at(c, label, FORM_LABEL_W, field, units)
 }
 
 fn dialog_menu(s: &State) -> Option<&str> {

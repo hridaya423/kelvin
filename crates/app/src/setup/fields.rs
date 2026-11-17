@@ -56,9 +56,13 @@ pub fn input(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, o
 
 /// A label, its field, and the units after it, as the rows of the Constraints page lay them out.
 pub fn labelled(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {
+    labelled_at(c, label, LABEL_W, field, units)
+}
+
+pub fn labelled_at(c: &Colors, label: &str, width: f32, field: El, units: Option<&str>) -> El {
     row().gap(8.0)
         .items_center()
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W).max_lines(1).truncate())
+        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(width).max_lines(1).truncate())
         .child(field)
         .children(units.map(|u| text(u.to_owned()).font(ty::LABEL).color(c.ink_muted)))
 }

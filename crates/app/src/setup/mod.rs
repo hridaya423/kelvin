@@ -334,7 +334,18 @@ fn footer(d: &Dialog, c: &Colors) -> El {
         .child(spacer())
         .children(message)
         .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.setup = None).build(k))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.apply_setup()).build(k))
+        .child(
+            Button::new("OK")
+                .variant(ButtonVariant::Submit)
+                .on_press_tx(|s: &mut State, tx| {
+                    s.apply_setup();
+                    if let Some(fault) = s.setup.as_ref().and_then(|d| d.fault.as_ref()).filter(|f| !f.field.is_empty()) {
+                        tx.scroll_into_view(fault.field.clone());
+                        tx.focus_when_shown(fault.field.clone(), true);
+                    }
+                })
+                .build(k),
+        )
 }
 
 fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {

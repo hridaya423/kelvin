@@ -100,7 +100,7 @@ impl Draft {
             col()
                 .gap(8.0)
                 .child(text(*title).font(ty::LABEL_STRONG).color(c.ink))
-                .child(header)
+                .children((!self.grids[g].is_empty()).then_some(header))
                 .children(rows)
                 .child(
                     row().child(

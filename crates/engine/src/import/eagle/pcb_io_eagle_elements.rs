@@ -8,7 +8,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::{flip_footprint, flip_layer};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
-use crate::pcb::text::{Field, FieldId, HAlign, Text, VAlign};
+use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::ki_round;
 
@@ -27,7 +27,7 @@ impl PcbIoEagle {
             if library_urn.is_valid() { format!("{name}_{}", library_urn.asset_id) } else { name.to_string() }
         });
         for package in &packages.children {
-            let pack_ref = super::super::common::string_utils::replace_illegal_file_name_chars(package.attr("name"), '_');
+            let pack_ref = replace_illegal_file_name_chars(package.attr("name"), '_');
             let key = match &lib_key {
                 Some(lib_key) => make_key(lib_key, &pack_ref),
                 None => pack_ref.clone(),
@@ -45,10 +45,8 @@ impl PcbIoEagle {
     }
 
     /// `loadElements`.
-    fn load_elements(&mut self, elements: Option<&XmlNode>) -> Result<()> {
+    pub(super) fn load_elements(&mut self, elements: Option<&XmlNode>) -> Result<()> {
         let Some(elements) = elements else { return Ok(()) };
-        let mut name_attr_store = Eattr::default();
-        let mut value_attr_store = Eattr::default();
         for element in elements.children.iter().filter(|e| e.name == "element") {
             let e = Eelement::parse(element)?;
             let mut name_attr: Option<Eattr> = None;
@@ -68,7 +66,8 @@ impl PcbIoEagle {
             }
             let mut reference_preset = true;
             let mut value_preset = true;
-            crate::core::pcb_item::move_footprint(&mut footprint, Self::point(e.x, e.y) - footprint.pos);
+            let delta = Self::point(e.x, e.y) - footprint.pos;
+            crate::core::pcb_item::move_footprint(&mut footprint, delta);
             if footprint.reference().is_empty() {
                 field_mut(&mut footprint, FieldId::Reference).text.base.visible = false;
                 reference_preset = false;
@@ -104,7 +103,7 @@ impl PcbIoEagle {
                     for attribute in element.children.iter().filter(|a| a.name == "attribute") {
                         let a = Eattr::parse(attribute)?;
                         if a.name == "NAME" {
-                            name_attr_store = a.clone();
+                            let mut name_attr_store = a.clone();
                             match a.display.unwrap_or(DISPLAY_VALUE) {
                                 DISPLAY_VALUE => {
                                     name_attr_store.name = reference.clone();
@@ -129,7 +128,7 @@ impl PcbIoEagle {
                             }
                             name_attr = Some(name_attr_store.clone());
                         } else if a.name == "VALUE" {
-                            value_attr_store = a.clone();
+                            let mut value_attr_store = a.clone();
                             match a.display.unwrap_or(DISPLAY_VALUE) {
                                 DISPLAY_VALUE => {
                                     value_attr_store.value = Some(e.value.clone()).filter(|v| !v.is_empty());
@@ -263,7 +262,7 @@ fn eagle_alignment_from_kicad(v: VAlign, h: HAlign) -> i32 {
 
 /// `EaglePcbTextToKiCadAlignment`.
 #[allow(clippy::too_many_arguments)]
-fn eagle_pcb_text_to_kicad_alignment(
+pub(super) fn eagle_pcb_text_to_kicad_alignment(
     text: &mut Text,
     text_align: i32,
     text_degrees: f64,

@@ -912,7 +912,8 @@ pub fn load_board(path: &Path) -> std::result::Result<Board, String> {
     if io.custom_rules.contains("(rule ") {
         let _ = fs::write(path.with_extension("kicad_dru"), &io.custom_rules);
     }
-    set_copper_layer_count(&mut io.board, io.minimum_copper_layer_count());
+    let copper_layer_count = io.minimum_copper_layer_count();
+    set_copper_layer_count(&mut io.board, copper_layer_count);
     let mut enabled = io.board.enabled_layers;
     for layer in io.layer_map.values() {
         if layer.0 >= 0 && layer.0 < PCB_LAYER_ID_COUNT {

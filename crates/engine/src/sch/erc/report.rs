@@ -155,8 +155,6 @@ struct Report {
     kicad_version: &'static str,
     sheets: Vec<JsonSheet>,
     source: String,
-    #[serde(rename = "type")]
-    kind: &'static str,
 }
 
 #[derive(Serialize)]
@@ -316,7 +314,6 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
         kicad_version: "10.0.8",
         sheets,
         source: std::path::Path::new(&netlist.source_file()).file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
-        kind: "erc",
     };
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");

@@ -52,7 +52,11 @@ Each difference was checked against KiCad's source. Each one is KiCad behaviour,
 
 ## Merged head
 
-Not run yet.
+Merge of `dev-next` (0570520) at 654d1c8, without conflicts.
+
+- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p xtask`: 898 passed, 0 failed (engine lib 875; the other test binaries 12, 6, 3, 2, 0).
+- `cargo xtask rule-editor`: 54 files, 54 load, 0 parse errors. As loaded: 50 same meaning, 4 different. Every rule edited: 43 same meaning, 11 different. These are the same files as before the merge, and the table above classifies each one.
+- Slice 2: neither `crates/app/src/shell/tools` nor `crates/app/src/setup` exists on `dev-next` at 0570520, so slice 2 waits.
 
 ## Decisions
 

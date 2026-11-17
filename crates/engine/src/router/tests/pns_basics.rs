@@ -10,12 +10,15 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
+use crate::pcb::board::Board;
+use crate::project::project_file::ProjectFile;
 use crate::router::pns_algo_base::AlgoCtx;
 use crate::router::pns_arc::Arc;
 use crate::router::pns_component_dragger::ComponentDragger;
 use crate::router::pns_dragger::Dragger;
 use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, MK_LOCKED, VIA_T};
 use crate::router::pns_itemset::ItemSet;
+use crate::router::pns_kicad_iface::KicadIface;
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_line::Line;
 use crate::router::pns_node::{CollisionSearchOptions, Obstacle, World};
@@ -181,6 +184,50 @@ fn pns_segment_split_preserves_locked_state() {
     assert!(clone2.base.marker & MK_LOCKED != 0, "Second half of split locked segment must retain locked state");
     assert_eq!(clone1.width(), stored.width());
     assert_eq!(clone2.width(), stored.width());
+}
+
+#[test]
+fn pns_inherit_track_width_cursor_proximity() {
+    let board = Board::default();
+    let project = ProjectFile::parse(r#"{"net_settings": {"classes": [{"name": "Default"}]}}"#).unwrap();
+    let kicad_iface = KicadIface::new(&board, &project).unwrap();
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = new_world(&resolver, &iface);
+
+    let pad_pos = V2::new(0, 0);
+    let net = NetHandle(1);
+
+    let mut pad = Solid::default();
+    pad.set_shape(Shape::Circle(ShapeCircle::new(pad_pos, 500000)));
+    pad.set_pos(pad_pos);
+    pad.base.layers = PnsLayerRange::single(F_CU);
+    pad.base.net = net;
+    let pad = world.add_raw(World::ROOT, Item::Solid(pad));
+
+    let narrow_width = 250000;
+    let mut narrow_seg = Segment::new(Seg::new(pad_pos, V2::new(5000000, 0)), net);
+    narrow_seg.set_width(narrow_width);
+    narrow_seg.base.layers = PnsLayerRange::single(F_CU);
+    world.add_raw(World::ROOT, Item::Segment(narrow_seg));
+
+    let wide_width = 500000;
+    let mut wide_seg = Segment::new(Seg::new(pad_pos, V2::new(0, -5000000)), net);
+    wide_seg.set_width(wide_width);
+    wide_seg.base.layers = PnsLayerRange::single(F_CU);
+    world.add_raw(World::ROOT, Item::Segment(wide_seg));
+
+    let test_inherit_track_width = |start_position: V2| {
+        let item = world.item(pad);
+        kicad_iface.set_start_layer_from_pns(item.layer());
+        kicad_iface.inherit_track_width(&world, item, start_position)
+    };
+
+    assert_eq!(test_inherit_track_width(V2::ZERO), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(2000000, 0)), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(0, -2000000)), Some(wide_width));
+    assert_eq!(test_inherit_track_width(V2::new(100000, 50000)), Some(narrow_width));
+    assert_eq!(test_inherit_track_width(V2::new(50000, -100000)), Some(wide_width));
 }
 
 #[test]

@@ -518,7 +518,7 @@ impl<'b> KicadIface<'b> {
         }
     }
 
-    fn inherit_track_width(&self, world: &World<'_>, item: ItemRef<'_>, start_position: V2) -> Option<i32> {
+    pub fn inherit_track_width(&self, world: &World<'_>, item: ItemRef<'_>, start_position: V2) -> Option<i32> {
         let try_get_track_width = |i: ItemRef<'_>| match i.kind() {
             SEGMENT_T | ARC_T => i.width(),
             _ => -1,

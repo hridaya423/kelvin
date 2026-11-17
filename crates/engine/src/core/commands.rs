@@ -120,6 +120,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_drag::WIRE_SLICE,
     super::sch_symbol::SYMBOL_PLACE_UNIT,
     super::sch_annotate::ANNOTATION_INCREMENT,
+    super::sch_point_editor::SHAPE_ADD_CORNER,
+    super::sch_point_editor::SHAPE_REMOVE_CORNER,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

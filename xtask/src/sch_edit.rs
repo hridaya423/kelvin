@@ -315,6 +315,27 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             let (start, end) = (point(below), point(below));
             vec![call("text_box.add", json!({ "document": document, "text": text, "start": start, "end": end, "border": below(4) != 0 }))]
         }
+        18 if below(2) == 0 => {
+            let polylines: Vec<(String, Vec<[i64; 2]>)> = screen
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    SchItem::Shape(shape) if !shape.points.is_empty() => Some((item.uuid().to_string(), shape.points.clone())),
+                    SchItem::RuleArea(area) => Some((item.uuid().to_string(), area.polyline.points.clone())),
+                    _ => None,
+                })
+                .map(|(id, points)| (id, points.iter().map(|p| [i64::from(p.x) * 100, i64::from(p.y) * 100]).collect()))
+                .collect();
+            if polylines.is_empty() {
+                return None;
+            }
+            let (id, corners) = &polylines[below(polylines.len())];
+            if below(2) == 0 {
+                vec![call("shape.add_corner", json!({ "id": id, "at": point(below) }))]
+            } else {
+                vec![call("shape.remove_corner", json!({ "id": id, "at": corners[below(corners.len())] }))]
+            }
+        }
         18 => {
             let (kind, count) = [("rectangle", 2), ("circle", 2), ("arc", 3), ("bezier", 4)][below(4)];
             let mut points = Vec::new();

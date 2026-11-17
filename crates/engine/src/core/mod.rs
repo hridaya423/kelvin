@@ -18,6 +18,7 @@ pub mod sch_find;
 pub mod sch_grid;
 pub mod sch_item;
 pub mod sch_label;
+pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;

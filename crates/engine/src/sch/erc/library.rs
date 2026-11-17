@@ -153,6 +153,82 @@ impl Erc<'_, '_> {
     }
 }
 
+impl Erc<'_, '_> {
+    /// `ERC_TESTER::TestFootprintFilters`.
+    pub(super) fn test_footprint_filters(&mut self) {
+        let design = self.netlist.design;
+        let mut markers = Vec::new();
+        for &sheet in &self.netlist.loaded.hierarchy {
+            let screen = design.sheets[sheet].screen;
+            for index in self.screen_symbols(screen) {
+                let symbol = design.symbol(screen, index);
+                let Some(lib) = design.lib_symbol(screen, symbol) else { continue };
+                if lib.fp_filters.is_empty() {
+                    continue;
+                }
+                let footprint = symbol
+                    .fields
+                    .iter()
+                    .find(|f| f.id == FieldId::Footprint)
+                    .map_or(String::new(), |f| design.symbol_field_text(screen, symbol, f, sheet));
+                let lower_id = footprint.to_lowercase();
+                let item_name = match LibId::parse(&lower_id) {
+                    Ok(id) => id.item_name,
+                    Err(0) => String::new(),
+                    Err(_) => continue,
+                };
+                let found = lib.fp_filters.iter().any(|filter| {
+                    let filter = filter.to_lowercase();
+                    if filter.contains(':') { wildcard_match(&lower_id, &filter) } else { wildcard_match(&item_name, &filter) }
+                });
+                if !found {
+                    let filters = lib.fp_filters.iter().map(|f| wx_join_escape(f, ' ')).collect::<Vec<_>>().join(" ");
+                    let message = format!("Assigned footprint ({item_name}) doesn't match footprint filters ({filters})");
+                    markers.push((ErcItem::new(ErcCode::FootprintFilters).message(message).item(ItemRef::whole(screen, index)), symbol.position));
+                }
+            }
+            for (item, position) in markers.drain(..) {
+                self.add_marker(item, position, screen);
+            }
+        }
+    }
+}
+
+/// `wxString::Matches`: `*` matches any run of characters and `?` any one character.
+fn wildcard_match(text: &str, pattern: &str) -> bool {
+    let (text, pattern): (Vec<char>, Vec<char>) = (text.chars().collect(), pattern.chars().collect());
+    let (mut t, mut p) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
+            t += 1;
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some((p, t));
+            p += 1;
+        } else if let Some((star_p, star_t)) = star {
+            p = star_p + 1;
+            t = star_t + 1;
+            star = Some((star_p, star_t + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
+/// One item of `wxJoin( aArray, aSeparator )`: the separator and the backslash get a backslash before them.
+fn wx_join_escape(item: &str, separator: char) -> String {
+    let mut out = String::with_capacity(item.len());
+    for c in item.chars() {
+        if c == separator || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 impl Libraries {
     /// `CV::testFootprintLink`.
     fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {

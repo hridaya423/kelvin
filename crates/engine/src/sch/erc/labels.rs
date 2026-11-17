@@ -8,9 +8,12 @@ use crate::sch::connectivity::graph::wx_cmp;
 use crate::sch::connectivity::items::{ItemId, ItemType};
 use crate::sch::label::LabelKind;
 
+use crate::sch::field::FieldParent;
+use crate::sch::screen::SchItem;
+
 use super::Erc;
-use super::describe::shown_text;
-use super::item::{ErcCode, ErcItem};
+use super::describe::{item_position, shown_text};
+use super::item::{ErcCode, ErcItem, ItemRef};
 use super::report::item_uuid;
 
 /// A label or a power pin with its shown text, on a sheet.
@@ -87,6 +90,50 @@ impl Erc<'_, '_> {
                 .sheet_specific(global.sheet)
                 .sheets(global.sheet, Some(local.sheet));
             markers.push((item, graph.table.items[global.item].start, design.sheets[global.sheet].screen));
+        }
+        for (item, position, screen) in markers {
+            self.add_marker(item, position, screen);
+        }
+    }
+
+    /// `ERC_TESTER::TestMissingNetclasses`.
+    pub(super) fn test_missing_netclasses(&mut self) {
+        let design = self.netlist.design;
+        let settings = self.netlist.loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
+        let defined = |name: &str| name == "Default" || settings.classes.iter().any(|class| class.name == name);
+        let mut markers = Vec::new();
+        for &sheet in &self.netlist.loaded.hierarchy {
+            let screen = design.sheets[sheet].screen;
+            for (index, item) in design.screen(screen).items.iter().enumerate() {
+                let netclasses: Vec<String> = match item {
+                    SchItem::Symbol(symbol) => symbol
+                        .fields
+                        .iter()
+                        .filter(|f| f.canonical_name(FieldParent::Symbol) == "Netclass")
+                        .map(|f| design.symbol_field_text(screen, symbol, f, sheet))
+                        .collect(),
+                    SchItem::Sheet(sheet_item) => sheet_item
+                        .fields
+                        .iter()
+                        .filter(|f| f.canonical_name(FieldParent::Sheet) == "Netclass")
+                        .map(|f| shown_text(design, &f.text.text, sheet))
+                        .collect(),
+                    SchItem::Label(label) => label
+                        .fields
+                        .iter()
+                        .filter(|f| f.canonical_name(FieldParent::Label) == "Netclass")
+                        .map(|f| shown_text(design, &f.text.text, sheet))
+                        .collect(),
+                    _ => continue,
+                };
+                for netclass in netclasses {
+                    if !netclass.is_empty() && !defined(&netclass) {
+                        let item_ref = ItemRef::whole(screen, index);
+                        let erc = ErcItem::new(ErcCode::UndefinedNetclass).item(item_ref).message(format!("Netclass {netclass} is not defined"));
+                        markers.push((erc, item_position(&self.netlist.graph, item_ref), screen));
+                    }
+                }
+            }
         }
         for (item, position, screen) in markers {
             self.add_marker(item, position, screen);

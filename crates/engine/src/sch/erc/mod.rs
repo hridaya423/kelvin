@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (ERC_TESTER::RunTests).
 
+mod connections;
 pub mod describe;
 mod geometry;
 pub mod item;
@@ -8,6 +9,7 @@ mod library;
 mod pins;
 pub mod report;
 pub mod settings;
+mod texts;
 mod units;
 
 use std::path::Path;
@@ -76,6 +78,9 @@ impl Erc<'_, '_> {
     }
 
     fn run_tests(&mut self) {
+        if self.enabled(ErcCode::DuplicateSheetName) {
+            self.test_duplicate_sheet_names();
+        }
         let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
         self.markers.extend(graph_markers);
         if self.enabled(ErcCode::DifferentUnitFp) {
@@ -108,6 +113,15 @@ impl Erc<'_, '_> {
         if self.enabled(ErcCode::SameLocalGlobalLabel) || self.enabled(ErcCode::SameLocalGlobalPower) {
             self.test_same_local_global_label();
         }
+        if self.enabled(ErcCode::UnresolvedVariable) {
+            self.test_text_vars();
+        }
+        if self.enabled(ErcCode::FieldNameWhitespace) {
+            self.test_field_name_whitespace();
+        }
+        if self.enabled(ErcCode::NoconnectConnected) {
+            self.test_no_connect_pins();
+        }
         let loaded = self.netlist.loaded;
         let mut libraries = Libraries::new(&loaded.project_dir, loaded.project.is_some());
         if self.enabled(ErcCode::LibSymbolIssues) || self.enabled(ErcCode::LibSymbolMismatch) {
@@ -116,8 +130,20 @@ impl Erc<'_, '_> {
         if self.enabled(ErcCode::FootprintLinkIssues) {
             self.test_footprint_link_issues(&mut libraries);
         }
+        if self.enabled(ErcCode::FootprintFilters) {
+            self.test_footprint_filters();
+        }
         if self.enabled(ErcCode::EndpointOffGrid) {
             self.test_off_grid_endpoints();
+        }
+        if self.enabled(ErcCode::FourWayJunction) {
+            self.test_four_way_junction();
+        }
+        if self.enabled(ErcCode::LabelMultipleWires) {
+            self.test_label_multiple_wires();
+        }
+        if self.enabled(ErcCode::UndefinedNetclass) {
+            self.test_missing_netclasses();
         }
     }
 }

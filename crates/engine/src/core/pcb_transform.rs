@@ -274,18 +274,10 @@ fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDirection) {
     }
 }
 
-/// `PCB_SHAPE::SetLayer`: an item off copper has no net.
-fn set_shape_layer(shape: &mut Shape, layer: PcbLayerId) {
-    shape.layer = layer;
-    if !shape.layer_set().and(Lset::all_cu()).any() {
-        shape.net = 0;
-    }
-}
-
 /// `PCB_SHAPE::Flip`.
 fn flip_shape(shape: &mut Shape, centre: V2, direction: FlipDirection, context: &FlipContext) {
     flip_eda_shape(&mut shape.base, centre, direction);
-    set_shape_layer(shape, context.opposites.flip(shape.layer));
+    shape.set_layer(context.opposites.flip(shape.layer));
 }
 
 /// `EDA_SHAPE::GetCornersInSequence` for a cardinal angle.

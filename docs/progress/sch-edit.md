@@ -32,7 +32,65 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `schematic.annotate`, `annotation.clear`, `item.set_attribute`. `xtask/src/core.rs` has a three-line hook.
 - `symbol.place` and `label.add` autoplace the new item's fields (`AutoplaceFields( screen, AUTOPLACE_AUTO )`, as `PlaceSymbol` and `TwoClickPlace` do). A global label's intersheet-references field now gets its place.
 - `sch/eeschema_helpers.rs::loaded_from` runs `LoadSchematic`'s fix-ups on a schematic in memory, and `sch/netlist::export_loaded` writes its netlist. The oracle uses both for the netlist of the edited document.
-- `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
+- `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted, and a different one keeps the port's netlist as `kelvin.net` beside KiCad's `kicad.net`. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
+- `core/sch_delete.rs`: the schematic arm of `item.delete` is `SCH_EDIT_TOOL::DoDelete` (a sheet pin leaves its sheet unless the sheet goes too; a table cell loses its text; a group goes with its members; a selected junction is only marked; at each connection point of a deleted connectable item, `SCH_SCREEN::GetItem` finds a junction by `SCH_JUNCTION::HitTest`, and `DeleteJunction` runs when the junction is marked or `IsExplicitJunction` is false without the marked items). `core/sch_wire.rs::delete_junction` is `SCH_EDIT_FRAME::DeleteJunction` with `for_all_pairs` over a list that grows. Board ids keep the old path.
+- `core/sch_properties.rs`: `item.set_attribute` (`SetAttribute` with `CollectOtherUnits`; base attributes only, as with no current variant) and `field.set` (`editFieldText` with `UpdateField`: `SetRef` on the current sheet path, `SetFieldText`, the other units of Value, Footprint, and Datasheet, position change turns off autoplace, autoplaced fields placed again; `ConvertRefsToKIIDs`; `ConvertPathToFileUri` without variable resolution). The current sheet of a document is its first sheet path.
+- `schematic.annotate` is the new name of `annotate`: the registry test requires `noun.verb`, and it failed before the rename.
+- Ported tests: `test_junction_helpers.cpp` (16 cases in `sch/wires/tests.rs`), `test_junction_place.cpp` (`CrossingSegmentsKeepJunction` in `core/sch_wire/tests.rs`), and a pin test there for the wire merge of `DeleteJunction`.
+
+## Command table
+
+Counts on 2026-11-17: 19 commands edit a schematic (4 generic commands of engine-core, 15 of this stream). They bind 26 of the 226 actions of `docs/parity/03-actions-sch.md`. 200 actions have no command; the reasons follow the table.
+
+| Command | File | KiCad actions |
+| --- | --- | --- |
+| `item.add` | core/commands.rs (engine-core) | `common.Interactive.paste` (generic: no instance or reference handling yet) |
+| `item.delete` | core/commands.rs, schematic arm in core/sch_delete.rs | `common.Interactive.delete` (`SCH_EDIT_TOOL::DoDelete` with `DeleteJunction`) |
+| `item.move` | core/commands.rs (engine-core) | `eeschema.InteractiveMove.move` (generic offset; no drag, no cleanup of moved wires beyond the push hook) |
+| `item.replace` | core/commands.rs (engine-core) | none |
+| `symbol.place` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeSymbol`, `placePowerSymbol` |
+| `wire.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawWires` |
+| `bus.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawBuses` |
+| `wire.connect` | core/sch_create.rs | none (an agent route between two pins or points) |
+| `label.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeLabel`, `placeGlobalLabel`, `placeHierarchicalLabel`, `placeClassLabel` |
+| `junction.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeJunction` |
+| `no_connect.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeNoConnect` |
+| `sheet.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.drawSheet` |
+| `sheet_pin.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeSheetPin` |
+| `schematic.annotate` | core/sch_annotate.rs | `eeschema.EditorControl.annotate` |
+| `annotation.clear` | core/sch_annotate.rs | none (the clear button of the annotation dialog) |
+| `item.rotate` | core/sch_edit.rs | `eeschema.InteractiveEdit.rotateCCW`, `rotateCW` |
+| `item.mirror` | core/sch_edit.rs | `eeschema.InteractiveEdit.mirrorH`, `mirrorV` |
+| `item.set_attribute` | core/sch_properties.rs | `eeschema.EditorControl.setDNP`, `setExcludeFromBOM`, `setExcludeFromBoard`, `setExcludeFromSimulation`, `setExcludeFromPosFiles` |
+| `field.set` | core/sch_properties.rs | `eeschema.InteractiveEdit.editReference`, `editValue`, `editFootprint` |
+
+The query `annotation.check` binds no action (it is `SCH_EDIT_FRAME::CheckAnnotate`).
+
+Actions of the sch-edit rows (47) without a command, with the reason:
+
+| Action | Reason |
+| --- | --- |
+| `eeschema.PointEditor.addCorner`, `removeCorner` | Not ported yet: the point editor needs the graphic shape commands, which do not exist yet. |
+| `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. A query of the items of a connection is not written yet. |
+| `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: `symbol.place` takes no unit yet. |
+| `eeschema.InteractiveDrawing.placeBusWireEntry` | Not ported yet: no bus entry command. |
+| `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
+| `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set` and `item.set_attribute` do the field and attribute parts; the symbol dialog's unit, body style, and pin edits have no command yet. |
+| `eeschema.EditorControl.editSymbolFields` | Not ported yet: `fields_data_model.cpp` (item 8 of the brief). |
+| `eeschema.EditorControl.incrementAnnotations` | Not ported yet. |
+| `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
+| `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
+| `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
+| `eeschema.InteractiveMove.drag` | Not ported yet: drag with `sch_drag_net_collision.cpp`. |
+
+Actions of the unassigned rows (97) without a command, in groups:
+
+- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `repeatDrawItem`; `swap`, `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toggleDeMorgan`, `previousUnit`, `nextUnit`; `toLabel`, `toCLabel`, `toHLabel`, `toGLabel`, `toText`, `toTextBox`; `cleanupSheetPins`, `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `breakWire`, `slice`, `unfoldBus`; `AlignToGrid` and the six `Align` actions; `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `editPageNumber`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
+- Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.
+- Legacy library rescue and remap (`rescueSymbols`, `remapSymbols`), `drawSheetOnClipboard`, `importGraphics`: not in this brief.
+
+Actions of the other streams' rows (82): editors 42, w5:spice 24, sch-scene 10, fab 3, w5:importers 1, sch-connectivity 1, erc 1. They belong to those streams.
 
 ## Gate numbers
 

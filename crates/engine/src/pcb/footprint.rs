@@ -475,6 +475,11 @@ impl Parser<'_> {
                     let shape = self.parse_pcb_shape(Some(&frame))?;
                     fp.drawings.push(Drawing::Shape(shape));
                 }
+                "dimension" => {
+                    let frame = fp.frame();
+                    let dimension = self.parse_dimension(Some(&frame))?;
+                    fp.drawings.push(Drawing::Dimension(dimension));
+                }
                 "pad" => {
                     let frame = fp.frame();
                     let pad = self.parse_pad(&frame)?;
@@ -950,6 +955,7 @@ impl Out<'_> {
             match drawing {
                 Drawing::Shape(shape) => self.format_shape(shape, Some(&frame)),
                 Drawing::Text(text) => self.format_text(text, Some(&frame), false),
+                Drawing::Dimension(dimension) => self.format_dimension(dimension),
             }
         }
         let mut points: Vec<&Point> = fp.points.iter().collect();

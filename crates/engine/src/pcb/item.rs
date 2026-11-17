@@ -2,7 +2,8 @@
 
 use crate::kiid::Kiid;
 
-use super::layer::PcbLayerId;
+use super::dimension::Dimension;
+use super::layer::{Lset, PcbLayerId};
 use super::shape::Shape;
 use super::text::Text;
 
@@ -34,6 +35,7 @@ pub const PCB_POINT_T: i32 = 27;
 pub enum Drawing {
     Shape(Shape),
     Text(Text),
+    Dimension(Dimension),
 }
 
 impl Drawing {
@@ -41,6 +43,7 @@ impl Drawing {
         match self {
             Drawing::Shape(_) => PCB_SHAPE_T,
             Drawing::Text(_) => PCB_TEXT_T,
+            Drawing::Dimension(dimension) => dimension.kicad_type(),
         }
     }
 
@@ -48,13 +51,14 @@ impl Drawing {
         match self {
             Drawing::Shape(shape) => shape.layer,
             Drawing::Text(text) => text.layer,
+            Drawing::Dimension(dimension) => dimension.text.layer,
         }
     }
 
-    pub fn layer_set(&self) -> super::layer::Lset {
+    pub fn layer_set(&self) -> Lset {
         match self {
             Drawing::Shape(shape) => shape.layer_set(),
-            Drawing::Text(text) => super::layer::Lset::of(&[text.layer]),
+            Drawing::Text(_) | Drawing::Dimension(_) => Lset::of(&[self.layer()]),
         }
     }
 
@@ -62,6 +66,7 @@ impl Drawing {
         match self {
             Drawing::Shape(shape) => shape.uuid,
             Drawing::Text(text) => text.uuid,
+            Drawing::Dimension(dimension) => dimension.text.uuid,
         }
     }
 }

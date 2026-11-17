@@ -12,7 +12,7 @@ use super::parser::{FpFrame, Parser};
 use super::polyline::LineChain;
 use super::shape::PolySet;
 use super::trigo::{rotate_point, rotate_point_about, EdaAngle, ANGLE_0, ANGLE_180, ANGLE_90};
-use super::units::{format_angle, format_double2str, mils_to_iu, mm_to_iu};
+use super::units::{format_angle, format_double2str, ki_round, mils_to_iu, mm_to_iu};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HAlign {
@@ -97,6 +97,16 @@ impl EdaText {
     pub fn set_text_angle(&mut self, angle: EdaAngle) {
         self.angle = angle;
         self.render_cache = None;
+    }
+
+    /// `GetEffectiveTextPenWidth` with no default width, clipped as `ClampTextPenSize` does.
+    pub fn effective_pen_width(&self) -> i32 {
+        let mut pen = self.stroke_width;
+        if pen <= 1 {
+            pen = if self.bold { ki_round(self.size.x as f64 / 5.0) } else { ki_round(self.size.x as f64 / 8.0) };
+        }
+        let size = self.size.x.abs().min(self.size.y.abs());
+        pen.min(ki_round(size as f64 * 0.25))
     }
 
     /// True when `ResolveFont` gives an outline font: a face other than the KiCad stroke font.

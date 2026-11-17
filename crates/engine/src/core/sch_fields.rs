@@ -161,9 +161,6 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str) {
                 index = Some(symbol.fields.len() - 1);
             }
             let Some(index) = index else { return };
-            if symbol.fields[index].id == FieldId::Reference {
-                return;
-            }
             symbol.fields[index].set_text(&convert_refs_to_kiids(design, value));
         }
     }

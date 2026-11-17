@@ -191,7 +191,7 @@ struct Run {
 }
 
 #[derive(Default)]
-struct Regions {
+pub(super) struct Regions {
     parent: Vec<usize>,
     area: Vec<u64>,
     previous: Vec<Run>,
@@ -217,31 +217,34 @@ impl Regions {
     }
 
     fn add_band(&mut self, diff: &Bitmap) {
-        let mut current: Vec<Run> = Vec::new();
         for row in diff.first_row..diff.first_row + diff.rows {
-            current.clear();
-            runs_of_row(diff.row_words(row), diff.width, &mut current);
-            let mut first_candidate = 0;
-            for run in &mut current {
-                run.id = self.parent.len();
-                self.parent.push(run.id);
-                self.area.push((run.end - run.start) as u64);
-                self.total += (run.end - run.start) as u64;
-                while first_candidate < self.previous.len() && self.previous[first_candidate].end <= run.start {
-                    first_candidate += 1;
-                }
-                let mut candidate = first_candidate;
-                while candidate < self.previous.len() && self.previous[candidate].start < run.end {
-                    let previous_id = self.previous[candidate].id;
-                    self.union(run.id, previous_id);
-                    candidate += 1;
-                }
-            }
-            std::mem::swap(&mut self.previous, &mut current);
+            self.add_row(diff.row_words(row), diff.width);
         }
     }
 
-    fn finish(self, width: u32, height: u32) -> RasterDiff {
+    pub(super) fn add_row(&mut self, words: &[u64], width: u32) {
+        let mut current: Vec<Run> = Vec::new();
+        runs_of_row(words, width, &mut current);
+        let mut first_candidate = 0;
+        for run in &mut current {
+            run.id = self.parent.len();
+            self.parent.push(run.id);
+            self.area.push((run.end - run.start) as u64);
+            self.total += (run.end - run.start) as u64;
+            while first_candidate < self.previous.len() && self.previous[first_candidate].end <= run.start {
+                first_candidate += 1;
+            }
+            let mut candidate = first_candidate;
+            while candidate < self.previous.len() && self.previous[candidate].start < run.end {
+                let previous_id = self.previous[candidate].id;
+                self.union(run.id, previous_id);
+                candidate += 1;
+            }
+        }
+        std::mem::swap(&mut self.previous, &mut current);
+    }
+
+    pub(super) fn finish(self, width: u32, height: u32) -> RasterDiff {
         RasterDiff { diff_pixels: self.total, largest_pixels: self.area.iter().copied().max().unwrap_or(0), regions: self.area.iter().filter(|&&area| area > 0).count(), width, height }
     }
 }

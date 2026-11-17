@@ -48,16 +48,18 @@ impl SheetDifference {
         out.extend(self.kelvin.iter().map(|v| format!("only kelvin {}: {}", self.path, show(v))));
         out
     }
+}
 
-    /// Every remaining violation is of a pointer-order type, and both sides agree apart from the items.
-    fn is_pointer_order(&self) -> bool {
-        let keys = |side: &[Key]| -> Option<Vec<PointerKey>> {
-            let mut keys = side.iter().map(pointer_key).collect::<Option<Vec<_>>>()?;
-            keys.sort();
-            Some(keys)
-        };
-        !self.one_side_only && keys(&self.kicad).is_some_and(|kicad| keys(&self.kelvin).is_some_and(|kelvin| kicad == kelvin))
-    }
+/// Every remaining violation is of a pointer-order type, and both sides agree apart from the items. The sheet is not
+/// compared: KiCad reports a pin of a screen that several sheets share on the sheet of the subgraph that pointer
+/// order picks.
+fn is_pointer_order(differences: &[SheetDifference]) -> bool {
+    let keys = |side: fn(&SheetDifference) -> &Vec<Key>| -> Option<Vec<PointerKey>> {
+        let mut keys = differences.iter().flat_map(side).map(pointer_key).collect::<Option<Vec<_>>>()?;
+        keys.sort();
+        Some(keys)
+    };
+    differences.iter().all(|d| !d.one_side_only) && keys(|d| &d.kicad).is_some_and(|kicad| keys(|d| &d.kelvin) == Some(kicad))
 }
 
 #[derive(Default)]
@@ -118,7 +120,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let lines: Vec<String> = differences.iter().flat_map(SheetDifference::lines).collect();
         if lines.is_empty() {
             tally.equal += 1;
-        } else if differences.iter().all(SheetDifference::is_pointer_order) || equals_a_proof_run(&oracle_root, &name, &written, &stored) {
+        } else if is_pointer_order(&differences) || equals_a_proof_run(&oracle_root, &name, &written, &stored) {
             tally.pointer_order.push((name, lines));
         } else {
             tally.different.push((name, lines));

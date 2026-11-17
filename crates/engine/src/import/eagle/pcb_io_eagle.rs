@@ -815,7 +815,7 @@ pub(super) fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
 /// `ZONE::SetBorderDisplayStyle( aStyle, GetDefaultHatchPitch(), true )`.
 pub(super) fn set_border_display_style(zone: &mut Zone, style: HatchStyle) {
     zone.hatch_style = style;
-    zone.hatch_pitch = mils_to_iu(20.0);
+    zone.hatch_pitch = mm_to_iu(0.5);
 }
 
 /// `ZONE::Rotate`.

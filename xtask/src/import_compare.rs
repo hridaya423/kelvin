@@ -105,10 +105,13 @@ fn import_args(format: &str, input: &Path, out: &Path) -> Vec<String> {
     ]
 }
 
-/// Replaces the run's paths, as either tool prints them, with fixed tokens.
+/// Replaces the run's paths, as either tool prints them, with fixed tokens. The console of kicad-cli on Windows ends
+/// its lines with CR LF.
 fn mask_paths(text: &str, input: &Path, out: &Path) -> String {
     let board = out.join("board.kicad_pcb");
-    let mut text = text.to_string();
+    let mut text = text.replace("
+", "
+");
     for (path, token) in [(board.as_path(), OUTPUT_TOKEN), (input, INPUT_TOKEN)] {
         let shown = path.to_string_lossy().into_owned();
         text = text.replace(&shown, token).replace(&shown.replace('/', "\\"), token);

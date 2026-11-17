@@ -363,7 +363,7 @@ Boards run: 30 of 30. Layers: 163 pass, 47 fail.
 
 ## Gate totals
 
-At 5bec24b (dev merged, `Inputs::from_connectivity` in `pcb_snap`), 30 boards x 7 layers: **163 pass, 47 fail**. Copper and mask: 89 of 91 pass (`video` B.Cu: cause 1; `api_kitchen_sink` F.Cu: cause 6). By cause:
+At 5bec24b (dev merged, `Inputs::from_connectivity` in `pcb_snap`), 30 boards x 7 layers: **163 pass, 47 fail**. Copper and mask: 88 of 90 pass (`video` B.Cu: cause 1; `api_kitchen_sink` F.Cu: cause 6). By cause:
 
 | Cause | Layers | Which |
 | --- | --- | --- |

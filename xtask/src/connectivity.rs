@@ -234,7 +234,9 @@ pub fn ipc356_compare(filter: Option<&str>) -> ExitCode {
         build_connectivity(&mut board);
         let ours = our_d356_records(&board);
         records += theirs.len();
+        let count = theirs.len();
         let diff = multiset_difference(theirs, ours);
+        println!("{shown}: {count} kicad records, {} differences", diff.len());
         if diff.is_empty() {
             equal += 1;
         } else {

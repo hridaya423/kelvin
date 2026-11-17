@@ -82,11 +82,14 @@ fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     let started = Instant::now();
     let written = if is_board {
         match pcb::parse_board(&source) {
-            Ok(board) => {
+            Ok(mut board) => {
                 let parsed = started.elapsed();
+                pcb::connectivity::build_connectivity(&mut board);
+                let connected = started.elapsed();
                 let text = pcb::write_board(&board);
                 if source.len() > 10_000_000 {
-                    println!("TIME {}: parse {:?}, write {:?}", relative.display(), parsed, started.elapsed() - parsed);
+                    let (built, written) = (connected - parsed, started.elapsed() - connected);
+                    println!("TIME {}: parse {parsed:?}, connectivity {built:?}, write {written:?}", relative.display());
                 }
                 text
             }

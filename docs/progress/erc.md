@@ -27,18 +27,24 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - `xtask/src/erc.rs`: `cargo xtask erc-compare [filter]`.
   - It writes every difference to `D:/kelvin/oracle/erc-work/differences.txt`.
   - It masks the work paths, field uuids, and uuids that no schematic file of the copy stores. Old-format files store no uuid for some items, and KiCad gives each of those a random one at every load.
+- `mismatch.rs`: `LIB_SYMBOL::Flatten`, `LIB_SYMBOL::Compare` with `EQUALITY | ERC` and the `CheckDuplicatePins` skip. Under the ERC flag `Compare` does not compare the name, the library id or the parent.
+- `label_text.rs`: the shown text of labels: `INTERSHEET_REFS` (page refs built as `RecomputeIntersheetRefs` builds them), the `OP` token, label fields and project variables.
+- `report.rs` `text_report`: the `.rpt` of `GetTextReport`. `mod.rs` `report_file` returns the report and the violation count.
+- `crates/cli/src/cli/sch_jobs.rs` `erc`: the `sch erc` arm (`JobSchErc`): `<name>-erc.json` or `<name>-erc.rpt`, `Found %d violations`, `Saved ERC Report to %s`, exit 5 with `--exit-code-violations`, exit 3 with `Failed to load schematic`.
 - `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
 
 ## Remaining
 
-- `lib_symbol_mismatch` (the library-copy comparison of `TestLibSymbolIssues`).
-- `TestTextVars` for the drawing sheet and for the text items inside library symbols.
-- The `INTERSHEET_REFS` shown text of global labels.
-- The text report (`.rpt`) and the `sch erc` CLI arm (output name, messages, exit code 5).
+- `TestTextVars` for the drawing sheet (12 oracle reports) and for the text items inside library symbols.
 - The tests of `qa/tests/eeschema/erc/`.
+- Legacy `.lib` symbol libraries (`complex_hierarchy` reports every symbol as not found in Kelvin).
+- The order of `different_unit_net` (89 paired differences) comes from `CONNECTION_GRAPH::m_nets`, a `std::unordered_map` with MSVC's FNV-1a hash of the name xor `hash<int>(code) * 19937`. Not emulated.
 - The two warnings of both export jobs (`CheckAnnotation`, `TestDuplicateSheetNames`) need the ERC annotation code.
 
 ## Gate numbers
+
+- Gate 4 (library-copy comparison before the ERC-flag fix, lexicographic point maps, label text): equal 325, different 97, kelvin failed 0, oracle unreadable 0, no oracle 2. Release run 7 minutes.
+- Gate 3: equal 276, different 146.
 
 - Gate 2 (all tests up to `TestOffGridEndpoints`, the old footprint rule): equal 282, different 139, kelvin failed 0, oracle unreadable 1, no oracle 2. A full release-profile run takes 5.7 minutes.
 - After RunERC, TestPinToPin and the library tests: equal 243, different 178.
@@ -53,6 +59,12 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - `kicad-cli` reads the project library tables only when the schematic has its own `.kicad_pro`: `pic_sockets.kicad_sch`, opened alone, reports every symbol library as missing although `sym-lib-table` is in its directory.
 - The two corpus schematics without an oracle file, `qa/data/pcbnew/issue24543` and `issue24544`, have version 20260508 (written by KiCad 10.99). `kicad-cli` 10.0.8 prints `Failed to load schematic` and exits with code 3. It also writes a `.kicad_prl` next to the file.
 - Incremental ERC: KiCad recomputes nothing incrementally in the ERC. `DIALOG_ERC` deletes the ERC markers of every screen (`SCH_SCREENS::DeleteAllMarkers`), and `ERC_TESTER::RunTests` runs every test on the whole schematic. When it has an edit frame (the editor, not `kicad-cli`), `RunTests` first forces a full connection rebuild: `RecalculateConnections( nullptr, GLOBAL_CLEANUP )` with incremental connectivity, else `NO_CLEANUP`. The connection graph alone has an incremental update between edits. Kelvin's ERC always works on a fresh graph, which equals the forced rebuild.
+
+- `std::map<VECTOR2I, ...>` in `erc.cpp` orders by x, then y: `std::less<VECTOR2I>` is specialised to a lexicographic compare. Only `VECTOR2::operator<` compares squared lengths.
+- `kicad-cli` is also not deterministic in `net_not_bus_member`: three runs on `cm5_minima/USB.kicad_sch` gave different label and bus pairs (the `std::sort` of connections by pointer).
+- The oracle files of `ecc83-pp`, `ecc83-pp_v2` and `interf_u` had stale footprint link results; fresh runs agree with Kelvin. The old files are in `D:/kelvin/oracle/erc-work/stale/`.
+- The intersheet reference prefix and suffix default to empty and `ListOwnPage` to false when the project file sets nothing: `EESCHEMA_SETTINGS::m_Drawing.intersheets_ref_*` have no `PARAM` (evidence: `issue25508` gives `foo ()`).
+- This machine has no global library tables, so `kicad-cli` resolves only project rows.
 
 ## Oracle store notes
 

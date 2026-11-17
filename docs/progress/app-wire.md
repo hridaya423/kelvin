@@ -4,23 +4,25 @@ Branch `t3/kelvin-app-wire`. Build directory `D:/kelvin/target-shell`. Every car
 
 Brief: `docs/briefs/app-wire.md`.
 
-`dev` was merged twice on 2026-11-17: properties, plotters, router tuning and fab exporters; then pcb-scene, ERC and the simulation models (merge `19d100e`).
+`dev` was merged three times on 2026-11-17: properties, plotters, router tuning and fab exporters; then pcb-scene, ERC and the simulation models (merge `19d100e`); then ERC pass 2 (merge `0fde8ce`).
+
+Slice 1 ("Milestone 1: usable editor", the user's change of plan at 17:05) is what the plan table shows as built: open a project, both documents on the canvas with pan, zoom, selection, layers, inspector, search, hierarchy, ERC checks, ratsnest and history. Slice 2 is DRC in the checks panel with markers on the canvas, the attach end-to-end check, and the rest of the brief.
 
 ## Plan and state
 
 | Step | State |
 | --- | --- |
-| 1. Open off the UI thread, shell at once, canvas fades in | built: the board scene builds on the open thread, connectivity on its own thread beside it; release numbers under Measurements |
+| 1. Open off the UI thread, shell at once, canvas fades in | built: the board scene builds on the open thread, connectivity on its own thread beside it; the open's commit asks Rune for motion, so the canvas and panels fade in; release numbers under Measurements |
 | 2. Canvas in the shell; delete the mock and the placeholders | built: `shell/board.rs`, `shell/sheet.rs`, `shell/mock.rs`, `shell/placeholder/` deleted |
 | 3. Layers panel on the board layer table and `.kicad_prl` | built: rows drive `BoardScene` visibility, active layer (drawn on top) and palette; opacity keys step the layer alpha as `PCB_CONTROL::LayerAlphaInc` does (`shell/pcb.rs`) |
 | 4. Palette and keys from `COMMANDS` and `engine::action` | built (`shell/keymap.rs`) |
-| 5. Selection, hover, inspector | click and box select on both canvases; board inspector on `props::board_items`; net highlight (`pcbnew.EditorControl.highlightNet`, backquote) instead of a hover, see Decisions |
+| 5. Selection, hover, inspector | built: click and window select on both canvases, dimming, inspector on `kelvin_engine::properties` for both views; net highlight (`pcbnew.EditorControl.highlightNet`, backquote) instead of a hover, see Decisions |
 | 6. Search: nets, parts, violations; travel | built: `#` nets highlight and frame the net on the board, `@` parts cross-probe, `!` violations travel to their sheet |
-| 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`); cross-probe uses the board's `ZoomFitCrossProbeBBox` table on the board |
-| 8. Checks panel | ERC built (`shell/checks.rs`, "Electrical Rules Checker" command); DRC is not on `dev` |
+| 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`); a selection made in one view cross-probes in the other when it shows (`ZoomFitCrossProbeBBox`, both editors' tables) |
+| 8. Checks panel | ERC built (`shell/checks.rs`, "Electrical Rules Checker" command): errors first, a virtual list, at least five rows below a tall inspector; DRC is slice 2 |
 | 12. Ratsnest | KiCad's static ratsnest (`RATSNEST_VIEW_ITEM::ViewDraw`) from `ConnectivityData::build` on the connectivity thread; per-net and net-class colours not drawn |
 | 9. History: author and label, history query, scrubber | built (`shell/history.rs`) |
-| 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); both halves checked, see Decisions |
+| 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); both halves checked, see Decisions; the live link with a window is slice 2 |
 | 11. Status strip | built: live cursor, grid, zoom |
 
 ## Measurements
@@ -47,6 +49,41 @@ Where the time goes, against the plan's 500 ms target for the largest board:
 - GPU init and the first upload: about 0.3 to 1 s for init, about 1 s to upload jetson's scene.
 
 The small board meets the target except for GPU init: 81 ms of engine and scenes.
+
+After the Windows restart at 16:27 the first opens read from a cold disk cache: `Engine::open` took 1,610 ms on `pic_programmer` and 12,088 ms on `royalblue54L_feather` (it reads KiCad's stock library folders through `KICAD_CLI`), against 21 to 24 ms and 51 ms on the next runs.
+
+### Frame time
+
+Not measured to the gate yet. A first headless run of `scripts/bench.json` on jetson (click, ERC from the palette, pans and 40 wheel steps, 1,100 frames at 120 fps, `--scale 0.5`, commit `2191f75` before the virtual checks list) gave frame CPU p50 24.7 ms and p95 34.5 ms with 18,392 layout nodes: the checks panel built a row for every one of jetson's ERC violations each frame. The list is now virtual (`392b40e`). The same run gave scene GPU p50 11.5 ms and p95 20.6 ms at half scale: every visible layer of the 99 has a full-window coverage slice and draws all its primitives and fill triangles (`kelvin_render::Renderer::render_layers`), which is render work for the `canvas` and `pcb-scene` streams. The run at scale 1 after the fix was stopped by the change of plan; it is slice 2.
+
+## Directory map for UI streams
+
+All paths are under `crates/app/src/`. Everything sits in one module, `shell/`, as one file per area. A stream that needs more files for its area adds submodules in a directory of the same name beside its file (`shell/inspector.rs` with `shell/inspector/*.rs`), so it does not move files that other streams import.
+
+The shared state is `shell::State` (`shell/mod.rs`). Every view reads it; every handler mutates it. Its parts:
+
+- `State::ui: Ui` (`shell/mod.rs`): panel open flags, the view (board or schematic), the palette query and index, hover rows (`List`), toasts, the marquee, the pointer, grids.
+- `State::doc: Document` (`shell/model.rs`): the view-models that the panels show: `layers: Vec<LayerRow>`, `active_layer`, `selection: Option<Selection>` (inspector groups), `violations`, `components`, `nets`, `agent`, `cursor`. History reads the engine's `history` query.
+- `State::engine: Option<Engine>`: the design and the command core. `State::sheets` and `State::pcb` adapt it to the two canvases; `State::selected` and `State::net` hold the selection and the highlighted net.
+- `State::run(Action)` (`shell/mod.rs`) is the one dispatch for keys, palette rows and buttons.
+
+| Area | Owns | Reads from `State` |
+| --- | --- | --- |
+| Inspector | `shell/inspector.rs` (view), `shell/props.rs` (engine properties to `PropertyGroup`) | `doc.selection`, which `State::describe_selection` (`shell/stage.rs`) fills on each selection change; `ui.inspector_open`; `ui.hover` for `List::Inspector` |
+| Layers panel | `shell/layers_panel.rs` | `doc.layers`, `doc.active_layer`, `ui.layers_open`, `ui.technical_open`, `ui.layer_colors`; layer colours through `State::layer_color`; changes go through `Action`s to `State::show_layers` |
+| Checks panel | `shell/checks.rs` (ERC thread, rows, detail, `floor`) | `doc.violations`, `ui.selected_violation`, `erc`, `checks_ran`; travel is `State::travel_to_violation` (`shell/mod.rs`) |
+| Palette and keymap | `shell/palette.rs` (search, rows, footer), `shell/keymap.rs` (`Action`, `COMMANDS` rows with KiCad names and keys, presets) | `ui.query`, `ui.palette_index`, `ui.palette_open`, `doc.components`, `doc.nets`, `doc.violations`, `keymap` |
+| Canvas host and overlays | `canvas/` (camera, inertia, `CanvasCompositor` that drives a `kelvin_render::Renderer` per canvas), `shell/stage.rs` (canvas slots, click and window selection, the marquee overlay, fit, cross-probe, panel insets), `shell/pcb.rs` (board scene, emphasis, connectivity, ratsnest), `shell/sheets.rs` (sheet scenes, hierarchy state), `shell/probe.rs` | `canvases`, `pcb`, `sheets`, `selected`, `net`, `ui.view`, `ui.marquee`, `ui.pointer`; panel widths from `layers_panel::WIDTH`, `hierarchy::WIDTH`, `inspector::WIDTH` |
+
+Other areas, not split out: `shell/hierarchy.rs` (Sheets panel), `shell/history.rs`, `shell/hud.rs` (identity, search trigger, status strip), `shell/toasts.rs` (toasts, the lane the right column leaves free), `shell/agent.rs` and `shell/attach.rs` (agent presence, proposals, the attach server), `shell/open.rs` (the open and connectivity threads).
+
+Where a UI stream must not edit:
+
+- Another stream's files in the table above.
+- `shell/mod.rs`, `shell/model.rs`, `shell/chrome.rs` (shared widgets: `surface`, `face`, `glide`, `icon_button`, `caps`, `collapsed`) and `theme/`: these are shared. A stream that needs a field, an `Action` or a dispatch arm makes the smallest edit: one field, one enum variant, one `run` arm, appended, never reordered.
+- `shell/keymap.rs` belongs to the palette stream. Another stream that needs a command appends one `Action` variant and one `COMMANDS` row with KiCad's action name and key, and changes nothing else there.
+- `canvas/` belongs to the canvas stream. Fit and cross-probe frame with the insets that `State::panel_insets` (`shell/stage.rs`) reads; a panel that changes its width changes its `WIDTH` constant only.
+- The layout of the right column (`right` in `shell/mod.rs`) shares its height between the inspector and the checks panel; a change there needs both streams.
 
 ## Engine and render additions
 
@@ -193,13 +230,17 @@ The rows with nearest or assigned stream `shell` (52 in `14-unassigned.md`, 23 i
 
 ## Remains
 
-Gate work still to run, in this order: release build of `392b40e`+; re-run the strips `view_switch`, `open`, `erc` and the scenes `palette-commands` and `checks` at 1x and 2x; the frame-time bench at scale 1 (`D:/kelvin/app-wire/bench.log`); the comparison with `kicad-cli pcb export svg` on ten boards (`svgcompare.py`); the ratsnest on `multichannel_mixer-unrouted`; `--tree` of the default scene; `cargo test -p kelvin-app -j 4`.
+Slice 2, in the orchestrator's order: DRC in the checks panel with markers on the canvas (the DRC engine reaches `dev` after this merge); the live attach check with a window; then the rest of the brief's gate:
+
+- The frame-time bench on jetson at scale 1 with every panel open, against 8.33 ms (`D:/kelvin/app-wire/scripts/bench.json`); the scene GPU time on jetson is render work, see Measurements.
+- The comparison with `kicad-cli pcb export svg` on ten boards (`D:/kelvin/app-wire/svgcompare.py`, written, not run): pic_programmer, video, vme-wren, jetson, CM5_MINIMA_3, ecc83-pp, interf_u, kit-dev-coldfire-xilinx_5213, StickHub, RoyalBlue54L-Feather. `cargo xtask pcb-scene-compare` (pcb-scene stream) already compares the geometry layer by layer.
+- The ratsnest on `demos/multichannel/multichannel_mixer-unrouted` by eye; the routed demo boards have none.
+- The gate snaps of jetson, vme-wren, pic_programmer and video in three palettes at four zooms (`gate.sh`), taken before the last three builds; re-take them.
+- `--tree` of the default scene and `cargo test -p kelvin-app -j 4`.
 
 Open items, each with its reason:
 
 - A proposal that changes only board items shows the card but no ghost: the ghost draws on the sheet canvas only (`Engine::preview_batch_with` gives the proposed design; the board needs a second `BoardScene` built from it, which costs seconds on a large board).
 - No net hover: `Scene::hit_test` is linear over all primitives; net highlight on a key replaces it (Decisions). A hover needs a spatial index in `kelvin-render`.
-- DRC is not on `dev`, so the checks panel runs the ERC only.
 - Connectivity takes 6.0 s on jetson and 23.9 s on vme-wren in `ConnectivityData::build` (engine, `connectivity` stream; the zone fills cost most of it).
 - A window opened with a named scene other than `default` opens the project in `init`, so connectivity has no waker there and applies on the next event.
-- The live link of `kelvin mcp --attach` to a running window is not checked here: this session cannot open a window. Both halves are checked (Decisions).

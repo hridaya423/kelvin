@@ -29,7 +29,7 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `core/sch_edit.rs`: `item.rotate` and `item.mirror` (`SCH_EDIT_TOOL::Rotate` and `Mirror`): the single-item rules (anchor of a connectable item, text in place, sheet pin about its sheet, group and table re-centred on the half grid, sheet about the half-grid centre of its body), several items about the half-grid point of `SELECTION::GetCenter`, autoplace of symbols whose fields are autoplaced, no-connect flags that follow their sheet pins, then `TrimOverLappingWires`, `AddJunctionsIfNeeded`, `CleanUp`. `ids` may name sheet pins.
 - `Design` holds the drawing settings and the project's text variables; `Engine::open` reads both.
 - Ported tests: `test_ee_item.cpp` `Rotate`, `RotateTextRoundTrip`, `MirrorHorizontally`, `MirrorVertically` (5 tests in `sch/transform/tests.rs`; the sheet-pin case is its own test).
-- core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `schematic.annotate`, `annotation.clear`, `item.set_attribute`, `field.set`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `sheet.cleanup_pins`, `label.convert`. `xtask/src/core.rs` has a three-line hook.
+- core-fuzz: `xtask/src/sch_edit.rs::fuzz_calls` gives a third of the schematic calls: `item.rotate`, `item.mirror`, `symbol.place` (from the document's library cache), `wire.add`, `label.add` (4 kinds), `junction.add`, `no_connect.add`, `wire.connect`, `schematic.annotate`, `annotation.clear`, `item.set_attribute`, `field.set`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `sheet.cleanup_pins`, `label.convert`, `item.align`, `item.swap`, `item.repeat`, `line.add`, `bus_entry.add`, `text.add`, `shape.add`. `xtask/src/core.rs` has a three-line hook.
 - `symbol.place` and `label.add` autoplace the new item's fields (`AutoplaceFields( screen, AUTOPLACE_AUTO )`, as `PlaceSymbol` and `TwoClickPlace` do). A global label's intersheet-references field now gets its place.
 - `sch/eeschema_helpers.rs::loaded_from` runs `LoadSchematic`'s fix-ups on a schematic in memory, and `sch/netlist::export_loaded` writes its netlist. The oracle uses both for the netlist of the edited document.
 - `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted, and a different one keeps the port's netlist as `kelvin.net` beside KiCad's `kicad.net`. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
@@ -41,12 +41,14 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `core/sch_align.rs`: `item.align` (`SCH_ALIGN_TOOL`: bounding boxes before any move, `std::sort` by the edge, the target as the item under the cursor or the first after the sort, `adjustDeltaForGrid` with `EE_GRID_HELPER::GetItemGrid` and the schematic editor's default grid overrides, then `doAlignCleanup`). `sch_edit.rs` lends it `Work`, `selection`, `move_by`, `apply`, and `clean_up_selection`.
 - `core/sch_swap.rs`: `item.swap` (`SCH_EDIT_TOOL::Swap`: consecutive pairs in the given order; `SetPosition` as a move by the offset from `GetPosition`; labels of one type swap spin style, vertical justification, and fields with `swapFieldPositionsWithMatching` and `SPIN_STYLE::CCWRotationsTo`; texts and text boxes swap justification; symbols of one library identifier swap orientation; sheet pins of one sheet swap sides, then `ConstrainOnEdge`). KiCad's `RequestSelection( SwappableItems )` drops other item types and returns for a mixed pin selection; the command refuses both instead.
 - `core/sch_repeat.rs`: `item.repeat` (`RepeatDrawItem` for items other than symbols, sheets, tables, and groups: a copy with a new identifier, `IncrementLabel` with `IncrementString`, the default offset of 0 and 100 mils and increment of 1, then `TrimOverLappingWires`, `AddJunctionsIfNeeded`, `CleanUp`). Test: `core/sch_repeat/tests.rs` pins `IncrementString`.
+- `core/sch_draw.rs`: `bus_entry.add` (`SingleClickPlace` for `SCH_BUS_WIRE_ENTRY_T`: the 100 mil default size, the four diagonals that the rotations give, and the `GetItem` test that skips a point on an entry, with `SCH_BUS_ENTRY_BASE::HitTest`), `text.add` (`createNewText` and `DIALOG_TEXT_PROPERTIES::TransferDataFromWindow`: the default text size, `ConvertRefsToKIIDs`, the size range of 0.01 to 1000 mm, `SetBold` with `GetPenSizeForBold`, the justification, horizontal or vertical), `shape.add` (`DrawShape` for rectangle, circle, arc, and Bézier: the points as `beginEdit` and `calcEdit` place them, the arc through `SetArcGeometry` as the point editor's mid-point edit sets it; the stroke and fill that the tool takes from the last shape). An arc through three points on one line is refused.
+- `core/sch_create.rs`: `line.add` (graphic lines: `drawLines` of the wire tool, with `finishSegments`). `wire.add`, `bus.add`, `line.add`, and `wire.connect` give the new lines the stroke of the line that `SCH_SCREEN::GetLine` finds at the start point, as `startSegments` duplicates it. `label.add` takes the project's `drawing.default_text_size` and, for a global label, `drawing.intersheets_ref_show` (`createNewLabel`). `DrawingSettings` reads both; its line width range is now 5 to 1,000 mils, as `PARAM_SCALED` limits it.
 - `schematic.annotate` is the new name of `annotate`: the registry test requires `noun.verb`, and it failed before the rename.
 - Ported tests: `test_junction_helpers.cpp` (16 cases in `sch/wires/tests.rs`), `test_junction_place.cpp` (`CrossingSegmentsKeepJunction` in `core/sch_wire/tests.rs`), and a pin test there for the wire merge of `DeleteJunction`.
 
 ## Command table
 
-Counts on 2026-11-17: 27 commands edit a schematic (4 generic commands of engine-core, 23 of this stream). They bind 41 of the 226 actions of `docs/parity/03-actions-sch.md`. 185 actions have no command; the reasons follow the table.
+Counts on 2026-11-17: 31 commands edit a schematic (4 generic commands of engine-core, 27 of this stream). They bind 48 of the 226 actions of `docs/parity/03-actions-sch.md`: 27 of the 47 sch-edit rows and 21 of the 97 unassigned rows. 178 actions have no command; the reasons follow the table.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -57,12 +59,16 @@ Counts on 2026-11-17: 27 commands edit a schematic (4 generic commands of engine
 | `symbol.place` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeSymbol`, `placePowerSymbol` |
 | `wire.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawWires` |
 | `bus.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawBuses` |
+| `line.add` | core/sch_create.rs | `eeschema.InteractiveDrawingLineWireBus.drawLines` |
 | `wire.connect` | core/sch_create.rs | none (an agent route between two pins or points) |
 | `label.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeLabel`, `placeGlobalLabel`, `placeHierarchicalLabel`, `placeClassLabel` |
 | `junction.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeJunction` |
 | `no_connect.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeNoConnect` |
 | `sheet.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.drawSheet` |
 | `sheet_pin.add` | core/sch_create.rs | `eeschema.InteractiveDrawing.placeSheetPin` |
+| `bus_entry.add` | core/sch_draw.rs | `eeschema.InteractiveDrawing.placeBusWireEntry` |
+| `text.add` | core/sch_draw.rs | `eeschema.InteractiveDrawing.placeSchematicText` |
+| `shape.add` | core/sch_draw.rs | `eeschema.InteractiveDrawing.drawRectangle`, `drawCircle`, `drawArc`, `drawBezier` |
 | `schematic.annotate` | core/sch_annotate.rs | `eeschema.EditorControl.annotate` |
 | `annotation.clear` | core/sch_annotate.rs | none (the clear button of the annotation dialog) |
 | `item.rotate` | core/sch_edit.rs | `eeschema.InteractiveEdit.rotateCCW`, `rotateCW` |
@@ -80,14 +86,13 @@ Counts on 2026-11-17: 27 commands edit a schematic (4 generic commands of engine
 
 The query `annotation.check` binds no action (it is `SCH_EDIT_FRAME::CheckAnnotate`).
 
-Actions of the sch-edit rows (47) without a command, with the reason:
+The 20 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
-| `eeschema.PointEditor.addCorner`, `removeCorner` | Not ported yet: the point editor needs the graphic shape commands, which do not exist yet. |
+| `eeschema.PointEditor.addCorner`, `removeCorner` | Not ported yet: `sch_point_editor.cpp`. `shape.add` makes no polygon, and the rule area command waits for `SHAPE_LINE_CHAIN::Simplify`. |
 | `eeschema.InteractiveSelection.SelectNode`, `SelectConnection` | Selection is the app's state. A query of the items of a connection is not written yet. |
 | `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
-| `eeschema.InteractiveDrawing.placeBusWireEntry` | Not ported yet: no bus entry command. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
 | `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
 | `eeschema.EditorControl.editSymbolFields` | Not ported yet: `fields_data_model.cpp` (item 8 of the brief). |
@@ -97,16 +102,16 @@ Actions of the sch-edit rows (47) without a command, with the reason:
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
 | `eeschema.InteractiveMove.drag` | Not ported yet: drag with `sch_drag_net_collision.cpp`. |
 
-Actions of the unassigned rows (82) without a command, in groups:
+The 76 actions of the unassigned rows without a command, in groups:
 
-- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, so it waits for the drag port); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: `drawTextBox` (the text dialog enlarges the box to `SCH_TEXTBOX::GetMinSize`, which needs the text extents), `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, so it waits for the drag port); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
 - `breakWire` is a mode of `SCH_MOVE_TOOL::Main` (`sch_move_tool.cpp:550`): `BreakSegment` at the cursor, then a drag of the new corner. Without the drag, `CleanUp` merges the two halves again (by the code of `SCHEMATIC::CleanUp`: two parallel lines with no junction between them merge), so a break alone changes nothing. It waits for the drag port.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.
 - Legacy library rescue and remap (`rescueSymbols`, `remapSymbols`), `drawSheetOnClipboard`, `importGraphics`: not in this brief.
 
-Actions of the other streams' rows (82): editors 42, w5:spice 24, sch-scene 10, fab 3, w5:importers 1, sch-connectivity 1, erc 1. They belong to those streams.
+The 82 actions of the other streams' rows have no command: editors 42, w5:spice 24, sch-scene 10, fab 3, w5:importers 1, sch-connectivity 1, erc 1. They belong to those streams.
 
 ## For the app-tools stream
 
@@ -118,6 +123,10 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 | `SCH_DRAWING_TOOLS::SingleClickPlace` (placeJunction, placeNoConnect) | `junction.add` or `no_connect.add` with `at` | The item at the cursor; for a junction, the wires that `BreakSegments` splits. |
 | `SCH_DRAWING_TOOLS::TwoClickPlace` (labels, sheet pins) | `label.add` with `kind`, `text`, `at`, `orientation`, `shape`; `sheet_pin.add` with `sheet`, `name`, `side`, `shape`, `offset` | The label with its autoplaced fields. |
 | `SCH_DRAWING_TOOLS::DrawSheet` | `sheet.add` with `name`, `file`, `at`, `size` | The sheet box with its autoplaced fields. |
+| `SCH_DRAWING_TOOLS::SingleClickPlace` (placeBusWireEntry) | `bus_entry.add` with `at` and the `direction` that the loop's rotations and mirrors give | The entry at the cursor. |
+| `SCH_DRAWING_TOOLS::TwoClickPlace` (placeSchematicText) | `text.add` with the text dialog's values: `text`, `size`, `h_justify`, `v_justify`, `vertical`, `bold`, `italic`; the loop keeps the last values for the next text | The text at the cursor. |
+| `SCH_DRAWING_TOOLS::DrawShape` (drawRectangle, drawCircle, drawArc, drawBezier) | `shape.add` with `kind` and the clicked points in the order of the command (a Bézier loop clicks start, end, first control, second control); `stroke_width`, `line_style`, `fill` from the last shape's properties | The shape as `EDA_SHAPE::calcEdit` gives it; an arc shows 90 degrees clockwise until the point editor moves its mid point. |
+| `SCH_LINE_WIRE_BUS_TOOL::doDrawSegments` (drawLines) | `line.add` with the finished points | As for wires. |
 | `SCH_LINE_WIRE_BUS_TOOL::doDrawSegments` (drawWires, drawBuses) | `wire.add` or `bus.add` with the finished points; the loop owns the posture, the line mode, and `undoLastSegment` | The segments so far; the cleanup and the junctions appear in the preview of the finishing click. |
 | `SCH_EDIT_TOOL::Rotate`, `Mirror` | `item.rotate` with `ids`, `clockwise`; `item.mirror` with `ids`, `flip` | Not needed: one key press applies. |
 | `SCH_EDIT_TOOL::DoDelete` | `item.delete` with `ids` | Not needed. |
@@ -152,6 +161,7 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
+- Creation commands not written yet: text box, table, image, rule area, design block (reasons in the command table).
 - Edit commands not written yet: duplicate, repeat of symbols and sheets, pin and label swaps (`swapPins`, `swapPinLabels`, `swapUnitLabels`), conversion of texts and text boxes, break wire (with drag), align to grid (with drag), drag, paste with instances, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet), the root sheet's page number (the commit has no undo for a screen property).
 - The oracle's 2,000 sequences, the command table, parity rows.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.

@@ -8,6 +8,11 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
   - The default output file is the root schematic's name with the format's extension (`net`, `frp`, `xml`, `asc`, `txt`), or `<name>-bom.xml`, relative to the working directory, as `kicad-cli` writes it (checked: run from another directory, `kicad-cli` writes `pic_programmer.net` into the working directory).
   - Messages: python-bom prints `Wrote bill of materials to '<path>'.` on stdout; a load failure prints `Failed to load schematic` on stderr and exits 3.
 
+- `crates/engine/src/sch/erc/`: `item.rs` (ERCE codes, titles, keys, default severities, `ErcItem`, `Marker`), `settings.rs` (`ERC_SETTINGS` from the project file), `describe.rs` (`GetItemDescription` of every item class with the `UpdateAllScreenReferences` state that `getItemDescription` changes), `report.rs` (`SerializeToString`, exclusion matching, the provider order and dedup, the JSON report), `mod.rs` (`run`, `json_report_file`). No check is ported yet.
+- `crates/engine/src/sch/connectivity/dangling.rs`: the dangling flags that `TestDanglingEnds` leaves on each screen.
+- `xtask/src/erc.rs`: `cargo xtask erc-compare [filter]`.
+- `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
+
 ## Remaining
 
 - The two warnings of both export jobs (`CheckAnnotation`, `TestDuplicateSheetNames`) need the ERC annotation code.

@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, item_properties, pcb_item, sch_item};
+use super::{CommandError, drawing_sheet, item_properties, pcb_item, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -79,6 +79,14 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
     },
+    drawing_sheet::ITEM_ADD,
+    drawing_sheet::ITEM_DELETE,
+    drawing_sheet::ITEM_MOVE,
+    drawing_sheet::ITEM_SET,
+    drawing_sheet::POINT_SET,
+    drawing_sheet::SETTINGS_SET,
+    drawing_sheet::SETTINGS_RESET,
+    drawing_sheet::PREVIEW_SET,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_item};
+use super::{CommandError, Engine, drawing_sheet, item_properties, listing, pcb_item, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -131,6 +131,10 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    drawing_sheet::QUERY_ITEMS,
+    drawing_sheet::QUERY_ITEM,
+    drawing_sheet::QUERY_SETTINGS,
+    drawing_sheet::QUERY_PREVIEW,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
@@ -142,6 +146,7 @@ fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
         DocId::Board => 1,
+        DocId::DrawingSheet => panic!("a drawing sheet has no integer positions"),
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -158,7 +163,11 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": if doc == DocId::Board { "board" } else { "schematic" },
+                "kind": match doc {
+                    DocId::Board => "board",
+                    DocId::DrawingSheet => "drawing_sheet",
+                    DocId::Screen(_) => "schematic",
+                },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -208,6 +217,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 })
                 .collect()
         }
+        DocId::DrawingSheet => Vec::new(),
         DocId::Board => design
             .board_items()
             .map(|(_, item)| Listed {

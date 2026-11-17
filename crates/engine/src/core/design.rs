@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::{LibSymbol, Schematic};
@@ -15,6 +17,22 @@ use super::{CommandError, sch_item};
 pub enum DocId {
     Screen(usize),
     Board,
+    DrawingSheet,
+}
+
+/// What the drawing sheet editor holds besides the file: the page and the title block that the preview shows
+/// (`PL_EDITOR_FRAME::GetPageSettings`, `GetTitleBlock`). A change of the state is one undo step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DsState {
+    pub sheet: DrawingSheet,
+    pub page: PageInfo,
+    pub title_block: TitleBlock,
+}
+
+#[derive(Debug)]
+pub struct DsDocument {
+    pub path: PathBuf,
+    pub state: DsState,
 }
 
 /// The list of a document that holds an item. A screen has one list; a board has one per item family.
@@ -118,6 +136,7 @@ pub struct Design {
     pub dir: PathBuf,
     pub schematic: Option<Schematic>,
     pub board: Option<(PathBuf, Board)>,
+    pub drawing_sheet: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
 }
 
@@ -131,7 +150,7 @@ impl Design {
                 }
             }
         }
-        Design { dir, schematic, board, sheet_links }
+        Design { dir, schematic, board, drawing_sheet: None, sheet_links }
     }
 
     pub fn documents(&self) -> Vec<DocId> {
@@ -141,6 +160,9 @@ impl Design {
         if self.board.is_some() {
             documents.push(DocId::Board);
         }
+        if self.drawing_sheet.is_some() {
+            documents.push(DocId::DrawingSheet);
+        }
         documents
     }
 
@@ -148,6 +170,7 @@ impl Design {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].file,
             DocId::Board => &self.board.as_ref().expect("the board document belongs to a loaded board").0,
+            DocId::DrawingSheet => &self.drawing_sheet().path,
         }
     }
 
@@ -169,6 +192,7 @@ impl Design {
                 crate::sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index))
             }
             DocId::Board => crate::pcb::write_board(self.pcb()),
+            DocId::DrawingSheet => self.drawing_sheet().sheet.write(),
         }
     }
 
@@ -180,6 +204,15 @@ impl Design {
         &self.board.as_ref().expect("the board document belongs to a loaded board").1
     }
 
+    pub fn drawing_sheet(&self) -> &DsDocument {
+        self.drawing_sheet.as_ref().expect("the drawing sheet document belongs to a loaded drawing sheet")
+    }
+
+    pub(super) fn swap_drawing_sheet(&mut self, state: DsState) -> DsState {
+        let document = self.drawing_sheet.as_mut().expect("the drawing sheet document belongs to a loaded drawing sheet");
+        std::mem::replace(&mut document.state, state)
+    }
+
     fn pcb_mut(&mut self) -> &mut Board {
         &mut self.board.as_mut().expect("the board document belongs to a loaded board").1
     }
@@ -187,14 +220,14 @@ impl Design {
     pub fn screen(&self, doc: DocId) -> &Screen {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].screen,
-            DocId::Board => panic!("the board is not a screen"),
+            DocId::Board | DocId::DrawingSheet => panic!("only a schematic has screens"),
         }
     }
 
     fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
-            DocId::Board => panic!("the board is not a screen"),
+            DocId::Board | DocId::DrawingSheet => panic!("only a schematic has screens"),
         }
     }
 
@@ -223,6 +256,7 @@ impl Design {
                 .map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid(), sch_item::kind(item)))
                 .collect(),
             DocId::Board => self.board_items().map(|(slot, item)| (slot, item.uuid(), item.kind())).collect(),
+            DocId::DrawingSheet => Vec::new(),
         }
     }
 
@@ -265,6 +299,7 @@ impl Design {
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen(doc).items[slot.index].clone()),
+            DocId::DrawingSheet => panic!("a drawing sheet has no item slots"),
             DocId::Board => {
                 let board = self.pcb();
                 let index = slot.index;
@@ -300,6 +335,7 @@ impl Design {
                 }
             }
             (DocId::Screen(_), _) => panic!("a screen holds only schematic items"),
+            (DocId::DrawingSheet, _) => panic!("a drawing sheet has no item slots"),
         };
         Slot { list, index }
     }
@@ -327,6 +363,7 @@ impl Design {
         let index = slot.index;
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen_mut(doc).items.remove(index)),
+            DocId::DrawingSheet => panic!("a drawing sheet has no item slots"),
             DocId::Board => {
                 let board = self.pcb_mut();
                 Item::Board(match slot.list {
@@ -368,6 +405,7 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.len(),
             DocId::Board => self.board_items().count(),
+            DocId::DrawingSheet => self.drawing_sheet().state.sheet.items.len(),
         }
     }
 
@@ -382,6 +420,7 @@ impl Design {
                 SchItem::Group(group) if group.members.contains(&id) => Some(group.uuid),
                 _ => None,
             }),
+            DocId::DrawingSheet => None,
             DocId::Board => {
                 let board = self.pcb();
                 let groups = board.groups.iter().map(|group| (group.uuid, &group.members));
@@ -396,6 +435,7 @@ impl Design {
         let unit = match doc {
             DocId::Screen(_) => 100,
             DocId::Board => 1,
+            DocId::DrawingSheet => panic!("a drawing sheet offset is in millimetres"),
         };
         let convert = |value: i64, name: &str| {
             if value % unit != 0 {
@@ -412,6 +452,7 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
             DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+            DocId::DrawingSheet => BTreeSet::new(),
         }
     }
 
@@ -437,7 +478,7 @@ impl Design {
     }
 
     pub(super) fn update_pins(&mut self, doc: DocId, index: usize) {
-        if doc == DocId::Board {
+        if !matches!(doc, DocId::Screen(_)) {
             return;
         }
         let screen = self.screen_mut(doc);

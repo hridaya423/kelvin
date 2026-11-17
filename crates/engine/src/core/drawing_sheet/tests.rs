@@ -1,0 +1,145 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use crate::core::{Call, CommandError, DocId, Engine};
+use crate::project::drawing_sheet::{DEFAULT_DRAWING_SHEET, DrawingSheet, DsItemKind};
+
+fn call(command: &str, args: serde_json::Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+fn scratch(name: &str, text: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin-ds-core-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sheet.kicad_wks");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn engine(name: &str) -> Engine {
+    Engine::open(&scratch(name, DEFAULT_DRAWING_SHEET)).unwrap()
+}
+
+fn rendered(engine: &Engine) -> String {
+    engine.design().render(DocId::DrawingSheet)
+}
+
+fn apply(engine: &mut Engine, command: &str, args: serde_json::Value) {
+    engine.apply_batch(&[call(command, args)]).unwrap_or_else(|error| panic!("{command}: {error}"));
+}
+
+fn error_of(engine: &mut Engine, command: &str, args: serde_json::Value) -> CommandError {
+    engine.apply_batch(&[call(command, args)]).unwrap_err().error
+}
+
+#[test]
+fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
+    let mut engine = engine("add");
+    let before = rendered(&engine);
+    let count = engine.design().drawing_sheet().state.sheet.items.len();
+    apply(&mut engine, "ds_item.add", json!({ "kind": "line", "x": 50.0, "y": 60.0, "end_x": 80.0, "end_y": 60.0 }));
+    let state = &engine.design().drawing_sheet().state;
+    let item = &state.sheet.items[count];
+    assert!(matches!(item.kind, DsItemKind::Segment));
+    assert_eq!((item.pos.pos.x, item.pos.pos.y), (297.0 - 10.0 - 50.0, 210.0 - 10.0 - 60.0));
+    assert_eq!((item.end.pos.x, item.end.pos.y), (297.0 - 10.0 - 80.0, 210.0 - 10.0 - 60.0));
+    engine.undo().unwrap();
+    assert_eq!(rendered(&engine), before);
+    engine.redo().unwrap();
+    assert_eq!(engine.design().drawing_sheet().state.sheet.items.len(), count + 1);
+}
+
+#[test]
+fn a_move_by_zero_and_a_set_to_the_same_value_record_nothing() {
+    let mut engine = engine("noop");
+    apply(&mut engine, "ds_item.move", json!({ "indexes": [3], "dx": 0, "dy": 0 }));
+    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "info", "value": engine_info(&engine, 3) }));
+    assert!(!engine.can_undo());
+    assert!(engine.modified().is_empty());
+}
+
+fn engine_info(engine: &Engine, index: usize) -> String {
+    engine.design().drawing_sheet().state.sheet.items[index].info.clone()
+}
+
+#[test]
+fn a_move_keeps_each_anchor() {
+    let mut engine = engine("move");
+    let before = engine.design().drawing_sheet().state.sheet.items[0].clone();
+    apply(&mut engine, "ds_item.move", json!({ "indexes": [0], "dx": 3.0, "dy": -2.0 }));
+    let after = &engine.design().drawing_sheet().state.sheet.items[0];
+    assert_eq!(after.pos.anchor, before.pos.anchor);
+    assert_eq!((after.pos.pos.x, after.pos.pos.y), (before.pos.pos.x - 3.0, before.pos.pos.y + 2.0));
+}
+
+#[test]
+fn a_property_that_is_out_of_range_says_so_as_the_panel_does() {
+    let mut engine = engine("range");
+    let error = error_of(&mut engine, "ds_item.set", json!({ "index": 3, "property": "line_width", "value": 11.0 }));
+    assert_eq!(error.to_string(), "property \"Line width\": Line width must be less than 10 mm.");
+    let error = error_of(&mut engine, "ds_settings.set", json!({ "property": "default_text_width", "value": 0.0 }));
+    assert!(error.to_string().contains("Text width must be at least 0.01 mm."), "{error}");
+    let error = error_of(&mut engine, "ds_item.set", json!({ "index": 2, "property": "end_x", "value": "x" }));
+    assert!(matches!(error, CommandError::PropertyOutOfRange { .. }));
+}
+
+#[test]
+fn lengths_are_whole_micrometres() {
+    let mut engine = engine("quantize");
+    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "x", "value": 12.3456 }));
+    assert_eq!(engine.design().drawing_sheet().state.sheet.items[3].pos.pos.x, 12.346);
+}
+
+#[test]
+fn deleting_items_keeps_the_others_in_order() {
+    let mut engine = engine("delete");
+    let names: Vec<String> = engine.design().drawing_sheet().state.sheet.items.iter().map(|item| item.info.clone()).collect();
+    apply(&mut engine, "ds_item.delete", json!({ "indexes": [0, 2] }));
+    let left: Vec<String> = engine.design().drawing_sheet().state.sheet.items.iter().map(|item| item.info.clone()).collect();
+    let expected: Vec<String> = names.iter().enumerate().filter(|(index, _)| ![0, 2].contains(index)).map(|(_, name)| name.clone()).collect();
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn the_preview_data_changes_the_page_and_not_the_file() {
+    let mut engine = engine("preview");
+    let before = rendered(&engine);
+    apply(&mut engine, "ds_preview.set", json!({ "page": "A3", "title": "T", "comments": { "2": "second" } }));
+    let state = &engine.design().drawing_sheet().state;
+    assert_eq!((state.page.type_as_string(), state.title_block.title.as_str(), state.title_block.comments[1].as_str()), ("A3", "T", "second"));
+    assert_eq!(rendered(&engine), before);
+}
+
+#[test]
+fn the_tree_query_starts_with_the_layout_row() {
+    let engine = engine("tree");
+    let tree = engine.query("ds_items", &json!({})).unwrap();
+    assert_eq!(tree["rows"][0]["type"], "Layout");
+    assert_eq!(tree["rows"][0]["comment"], "A4");
+    assert_eq!(tree["rows"][1]["index"], 0);
+    let rows = engine.query("ds_item", &json!({ "index": 0 })).unwrap();
+    assert_eq!(rows["properties"][0]["name"], "type");
+}
+
+fn corpus(relative: &str) -> Option<String> {
+    std::fs::read_to_string(Path::new("D:/kelvin/ref/kicad").join(relative)).ok()
+}
+
+#[test]
+fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes() {
+    let files = [
+        "demos/interf_u/pagelayout_logo.kicad_wks",
+        "demos/vme-wren/cern-ohl-left.kicad_wks",
+        "qa/data/cli/basic_test/custom_ds.kicad_wks",
+        "qa/data/eeschema/netlists/issue24220/cartiglio_IPSES.kicad_wks",
+    ];
+    for relative in files {
+        let Some(text) = corpus(relative) else { continue };
+        let mut engine = Engine::open(&scratch("corpus", &text)).unwrap();
+        let expected = DrawingSheet::parse(&text).unwrap().write();
+        apply(&mut engine, "ds_settings.set", json!({ "property": "left_margin", "value": engine.design().drawing_sheet().state.sheet.left_margin }));
+        assert!(engine.save().unwrap().is_empty(), "{relative}");
+        assert_eq!(rendered(&engine), expected, "{relative}");
+    }
+}

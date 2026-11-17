@@ -120,7 +120,12 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.n.hierarchy().filter(|&sheet| !self.n.design.excluded_from_sim(sheet)).collect()
     }
 
-    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`; `None` when the reporter holds an error.
+    /// `SCH_SCREEN::Items()` with each item's index.
+    fn screen_items(&self, screen: usize) -> Vec<(usize, &'a SchItem)> {
+        self.n.design.screen(screen).items.iter().enumerate().collect()
+    }
+
+    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`.
     pub fn write_netlist(&mut self, options: u32) -> String {
         self.read_schematic_and_libraries();
         let mut out = String::new();
@@ -173,7 +178,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         let graph = &self.n.graph;
         for sheet in self.sheet_list() {
             let screen = d.sheets[sheet].screen;
-            for (index, item) in d.screen(screen).items.iter().enumerate() {
+            for (index, item) in self.screen_items(screen) {
                 let SchItem::Label(label) = item else { continue };
                 if label.kind != LabelKind::Hierarchical {
                     continue;
@@ -365,7 +370,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.directives.clear();
         for sheet in self.sheet_list() {
             let screen = d.sheets[sheet].screen;
-            for item in &d.screen(screen).items {
+            for (_, item) in self.screen_items(screen) {
                 let text = match item {
                     SchItem::Text(text) if !text.excluded_from_sim => d.field_shown_text(&unescape_string(&text.text.text), sheet),
                     SchItem::TextBox(text_box) if !text_box.excluded_from_sim => text_box_shown_text(d, text_box, sheet),

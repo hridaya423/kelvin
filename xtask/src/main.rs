@@ -1,3 +1,5 @@
+mod actions;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -16,8 +18,9 @@ fn main() -> ExitCode {
         ["roundtrip"] => roundtrip(None),
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
+        ["gen-actions"] => actions::gen_actions(),
         _ => {
-            eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc");
+            eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc | gen-actions");
             ExitCode::FAILURE
         }
     }

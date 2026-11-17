@@ -1,11 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (getBoard, loadOverrideDrawingSheet, convertLayerArg,
-// JobExportSvg, JobExportGerbers).
+// JobExportSvg, JobExportDxf, JobExportPdf, JobExportPs, JobExportGerbers).
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::jobs::{ExportPcbGerbers, ExportPcbPos, ExportPcbSvg, Job, LayerRef, PosFormat, PosSide, SvgGenMode};
+use crate::jobs::{
+    DxfGenMode, ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPos, ExportPcbPs, ExportPcbSvg, Job, JobBase, LayerRef, PcbPlot, PdfGenMode, PosFormat,
+    PosSide, PsGenMode, SvgGenMode,
+};
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
@@ -28,6 +31,9 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
         Job::ExportPcbSvg(job) => job_export_svg(job, &mut reporter),
+        Job::ExportPcbDxf(job) => job_export_dxf(job, &mut reporter),
+        Job::ExportPcbPdf(job) => job_export_pdf(job, &mut reporter),
+        Job::ExportPcbPs(job) => job_export_ps(job, &mut reporter),
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format == PosFormat::Gerber => job_export_pos_gerber(job, &mut reporter),
         _ => return None,
@@ -196,38 +202,121 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
 
 const ERR_ARGS: i32 = 1;
 
+/// The layer arguments of a plot job: its layer list and its common layers.
+fn job_plot_layers(plot: &PcbPlot, board: &Board, reporter: &mut Reporter) -> (Vec<PcbLayerId>, Vec<PcbLayerId>) {
+    let mut plot_layer_sequence = resolve_layer_refs(&plot.plot_layer_sequence);
+    let mut plot_on_all_layers_sequence = resolve_layer_refs(&plot.plot_on_all_layers_sequence);
+    if let Some(arg_layers) = &plot.arg_layers {
+        plot_layer_sequence = convert_layer_arg(arg_layers, board, reporter);
+    }
+    if let Some(arg_common) = &plot.arg_common_layers {
+        plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
+    }
+    (plot_layer_sequence, plot_on_all_layers_sequence)
+}
+
+/// The output path of a plot job: a single file defaults to the board name with `ext`.
+fn job_plot_output_path(base: &JobBase, loaded: &mut LoadedBoard, drawing_sheet: &str, single: bool, ext: &str, reporter: &mut Reporter) -> PathBuf {
+    let mut base = base.clone();
+    if single && base.output_path.is_empty() {
+        base.working_output_path = format!("{}.{ext}", loaded.file.name());
+    }
+    loaded.load_override_drawing_sheet(drawing_sheet, reporter);
+    full_output_path(&base)
+}
+
+fn no_layers(reporter: &mut Reporter) -> i32 {
+    reporter.report("At least one layer must be specified
+", Severity::Error);
+    ERR_ARGS
+}
+
+fn output_directory_failed(reporter: &mut Reporter) -> i32 {
+    reporter.report("Failed to create output directory
+", Severity::Error);
+    ERR_INVALID_OUTPUT_CONFLICT
+}
+
 /// `JobExportSvg`.
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let single = job.gen_mode == SvgGenMode::Single;
-    let mut base = job.base.clone();
-    if single && base.output_path.is_empty() {
-        base.working_output_path = format!("{}.svg", loaded.file.name());
-    }
-    loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
-    let out_path = full_output_path(&base);
+    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "svg", reporter);
     if !ensure_path_exists(&out_path, single) {
-        reporter.report("Failed to create output directory
-", Severity::Error);
-        return ERR_INVALID_OUTPUT_CONFLICT;
+        return output_directory_failed(reporter);
     }
-    let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
-    let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
-    if let Some(arg_layers) = &job.plot.arg_layers {
-        plot_layer_sequence = convert_layer_arg(arg_layers, &loaded.board, reporter);
-    }
-    if let Some(arg_common) = &job.plot.arg_common_layers {
-        plot_on_all_layers_sequence = convert_layer_arg(arg_common, &loaded.board, reporter);
-    }
-    if plot_layer_sequence.is_empty() {
-        reporter.report("At least one layer must be specified
-", Severity::Error);
-        return ERR_ARGS;
+    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
+    if layers.is_empty() {
+        return no_layers(reporter);
     }
     let mut plot_opts = PlotParams::default();
-    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &plot_layer_sequence, &plot_on_all_layers_sequence, reporter);
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
-    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &plot_layer_sequence, &plot_on_all_layers_sequence, single, &names, reporter) {
+    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `JobExportDxf`.
+fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
+    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
+    if layers.is_empty() {
+        return no_layers(reporter);
+    }
+    let single = job.gen_mode == DxfGenMode::Single;
+    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "dxf", reporter);
+    if !ensure_path_exists(&out_path, single) {
+        return output_directory_failed(reporter);
+    }
+    let mut plot_opts = PlotParams::default();
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Dxf(job), &layers, &common_layers, reporter);
+    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `JobExportPdf`.
+fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
+    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
+    let plot_all_layers_one_file = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
+    if layers.is_empty() {
+        return no_layers(reporter);
+    }
+    let output_is_single = plot_all_layers_one_file || job.pdf_single;
+    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, output_is_single, "pdf", reporter);
+    let mut plot_opts = PlotParams::default();
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Pdf(job), &layers, &common_layers, reporter);
+    if !ensure_path_exists(&out_path, output_is_single) {
+        return output_directory_failed(reporter);
+    }
+    let names = if plot_all_layers_one_file { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, output_is_single, &names, reporter) {
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `JobExportPs`.
+fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
+    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
+    if layers.is_empty() {
+        return no_layers(reporter);
+    }
+    let single = job.gen_mode == PsGenMode::Single;
+    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "ps", reporter);
+    if !ensure_path_exists(&out_path, single) {
+        return output_directory_failed(reporter);
+    }
+    let mut plot_opts = PlotParams::default();
+    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Ps(job), &layers, &common_layers, reporter);
+    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
         return ERR_UNKNOWN;
     }
     OK

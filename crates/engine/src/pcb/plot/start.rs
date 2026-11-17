@@ -1,9 +1,10 @@
-// Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (initializePlotter, StartPlotBoard).
+// Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (initializePlotter, plotPdfBackground, StartPlotBoard,
+// setupPlotterNewPDFPage).
 
 use std::path::Path;
 
 use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
-use crate::geom::V2D;
+use crate::geom::{V2, V2D};
 use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::units::{mm_to_iu, IU_PER_MILS};
@@ -11,8 +12,8 @@ use crate::plot::dxf::{DxfPlotter, DxfUnits};
 use crate::plot::gerber::GerberPlotter;
 use crate::plot::pdf::PdfPlotter;
 use crate::plot::drawing_sheet::plot_drawing_sheet;
-use crate::plot::plotter::{PageSettings, Plotter};
-use crate::plot::ps::PsPlotter;
+use crate::plot::plotter::{FillT, PageSettings, Plotter};
+use crate::plot::ps::{ctime, PsPlotter};
 use crate::plot::render_settings::RenderSettings;
 use crate::plot::svg::SvgPlotter;
 use crate::plot::PlotFormat;
@@ -108,6 +109,44 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
     plot_drawing_sheet(plotter, ctx.drawing_sheet, &items, &color);
 }
 
+/// `plotPdfBackground`.
+pub fn plot_pdf_background(plotter: &mut dyn Plotter, opts: &PlotParams) {
+    let base = plotter.base();
+    let plot_offset = base.plot_offset;
+    let page_size_iu = V2::new((IU_PER_MILS * base.page_info.size_mils.x) as i32, (IU_PER_MILS * base.page_info.size_mils.y) as i32);
+    if base.color_mode && opts.pdf_background_color != Color4d::UNSPECIFIED {
+        plotter.set_color(&opts.pdf_background_color);
+        plotter.rect(plot_offset, plot_offset + page_size_iu, FillT::FilledShape, 1, 0);
+    }
+}
+
+/// `setupPlotterNewPDFPage`.
+pub fn setup_plotter_new_pdf_page(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &mut PlotParams, layer_name: &str, page: &PlotPage) {
+    plot_pdf_background(plotter.p(), opts);
+    plotter.p().base_mut().render_settings.layer_name = layer_name.to_string();
+    if opts.plot_drawing_sheet {
+        let (old_mirror, old_auto_scale, old_scale) = (opts.mirror, opts.auto_scale, opts.scale);
+        let revert_ops = old_mirror || old_auto_scale || old_scale != 1.0;
+        if revert_ops {
+            opts.mirror = false;
+            opts.scale = 1.0;
+            opts.auto_scale = false;
+            initialize_plotter(plotter, ctx, opts);
+        }
+        plot_board_drawing_sheet(plotter.p(), ctx, page);
+        if revert_ops {
+            opts.mirror = old_mirror;
+            opts.scale = old_scale;
+            opts.auto_scale = old_auto_scale;
+            initialize_plotter(plotter, ctx, opts);
+        }
+    }
+}
+
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
 /// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
 /// `None` for HPGL, which KiCad 10 no longer plots.
 pub fn start_plot_board(
@@ -123,10 +162,21 @@ pub fn start_plot_board(
         PlotFormat::Dxf => {
             let mut dxf = DxfPlotter::new();
             dxf.set_units(if opts.dxf_units_inch { DxfUnits::Inch } else { DxfUnits::Mm });
+            dxf.layers_to_export = opts.layers_to_export.iter().map(|(layer, name)| (layer.0, name.clone())).collect();
             AnyPlotter::Dxf(dxf)
         }
-        PlotFormat::Post => AnyPlotter::Ps(PsPlotter::new()),
-        PlotFormat::Pdf => AnyPlotter::Pdf(PdfPlotter::new()),
+        PlotFormat::Post => {
+            let mut ps = PsPlotter::new();
+            ps.plot_scale_adj_x = opts.fine_scale_adjust_x;
+            ps.plot_scale_adj_y = opts.fine_scale_adjust_y;
+            ps.creation_date = ctime(unix_seconds());
+            AnyPlotter::Ps(ps)
+        }
+        PlotFormat::Pdf => {
+            let mut pdf = PdfPlotter::new();
+            pdf.creation_date = format!("D:{:04}:{:02}:{:02}:{:02}:{:02}:{:02}", date.year, date.month, date.day, date.hour, date.minute, date.second);
+            AnyPlotter::Pdf(pdf)
+        }
         PlotFormat::Gerber => AnyPlotter::Gerber(gerber_plotter(date)),
         PlotFormat::Svg => {
             let mut svg = SvgPlotter::new();
@@ -159,9 +209,14 @@ pub fn start_plot_board(
         add_gerber_x2_attribute(gerber, ctx.board, ctx.board_path, layer, !use_x2_mode, date);
     }
     match &mut plotter.plotter {
-        AnyPlotter::Pdf(_) => todo!("PDF_PLOTTER::StartPlot( aPageNumber, aPageName ) and plotPdfBackground"),
-        _ => plotter.p().start_plot(page.page_name),
-    };
+        AnyPlotter::Pdf(pdf) => {
+            pdf.start_plot_named(page.page_number, page.page_name);
+            plot_pdf_background(pdf, opts);
+        }
+        _ => {
+            plotter.p().start_plot(page.page_name);
+        }
+    }
     if opts.plot_drawing_sheet {
         plot_board_drawing_sheet(plotter.p(), ctx, page);
         if opts.mirror || opts.scale != 1.0 || opts.auto_scale {

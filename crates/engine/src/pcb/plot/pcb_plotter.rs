@@ -19,12 +19,12 @@ use crate::settings::color_settings::ColorSettings;
 use crate::settings::pcbnew_settings::new_pcbnew_settings;
 use crate::settings::settings_manager::SettingsManager;
 
-use super::brditems::BoardPlotter;
+use super::brditems::{AnyPlotter, BoardPlotter};
 use super::jobs::LoadedBoard;
 use super::layers::{plot_board_layers, plot_interactive_layer};
 use super::params::{DxfOutlineMode, PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 use super::pcbplot::build_plot_file_name;
-use super::start::{start_plot_board, PlotPage};
+use super::start::{setup_plotter_new_pdf_page, start_plot_board, PlotPage};
 
 /// The `JOB_EXPORT_PCB_PLOT` subclasses that `PlotJobToPlotOpts` reads.
 pub enum PlotJob<'j> {
@@ -314,6 +314,7 @@ fn plot_layers(
             page_num += 1;
             continue;
         };
+        out.p().base_mut().layer = layer.0;
         let resolver = |token: &mut String| board_resolve(board, token, 0);
         out.p().set_title(&expand_text_vars(&board.title_block.title, Some(&resolver), ExpandFlags::default(), 0));
         if plot_opts.pdf_metadata {
@@ -329,7 +330,22 @@ fn plot_layers(
         plot_board_layers(out, &ctx, &plot_sequence, plot_opts);
         plot_interactive_layer(out, &ctx, plot_opts);
         if format == PlotFormat::Pdf && plot_opts.pdf_single && page_num != final_page_count {
-            todo!("PDF_PLOTTER::ClosePage, StartPage and setupPlotterNewPDFPage");
+            let page_number = (page_num + 1).to_string();
+            let mut next_i = i + 1;
+            let mut next_layer = layers_to_plot[next_i];
+            while copper_layer_should_be_skipped(next_layer) && next_i < layers_to_plot.len() - 1 {
+                next_i += 1;
+                next_layer = layers_to_plot[next_i];
+            }
+            layer_name = board.layer_name(next_layer);
+            let page_name = layer_name.clone();
+            let sheet_name = layer_name.clone();
+            if let AnyPlotter::Pdf(pdf) = &mut out.plotter {
+                pdf.close_page();
+                pdf.start_page(&page_number, &page_name, "", "");
+            }
+            let page = PlotPage { sheet_name: &sheet_name, sheet_path: &sheet_path, page_name: &page_name, page_number: &page_number, page_count: final_page_count };
+            setup_plotter_new_pdf_page(out, &ctx, plot_opts, &layer_name, &page);
         }
         if separate_files || i == all_layers_to_plot.len() - 1 || page_num == final_page_count {
             let mut done = plotter.take().expect("the plotter is open");

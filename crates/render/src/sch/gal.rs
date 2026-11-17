@@ -1,12 +1,14 @@
 // Port of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp: the drawing calls that the schematic painter makes, as scene shapes.
 
+use std::sync::Arc;
+
 use kelvin_engine::font::{self, Glyph};
 use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::geometry_utils::get_arc_to_segment_count;
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::settings::color4d::Color4d;
 
-use crate::scene::Shape;
+use crate::scene::{Image, Shape};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prim {
@@ -68,6 +70,10 @@ impl<'a> Gal<'a> {
     fn fill(&mut self, shape: Shape) {
         let color = self.fill_color.clone();
         self.push(color, shape);
+    }
+
+    pub fn draw_bitmap(&mut self, min: V2D, max: V2D, image: Image) {
+        self.out.push(Prim { layer: self.layer, item: self.item, color: [1.0; 4], shape: Shape::Image { min: round(min), max: round(max), image: Arc::new(image) } });
     }
 
     pub fn draw_line(&mut self, a: V2D, b: V2D) {

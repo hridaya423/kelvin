@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
@@ -58,6 +59,23 @@ pub enum Shape {
     ChamferRect { center: V2, size: V2, chamfer: i32, corners: Corners, radius: i32, rotation: f64 },
     Polygon { outline: Vec<V2>, holes: Vec<Vec<V2>> },
     Polyline { points: Vec<V2>, width: i32 },
+    Image { min: V2, max: V2, image: Arc<Image> },
+}
+
+/// Straight-alpha RGBA pixels, rows from the top. A layer that holds images takes its colour from them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PlacedImage {
+    pub(crate) handle: u32,
+    pub(crate) min: V2,
+    pub(crate) max: V2,
+    pub(crate) image: Arc<Image>,
 }
 
 pub struct Scene {
@@ -75,6 +93,8 @@ pub(crate) struct Layer {
     pub(crate) style: LayerStyle,
     pub(crate) prims: Pool<GpuPrim>,
     pub(crate) tris: Pool<GpuTri>,
+    pub(crate) images: Vec<PlacedImage>,
+    pub(crate) images_dirty: bool,
 }
 
 #[derive(Clone)]
@@ -99,7 +119,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default() });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: false });
         LayerId(self.layers.len() as u32 - 1)
     }
 
@@ -136,8 +156,20 @@ impl Scene {
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
         self.slots[id as usize] = Slot { layer: layer.0, prims, tris };
+        self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
         Handle(id)
+    }
+
+    fn place_image(&mut self, layer: u32, id: u32, shape: Option<&Shape>) {
+        let target = &mut self.layers[layer as usize];
+        let before = target.images.len();
+        target.images.retain(|placed| placed.handle != id);
+        target.images_dirty |= target.images.len() != before;
+        if let Some(Shape::Image { min, max, image }) = shape {
+            target.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
+            target.images_dirty = true;
+        }
     }
 
     pub fn replace(&mut self, handle: Handle, shape: &Shape) {
@@ -147,6 +179,7 @@ impl Scene {
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
         self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris };
+        self.place_image(slot.layer, handle.0, Some(shape));
     }
 
     pub fn remove(&mut self, handle: Handle) {
@@ -154,6 +187,7 @@ impl Scene {
         let target = &mut self.layers[slot.layer as usize];
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
+        self.place_image(slot.layer, handle.0, None);
         self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
         self.write_emphasis(handle.0, Emphasis::Normal);
         self.free_slots.push(handle.0);

@@ -9,7 +9,7 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::*;
 
-use crate::scene::{Handle, LayerId, LayerStyle, Scene};
+use crate::scene::{Handle, LayerId, LayerStyle, Scene, Shape};
 
 use super::context::SheetContext;
 use super::dangling::Dangling;
@@ -113,7 +113,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
 
     let background = settings.background();
     let mut scene = Scene::new([background.r as f32, background.g as f32, background.b as f32]);
-    let mut layer_of: HashMap<(i32, [u32; 4]), LayerId> = HashMap::new();
+    let mut layer_of: HashMap<(i32, [u32; 4], bool), LayerId> = HashMap::new();
     let mut by_layer: HashMap<i32, Vec<usize>> = HashMap::new();
     for (k, prim) in prims.iter().enumerate() {
         by_layer.entry(prim.layer).or_default().push(k);
@@ -124,7 +124,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         let Some(indices) = by_layer.get(&view_layer) else { continue };
         for &k in indices {
             let prim = &prims[k];
-            let key = (view_layer, prim.color.map(f32::to_bits));
+            let key = (view_layer, prim.color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
             let layer = *layer_of.entry(key).or_insert_with(|| {
                 scene.add_layer(LayerStyle { color: [prim.color[0], prim.color[1], prim.color[2]], opacity: prim.color[3], visible: true })
             });
@@ -171,6 +171,7 @@ impl Painter<'_> {
             SchItem::Sheet(_) => SHEET_LAYERS.to_vec(),
             SchItem::TextBox(text_box) => text_box_view_layers(text_box, LAYER_NOTES),
             SchItem::Table(_) => TABLE_LAYERS.to_vec(),
+            SchItem::Bitmap(_) => vec![LAYER_DRAW_BITMAPS, LAYER_SELECTION_SHADOWS],
             _ => Vec::new(),
         }
     }
@@ -187,6 +188,7 @@ impl Painter<'_> {
             SchItem::Sheet(sheet) => self.draw_sheet(out, index, sheet, layer),
             SchItem::TextBox(text_box) => self.draw_text_box(out, index, text_box, Owner::Page, LAYER_NOTES, layer, false, false),
             SchItem::Table(table) => self.draw_table(out, index, table, layer),
+            SchItem::Bitmap(bitmap) => self.draw_bitmap(out, index, bitmap, layer),
             SchItem::RuleArea(area) => self.draw_shape(out, index, &area.polyline, item.uuid(), LAYER_RULE_AREAS, layer, false),
             _ => {}
         }

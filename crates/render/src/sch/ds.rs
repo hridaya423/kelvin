@@ -77,7 +77,7 @@ impl Painter<'_> {
                     gal.line_width = f64::from(text_item.attributes.stroke_width);
                     gal.draw_glyphs(&glyphs);
                 }
-                DrawItem::Bitmap(_) => {}
+                DrawItem::Bitmap(bitmap) => self.draw_drawing_sheet_bitmap(&mut gal, bitmap),
             }
         }
         if self.settings.show_page_limits {

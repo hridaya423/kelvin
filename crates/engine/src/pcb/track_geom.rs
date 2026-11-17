@@ -172,9 +172,9 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::GetZoneLayerOverride`: the file holds only forced-flashed layers.
+    /// `PCB_VIA::GetZoneLayerOverride`.
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {
-        if self.flashed_layers.contains(layer) { ZoneLayerOverride::ForceFlashed } else { ZoneLayerOverride::None }
+        self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
     }
 
     /// `PCB_VIA::GetDrillValue`. An unset drill takes KiCad's default net class drill, because the project's net classes are not read.

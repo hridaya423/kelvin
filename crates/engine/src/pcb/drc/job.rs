@@ -14,6 +14,7 @@ use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 use crate::sch::hierarchy::{load_schematic, LoadError};
 use crate::sch::SchError;
+use crate::sexpr::{ParseError, ParseErrorKind};
 
 use super::super::board::Board;
 use super::super::component_class::{combined_component_classes, ComponentClassSettings};
@@ -93,7 +94,14 @@ fn schematic_load_error(error: &LoadError) -> String {
         LoadError::Parse { error: SchError::FutureFormat { version, generator_version }, .. } => {
             future_format_text(&version.to_string(), generator_version)
         }
-        LoadError::Parse { file, error } => format!("{} in '{}'.", dsn_problem(&error.to_string()), file.display()),
+        LoadError::Parse { file, error: SchError::Syntax(ParseError { offset, kind: ParseErrorKind::NoRootList }) } => {
+            let text = fs::read(file).unwrap_or_default();
+            let before = &text[..*offset];
+            let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
+            let column = offset - before.iter().rposition(|&byte| byte == b'\n').map_or(0, |newline| newline + 1) + 1;
+            format!("Expecting ''('' in '{}', line {line}, offset {column}.", file.display())
+        }
+        LoadError::Parse { file, error } =>format!("{} in '{}'.", dsn_problem(&error.to_string()), file.display()),
         LoadError::Io { error, .. } => error.to_string(),
     }
 }

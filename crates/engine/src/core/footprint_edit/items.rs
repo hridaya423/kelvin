@@ -140,7 +140,7 @@ pub(in super::super) const ITEM_DUPLICATE: CommandDef = CommandDef {
         ArgDef::new("increment", ArgKind::Bool, "Number the copied pads, as Duplicate and Increment does.").default("false"),
         ArgDef::new("last_pad_number", ArgKind::Text, "The pad tool's last pad number.").default("\"1\""),
     ],
-    kicad_actions: &["common.Interactive.duplicate", "common.Interactive.duplicateIncrement"],
+    kicad_actions: &["common.Interactive.duplicate", "pcbnew.InteractiveEdit.duplicateIncrementPads"],
     run: item_duplicate,
 };
 

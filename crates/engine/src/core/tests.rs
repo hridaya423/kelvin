@@ -69,7 +69,7 @@ fn arguments_parse_once_and_errors_name_the_argument() {
 
     let items = find_query("items").unwrap().args;
     assert!(Args::parse(items, &json!({ "document": "t.kicad_sch", "kind": "wire", "box": [0, 0, 10, 10] })).is_ok());
-    assert!(matches!(Args::parse(items, &json!({ "document": "x", "kind": "pad" })), Err(CommandError::Argument { name, .. }) if name == "kind"));
+    assert!(matches!(Args::parse(items, &json!({ "document": "x", "kind": "pads" })), Err(CommandError::Argument { name, .. }) if name == "kind"));
     assert!(matches!(Args::parse(items, &json!({ "document": "x", "box": [0, 0, 10] })), Err(CommandError::Argument { name, .. }) if name == "box"));
 }
 

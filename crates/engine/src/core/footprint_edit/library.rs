@@ -88,8 +88,9 @@ pub(in super::super) const DUPLICATE: CommandDef = CommandDef {
     title: "Duplicate footprint",
     description: "Copies a library footprint into the same library under the first free name of Name_1, Name_2 and so \
                   on, as KiCad's Duplicate Footprint does, and opens the copy. The copy keeps the uuids of its \
-                  original, as KiCad's copy does; the value follows the name when it was the old name. An open \
-                  document is copied with its unsaved changes.",
+                  original, as KiCad's copy does, so a child uuid of both documents is ambiguous until one of them \
+                  closes. The value follows the name when it was the old name. An open document stays open and is \
+                  copied with its unsaved changes.",
     args: &[ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required()],
     kicad_actions: &["pcbnew.ModuleEditor.duplicateFootprint"],
     run: duplicate,
@@ -394,10 +395,6 @@ fn duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         index += 1;
     }
     retarget(&mut footprint, &nickname, &name, &new_name);
-    if let Some(doc) = source {
-        let id = commit.design().footprint(doc).uuid;
-        commit.remove(doc, id)?;
-    }
     open_new(commit, &nickname, &dir, &new_name, footprint)?;
     Ok(())
 }

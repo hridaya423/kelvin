@@ -20,8 +20,10 @@ for directory, _, files in os.walk(SOURCE_ROOT):
 boards.sort()
 
 for board_path in boards:
-    relative = os.path.relpath(board_path, SOURCE_ROOT)
-    stem = relative.replace(os.sep, "__")[: -len(".kicad_pcb")].replace(" ", "_")
+    relative = os.path.relpath(board_path, SOURCE_ROOT).replace(os.sep, "/")
+    if len(sys.argv) > 4 and relative not in sys.argv[4:]:
+        continue
+    stem = relative.replace("/", "__")[: -len(".kicad_pcb")].replace(" ", "_")
     dsn_path = os.path.join(OUT_DIR, stem + ".dsn")
     if os.path.exists(dsn_path):
         continue

@@ -219,7 +219,8 @@ impl<'a> Lexer<'a> {
             } else if self.cur_text == "string_quote" {
                 T::STRING_QUOTE
             } else {
-                T::lookup(&self.cur_text).unwrap_or(T::SYMBOL)
+                // KiCad's formatter writes `(PN ...)` but its keyword table only holds `pn`; its own reader rejects its own output.
+                T::lookup(if self.cur_text == "PN" { "pn" } else { &self.cur_text }).unwrap_or(T::SYMBOL)
             };
         }
 

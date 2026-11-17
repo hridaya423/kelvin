@@ -3,6 +3,7 @@
 use super::model::{format_elem, Keepout, Point, Rule, ShapeDescriptor, UnitRes, Window};
 use super::out::{g6, Out};
 use super::tokens::T;
+use std::cmp::Ordering;
 
 /// A `(shape ...)` or `(outline ...)` element; `kind` is `T::shape` or `T::outline`.
 #[derive(Debug, Clone, PartialEq)]
@@ -257,5 +258,87 @@ impl Library {
 
     pub fn find_padstack(&self, padstack_id: &str) -> Option<&Padstack> {
         self.padstacks.iter().find(|padstack| padstack.padstack_id == padstack_id)
+    }
+
+    pub fn append_image(&mut self, image: Image) {
+        self.images.push(image);
+    }
+
+    pub fn append_via(&mut self, via: Padstack) {
+        self.vias.push(via);
+    }
+
+    pub fn append_padstack(&mut self, padstack: Padstack) {
+        self.padstacks.push(padstack);
+    }
+
+    /// Port of LIBRARY::FindIMAGE: when no image matches, numbers `image.duplicated` among images that share its id.
+    pub fn find_image(&self, image: &mut Image) -> Option<usize> {
+        let hash = image.hash();
+        if let Some(index) = self.images.iter().position(|other| other.hash() == hash) {
+            return Some(index);
+        }
+
+        let mut dups = 1;
+        for other in &self.images {
+            if other.image_id == image.image_id {
+                image.duplicated = dups;
+                dups += 1;
+            }
+        }
+        None
+    }
+
+    /// Port of LIBRARY::LookupIMAGE: the index of the image that is registered for `image`.
+    pub fn lookup_image(&mut self, mut image: Image) -> usize {
+        match self.find_image(&mut image) {
+            Some(index) => index,
+            None => {
+                self.images.push(image);
+                self.images.len() - 1
+            }
+        }
+    }
+
+    pub fn find_via(&self, via: &Padstack) -> Option<usize> {
+        self.vias.iter().position(|other| Padstack::compare(via, other) == Ordering::Equal)
+    }
+
+    /// Port of LIBRARY::LookupVia: the index of the via padstack that is registered for `via`.
+    pub fn lookup_via(&mut self, via: Padstack) -> usize {
+        match self.find_via(&via) {
+            Some(index) => index,
+            None => {
+                self.vias.push(via);
+                self.vias.len() - 1
+            }
+        }
+    }
+}
+
+/// Port of ELEM::makeHash: the contents as text, without whitespace, brackets, and quotes.
+fn make_hash(write: impl FnOnce(&mut Out)) -> String {
+    let mut out = Out::new('"');
+    write(&mut out);
+    out.finish().chars().filter(|c| !c.is_ascii_whitespace() && *c != '\x0b' && !matches!(c, '(' | ')' | '"')).collect()
+}
+
+impl Image {
+    pub fn hash(&self) -> String {
+        make_hash(|out| self.format_contents(out, 0))
+    }
+
+    pub fn compare(lhs: &Image, rhs: &Image) -> Ordering {
+        lhs.hash().cmp(&rhs.hash())
+    }
+}
+
+impl Padstack {
+    pub fn hash(&self) -> String {
+        make_hash(|out| self.format_contents(out, 0))
+    }
+
+    pub fn compare(lhs: &Padstack, rhs: &Padstack) -> Ordering {
+        lhs.hash().cmp(&rhs.hash()).then_with(|| lhs.padstack_id.cmp(&rhs.padstack_id))
     }
 }

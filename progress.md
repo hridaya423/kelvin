@@ -46,13 +46,14 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - DRC engine merged (`engine::pcb::drc`, `kelvin pcb drc`): the rule engine, the rule expressions on the property table, the report writers, and the first providers. `cargo xtask drc-compare` against `kicad-cli pcb drc` on 300 boards: 300 equal, 0 different; 18 marker types with KiCad's counts (for example `unconnected_items` 1931, `drill_out_of_range` 1247, `via_dangling` 1175, `track_width` 1090). 300 boards take 381 s. Tests on `dev` after the merge: 757 passed, 0 failed.
 - Properties slice 2 merged: `item.set` and `item.properties` on the property table; incomplete getters and setters fell from 216 to 26. Evidence from the stream: `properties-check` 375 registrations, 0 missing, 0 extra; schematic sweep over 422 files (3,694,887 reads, 2,831,665 sets) and board sweep over 299 files (4,551,542 reads, 2,864,268 sets) with 0 errors and 0 byte differences. Tests on `dev` after the merge: 759 passed, 0 failed.
 - Parity ledger merged: 228 of 2,299 rows done (9.9 %), 561 partial, 821 in progress, 689 not started (`docs/parity.md`).
+- pcb-io-2 merged: `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different (outline-font render caches), 0 errors; `drc-compare` 301 equal, 0 different, 6 without an oracle. Tests on `dev` after the merge: 761 passed, 0 failed.
 - Oracle store complete: KiCad's expected DRC results for 301 of 307 corpus boards and ERC results for 422 of 424 schematics are in `D:/kelvin/oracle`. KiCad itself fails on the other 8 files.
 
 ## Running
 
-State at 19:20 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 19:40 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive at 19:20, twenty: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2, drc-clearance, drc-misc, zones, router-board, library, cli-jobs, import-eagle, import-altium, 3d-model, sim. Waiting for a slot: three importer streams, ipc-api, font-hinting, vcs; the UI streams of `docs/briefs/ui.md` wait for the merge of app-wire's slice 1; the streams of `docs/briefs/wave6.md` wait for their inputs.
+- Alive at 19:40, thirty: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2, drc-clearance, drc-misc, zones, router-board, library, cli-jobs, import-eagle, import-altium, import-misc, import-easyeda, import-cadstar-pads, 3d-model, sim, ipc-api, font-hinting, vcs, text-vars, variants, kicad-10-router-logs, drc-rule-editor. Waiting: the UI streams of `docs/briefs/ui.md` and sch-scene-2 for app-wire's slice 1 on `dev`; sync for pcb-edit and sch-edit; generators for router-board; cleanup for the end of the board streams.
 
 ## Known gaps
 

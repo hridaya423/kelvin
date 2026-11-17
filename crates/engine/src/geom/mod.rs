@@ -1,3 +1,5 @@
+pub mod clipper;
+
 use std::ops::{Add, Neg, Sub};
 
 /// A point or a vector in KiCad internal units: 1 nm on a board, 100 nm in a schematic.

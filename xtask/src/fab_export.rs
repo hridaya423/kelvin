@@ -377,6 +377,70 @@ fn compare_archives(
     left.iter().zip(&right).find_map(|((entry, a), (_, b))| compare_file(&format!("{name}/{entry}"), a, b, paths))
 }
 
+/// An element of an indented XML text: its lines up to its first child, its children, and its closing line.
+struct XmlBlock<'a> {
+    head: &'a str,
+    children: Vec<XmlBlock<'a>>,
+    tail: Option<&'a str>,
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+fn parse_blocks<'a>(lines: &[&'a str], at: &mut usize, indent: usize) -> Vec<XmlBlock<'a>> {
+    let mut blocks = Vec::new();
+    while *at < lines.len() && indent_of(lines[*at]) == indent && !lines[*at].trim_start().starts_with("</") {
+        let head = lines[*at];
+        *at += 1;
+        let children = parse_blocks(lines, at, indent + 2);
+        let tail = (*at < lines.len() && indent_of(lines[*at]) == indent && lines[*at].trim_start().starts_with("</")).then(|| {
+            *at += 1;
+            lines[*at - 1]
+        });
+        blocks.push(XmlBlock { head, children, tail });
+    }
+    blocks
+}
+
+fn write_blocks(blocks: &[XmlBlock], out: &mut String) {
+    for block in blocks {
+        out.push_str(block.head);
+        out.push('\n');
+        let sorted = ["<Set", "<LayerFeature", "<Avl ", "<LogisticHeader"].iter().any(|tag| block.head.trim_start().starts_with(tag));
+        if sorted {
+            let mut texts: Vec<String> = block.children.iter().map(|child| {
+                let mut text = String::new();
+                write_blocks(std::slice::from_ref(child), &mut text);
+                text
+            }).collect();
+            texts.sort();
+            texts.iter().for_each(|text| out.push_str(text));
+        } else {
+            write_blocks(&block.children, out);
+        }
+        if let Some(tail) = block.tail {
+            out.push_str(tail);
+            out.push('\n');
+        }
+    }
+}
+
+/// KiCad's IPC-2581 writer orders the pads of a net, the sets of a layer, the AVL items and the vendors by heap
+/// address. This sorts the children of those elements, so that only their content counts.
+fn canonical_ipc2581(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 1;
+    let blocks = parse_blocks(&lines, &mut at, 0);
+    let mut out = format!("{}\n", lines[0]);
+    write_blocks(&blocks, &mut out);
+    for line in &lines[at..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// Line ends become LF; dates, the tool version and the private paths become placeholders.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
@@ -384,6 +448,9 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         text = replace_path(&text, &path.to_string_lossy());
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    if text.starts_with("<?xml") && text.contains("\n<IPC-2581 ") {
+        text = canonical_ipc2581(&text);
+    }
     let gencad = text.starts_with("$HEADER\nGENCAD");
     text = text
         .split_inclusive('\n')

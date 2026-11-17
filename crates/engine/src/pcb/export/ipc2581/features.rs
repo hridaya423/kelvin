@@ -58,7 +58,7 @@ impl Ipc2581Writer<'_> {
         let board = self.board;
         let layers = board.enabled_layers.seq();
         let mut elements: BTreeMap<PcbLayerId, BTreeMap<i32, Vec<Feature>>> = BTreeMap::new();
-        let mut push = |layer: PcbLayerId, net: i32, feature: Feature| elements.entry(layer).or_default().entry(net).or_default().push(feature);
+        let mut push = |layer: PcbLayerId, net: i32, feature: Feature| elements.entry(layer).or_default().entry(net.max(0)).or_default().push(feature);
         for (index, track) in board.tracks.iter().enumerate() {
             match track {
                 BoardTrack::Via(via) => {

@@ -291,7 +291,7 @@ impl Ipc2581Writer<'_> {
                 let pin = self.append_node(package, "Pin");
                 self.add_attribute(pin, "number", &pin_name);
                 let component_ref = self.gen_string(fp.reference(), Some("CMP"));
-                self.net_pin_dict.entry(pad.net).or_default().push((component_ref, pin_name.clone()));
+                self.net_pin_dict.entry(pad.net.max(0)).or_default().push((component_ref, pin_name.clone()));
                 let electrical = if pad.attribute == PadAttrib::Npth {
                     "MECHANICAL"
                 } else if pad.is_on_copper_layer() {

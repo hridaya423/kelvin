@@ -15,7 +15,6 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, RECT_CHAMFER_BOTTOM_LEFT, RECT_CHAMFER_BOTTOM_RIGHT, RECT_CHAMFER_TOP_LEFT, RECT_CHAMFER_TOP_RIGHT};
 use crate::pcb::padstack::{DrillShape, PadShape};
 use crate::pcb::shape::{FillType, LineStyle, PolySet, Shape, ShapeType, ARC_HIGH_DEF};
-use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::text::{EdaText, Text};
 use crate::pcb::text_polygons::{attributes, text_to_poly_set};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_90};
@@ -25,19 +24,18 @@ use super::super::hash_eda::{pad_key, shape_key, HASH_POS, REL_COORD};
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
-/// `PCB_SHAPE::GetPolyShape` as a polygon set: the first chain of each polygon is its outline, the others its holes.
+/// `PCB_SHAPE::GetPolyShape` as the parser builds it with `NewOutline`, `NewHole` and `Append`: the first chain of each
+/// polygon is its outline, the others its holes, and a closing point equal to the first one stays.
 pub(super) fn shape_poly_set(poly: &PolySet) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for polygon in poly {
-        let chains: Polygon = polygon
-            .iter()
-            .map(|chain| {
-                let mut chain = geom_chain(chain);
-                chain.set_closed(true);
-                chain
-            })
-            .collect();
-        set.add_polygon(&chains);
+        let outline = set.new_outline();
+        for (index, chain) in polygon.iter().enumerate() {
+            let hole = if index == 0 { -1 } else { set.new_hole(outline) };
+            for &point in &chain.points {
+                set.append(point, outline, hole);
+            }
+        }
     }
     set
 }

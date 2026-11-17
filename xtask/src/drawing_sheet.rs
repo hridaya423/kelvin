@@ -5,7 +5,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 use kelvin_engine::drawing_sheet::{build_draw_items, Clock, DrawItem, PageInfo, PageSizeType, ProjectVars, SheetContext, TitleBlock};
-use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::project::drawing_sheet::{DrawingSheet, DEFAULT_DRAWING_SHEET};
 use kelvin_engine::project::env_vars::stock_data_dir;
 
 const SCHEMATIC_DEFAULT_PEN_WIDTH: i32 = 1524;
@@ -113,8 +113,8 @@ fn unescape_xml(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-fn parse_svg(svg: &str, units_per_svg_unit: f64) -> SvgContent {
-    let scaled = |text: &str| (text.trim().parse::<f64>().expect("svg number") * units_per_svg_unit).round() as i64;
+fn parse_svg(svg: &str, svg_units_to_iu: f64) -> SvgContent {
+    let scaled = |text: &str| (text.trim().parse::<f64>().expect("svg number") * svg_units_to_iu).round() as i64;
     let point = |text: &str| {
         let mut parts = text.split_whitespace();
         (scaled(parts.next().expect("x")), scaled(parts.next().expect("y")))
@@ -225,7 +225,7 @@ struct Tally {
     failures: Vec<String>,
 }
 
-fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: bool, tally: &mut Tally) {
+fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: bool, tolerance: i64, tally: &mut Tally) {
     tally.pages += 1;
     if ours.bitmaps != theirs.images {
         tally.failures.push(format!("{label}: {} bitmaps, KiCad {} images", ours.bitmaps, theirs.images));
@@ -252,7 +252,7 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
         let width = (a.width - b.width).abs();
         tally.max_coordinate_difference = tally.max_coordinate_difference.max(coordinate);
         tally.max_width_difference = tally.max_width_difference.max(width);
-        if coordinate != 0 || width != 0 {
+        if coordinate > tolerance || width > tolerance {
             tally.failures.push(format!("{label}: polyline {index}: coordinate difference {coordinate}, width difference {width}: ours {:?}, KiCad {:?}", a, b));
         }
     }
@@ -368,7 +368,7 @@ pub fn compare() -> ExitCode {
             let block = if index == 0 { title_block_for(0, &spec) } else { title_block_for(index, &spec) };
             let items = build_draw_items(&sheet, &page_info(&spec), &block, &context);
             tally.items += items.len();
-            compare_page(&label, &expected(&items, SCHEMATIC_DEFAULT_PEN_WIDTH), &theirs, index == 0, &mut tally);
+            compare_page(&label, &expected(&items, SCHEMATIC_DEFAULT_PEN_WIDTH), &theirs, index == 0, 0, &mut tally);
         }
         println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", source.label, tally.pages, tally.items, tally.polylines, tally.max_coordinate_difference, tally.texts);
         for failure in tally.failures.iter().take(8) {
@@ -376,5 +376,121 @@ pub fn compare() -> ExitCode {
         }
         failed |= !tally.failures.is_empty();
     }
+    failed |= !compare_boards(&root);
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+const BOARD_DEFAULT_PEN_WIDTH: i32 = 21_200;
+const BOARD_LAYERS: [&str; 2] = ["F.Cu", "Edge.Cuts"];
+
+fn board_text(spec: &PageSpec, block: &TitleBlock) -> String {
+    let paper = match spec.user_mm {
+        Some((w, h)) => format!("(paper \"User\" {w} {h})"),
+        None => format!("(paper \"{}\"{})", spec.kind, if spec.portrait { " portrait" } else { "" }),
+    };
+    let mut text = format!("(kicad_pcb
+	(version 20260206)
+	(generator \"pcbnew\")
+	(generator_version \"10.0\")
+	(general (thickness 1.6) (legacy_teardrops no))
+	{paper}
+	(title_block
+");
+    text += &format!("		(title {})
+		(date {})
+		(rev {})
+		(company {})
+", quoted(&block.title), quoted(&block.date), quoted(&block.revision), quoted(&block.company));
+    for (i, comment) in block.comments.iter().enumerate() {
+        text += &format!("		(comment {} {})
+", i + 1, quoted(comment));
+    }
+    text += "	)
+	(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user \"F.Silkscreen\") (7 \"B.SilkS\" user \"B.Silkscreen\") (25 \"Edge.Cuts\" user))
+	(setup (pad_to_mask_clearance 0))
+	(net 0 \"\")
+)
+";
+    text
+}
+
+fn board_sheet_variants() -> Vec<(&'static str, Option<String>)> {
+    let with_layer_text = |sheet: &str| {
+        let body = sheet.trim_end().trim_end_matches(')');
+        format!("{body}(tbtext \"Layer ${{LAYER}} ${{SHEETNAME}} ${{FILENAME}} ${{PROJECTNAME}} ${{PAPER}}\" (name \"\") (pos 109 14.3))
+)
+")
+    };
+    let default = DEFAULT_DRAWING_SHEET;
+    vec![
+        ("built-in default", None),
+        ("default plus layer text", Some(with_layer_text(default))),
+        ("default pen widths plus layer text", Some(with_layer_text(&default.replace("(linewidth 0.15)(textlinewidth 0.15)", "(linewidth 0)(textlinewidth 0)")))),
+    ]
+}
+
+fn compare_boards(root: &Path) -> bool {
+    let specs = [
+        PageSpec { kind: "A4", portrait: false, user_mm: None },
+        PageSpec { kind: "A2", portrait: true, user_mm: None },
+        PageSpec { kind: "User", portrait: false, user_mm: Some((250.0, 180.0)) },
+    ];
+    let mut ok = true;
+    println!("
+{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", "board plot (nm; SVG has 100 nm steps, so 50 nm is exact)", "pages", "items", "polylines", "max diff", "texts");
+    for (variant, (name, wks)) in board_sheet_variants().into_iter().enumerate() {
+        let sheet = match &wks {
+            None => DrawingSheet::default_sheet(),
+            Some(text) => DrawingSheet::parse(text).expect("the generated drawing sheet parses"),
+        };
+        let mut tally = Tally::default();
+        for (number, spec) in specs.iter().enumerate() {
+            let work = root.join(format!("pcb-{variant}-{number}"));
+            let svg_dir = work.join("svg");
+            let label = format!("{name} {}{}", spec.kind, if spec.portrait { " portrait" } else { "" });
+            let block = title_block_for(number + 1, spec);
+            if !svg_dir.join("board-F_Cu.svg").exists() {
+                let _ = fs::remove_dir_all(&work);
+                fs::create_dir_all(&work).expect("create work directory");
+                fs::write(work.join("board.kicad_pcb"), board_text(spec, &block)).expect("write board");
+                let mut command = Command::new(kicad_cli());
+                command.args(["pcb", "export", "svg", "--mode-multi", "--layers", &BOARD_LAYERS.join(",")]);
+                if let Some(text) = &wks {
+                    fs::write(work.join("sheet.kicad_wks"), text).expect("write drawing sheet");
+                    command.arg("--drawing-sheet").arg(work.join("sheet.kicad_wks"));
+                }
+                command.arg("--output").arg(&svg_dir).arg(work.join("board.kicad_pcb"));
+                if !run_with_output(&mut command, Duration::from_secs(1800)) {
+                    tally.failures.push(format!("{label}: kicad-cli failed"));
+                    continue;
+                }
+            }
+            for (layer_index, layer) in BOARD_LAYERS.iter().enumerate() {
+                let layer_label = format!("{label} {layer}");
+                let Ok(svg) = fs::read_to_string(svg_dir.join(format!("board-{}.svg", layer.replace('.', "_")))) else {
+                    tally.failures.push(format!("{layer_label}: no SVG"));
+                    continue;
+                };
+                let mut context = SheetContext::board();
+                context.default_pen_width = BOARD_DEFAULT_PEN_WIDTH;
+                context.page_number = (layer_index + 1).to_string();
+                context.sheet_count = BOARD_LAYERS.len() as i32;
+                context.sheet_name = (*layer).into();
+                context.sheet_layer = (*layer).into();
+                context.file_name = "board.kicad_pcb".into();
+                context.kicad_version = Some(KICAD_VERSION.into());
+                context.project = ProjectVars { name: "board".into(), ..ProjectVars::default() };
+                context.clock = Clock::utc_now();
+                let items = build_draw_items(&sheet, &page_info(spec), &block, &context);
+                tally.items += items.len();
+                compare_page(&layer_label, &expected(&items, BOARD_DEFAULT_PEN_WIDTH), &parse_svg(&svg, 1e6), false, 50, &mut tally);
+            }
+        }
+        println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", name, tally.pages, tally.items, tally.polylines, tally.max_coordinate_difference, tally.texts);
+        for failure in tally.failures.iter().take(8) {
+            println!("  FAIL {failure}");
+        }
+        ok &= tally.failures.is_empty();
+    }
+    ok
 }

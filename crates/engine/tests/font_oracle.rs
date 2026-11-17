@@ -403,18 +403,32 @@ fn stroke_font_matches_kicad_schematic_svg() {
     report("stroke font, schematic svg", "x100 nm", &outcome);
 }
 
-fn parse_gerber_points(gerber: &str) -> Vec<(i64, i64)> {
-    let mut points = Vec::new();
-    let (mut x, mut y) = (0_i64, 0_i64);
+type Ring = Vec<(i64, i64)>;
+
+fn parse_gerber_rings(gerber: &str) -> Vec<Ring> {
+    let mut rings: Vec<Ring> = Vec::new();
+    let mut in_region = false;
     for line in gerber.lines() {
+        match line {
+            "G36*" => in_region = true,
+            "G37*" => in_region = false,
+            _ => {}
+        }
+        if !in_region {
+            continue;
+        }
+        let starts = line.ends_with("D02*");
         let Some(body) = line.strip_suffix("D01*").or_else(|| line.strip_suffix("D02*")) else { continue };
-        let Some(rest) = body.strip_prefix('X') else { continue };
-        let Some((x_text, y_text)) = rest.split_once('Y') else { continue };
-        x = x_text.parse().expect("gerber x");
-        y = y_text.parse().expect("gerber y");
-        points.push((x, y));
+        let Some((x_text, y_text)) = body.strip_prefix('X').and_then(|rest| rest.split_once('Y')) else { continue };
+        let point = (x_text.parse().expect("gerber x"), y_text.parse().expect("gerber y"));
+        if starts {
+            rings.push(Vec::new());
+        }
+        if let Some(ring) = rings.last_mut() {
+            ring.push(point);
+        }
     }
-    points
+    rings
 }
 
 fn outline_cases() -> Vec<Case> {
@@ -442,24 +456,47 @@ fn outline_cases() -> Vec<Case> {
     cases
 }
 
-struct OutlineStats {
-    to_ours: f64,
-    to_theirs: f64,
-    box_difference: i64,
-    ours: usize,
-    theirs: usize,
+fn point_to_segment(p: (i64, i64), a: (i64, i64), b: (i64, i64)) -> f64 {
+    let (px, py, ax, ay) = (p.0 as f64, p.1 as f64, a.0 as f64, a.1 as f64);
+    let (dx, dy) = (b.0 as f64 - ax, b.1 as f64 - ay);
+    let length_squared = dx * dx + dy * dy;
+    let t = if length_squared == 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / length_squared).clamp(0.0, 1.0) };
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
 }
 
-fn nearest(from: &[(i64, i64)], to: &[(i64, i64)]) -> f64 {
-    from.iter().map(|p| to.iter().map(|q| (((p.0 - q.0).pow(2) + (p.1 - q.1).pow(2)) as f64).sqrt()).fold(f64::MAX, f64::min)).fold(0.0, f64::max)
+fn distance_to_rings(p: (i64, i64), rings: &[Ring]) -> f64 {
+    rings
+        .iter()
+        .flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
+        .map(|(a, b)| point_to_segment(p, a, b))
+        .fold(f64::MAX, f64::min)
 }
 
-fn bounds(points: &[(i64, i64)]) -> [i64; 4] {
-    let min_x = points.iter().map(|p| p.0).min().unwrap_or(0);
-    let min_y = points.iter().map(|p| p.1).min().unwrap_or(0);
-    let max_x = points.iter().map(|p| p.0).max().unwrap_or(0);
-    let max_y = points.iter().map(|p| p.1).max().unwrap_or(0);
+fn farthest(from: &[Ring], to: &[Ring]) -> f64 {
+    from.iter().flatten().map(|&p| distance_to_rings(p, to)).fold(0.0, f64::max)
+}
+
+fn bounds(rings: &[Ring]) -> [i64; 4] {
+    let points = rings.iter().flatten();
+    let min_x = points.clone().map(|p| p.0).min().unwrap_or(0);
+    let min_y = points.clone().map(|p| p.1).min().unwrap_or(0);
+    let max_x = points.clone().map(|p| p.0).max().unwrap_or(0);
+    let max_y = points.map(|p| p.1).max().unwrap_or(0);
     [min_x, min_y, max_x, max_y]
+}
+
+fn our_rings(case: &Case, index: usize) -> Vec<Ring> {
+    let mut rings = Vec::new();
+    for glyph in item_for(case, index, 1.0).plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT) {
+        if let kelvin_engine::font::Glyph::Outline(outline) = glyph {
+            for polygon in outline.polygons {
+                for ring in std::iter::once(polygon.outline).chain(polygon.holes) {
+                    rings.push(ring.iter().map(|p| (p.x as i64, -(p.y as i64))).collect());
+                }
+            }
+        }
+    }
+    rings
 }
 
 #[test]
@@ -475,46 +512,29 @@ fn outline_font_matches_kicad_gerber() {
         return;
     }
     let gerber = fs::read_to_string(gerber_dir.join("test-F_Silkscreen.gbr")).expect("read gerber");
-    let mut by_cell: Vec<Vec<(i64, i64)>> = vec![Vec::new(); cases.len()];
-    for point in parse_gerber_points(&gerber) {
-        by_cell[cell_of(point)].push(point);
+    let mut by_cell: Vec<Vec<Ring>> = vec![Vec::new(); cases.len()];
+    for ring in parse_gerber_rings(&gerber) {
+        by_cell[cell_of(ring[0])].push(ring);
     }
     let mut worst = 0.0_f64;
     for (index, case) in cases.iter().enumerate() {
-        let mut ours: Vec<(i64, i64)> = Vec::new();
-        for glyph in item_for(case, index, 1.0).plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT) {
-            if let kelvin_engine::font::Glyph::Outline(outline) = glyph {
-                for polygon in outline.polygons {
-                    for ring in std::iter::once(polygon.outline).chain(polygon.holes) {
-                        ours.extend(ring.iter().map(|p| (p.x as i64, -(p.y as i64))));
-                    }
-                }
-            }
-        }
-        ours.sort_unstable();
-        ours.dedup();
-        let mut theirs = by_cell[index].clone();
-        theirs.sort_unstable();
-        theirs.dedup();
-        let (ob, tb) = (bounds(&ours), bounds(&theirs));
-        let stats = OutlineStats {
-            to_ours: nearest(&theirs, &ours),
-            to_theirs: nearest(&ours, &theirs),
-            box_difference: (0..4).map(|i| (ob[i] - tb[i]).abs()).max().unwrap_or(0),
-            ours: ours.len(),
-            theirs: theirs.len(),
-        };
-        worst = worst.max(stats.to_ours).max(stats.to_theirs);
+        let ours = our_rings(case, index);
+        let theirs = &by_cell[index];
+        let (ob, tb) = (bounds(&ours), bounds(theirs));
+        let kicad_to_ours = farthest(theirs, &ours);
+        let ours_to_kicad = farthest(&ours, theirs);
+        worst = worst.max(kicad_to_ours).max(ours_to_kicad);
         eprintln!(
-            "{:<18} {:<28} vertices {:>4}/{:>4}  KiCad-to-ours {:>9.0} nm  ours-to-KiCad {:>9.0} nm  extent {:>8} nm",
+            "{:<18} {:<28} rings {:>3}/{:>3}  KiCad-to-ours {:>8.0} nm  ours-to-KiCad {:>8.0} nm  edges {:?}",
             case.face,
             format!("{:?}", case.text.chars().take(24).collect::<String>()),
-            stats.ours,
-            stats.theirs,
-            stats.to_ours,
-            stats.to_theirs,
-            stats.box_difference
+            ours.len(),
+            theirs.len(),
+            kicad_to_ours,
+            ours_to_kicad,
+            [ob[0] - tb[0], ob[1] - tb[1], ob[2] - tb[2], ob[3] - tb[3]]
         );
     }
-    eprintln!("outline fonts: worst nearest-vertex distance {worst:.0} nm");
+    eprintln!("outline fonts: worst boundary distance {worst:.0} nm");
+    assert!(worst < 25_000.0, "outline difference above 25 um");
 }

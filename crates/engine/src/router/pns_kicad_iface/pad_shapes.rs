@@ -160,7 +160,7 @@ pub fn effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc
                 max_error,
                 error_loc,
             );
-            outline.append_poly_set(&trapezoid_outline);
+            outline.append_set(&trapezoid_outline);
         }
         PadShape::RoundRect => {
             let mut rect_outline = ShapePolySet::new();
@@ -176,7 +176,7 @@ pub fn effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc
                 max_error,
                 error_loc,
             );
-            outline.append_poly_set(&rect_outline);
+            outline.append_set(&rect_outline);
         }
         PadShape::ChamferedRect | PadShape::Custom => unreachable!("the adapter rejects {:?} pads at load", props.shape),
     }

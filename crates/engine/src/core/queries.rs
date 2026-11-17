@@ -91,6 +91,13 @@ pub static QUERIES: &[QueryDef] = &[
         run: item,
     },
     super::pcb_property::PROPERTIES,
+    super::pcb_select::SELECT_BOX,
+    super::pcb_select::SELECT_NET,
+    super::pcb_select::SELECT_SHEET,
+    super::pcb_expand::EXPAND_CONNECTION,
+    super::pcb_net_query::NETS,
+    super::pcb_net_query::NET_ITEMS,
+    super::pcb_net_query::RATSNEST,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

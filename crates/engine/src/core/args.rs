@@ -16,7 +16,7 @@ pub enum ArgKind {
     Point,
     /// A decimal number, such as an angle in degrees.
     Number,
-    /// Any JSON value, which the command reads by a type that another argument selects.
+    /// Any JSON value; the argument's description says what it holds.
     Any,
 }
 
@@ -171,9 +171,22 @@ impl Args {
     }
 
     pub fn any(&self, name: &str) -> &Value {
+        self.opt_any(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_any(&self, name: &str) -> Option<&Value> {
         match self.get(name) {
-            Some(ArgValue::Any(value)) => value,
+            Some(ArgValue::Any(value)) => Some(value),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
+    pub fn opt_id(&self, name: &str) -> Option<Kiid> {
+        match self.get(name) {
+            Some(ArgValue::Id(id)) => Some(*id),
+            None => None,
+            other => panic!("argument `{name}` is {other:?}, not an id"),
         }
     }
 }

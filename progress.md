@@ -14,6 +14,8 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - Parity inventory merged: `docs/parity.md` lists 2,299 KiCad 10 features from source; 639 are not assigned to any stream yet.
 - `crates/cli/src/mcp.rs`: MCP stdio server plumbing with one end-to-end test.
 - `engine::libeval` merged: KiCad's expression compiler, virtual machine, numeric evaluator, and `.kicad_dru` rule reader. Evidence: 19 tests pass, 55 KiCad value cases match, 54 of 54 corpus rule files parse. The board-specific resolver is not written yet.
+- `engine::project` merged: `.kicad_pro`, `.kicad_prl`, `.kicad_wks`, `sym-lib-table`, `fp-lib-table`, environment variables, and `Project::open`. Evidence on `dev`: `cargo xtask project-roundtrip` over 447 files reports 323 identical, 123 older-format (each re-reads and re-writes to the same bytes), 1 different (`keepout_disallow.kicad_pro`, which has a key out of sort order that KiCad 10 cannot have written), 0 errors. `Project::open` opens 334 of 334 projects. Not done: schema migration of old project files and default values for missing keys (no oracle).
+- `engine::font` merged: stroke font, outline fonts through `rustybuzz` and `fontdb`, markup, text attributes, `ExpandTextVars`. Evidence: stroke font equals `kicad-cli` output with 0 nm difference (7,441 Gerber segments, 4,841 SVG segments); outline fonts are within 19.6 µm at 2 mm text, horizontal extents exact. The residual comes from TrueType hinting, which the port does not run. Engine tests on `dev` after both merges: 58 pass.
 
 ## Running
 
@@ -23,6 +25,8 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Known gaps
 
+- Outline-font glyphs differ from KiCad by up to 20 µm, because KiCad loads hinted glyphs. An exact match needs a TrueType bytecode interpreter (`skrifa`). Decide in the fab stream, where the Gerber comparison shows whether it matters.
+- The `@{...}` math evaluator in text variables is not ported.
 - Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.
 - Phase 0 Task 0.3 (canvas at 1,000,000 primitives) is not measured yet. The canvas stream owns it.
 - The MacBook Pro is linked. A preparation thread is checking its toolchain; `docs/handoff.md` has the transfer procedure.

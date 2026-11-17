@@ -338,13 +338,6 @@ pub enum Area {
 }
 
 impl Area {
-    pub fn bounds(&self) -> (V2, V2) {
-        match self {
-            Area::Rect { lo, hi, .. } => (*lo, *hi),
-            Area::Lasso { points, .. } => points.iter().fold((points[0], points[0]), |(lo, hi), p| (V2::new(lo.x.min(p.x), lo.y.min(p.y)), V2::new(hi.x.max(p.x), hi.y.max(p.y)))),
-        }
-    }
-
     /// Whether an item with the box `lo`..`hi` is selected: held for a window, met for a crossing area.
     pub fn takes(&self, (lo, hi): (V2, V2)) -> bool {
         let corners = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)];

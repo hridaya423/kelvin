@@ -121,7 +121,7 @@ fn reports_errors_with_positions() {
 
 #[test]
 fn reports_compile_errors_inside_conditions() {
-    let errors = reporter_errors("(version 1)\n(rule x\n  (condition \"A.Type == 'Pad' && B.foo(\"))\n)\n");
+    let errors = reporter_errors("(version 1)\n(rule x\n  (condition \"A.Type == 'Pad' && B.foo(\")\n)\n");
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors[0].contains("Syntax error"), "{errors:?}");
     assert!(errors[1].contains("Could not parse expression"), "{errors:?}");

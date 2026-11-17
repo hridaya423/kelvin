@@ -105,6 +105,7 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
+    out.net_classes = Some(&board.net_classes);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

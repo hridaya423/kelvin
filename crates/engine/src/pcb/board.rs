@@ -19,7 +19,7 @@ use super::point::{cmp_points, Point};
 use super::zone::{ptr_cmp_zones, Zone};
 use super::setup::DesignSettings;
 use super::sort::{ordered_set_by_less, stable_sort_by_less};
-use super::track::{cmp_tracks, BoardTrack};
+use super::track::{cmp_tracks, BoardTrack, DEFAULT_UVIA_DRILL, DEFAULT_VIA_DRILL};
 
 pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
 pub const MAJOR_MINOR_VERSION: &str = "10.0";
@@ -52,6 +52,34 @@ pub struct Board {
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
     pub generators: Vec<Generator>,
+    pub net_classes: NetClassDrills,
+}
+
+/// The via drills of the net classes that a board file of KiCad 5 or older holds (`NET_SETTINGS`). The project file
+/// is not read, so a board without such classes uses KiCad's default drills.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NetClassDrills {
+    pub default: ClassDrills,
+    pub classes: BTreeMap<String, ClassDrills>,
+    pub assignments: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ClassDrills {
+    pub via: Option<i32>,
+    pub uvia: Option<i32>,
+}
+
+impl NetClassDrills {
+    /// `PCB_VIA::GetDrillValue` for a via without its own drill: the net's class, then the default class.
+    pub fn via_drill(&self, net_name: &str, micro: bool) -> i32 {
+        let pick = |drills: &ClassDrills| if micro { drills.uvia } else { drills.via };
+        let class = self.assignments.get(net_name).and_then(|name| self.classes.get(name));
+        class
+            .and_then(pick)
+            .or_else(|| pick(&self.default))
+            .unwrap_or(if micro { DEFAULT_UVIA_DRILL } else { DEFAULT_VIA_DRILL })
+    }
 }
 
 impl Default for Board {
@@ -97,6 +125,7 @@ impl Default for Board {
             zones: Vec::new(),
             groups: Vec::new(),
             generators: Vec::new(),
+            net_classes: NetClassDrills::default(),
         }
     }
 }
@@ -606,6 +635,8 @@ impl Parser<'_> {
         self.lx.need_symbol_or_number()?;
         let name = self.text();
         self.lx.need_symbol()?;
+        let mut drills = ClassDrills::default();
+        let mut assigned = Vec::new();
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
@@ -615,10 +646,20 @@ impl Parser<'_> {
             match key.as_str() {
                 "clearance" | "trace_width" | "via_dia" | "via_drill" | "uvia_dia" | "uvia_drill" | "diff_pair_width"
                 | "diff_pair_gap" => {
-                    self.parse_board_units(&key)?;
+                    let value = self.parse_board_units(&key)?;
+                    match key.as_str() {
+                        "via_drill" => drills.via = Some(value),
+                        "uvia_drill" => drills.uvia = Some(value),
+                        _ => {}
+                    }
                 }
                 "add_net" => {
                     self.lx.need_symbol_or_number()?;
+                    let mut net = self.text();
+                    if self.required_version < 20210606 {
+                        net = super::overbar::convert_to_new_overbar_notation(&net);
+                    }
+                    assigned.push(net);
                 }
                 _ => {
                     return Err(self.lx.expecting(
@@ -630,6 +671,15 @@ impl Parser<'_> {
         }
         if name != "Default" && !seen.insert(name.clone()) {
             return Err(self.lx.error(format!("Duplicate NETCLASS name '{name}'")));
+        }
+        let settings = &mut self.board_mut().net_classes;
+        for net in assigned {
+            settings.assignments.insert(net, name.clone());
+        }
+        if name == "Default" {
+            settings.default = drills;
+        } else {
+            settings.classes.insert(name, drills);
         }
         Ok(())
     }

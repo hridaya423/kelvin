@@ -1,0 +1,78 @@
+// The context of one item of a document, owned, for the callers that hold an item and not a whole document walk.
+
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::sch::common::KiidPath;
+use crate::sch::lib_symbol::LibSymbol;
+
+use super::item::{Cx, GeneratorView};
+use super::symbol_view::{Owner, SymbolView};
+use super::walk::{generator_view, locked_by_group, member_tracks};
+
+#[derive(Debug, Default)]
+pub struct Surroundings {
+    nets: Vec<String>,
+    net_classes: Vec<String>,
+    has_board: bool,
+    legacy_teardrops: bool,
+    copper_layer_count: i32,
+    in_locked_group: bool,
+    generator: GeneratorView,
+    parent: String,
+    sheet_path: Option<KiidPath>,
+    part: Option<LibSymbol>,
+    view: Option<SymbolView>,
+}
+
+impl Surroundings {
+    /// What `walk_board_with` gives the top-level item `id` of the board.
+    pub fn of_board(board: &Board, net_classes: Vec<String>, id: Kiid) -> Surroundings {
+        let mut locked = locked_by_group(&board.groups, &[]);
+        for footprint in &board.footprints {
+            locked.extend(locked_by_group(&footprint.groups, &board.groups));
+        }
+        let generator = board
+            .generators
+            .iter()
+            .find(|generator| generator.uuid == id)
+            .map(|generator| generator_view(generator, &member_tracks(board)))
+            .unwrap_or_default();
+        Surroundings {
+            nets: board.nets.clone(),
+            net_classes,
+            has_board: true,
+            legacy_teardrops: board.legacy_teardrops,
+            copper_layer_count: board.copper_layer_count,
+            in_locked_group: locked.contains(&id),
+            generator,
+            parent: Kiid::default().to_string(),
+            ..Surroundings::default()
+        }
+    }
+
+    /// What `walk_screen` gives an item of the screen at `sheet_path`; `part` is the cached library symbol of a symbol.
+    pub fn of_screen(part: Option<&LibSymbol>, sheet_path: KiidPath) -> Surroundings {
+        Surroundings { sheet_path: Some(sheet_path), part: part.cloned(), view: part.map(SymbolView::of), ..Surroundings::default() }
+    }
+
+    pub fn cx(&self, owner: Owner) -> Cx<'_> {
+        Cx {
+            nets: &self.nets,
+            has_board: self.has_board,
+            legacy_teardrops: self.legacy_teardrops,
+            parent: &self.parent,
+            net_classes: &self.net_classes,
+            copper_layer_count: self.copper_layer_count,
+            in_locked_group: self.in_locked_group,
+            generator: self.generator,
+            symbol: self.view.as_ref(),
+            part: self.part.as_ref(),
+            sheet_path: self.sheet_path.as_ref(),
+            owner,
+            has_lib_part: self.part.is_some(),
+            parent_multi_unit: self.part.as_ref().is_some_and(|part| part.unit_count > 1),
+            parent_multi_body_style: self.part.as_ref().is_some_and(|part| part.is_multi_body_style()),
+            ..Cx::default()
+        }
+    }
+}

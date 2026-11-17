@@ -133,7 +133,7 @@ fn offset(text: &mut EdaText, delta: V2) {
     text.pos += delta;
 }
 
-fn move_text_box(text_box: &mut TextBox, delta: V2) {
+pub(crate) fn move_text_box(text_box: &mut TextBox, delta: V2) {
     text_box.start += delta;
     text_box.end += delta;
     offset(&mut text_box.text, delta);

@@ -2,50 +2,52 @@
 
 Part of [docs/parity.md](../parity.md). One row per leaf subcommand of `kicad-cli` 10.0.8, from `kicad-cli <path> --help` run recursively. The oracle column says what the command can verify for Kelvin. Options are in the second table. 42 rows.
 
-| Feature | KiCad source | Kelvin stream | Oracle | Status |
-| --- | --- | --- | --- | --- |
-| `kicad-cli pcb drc` : Runs the Design Rules Check (DRC) on the PCB and creates a report | kicad/cli/command_pcb_drc.cpp | drc | DRC JSON and report: the violation set (code, severity, items, positions), `--schematic-parity`, `--refill-zones` (zone fill), `--all-track-errors` | not started |
-| `kicad-cli pcb export 3dpdf` : Export PDF | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (3dpdf) | not started |
-| `kicad-cli pcb export brep` : Export BREP | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (brep) | not started |
-| `kicad-cli pcb export drill` : Generate Drill Files | kicad/cli/command_pcb_export_drill.cpp | fab | Excellon and Gerber drill files, maps and reports | not started |
-| `kicad-cli pcb export dxf` : Generate a DXF from a list of layers | kicad/cli/command_pcb_export_dxf.cpp | fab | plot output: dxf layer drawings (geometry, text strokes, colours, page modes) | not started |
-| `kicad-cli pcb export gencad` : Export the PCB in Gencad format | kicad/cli/command_pcb_export_gencad.cpp | unassigned | GenCAD text | not started |
-| `kicad-cli pcb export gerbers` : Plot multiple Gerbers for a PCB, including the ability to use stored board plot settings | kicad/cli/command_pcb_export_gerbers.cpp | fab | Gerber X2 files (apertures, polarity, attributes, protel names), job file; Gerber raster second-opinion compare | not started |
-| `kicad-cli pcb export glb` : Export GLB (binary GLTF) | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (glb) | not started |
-| `kicad-cli pcb export ipc2581` : Export the PCB in IPC-2581 format | kicad/cli/command_pcb_export_ipc2581.cpp | fab | IPC2581 output (XML or ODB++ tree) | not started |
-| `kicad-cli pcb export ipcd356` : Generate IPC-D-356 netlist file | kicad/cli/command_pcb_export_ipcd356.cpp | fab | IPC-D-356 netlist text | not started |
-| `kicad-cli pcb export odb` : Export the PCB in ODB++ format | kicad/cli/command_pcb_export_odb.cpp | fab | ODB output (XML or ODB++ tree) | not started |
-| `kicad-cli pcb export pdf` : Generate PDF from a list of layers | kicad/cli/command_pcb_export_pdf.cpp | fab | plot output: pdf layer drawings (geometry, text strokes, colours, page modes) | not started |
-| `kicad-cli pcb export ply` : Export PLY | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (ply) | not started |
-| `kicad-cli pcb export pos` : Generate Position File | kicad/cli/command_pcb_export_pos.cpp | fab | placement files in ascii, csv and gerber | not started |
-| `kicad-cli pcb export ps` : Generate Postscript from a list of layers | kicad/cli/command_pcb_export_ps.cpp | fab | plot output: ps layer drawings (geometry, text strokes, colours, page modes) | not started |
-| `kicad-cli pcb export stats` : Generate a board statistics report | kicad/cli/command_pcb_export_stats.cpp | unassigned | board statistics JSON or report | not started |
-| `kicad-cli pcb export step` : Export STEP | kicad/cli/command_pcb_export_3d.cpp | w5:step-export | STEP geometry of the board and placed models | not started |
-| `kicad-cli pcb export stl` : Export STL | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (stl) | not started |
-| `kicad-cli pcb export stpz` : Export STEPZ | kicad/cli/command_pcb_export_3d.cpp | w5:step-export | STEP geometry of the board and placed models | not started |
-| `kicad-cli pcb export svg` : Generate SVG outputs of a given layer list | kicad/cli/command_pcb_export_svg.cpp | fab | plot output: svg layer drawings (geometry, text strokes, colours, page modes) | not started |
-| `kicad-cli pcb export u3d` : Export U3D | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (u3d) | not started |
-| `kicad-cli pcb export vrml` : Export VRML | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (vrml) | not started |
-| `kicad-cli pcb export xao` : Export XAO | kicad/cli/command_pcb_export_3d.cpp | unassigned | 3D mesh or CAD output (xao) | not started |
-| `kicad-cli pcb import` : Import a non-KiCad PCB file to KiCad format | kicad/cli/command_pcb_import.cpp | w5:importers | Eagle, Altium, CADSTAR, PADS, P-CAD, Fabmaster, SolidWorks import to `.kicad_pcb`; `--report-format json` lists what the importer dropped | not started |
-| `kicad-cli pcb render` : Renders the PCB in 3D view to PNG or JPEG image | kicad/cli/command_pcb_render.cpp | w5:3d-viewer | 3D raytraced and OpenGL image (compare by eye; not byte-stable) | not started |
-| `kicad-cli pcb upgrade` : Upgrade the board file's format to the latest one | kicad/cli/command_pcb_upgrade.cpp | pcb-io | board re-save in the current format: the round-trip oracle for older-version files | not started |
-| `kicad-cli fp export svg` : Exports the footprint or entire footprint library to SVG | kicad/cli/command_fp_export_svg.cpp | fab | footprint SVG: pad, silk, fab and courtyard geometry and stroke text from `.pretty` libraries | not started |
-| `kicad-cli fp upgrade` : Upgrades the footprint library to the current kicad version format | kicad/cli/command_fp_upgrade.cpp | pcb-io | footprint library re-save: byte-identical output for the `.kicad_mod` writer | not started |
-| `kicad-cli jobset run` : Runs a jobset file | kicad/cli/command_jobset_run.cpp | unassigned | runs every job type from a `.kicad_jobset`; verifies the job outputs listed in the Jobs rows | not started |
-| `kicad-cli sch erc` : Runs the Electrical Rules Check (ERC) on the schematic and creates a report | kicad/cli/command_sch_erc.cpp | erc | ERC JSON and report: the ERC violation set, severities, exclusions | not started |
-| `kicad-cli sch export bom` : Generate a Bill of Materials (BOM) | kicad/cli/command_sch_export_bom.cpp | fab | BOM text: field selection, grouping, sorting, filtering, delimiters, variants | not started |
-| `kicad-cli sch export dxf` : Export DXF | kicad/cli/command_sch_export_plot.cpp | unassigned | schematic plot output (dxf): symbols, wires, text, sheet frame | not started |
-| `kicad-cli sch export hpgl` : Export HPGL | kicad/cli/command_sch_export_plot.cpp | unassigned | schematic plot output (hpgl): symbols, wires, text, sheet frame | not started |
-| `kicad-cli sch export netlist` : Export a netlist | kicad/cli/command_sch_export_netlist.cpp | sch-connectivity | netlist in 8 formats: net names, pin-to-net assignment, hierarchy, variants | not started |
-| `kicad-cli sch export pdf` : Export PDF | kicad/cli/command_sch_export_plot.cpp | unassigned | schematic plot output (pdf): symbols, wires, text, sheet frame | not started |
-| `kicad-cli sch export ps` : Export PS | kicad/cli/command_sch_export_plot.cpp | unassigned | schematic plot output (ps): symbols, wires, text, sheet frame | not started |
-| `kicad-cli sch export python-bom` : Export the legacy BOM XML format used in the schematic editor with Python scripts | kicad/cli/command_sch_export_pythonbom.cpp | unassigned | legacy XML netlist for BOM plugins | not started |
-| `kicad-cli sch export svg` : Export SVG | kicad/cli/command_sch_export_plot.cpp | unassigned | schematic plot output (svg): symbols, wires, text, sheet frame | not started |
-| `kicad-cli sch upgrade` : Upgrade the schematic file's format to the latest one | kicad/cli/command_sch_upgrade.cpp | sch-io | schematic re-save: byte-identical output for the `.kicad_sch` writer | not started |
-| `kicad-cli sym export svg` : Exports the symbol or entire symbol library to SVG | kicad/cli/command_sym_export_svg.cpp | unassigned | symbol SVG: pins, hidden pins and fields, symbol graphics | not started |
-| `kicad-cli sym upgrade` : Upgrades the symbol library to the current kicad version format | kicad/cli/command_sym_upgrade.cpp | sch-io | symbol library re-save: byte-identical output for the `.kicad_sym` writer | not started |
-| `kicad-cli version` : Reports the version info in various formats | kicad/cli/command_version.cpp | cli-mcp | version, commit and about text | not started |
+Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file.
+
+| Feature | KiCad source | Kelvin stream | Oracle | Status | Note |
+| --- | --- | --- | --- | --- | --- |
+| `kicad-cli pcb drc` : Runs the Design Rules Check (DRC) on the PCB and creates a report | kicad/cli/command_pcb_drc.cpp | drc | DRC JSON and report: the violation set (code, severity, items, positions), `--schematic-parity`, `--refill-zones` (zone fill), `--all-track-errors` | partial | drc-engine.md: drc-compare 300 boards equal, 0 different for the ported providers; refill-zones is read and not acted on; providers of parts 2 and 3 open |
+| `kicad-cli pcb export 3dpdf` : Export PDF | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (3dpdf) | not started |  |
+| `kicad-cli pcb export brep` : Export BREP | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (brep) | not started |  |
+| `kicad-cli pcb export drill` : Generate Drill Files | kicad/cli/command_pcb_export_drill.cpp | fab | Excellon and Gerber drill files, maps and reports | done | fab-export.md: drill 308 files equal, 0 different on 44 boards |
+| `kicad-cli pcb export dxf` : Generate a DXF from a list of layers | kicad/cli/command_pcb_export_dxf.cpp | fab | plot output: dxf layer drawings (geometry, text strokes, colours, page modes) | in progress |  |
+| `kicad-cli pcb export gencad` : Export the PCB in Gencad format | kicad/cli/command_pcb_export_gencad.cpp | fab-export | GenCAD text | partial | fab-export.md: GenCAD 84 equal, 4 different (inferred outline when a board has no Edge.Cuts) |
+| `kicad-cli pcb export gerbers` : Plot multiple Gerbers for a PCB, including the ability to use stored board plot settings | kicad/cli/command_pcb_export_gerbers.cpp | fab | Gerber X2 files (apertures, polarity, attributes, protel names), job file; Gerber raster second-opinion compare | in progress |  |
+| `kicad-cli pcb export glb` : Export GLB (binary GLTF) | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (glb) | not started |  |
+| `kicad-cli pcb export ipc2581` : Export the PCB in IPC-2581 format | kicad/cli/command_pcb_export_ipc2581.cpp | fab | IPC2581 output (XML or ODB++ tree) | in progress |  |
+| `kicad-cli pcb export ipcd356` : Generate IPC-D-356 netlist file | kicad/cli/command_pcb_export_ipcd356.cpp | fab | IPC-D-356 netlist text | done | fab-export.md: IPC-D-356 44 equal, 0 different; connectivity.md: ipc356-compare 303 boards equal |
+| `kicad-cli pcb export odb` : Export the PCB in ODB++ format | kicad/cli/command_pcb_export_odb.cpp | fab | ODB output (XML or ODB++ tree) | in progress |  |
+| `kicad-cli pcb export pdf` : Generate PDF from a list of layers | kicad/cli/command_pcb_export_pdf.cpp | fab | plot output: pdf layer drawings (geometry, text strokes, colours, page modes) | in progress |  |
+| `kicad-cli pcb export ply` : Export PLY | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (ply) | not started |  |
+| `kicad-cli pcb export pos` : Generate Position File | kicad/cli/command_pcb_export_pos.cpp | fab | placement files in ascii, csv and gerber | partial | fab-export.md: pos 176 equal, 88 different (all Gerber X3 format, not ported) |
+| `kicad-cli pcb export ps` : Generate Postscript from a list of layers | kicad/cli/command_pcb_export_ps.cpp | fab | plot output: ps layer drawings (geometry, text strokes, colours, page modes) | in progress |  |
+| `kicad-cli pcb export stats` : Generate a board statistics report | kicad/cli/command_pcb_export_stats.cpp | fab-export | board statistics JSON or report | partial | fab-export.md: stats 86 equal, 2 different (barcode, dimension on F.Cu) |
+| `kicad-cli pcb export step` : Export STEP | kicad/cli/command_pcb_export_3d.cpp | 3d-model | STEP geometry of the board and placed models | not started |  |
+| `kicad-cli pcb export stl` : Export STL | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (stl) | not started |  |
+| `kicad-cli pcb export stpz` : Export STEPZ | kicad/cli/command_pcb_export_3d.cpp | 3d-model | STEP geometry of the board and placed models | not started |  |
+| `kicad-cli pcb export svg` : Generate SVG outputs of a given layer list | kicad/cli/command_pcb_export_svg.cpp | fab | plot output: svg layer drawings (geometry, text strokes, colours, page modes) | in progress |  |
+| `kicad-cli pcb export u3d` : Export U3D | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (u3d) | not started |  |
+| `kicad-cli pcb export vrml` : Export VRML | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (vrml) | not started |  |
+| `kicad-cli pcb export xao` : Export XAO | kicad/cli/command_pcb_export_3d.cpp | 3d-model | 3D mesh or CAD output (xao) | not started |  |
+| `kicad-cli pcb import` : Import a non-KiCad PCB file to KiCad format | kicad/cli/command_pcb_import.cpp | import-eagle | Eagle, Altium, CADSTAR, PADS, P-CAD, Fabmaster, SolidWorks import to `.kicad_pcb`; `--report-format json` lists what the importer dropped | not started |  |
+| `kicad-cli pcb render` : Renders the PCB in 3D view to PNG or JPEG image | kicad/cli/command_pcb_render.cpp | 3d-viewer | 3D raytraced and OpenGL image (compare by eye; not byte-stable) | not started |  |
+| `kicad-cli pcb upgrade` : Upgrade the board file's format to the latest one | kicad/cli/command_pcb_upgrade.cpp | pcb-io | board re-save in the current format: the round-trip oracle for older-version files | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
+| `kicad-cli fp export svg` : Exports the footprint or entire footprint library to SVG | kicad/cli/command_fp_export_svg.cpp | fab | footprint SVG: pad, silk, fab and courtyard geometry and stroke text from `.pretty` libraries | in progress |  |
+| `kicad-cli fp upgrade` : Upgrades the footprint library to the current kicad version format | kicad/cli/command_fp_upgrade.cpp | pcb-io | footprint library re-save: byte-identical output for the `.kicad_mod` writer | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
+| `kicad-cli jobset run` : Runs a jobset file | kicad/cli/command_jobset_run.cpp | cli-jobs | runs every job type from a `.kicad_jobset`; verifies the job outputs listed in the Jobs rows | partial | cli-surface.md: the jobset file reads (3 of 3 corpus files canonical); the runner is not ported |
+| `kicad-cli sch erc` : Runs the Electrical Rules Check (ERC) on the schematic and creates a report | kicad/cli/command_sch_erc.cpp | erc | ERC JSON and report: the ERC violation set, severities, exclusions | partial | erc.md: 12 of 12 report files byte-equal to kicad-cli; erc-compare 357 equal, 55 equal apart from pointer order, 10 different of 422 |
+| `kicad-cli sch export bom` : Generate a Bill of Materials (BOM) | kicad/cli/command_sch_export_bom.cpp | cli-jobs | BOM text: field selection, grouping, sorting, filtering, delimiters, variants | not started |  |
+| `kicad-cli sch export dxf` : Export DXF | kicad/cli/command_sch_export_plot.cpp | plot-2 | schematic plot output (dxf): symbols, wires, text, sheet frame | partial | plot.md: content equal on the demos, 103 of 152 pages in another item order (plot-2 open) |
+| `kicad-cli sch export hpgl` : Export HPGL | kicad/cli/command_sch_export_plot.cpp | plot-2 | schematic plot output (hpgl): symbols, wires, text, sheet frame | partial | plot.md: answers with the message of kicad-cli (ERR_ARGS); no gate |
+| `kicad-cli sch export netlist` : Export a netlist | kicad/cli/command_sch_export_netlist.cpp | plot-2 | netlist in 8 formats: net names, pin-to-net assignment, hierarchy, variants | partial | progress.md: netlist-compare kicadsexpr 235 equal, 4 different; the other formats in 08-formats.md; was `sch-connectivity` (merged) |
+| `kicad-cli sch export pdf` : Export PDF | kicad/cli/command_sch_export_plot.cpp | plot-2 | schematic plot output (pdf): symbols, wires, text, sheet frame | partial | plot.md: content equal on the demos, 103 of 152 pages in another item order (plot-2 open) |
+| `kicad-cli sch export ps` : Export PS | kicad/cli/command_sch_export_plot.cpp | plot-2 | schematic plot output (ps): symbols, wires, text, sheet frame | partial | plot.md: content equal on the demos, 103 of 152 pages in another item order (plot-2 open) |
+| `kicad-cli sch export python-bom` : Export the legacy BOM XML format used in the schematic editor with Python scripts | kicad/cli/command_sch_export_pythonbom.cpp | cli-jobs | legacy XML netlist for BOM plugins | partial | sch-connectivity.md: pythonbom 210 equal, 29 different at the last measure; the job runs (erc.md) |
+| `kicad-cli sch export svg` : Export SVG | kicad/cli/command_sch_export_plot.cpp | plot-2 | schematic plot output (svg): symbols, wires, text, sheet frame | partial | plot.md: content equal on the demos, 103 of 152 pages in another item order (plot-2 open) |
+| `kicad-cli sch upgrade` : Upgrade the schematic file's format to the latest one | kicad/cli/command_sch_upgrade.cpp | sch-io | schematic re-save: byte-identical output for the `.kicad_sch` writer | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
+| `kicad-cli sym export svg` : Exports the symbol or entire symbol library to SVG | kicad/cli/command_sym_export_svg.cpp | plot-2 | symbol SVG: pins, hidden pins and fields, symbol graphics | in progress |  |
+| `kicad-cli sym upgrade` : Upgrades the symbol library to the current kicad version format | kicad/cli/command_sym_upgrade.cpp | sch-io | symbol library re-save: byte-identical output for the `.kicad_sym` writer | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
+| `kicad-cli version` : Reports the version info in various formats | kicad/cli/command_version.cpp | cli-jobs | version, commit and about text | partial | cli-surface.md: kelvin version prints its own text; the commit hash needs the build environment; was `cli-mcp` (merged) |
 
 ## Options per command
 

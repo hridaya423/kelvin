@@ -154,8 +154,8 @@ pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> B
 }
 
 /// `PCB_VIA::GetEffectiveHoleShape`.
-fn via_hole(via: &Via) -> ShapeSegment {
-    ShapeSegment::new(via.pos, via.pos, via.drill_value_or_default())
+fn via_hole(via: &Via, board: &Board) -> ShapeSegment {
+    ShapeSegment::new(via.pos, via.pos, via.drill_value(&board.legacy, board.net_name(via.net)))
 }
 
 impl ExprBoard<'_> {
@@ -315,7 +315,7 @@ impl ExprBoard<'_> {
         }
         match item.view(board) {
             ItemRef::Track(track) => track.effective_shape(layer, board),
-            ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer))),
+            ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer), board)),
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
             ItemRef::Zone(zone) => {
                 if zone.is_rule_area {
@@ -371,7 +371,7 @@ impl ExprBoard<'_> {
                 let ItemId::Pad { footprint, pad } = item else { unreachable!() };
                 Some(self.pad_shapes(footprint, pad).hole.clone())
             }
-            ItemRef::Via(via) => Some(via_hole(via)),
+            ItemRef::Via(via) => Some(via_hole(via, self.board)),
             _ => None,
         }
     }

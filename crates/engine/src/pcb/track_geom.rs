@@ -13,7 +13,7 @@ use super::board::Board;
 use super::layer::*;
 use super::pad::ZoneLayerOverride;
 use super::padstack::UnconnectedLayerMode;
-use super::track::{Track, Via, ViaType};
+use super::track::{Track, Via};
 
 /// `LAYER_RANGE::Contains`: B_Cu is the bottom of the copper stack.
 pub fn layer_range_contains(start: PcbLayerId, end: PcbLayerId, test: PcbLayerId) -> bool {
@@ -177,18 +177,6 @@ impl Via {
         self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
     }
 
-    /// `PCB_VIA::GetDrillValue`. An unset drill takes KiCad's default net class drill, because the project's net classes are not read.
-    pub fn drill_value_or_default(&self) -> i32 {
-        let drill = self.padstack.drill.size.x;
-        if drill > 0 {
-            drill
-        } else if self.via_type == ViaType::Micro {
-            100_000
-        } else {
-            300_000
-        }
-    }
-
     /// `PCB_VIA::IsBackdrilledOrPostMachined`. Post-machining needs the stackup's layer distances; no corpus via has it.
     pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId) -> bool {
         if !layer.is_copper() {
@@ -200,7 +188,8 @@ impl Via {
     }
 
     /// `PCB_VIA::GetEffectiveShape` for a layer whose flashing the caller has decided.
-    pub fn effective_shape(&self, layer: PcbLayerId, flash: bool) -> ShapeCircle {
+    pub fn effective_shape(&self, layer: PcbLayerId, flash: bool, board: &Board) -> ShapeCircle {
+        let drill_value = self.drill_value(&board.legacy, board.net_name(self.net));
         if layer != UNDEFINED_LAYER && self.is_backdrilled_or_post_machined(layer) {
             let ps = &self.padstack;
             let mut hole_size = 0;
@@ -213,11 +202,11 @@ impl Via {
             if ps.secondary_drill.start != UNDEFINED_LAYER && ps.secondary_drill.end != UNDEFINED_LAYER {
                 hole_size = hole_size.max(ps.secondary_drill.size.x);
             }
-            let radius = if hole_size > 0 { hole_size / 2 } else { self.drill_value_or_default() / 2 };
+            let radius = if hole_size > 0 { hole_size / 2 } else { drill_value / 2 };
             return ShapeCircle::new(self.pos, radius);
         }
         if !flash {
-            return ShapeCircle::new(self.pos, self.drill_value_or_default() / 2);
+            return ShapeCircle::new(self.pos, drill_value / 2);
         }
         let width = if layer == UNDEFINED_LAYER {
             self.padstack.unique_layers().into_iter().map(|l| self.width(l)).max().unwrap_or(0) / 2

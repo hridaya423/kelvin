@@ -229,7 +229,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
                 errors.push(format!("{shown}: exit {}: {}", outcome.code, outcome.stderr.trim_end()));
                 continue;
             }
-            (Ok(_), Ok(text)) => serde_json::from_str::<Value>(&text).expect("the engine writes valid JSON"),
+            (Ok(_), Ok(text)) => match serde_json::from_str::<Value>(&text) {
+                Ok(report) => report,
+                Err(e) => {
+                    errors.push(format!("{shown}: the report is not JSON: {e}"));
+                    continue;
+                }
+            },
         };
         if filter.is_some() {
             println!("{shown}: {elapsed:.2} s");

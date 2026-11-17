@@ -23,17 +23,27 @@ Brief: `docs/briefs/zones.md`.
 
 - 2026-11-17: reading done (`zone_filler.cpp` all, `zone.cpp` BuildSmoothedPoly and friends, `zone_filler_tool.cpp::FillAllZones`, `pcbnew_jobs_handler.cpp::JobExportDrc`).
 - `pcb/zone_fill/` compiles: `mod.rs` (Fill, flashing passes, island removal, iterative refill), `zone_geom.rs` (HigherPriority, GetInteractingZones, BuildSmoothedPoly), `items.rs` (addKnockout, CanFlashLayer), `copper.rs` (fillCopperZone and its helpers, fillNonCopperZone), `spokes.rs` (buildThermalSpokes with custom spoke templates), `connect.rs` (VERTEX_CONNECTOR, connect_nearby_polys), `hatch.rs` (thermal rings, hatch holes, refillZoneFromCache), `tests.rs` (ports of `test_zone_filler.cpp`). `geom/vertex_set.rs` gained KiCad's user data, chained lists and `isEar( aMatchUserData )`.
-- Oracle: 132 of 159 boards done (1411 s of KiCad time); the 27 largest remain (resume: `zones-oracle` skips boards with a `.time`).
+- Oracle: 132 of 158 boards done (1411 s of KiCad time); the 26 largest remain (resume: `zones-oracle` skips boards with a `.time`).
+- `zones-compare` matches zones by uuid, because KiCad's writer saves zones sorted, and compares island marks with `ZONE::IsIsland` (every outline of a zone without a net is an island).
 - Fixes found by the compare, outside `zone_fill/`: `board_outline.rs`/`board_bbox.rs` infer the outline of a board without Edge.Cuts from the footprint boxes too (`board_polygon_outlines_inferred`; the island removal outside the board used an empty outline and deleted every fill); `pcb/net_settings.rs` reads a netclass assignment written as one string, as nlohmann iterates a JSON string once (`issue23339_zone_layer_rules`, a schema 4 file).
 - Surprise for the orchestrator: `project/project_file.rs:394` reads `netclass_assignments` with the same array-only rule, so a schema 4 project with string assignments loses them on the schematic side too. Not in this stream's paths; not changed.
 
+## Gate numbers
+
+Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in `C:/kelvin-build/target-zones`):
+
+- `zones-compare` (all boards with an oracle): boards 121 equal, 11 different, 26 without oracle; zones 384 equal, 260 different; fill 129.7 s against KiCad's 1411.4 s (KiCad's time includes its start-up per board). No board reported an unported knockout.
+- All 11 different boards hold teardrops: the port does not yet run `UpdateTeardrops`, so KiCad's regenerated teardrop zones (new uuids from `teardropUuid`) are missing: `issue24649`, `two_segment_teardrop`, `large_circle_teardrop`, `teardrop_spike`, `issue18142`, `teardrop_issue_JPC2`, `issue17967`, `teardrop_qfn_thermal_pad_zone`, `issue25580`, `demos/complex_hierarchy`, `issue14549`.
+- `cargo test --release -j 4 -p kelvin-engine -p xtask`: 777 engine tests and 23 others pass, 0 fail.
+- `pcb-roundtrip demos`: identical 310 (1 up to heap-address order), re-save only 1, rejected 0, different 3 (jetson-agx-thor-baseboard, RoyalBlue54L-Feather, tinytapeout-demo, at polygon points). `pcb-roundtrip qa/data/pcbnew`: identical 242 (2 up to heap-address order), re-save only 41, rejected 1, different 2. Both are no worse than the numbers in `engine-core.md` (309/1/0/4 and 239/40/1/6).
+
 ## Remaining
 
-1. Slice 1: compile, run `zones-compare` on the small boards, fix differences, commit with numbers.
-2. Knockouts not ported: text boxes, tables, targets, barcodes, dimensions (`FillReport::unported_knockouts` counts them).
-3. Teardrops (`pcbnew/teardrop/`): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first.
-4. Byte comparison of the saved boards, the connectivity check after refill, KiCad's tests, timing on jetson-agx-thor-baseboard and vme-wren.
-5. Parity rows of `docs/parity/14-unassigned.md` for stream `zones`.
+1. Teardrops (`pcbnew/teardrop/`, 2,500 lines): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first. Needs `GetConnectedPadsAndVias`, pad and via hit tests, the copper R-tree of `collidesWithOtherNets`, `computeFittedTeardropPolygon`, `KIID::Combine` and `Increment`, `setTeardropPriorities`.
+2. Oracle for the 26 largest boards (`zones-oracle` resumes; one `kicad-cli` at a time).
+3. Knockouts not ported: text boxes, tables, targets, barcodes, dimensions (`FillReport::unported_knockouts` counts them; 0 on the 132 boards).
+4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.
+5. `zone_settings.cpp`, `zone_utils.cpp`, and the parity rows of `docs/parity/14-unassigned.md` for stream `zones`.
 
 ## Decisions
 

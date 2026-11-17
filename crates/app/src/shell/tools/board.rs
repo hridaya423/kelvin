@@ -13,18 +13,19 @@ use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use kelvin_engine::pcb::layer::{B_SILKS, F_SILKS, PcbLayerId};
+use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
 use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
 use super::super::model::Units;
-use super::super::pcb::Pcb;
+use super::super::pcb::{FootprintBoxes, Pcb};
 use super::super::sheets::{box_of, join};
 use super::super::{BOARD, State};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};
-use super::select::{Area, Candidate, Modifiers, Picked};
+use super::select::{self, Area, Candidate, Modifiers, Picked};
 use super::{Editor, Moving};
 
 /// `MAX_SLOP` of `GuessSelectionCandidates`, in pixels.
@@ -70,9 +71,22 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
         .chain((0..fp.points.len()).map(move |p| Painted::FpPoint(f, p)))
 }
 
-/// The box of a footprint without its text, `FOOTPRINT::GetBoundingBox( false )`, from the boxes the scene drew.
+/// Each footprint's box without its text (`FOOTPRINT::GetBoundingBox( false )`) and with its fields, from the boxes
+/// the scene drew.
+fn footprint_boxes<'a>(pcb: &'a Pcb, scene: &Scene, board: &Board) -> &'a [FootprintBoxes] {
+    pcb.footprint_boxes.get_or_init(|| {
+        (0..board.footprints.len())
+            .map(|f| {
+                let body = footprint_parts(board, f).filter_map(|part| box_of(scene, pcb.handles(part))).reduce(join);
+                let fields = (0..board.footprints[f].fields.len()).filter_map(|k| box_of(scene, pcb.handles(Painted::FpField(f, k))));
+                (body, fields.fold(body, |all, b| Some(all.map_or(b, |a| join(a, b)))))
+            })
+            .collect()
+    })
+}
+
 fn footprint_box(pcb: &Pcb, scene: &Scene, board: &Board, f: usize) -> Option<(V2, V2)> {
-    footprint_parts(board, f).filter_map(|part| box_of(scene, pcb.handles(part))).reduce(join)
+    footprint_boxes(pcb, scene, board).get(f).and_then(|b| b.0)
 }
 
 /// `Selectable` for a footprint child outside the footprint editor: only fields, pads and text select on their own.
@@ -335,9 +349,9 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let shown = |item: Painted| box_of(scene, pcb.handles(item));
     let mut taken = Vec::new();
     let mut pads = Vec::new();
+    let boxes = footprint_boxes(pcb, scene, board);
     for (f, fp) in board.footprints.iter().enumerate() {
-        let parts = footprint_parts(board, f).chain((0..fp.fields.len()).map(move |k| Painted::FpField(f, k)));
-        if let Some(b) = parts.filter_map(shown).reduce(join)
+        if let Some(b) = boxes.get(f).and_then(|b| b.1)
             && area.takes(b)
             && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
         {
@@ -354,11 +368,40 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let loose = (0..board.tracks.len()).map(Painted::Track).chain((0..board.drawings.len()).map(Painted::Drawing)).chain((0..board.zones.len()).map(Painted::Zone)).chain((0..board.points.len()).map(Painted::Point));
     for painted in loose {
         let Some(item) = engine_item(painted) else { continue };
-        if shown(painted).is_some_and(|b| area.takes(b)) && filter.board_passes(BOARD, board, item, true) {
+        let taken = match painted {
+            Painted::Zone(z) => shown(painted).is_some_and(|b| zone_taken(area, &board.zones[z].outline, b)),
+            _ => shown(painted).is_some_and(|b| area.takes(b)),
+        };
+        if taken && filter.board_passes(BOARD, board, item, true) {
             taken.push(item.uuid(board));
         }
     }
     if taken.is_empty() { pads } else { taken }
+}
+
+/// `ZONE::HitTest` for a box or a lasso: a crossing area takes a zone only where it meets the zone's outline, not where
+/// it lies inside the zone.
+fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
+    let chains = || outline.iter().map(|chain| chain.points.as_slice()).filter(|points| !points.is_empty());
+    match area {
+        Area::Rect { touching: false, .. } => area.takes(bounds),
+        Area::Rect { lo, hi, touching: true } => {
+            let all: Vec<V2> = chains().flatten().copied().collect();
+            let held = |p: V2| p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y;
+            let sides = [*lo, V2::new(hi.x, lo.y), *hi, V2::new(lo.x, hi.y)];
+            let meets = |a: V2, b: V2| held(a) || held(b) || (0..4).any(|k| select::crosses(a, b, sides[k], sides[(k + 1) % 4]));
+            area.takes(bounds) && (0..all.len()).any(|i| held(all[i]) || meets(all[i], all[(i + 1) % all.len()]))
+        }
+        Area::Lasso { points, touching } => {
+            let mut segments = chains().flat_map(|c| (0..c.len()).map(move |i| (c[i], c[(i + 1) % c.len()])));
+            let crosses = |(a, b): (V2, V2)| select::edges(points).any(|(p, q)| select::crosses(a, b, p, q));
+            if *touching {
+                segments.any(|s| select::inside(points, s.0) || crosses(s))
+            } else {
+                chains().next().is_some_and(|c| select::inside(points, c[0])) && !segments.any(crosses)
+            }
+        }
+    }
 }
 
 /// `selectAllItemsOnNet` for the nets of the selected items: their tracks, arcs, vias and shapes.

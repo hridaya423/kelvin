@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -34,7 +35,12 @@ pub struct Pcb {
     ratsnest: LayerId,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
+    /// Each footprint's drawn box without and with its fields, as `FOOTPRINT` caches its bounding boxes; any change of
+    /// the scene clears it.
+    pub footprint_boxes: OnceCell<Vec<FootprintBoxes>>,
 }
+
+pub type FootprintBoxes = (Option<(V2, V2)>, Option<(V2, V2)>);
 
 /// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
 /// ratsnest.
@@ -74,12 +80,13 @@ impl Pcb {
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let ratsnest = scene.add_layer(ratsnest_style(&builder));
-        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
+        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent, footprint_boxes: OnceCell::new() }, scene)
     }
 
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         self.inputs = connected.inputs;
+        self.footprint_boxes.take();
         let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
         let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
         self.with(scene, |b, inputs| {
@@ -108,11 +115,13 @@ impl Pcb {
         if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
             return false;
         }
+        self.footprint_boxes.take();
         self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
         true
     }
 
     pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette) {
+        self.footprint_boxes.take();
         self.with(scene, |b, inputs| {
             let mut visibility = b.view().visibility.clone();
             visibility.layers = layers;

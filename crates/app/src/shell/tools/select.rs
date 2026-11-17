@@ -352,12 +352,12 @@ impl Area {
     }
 }
 
-fn edges(points: &[V2]) -> impl Iterator<Item = (V2, V2)> + '_ {
+pub fn edges(points: &[V2]) -> impl Iterator<Item = (V2, V2)> + '_ {
     (0..points.len()).map(move |k| (points[k], points[(k + 1) % points.len()]))
 }
 
 /// The even-odd test of a point against a closed polygon.
-fn inside(points: &[V2], p: V2) -> bool {
+pub fn inside(points: &[V2], p: V2) -> bool {
     let (x, y) = (f64::from(p.x), f64::from(p.y));
     edges(points).fold(false, |inside, (a, b)| {
         let (ax, ay, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(b.x), f64::from(b.y));
@@ -365,7 +365,7 @@ fn inside(points: &[V2], p: V2) -> bool {
     })
 }
 
-fn crosses(a: V2, b: V2, c: V2, d: V2) -> bool {
+pub fn crosses(a: V2, b: V2, c: V2, d: V2) -> bool {
     let side = |p: V2, q: V2, r: V2| (i128::from(q.x - p.x) * i128::from(r.y - p.y) - i128::from(q.y - p.y) * i128::from(r.x - p.x)).signum();
     side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
 }

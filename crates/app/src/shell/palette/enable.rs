@@ -1,0 +1,39 @@
+use super::super::keymap::Action;
+use super::super::open::Opening;
+use super::super::{State, View};
+use super::Target;
+
+fn has_elements(s: &State) -> bool {
+    match (s.ui.view, &s.sheets, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+        (View::Schematic, Some(sheets), _) => !sheets.items.is_empty(),
+        (View::Board, _, Some((_, b))) => !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty()),
+        _ => false,
+    }
+}
+
+/// Why a palette row cannot run now, after the `ACTION_CONDITIONS` that `PCB_EDIT_FRAME::setupUIConditions` and
+/// `SCH_EDIT_FRAME::setupUIConditions` give the action; `None` when it can.
+pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
+    let open = matches!(s.opening, Opening::Ready) && s.engine.is_some();
+    let action = match target {
+        Target::Command(action) => *action,
+        Target::Engine(_) if !open => return Some("Open a project first."),
+        _ => return None,
+    };
+    let engine = s.engine.as_ref();
+    let sheets = s.sheets.as_ref();
+    match action {
+        Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc if !open => Some("Open a project first."),
+        Action::Undo if !engine.is_some_and(|e| e.can_undo()) => Some("Nothing to undo."),
+        Action::Redo if !engine.is_some_and(|e| e.can_redo()) => Some("Nothing to redo."),
+        Action::SelectAll | Action::Delete if !has_elements(s) => Some("The document has no items."),
+        Action::RunErc if engine.is_none_or(|e| e.design().schematic.is_none()) => Some("The project has no schematic."),
+        Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),
+        Action::ViewSchematic if sheets.is_none() => Some("The project has no schematic."),
+        Action::LeaveSheet | Action::SheetUp if sheets.and_then(|x| x.parent()).is_none() => Some("The root sheet has no parent sheet."),
+        Action::SheetBack if sheets.is_none_or(|x| x.back.is_empty()) => Some("The navigation history has no earlier sheet."),
+        Action::SheetForward if sheets.is_none_or(|x| x.forward.is_empty()) => Some("The navigation history has no later sheet."),
+        Action::AcceptProposal | Action::RejectProposal if s.doc.agent.proposal.is_none() => Some("No agent proposal waits."),
+        _ => None,
+    }
+}

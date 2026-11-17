@@ -1,0 +1,496 @@
+use kelvin_engine::core::args::schema;
+use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId};
+use kelvin_engine::libeval::numeric::NumericEvaluator;
+use kelvin_engine::libeval::units::EdaUnits;
+use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
+use serde_json::{Map, Value};
+
+use super::super::chrome::caps;
+use super::super::model::{Units, length};
+use super::super::{State, View};
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const FIELD_H: f32 = 32.0;
+
+pub enum Input {
+    Text(TextEdit),
+    Toggle(Option<bool>),
+    Choice(Option<usize>),
+}
+
+pub struct Field {
+    pub def: &'static ArgDef,
+    schema: Value,
+    pub input: Input,
+    pub error: Option<String>,
+}
+
+pub enum Outcome {
+    Missing(Vec<&'static str>),
+    Preview(Diff),
+    Invalid,
+    Failed(String),
+}
+
+/// A command's arguments as the user fills them in, with the engine's verdict on the current values.
+pub struct Form {
+    pub command: &'static CommandDef,
+    pub fields: Vec<Field>,
+    pub units: Units,
+    pub outcome: Outcome,
+}
+
+impl Field {
+    fn kind(&self) -> Option<&str> {
+        self.schema.get("type").and_then(Value::as_str)
+    }
+
+    fn choices(&self) -> &[Value] {
+        self.schema.get("enum").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    }
+
+    /// A length in nanometres, which the field takes in the user's units as `UNIT_BINDER` does.
+    fn is_length(&self) -> bool {
+        self.kind() == Some("integer") && self.def.description.contains("nanometre")
+    }
+
+    fn holds_ids(&self) -> bool {
+        self.schema.pointer("/items/format").and_then(Value::as_str) == Some("uuid")
+    }
+
+    fn holds_points(&self) -> bool {
+        is_point_list(&self.schema) || self.schema.get("items").is_some_and(is_point_list)
+    }
+
+    pub fn unit(&self, units: Units) -> Option<&'static str> {
+        (self.is_length() || self.holds_points()).then(|| length(0, units).1)
+    }
+
+    fn placeholder(&self, units: Units) -> String {
+        let default: Option<Value> = self.def.default.and_then(|d| serde_json::from_str(d).ok());
+        match (default, self.is_length()) {
+            (Some(Value::Number(n)), true) => n.as_i64().map_or_else(|| n.to_string(), |nm| trim_zeros(&length(nm, units).0)),
+            (Some(Value::String(text)), _) => text,
+            (Some(Value::Null) | None, _) => self.hint().to_owned(),
+            (Some(value), _) => value.to_string(),
+        }
+    }
+
+    fn hint(&self) -> &'static str {
+        if self.holds_ids() {
+            "Ids, separated by commas"
+        } else if self.schema.pointer("/items/items").is_some_and(is_point_list) {
+            "x, y; x, y; \u{2026}"
+        } else if is_point_list(&self.schema) && self.schema.get("maxItems") == Some(&Value::from(2)) {
+            "x, y"
+        } else if is_point_list(&self.schema) {
+            "x1, y1, x2, y2"
+        } else if self.schema.get("oneOf").is_some() {
+            "x, y or REF:PIN"
+        } else {
+            ""
+        }
+    }
+
+    /// The JSON value of the field, or `None` when it is empty. Text that does not convert goes to the engine as a
+    /// string, so the field shows the engine's own message.
+    fn value(&self, units: Units) -> Option<Value> {
+        match &self.input {
+            Input::Toggle(on) => on.map(Value::Bool),
+            Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
+            Input::Text(edit) => {
+                let raw = edit.text.trim();
+                (!raw.is_empty()).then(|| convert(&self.schema, raw, self.is_length(), units))
+            }
+        }
+    }
+}
+
+fn is_point_list(schema: &Value) -> bool {
+    schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
+}
+
+fn trim_zeros(number: &str) -> String {
+    if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
+}
+
+/// A length in the user's units, with KiCad's expression syntax and unit suffixes, in nanometres.
+fn length_nm(raw: &str, units: Units) -> Option<i64> {
+    let (eda, scale) = match units {
+        Units::Mm => (EdaUnits::Mm, 1e6),
+        Units::Mil => (EdaUnits::Mils, 25_400.0),
+    };
+    let mut evaluator = NumericEvaluator::new(eda);
+    if !evaluator.process(raw) {
+        return None;
+    }
+    let value: f64 = evaluator.result().parse().ok()?;
+    value.is_finite().then(|| (value * scale).round() as i64)
+}
+
+fn numbers(raw: &str, units: Units) -> Option<Value> {
+    raw.split([',', ' ']).filter(|part| !part.trim().is_empty()).map(|part| length_nm(part.trim(), units).map(Value::from)).collect::<Option<Vec<_>>>().map(Value::Array)
+}
+
+fn convert(schema: &Value, raw: &str, is_length: bool, units: Units) -> Value {
+    let text = || Value::String(raw.to_owned());
+    if let Some(alternatives) = schema.get("oneOf").and_then(Value::as_array) {
+        let as_point = alternatives.iter().any(is_point_list).then(|| numbers(raw, units)).flatten();
+        return as_point.unwrap_or_else(text);
+    }
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") => text(),
+        Some("boolean") => match raw {
+            "true" | "yes" | "on" => Value::Bool(true),
+            "false" | "no" | "off" => Value::Bool(false),
+            _ => text(),
+        },
+        Some("integer") if is_length => length_nm(raw, units).map_or_else(text, Value::from),
+        Some("integer" | "number") => serde_json::from_str::<Value>(raw).ok().filter(Value::is_number).unwrap_or_else(text),
+        Some("array") if schema.pointer("/items/format").and_then(Value::as_str) == Some("uuid") => {
+            Value::Array(raw.split([',', ' ', ';']).filter(|id| !id.is_empty()).map(|id| Value::String(id.to_owned())).collect())
+        }
+        Some("array") if is_point_list(schema) => numbers(raw, units).unwrap_or_else(text),
+        Some("array") if schema.get("items").is_some_and(|items| is_point_list(items) || items.get("oneOf").is_some()) => {
+            let items = &schema["items"];
+            Value::Array(raw.split(';').filter(|part| !part.trim().is_empty()).map(|part| convert(items, part.trim(), false, units)).collect())
+        }
+        _ => serde_json::from_str(raw).unwrap_or_else(|_| text()),
+    }
+}
+
+impl Form {
+    pub fn new(s: &State, command: &'static CommandDef) -> Form {
+        let properties = schema(command.args)["properties"].clone();
+        let units = s.doc.cursor.units;
+        let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+        let fields = command
+            .args
+            .iter()
+            .map(|def| {
+                let schema = properties[def.name].clone();
+                let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
+                let mut field = Field { def, schema, input: Input::Toggle(None), error: None };
+                field.input = if field.kind() == Some("boolean") {
+                    Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
+                } else if !field.choices().is_empty() {
+                    Input::Choice(default.and_then(|d| field.choices().iter().position(|c| *c == d)))
+                } else {
+                    let prefill = match (def.name, field.kind(), field.holds_ids()) {
+                        (_, Some("array"), true) => selected.join(", "),
+                        (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
+                        ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
+                        _ => String::new(),
+                    };
+                    Input::Text(TextEdit::new(&prefill))
+                };
+                field
+            })
+            .collect();
+        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()) }
+    }
+
+    pub fn call(&self) -> Call {
+        let mut args = Map::new();
+        for field in &self.fields {
+            if let Some(value) = field.value(self.units) {
+                args.insert(field.def.name.to_owned(), value);
+            }
+        }
+        Call { command: self.command.name.to_owned(), args: Value::Object(args) }
+    }
+
+    fn missing(&self) -> Vec<&'static str> {
+        self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.def.name).collect()
+    }
+}
+
+/// The document that the current view shows, as `summary` names it.
+fn current_document(s: &State) -> Option<String> {
+    let design = s.engine.as_ref()?.design();
+    match (s.ui.view, &s.sheets, &design.schematic) {
+        (View::Schematic, Some(sheets), Some(schematic)) => {
+            let screen = sheets.screen(schematic);
+            let index = schematic.screens.iter().position(|loaded| std::ptr::eq(&loaded.screen, screen))?;
+            Some(design.name(DocId::Screen(index)))
+        }
+        (View::Board, _, _) if design.board.is_some() => Some(design.name(DocId::Board)),
+        _ => None,
+    }
+}
+
+/// Runs the form's call through `Engine::preview_batch` and puts the engine's verdict on the form: the diff, or the
+/// error at the field it names.
+pub fn check(s: &mut State) {
+    let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
+    for field in &mut form.fields {
+        field.error = None;
+    }
+    let missing = form.missing();
+    if !missing.is_empty() {
+        form.outcome = Outcome::Missing(missing);
+        return;
+    }
+    form.outcome = match engine.preview_batch(&[form.call()]) {
+        Ok(diff) => Outcome::Preview(diff),
+        Err(failure) => match failure.error {
+            CommandError::Argument { name, reason } if form.fields.iter().any(|f| f.def.name == name) => {
+                if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == name) {
+                    field.error = Some(reason);
+                }
+                Outcome::Invalid
+            }
+            error => Outcome::Failed(error.to_string()),
+        },
+    };
+}
+
+pub fn apply(s: &mut State) {
+    check(s);
+    let Some(form) = s.palette.form.as_ref() else { return };
+    if !matches!(form.outcome, Outcome::Preview(_)) {
+        return;
+    }
+    let call = form.call();
+    let target = super::Target::Engine(form.command.name);
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.palette.remember(target);
+    s.engine_call(call);
+}
+
+fn close(s: &mut State) {
+    s.palette.form = None;
+}
+
+fn summary(diff: &Diff) -> String {
+    let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
+    if added + removed + modified == 0 {
+        return "No item changes.".into();
+    }
+    let parts: Vec<String> = [(added, "added"), (removed, "removed"), (modified, "changed")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, verb)| format!("{n} {verb}"))
+        .collect();
+    let mut kinds: Vec<&str> = diff.added.iter().chain(&diff.removed).chain(&diff.modified).map(|c| c.kind).collect();
+    kinds.dedup();
+    let kinds = if kinds.len() <= 3 { format!(" \u{b7} {}", kinds.join(", ")) } else { String::new() };
+    format!("{}{kinds}", parts.join(", "))
+}
+
+fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+    let input = text_input(edit, ty::BODY)
+        .key(format!("arg-{}", field.def.name))
+        .label(field.def.name)
+        .description(field.def.description)
+        .invalid(field.error.is_some())
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .placeholder(field.placeholder(units), c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+            Some(Input::Text(edit)) => edit,
+            _ => &mut s.palette.spare,
+        }))
+        .on_input_change(|s: &mut State, _| check(s))
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Enter => {
+                tx.instant();
+                apply(s);
+                true
+            }
+            Key::Escape => {
+                tx.instant();
+                close(s);
+                true
+            }
+            _ => false,
+        });
+    let edge = if field.error.is_some() { c.error } else { c.edge };
+    row().key(format!("arg-box-{}", field.def.name))
+        .h(FIELD_H)
+        .w_full()
+        .px(10.0)
+        .gap(8.0)
+        .items_center()
+        .fill(c.well)
+        .radius(radius::ROW)
+        .border(0.5, edge)
+        .focus_within_ring(1.0, -1.0, c.accent)
+        .child(input)
+        .children(field.unit(units).map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
+}
+
+fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
+    el().key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("radio")
+        .checked(on)
+        .motion(motion::FAST)
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn choice_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
+    let required = field.def.required;
+    let chips = field.choices().iter().enumerate().map(|(i, value)| {
+        let label = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+        chip(format!("arg-{}-{i}", field.def.name), label, chosen == Some(i), c).on_press(move |s: &mut State| {
+            if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *chosen = if *chosen == Some(i) && !required { None } else { Some(i) };
+            }
+            check(s);
+        })
+    });
+    row().role("radiogroup").label(field.def.name).flex_wrap().gap(6.0).children(chips)
+}
+
+fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El {
+    let lit = on == Some(true);
+    let knob = el().size(12.0, 12.0).radius(6.0).fill(if lit { c.accent_ink } else { c.ink_muted }).pin(Some(if lit { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST);
+    let track = el().size(28.0, 16.0).radius(8.0).fill(if lit { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(knob);
+    let words = match on {
+        Some(true) => "On",
+        Some(false) => "Off",
+        None => "Default",
+    };
+    row().key(format!("arg-{}", field.def.name))
+        .h(28.0)
+        .gap(8.0)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("switch")
+        .label(field.def.name)
+        .checked(lit)
+        .on_press(move |s: &mut State| {
+            if let Some(Input::Toggle(on)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *on = Some(!on.unwrap_or(false));
+            }
+            check(s);
+        })
+        .child(track)
+        .child(text(words).font(ty::LABEL).color(c.ink_muted))
+}
+
+fn field_view(form: &Form, index: usize, c: &Colors) -> El {
+    let field = &form.fields[index];
+    let control = match &field.input {
+        Input::Text(edit) => text_field(field, index, edit, form.units, c),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, c),
+        Input::Toggle(on) => toggle_field(field, index, *on, c),
+    };
+    let head = row()
+        .gap(6.0)
+        .items_center()
+        .child(text(field.def.name).font(ty::LABEL_STRONG).color(c.ink))
+        .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
+    let note = match &field.error {
+        Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
+        None => text(field.def.description).font(ty::LABEL).color(c.ink_muted).wrap(),
+    };
+    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
+}
+
+fn footer(form: &Form, c: &Colors) -> El {
+    let (words, color) = match &form.outcome {
+        Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
+        Outcome::Missing(names) => (format!("Fill {} to preview.", names.join(", ")), c.ink_muted),
+        Outcome::Preview(diff) => (summary(diff), c.ink),
+        Outcome::Invalid => ("Correct the marked field.".into(), c.error),
+        Outcome::Failed(message) => (message.clone(), c.error),
+    };
+    let ready = matches!(form.outcome, Outcome::Preview(_));
+    row().h(space::CONTROL)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2).truncate())
+        .child(
+            row().gap(6.0)
+                .items_center()
+                .opacity(if ready { 1.0 } else { 0.4 })
+                .child(caps(c, &["\u{21b5}".into()]))
+                .child(text("Apply").font(ty::LABEL).color(c.ink_muted)),
+        )
+}
+
+pub fn view(s: &State, form: &Form) -> El {
+    let c = &s.theme.c;
+    let header = row()
+        .h(44.0)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text(form.command.title).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
+        .child(spacer())
+        .child(caps(c, &["Esc".into()]));
+    let about = el().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(3).truncate());
+    let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c)));
+    let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    col().key("arg-form")
+        .w_full()
+        .child(header)
+        .child(about)
+        .child(el().h(0.5).fill(c.rule))
+        .child(fields)
+        .children(empty)
+        .child(footer(form, c))
+        .on_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Enter => {
+                tx.instant();
+                apply(s);
+                true
+            }
+            Key::Escape => {
+                tx.instant();
+                close(s);
+                true
+            }
+            _ => false,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn lengths_take_the_users_units_and_kicads_expressions() {
+        assert_eq!(length_nm("2.54", Units::Mm), Some(2_540_000));
+        assert_eq!(length_nm("100mil", Units::Mm), Some(2_540_000));
+        assert_eq!(length_nm("1 + 1", Units::Mil), Some(50_800));
+        assert_eq!(length_nm("abc", Units::Mm), None);
+    }
+
+    #[test]
+    fn text_converts_by_the_argument_schema() {
+        let ids = json!({ "type": "array", "items": { "type": "string", "format": "uuid" } });
+        assert_eq!(convert(&ids, "a, b c", false, Units::Mm), json!(["a", "b", "c"]));
+        let point = json!({ "type": "array", "items": { "type": "integer" }, "maxItems": 2 });
+        assert_eq!(convert(&point, "1, 2.5", false, Units::Mm), json!([1_000_000, 2_500_000]));
+        let points = json!({ "type": "array", "items": point.clone() });
+        assert_eq!(convert(&points, "0 0; 1 0", false, Units::Mm), json!([[0, 0], [1_000_000, 0]]));
+        let anchor = json!({ "oneOf": [point.clone(), { "type": "string" }] });
+        assert_eq!(convert(&anchor, "U1:3", false, Units::Mm), json!("U1:3"));
+        assert_eq!(convert(&anchor, "1, 1", false, Units::Mm), json!([1_000_000, 1_000_000]));
+        assert_eq!(convert(&json!({ "type": "integer" }), "x", false, Units::Mm), json!("x"));
+        assert_eq!(convert(&json!({ "type": "integer" }), "2", true, Units::Mm), json!(2_000_000));
+        assert_eq!(convert(&json!({}), "{\"r\": 1}", false, Units::Mm), json!({ "r": 1 }));
+        assert_eq!(convert(&json!({}), "Hello", false, Units::Mm), json!("Hello"));
+    }
+}

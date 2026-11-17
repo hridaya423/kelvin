@@ -1,14 +1,21 @@
-use rune::{Cursor, El, Icon, Key, Span, col, el, icon, rich, row, spacer, text, text_input};
+mod enable;
+pub mod form;
+
+use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
+use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::chrome::caps;
-use super::keymap::{Action, Binding, Scope};
+use super::keymap::{Action, Binding, Scope, command_scope};
 use super::model::ComponentEntry;
-use super::{List, State, View, icons};
+use super::{List, State, View, checks, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
+
+pub use enable::disabled;
 
 const WIDTH: f32 = 600.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
+const RECENT: usize = 5;
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
@@ -23,6 +30,7 @@ const SUGGESTED: [Action; 8] = [
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Command(Action),
+    Engine(&'static str),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -35,6 +43,54 @@ pub struct Hit {
     pub matched: Vec<usize>,
     pub meta: String,
     pub score: i32,
+    pub disabled: Option<&'static str>,
+}
+
+/// The palette's own state: the argument form of the command being filled in, and the commands run last.
+#[derive(Default)]
+pub struct Session {
+    pub form: Option<form::Form>,
+    pub recent: Vec<Target>,
+    pub spare: TextEdit,
+}
+
+impl Session {
+    pub fn remember(&mut self, target: Target) {
+        self.recent.retain(|t| *t != target);
+        self.recent.insert(0, target);
+        self.recent.truncate(RECENT);
+    }
+}
+
+/// One palette row that runs something: a shell action with a handler, or an engine command.
+#[derive(Clone)]
+struct Runnable {
+    target: Target,
+    label: String,
+    name: Option<&'static str>,
+    meta: String,
+}
+
+fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
+    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+    let actions = s.keymap.binds.iter().filter(|b| in_view(b.scope)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
+    let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def))).map(|def: &'static CommandDef| Runnable {
+        target: Target::Engine(def.name),
+        label: def.title.to_owned(),
+        name: Some(def.name),
+        meta: format!("Engine \u{b7} {}", def.name),
+    });
+    actions.chain(commands).collect()
+}
+
+fn recency(s: &State, target: &Target) -> i32 {
+    s.palette.recent.iter().position(|t| t == target).map_or(0, |p| 24 - 4 * p as i32)
+}
+
+fn hit(s: &State, r: Runnable, score: i32, matched: Vec<usize>) -> Hit {
+    let disabled = disabled(s, &r.target);
+    let meta = disabled.map_or(r.meta, str::to_owned);
+    Hit { target: r.target, label: r.label, matched, meta, score, disabled }
 }
 
 pub struct Group {
@@ -111,24 +167,30 @@ pub fn search(s: &State) -> Vec<Group> {
         Scope::Schematic => schematic,
     };
     let mut groups = Vec::new();
-    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+    let all = runnables(s, in_view);
     if q.is_empty() && prefix.is_none() {
-        let hits = SUGGESTED
-            .iter()
-            .map(|&a| s.keymap.binding(a))
-            .filter(|b| in_view(b.scope))
-            .map(|b| Hit { target: Target::Command(b.action), label: b.name.clone(), matched: Vec::new(), meta: meta(b), score: 0 })
-            .collect();
-        groups.push(Group { title: "Suggested", hits });
+        let pick = |targets: &[Target]| -> Vec<Hit> {
+            targets.iter().filter_map(|t| all.iter().find(|r| r.target == *t)).map(|r| hit(s, r.clone(), 0, Vec::new())).collect()
+        };
+        groups.push(Group { title: "Recent", hits: pick(&s.palette.recent) });
+        let suggested: Vec<Target> = SUGGESTED.iter().map(|&a| Target::Command(a)).filter(|t| !s.palette.recent.contains(t)).collect();
+        groups.push(Group { title: "Suggested", hits: pick(&suggested) });
+        groups.retain(|g| !g.hits.is_empty());
         return groups;
     }
     if wants('>') {
-        let hits = s
-            .keymap
-            .binds
-            .iter()
-            .filter(|b| in_view(b.scope))
-            .filter_map(|b| fuzzy(q, &b.name).map(|(score, matched)| Hit { target: Target::Command(b.action), label: b.name.clone(), matched, meta: meta(b), score }))
+        let hits = all
+            .into_iter()
+            .filter_map(|r| {
+                let by_label = fuzzy(q, &r.label);
+                let by_name = r.name.and_then(|name| fuzzy(q, name)).map(|(score, _)| (score - 10, Vec::new()));
+                let (score, matched) = match (by_label, by_name) {
+                    (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
+                    (a, b) => a.or(b)?,
+                };
+                let score = score + recency(s, &r.target);
+                Some(hit(s, r, score, matched))
+            })
             .collect();
         groups.push(Group { title: "Commands", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
     }
@@ -147,6 +209,7 @@ pub fn search(s: &State) -> Vec<Group> {
                     label,
                     matched,
                     score,
+                    disabled: None,
                 })
             })
             .collect();
@@ -159,7 +222,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter(|n| n.code > 0)
             .filter_map(|n| {
-                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score })
+                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
             })
             .collect();
         groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
@@ -171,7 +234,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter_map(|v| {
                 let label = v.items.first().unwrap_or(&v.rule);
-                fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score })
+                fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score, disabled: None })
             })
             .collect();
         groups.push(Group { title: "Checks", hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
@@ -195,6 +258,7 @@ fn part_meta(s: &State, p: &ComponentEntry) -> String {
 fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
+        Target::Engine(_) => "Fill in the arguments".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(_) => "Show on the schematic".into(),
         Target::Net(_) => "Highlight on the board".into(),
@@ -208,6 +272,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
+        Target::Engine(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -220,7 +285,8 @@ fn label(hit: &Hit, c: &Colors) -> El {
         let len = hit.label[b..].chars().next().map_or(1, char::len_utf8);
         spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(c.ink), ..Span::default() });
     }
-    rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { c.ink } else { c.ink_muted }).max_lines(1).truncate()
+    let ink = if hit.disabled.is_some() { c.ink_muted } else { c.ink };
+    rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { ink } else { c.ink_muted }).max_lines(1).truncate()
 }
 
 fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
@@ -228,27 +294,63 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         Target::Command(a) => Some(caps(c, &s.keymap.caps(*a))),
         _ => None,
     };
+    let off = hit.disabled.is_some();
     row().key(format!("hit{index}"))
         .h(ITEM_H)
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .cursor(Cursor::Pointer)
+        .cursor(if off { Cursor::Default } else { Cursor::Pointer })
+        .disabled(off)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             s.ui.palette_index = index;
-            s.activate_hit(tx);
+            activate(s, tx);
         })
-        .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted))
+        .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted.alpha(if off { 0.6 } else { 1.0 })))
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
-        .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(200.0).truncate())
-        .children(keys.map(|k| row().w(84.0).justify_end().child(k)))
+        .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(if off { 260.0 } else { 200.0 }).truncate())
+        .children(keys.map(|k| row().w(84.0).justify_end().opacity(if off { 0.5 } else { 1.0 }).child(k)))
+}
+
+/// Runs the highlighted row: a command, a part, a check, or a net; an engine command opens its argument form. A
+/// disabled row does nothing.
+pub fn activate(s: &mut State, tx: &mut Tx) {
+    let Some(hit) = hits(s).into_iter().nth(s.ui.palette_index) else { return };
+    if hit.disabled.is_some() {
+        return;
+    }
+    if let Target::Engine(name) = hit.target {
+        open_form(s, name);
+        return;
+    }
+    s.ui.palette_open = false;
+    match hit.target {
+        Target::Command(a) => {
+            s.palette.remember(hit.target);
+            s.run(a);
+        }
+        Target::Engine(_) => {}
+        Target::Part(index) => s.travel_to_component(index, true),
+        Target::Violation(id) => {
+            s.travel_to_violation(id);
+            tx.scroll_into_view(checks::row_key(id));
+        }
+        Target::Net(code) => s.travel_to_net(code),
+    }
+}
+
+pub fn open_form(s: &mut State, name: &str) {
+    let Some(command) = find_command(name) else { return };
+    s.palette.form = Some(form::Form::new(s, command));
+    form::check(s);
 }
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
+    let selected = selected.filter(|h| h.disabled.is_none());
     let nets = if s.board_drawn() { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
     let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
@@ -263,7 +365,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .children(scopes)
 }
 
-pub fn view(s: &State, window_h: f32) -> El {
+fn list(s: &State) -> El {
     let c = &s.theme.c;
     let groups = search(s);
     let total: usize = groups.iter().map(|g| g.hits.len()).sum();
@@ -335,12 +437,27 @@ pub fn view(s: &State, window_h: f32) -> El {
             }
             Key::Enter => {
                 tx.instant();
-                s.activate_hit(tx);
+                activate(s, tx);
                 true
             }
             _ => false,
         });
+    col().key("palette-list")
+        .w_full()
+        .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
+        .child(el().h(0.5).fill(c.rule).my(2.0))
+        .child(results.py(2.0))
+        .children(empty)
+        .child(footer(s, selected, c).mt(2.0))
+}
+
+pub fn view(s: &State, window_h: f32) -> El {
+    let c = &s.theme.c;
     let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
+    let (body, label) = match &s.palette.form {
+        Some(form) => (form::view(s, form), form.command.title),
+        None => (list(s), "Command palette"),
+    };
     let sheet = col()
         .key("palette")
         .w(WIDTH)
@@ -350,25 +467,111 @@ pub fn view(s: &State, window_h: f32) -> El {
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
         .role("dialog")
-        .label("Command palette")
-        .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
-        .child(el().h(0.5).fill(c.rule).my(2.0))
-        .child(results.py(2.0))
-        .children(empty)
-        .child(footer(s, selected, c).mt(2.0));
+        .label(label)
+        .child(body);
     el().key("palette-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
             tx.instant();
-            s.ui.palette_open = false;
+            if s.palette.form.take().is_none() {
+                s.ui.palette_open = false;
+            }
         })
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
 }
 
+/// Snapshot scenes of the palette, named as `SCENES` lists them.
+pub mod scenes {
+    use rune::TextEdit;
+
+    use super::super::keymap::Action;
+    use super::super::{State, select_first_component};
+    use super::form::{self, Input};
+    use super::{Target, open_form};
+
+    fn query(s: &mut State, text: &str) {
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(text);
+    }
+
+    fn fill(s: &mut State, name: &str, text: &str) {
+        let field = s.palette.form.as_mut().and_then(|f| f.fields.iter_mut().find(|f| f.def.name == name));
+        if let Some(Input::Text(edit)) = field.map(|f| &mut f.input) {
+            *edit = TextEdit::new(text);
+        }
+        form::check(s);
+    }
+
+    fn form_for(s: &mut State, command: &str, selected: bool) {
+        if selected {
+            select_first_component(s);
+        }
+        s.ui.palette_open = true;
+        open_form(s, command);
+    }
+
+    pub fn recent(s: &mut State) {
+        for target in [Target::Command(Action::ZoomFit), Target::Engine("item.move"), Target::Command(Action::ToggleUnits)] {
+            s.palette.remember(target);
+        }
+        query(s, "");
+    }
+
+    pub fn engine(s: &mut State) {
+        query(s, ">item");
+    }
+
+    pub fn disabled(s: &mut State) {
+        query(s, ">undo");
+    }
+
+    pub fn form(s: &mut State) {
+        form_for(s, "item.move", true);
+        fill(s, "dx", "2.54");
+    }
+
+    pub fn form_error(s: &mut State) {
+        form_for(s, "item.move", true);
+        fill(s, "dx", "two");
+    }
+
+    pub fn form_missing(s: &mut State) {
+        form_for(s, "item.set", false);
+    }
+
+    pub fn form_failed(s: &mut State) {
+        form_for(s, "item.set", true);
+        fill(s, "property", "Colour of the moon");
+        fill(s, "value", "1");
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::fuzzy;
+    use rune::TextEdit;
+
+    use super::super::{State, View};
+    use super::{COMMANDS, Target, fuzzy, hits};
+
+    fn finds(s: &mut State, label: &str, target: &Target) -> bool {
+        s.ui.query = TextEdit::new(&format!(">{label}"));
+        hits(s).iter().any(|h| h.target == *target)
+    }
+
+    #[test]
+    fn every_command_and_handled_action_is_reachable() {
+        let mut s = State::blank();
+        let rows: Vec<(String, Target)> = s.keymap.binds.iter().map(|b| (b.name.clone(), Target::Command(b.action))).collect();
+        let commands = COMMANDS.iter().flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
+        for (label, target) in rows.into_iter().chain(commands) {
+            let reached = [View::Board, View::Schematic].into_iter().any(|view| {
+                s.ui.view = view;
+                finds(&mut s, &label, &target)
+            });
+            assert!(reached, "{label} is not reachable from the palette");
+        }
+    }
 
     #[test]
     fn subsequence_takes_word_starts_and_runs_only() {

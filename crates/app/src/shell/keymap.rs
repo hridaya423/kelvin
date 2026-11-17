@@ -140,6 +140,19 @@ fn command_of(id: &str) -> Option<&'static str> {
     kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
 }
 
+/// The view where an engine command applies: the editor of its KiCad actions, or both when it has actions of both
+/// editors or none.
+pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
+    let all = |app: &str| !def.kicad_actions.is_empty() && def.kicad_actions.iter().all(|id| id.starts_with(app));
+    if all("pcbnew.") {
+        Scope::Board
+    } else if all("eeschema.") {
+        Scope::Schematic
+    } else {
+        Scope::Everywhere
+    }
+}
+
 /// A KiCad key code (`wxKeyCode` with the `MD_` modifier bits) as a Rune chord, or `None` for a key Rune has no name
 /// for. KiCad's Ctrl is Cmd on macOS, as Rune's `mod` is.
 pub fn kicad_chord(code: i32) -> Option<String> {
@@ -282,5 +295,34 @@ mod tests {
             assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
         }
         Keymap::new(Preset::KiCad);
+    }
+
+    /// `HOTKEY_STORE::CheckKeyConflicts`: two rows that one view shows conflict on a shared key, unless both are
+    /// context actions of different tools.
+    #[test]
+    fn no_two_rows_of_one_view_share_a_key() {
+        use kelvin_engine::action::ActionScope;
+        for preset in [Preset::Kelvin, Preset::KiCad] {
+            let keymap = Keymap::new(preset);
+            for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+                for schematic in [false, true] {
+                    let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope == Scope::Everywhere || (b.scope == Scope::Schematic) == schematic).collect();
+                    for (i, a) in shown.iter().enumerate() {
+                        for b in &shown[i + 1..] {
+                            let tool = |x: &Binding| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()));
+                            if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
+                                && ta != tb
+                            {
+                                continue;
+                            }
+                            for chord in a.keys.chords_on(platform) {
+                                let clash = b.keys.chords_on(platform).iter().any(|other| other.to_string() == chord.to_string());
+                                assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, schematic {schematic})", a.name, b.name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

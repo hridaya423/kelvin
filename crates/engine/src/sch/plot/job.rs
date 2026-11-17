@@ -20,7 +20,8 @@ use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::eeschema_helpers::load_schematic;
-use crate::sch::hierarchy::{LoadError, Schematic, SheetPath};
+use crate::sch::common::KiidPath;
+use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num};
 use crate::sch::screen::Screen;
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
@@ -62,6 +63,8 @@ pub struct SchPlotSession {
     pub connectivity: Connectivity,
     pub drawing_sheet: DrawingSheet,
     pub opts: SchPlotOpts,
+    /// The `sheetList` of the plot function, as indices into `schematic.hierarchy`.
+    pub sheet_list: Vec<usize>,
     /// Messages at error severity, which make the job fail after it plots.
     pub errors: Vec<String>,
 }
@@ -208,8 +211,10 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         output_file: String::new(),
         variant,
     };
+    let sheet_list = sheet_list(&schematic, &opts, plot.plot_format == SchPlotFormat::Pdf);
     SchPlotSession {
         schematic,
+        sheet_list,
         project: project_info,
         settings,
         render,
@@ -218,6 +223,40 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         opts,
         errors,
     }
+}
+
+/// The `sheetList` that `createPDFFile` (`pdf`) or `createSVGFiles`, `createPSFiles` and `createDXFFiles` plot. Without
+/// `plot_all`, the non-PDF plotters plot the current sheet, the first top-level sheet, even when `--pages` names others.
+fn sheet_list(schematic: &Schematic, opts: &SchPlotOpts, pdf: bool) -> Vec<usize> {
+    let all = opts.plot_all || (pdf && !opts.plot_pages.is_empty());
+    if !all {
+        let current = KiidPath(vec![schematic.top_levels[0].uuid]);
+        return schematic.hierarchy.iter().position(|sheet| sheet.path == current).into_iter().collect();
+    }
+    let mut list: Vec<usize> = (0..schematic.hierarchy.len()).collect();
+    if pdf {
+        crate::geom::stl_sort::sort_by(&mut list, |&a, &b| compare_hierarchical(schematic, a, b).is_lt());
+    }
+    if !opts.plot_pages.is_empty() {
+        list.retain(|&index| opts.plot_pages.contains(&schematic.hierarchy[index].page_number));
+    }
+    list
+}
+
+/// The comparison of `SCH_SHEET_LIST::SortByHierarchicalPageNumbers`: a parent before its children, siblings by the
+/// page number of the sheets where the paths diverge, then by virtual page number.
+fn compare_hierarchical(schematic: &Schematic, a: usize, b: usize) -> std::cmp::Ordering {
+    let (sheet_a, sheet_b) = (&schematic.hierarchy[a], &schematic.hierarchy[b]);
+    let (path_a, path_b) = (&sheet_a.path.0, &sheet_b.path.0);
+    let common = path_a.iter().zip(path_b).take_while(|(x, y)| x == y).count();
+    if common == path_a.len().min(path_b.len()) {
+        return path_a.len().cmp(&path_b.len());
+    }
+    let page = |path: &[crate::kiid::Kiid]| {
+        schematic.hierarchy.iter().find(|sheet| sheet.path.0 == path).map(|sheet| sheet.page_number.clone()).unwrap_or_default()
+    };
+    compare_page_num(&page(&path_a[..=common]), &page(&path_b[..=common]))
+        .then(sheet_a.virtual_page_number.cmp(&sheet_b.virtual_page_number))
 }
 
 /// `SCH_SCREEN::GetPageSettings` as the drawing sheet's `PAGE_INFO`.
@@ -256,11 +295,12 @@ impl SchPlotSession {
             connectivity: &self.connectivity,
             opts: &self.opts,
             project: &self.project,
+            sheet_list: &self.sheet_list,
         }
     }
 
     pub fn plot_sheets(&self) -> Vec<usize> {
-        self.context(0).plot_sheets()
+        self.sheet_list.clone()
     }
 
     /// `SCHEMATIC::GetUniqueFilenameForCurrentSheet`, with the separators replaced as `createSVGFiles` does.

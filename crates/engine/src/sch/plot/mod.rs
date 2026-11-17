@@ -302,6 +302,7 @@ pub struct PlotContext<'a> {
     pub connectivity: &'a Connectivity,
     pub opts: &'a SchPlotOpts,
     pub project: &'a ProjectInfo,
+    pub sheet_list: &'a [usize],
 }
 
 impl PlotContext<'_> {
@@ -326,13 +327,9 @@ impl PlotContext<'_> {
         PlotContext { sheet_index, ..*self }
     }
 
-    /// The sheet list of `createSVGFiles`: every page, or the pages that `--pages` names.
+    /// The sheets that the plot function plots, in order.
     pub fn plot_sheets(&self) -> Vec<usize> {
-        let all = 0..self.schematic.hierarchy.len();
-        if self.opts.plot_pages.is_empty() {
-            return all.collect();
-        }
-        all.filter(|&index| self.opts.plot_pages.contains(&self.schematic.hierarchy[index].page_number)).collect()
+        self.sheet_list.to_vec()
     }
 }
 

@@ -26,7 +26,7 @@ fn symbol(id: &str, reference: &str, y: f64) -> String {
 
 /// A project whose library `Lib` holds an `R` with a footprint and an `MPN` field, and a schematic whose two symbols
 /// R1 and R2 cache an older `Lib:R` without them.
-fn engine(name: &str) -> Engine {
+fn project(name: &str) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-sch-change-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
@@ -92,13 +92,13 @@ fn row(reference: &str, lib: &str, footprint: &str, mpn: &str) -> (String, Strin
 
 #[test]
 fn an_update_of_one_symbol_gets_a_numbered_cache_entry_and_an_update_of_all_replaces_the_entry() {
-    let mut engine = engine("one");
+    let mut engine = project("one");
     update(&mut engine, json!({ "ids": [R1] }));
     let (cache, symbols) = state(&engine);
     assert_eq!(cache, ["Lib:R", "R_1"]);
     assert_eq!(symbols, [row("R1", "R_1", "Resistor_SMD:R_0603", "X1"), row("R2", "Lib:R", "", "-")]);
 
-    let mut engine = engine("all");
+    let mut engine = project("all");
     update(&mut engine, json!({}));
     let (cache, symbols) = state(&engine);
     assert_eq!(cache, ["Lib:R"]);
@@ -107,7 +107,7 @@ fn an_update_of_one_symbol_gets_a_numbered_cache_entry_and_an_update_of_all_repl
 
 #[test]
 fn a_reference_update_keeps_the_number_and_a_missing_symbol_changes_nothing() {
-    let mut engine = engine("reference");
+    let mut engine = project("reference");
     let before = state(&engine);
     let missing = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "new_lib_id": "Lib:Q", "reference": "R*" }) }]);
     assert!(missing.is_err());

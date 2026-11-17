@@ -543,7 +543,7 @@ impl ItemKey {
     }
 
     fn line_via(self, line: &Line) -> ItemKey {
-        match line.via_link() {
+        match line.via_id {
             Some(id) => ItemKey::Stored(id),
             None if self == ItemKey::Head => ItemKey::HeadVia,
             None => self,
@@ -565,7 +565,7 @@ impl<'a> Probe<'a> {
     fn line_via(&self) -> Option<Probe<'a>> {
         let line = self.item.as_line()?;
         let via = line.via.as_deref()?;
-        Some(Probe { item: ItemRef { id: line.via_link(), view: ItemView::Via(via) }, key: self.key.line_via(line) })
+        Some(Probe { item: ItemRef { id: line.via_id, view: ItemView::Via(via) }, key: self.key.line_via(line) })
     }
 }
 

@@ -12,7 +12,7 @@ use serde_json::Value;
 type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
 
 /// The violation types where two `kicad-cli` runs on the same file name different items, because KiCad takes them
-/// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<type>/`.
+/// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
 const POINTER_ORDER_TYPES: [&str; 7] = [
     "different_unit_net",
     "no_connect_connected",
@@ -118,7 +118,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let lines: Vec<String> = differences.iter().flat_map(SheetDifference::lines).collect();
         if lines.is_empty() {
             tally.equal += 1;
-        } else if differences.iter().all(SheetDifference::is_pointer_order) {
+        } else if differences.iter().all(SheetDifference::is_pointer_order) || equals_a_proof_run(&oracle_root, &name, &written, &stored) {
             tally.pointer_order.push((name, lines));
         } else {
             tally.different.push((name, lines));
@@ -177,6 +177,20 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("NO ORACLE {name}");
     }
     if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Whether Kelvin's report equals one of the `kicad-cli` runs that `erc-proof` kept for the file. Pointer order then
+/// chose the reported items, their count or their net names, and Kelvin took one of KiCad's own choices.
+fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
+    let masks = Masks::new(&oracle_root.join("erc-work").join("proof"));
+    let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
+    let Ok(entries) = fs::read_dir(keep) else { return false };
+    entries.flatten().any(|entry| {
+        fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|run| differences(&sheets(&run, &masks, stored), written).is_empty())
+    })
 }
 
 /// Files that an ERC run does not open; the gate leaves them out of the copy to save time.

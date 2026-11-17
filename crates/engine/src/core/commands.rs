@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_create, pcb_draw, pcb_edit, pcb_item, pcb_property, pcb_text, pcb_track, pcb_via, sch_item};
+use super::{CommandError, pcb_create, pcb_draw, pcb_edit, pcb_item, pcb_property, pcb_text, pcb_track, pcb_via, pcb_zone_create, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -81,6 +81,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_text::ADD_TEXT,
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,
+    pcb_zone_create::ADD_POLYGON,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

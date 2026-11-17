@@ -98,13 +98,16 @@ pub(super) const ADD_ARC: CommandDef = CommandDef {
 const COORDS_PADDING: i64 = 20_000_000;
 
 /// The cursor that `GetClampedCoords( ..., COORDS_PADDING )` leaves alone: a point outside it is refused.
-pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+pub(super) fn checked_point(name: &str, [x, y]: [i64; 2]) -> Result<V2, CommandError> {
     let limit = i64::from(i32::MAX) - COORDS_PADDING;
-    let [x, y] = args.point(name);
     if x.abs() > limit || y.abs() > limit {
         return Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board's coordinate range")));
     }
     Ok(V2::new(x as i32, y as i32))
+}
+
+pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+    checked_point(name, args.point(name))
 }
 
 /// `getClampedDifferenceEnd`.

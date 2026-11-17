@@ -5,6 +5,7 @@ use crate::geom::shape::FlipDirection;
 use crate::pcb::item::{Drawing, PCB_PAD_T};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::padstack::PadstackMode;
+use crate::pcb::shape::{FillType, LineStyle};
 use crate::pcb::trigo::EdaAngle;
 
 use super::pcb_item::{BoardItem, move_item, position};
@@ -593,5 +594,31 @@ fn add_track_takes_the_start_net_and_width_and_splits() {
     for _ in 0..5 {
         engine.undo().unwrap();
     }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn add_polygon_closes_and_simplifies_the_outline() {
+    let mut engine = board("polygon", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let corners = json!([[mm(5), 0], [mm(10), 0], [mm(10), mm(10)], [mm(10), mm(10)], [0, mm(10)], [0, 0]]);
+    let place = |engine: &mut Engine, layer: &str, points: &Value| {
+        engine.apply_batch(&[call("board.add_polygon", json!({ "layer": layer, "points": points }))])
+    };
+    place(&mut engine, "F.SilkS", &corners).unwrap();
+    let silk = last_shape(&engine);
+    let mut points = silk.base.poly[0][0].points.clone();
+    points.sort_by_key(|point| (point.x, point.y));
+    let m = 10_000_000;
+    assert_eq!(points, [V2::new(0, 0), V2::new(0, m), V2::new(m, 0), V2::new(m, m)]);
+    assert!(silk.base.poly[0][0].closed);
+    assert_eq!((silk.base.fill, silk.base.stroke.width, silk.base.stroke.style), (FillType::FilledShape, 100_000, LineStyle::Solid));
+    place(&mut engine, "Edge.Cuts", &corners).unwrap();
+    let edge = last_shape(&engine);
+    assert_eq!((edge.base.fill, edge.base.stroke.width), (FillType::NoFill, 50_000));
+    assert!(place(&mut engine, "F.SilkS", &json!([[0, 0], [mm(1), 0]])).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }

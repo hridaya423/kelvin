@@ -497,7 +497,10 @@ impl State {
     }
 }
 
-fn middle_item(s: &State, wanted: impl Fn(&GerberImage, &DrawItem) -> bool) -> Option<(usize, usize)> {
+fn middle_item(s: &mut State, wanted: impl Fn(&GerberImage, &DrawItem) -> bool) -> Option<(usize, usize)> {
+    let g = &s.gerbview;
+    let busiest = (0..g.slots.len()).filter(|&slot| g.slots[slot].is_some()).max_by_key(|&slot| g.slots[slot].map_or(0, |f| g.files[f].image.items.len()))?;
+    s.set_active_gerber(busiest);
     let file = s.gerbview.slots[s.gerbview.active]?;
     let items = &s.gerbview.files[file].image.items;
     let image = &s.gerbview.files[file].image;

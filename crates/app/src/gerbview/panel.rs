@@ -3,7 +3,7 @@
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap, weighted};
+use super::super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap};
 use super::super::keymap::Action;
 use super::super::stage::{notice, slot};
 use super::super::{GERBER, List, State, icons};
@@ -50,7 +50,7 @@ fn layer_row(s: &State, slot: usize) -> El {
         .help(g.files[file].name.clone())
         .on_press(move |s: &mut State| s.activate_gerber_slot(slot))
         .child(el().w(16.0).center().child(swatch(slot, visible)))
-        .child(el().grow(1.0).clip_rounded(0.0).child(weighted(&g.name(slot), ty::LABEL, ty::LABEL_STRONG, active, ink)))
+        .child(el().grow(1.0).min_w(0.0).child(text(g.name(slot)).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate()))
         .child(eye)
 }
 
@@ -101,7 +101,7 @@ fn highlight_row(s: &State) -> Option<El> {
             .gap(8.0)
             .items_center()
             .child(text("Highlight").font(ty::LABEL).color(c.ink_muted))
-            .child(el().grow(1.0).clip_rounded(0.0).child(text(shown.join(", ")).font(ty::LABEL_STRONG).color(c.ink)))
+            .child(el().grow(1.0).min_w(0.0).child(text(shown.join(", ")).font(ty::LABEL_STRONG).color(c.ink).truncate()))
             .child(icon_button(c, "gerber-highlight-clear".into(), &glyphs::CLOSE, 24.0, false).help("Clear Highlight").help_keys(s.keymap.caps(Action::GerbHighlightClear)).on_press(|s: &mut State| s.run(Action::GerbHighlightClear)))
     })
 }
@@ -167,7 +167,7 @@ pub fn stage(s: &State) -> El {
     let content = if s.gerbers_loading() && s.gerbview.loaded() == 0 {
         notice(s, "gerber-notice", "Reading Gerber files".into(), "The plot and drill files load in the background.".into(), true)
     } else if s.gerbview.loaded() == 0 {
-        notice(s, "gerber-notice", "No Gerber files are open".into(), "Drop Gerber, drill, job, or zip files here, or start Kelvin with them: kelvin-app board-F_Cu.gbr".into(), false)
+        notice(s, "gerber-notice", "No Gerber files are open".into(), "Drop Gerber, drill, job, or zip files here. Kelvin also opens them from its command line.".into(), false)
     } else {
         slot(GERBER)
     };

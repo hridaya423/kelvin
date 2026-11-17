@@ -995,10 +995,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-dcode", gerbview::highlight_middle_dcode),
     ("gerber-hidden", gerbview::hide_every_other),
     ("gerber-active", |s| {
-        s.run(Action::GerbLayerNext);
-        s.run(Action::GerbLayerNext);
+        s.run(Action::GerbLayerPrev);
+        s.run(Action::GerbLayerPrev);
     }),
-    ("gerber-moved", |s| s.run(Action::GerbMoveDown)),
+    ("gerber-moved", |s| s.run(Action::GerbMoveUp)),
     ("gerber-collapsed", |s| s.ui.layers_open = false),
     ("gerber-measure", gerbview::measure_across),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),

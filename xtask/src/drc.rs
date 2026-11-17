@@ -152,6 +152,36 @@ fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<
     paired_theirs.len()
 }
 
+/// The types that KiCad reports from a thread pool, with their error limits. When both reports reach the limit,
+/// KiCad's thread order chose which markers fill it, so the gate compares the count only.
+const THREADED_LIMITS: [(&str, usize); 8] = [
+    ("clearance", 499),
+    ("hole_clearance", 199),
+    ("shorting_items", 199),
+    ("tracks_crossing", 199),
+    ("zones_intersect", 199),
+    ("silk_over_copper", 199),
+    ("solder_mask_bridge", 199),
+    ("starved_thermal", 199),
+];
+
+/// Leaves out the one-sided markers of each threaded type that both reports hold at its limit; returns the number
+/// of types left out.
+fn drop_capped_threaded(
+    ours: &BTreeMap<String, usize>,
+    theirs: &BTreeMap<String, usize>,
+    extra: &mut Vec<String>,
+    missing: &mut Vec<String>,
+) -> usize {
+    let count = |set: &BTreeMap<String, usize>, ty: &str| set.iter().filter(|(key, _)| type_of(key) == ty).map(|(_, n)| n).sum::<usize>();
+    let capped: Vec<&str> =
+        THREADED_LIMITS.iter().filter(|(ty, limit)| count(ours, ty) == *limit && count(theirs, ty) == *limit).map(|(ty, _)| *ty).collect();
+    for list in [extra, missing] {
+        list.retain(|key| !capped.contains(&type_of(key).as_str()));
+    }
+    capped.len()
+}
+
 /// Runs the engine's `pcb drc` on every corpus board that has a stored kicad-cli report, and compares the markers
 /// of the ported types as multisets.
 pub fn compare(args: &[&str]) -> ExitCode {
@@ -170,7 +200,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             filter = Some(arg);
         }
     }
-    let (mut boards, mut missing, mut errors, mut ties) = (Vec::new(), 0, Vec::new(), 0);
+    let (mut boards, mut missing, mut errors, mut ties, mut capped) = (Vec::new(), 0, Vec::new(), 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
     for path in super::corpus(&["kicad_pcb"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
@@ -223,6 +253,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         let (mut extra, mut absent) = one_sided(&ours, &theirs);
         ties += pair_co_located_ties(&path, &mut extra, &mut absent);
+        capped += drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
         let differences =
             extra.iter().map(|key| format!("extra   {key}")).chain(absent.iter().map(|key| format!("missing {key}"))).collect();
         boards.push(Board { shown, differences });
@@ -230,6 +261,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let different: Vec<&Board> = boards.iter().filter(|b| !b.differences.is_empty()).collect();
     println!("boards: equal {}, different {}, no oracle {missing}, errors {}", boards.len() - different.len(), different.len(), errors.len());
     println!("unconnected items paired as co-located ties: {ties}");
+    println!("threaded types at their error limit, compared by count: {capped}");
     println!("{:<40} {:>8} {:>8}", "type", "ours", "kicad");
     for ty in &types {
         let (a, b) = (ours_by_type.get(ty).copied().unwrap_or(0), theirs_by_type.get(ty).copied().unwrap_or(0));

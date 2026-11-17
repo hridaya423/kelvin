@@ -15,7 +15,8 @@ use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::item::{PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_ZONE_T};
 use super::super::layer::{Lset, PcbLayerId, B_CU, B_MASK, B_SILKS, F_CU, F_MASK, F_SILKS};
-use super::super::pad::{Pad, PadAttrib, PadShape};
+use super::super::pad::{Pad, PadAttrib};
+use super::super::padstack::PadShape;
 use super::super::text_polygons::text_to_poly_set;
 use super::code::DrcCode;
 use super::edge_clearance::ALL_BASIC_ITEMS;
@@ -533,7 +534,7 @@ impl SolderMask<'_, '_> {
             let clearance = board.design.solder_mask_to_copper_clearance + aperture_expansion(self.run, item, target_layer);
             let mut inflated = *item_bbox;
             inflated.inflate_by(clearance);
-            if !inflated.intersects(&board.bounding_box(zone)) {
+            if !inflated.intersects(&self.run.caches.zone_bbox(zone)) {
                 continue;
             }
             let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone) else { continue };

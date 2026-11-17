@@ -18,7 +18,7 @@ use super::code::DrcCode;
 use super::describe::item_position;
 use super::engine::Constraint;
 use super::eval::is_net_tie_exclusion;
-use super::geometry::{flash_layer, zone_bbox};
+use super::geometry::flash_layer;
 use super::item_props::{self, is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
 use super::provider::DrcRun;
 use super::rtree::effective_parent_shape;
@@ -236,7 +236,7 @@ impl Clearance<'_, '_> {
         let item_bbox = board.bounding_box(item);
         let mut worst_case_bbox = item_bbox;
         worst_case_bbox.inflate_by(self.run.caches.max_clearance);
-        if !worst_case_bbox.intersects(&zone_bbox(zone)) {
+        if !worst_case_bbox.intersects(&self.run.caches.zone_bbox(zone_item)) {
             return;
         }
         if let Some(footprint) = item.parent_footprint() {
@@ -336,7 +336,7 @@ impl Clearance<'_, '_> {
         let item_bbox = board.bounding_box(text);
         let mut worst_case_bbox = item_bbox;
         worst_case_bbox.inflate_by(self.run.caches.max_clearance);
-        if !worst_case_bbox.intersects(&zone_bbox(zone)) {
+        if !worst_case_bbox.intersects(&self.run.caches.zone_bbox(zone_item)) {
             return;
         }
         let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone_item) else { return };
@@ -798,22 +798,22 @@ pub fn run(run: &mut DrcRun) -> bool {
     let mut test = Clearance { run, board, epsilon };
     let exceeded = |test: &Clearance, code: DrcCode| test.limit_exceeded(code);
     if !exceeded(&test, DrcCode::Clearance) || !exceeded(&test, DrcCode::HoleClearance) {
-        test.test_track_clearances();
+        { let t = std::time::Instant::now(); test.test_track_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_track_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
     }
     if !exceeded(&test, DrcCode::Clearance)
         || !exceeded(&test, DrcCode::ShortingItems)
         || !exceeded(&test, DrcCode::HoleClearance)
     {
-        test.test_pad_clearances();
+        { let t = std::time::Instant::now(); test.test_pad_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_pad_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
     }
     if !exceeded(&test, DrcCode::Clearance) || !exceeded(&test, DrcCode::HoleClearance) {
-        test.test_graphic_clearances();
+        { let t = std::time::Instant::now(); test.test_graphic_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_graphic_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
     }
     if !exceeded(&test, DrcCode::Clearance) {
-        test.test_zones_to_zones();
-        test.test_teardrop_clearances();
+        { let t = std::time::Instant::now(); test.test_zones_to_zones(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_zones_to_zones: {:.2} s", t.elapsed().as_secs_f64()); } }
+        { let t = std::time::Instant::now(); test.test_teardrop_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_teardrop_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
     } else if !exceeded(&test, DrcCode::ZonesIntersect) {
-        test.test_zones_to_zones();
+        { let t = std::time::Instant::now(); test.test_zones_to_zones(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_zones_to_zones: {:.2} s", t.elapsed().as_secs_f64()); } }
     }
     true
 }

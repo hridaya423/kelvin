@@ -13,7 +13,7 @@ use super::super::connectivity::items::ItemId as CnId;
 use super::super::expr::item::ItemId;
 use super::super::item::{PCB_SHAPE_T, PCB_ZONE_T};
 use super::super::layer::PcbLayerId;
-use super::super::pad::PadShape;
+use super::super::padstack::PadShape;
 use super::super::shape::ShapeType;
 use super::code::DrcCode;
 use super::geometry::flash_layer;

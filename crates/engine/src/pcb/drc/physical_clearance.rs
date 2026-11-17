@@ -26,7 +26,7 @@ use super::super::shape::ShapeType;
 use super::super::trigo::{rotate_point, rotate_point_about, EdaAngle};
 use super::code::DrcCode;
 use super::engine::Constraint;
-use super::geometry::{flash_layer, zone_bbox};
+use super::geometry::flash_layer;
 use super::item_props::{has_hole, pad_of, zone_of};
 use super::provider::DrcRun;
 use super::rtree::DrcRtree;
@@ -200,7 +200,7 @@ impl Physical<'_, '_> {
             let item_bbox = board.bounding_box(item);
             let mut worst_case_bbox = item_bbox;
             worst_case_bbox.inflate_by(self.run.caches.max_clearance);
-            if !worst_case_bbox.intersects(&zone_bbox(zone)) {
+            if !worst_case_bbox.intersects(&self.run.caches.zone_bbox(zone_item)) {
                 continue;
             }
             let test_clearance = !self.run.is_error_limit_exceeded(DrcCode::Clearance);

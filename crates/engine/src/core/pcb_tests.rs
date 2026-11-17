@@ -858,3 +858,23 @@ fn justify_track_width_and_footprint_attribute_edits() {
     engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(8)], "mode": "lock" }))]).unwrap();
     assert!(engine.apply_batch(&[call("board_item.change_track_width", json!({ "ids": [line_id(8)] }))]).is_err());
 }
+
+#[test]
+fn move_exact_moves_then_turns_about_the_anchor() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("move-exact", &lines);
+    let end = |engine: &Engine, id: u32| {
+        let id = Kiid::parse(&line_id(id)).unwrap();
+        match engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id) {
+            Some(Drawing::Shape(shape)) => shape.base.end,
+            _ => panic!("no line"),
+        }
+    };
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "dx": 1_000_000, "angle": 90.0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 0), V2::new(1_000_000, -2_000_000)));
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "angle": 180.0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 2)), (V2::new(2_000_000, 4_000_000), V2::new(0, 0)));
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(2)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "dx": 5 }))]).is_err());
+}

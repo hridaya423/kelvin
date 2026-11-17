@@ -37,7 +37,7 @@ pub(super) const SWAP: CommandDef = CommandDef {
 };
 
 /// `GetPosition`: an arc track's is its centre, a group's the centre of its box.
-fn position(design: &Design, id: Kiid) -> Result<V2, CommandError> {
+pub(super) fn position(design: &Design, id: Kiid) -> Result<V2, CommandError> {
     let items = top_items(design);
     let item = items.get(&id).copied().ok_or(CommandError::UnknownItem(id))?;
     let position = match item {

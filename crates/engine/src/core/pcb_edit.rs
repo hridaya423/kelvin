@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp: the edits of EDIT_TOOL::Rotate, EDIT_TOOL::Flip,
-// EDIT_TOOL::Mirror with groupMirrorable, and EDIT_TOOL::Duplicate with BOARD_ITEM::Duplicate
+// EDIT_TOOL::Mirror with groupMirrorable, EDIT_TOOL::MoveExact with FilterCollectorForTableCells
+// (pcbnew/tools/pcb_selection_tool.cpp) and SELECTION::GetCenter (common/tool/selection.cpp), and EDIT_TOOL::Duplicate with BOARD_ITEM::Duplicate
 // (pcbnew/board_item.cpp), FOOTPRINT::Duplicate (pcbnew/footprint.cpp) and PCB_GROUP::DeepDuplicate
 // (pcbnew/pcb_group.cpp), without the selection tool and the interactive loop.
 
 use std::collections::HashMap;
 
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
@@ -19,7 +21,10 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
 use super::pcb_item::{self, BoardItem};
+use super::pcb_select::item_bbox;
+use super::pcb_swap::position;
 use super::pcb_transform::{self, FlipContext};
 
 const DIRECTIONS: &[&str] = &["left_right", "top_bottom"];
@@ -398,6 +403,95 @@ fn item_duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         }
         if let Some(group) = commit.design().parent_group(DocId::Board, id) {
             modify_board(commit, group, |item| item.members_mut().expect("a parent group has members").push(copy))?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) const MOVE_EXACT: CommandDef = CommandDef {
+    name: "board_item.move_exact",
+    title: "Move exactly",
+    description: "Moves board items by an offset, then turns each, as KiCad's Move Exactly dialog does: about its own \
+                  position, about the centre of the items' boxes after the move, or about the board's auxiliary \
+                  origin. Without an anchor, one item turns about its position and several about their centre, as \
+                  the dialog opens. A pad stands for its footprint, a table cell for its table, an item in a group \
+                  for its top group. A locked item, or a group that holds one, makes KiCad move nothing, and the \
+                  command is refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The board items.").required(),
+        ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
+        ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
+        ArgDef::new("angle", ArgKind::Number, "The turn in degrees, counterclockwise on screen.").default("0"),
+        ArgDef::new("anchor", ArgKind::Text, "What each item turns about: item, selection_center or aux_origin.")
+            .values(&["item", "selection_center", "aux_origin"]),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.moveExact"],
+    run: item_move_exact,
+};
+
+/// The selection of `MoveExact`: the hierarchy, free-pad and table-cell filters; a table cell gives way to its table,
+/// which comes last.
+fn move_exact_selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
+    let design = commit.design();
+    let mut selection = Vec::new();
+    let mut tables = Vec::new();
+    for id in hierarchy(design, ids, Children::PromotePads)? {
+        let table = design.pcb().drawings.iter().find_map(|drawing| match drawing {
+            Drawing::Table(table) if table.cells.iter().any(|cell| cell.textbox.uuid == id) => Some(drawing.uuid()),
+            _ => None,
+        });
+        match table {
+            Some(table) => tables.push(table),
+            None => selection.push(id),
+        }
+    }
+    for table in tables {
+        if !selection.contains(&table) {
+            selection.push(table);
+        }
+    }
+    Ok(selection)
+}
+
+/// `SELECTION::GetCenter` of board items: the centre of their merged boxes.
+fn selection_center(commit: &Commit, ids: &[Kiid]) -> Result<V2, CommandError> {
+    let design = commit.design();
+    let items = top_items(design);
+    let mut bbox = Box2I::default();
+    for id in ids {
+        let item = items.get(id).copied().ok_or(CommandError::UnknownItem(*id))?;
+        let item_box = item_bbox(design.pcb(), &|id| items.get(&id).copied(), item)
+            .ok_or_else(|| CommandError::Refused(format!("the box of {} {id} is not ported", item.kind())))?;
+        bbox.merge(&item_box);
+    }
+    Ok(bbox.centre())
+}
+
+/// `EDIT_TOOL::MoveExact` after the dialog's OK. A turn by 0 still runs, as in KiCad (a text's angle is normalised);
+/// an item whose turn is not ported is then left as it is.
+fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ids = move_exact_selection(commit, args.ids("ids"))?;
+    refuse_locked(commit, &ids, "moves")?;
+    let translation = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+    let angle = EdaAngle(args.number("angle"));
+    let anchor = args.opt_text("anchor").unwrap_or(if ids.len() > 1 { "selection_center" } else { "item" });
+    if angle.0 != 0.0 {
+        refuse(commit, &expanded(commit, &ids)?, Some(angle))?;
+    }
+    let centre = match anchor {
+        "selection_center" if !ids.is_empty() => selection_center(commit, &ids)? + translation,
+        _ => commit.design().pcb().design.aux_origin,
+    };
+    for &id in &ids {
+        let members = expanded(commit, &[id])?;
+        for &member in &members {
+            modify_board(commit, member, |item| pcb_item::move_item(item, translation))?;
+        }
+        let centre = if anchor == "item" { position(commit.design(), id)? } else { centre };
+        for member in members {
+            if pcb_transform::refusal(&board_item(commit, member)?, Some(angle)).is_none() {
+                modify_board(commit, member, |item| pcb_transform::rotate_item(item, centre, angle))?;
+            }
         }
     }
     Ok(())

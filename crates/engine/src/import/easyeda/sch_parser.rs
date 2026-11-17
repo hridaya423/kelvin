@@ -29,7 +29,7 @@ use crate::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_ROTATE_CLOCKWISE, SYM_ROTATE_
 use crate::sch::text::Text;
 use crate::sch::transform::{label_rotate90, symbol_set_orientation};
 
-use super::base::{at, baseline_offset, convert, to_v2, wx_split, ParserBase};
+use super::base::{at, baseline_offset, convert, wx_split, ParserBase};
 use super::common::unescape_html;
 use super::IoError;
 
@@ -580,7 +580,7 @@ impl SchParser {
                     let reference = lib.field(FieldId::Reference).map(|field| field.text.text.clone()).unwrap_or_default();
                     self.base.rel_origin = pcb_origin;
                     let mut symbol = new_symbol(&lib, easyeda_to_kicad_lib_id(&symbol_name), &sheet_path);
-                    move_symbol(&mut symbol, self.base.rel_pos_i(origin) - symbol.position);
+                    set_symbol_position(&mut symbol, self.base.rel_pos_i(origin));
                     set_ref(&mut symbol, &sheet_path, &reference, false);
                     created.push(Created::Symbol(symbol, lib));
                 }
@@ -766,7 +766,7 @@ impl SchParser {
         if angle == 270.0 {
             symbol_set_orientation(&mut symbol, SYM_ROTATE_CLOCKWISE);
         }
-        move_symbol(&mut symbol, self.base.rel_pos_i(pos) - symbol.position);
+        set_symbol_position(&mut symbol, self.base.rel_pos_i(pos));
 
         let value_drawn = self.base.rel_pos_i(value_pos);
         let field = symbol.field_mut(FieldId::Value);
@@ -880,12 +880,19 @@ fn new_symbol(lib: &LibSymbol, lib_id: LibId, sheet_path: &KiidPath) -> Symbol {
     let reference = lib.field(FieldId::Reference).map(|field| field.text.text.clone()).unwrap_or_default();
     let prefix = ref_des_prefix(&reference);
     symbol.prefix = prefix.to_string();
-    set_ref(&mut symbol, sheet_path, &ref_des_unannotated(&symbol.prefix), false);
+    let unannotated = ref_des_unannotated(&symbol.prefix);
+    set_ref(&mut symbol, sheet_path, &unannotated, false);
     symbol.excluded_from_sim = lib.excluded_from_sim;
     symbol.excluded_from_bom = lib.excluded_from_bom;
     symbol.excluded_from_board = lib.excluded_from_board;
     symbol.excluded_from_pos_files = lib.excluded_from_pos_files;
     symbol
+}
+
+/// `SCH_SYMBOL::SetPosition`.
+fn set_symbol_position(symbol: &mut Symbol, position: V2) {
+    let offset = position - symbol.position;
+    move_symbol(symbol, offset);
 }
 
 /// `SCH_SYMBOL::Move`: the fields move with the symbol.

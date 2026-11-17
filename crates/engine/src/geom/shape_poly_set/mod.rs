@@ -5,6 +5,7 @@ mod fracture;
 mod iterator;
 mod query;
 mod split;
+mod triangulate;
 mod triangulated;
 mod unfracture;
 

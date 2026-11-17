@@ -114,6 +114,10 @@ impl TriRef<'_> {
         let cb = V2D::from(cc - bb);
         (cb.cross(ba) * 0.5).abs()
     }
+
+    pub fn is_solid(&self) -> bool {
+        true
+    }
 }
 
 impl LineChainBase for TriRef<'_> {

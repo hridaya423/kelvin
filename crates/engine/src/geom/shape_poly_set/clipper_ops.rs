@@ -236,10 +236,6 @@ impl ShapePolySet {
         clipper.execute_tree(ClipType::Union, fill_rule, &mut tree, &mut Paths64::new());
         self.import_tree(&tree, &ClipperBuffers::new());
     }
-
-    pub fn cache_triangulation(&mut self, _partition: bool, _simplify: bool) {
-        todo!("CacheTriangulation: polygon_triangulation.h is not ported yet")
-    }
 }
 
 impl ShapeLineChain {

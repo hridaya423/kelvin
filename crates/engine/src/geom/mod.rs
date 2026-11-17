@@ -12,6 +12,7 @@ pub mod half_line;
 pub mod line;
 pub mod mmh3_hash;
 pub mod point_types;
+pub mod polygon_triangulation;
 pub mod roundrect;
 pub mod rtree;
 pub mod seg;
@@ -32,6 +33,7 @@ pub mod stl_sort;
 pub mod trigo;
 pub mod util;
 pub mod vector2d;
+pub mod vertex_set;
 
 pub use vector2d::{V2, V2D, V2L};
 

@@ -551,7 +551,6 @@ fn collide_arc_to_shape_line_chain() {
 }
 
 #[test]
-#[ignore = "needs SHAPE_POLY_SET::CacheTriangulation, which waits for the Clipper2 port"]
 fn collide_arc_to_polygon_approximation() {
     let arc = ShapeArc::from_center(V2::new(73843527, 74355869), V2::new(71713528, 72965869), EdaAngle::degrees(-76.36664803), 1000000);
     let mut arc_buffer = ShapePolySet::new();

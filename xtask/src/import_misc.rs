@@ -41,7 +41,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.get(1).copied();
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("import-misc").join(format.name);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let (mut equal, mut equal_lines, mut different, mut failed, mut no_oracle) = (0, 0, Vec::new(), Vec::new(), Vec::new());
+    let (mut equal, mut equal_items, mut different, mut failed, mut no_oracle) = (0, 0, Vec::new(), Vec::new(), Vec::new());
     for path in corpus(format.extensions) {
         if filter.is_some_and(|f| !path.to_string_lossy().replace('\\', "/").contains(f)) {
             continue;
@@ -72,20 +72,15 @@ pub fn compare(args: &[&str]) -> ExitCode {
             continue;
         }
         fs::write(&ours_path, &ours).expect("write our conversion");
-        let sorted = |text: &str| {
-            let mut lines: Vec<&str> = text.lines().collect();
-            lines.sort_unstable();
-            lines.into_iter().map(str::to_string).collect::<Vec<_>>()
-        };
-        if sorted(&ours_masked) == sorted(&expected_masked) {
-            equal_lines += 1;
+        if top_level_items(&ours_masked) == top_level_items(&expected_masked) {
+            equal_items += 1;
             println!("ORDER {} (ours: {})", path.display(), ours_path.display());
         } else {
             different.push((path, ours_path, first_difference(&ours_masked, &expected_masked)));
         }
     }
     println!(
-        "import-misc {}: equal {equal}, equal as sorted lines {equal_lines}, different {}, failed {}, no oracle {}",
+        "import-misc {}: equal {equal}, equal as a set of items {equal_items}, different {}, failed {}, no oracle {}",
         format.name,
         different.len(),
         failed.len(),
@@ -121,6 +116,22 @@ fn mask_random_uuids(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The file's items one level below the root, sorted. KiCad orders items with equal sort keys by their address, which
+/// changes from run to run; the set of items does not.
+fn top_level_items(text: &str) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("\t(") || items.is_empty() {
+            items.push(String::new());
+        }
+        let item = items.last_mut().expect("an item was pushed");
+        item.push_str(line);
+        item.push('\n');
+    }
+    items.sort_unstable();
+    items
 }
 
 fn first_difference(ours: &str, expected: &str) -> String {

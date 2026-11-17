@@ -14,6 +14,14 @@ struct Case {
     args: &'static [&'static str],
     output: Output,
     reuse: Option<&'static str>,
+    expect: Expect,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Expect {
+    Output,
+    Refusal,
+    MissingBoard,
 }
 
 #[derive(Clone, Copy)]
@@ -24,13 +32,23 @@ enum Output {
 }
 
 const fn case(command: &'static str, name: &'static str, args: &'static [&'static str], output: Output) -> Case {
-    Case { command, name, args, output, reuse: None }
+    Case { command, name, args, output, reuse: None, expect: Expect::Output }
 }
 
+const fn refused(command: &'static str, name: &'static str, args: &'static [&'static str], output: Output) -> Case {
+    Case { command, name, args, output, reuse: None, expect: Expect::Refusal }
+}
+
+const fn missing(command: &'static str, output: Output) -> Case {
+    Case { command, name: "missing-board", args: &[], output, reuse: None, expect: Expect::MissingBoard }
+}
+
+const REFUSAL_BOARD: &str = "qa-cli_basic_test_basic_test";
+
 const CASES: &[Case] = &[
-    Case { command: "drill", name: "merged", args: &[], output: Output::Dir, reuse: Some("drill-merged") },
-    Case { command: "drill", name: "separate", args: &["--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-separate") },
-    Case { command: "drill", name: "gerber", args: &["--format", "gerber", "--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-gerber") },
+    Case { command: "drill", name: "merged", args: &[], output: Output::Dir, reuse: Some("drill-merged"), expect: Expect::Output },
+    Case { command: "drill", name: "separate", args: &["--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-separate"), expect: Expect::Output },
+    Case { command: "drill", name: "gerber", args: &["--format", "gerber", "--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-gerber"), expect: Expect::Output },
     case("drill", "inch-lz-route-report", &["-u", "in", "--excellon-zeros-format", "suppressleading", "--excellon-oval-format", "route", "--generate-report"], Output::Dir),
     case("drill", "tz-mirror-plot-separate-report", &["--excellon-zeros-format", "suppresstrailing", "--excellon-mirror-y", "--drill-origin", "plot", "--excellon-separate-th", "--generate-report"], Output::Dir),
     case("drill", "inch-keep-minheader", &["-u", "in", "--excellon-zeros-format", "keep", "--excellon-min-header"], Output::Dir),
@@ -52,6 +70,34 @@ const CASES: &[Case] = &[
     case("odb", "default", &[], Output::File("zip")),
     case("odb", "none-inch-p4", &["--compression", "none", "--units", "in", "--precision", "4"], Output::Tree("odb")),
     case("odb", "tgz", &["--compression", "tgz"], Output::File("tgz")),
+    refused("drill", "bad-format", &["--format", "svg"], Output::Dir),
+    refused("drill", "bad-units", &["-u", "cm"], Output::Dir),
+    refused("drill", "bad-zeros", &["--excellon-zeros-format", "none"], Output::Dir),
+    refused("drill", "bad-oval", &["--excellon-oval-format", "slot"], Output::Dir),
+    refused("drill", "bad-map", &["--generate-map", "--map-format", "png"], Output::Dir),
+    refused("drill", "bad-origin", &["--drill-origin", "grid"], Output::Dir),
+    refused("drill", "bad-precision", &["--format", "gerber", "--gerber-precision", "7"], Output::Dir),
+    refused("drill", "unknown-option", &["--excellon-units", "mm"], Output::Dir),
+    missing("drill", Output::Dir),
+    refused("pos", "bad-format", &["--format", "xml"], Output::File("pos")),
+    refused("pos", "bad-units", &["--units", "cm"], Output::File("pos")),
+    refused("pos", "bad-side", &["--side", "top"], Output::File("pos")),
+    refused("pos", "gerber-both", &["--format", "gerber", "--side", "both"], Output::File("gbr")),
+    missing("pos", Output::File("pos")),
+    refused("ipcd356", "unknown-option", &["--units", "mm"], Output::File("d356")),
+    missing("ipcd356", Output::File("d356")),
+    refused("gencad", "unknown-option", &["--units", "mm"], Output::File("cad")),
+    missing("gencad", Output::File("cad")),
+    refused("stats", "bad-format", &["--format", "xml"], Output::File("rpt")),
+    refused("stats", "bad-units", &["--units", "cm"], Output::File("rpt")),
+    missing("stats", Output::File("rpt")),
+    refused("ipc2581", "bad-version", &["--version", "D"], Output::File("xml")),
+    refused("ipc2581", "bad-units", &["--units", "cm"], Output::File("xml")),
+    refused("ipc2581", "bad-precision", &["--precision", "six"], Output::File("xml")),
+    missing("ipc2581", Output::File("xml")),
+    refused("odb", "bad-compression", &["--compression", "rar"], Output::File("zip")),
+    refused("odb", "bad-units", &["--units", "cm"], Output::File("zip")),
+    missing("odb", Output::File("zip")),
 ];
 
 const QA_BOARDS: &[&str] = &[
@@ -138,6 +184,18 @@ fn private_copy(board: &Board) -> PathBuf {
     target
 }
 
+fn applies(case: &Case, board: &Board) -> bool {
+    case.expect == Expect::Output || board.key == REFUSAL_BOARD
+}
+
+fn input_of(board: &Board, case: &Case) -> PathBuf {
+    let input = private_copy(board);
+    match case.expect {
+        Expect::MissingBoard => input.with_file_name("missing.kicad_pcb"),
+        Expect::Output | Expect::Refusal => input,
+    }
+}
+
 fn output_argument(case: &Case, out: &Path, stem: &str) -> PathBuf {
     match case.output {
         Output::Dir => {
@@ -178,7 +236,7 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     }
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create oracle directory");
-    let input = private_copy(board);
+    let input = input_of(board, case);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
     let mut command = Command::new(cli);
@@ -220,10 +278,32 @@ fn oracle_exit_code(dir: &Path) -> Option<i32> {
     done.lines().next().and_then(|line| line.trim().parse().ok())
 }
 
+fn oracle_streams(dir: &Path) -> (String, String) {
+    let done = fs::read_to_string(dir.join(".done")).unwrap_or_default();
+    let after_code = done.split_once("\n--- stdout\n").map_or("", |(_, rest)| rest);
+    let (stdout, stderr) = after_code.split_once("--- stderr\n").unwrap_or((after_code, ""));
+    (stdout.to_string(), stderr.to_string())
+}
+
+fn compare_refusal(expected: &Path, outcome: &kelvin_cli::cli::Outcome) -> Vec<String> {
+    let mut problems = Vec::new();
+    let code = oracle_exit_code(expected);
+    if code != Some(outcome.code) {
+        problems.push(format!("exit code: kicad {code:?} kelvin {}", outcome.code));
+    }
+    let (stdout, stderr) = oracle_streams(expected);
+    for (stream, kicad, kelvin) in [("stdout", &stdout, &outcome.stdout), ("stderr", &stderr, &outcome.stderr)] {
+        if kicad != kelvin {
+            problems.push(format!("{stream}: kicad {kicad:?} kelvin {kelvin:?}"));
+        }
+    }
+    problems
+}
+
 pub fn oracle(args: &[&str]) -> ExitCode {
     let (cases, boards) = selected(args);
     for board in &boards {
-        for case in &cases {
+        for case in cases.iter().filter(|case| applies(case, board)) {
             run_oracle(board, case);
         }
     }
@@ -247,17 +327,17 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
         }
     }
     for board in &boards {
-        for case in &cases {
+        for case in cases.iter().filter(|case| applies(case, board)) {
             let expected = run_oracle(board, case);
             let tally = &mut tallies.iter_mut().find(|(c, _)| *c == case.command).expect("each command has a tally").1;
             let label = format!("{} {}-{}", board.key, case.command, case.name);
-            if oracle_exit_code(&expected) != Some(0) {
+            if case.expect == Expect::Output && oracle_exit_code(&expected) != Some(0) {
                 tally.kicad_failed += 1;
                 println!("KICAD-FAILED {label}");
                 continue;
             }
             let actual = kelvin_root().join("kelvin").join(&board.key).join(format!("{}-{}", case.command, case.name));
-            let input = private_copy(board);
+            let input = input_of(board, case);
             let _ = fs::remove_dir_all(&actual);
             fs::create_dir_all(&actual).expect("create kelvin output directory");
             let mut argv = vec!["kicad-cli".to_string()];
@@ -267,6 +347,16 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
             let elapsed = started.elapsed().as_secs_f64();
             let problems = match outcome {
                 Err(_) => vec!["kelvin panicked".to_string()],
+                Ok(outcome) if case.expect != Expect::Output => {
+                    let mut problems = compare_refusal(&expected, &outcome);
+                    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
+                    files_under(&expected, &expected, &mut left);
+                    files_under(&actual, &actual, &mut right);
+                    if left != right {
+                        problems.push(format!("files: kicad {left:?} kelvin {right:?}"));
+                    }
+                    problems
+                }
                 Ok(outcome) if outcome.code != 0 => vec![format!("kelvin exit {}: {}", outcome.code, outcome.stderr.trim_end())],
                 Ok(_) => compare_trees(&expected, &actual, case, &[&input.parent().expect("a file has a parent").to_path_buf(), &expected, &actual]),
             };

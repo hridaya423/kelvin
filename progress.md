@@ -29,12 +29,16 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - `kelvin-render` and the canvas host merged (`crates/render`, `crates/app/src/canvas/`): scene model, coverage shaders, camera, headless PNG, Rune compositor slot with pan, zoom, and inertia. Evidence from the stream: 1,260,988 primitives on 10 layers render in 0.65 ms p50 and 1.90 ms p95 on the RTX 4070 Ti (budget 8.33 ms for 120 fps); window and headless output differ by at most 1 in 255. Snapshots in `D:/kelvin/snaps/canvas/` judged by the orchestrator: accepted. This closes Phase 0 Task 0.3.
 - App shell merged (`crates/app/src/shell/`, `crates/app/src/theme/`): cold dark theme, three layer palettes, floating panels, command palette, proposal review card, checks panel, keymap presets, motion tokens. Snapshots of 15 scenes and 9 motion strips in `D:/kelvin/snaps/shell/` judged by the orchestrator: accepted. The board and sheet pictures are placeholders until the canvas is mounted. On `dev`, the app builds with the shell and the canvas together, `kelvin-app --snap` writes the default scene (`D:/kelvin/snaps/dev/shell-default.png`, looked at: equal to the accepted one), and `canvas_spike --png` renders.
 - `engine::router` (first part) merged: the push-and-shove router's world model: items, node with branches and overrides, joints, index, topology, optimizer, sizes and routing settings, the board and rule interfaces as traits, and `shape_index` in `geom`. Evidence from the stream: 48 router tests (19 cases of KiCad's `test_pns_basics.cpp`, 2 of `test_pns_walkaround_arcs.cpp`, 27 derived by hand from the C++); 501 engine library tests pass.
+- `engine::pcb` merged: board and footprint model, reader, writer (`parse_board`, `write_board`, `parse_footprint`, `write_footprint`). Evidence from the stream: `cargo xtask pcb-roundtrip` on the demos: 309 identical, 1 equal after a KiCad re-save, 4 different; on `qa/data`: 239 identical, 40 equal after a KiCad re-save, 1 rejected by KiCad and by Kelvin, 6 different; 0 errors. `docs/progress/pcb-io.md` lists the 10 different files with their causes. The re-run on `dev` was started at 05:10 and its numbers are not recorded yet.
 - Oracle store complete: KiCad's expected DRC results for 301 of 307 corpus boards and ERC results for 422 of 424 schematics are in `D:/kelvin/oracle`. KiCad itself fails on the other 8 files.
 
 ## Running
 
-- Wave 1 streams, listed in `docs/handoff.md`. Six died at 00:15 on 2026-11-17 from memory exhaustion. All are restarted; every stream now builds with `-j 4`.
-- Streams alive at 03:55: pcb-io (demo boards: 291 identical, 23 errors from families not ported yet), sch-connectivity, router-world, plot. See `docs/handoff.md`.
+State at 05:20 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+
+- Alive: plot, sch-scene, engine-core, connectivity, pcb-scene, fab-export, router-placers.
+- Dead from memory exhaustion, to resume: sch-connectivity (`netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2; work is in its worktree, part of it uncommitted).
+- Cancelled to make room, to resume: properties, router-tuning.
 
 ## Known gaps
 

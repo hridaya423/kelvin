@@ -3,8 +3,9 @@ mod encode;
 mod headless;
 mod renderer;
 mod scene;
+pub mod sch;
 
 pub use camera::Camera;
 pub use headless::{render_png, render_rgba};
 pub use renderer::{CompositeTarget, Renderer};
-pub use scene::{Corners, Emphasis, Handle, LayerId, LayerStyle, Rgb, Scene, Shape};
+pub use scene::{Corners, Emphasis, Handle, Image, LayerId, LayerStyle, Rgb, Scene, Shape};

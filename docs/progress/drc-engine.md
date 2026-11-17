@@ -60,6 +60,10 @@ Run 3 (bbc325a), output `D:/kelvin/tmp/drc-compare-3.txt`: **boards equal 300, d
 
 The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 
+## Tests
+
+`cargo test -j 4 -p kelvin-engine -p xtask` at 94780ff: 683 passed, 0 failed (engine 660, font tests 12, 6 and 3, xtask 2). The 10 tests of `pcb::drc::tests` pass. One warning, in `xtask/src/properties.rs` (unread fields of `Registration`), which came with the properties merge.
+
 ## Merges
 
 - `t3/kicad-property-registry` at 801733e, merged (53e010b) so that the resolver reads properties through the property table.

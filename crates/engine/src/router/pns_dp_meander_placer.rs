@@ -141,8 +141,8 @@ impl CornerWalk<'_> {
 }
 
 fn baseline_segment(coupled_segs: &CoupledSegments) -> Seg {
-    let a = (coupled_segs.coupled_p.a + coupled_segs.coupled_n.a) / 2;
-    let b = (coupled_segs.coupled_p.b + coupled_segs.coupled_n.b) / 2;
+    let a = (coupled_segs.coupled_p.a + coupled_segs.coupled_n.a) / 2.0;
+    let b = (coupled_segs.coupled_p.b + coupled_segs.coupled_n.b) / 2.0;
     Seg::new(a, b)
 }
 
@@ -161,7 +161,7 @@ fn pair_delay(world: &World<'_>, dc: &DelayCtx<'_>, tuned_p: &ShapeLineChain, tu
 }
 
 fn pair_orientation(pair: &CoupledSegments) -> bool {
-    let midp = (pair.coupled_p.a + pair.coupled_n.a) / 2;
+    let midp = (pair.coupled_p.a + pair.coupled_n.a) / 2.0;
     pair.coupled_p.side(midp) > 0
 }
 
@@ -405,22 +405,18 @@ impl DpMeanderPlacer {
         walk.add_corners_until_index(&mut result, tuned_p.point_count() - 1, tuned_n.point_count() - 1);
         result.add_corner(tuned_p.clast_point(), tuned_n.clast_point());
 
-        let mut last_status = TuningStatus::Tuned;
-        let mut last_length = self.last_length;
-        let mut last_delay = self.last_delay;
-
-        if dp_len > fit.settings.target_length.max() {
-            last_status = TuningStatus::TooLong;
-            last_length = dp_len;
-            last_delay = dp_delay;
+        let (last_status, last_length, last_delay) = if dp_len > fit.settings.target_length.max() {
+            (TuningStatus::TooLong, dp_len, dp_delay)
         } else {
-            last_length = dp_len - tuned_p.length().max(tuned_n.length());
+            let last_length = dp_len - tuned_p.length().max(tuned_n.length());
+            let mut last_delay = self.last_delay;
             if fit.settings.is_time_domain {
                 last_delay = dp_delay - pair_delay(world, &dc, &tuned_p, &tuned_n);
             }
             let target_opt = fit.settings.target_length.opt();
             tune_line_length(&fit, &mut result, target_opt - dp_len);
-        }
+            (TuningStatus::Tuned, last_length, last_delay)
+        };
 
         self.last_status = last_status;
         self.last_length = last_length;

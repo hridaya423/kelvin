@@ -9,6 +9,7 @@ pub mod gerber_placefile;
 pub mod jobs;
 pub mod json;
 pub mod layer_outlines;
+pub mod layer_poly;
 pub mod layers;
 pub mod params;
 pub mod pcb_plotter;

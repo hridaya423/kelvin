@@ -4,6 +4,7 @@
 use crate::font::layout::split_lines;
 use crate::font::{get_font, Font, Glyph, Metrics, TextAttributes, TextItem};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
+use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -91,7 +92,7 @@ fn outline_glyphs(text: &EdaText, keeps_cache: bool, font: &Font, shown: &str, r
 }
 
 /// `PCB_TEXT::TransformTextToPolySet` with no clearance.
-pub fn text_to_poly_set(text: &Text, keeps_cache: bool, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+pub fn text_to_poly_set(text: &Text, keeps_cache: bool, shown: &str, rotation: EdaAngle, clearance: i32, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let eda = &text.base;
     let font = draw_font(eda);
     let pen_width = eda.effective_pen_width();
@@ -114,9 +115,13 @@ pub fn text_to_poly_set(text: &Text, keeps_cache: bool, shown: &str, rotation: E
     text_shape.simplify();
     if text.knockout {
         let margin = ki_round(pen_width as f64 / 2.0).max(ki_round(eda.size.y as f64 / 9.0));
-        let mut final_poly = bounding_hull(&text_shape, margin, rotation, eda.pos);
+        let mut final_poly = bounding_hull(&text_shape, margin + clearance, rotation, eda.pos);
         final_poly.boolean_subtract(&text_shape);
         return final_poly;
+    }
+    if clearance > 0 || error_loc == ErrorLoc::Outside {
+        let clearance = if error_loc == ErrorLoc::Outside { clearance + max_error } else { clearance };
+        text_shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
     }
     text_shape
 }
@@ -224,7 +229,7 @@ impl BrdItemsPlotter<'_> {
         let format = self.format;
         let md = metadata(format, &gbr_metadata);
         if is_knockout {
-            let mut final_poly = text_to_poly_set(text, keeps_cache, &shown, rotation, max_error, ErrorLoc::Inside);
+            let mut final_poly = text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside);
             final_poly.fracture(true);
             for ii in 0..final_poly.outline_count() {
                 self.out.p().plot_poly_chain(final_poly.coutline(ii), FillT::FilledShape, 0, md);
@@ -262,7 +267,7 @@ impl BrdItemsPlotter<'_> {
 
     fn strikeout_text(&mut self, text: &Text, keeps_cache: bool, shown: &str, rotation: EdaAngle, stroke_width: i32, md: crate::plot::PlotData) {
         let draw_pos = text.base.pos;
-        let mut text_poly = text_to_poly_set(text, keeps_cache, shown, rotation, ARC_LOW_DEF, ErrorLoc::Inside);
+        let mut text_poly = text_to_poly_set(text, keeps_cache, shown, rotation, 0, ARC_LOW_DEF, ErrorLoc::Inside);
         text_poly.rotate(geom_angle(-rotation), draw_pos);
         let rect = text_poly.bbox(0);
         let middle = (rect.top() + rect.bottom()) / 2;

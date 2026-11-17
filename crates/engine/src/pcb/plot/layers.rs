@@ -29,6 +29,7 @@ use crate::pcb::text_polygons::shown_text;
 
 use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
 use super::layer_outlines::plot_layer_outlines;
+use super::layer_poly::{plot_clipped_silk_layer, plot_solder_mask_layer};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
 /// What a board plot reads beyond the items: the file and project, the drawing sheet, the layer visibility of the local
@@ -118,7 +119,7 @@ pub fn plot_one_board_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbL
                 plot_solder_mask_layer(out, ctx, layer_mask, &plot_opt);
                 out.p().set_layer_polarity(true);
             } else {
-                todo!("PlotClippedSilkLayer needs GenerateLayerPoly")
+                plot_clipped_silk_layer(out, ctx, layer_mask, &plot_opt);
             }
         }
         _ => plot_layer(out, ctx, layer_mask, &plot_opt),
@@ -126,7 +127,7 @@ pub fn plot_one_board_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbL
 }
 
 /// `PlotLayer`.
-fn plot_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opts: &PlotParams) {
+pub(super) fn plot_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opts: &PlotParams) {
     if plot_opts.plot_format() == PlotFormat::Dxf && plot_opts.dxf_polygon_mode {
         plot_layer_outlines(out, ctx, layer_mask, plot_opts);
     } else {
@@ -139,15 +140,6 @@ pub fn plot_poly_set(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt: &PlotPar
     let mut itemplotter = BrdItemsPlotter::new(out, ctx.board, plot_opt, ctx.variant, Lset::of(&[layer]));
     poly_set.fracture(true);
     itemplotter.plot_zone(layer.is_copper(), "", layer, poly_set);
-}
-
-/// `PlotSolderMaskLayer`.
-fn plot_solder_mask_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opt: &PlotParams) {
-    if ctx.board.design.solder_mask_min_width == 0 {
-        plot_layer(out, ctx, layer_mask, plot_opt);
-        return;
-    }
-    todo!("PlotSolderMaskLayer with a minimum width needs GenerateLayerPoly")
 }
 
 fn lset_color(plot_opt: &PlotParams, layer: PcbLayerId) -> Color4d {

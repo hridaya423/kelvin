@@ -28,6 +28,8 @@ pub enum Emphasis {
     Normal,
     Highlight,
     Dim,
+    /// Drawn as `Normal` even while `Scene::dim_normal` dims the rest.
+    Keep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -246,6 +248,7 @@ impl Scene {
             Emphasis::Normal => 0,
             Emphasis::Highlight => 1,
             Emphasis::Dim => 2,
+            Emphasis::Keep => 3,
         };
         let word = id / 4;
         let shift = (id % 4) * 8;

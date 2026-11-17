@@ -29,7 +29,7 @@ const CROSS_SIZE: i32 = 200_000;
 pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
-    highlighted: Vec<ItemId>,
+    highlighted: Vec<(ItemId, Emphasis)>,
     ratsnest: LayerId,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
@@ -96,8 +96,8 @@ impl Pcb {
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
         change(&mut self.builder, &self.inputs);
-        for &item in &self.highlighted {
-            self.builder.set_emphasis(item, Emphasis::Highlight);
+        for &(item, emphasis) in &self.highlighted {
+            self.builder.set_emphasis(item, emphasis);
         }
         std::mem::swap(scene, &mut self.builder.scene);
     }
@@ -189,16 +189,24 @@ impl Pcb {
     }
 
     /// Selected items and the items of the highlighted net draw bright and the rest dims; with neither, everything draws
-    /// as usual.
+    /// as usual. The zones of the highlighted net keep their colour, so that a plane does not turn into a pale slab.
     pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
-        let lit: Vec<ItemId> = board_items(board)
+        let lit: Vec<(ItemId, Emphasis)> = board_items(board)
             .into_iter()
-            .filter(|&item| owner(board, item).is_some_and(|id| selected.contains(&id)) || (net.is_some() && net_of(board, item) == net))
+            .filter_map(|item| {
+                if owner(board, item).is_some_and(|id| selected.contains(&id)) {
+                    Some((item, Emphasis::Highlight))
+                } else if net.is_some() && net_of(board, item) == net {
+                    Some((item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight }))
+                } else {
+                    None
+                }
+            })
             .collect();
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
         self.with(scene, |b, _| {
-            for item in dark {
+            for (item, _) in dark {
                 b.set_emphasis(item, Emphasis::Normal);
             }
         });

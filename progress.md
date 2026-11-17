@@ -46,9 +46,9 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 12:40 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 13:50 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive at 12:40: sch-edit, erc, pcb-edit, drc-engine, pcb-io-2, app-wire, board-plot, plot-2, properties-2, fab-export.
+- Alive at 13:50: sch-edit, erc, pcb-edit, drc-engine, pcb-io-2, app-wire, board-plot, plot-2, properties-2, fab-export, barcode (started at 13:50).
 
 ## Known gaps
 
@@ -63,7 +63,7 @@ State at 12:40 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, a
 - Schematic canvas, not drawn yet: hatch fills, net highlight, operating-point values, hop-overs, the sheet DNP cross, net-name tokens in labels (a later stream `sch-scene-2`).
 - Schematic plots: 103 of 152 demo pages list their items in another order than KiCad, because the port's replay of KiCad's per-screen R-tree gives another tree. The stream `plot-2` reduces the failing input against `kicad-cli` to find the cause.
 - Properties: 216 getters or setters are not ported, and the schematic sweep covers 4 files (stream `properties-2`).
-- Barcodes are not drawn and not counted in statistics: KiCad builds them with libzint (stream `barcode`, not started).
+- Barcodes are not drawn and not counted in statistics: KiCad builds them with libzint (stream `barcode`, started at 13:50 on 2026-11-17).
 - ERC: 86 of 422 schematics differ from `kicad-cli`; 32 of them by an order that differs between `kicad-cli` runs. Legacy `.lib` symbol libraries are not read (the erc stream ports the reader). The IBIS parser (`kibis`) is not ported.
 - The Kelvin board palette is too loud on a dense board (fabrication layers, zone fill cast, text at whole-board zoom); the app-wire stream fixes it.
 - Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.

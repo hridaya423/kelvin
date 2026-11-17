@@ -192,3 +192,42 @@ before the connection graph was added to the plot.
 With the old classes (no `Style`), "before" equals the plot stream's table (SVG `Order` 103 = 5 + 98). `Order` is 0 in
 every format after the fix. The 31 SVG and PS `Style` pages and the 38 DXF `Different` pages differ in the colour of
 bus junctions and bus labels (DXF picks the layer by colour); the 7 PS `Different` pages are the cm5 outline-font pages.
+
+## Part 2
+
+### Connection graph in the plot (a21012e)
+
+`sch::plot::nets::plot_connectivity` builds the connection graph once per plot (`ConnectionGraph::recalculate` with the
+bus aliases, rule areas and net classes, as the netlist does) and gives each item on each sheet its net name, bus
+members, `GetEffectiveNetClass()` (composite classes as `makeEffectiveNetclass` builds them, the name as
+`GetHumanReadableName`) and the bus-junction flag. Used by: wire, bus and junction colour, width and dash; the label
+layer (`LAYER_BUS` for a label on a bus); the PDF menus of wires (`Net`, `Resolved netclass`), buses (the members), labels
+and sheet pins without a hierarchical link. `plot-compare nosheet demos` with it:
+
+| Format | Equal | Pixels | Outline | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SVG | 125 | 20 | 7 | - | 0 | 0 | 0 |
+| PS | 145 | - | - | - | 0 | 0 | 7 |
+| DXF | 145 | - | - | - | 0 | 0 | 7 |
+| PDF | 18 | - | - | 14 | - | - | 2 |
+
+`Pixels` (the same images, other PNG bytes) rose from 6 to 20: 14 jetson pages were `Style` and are equal apart from their
+images now. The 7 pages left in SVG, PS and DXF are the cm5 pages, which also plot some items in another order (seen in
+the line diff; `Outline` is decided before order, so the class hides it).
+
+Shared-file edits outside the owned paths: `sch/connectivity/netclass.rs` (`effective_constituents`, the list that
+`effective_name` joins), `sch/netlist/mod.rs` (`new_design` split out of `with_netlist`; `bus_aliases`,
+`DEFAULT_WIRE_WIDTH` and `DEFAULT_BUS_WIDTH` made public), `project/env_vars.rs` (the stock directories end with a
+separator, as `PATHS::GetStockSymbolsPath` returns them with `GetPathWithSep`).
+
+### Outline fonts and hinting (early note for the board-plot stream)
+
+The 7 cm5 pages use the face "Avenir Black", which is not installed; the fontconfig fallback is
+`C:/Windows/Fonts/NotoSans-Bold.ttf`. That file is hinted: `fpgm` 1972 bytes, `prep` 683, `cvt ` 274,
+`maxSizeOfInstructions` 843, and `head` flag 3 (integer ppem). KiCad loads glyphs with `FT_LOAD_NO_BITMAP` only, so
+FreeType runs the TrueType interpreter (v40 by default: vertical moves only) at `faceSize()` = 16 × 64 × 1.4 = 1433
+(1/64 pt) and 1152 dpi, that is 358 ppem after the integer-ppem rounding that the port already does. One pixel is 1/358
+em: 10 to 20 µm at the cm5 text sizes, which matches the residual (largest 0.0135 mm). The text boxes that the R-tree and
+the layout use come from the ascender, descender and HarfBuzz advances, not from the hinted outline, so hinting cannot
+change the item order. The font stream reached the same cause (`docs/progress/font.md` on the board-plot branch). Next
+step: hint with `skrifa` (`Engine::Interpreter`, smooth normal target) and measure.

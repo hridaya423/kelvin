@@ -196,7 +196,7 @@ fn view(s: &Spike, _: &mut Cx<Spike>) -> El {
         .child(text(format!("{} primitives on {} layers", group(s.primitives), s.layers)).font(type_::BODY).color(t.text_secondary))
         .child(text("scene 00.000 ms · ui 00.000 ms").live_text(&s.timing).font(type_::MONO_CAPTION).color(t.text_secondary))
         .absolute(16.0, 16.0);
-    el().w_full().h_full().fill(t.bg).child(canvas::slot(|s: &mut Spike| &mut s.canvas)).child(panel)
+    el().w_full().h_full().child(canvas::slot(|s: &mut Spike| &mut s.canvas)).child(panel)
 }
 
 fn group(n: usize) -> String {

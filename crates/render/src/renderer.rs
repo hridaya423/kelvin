@@ -64,8 +64,6 @@ struct Coverage {
 struct Tone {
     color: [f32; 4],
     bright: [f32; 4],
-    slot: u32,
-    pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -254,12 +252,11 @@ impl Renderer {
         }
         let tones: Vec<Tone> = visible
             .iter()
-            .enumerate()
-            .map(|(slot, &i)| {
+            .map(|&i| {
                 let style = scene.layers[i].style;
                 let lift = |c: f32| c + (1.0 - c) * HIGHLIGHT_LIFT;
                 let [r, g, b] = style.color;
-                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], slot: slot as u32, pad: [0; 3] }
+                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0] }
             })
             .collect();
         if self.tones.write(device, queue, &tones, None) {

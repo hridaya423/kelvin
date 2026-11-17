@@ -315,11 +315,34 @@ fn rect_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     (*out).c = vec4<f32>(rot, fade, 0.0);
 }
 
+fn off_screen(p: Prim, kind: u32) -> bool {
+    let s = view.scale;
+    var center = rel(p.p0) * s;
+    var extent = vec2<f32>(length(vec2<f32>(p.p1)) * s);
+    switch kind {
+        case 1u, 2u: {
+            let b = rel(p.p1) * s;
+            extent = abs(b - center) * 0.5 + f32(p.i0) * 0.5 * s;
+            center = (center + b) * 0.5;
+        }
+        case 3u: {
+            center = rel(p.p2) * s;
+            extent = vec2<f32>((f32(p.i1) + f32(p.i0) * 0.5) * s);
+        }
+        case 4u: {
+            extent = vec2<f32>(f32(p.i0) * s);
+        }
+        default: {}
+    }
+    let pad = extent + 4.0 + (max_abs(center) + max(extent.x, extent.y)) * 4.8e-7;
+    return any(center + pad < screen_lo()) || any(center - pad > screen_hi());
+}
+
 @vertex
 fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
     let p = prims[ii];
     let kind = p.kind & 255u;
-    if kind == 0u {
+    if kind == 0u || off_screen(p, kind) {
         return culled();
     }
     var out = culled();

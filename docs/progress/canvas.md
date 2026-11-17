@@ -71,6 +71,46 @@ Headless: `render_png(&scene, &camera, (w, h)) -> Vec<u8>` and `render_rgba(...)
 | `D:/kelvin/snaps/canvas/spike-snap-1x.png` (Rune `--snap`) and `spike-png-1x.png` (`render_png`) | The same picture. Below the panel (y ≥ 140) the largest difference is 1 LSB, in 476 of 2.5 M bytes: the window path encodes sRGB in the blend unit, the headless path in the shader. Above y 140 the differences are the panel and its shadow, which `render_png` does not draw. |
 | `D:/kelvin/snaps/canvas/spike-detail-1x.png`, `spike-detail-2x.png` (`scripts/zoom_detail.json`, 55x zoom) | Crossing silk polylines on one layer show no double blend. Mask (25 %) tints the red F.Cu below it once. Edges are smooth at both scales. The panel clips the canvas: the silk line under it shows only through the panel's 82 % fill. |
 
+## Measurements
+
+### GPUs and how Rune picks one
+
+This machine has an NVIDIA GeForce RTX 4070 Ti (discrete, drives the 1920x1080 60 Hz display) and an Intel UHD Graphics 770 (integrated). Rune uses DX12 on Windows and picks in this order: `WGPU_ADAPTER_NAME` (substring match), then `WGPU_POWER_PREF`, then for a window the GPU that drives the primary display, and for an offscreen or headless run the lowest-power GPU. A window therefore runs on the RTX 4070 Ti, and a headless run on the Intel UHD 770 unless `WGPU_ADAPTER_NAME=NVIDIA` is set. `RUNE_GPU_LOG=1` prints the choice.
+
+### Method
+
+Build: `CARGO_TARGET_DIR=D:/kelvin/target-canvas cargo build --profile perf -p kelvin-app --bin canvas_spike -j 4`.
+
+Headless run (reproducible, virtual clock at 120 Hz):
+
+```
+canvas_spike.exe --script crates/app/src/canvas/scripts/pan_zoom.json --fps 120 --frames 888 --size 1280x800 --scale 1
+```
+
+The script drags with inertia, zooms in 20 wheel steps, drags, pinches, zooms out 16 steps, and drags again over 7.4 s. The canvas compositor writes three GPU timestamps per frame: before its coverage passes, after them, and after Rune's `draw_with` (the UI pass that contains the effect slot and the composite draw). It reads them back without stalling, so about one frame in three has a reading. "scene gpu" is the coverage passes. "ui+composite gpu" is Rune's whole UI pass, including the composite. Rune itself prints the CPU time per frame. All times are ms.
+
+### Headless, scene of 1,260,988 primitives on 10 layers (before the vertex reject and the single-load composite)
+
+| GPU | Scale | Scene GPU p50 / p95 | UI + composite GPU p50 / p95 | Frame CPU p50 / p95 | Canvas encode CPU p50 |
+| --- | --- | --- | --- | --- | --- |
+| RTX 4070 Ti | 1 (1280x800) | 0.660 / 1.891 | 0.065 / 0.071 | 0.95 / 2.2 to 2.6 | 0.18 |
+| RTX 4070 Ti | 2 (2560x1600) | 1.311 / 3.498 | 0.248 / 0.269 | 1.04 / 4.8 | 0.18 |
+| UHD 770 | 1 | 16.0 to 19.7 / 28.6 to 58.5 | 3.67 / 3.85 | 1.28 / 2.3 | 0.21 |
+| UHD 770 | 2 | 40.0 / 71.8 | 14.3 / 14.6 | 1.39 / 3.3 | 0.23 |
+
+The RTX 4070 Ti numbers repeat within 0.01 ms over two runs once the GPU is warm. The first run after idle was slower (p95 5.6 ms, max 90.7 ms), which is clock ramp-up. The UHD 770 numbers vary by up to 2x between runs.
+
+Where the UHD 770 time goes (scale 1, held views, `D:/kelvin/snaps/canvas/tmp/hold_*.json`):
+
+| View | Scene GPU p50 |
+| --- | --- |
+| Whole board (fit) | 28.5 |
+| 55x zoom, a few hundred primitives visible | 13.2 |
+| Board panned off screen, nothing visible | 11.6 |
+| Empty scene (`KELVIN_SPIKE_DENSITY=0`, 1,850 primitives) | 0.38 |
+
+So on the UHD 770 about 11.6 ms is vertex work on 1.26 M instances (4 vertices each), and fragment work adds about 17 ms at fit. The UI pass on the UHD 770 costs 3.4 ms at scale 1 and 6.7 ms at scale 2 with the composite skipped; the composite adds about 3.9 ms at scale 2.
+
 ## Decisions
 
 - Layer compositing: each layer renders coverage into its own channel pair of an `Rgba8Unorm` array texture (two layers per slice), with `Max` blending, so overlaps inside a layer do not double blend. One composite draw reads every slice and applies each layer's colour and opacity once. Highlight is a second coverage channel, so it costs no extra pass.

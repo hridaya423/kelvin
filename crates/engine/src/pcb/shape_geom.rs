@@ -16,7 +16,7 @@ use crate::geom::shape_rect::ShapeRect;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::util::ki_round;
-use crate::geom::{V2, V2D};
+use crate::geom::V2;
 
 use super::polyline::LineChain;
 use super::shape::{EdaShape, FillType, Shape, ShapeType};
@@ -77,7 +77,7 @@ impl EdaShape {
     pub fn bezier_points(&self, max_error: i32) -> Vec<V2> {
         let control = [self.start, self.bezier_c1, self.bezier_c2, self.end]
             .iter()
-            .map(|p| V2D::new(p.x as f64, p.y as f64))
+            .map(|p| crate::font::geometry::V2D::new(p.x as f64, p.y as f64))
             .collect();
         bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
     }

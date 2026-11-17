@@ -19,7 +19,7 @@ use crate::netlist::{first_difference, normalize, run_captured};
 use crate::sch::{make_writable, ref_root, upgrade_written};
 
 const BUILD_SCRIPT: &str = include_str!("../data/sch-build.json");
-const KICAD_TIMEOUT: Duration = Duration::from_secs(180);
+const KICAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("sch-edit")

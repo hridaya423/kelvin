@@ -24,6 +24,10 @@ The engine has 34 commands that edit a schematic: 4 generic commands of engine-c
 
 Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJunctionsIfNeeded`, `SCHEMATIC::CleanUp`) in the same undo entry.
 
+### Slice 1 gates, after the `dev` merge
+
+- `cargo test -p kelvin-engine -p kelvin-cli -p xtask -j 4` at 6b1f177: every suite passed, 0 failures (the engine library 757 tests), 381 s.
+
 ### Remaining for an interactive editor, in order of value
 
 1. Drag (`eeschema.InteractiveMove.drag`, `sch_move_tool.cpp` with `sch_drag_net_collision.cpp`): a symbol that moves keeps its wires. `item.move` moves only the named items. Break wire and align to grid wait for it.

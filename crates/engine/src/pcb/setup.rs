@@ -212,29 +212,64 @@ impl Parser<'_> {
             let key = self.text();
             match key.as_str() {
                 "stackup" => self.parse_board_stackup(&mut design)?,
-                "last_trace_width" | "user_trace_width" | "trace_clearance" | "zone_clearance" | "clearance_min" | "trace_min"
-                | "via_size" | "via_drill" | "via_min_annulus" | "via_min_size" | "through_hole_min" | "via_min_drill"
-                | "hole_to_hole_min" | "uvia_size" | "uvia_drill" | "uvia_min_size" | "uvia_min_drill" | "segment_width"
-                | "edge_width" | "mod_edge_width" | "pcb_text_width" | "mod_text_width" | "pad_drill" => {
+                "last_trace_width" => {
                     self.parse_board_units(&key)?;
+                    self.need_right()?;
+                }
+                "user_trace_width" | "trace_clearance" | "zone_clearance" | "clearance_min" | "trace_min" | "via_size"
+                | "via_drill" | "via_min_annulus" | "via_min_size" | "through_hole_min" | "via_min_drill" | "hole_to_hole_min"
+                | "uvia_size" | "uvia_drill" | "uvia_min_size" | "uvia_min_drill" | "segment_width" | "edge_width"
+                | "mod_edge_width" | "pcb_text_width" | "mod_text_width" | "pad_drill" => {
+                    let value = self.parse_board_units(&key)?;
+                    let legacy = &mut self.board_mut().legacy;
+                    legacy.design_settings_loaded = true;
+                    let slot = match key.as_str() {
+                        "trace_clearance" => Some(&mut legacy.default_net_class.clearance),
+                        "clearance_min" => Some(&mut legacy.min_clearance),
+                        "trace_min" => Some(&mut legacy.track_min_width),
+                        "via_size" => Some(&mut legacy.default_net_class.via_diameter),
+                        "via_drill" => Some(&mut legacy.default_net_class.via_drill),
+                        "via_min_annulus" => Some(&mut legacy.vias_min_annular_width),
+                        "via_min_size" => Some(&mut legacy.vias_min_size),
+                        "through_hole_min" | "via_min_drill" => Some(&mut legacy.min_through_drill),
+                        "hole_to_hole_min" => Some(&mut legacy.hole_to_hole_min),
+                        "uvia_size" => Some(&mut legacy.default_net_class.uvia_diameter),
+                        "uvia_drill" => Some(&mut legacy.default_net_class.uvia_drill),
+                        "uvia_min_size" => Some(&mut legacy.micro_vias_min_size),
+                        "uvia_min_drill" => Some(&mut legacy.micro_vias_min_drill),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot {
+                        *slot = Some(value);
+                    }
                     self.need_right()?;
                 }
                 "user_via" | "pcb_text_size" | "mod_text_size" | "pad_size" => {
                     self.parse_board_units(&key)?;
                     self.parse_board_units(&key)?;
+                    self.board_mut().legacy.design_settings_loaded = true;
                     self.need_right()?;
                 }
                 "user_diff_pair" => {
                     for _ in 0..3 {
                         self.parse_board_units(&key)?;
                     }
+                    self.board_mut().legacy.design_settings_loaded = true;
                     self.need_right()?;
                 }
-                "zone_45_only" | "uvias_allowed" | "blind_buried_vias_allowed" | "filled_areas_thickness" => {
+                "zone_45_only" | "uvias_allowed" | "blind_buried_vias_allowed" => {
+                    self.parse_bool()?;
+                    self.board_mut().legacy.design_settings_loaded = true;
+                    self.need_right()?;
+                }
+                "filled_areas_thickness" => {
                     self.parse_bool()?;
                     self.need_right()?;
                 }
-                "defaults" => self.parse_defaults(&mut design)?,
+                "defaults" => {
+                    self.parse_defaults(&mut design)?;
+                    self.board_mut().legacy.design_settings_loaded = true;
+                }
                 "pad_to_mask_clearance" => {
                     design.solder_mask_expansion = self.parse_board_units(&key)?;
                     self.need_right()?;
@@ -316,7 +351,12 @@ impl Parser<'_> {
             self.next()?;
             let key = self.text();
             match key.as_str() {
-                "edge_clearance" | "copper_line_width" | "courtyard_line_width" | "edge_cuts_line_width" | "silk_line_width"
+                "edge_clearance" => {
+                    let value = self.parse_board_units(&key)?;
+                    self.board_mut().legacy.copper_edge_clearance = Some(value);
+                    self.need_right()?;
+                }
+                "copper_line_width" | "courtyard_line_width" | "edge_cuts_line_width" | "silk_line_width"
                 | "fab_layers_line_width" | "other_layers_line_width" => {
                     self.parse_board_units(&key)?;
                     self.need_right()?;

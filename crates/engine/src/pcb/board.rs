@@ -18,6 +18,7 @@ use super::plot::PlotParams;
 use super::point::{cmp_points, Point};
 use super::zone::{ptr_cmp_zones, Zone};
 use super::setup::DesignSettings;
+use super::legacy_settings::{LegacyNetClass, LegacySettings};
 use super::sort::{ordered_set_by_less, stable_sort_by_less};
 use super::track::{cmp_tracks, BoardTrack};
 
@@ -52,6 +53,7 @@ pub struct Board {
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
     pub generators: Vec<Generator>,
+    pub legacy: LegacySettings,
 }
 
 impl Default for Board {
@@ -97,6 +99,7 @@ impl Default for Board {
             zones: Vec::new(),
             groups: Vec::new(),
             generators: Vec::new(),
+            legacy: LegacySettings::default(),
         }
     }
 }
@@ -340,7 +343,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::Target(target));
                 }
                 "gr_text_box" => {
-                    let textbox = self.parse_text_box()?;
+                    let textbox = self.parse_text_box(None)?;
                     self.board_mut().drawings.push(Drawing::TextBox(textbox));
                 }
                 "image" => {
@@ -348,7 +351,7 @@ impl Parser<'_> {
                     self.board_mut().drawings.push(Drawing::ReferenceImage(image));
                 }
                 "table" => {
-                    let table = self.parse_table()?;
+                    let table = self.parse_table(None)?;
                     self.board_mut().drawings.push(Drawing::Table(table));
                 }
                 "barcode" => {
@@ -601,36 +604,51 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseNETCLASS`: legacy net classes move to the project, so the board file keeps nothing of them.
+    /// `parseNETCLASS`: legacy net classes move to the project when the board is loaded, so the writer keeps nothing
+    /// of them.
     fn parse_net_class(&mut self, seen: &mut BTreeSet<String>) -> Result<()> {
         self.lx.need_symbol_or_number()?;
         let name = self.text();
         self.lx.need_symbol()?;
+        let mut class = LegacyNetClass { name: name.clone(), ..LegacyNetClass::default() };
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
             let key = self.text();
-            match key.as_str() {
-                "clearance" | "trace_width" | "via_dia" | "via_drill" | "uvia_dia" | "uvia_drill" | "diff_pair_width"
-                | "diff_pair_gap" => {
-                    self.parse_board_units(&key)?;
+            if key == "add_net" {
+                self.lx.need_symbol_or_number()?;
+                let mut net = self.text();
+                if self.required_version < 20210606 {
+                    net = super::overbar::convert_to_new_overbar_notation(&net);
                 }
-                "add_net" => {
-                    self.lx.need_symbol_or_number()?;
-                }
-                _ => {
-                    return Err(self.lx.expecting(
-                        "clearance, trace_width, via_dia, via_drill, uvia_dia, uvia_drill, diff_pair_width, diff_pair_gap or add_net",
-                    ))
-                }
+                class.nets.push(net);
+            } else {
+                let values = &mut class.values;
+                let slot = match key.as_str() {
+                    "clearance" => &mut values.clearance,
+                    "trace_width" => &mut values.track_width,
+                    "via_dia" => &mut values.via_diameter,
+                    "via_drill" => &mut values.via_drill,
+                    "uvia_dia" => &mut values.uvia_diameter,
+                    "uvia_drill" => &mut values.uvia_drill,
+                    "diff_pair_width" => &mut values.diff_pair_width,
+                    "diff_pair_gap" => &mut values.diff_pair_gap,
+                    _ => {
+                        return Err(self.lx.expecting(
+                            "clearance, trace_width, via_dia, via_drill, uvia_dia, uvia_drill, diff_pair_width, diff_pair_gap or add_net",
+                        ))
+                    }
+                };
+                *slot = Some(self.parse_board_units(&key)?);
             }
             self.need_right()?;
         }
         if name != "Default" && !seen.insert(name.clone()) {
             return Err(self.lx.error(format!("Duplicate NETCLASS name '{name}'")));
         }
+        self.board_mut().legacy.net_classes.push(class);
         Ok(())
     }
 }
@@ -691,7 +709,7 @@ impl Out<'_> {
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, None),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
-                Drawing::Table(table) => self.format_table(table),
+                Drawing::Table(table) => self.format_table(table, None),
                 Drawing::Barcode(barcode) => self.format_barcode(barcode),
             }
         }

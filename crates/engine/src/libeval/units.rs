@@ -110,6 +110,40 @@ pub fn double_value_from_string(text: &str) -> f64 {
     wx_to_double(&buf[..brk].iter().collect::<String>())
 }
 
+/// Port of `EDA_UNIT_UTILS::UI::DoubleValueFromString( aIuScale, aTextValue, aDoubleValue )`: a number with an
+/// optional unit, or `None` when the text is not one.
+pub fn try_double_value_from_string(scale: &IuScale, text: &str) -> Option<f64> {
+    let buf = normalized_buffer(text);
+    let brk = numeric_prefix_len(&buf, false);
+    if brk == 0 {
+        return None;
+    }
+    let mut dtmp = wx_to_double(&buf[..brk].iter().collect::<String>());
+    let unit = wx_strip(&buf[brk..].iter().collect::<String>()).to_lowercase();
+    let units = match unit.as_str() {
+        "um" | "\u{b5}m" | "\u{3bc}m" => EdaUnits::Um,
+        "mm" => EdaUnits::Mm,
+        "cm" => EdaUnits::Cm,
+        "mil" | "mils" | "thou" => EdaUnits::Mils,
+        "in" | "\"" => EdaUnits::Inch,
+        "oz" => {
+            dtmp *= 1.37;
+            EdaUnits::Mils
+        }
+        "ra" => {
+            dtmp *= 180.0 / PI;
+            EdaUnits::Mm
+        }
+        "fs" => EdaUnits::Fs,
+        "ps" => EdaUnits::Ps,
+        "ps/in" => EdaUnits::PsPerInch,
+        "ps/cm" => EdaUnits::PsPerCm,
+        "ps/mm" => EdaUnits::PsPerMm,
+        _ => return None,
+    };
+    Some(from_user_unit(scale, units, dtmp))
+}
+
 fn left_lower(rest: &[char], count: usize) -> String {
     let trimmed: String = rest.iter().collect::<String>().trim_start_matches([' ', '\t', '\n', '\r']).to_string();
     trimmed.chars().take(count).collect::<String>().to_lowercase()

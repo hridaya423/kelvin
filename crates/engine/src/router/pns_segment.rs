@@ -7,6 +7,7 @@ use crate::geom::V2;
 
 use super::pns_item::{ItemBase, NetHandle};
 use super::pns_line::Line;
+use super::pns_node::World;
 use super::pns_linked_item::UniqId;
 use super::pns_utils::segment_hull;
 
@@ -28,14 +29,14 @@ impl Segment {
         Segment { base: ItemBase { net, ..ItemBase::default() }, uid: 0, seg: ShapeSegment::from_seg(seg, 0) }
     }
 
-    pub fn from_line(parent_line: &Line, seg: Seg) -> Segment {
+    pub fn from_line(world: &World<'_>, parent_line: &Line, seg: Seg) -> Segment {
         let base = ItemBase {
             parent: None,
             source_item: parent_line.base.source_item,
             net: parent_line.base.net,
             layers: parent_line.base.layers,
-            marker: parent_line.base.marker,
-            rank: parent_line.base.rank,
+            marker: parent_line.marker(world),
+            rank: parent_line.rank(world),
             ..ItemBase::default()
         };
         Segment { base, uid: 0, seg: ShapeSegment::from_seg(seg, parent_line.width()) }

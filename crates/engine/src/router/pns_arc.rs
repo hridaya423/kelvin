@@ -7,6 +7,7 @@ use crate::geom::V2;
 
 use super::pns_item::{ItemBase, NetHandle};
 use super::pns_line::Line;
+use super::pns_node::World;
 use super::pns_linked_item::UniqId;
 use super::pns_utils::arc_hull;
 
@@ -50,12 +51,12 @@ impl Arc {
         Arc { base, uid: 0, arc }
     }
 
-    pub fn from_line(parent_line: &Line, arc: &ShapeArc) -> Arc {
+    pub fn from_line(world: &World<'_>, parent_line: &Line, arc: &ShapeArc) -> Arc {
         let base = ItemBase {
             net: parent_line.base.net,
             layers: parent_line.base.layers,
-            marker: parent_line.base.marker,
-            rank: parent_line.base.rank,
+            marker: parent_line.marker(world),
+            rank: parent_line.rank(world),
             ..ItemBase::default()
         };
         Arc { base, uid: 0, arc: ShapeArc::new(arc.p0(), arc.arc_mid(), arc.p1(), parent_line.width()) }

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::settings::layer_ids::EDGE_CUTS;
 
 use super::pns_arc::Arc;
@@ -47,7 +48,7 @@ impl NetHandle {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoardItemRef {
-    pub id: u64,
+    pub uuid: Kiid,
     pub layer: i32,
     pub net: Option<NetHandle>,
     pub has_solder_mask: bool,

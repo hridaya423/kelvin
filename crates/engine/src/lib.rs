@@ -8,6 +8,7 @@ pub mod kiid;
 pub mod libeval;
 pub mod pcb;
 pub mod project;
+pub mod router;
 pub mod sch;
 pub mod settings;
 pub mod sexpr;

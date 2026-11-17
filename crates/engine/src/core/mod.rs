@@ -51,6 +51,7 @@ pub mod sch_sheet;
 pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
+mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
@@ -65,6 +66,8 @@ mod pcb_array_tests;
 mod pcb_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vcs_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -84,6 +87,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
 pub use queries::{QUERIES, QueryDef, find_query};
+pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command, vcs_command};
 
 use commit::{Picker, diff, put_data_in_previous_state};
 

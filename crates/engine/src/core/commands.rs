@@ -304,11 +304,15 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let mut filled = board.clone();
     crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
     let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
-    for (old, new) in board.zones.iter().zip(&filled.zones) {
+    let pours = |zones: &'_ [crate::pcb::zone::Zone]| zones.iter().filter(|zone| !zone.is_teardrop_area()).collect::<Vec<_>>();
+    for (old, new) in pours(&board.zones).into_iter().zip(pours(&filled.zones)) {
         if old != new {
             changes.push((new.uuid, BoardItem::Zone(new.clone())));
         }
     }
+    let stale_teardrops: Vec<Kiid> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| zone.uuid).collect();
+    let new_teardrops: Vec<BoardItem> =
+        filled.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| BoardItem::Zone(zone.clone())).collect();
     for (old, new) in board.tracks.iter().zip(&filled.tracks) {
         if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
             && old != new
@@ -323,6 +327,12 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     }
     for (id, item) in changes {
         commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+    }
+    for id in stale_teardrops {
+        commit.remove(DocId::Board, id)?;
+    }
+    for item in new_teardrops {
+        commit.add(DocId::Board, Item::Board(item))?;
     }
     Ok(())
 }

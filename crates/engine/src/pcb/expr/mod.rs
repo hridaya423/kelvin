@@ -126,6 +126,53 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
+    /// The derived state and the caches, kept for `with_caches` while the board gains zones at the end of its list.
+    pub fn into_caches(self) -> ExprCaches {
+        ExprCaches {
+            net_classes: self.net_classes,
+            component_classes: self.component_classes,
+            layer_choices: self.layer_choices,
+            courtyards: self.courtyards,
+            pad_shapes: self.pad_shapes,
+            zone_outlines: self.zone_outlines,
+            deflated_outlines: self.deflated_outlines,
+            zone_fills: self.zone_fills,
+            net_ties: self.net_ties,
+            memo: self.memo,
+            courtyard_index: self.courtyard_index,
+            items_by_uuid: self.items_by_uuid,
+        }
+    }
+
+    /// An `ExprBoard` of `board` with the state of `into_caches`. The board must hold the items it held then, at the same
+    /// indices.
+    pub fn with_caches(
+        board: &'a Board,
+        design: &'a BoardDesignSettings,
+        net_settings: &'a NetSettings,
+        connectivity: &'a ConnectivityData,
+        caches: ExprCaches,
+    ) -> ExprBoard<'a> {
+        ExprBoard {
+            board,
+            design,
+            net_settings,
+            connectivity,
+            net_classes: caches.net_classes,
+            component_classes: caches.component_classes,
+            layer_choices: caches.layer_choices,
+            courtyards: caches.courtyards,
+            pad_shapes: caches.pad_shapes,
+            zone_outlines: caches.zone_outlines,
+            deflated_outlines: caches.deflated_outlines,
+            zone_fills: caches.zone_fills,
+            net_ties: caches.net_ties,
+            memo: caches.memo,
+            courtyard_index: caches.courtyard_index,
+            items_by_uuid: caches.items_by_uuid,
+        }
+    }
+
     /// `BOARD::GetItemByIdCache` lookup: the first item with `uuid` in board order.
     pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {
         let map = self.items_by_uuid.get_or_init(|| {
@@ -160,6 +207,22 @@ impl<'a> ExprBoard<'a> {
     pub fn drc_epsilon(&self) -> i32 {
         500
     }
+}
+
+/// What an `ExprBoard` owns: see `ExprBoard::into_caches`.
+pub struct ExprCaches {
+    net_classes: Vec<Rc<NetClass>>,
+    component_classes: Vec<Rc<ComponentClass>>,
+    layer_choices: Rc<LayerChoices>,
+    courtyards: Vec<Courtyard>,
+    pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
+    zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
+    net_ties: Vec<OnceCell<NetTieCache>>,
+    memo: RefCell<memo::FunctionMemo>,
+    courtyard_index: OnceCell<RTree<u32, i32>>,
+    items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
 }
 
 pub struct PcbExpr;

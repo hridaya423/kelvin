@@ -45,6 +45,21 @@ impl Kiid {
     pub fn as_legacy_timestamp(&self) -> u32 {
         u32::from_be_bytes([self.0[12], self.0[13], self.0[14], self.0[15]])
     }
+
+    /// `KIID::Increment`: adds one to the identifier as a big-endian number.
+    pub fn increment(&mut self) {
+        for byte in self.0.iter_mut().rev() {
+            *byte = byte.wrapping_add(1);
+            if *byte != 0 {
+                break;
+            }
+        }
+    }
+
+    /// `KIID::Combine`: the bytes of both identifiers exclusive-ored.
+    pub fn combine(first: &Kiid, second: &Kiid) -> Kiid {
+        Kiid(std::array::from_fn(|i| first.0[i] ^ second.0[i]))
+    }
 }
 
 impl fmt::Display for Kiid {

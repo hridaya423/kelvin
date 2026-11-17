@@ -64,14 +64,13 @@ pub fn board_physical_bbox(board: &Board) -> Option<Box2I> {
     let physical = Lset::all_cu().or(Lset::of(&[F_SILKS, B_SILKS, F_MASK, B_MASK, F_PASTE, B_PASTE, F_ADHES, B_ADHES]));
     let mut bbox = Box2I::default();
     for drawing in &board.drawings {
-        match drawing {
-            Drawing::Shape(shape) if shape.layer_set().and(physical).any() => {
-                bbox.merge(&shape.base.bounding_box(board.design.max_error));
-            }
-            Drawing::Text(text) if physical.contains(text.layer) => bbox.merge(&text_bbox(board, text)),
-            Drawing::Shape(_) | Drawing::Text(_) => &mut bbox,
+        let item_bbox = match drawing {
+            Drawing::Shape(shape) if shape.layer_set().and(physical).any() => shape.base.bounding_box(board.design.max_error),
+            Drawing::Text(text) if physical.contains(text.layer) => text_bbox(board, text),
+            Drawing::Shape(_) | Drawing::Text(_) => continue,
             _ => return None,
         };
+        bbox.merge(&item_bbox);
     }
     for track in &board.tracks {
         match track {

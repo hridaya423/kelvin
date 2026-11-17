@@ -19,6 +19,8 @@ use panel::{Rows, Tab};
 
 const DRAG_SLOP: f32 = 4.0;
 const HIT_SLOP_POINTS: f64 = 4.0;
+/// Below this window width the design tree starts collapsed, so that the page keeps room.
+const NARROW: f64 = 1200.0;
 
 pub struct Editor {
     pub path: PathBuf,
@@ -34,6 +36,8 @@ pub struct Editor {
     pub open_choice: Option<(Tab, usize)>,
     /// The row that the last refused edit names, with the message of the engine.
     pub failure: Option<(Tab, String, String)>,
+    /// Whether the panels were fitted to the size of the window once.
+    pub laid_out: bool,
 }
 
 /// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
@@ -53,10 +57,11 @@ pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
         inspector_open: true,
         open_choice: None,
         failure: None,
+        laid_out: false,
     });
     s.opening = Opening::Ready;
     rebuild(s);
-    fit(s, false);
+    auto_layout(s);
     Ok(())
 }
 
@@ -66,6 +71,19 @@ fn engine(s: &State) -> &Engine {
 
 fn editor(s: &mut State) -> &mut Editor {
     s.ds.as_mut().expect("the drawing sheet editor is open")
+}
+
+/// Fits the panels and the page to the window once its size is known.
+fn auto_layout(s: &mut State) {
+    let width = s.canvases[SHEET].viewport()[0];
+    if width <= 0.0 || editor(s).laid_out {
+        return;
+    }
+    editor(s).laid_out = true;
+    if width < NARROW {
+        editor(s).tree_open = false;
+    }
+    fit(s, false);
 }
 
 /// Builds the scene and the panels again from the engine's drawing sheet.
@@ -330,6 +348,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     s.ui.now = now;
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
+    auto_layout(s);
     let blurred = panel::commit_blurred(s);
     let canvas = &s.canvases[SHEET];
     let cursor = match s.ui.pointer {

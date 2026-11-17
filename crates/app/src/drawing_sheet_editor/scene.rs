@@ -27,7 +27,7 @@ pub fn build(s: &State) -> DrawingSheetScene {
     let look = DsLook {
         background: color(LAYER_SCHEMATIC_BACKGROUND),
         line: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink) } else { color(LAYER_SCHEMATIC_DRAWINGSHEET) },
-        page_limits: color(LAYER_SCHEMATIC_PAGE_LIMITS),
+        page_limits: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink_muted.alpha(0.6)) } else { color(LAYER_SCHEMATIC_PAGE_LIMITS) },
         default_font: "KiCad Font".to_owned(),
     };
     let page = V2::new((state.page.width_mm() * IU_PER_MM).round() as i32, (state.page.height_mm() * IU_PER_MM).round() as i32);

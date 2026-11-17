@@ -181,6 +181,7 @@ The thresholds stay at IoU >= 0.97 and region <= 0.5 mm².
 - Selection shadow: KiCad draws a selected item with a shadow (`LAYER_SELECT_OVERLAY` and the selection colours); the scene has `Emphasis::Highlight` only.
 - Per-item-type opacity (`layerAlphaInc` and `layerAlphaDec`, the opacity sliders): `RenderSettings::opacity` exists and `get_color` applies it, but `BoardScene` has no setter.
 - Net colours and the net colour mode (`netColorMode`): not ported.
+- Zone triangulation display: the triangle edges are not drawn.
 - Ratsnest drawing: owned by app-wire.
 - `ItemId` is an index into the `Board`; adding or removing items shifts indices.
 - `BoardScene::build` takes 2.5 to 3.2 s on jetson-agx-thor-baseboard (release). Per-item updates are cheap; a full rebuild (`set_view`) is not.
@@ -192,7 +193,8 @@ The parity files are shared; this stream did not change their status cells.
 - `docs/parity/02-actions-pcb.md` Highlight Net, Toggle Last Net Highlight, Clear Net Highlighting, Toggle Net Highlight, Highlight Net (selection), `highlightItem`: the scene supports them with `set_emphasis` and `scene.dim_normal`; the actions and the net-to-item map belong to the app.
 - Sketch Tracks, Sketch Pads, Sketch Vias, Sketch Graphic Items, Sketch Text Items: ported as `DisplayOptions` `track_fill`, `pad_fill`, `via_fill`, `graphics_fill`, `text_fill` (rebuild with `set_view`).
 - Show Pad Numbers: ported (`DisplayOptions::pad_numbers`).
-- Draw Zone Fills, Draw Zone Outlines, Draw Zone Fill Fracture Borders, Draw Zone Fill Triangulation, Toggle Zone Display: ported as `ZoneDisplayMode` (`ShowFilled`, `ShowZoneOutline`, `ShowFractureBorders`, `ShowTriangulation`).
+- Draw Zone Fills, Draw Zone Outlines, Draw Zone Fill Fracture Borders, Toggle Zone Display: ported as `ZoneDisplayMode` (`ShowFilled`, `ShowZoneOutline`, `ShowFractureBorders`).
+- Draw Zone Fill Triangulation: partial. `ShowTriangulation` draws the fracture borders; the triangle edges that KiCad's `DrawPolygon( polySet, true )` adds are not drawn.
 - Flip Board View: ported (`ViewOptions::flipped`).
 - `docs/parity/04-actions-common.md` Inactive Layer View Mode (2-state and 3-state): ported (`HighContrastMode` Normal, Dimmed, Hidden; `set_active_layer`).
 - Increase and Decrease Layer Opacity: not done (see Remaining).

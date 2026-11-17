@@ -281,7 +281,8 @@ pub fn combined_component_classes(board: &ExprBoard, settings: &ComponentClassSe
         .map(|index| {
             let item = ItemId::Footprint(index as u32);
             let side = board.board.footprints[index].side();
-            let mut names: BTreeSet<&str> = board.component_class(index).constituents().iter().map(String::as_str).collect();
+            let static_class = board.component_class(index);
+            let mut names: BTreeSet<&str> = static_class.constituents().iter().map(String::as_str).collect();
             for rule in &rules {
                 let matches = rule
                     .condition

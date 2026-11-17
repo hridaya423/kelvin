@@ -199,7 +199,7 @@ impl Via {
     }
 
     /// `PCB_VIA::SanitizeLayers`.
-    fn sanitize_layers(&mut self, copper_count: i32) {
+    pub fn sanitize_layers(&mut self, copper_count: i32) {
         let drill = &mut self.padstack.drill;
         if self.via_type == ViaType::Through {
             drill.start = F_CU;

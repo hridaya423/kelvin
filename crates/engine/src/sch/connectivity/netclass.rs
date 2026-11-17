@@ -55,14 +55,14 @@ impl Class {
 }
 
 /// `EDA_COMBINED_MATCHER( pattern, CTX_NETCLASS )`: an anchored regular expression and an anchored wildcard.
-struct Matcher {
-    pattern: String,
+pub struct Matcher {
+    pub pattern: String,
     regex: Option<Regex>,
     wildcard: Vec<char>,
 }
 
 impl Matcher {
-    fn new(pattern: &str) -> Matcher {
+    pub fn new(pattern: &str) -> Matcher {
         let mut anchored = pattern.to_string();
         if !anchored.starts_with('^') {
             anchored.insert(0, '^');
@@ -74,7 +74,7 @@ impl Matcher {
         Matcher { pattern: pattern.to_string(), regex, wildcard: pattern.chars().collect() }
     }
 
-    fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
+    pub fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
         self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || wildcard_matches(&self.wildcard, term_chars)
     }
 }

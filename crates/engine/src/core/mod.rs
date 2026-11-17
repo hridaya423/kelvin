@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+mod item_properties;
 pub mod listing;
 pub mod pcb_item;
 pub mod queries;
@@ -92,6 +93,10 @@ pub enum CommandError {
     DuplicateItem(Kiid),
     Text(String),
     Refused(String),
+    UnknownProperty(String),
+    ReadOnlyProperty(String),
+    PropertyNotAvailable(String),
+    PropertyOutOfRange { name: String, reason: String },
 }
 
 impl CommandError {
@@ -114,6 +119,10 @@ impl fmt::Display for CommandError {
             CommandError::DuplicateItem(id) => write!(f, "id {id} is already in use"),
             CommandError::Text(message) => write!(f, "the item text does not parse: {message}"),
             CommandError::Refused(message) => f.write_str(message),
+            CommandError::UnknownProperty(name) => write!(f, "the item has no property named {name:?}; item.properties lists them"),
+            CommandError::ReadOnlyProperty(name) => write!(f, "property {name:?} is read-only"),
+            CommandError::PropertyNotAvailable(name) => write!(f, "property {name:?} is not available for this item now"),
+            CommandError::PropertyOutOfRange { name, reason } => write!(f, "property {name:?}: {reason}"),
         }
     }
 }

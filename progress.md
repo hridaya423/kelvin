@@ -43,13 +43,16 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - ERC merged (interim; `engine::sch::erc`, `kelvin sch erc`, `kelvin sch export netlist`, `python-bom`): every check of `ERC_TESTER::RunTests` and the 11 connection-graph checks, the pin map, severities, exclusions, the JSON and text reports. Evidence from the stream: `cargo xtask erc-compare` on 422 schematics against `kicad-cli` JSON: 336 equal, 86 different, none by a missing check; 12 of 12 report files byte-equal to `kicad-cli`; 27 of KiCad's ERC tests ported and passing. The stream continues.
 - ERC pass 2 merged: `cargo xtask erc-compare` against `kicad-cli sch erc` on 422 schematics gives 357 equal, 55 equal apart from KiCad's pointer order, and 10 different (336 / 0 / 86 at the first merge). The legacy `.lib` reader gives 19 of 19 files equal to `kicad-cli sym upgrade`. `netlist-compare kicadsexpr`: 235 equal, 4 different. Tests on `dev` after the merge: 742 passed, 0 failed.
 - Board scene builder merged (`kelvin_render::pcb`): KiCad's board painter for every item class with level of detail, layer order, three palettes, selection, and repaint of one item. Evidence from the stream: `cargo xtask pcb-scene-compare` against `kicad-cli pcb export svg` on 30 boards and 7 layers: 163 of 210 layers pass, copper and mask 88 of 90; 40 of the 47 failures are the raster of KiCad's SVG in the browser. Judged by eye against KiCad on the largest demo board. Tests on `dev` after these merges: 738 pass, 0 fail.
+- DRC engine merged (`engine::pcb::drc`, `kelvin pcb drc`): the rule engine, the rule expressions on the property table, the report writers, and the first providers. `cargo xtask drc-compare` against `kicad-cli pcb drc` on 300 boards: 300 equal, 0 different; 18 marker types with KiCad's counts (for example `unconnected_items` 1931, `drill_out_of_range` 1247, `via_dangling` 1175, `track_width` 1090). 300 boards take 381 s. Tests on `dev` after the merge: 757 passed, 0 failed.
+- Properties slice 2 merged: `item.set` and `item.properties` on the property table; incomplete getters and setters fell from 216 to 26. Evidence from the stream: `properties-check` 375 registrations, 0 missing, 0 extra; schematic sweep over 422 files (3,694,887 reads, 2,831,665 sets) and board sweep over 299 files (4,551,542 reads, 2,864,268 sets) with 0 errors and 0 byte differences. Tests on `dev` after the merge: 759 passed, 0 failed.
+- Parity ledger merged: 228 of 2,299 rows done (9.9 %), 561 partial, 821 in progress, 689 not started (`docs/parity.md`).
 - Oracle store complete: KiCad's expected DRC results for 301 of 307 corpus boards and ERC results for 422 of 424 schematics are in `D:/kelvin/oracle`. KiCad itself fails on the other 8 files.
 
 ## Running
 
-State at 16:10 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 18:55 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive at 16:10: sch-edit, pcb-edit, drc-engine, pcb-io-2, app-wire, board-plot, plot-2 (merges `dev` with erc pass 2), properties-2, fab-export, barcode. erc is merged and idle.
+- Alive at 18:55, eighteen: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2, drc-clearance, drc-misc, zones, router-board, library, cli-jobs, import-eagle, import-altium (parity-ledger finished). Waiting for a slot: 3d-model, sim, three importer streams, ipc-api, font-hinting, vcs.
 
 ## Known gaps
 

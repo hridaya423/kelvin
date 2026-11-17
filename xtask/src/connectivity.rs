@@ -16,20 +16,20 @@ use serde_json::Value;
 
 const EXTENDED_ERROR_LIMIT: usize = 499;
 
-type Point = (i64, i64);
-type Anchors = HashMap<String, Vec<Point>>;
+pub(super) type Point = (i64, i64);
+pub(super) type Anchors = HashMap<String, Vec<Point>>;
 
 /// An item of a DRC report: its uuid and `GetPosition`.
-struct Theirs {
-    pos: Point,
-    uuid: String,
+pub(super) struct Theirs {
+    pub pos: Point,
+    pub uuid: String,
 }
 
 /// An end of our edge: the item's uuid and `GetPosition`, and the anchor where the edge ends.
-struct Ours {
-    pos: Point,
-    uuid: String,
-    anchor: Point,
+pub(super) struct Ours {
+    pub pos: Point,
+    pub uuid: String,
+    pub anchor: Point,
 }
 
 struct Report {
@@ -116,14 +116,7 @@ fn ignored(oracle: &Value) -> bool {
 fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
     let mut data = ConnectivityData::build(board);
-    let mut anchors: Anchors = HashMap::new();
-    for item in data.algo.list.items.iter().filter(|i| i.valid()) {
-        let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();
-        entry.extend(item.anchors().iter().map(|&a| {
-            let p = data.algo.list.anchors[a].pos;
-            (p.x as i64, p.y as i64)
-        }));
-    }
+    let anchors = anchors(board, &data);
     if ignored(oracle) {
         return (Vec::new(), anchors);
     }
@@ -138,6 +131,19 @@ fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors
         .map(|e| (end(board, e.source, e.source_pos), end(board, e.target, e.target_pos)))
         .collect();
     (edges, anchors)
+}
+
+/// The anchor positions of every item in connectivity, by uuid.
+pub(super) fn anchors(board: &Board, data: &ConnectivityData) -> Anchors {
+    let mut anchors: Anchors = HashMap::new();
+    for item in data.algo.list.items.iter().filter(|i| i.valid()) {
+        let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();
+        entry.extend(item.anchors().iter().map(|&a| {
+            let p = data.algo.list.anchors[a].pos;
+            (p.x as i64, p.y as i64)
+        }));
+    }
+    anchors
 }
 
 fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
@@ -157,14 +163,14 @@ fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Match {
+pub(super) enum Match {
     Exact,
     Tie,
 }
 
 /// How KiCad's end matches ours. A tie: KiCad names another item with an anchor where our edge ends. KiCad orders co-located
 /// anchors by heap address. A uuid that the board does not have (a legacy board without stored uuids) matches by position.
-fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
+pub(super) fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
     if theirs.uuid == ours.uuid && theirs.pos == ours.pos {
         return Some(Match::Exact);
     }

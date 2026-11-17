@@ -2,7 +2,7 @@
 
 use super::units::{NoUnits, UnitResolver};
 use super::vm::{
-    ErrorCallback, TR_OP_BOOL_AND, TR_OP_BOOL_NOT, TR_OP_BOOL_OR, TR_OP_ADD, TR_OP_DIV, TR_OP_EQUAL, TR_OP_GREATER,
+    EnvFamily, ErrorCallback, TR_OP_BOOL_AND, TR_OP_BOOL_NOT, TR_OP_BOOL_OR, TR_OP_ADD, TR_OP_DIV, TR_OP_EQUAL, TR_OP_GREATER,
     TR_OP_GREATER_EQUAL, TR_OP_LESS, TR_OP_LESS_EQUAL, TR_OP_MUL, TR_OP_NOT_EQUAL, TR_OP_SUB, Uop,
 };
 
@@ -94,13 +94,13 @@ fn infix(tok: Tok) -> Option<(i32, Assoc, i32)> {
     })
 }
 
-pub struct TreeNode<E> {
+pub struct TreeNode<F: EnvFamily> {
     pub text: Option<String>,
     pub num: f64,
     pub idx: i32,
     pub op: i32,
     pub leaf: [Option<usize>; 2],
-    pub uop: Option<Uop<E>>,
+    pub uop: Option<Uop<F>>,
     pub is_terminal: bool,
     pub is_visited: bool,
     pub src_pos: i32,
@@ -112,7 +112,7 @@ enum LexerState {
     Str,
 }
 
-pub struct Compiler<E> {
+pub struct Compiler<F: EnvFamily> {
     pub(super) unit_resolver: Box<dyn UnitResolver>,
     chars: Vec<char>,
     pos: usize,
@@ -121,7 +121,7 @@ pub struct Compiler<E> {
     cur: Token,
     pub(super) error_status: ErrorStatus,
     error_callback: Option<ErrorCallback>,
-    pub(super) nodes: Vec<TreeNode<E>>,
+    pub(super) nodes: Vec<TreeNode<F>>,
     pub(super) tree: Option<usize>,
 }
 
@@ -129,8 +129,8 @@ fn c_isalnum(c: char) -> bool {
     c.is_ascii_alphanumeric()
 }
 
-impl<E> Compiler<E> {
-    pub fn new(unit_resolver: Box<dyn UnitResolver>) -> Compiler<E> {
+impl<F: EnvFamily> Compiler<F> {
+    pub fn new(unit_resolver: Box<dyn UnitResolver>) -> Compiler<F> {
         Compiler {
             unit_resolver,
             chars: Vec::new(),
@@ -145,7 +145,7 @@ impl<E> Compiler<E> {
         }
     }
 
-    pub fn without_units() -> Compiler<E> {
+    pub fn without_units() -> Compiler<F> {
         Compiler::new(Box::new(NoUnits))
     }
 
@@ -480,7 +480,7 @@ impl<E> Compiler<E> {
 
     /// Returns false on a lexer or parser error. A code generation error is reported through the error status and the
     /// callback, and still returns true, as in KiCad.
-    pub fn compile(&mut self, source: &str, code: &mut super::vm::Ucode<E>, preflight: &mut super::vm::Context<E>) -> bool {
+    pub fn compile(&mut self, source: &str, code: &mut super::vm::Ucode<F>, preflight: &mut super::vm::Context<'_, F>) -> bool {
         self.new_string(source);
 
         if source.is_empty() {

@@ -471,27 +471,12 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `PCB_GROUP::GetBoundingBox`. `None` when a member's box is not ported.
     fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
-        let mut bbox = Box2I::default();
-        for member in self.members(members) {
-            bbox.merge(&self.item_bbox(member)?);
-        }
-        bbox.inflate_by(mm_to_iu(0.25));
-        Some(bbox)
+        group_bbox(self.board, &|id| self.item(id), members)
     }
 
     fn item_bbox(&self, item: BoardRef<'a>) -> Option<Box2I> {
-        let board = self.board;
-        match item {
-            BoardRef::Footprint(footprint) => footprint_bbox(board, footprint, true),
-            BoardRef::Drawing(drawing) => drawing_bbox(board, None, drawing),
-            BoardRef::Track(track) => Some(track_bbox(board, track)),
-            BoardRef::Zone(zone) => Some(zone_bbox(zone)),
-            BoardRef::Point(point) => Some(point_bbox(point)),
-            BoardRef::Group(group) => self.group_bbox(&group.members),
-            BoardRef::Generator(_) => None,
-        }
+        item_bbox(self.board, &|id| self.item(id), item)
     }
 
     /// `GetPosition`: a group's is the centre of its box.
@@ -503,6 +488,29 @@ impl<'a> Scope<'a> {
             Candidate::Pad(_, pad) => Some(pad.pos),
             Candidate::Text(_, drawing) => pcb_item::position(BoardRef::Drawing(drawing)),
         }
+    }
+}
+
+/// `PCB_GROUP::GetBoundingBox`, with `lookup` finding the members. `None` when a member's box is not ported.
+pub(super) fn group_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, members: &[Kiid]) -> Option<Box2I> {
+    let mut bbox = Box2I::default();
+    for member in members.iter().filter_map(|id| lookup(*id)) {
+        bbox.merge(&item_bbox(board, lookup, member)?);
+    }
+    bbox.inflate_by(mm_to_iu(0.25));
+    Some(bbox)
+}
+
+/// `GetBoundingBox` of a top-level board item. `None` when its box is not ported.
+pub(super) fn item_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, item: BoardRef<'a>) -> Option<Box2I> {
+    match item {
+        BoardRef::Footprint(footprint) => footprint_bbox(board, footprint, true),
+        BoardRef::Drawing(drawing) => drawing_bbox(board, None, drawing),
+        BoardRef::Track(track) => Some(track_bbox(board, track)),
+        BoardRef::Zone(zone) => Some(zone_bbox(zone)),
+        BoardRef::Point(point) => Some(point_bbox(point)),
+        BoardRef::Group(group) => group_bbox(board, lookup, &group.members),
+        BoardRef::Generator(_) => None,
     }
 }
 

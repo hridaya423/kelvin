@@ -738,3 +738,68 @@ fn group_takes_items_from_their_groups_and_ungroup_frees_them() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+fn line(id: u32, start: f64, end: f64, y: f64) -> String {
+    format!(
+        "(gr_line (start {start} {y}) (end {end} {y}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") \
+         (uuid \"dddddddd-0000-4000-8000-{id:012}\"))"
+    )
+}
+
+fn line_id(id: u32) -> String {
+    format!("dddddddd-0000-4000-8000-{id:012}")
+}
+
+fn line_start(engine: &Engine, id: u32) -> V2 {
+    let id = Kiid::parse(&line_id(id)).unwrap();
+    match engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id) {
+        Some(Drawing::Shape(shape)) => shape.base.start,
+        _ => panic!("no line {id}"),
+    }
+}
+
+#[test]
+fn align_lines_up_on_the_first_locked_or_cursor_item() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 5.0, 7.0, 3.0), line(3, 9.0, 11.0, 6.0)].concat();
+    let mut engine = board("align", &lines);
+    let ids = json!([line_id(2), line_id(3), line_id(1)]);
+    let starts = |engine: &Engine| [1, 2, 3].map(|id| line_start(engine, id).x);
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "left" }))]).unwrap();
+    assert_eq!(starts(&engine), [0, 0, 0]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "right", "cursor": [6_000_000, 3_000_000] }))]).unwrap();
+    assert_eq!(starts(&engine), [5_000_000; 3]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(3)], "mode": "lock" }))]).unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "left", "cursor": [1_000_000, 0] }))]).unwrap();
+    assert_eq!(starts(&engine), [9_000_000; 3]);
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "center_y" }))]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).y), [6_000_000; 3]);
+}
+
+#[test]
+fn align_moves_the_footprint_of_a_pad() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("align-pad", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
+    assert_eq!(engine.design().pcb().footprints[0].pos, V2::new(1_400_000, 10_000_000));
+    assert_eq!(line_start(&engine, 1).x, 0);
+}
+
+#[test]
+fn distribute_spaces_gaps_or_centres_and_refuses_locked_items() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 1.0, 5.0, 3.0), line(3, 10.0, 16.0, 6.0)].concat();
+    let mut engine = board("distribute", &lines);
+    let ids = json!([line_id(3), line_id(1), line_id(2)]);
+    let distribute = |spacing: &str| call("board_item.distribute", json!({ "ids": ids, "axis": "horizontal", "spacing": spacing }));
+    engine.apply_batch(&[distribute("gaps")]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).x), [0, 4_000_000, 10_000_000]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[distribute("centers")]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).x), [0, 5_000_000, 10_000_000]);
+    engine.undo().unwrap();
+    let pair = call("board_item.distribute", json!({ "ids": [line_id(1), line_id(2)], "axis": "vertical", "spacing": "gaps" }));
+    assert!(engine.apply_batch(&[pair]).is_err());
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(1)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[distribute("gaps")]).is_err());
+}

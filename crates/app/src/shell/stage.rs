@@ -62,7 +62,7 @@ fn title_case(kind: &str) -> String {
 impl State {
     fn select_at(&mut self, point: [f32; 2], additive: bool, clicks: u32) {
         let (Some(sheets), Some(engine)) = (&self.sheets, &self.engine) else { return };
-        if self.ui.view != View::Schematic {
+        if self.ui.view != View::Schematic || self.agents.pending.is_some() {
             return;
         }
         let canvas = &self.canvases[SHEET];
@@ -89,7 +89,7 @@ impl State {
 
     fn select_box(&mut self, rect: [f32; 4], additive: bool) {
         let Some(sheets) = &self.sheets else { return };
-        if self.ui.view != View::Schematic {
+        if self.ui.view != View::Schematic || self.agents.pending.is_some() {
             return;
         }
         let canvas = &self.canvases[SHEET];

@@ -127,10 +127,7 @@ pub struct Proposal {
     pub title: String,
     pub author: String,
     pub summary: String,
-    pub errors_before: u32,
-    pub errors_after: u32,
     pub commands: Vec<String>,
-    pub nets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash, Default)]

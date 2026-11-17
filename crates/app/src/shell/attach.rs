@@ -1,0 +1,262 @@
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use std::collections::HashSet;
+
+use kelvin_engine::core::{Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::kiid::Kiid;
+use rune::Waker;
+use serde_json::{Value, json};
+
+use super::model::{AgentSession, Proposal};
+use super::{SHEET, State};
+use crate::theme::schematic::sheet_colors;
+
+pub const DEFAULT_PORT: u16 = 47913;
+const SUMMARY_COMMANDS: usize = 4;
+
+/// An agent's edit that waits for the user.
+pub struct Pending {
+    pub session: u64,
+    pub author: String,
+    pub calls: Vec<Call>,
+    pub changed: HashSet<Kiid>,
+    reply: Sender<Result<Value, String>>,
+}
+
+#[derive(Default)]
+pub struct Agents {
+    pub events: Option<Receiver<Event>>,
+    pub sessions: Vec<(u64, String, f64)>,
+    pub pending: Option<Pending>,
+}
+
+pub enum Event {
+    Connected { session: u64, name: String },
+    Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
+    Disconnected { session: u64 },
+}
+
+/// The port that `kelvin mcp --attach` connects to: `KELVIN_ATTACH_PORT`, else the default.
+pub fn port() -> u16 {
+    std::env::var("KELVIN_ATTACH_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+}
+
+/// Accepts agent connections on the loopback interface. Each connection sends one JSON line per tool call,
+/// `{"tool": name, "args": {...}}`, after a `{"hello": name}` line, and gets one line back per call: `{"ok": value}` or
+/// `{"error": message}`. The UI thread answers each call.
+pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let (send, events) = channel();
+    std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
+        for (n, stream) in listener.incoming().flatten().enumerate() {
+            let (send, waker) = (send.clone(), waker.clone());
+            let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || serve(n as u64 + 1, stream, &send, &waker));
+        }
+    })?;
+    Ok(events)
+}
+
+fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
+    let Ok(mut writer) = stream.try_clone() else { return };
+    let mut connected = false;
+    for line in BufReader::new(stream).lines() {
+        let Ok(line) = line else { break };
+        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        if let Some(name) = message["hello"].as_str() {
+            connected = send.send(Event::Connected { session, name: name.to_owned() }).is_ok();
+            waker();
+            continue;
+        }
+        let (reply, answer) = channel();
+        let tool = message["tool"].as_str().unwrap_or_default().to_owned();
+        if send.send(Event::Call { session, tool, args: message["args"].clone(), reply }).is_err() {
+            break;
+        }
+        waker();
+        let response = match answer.recv() {
+            Ok(Ok(value)) => json!({ "ok": value }),
+            Ok(Err(message)) => json!({ "error": message }),
+            Err(_) => json!({ "error": "the app closed" }),
+        };
+        if writeln!(writer, "{response}").and_then(|()| writer.flush()).is_err() {
+            break;
+        }
+    }
+    if connected {
+        let _ = send.send(Event::Disconnected { session });
+        waker();
+    }
+}
+
+fn tool_name(name: &str) -> String {
+    name.replace('.', "_")
+}
+
+fn calls_of(tool: &str, args: &Value) -> Result<Option<Vec<Call>>, String> {
+    if tool == "apply_batch" {
+        return serde_json::from_value(args["calls"].clone()).map(Some).map_err(|error| format!("argument `calls`: {error}"));
+    }
+    Ok(COMMANDS.iter().find(|def| tool_name(def.name) == tool).map(|def| vec![Call { command: def.name.to_owned(), args: args.clone() }]))
+}
+
+fn to_value<T: serde::Serialize>(value: T) -> Value {
+    serde_json::to_value(value).expect("engine results serialize")
+}
+
+impl State {
+    /// Answers the agents' messages; true when the view must change.
+    pub fn agent_events(&mut self) -> bool {
+        let Some(events) = &self.agents.events else { return false };
+        let events: Vec<Event> = events.try_iter().collect();
+        let changed = !events.is_empty();
+        for event in events {
+            match event {
+                Event::Connected { session, name } => self.agents.sessions.push((session, name, self.ui.now)),
+                Event::Disconnected { session } => {
+                    self.agents.sessions.retain(|s| s.0 != session);
+                    if self.agents.pending.as_ref().is_some_and(|p| p.session == session) {
+                        self.agents.pending = None;
+                        self.rebuild_sheet();
+                    }
+                }
+                Event::Call { session, tool, args, reply } => {
+                    let activity = tool.replace('_', " ");
+                    if let Some(s) = self.agents.sessions.iter().position(|s| s.0 == session) {
+                        let entry = self.agents.sessions.remove(s);
+                        self.agents.sessions.push(entry);
+                    }
+                    self.doc.agent.session = None;
+                    self.agent_call(session, &tool, &args, reply);
+                    self.agent_status(activity);
+                }
+            }
+        }
+        if let Some(last) = self.agents.sessions.last() {
+            if self.doc.agent.session.is_none() {
+                self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
+            }
+        } else {
+            self.doc.agent.session = None;
+        }
+        changed
+    }
+
+    pub fn agent_status(&mut self, activity: String) {
+        if let Some(last) = self.agents.sessions.last() {
+            let elapsed_s = (self.ui.now - last.2).max(0.0) as u32;
+            self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity, elapsed_s });
+        }
+    }
+
+    /// Runs one tool call. An edit becomes the pending proposal and gets its answer on accept or reject; every other
+    /// call is answered at once.
+    fn agent_call(&mut self, session: u64, tool: &str, args: &Value, reply: Sender<Result<Value, String>>) {
+        let Some(engine) = self.engine.as_mut() else {
+            let _ = reply.send(Err("the app has no project open".into()));
+            return;
+        };
+        if let Some(def) = QUERIES.iter().find(|def| tool_name(def.name) == tool) {
+            let _ = reply.send(engine.query(def.name, args).map_err(|error| error.to_string()));
+            return;
+        }
+        let answer = match tool {
+            "open" => Err("the app holds its own project; an attached agent cannot open another one".into()),
+            "preview_batch" => match calls_of("apply_batch", args) {
+                Ok(Some(calls)) => engine.preview_batch(&calls).map(|diff| json!({ "diff": diff })).map_err(|error| error.to_string()),
+                Ok(None) => unreachable!("apply_batch has calls"),
+                Err(message) => Err(message),
+            },
+            "undo" | "redo" | "save" => {
+                let result = match tool {
+                    "undo" => engine.undo().map(to_value).ok_or_else(|| "there is nothing to undo".to_string()),
+                    "redo" => engine.redo().map(to_value).ok_or_else(|| "there is nothing to redo".to_string()),
+                    _ => engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string()),
+                };
+                self.refresh();
+                result
+            }
+            _ => match calls_of(tool, args) {
+                Ok(Some(calls)) => return self.propose(session, calls, reply),
+                Ok(None) => Err(format!("unknown tool: {tool}")),
+                Err(message) => Err(message),
+            },
+        };
+        let _ = reply.send(answer);
+    }
+
+    pub fn propose(&mut self, session: u64, calls: Vec<Call>, reply: Sender<Result<Value, String>>) {
+        if self.agents.pending.is_some() {
+            let _ = reply.send(Err("another proposal waits for review".into()));
+            return;
+        }
+        let engine = self.engine.as_mut().expect("calls arrive only with a project open");
+        let diff = match engine.preview_batch(&calls) {
+            Ok(diff) if !diff.is_empty() => diff,
+            Ok(empty) => {
+                let _ = reply.send(Ok(json!({ "diff": empty })));
+                return;
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error.to_string()));
+                return;
+            }
+        };
+        let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
+        let author = self.agents.sessions.iter().find(|s| s.0 == session).map_or_else(|| "Agent".into(), |s| s.1.clone());
+        let mut commands: Vec<String> = calls.iter().take(SUMMARY_COMMANDS).map(|c| format!("{} {}", c.command, c.args)).collect();
+        if calls.len() > SUMMARY_COMMANDS {
+            commands.push(format!("and {} more", calls.len() - SUMMARY_COMMANDS));
+        }
+        self.doc.agent.proposal = Some(Proposal {
+            title: describe(&calls),
+            author: author.clone(),
+            summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
+            commands,
+        });
+        self.agents.pending = Some(Pending { session, author, calls, changed, reply });
+        self.rebuild_sheet();
+    }
+
+    /// Shows the pending proposal on the canvas: the changed design, its added and changed items bright, the rest dim.
+    pub fn ghost(&mut self) -> bool {
+        let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
+        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
+        let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors)));
+        let Ok((_, Some(mut built))) = built else { return false };
+        built.scene.dim_normal = true;
+        for item in built.items.iter().filter(|item| pending.changed.contains(&item.uuid)) {
+            for &h in &item.handles {
+                built.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
+            }
+        }
+        self.canvases[SHEET].scene = built.scene;
+        true
+    }
+
+    pub fn settle_proposal(&mut self, accept: bool) {
+        let Some(pending) = self.agents.pending.take() else { return };
+        self.doc.agent.proposal = None;
+        let title = describe(&pending.calls);
+        if !accept {
+            let _ = pending.reply.send(Err("the user rejected the proposal".into()));
+            self.toast("Proposal rejected", title, false);
+            self.rebuild_sheet();
+            return;
+        }
+        let engine = self.engine.as_mut().expect("a proposal needs a project");
+        let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls: pending.calls };
+        match engine.apply(tx) {
+            Ok(applied) => {
+                let _ = pending.reply.send(Ok(to_value(&applied)));
+                self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
+            }
+            Err(error) => {
+                let _ = pending.reply.send(Err(error.to_string()));
+                self.toast("Proposal failed", error.to_string(), false);
+            }
+        }
+        self.refresh();
+    }
+}

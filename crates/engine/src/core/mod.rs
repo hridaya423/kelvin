@@ -296,10 +296,16 @@ impl Engine {
 
     /// The diff that `apply_batch` would return. The design is unchanged afterwards.
     pub fn preview_batch(&mut self, calls: &[Call]) -> Result<Diff, BatchError> {
+        self.preview_batch_with(calls, |_, _| ()).map(|(diff, ())| diff)
+    }
+
+    /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
+    pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
         let pickers = self.run(calls)?;
         let diff = diff(&self.design, &pickers);
+        let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, pickers);
-        Ok(diff)
+        Ok((diff, seen))
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
@@ -371,7 +377,7 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
     }
 }
 
-fn describe(calls: &[Call]) -> String {
+pub fn describe(calls: &[Call]) -> String {
     let titles: Vec<&str> = calls.iter().map(|call| find_command(&call.command).map_or(call.command.as_str(), |def| def.title)).collect();
     titles.join(", ")
 }

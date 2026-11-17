@@ -7,7 +7,7 @@ use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, build_sheet_scene};
+use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene};
 use kelvin_render::{Emphasis, Scene};
 
 const FIT_PIXELS: f64 = 1400.0;
@@ -56,16 +56,21 @@ impl Sheets {
     /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
     /// pixel, which sizes KiCad's selection shadows, is taken at a page that fills the canvas.
     pub fn build(&mut self, schematic: &Schematic, colors: Vec<(i32, Color4d)>) -> Scene {
+        let built = self.scene_of(schematic, colors);
+        self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
+        self.items = built.items;
+        self.page_size = built.page_size;
+        built.scene
+    }
+
+    /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene.
+    pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>) -> SheetScene {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
         let mut render = SchRenderSettings::editor(&self.settings);
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
-        let built = build_sheet_scene(&context, &render, &self.settings, &Connectivity::defaults(&self.settings));
-        self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
-        self.items = built.items;
-        self.page_size = built.page_size;
-        built.scene
+        build_sheet_scene(&context, &render, &self.settings, &Connectivity::defaults(&self.settings))
     }
 
     /// The item under `at`: the smallest one whose primitives pass within `slop`, else the smallest whose box holds

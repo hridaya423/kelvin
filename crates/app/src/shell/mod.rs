@@ -1,7 +1,9 @@
 mod agent;
+mod attach;
 mod checks;
 mod chrome;
 mod hierarchy;
+mod history;
 mod hud;
 mod icons;
 mod inspector;
@@ -100,6 +102,7 @@ pub struct State {
     pub selected: HashSet<Kiid>,
     pub cursor: LiveText,
     pub zoom: LiveText,
+    pub agents: attach::Agents,
     pending: Option<PathBuf>,
     first_frame: bool,
 }
@@ -155,6 +158,7 @@ pub fn init() -> State {
         selected: HashSet::new(),
         cursor: LiveText::new(""),
         zoom: LiveText::new(""),
+        agents: attach::Agents::default(),
         pending: None,
         first_frame: false,
     };
@@ -173,6 +177,12 @@ pub fn init() -> State {
 }
 
 pub fn setup(s: &mut State, waker: Waker) {
+    if !rune::is_headless() {
+        match attach::listen(attach::port(), waker.clone()) {
+            Ok(events) => s.agents.events = Some(events),
+            Err(error) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
+        }
+    }
     if let Some(path) = s.pending.take() {
         s.opening = open::spawn(path, sheet_colors(s.ui.layer_colors, &s.theme.c), waker);
     }
@@ -249,6 +259,9 @@ impl State {
     }
 
     fn rebuild_sheet(&mut self) {
+        if self.ghost() {
+            return;
+        }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
         self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c));
@@ -475,11 +488,8 @@ impl State {
                     self.go_to_sheet(index);
                 }
             }
-            Action::AcceptProposal | Action::RejectProposal => {
-                if let Some(p) = self.doc.agent.proposal.take() {
-                    self.toast(if a == Action::AcceptProposal { "Proposal accepted" } else { "Proposal rejected" }, p.title, false);
-                }
-            }
+            Action::AcceptProposal => self.settle_proposal(true),
+            Action::RejectProposal => self.settle_proposal(false),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -539,10 +549,18 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
     s.ui.now = now;
     let opened = s.take_opened(now);
+    let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    opened || before != s.ui.toasts.len()
+    let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
+        (Some(session), Some(last)) => {
+            let elapsed = (now - last.2).max(0.0) as u32;
+            std::mem::replace(&mut session.elapsed_s, elapsed) != elapsed
+        }
+        _ => false,
+    };
+    opened || called || ticked || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -628,10 +646,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(left(s).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s).pin(None, Some(below_top), Some(e), None));
+            .child(right(s).pin(None, Some(below_top), Some(e), None))
+            .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
-        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom)))
+        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + space::CONTROL + 8.0)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }
@@ -642,6 +661,17 @@ fn select_first_component(s: &mut State) {
     if let Some(index) = found {
         s.travel_to_component(index, false);
     }
+}
+
+/// An agent session that proposes to move the first symbol on the sheet 2.54 mm to the right, through the same path
+/// as an attached agent's call.
+fn propose_move(s: &mut State) {
+    let current = s.sheets.as_ref().map_or(0, |x| x.current);
+    let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
+    s.agents.sessions.push((1, "Agent".into(), 0.0));
+    let (reply, _) = std::sync::mpsc::channel();
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], reply);
+    s.agent_status("item move".into());
 }
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
@@ -657,6 +687,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_index = 1;
     }),
     ("selection", select_first_component),
+    ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
         s.ui.layers_open = false;

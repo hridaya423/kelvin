@@ -6,6 +6,9 @@ use std::io::Write;
 fn main() {
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if argv.get(1).is_some_and(|command| command == "mcp") {
+        if argv.get(2).is_some_and(|flag| flag == "--attach") {
+            std::process::exit(session::attach(argv.get(3).map(String::as_str)));
+        }
         std::process::exit(session::serve(argv.get(2).map(String::as_str)));
     }
     let outcome = kelvin_cli::cli::execute(&argv);

@@ -1,5 +1,4 @@
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, spacer, text};
-use rune_kit::glyphs;
 
 use super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, weighted};
 use super::keymap::Action;
@@ -45,8 +44,8 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
         .child(text("Sheets").font(ty::LABEL_STRONG).color(c.ink))
         .child(text(sheets.entries.len().to_string()).font(ty::FIGURE).color(c.ink_muted).ml(6.0))
         .child(spacer())
-        .child(nav("sheet-back", &glyphs::CHEVRON_LEFT, !sheets.back.is_empty(), Action::SheetBack))
-        .child(nav("sheet-forward", &glyphs::CHEVRON_RIGHT, !sheets.forward.is_empty(), Action::SheetForward))
+        .child(nav("sheet-back", &icons::BACK, !sheets.back.is_empty(), Action::SheetBack))
+        .child(nav("sheet-forward", &icons::FORWARD, !sheets.forward.is_empty(), Action::SheetForward))
         .child(
             icon_button(c, "hierarchy-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
                 .help("Hide Sheets")
@@ -60,7 +59,7 @@ pub fn view(s: &State, sheets: &Sheets) -> El {
     let hover = hovered(s, List::Sheets);
     let rows = sheets.entries.iter().enumerate().map(|(i, e)| sheet_row(e, i, i == sheets.current, c)).collect();
     let list = col().px(4.0).pb(4.0).child(glide(List::Sheets, hover, space::ROW_H, rows, c));
-    let list = if sheets.entries.len() as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec::default()) } else { list };
+    let list = if sheets.entries.len() as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("hierarchy")
         .w(WIDTH)

@@ -272,6 +272,7 @@ fn row_actions(e: &Editor, c: &Colors) -> El {
         })
     };
     row().gap(6.0)
+        .w_full()
         .items_center()
         .flex_wrap()
         .child(button("hk-edit", "Edit\u{2026}", false, c).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press_tx(|s: &mut State, tx| start_capture(s, tx, false)))
@@ -351,7 +352,7 @@ fn conflict(e: &Editor, c: &Colors) -> Option<El> {
 }
 
 fn footer(e: &Editor, c: &Colors) -> El {
-    let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).truncate().grow(1.0).min_w(0.0));
+    let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
     row().h(space::CONTROL + 8.0)
         .px(12.0)
         .gap(6.0)

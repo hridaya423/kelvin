@@ -431,7 +431,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2).truncate())
+        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2))
         .child(
             row().gap(6.0)
                 .items_center()
@@ -452,7 +452,7 @@ pub fn view(s: &State, form: &Form) -> El {
         .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().wrap().max_lines(3).truncate());
+    let about = el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3));
     let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c)));
     let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     col().key("arg-form")

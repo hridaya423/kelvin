@@ -368,6 +368,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
+    let reason = selected.and_then(|h| h.disabled).filter(|_| scope_of(&s.ui.query.text).0 == Some('/'));
     let selected = selected.filter(|h| h.disabled.is_none());
     let nets = if s.board_drawn() { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
@@ -379,6 +380,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .children(selected.map(|h| hint(&["\u{21b5}"], verb(s, h))))
         .child(hint(&["\u{2191}", "\u{2193}"], "Move".into()))
+        .children(reason.map(|r| text(r).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(spacer())
         .children(scopes)
 }
@@ -405,7 +407,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
     });
     let version = (s.ui.query.text.clone(), index, s.keymap.preset, lines.iter().map(|l| matches!(l, Line::Hit(h, _) if h.disabled.is_some())).collect::<Vec<_>>());
     let window_h = rune::memo::layout_size("shell").map_or(900.0, |[_, h]| h);
-    let room = (window_h * 0.6).min(lines.len() as f32 * ITEM_H);
+    let room = (window_h * 0.5).min(lines.len() as f32 * ITEM_H);
     let count = lines.len();
     let lines = std::rc::Rc::new(lines);
     let keys = lines.clone();

@@ -531,7 +531,7 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
-        let meta = disabled.unwrap_or_default().to_owned();
+        let meta = if matches!(target, Target::Menu(_)) { String::new() } else { disabled.unwrap_or_default().to_owned() };
         hits.push(Hit { target, label, matched, meta, score, disabled });
     }
 }

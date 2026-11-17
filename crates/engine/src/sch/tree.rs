@@ -14,7 +14,7 @@ use crate::sch::symbol::Symbol;
 use crate::sch::plot::PlotContext;
 use crate::sch::bbox::{item_bbox, kicad_type, load_pen_width};
 
-const SCH_SYMBOL_T: i32 = 80;
+const SCH_SYMBOL_T: i32 = 70;
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 

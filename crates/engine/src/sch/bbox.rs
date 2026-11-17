@@ -25,7 +25,7 @@ use crate::sch::plot::resolve::FieldOwner;
 use crate::sch::plot::shape::bezier_points;
 use crate::sch::plot::{MILS, PlotContext, transform_coordinate};
 
-const SCH_LIBRARY_TYPE_SHAPE: i32 = 61;
+const SCH_SHAPE_T: i32 = 51;
 const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
 const DEFAULT_BUS_WIDTH: i32 = 12 * MILS;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
@@ -33,7 +33,7 @@ const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
 /// `int( aItem->Type() )`, the first coordinate of the screen's R-tree.
 pub fn kicad_type(item: &SchItem) -> i32 {
-    SCH_LIBRARY_TYPE_SHAPE + item.type_rank() as i32
+    SCH_SHAPE_T + item.type_rank() as i32
 }
 
 fn by_corners(a: V2, b: V2) -> Box2I {

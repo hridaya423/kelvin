@@ -299,3 +299,55 @@ fn show(v: &Key) -> String {
     let items: Vec<String> = v.4.iter().map(|(d, u, x, y)| format!("{d} {u} ({x}, {y})")).collect();
     format!("[{}] {} {}{} | {}", v.0, v.1, v.2, if v.3 { " (excluded)" } else { "" }, items.join(" | "))
 }
+
+/// Runs `kicad-cli sch erc` several times on a top-level copy of the first corpus schematic that matches the filter,
+/// and prints the violation types whose reports differ between the runs. The runs stay in
+/// `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
+pub fn proof(args: &[&str]) -> ExitCode {
+    let Some(&filter) = args.first() else {
+        eprintln!("usage: cargo xtask erc-proof <filter> [runs]");
+        return ExitCode::FAILURE;
+    };
+    let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let Some(design) = super::corpus(&["kicad_sch"]).into_iter().find(|d| d.to_string_lossy().replace('\', "/").contains(filter)) else {
+        eprintln!("no corpus schematic matches {filter}");
+        return ExitCode::FAILURE;
+    };
+    let name = design.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_string_lossy().replace('\', "/");
+    let work = oracle_root.join("erc-work").join("proof");
+    let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
+    fs::create_dir_all(&keep).expect("create the proof directory");
+    copy_top_level(&design, &work);
+    let masks = Masks::new(&work);
+    let stored = stored_uuids(&work);
+    let file = work.join(design.file_name().expect("a design file has a name"));
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut reports = Vec::new();
+    for run in 0..runs {
+        let out = keep.join(format!("run{run}.json"));
+        let _ = fs::remove_file(&out);
+        let mut command = std::process::Command::new(&cli);
+        command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) || !out.exists() {
+            eprintln!("kicad-cli run {run} failed on {name}");
+            return ExitCode::FAILURE;
+        }
+        let text = fs::read_to_string(&out).expect("read the kicad-cli report");
+        reports.push(sheets(&serde_json::from_str(&text).expect("kicad-cli writes valid JSON"), &masks, &stored));
+    }
+    let _ = fs::remove_dir_all(&work);
+    let mut types = BTreeMap::<String, usize>::new();
+    for other in &reports[1..] {
+        for difference in differences(&reports[0], other) {
+            for v in difference.kicad.iter().chain(&difference.kelvin) {
+                *types.entry(v.0.clone()).or_default() += 1;
+            }
+        }
+    }
+    println!("erc-proof {name}: {runs} runs; types that differ between runs: {types:?}");
+    println!("runs: {}", keep.display());
+    ExitCode::SUCCESS
+}

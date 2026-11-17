@@ -55,6 +55,7 @@ fn main() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
+        ["erc-proof", rest @ ..] => erc::proof(rest),
         ["legacy-lib-compare", filter @ ..] => legacy_lib::compare(filter.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),

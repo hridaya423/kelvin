@@ -22,13 +22,19 @@ A file is "equal" when the masked texts are equal, and "equal as a set of items"
 
 Result on 2026-11-17: equal 0, equal as a set of items 10, different 0, failed 0, no oracle 0.
 
-## Paused 2026-11-17 20:52 (orchestrator: memory limit)
+### Legacy schematics
 
-- Last: legacy schematic reader (`import/kicad_legacy/schematic.rs`, `schematic_symbol.rs`, unit test passes), the dispatch in `sch/hierarchy.rs`, the gate `import-misc kicad_legacy_sch` (SVG plot and ERC set), and a fix in `sch/plot/symbol.rs` (overplot of an overlapping symbol without a library symbol). The gate with the plot fix has not run yet. Before the fix, ecc83: SVG different (missing symbol fields), ERC different only in `wire_dangling` items (pointer order; the gate now compares those by item count).
-- Next: run the gate on ecc83 and read the SVG differences (first one was a text `textLength` 9.8 against 21.09 at line 3329), then all 30 legacy files; then merge dev-next, tests, slice report.
-- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-import-misc TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo xtask import-misc kicad_legacy_sch ecc83`
+`cargo xtask import-misc kicad_legacy_sch [filter]`: each legacy `.sch` root of the corpus (a legacy file that no other file of its directory names as a sheet), loaded by Kelvin, against `kicad-cli` on a private copy of its directory. Oracles: `D:/kelvin/oracle/import-misc/kicad_legacy_sch/<path>/svg/*.svg` and `erc.json`.
 
-Found: `kicad-cli sch upgrade` cannot upgrade a legacy `.sch` in KiCad 10.0.8. `JobUpgrade` loads the file with the legacy reader, then loads it again with the S-expression reader, which fails with "Expecting '(' … line 1, offset 1" (exit 2). The schematic gate therefore compares the SVG plot and the ERC. In `kicad-cli` a legacy symbol has no library symbol (no netlist component, no body in the plot), but its fields are plotted where it overlaps another symbol.
+`kicad-cli sch upgrade` cannot upgrade a legacy `.sch` in KiCad 10.0.8: `JobUpgrade` loads the file with the legacy reader, then loads it a second time with the S-expression reader, which fails with "Expecting '(' … line 1, offset 1" (exit 2). The gate therefore compares what reads the loaded schematic: the SVG plot of every sheet (with `plot::compare_file`) and the ERC report as a set of violations without uuids (a legacy file stores none). For the violation types whose items KiCad picks by heap address (`erc::POINTER_ORDER_TYPES`), only the item count is compared.
+
+In `kicad-cli` a legacy symbol has no library symbol: `LoadSchematic` links symbols only to the screen's cached library symbols, which a legacy file does not have. The netlist has no components, the plot draws no symbol bodies, and the ERC ignores symbols. The plot draws a symbol's fields only where its dummy box overlaps another symbol (`SCH_SCREEN::Plot` overplot). The symbol parse is pinned by the unit test `schematic_symbol::tests`.
+
+Plot fixes this gate needed (the plot stream's files, smallest edits):
+- `sch/plot/symbol.rs`: `plot_overlapping_symbol` returned early without a library symbol; KiCad still plots the fields (and the DNP cross on the dummy body).
+- `sch/plot/resolve.rs`: `path_human_readable` wrote the root file's stem (`PathHumanReadable( false )`); every KiCad caller uses the default short root name `/`. This also failed the `.kicad_sch` plot gate: `plot-compare svg default demos/ecc83` went from Different 2 to Equal 2; `demos/complex_hierarchy` gives Equal 1, Order 2.
+
+The legacy reader also needed `sch::legacy_lib::helpers` public, and `sch/hierarchy.rs` picks the reader as `EESCHEMA_HELPERS::LoadSchematic` does (a root that is not `.kicad_sch` and starts with `EESchema` goes to the legacy reader; its sub-sheet files take the extension `.sch`).
 
 ## Decisions
 
@@ -44,7 +50,10 @@ Found: `kicad-cli sch upgrade` cannot upgrade a legacy `.sch` in KiCad 10.0.8. `
 
 ## Remaining
 
-- Legacy schematic reader (`sch_io_kicad_legacy.cpp` load side), with a gate against `kicad-cli sch upgrade`.
+- Legacy schematic: the gate result on all roots.
+- Legacy schematic writer (`Format`, `save*` of `sch_io_kicad_legacy.cpp`): open; no KiCad 10 job writes a legacy schematic.
+- Legacy hierarchy: KiCad's legacy reader has no ancestor check (a sheet that names an ancestor's file reuses that screen); Kelvin's shared loader reports the recursion. No corpus file shows it.
+- Bus-to-bus entries (`Entry Bus Bus`) load as wire entries: Kelvin's model has one bus entry kind. No corpus file has one.
 - Legacy footprint library (`.mod`, `LP_CACHE`): not yet ported.
 - pcad, fabmaster, allegro, geda, ltspice, ipc2581, odbpp, database, http_lib.
 - `pcb import` CLI job (shared with the eagle and altium streams).

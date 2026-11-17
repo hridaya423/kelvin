@@ -17,6 +17,7 @@ Done in slice 2:
 - `core/sch_point_editor.rs`: `shape.add_corner` and `shape.remove_corner` (`eeschema.PointEditor.addCorner`, `removeCorner`), for a graphic polyline (open) and a rule area (closed). Three tests in the file.
 - The legacy-root save loss is fixed (commit d40dc05). Cause: `update_sheet_instance_data`, the initial page numbers, and `repair_page_numbers` in `sch/eeschema_helpers.rs` set the page only in `Schematic::hierarchy`. KiCad's `SCH_SHEET_PATH::SetPageNumber` also gives the last sheet an instance for its parent path (`addInstance`) and sets the page there, and the root sheet gets a root instance. The writer saves those instances, and `build_sheet_list` reads them, so a save lost the pages and a rebuild of the hierarchy lost them in memory too. The port now writes the page into the sheet item (or `root_page` for a top-level sheet). `Engine::save` now writes every screen when one changed or when the root file has an old format, as `SCH_EDIT_FRAME::SaveProject` does, so that the migrated symbol instances of unedited sub-sheets reach their files. Test: `core::tests::a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root`.
 - `core/sch_connection.rs`: the query `schematic.expand_connection`, `SCH_SELECTION_TOOL::SelectConnection` with `expandConnectionWithGraph` (the junction, pin, and never stop conditions over the connection graph's connected items) and `expandConnectionGraphically` with `SCH_SCREEN::MarkConnections`. It returns the stop condition, the items, and the pins by symbol and number. Two tests in the file.
+- `core/sch_bus.rs`: `bus.unfold` (`eeschema.InteractiveDrawingLineWireBus.unfoldBus`), `UnfoldBus` and `doUnfoldBus` with the unfold steps of `doDrawSegments` and `finishSegments`: the wire-to-bus entry at `SEG::NearestPoint` of the bus, its size flipped towards the first click as the motion handler flips it; the label at the first click with the default text size and the right spin style; the wire from the entry's end through the clicks, finished by `finish_segments`. One test in the file; core-fuzz has it in the drag arm.
 - core-fuzz: `symbol.place_unit` shares the body style arm; `annotation.increment` shares the annotation arm; the corner commands take half of the shape arm.
 
 Decisions for the drag:
@@ -37,6 +38,7 @@ Decisions for the other slice 2 commands:
 - `annotation.increment` refuses a start reference without a number. KiCad's action does nothing then.
 - `schematic.expand_connection` builds the connection graph on each call (`ConnectionGraph::recalculate` with the item order of the file, not of the R-tree; the connected-item lists do not depend on it). `SelectNode` is a hit test under the cursor, so it stays with the app.
 - The save fix touches `sch/eeschema_helpers.rs` (sch-io) and the body of `Engine::save` in `core/mod.rs` (engine-core), on the orchestrator's order to fix the loss in the save path.
+- `bus.unfold` takes the member as text and does not check it against the bus members, as the action's parameter is not checked either. The label keeps the right spin style: the loop's rotation of the label is not an argument. The wire takes the points as given, as `wire.add` does.
 - `shape.add_corner` does not enforce `addCornerCondition`'s hit test on the outline: the command names the shape, so the point can be anywhere. `shape.remove_corner` removes the first corner at the point, where KiCad removes the corner under the cursor.
 
 ## Slice 1 (2026-11-17)
@@ -136,7 +138,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 
 ## Command table
 
-Counts on 2026-11-17, in slice 2: 42 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 37 of this stream). They bind 58 of the 226 actions of `docs/parity/03-actions-sch.md`: 34 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 24 of the 97 unassigned rows. 168 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
+Counts on 2026-11-17, in slice 2: 43 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 38 of this stream). They bind 59 of the 226 actions of `docs/parity/03-actions-sch.md`: 34 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 25 of the 97 unassigned rows. 167 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -182,6 +184,7 @@ Counts on 2026-11-17, in slice 2: 42 commands edit a schematic (4 generic comman
 | `annotation.increment` | core/sch_annotate.rs | `eeschema.EditorControl.incrementAnnotations` |
 | `shape.add_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.addCorner` |
 | `shape.remove_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.removeCorner` |
+| `bus.unfold` | core/sch_bus.rs | `eeschema.InteractiveDrawingLineWireBus.unfoldBus` (the member by name; the unfold menu's list of members is not ported) |
 
 The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping, and `schematic.expand_connection` is what `eeschema.InteractiveSelection.SelectConnection` selects. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
@@ -196,9 +199,9 @@ The 13 actions of the sch-edit rows without a command, with the reason:
 | `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
 
-The 73 actions of the unassigned rows without a command, in groups:
+The 72 actions of the unassigned rows without a command, in groups:
 
-- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.

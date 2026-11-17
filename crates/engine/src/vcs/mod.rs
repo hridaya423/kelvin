@@ -8,6 +8,7 @@ mod init;
 mod local_history;
 mod pcb_merge;
 mod remote;
+mod secrets;
 mod sha256;
 mod status;
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub use index::{CommitError, IndexChange, UserConfig};
 pub use init::{InitResult, initialize_repository, is_repository, remove_vcs};
 pub use local_history::{LocalHistory, Snapshot, SnapshotResult};
 pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, merge_boards, merge_pcb_text};
+pub use secrets::{delete_secret, get_secret, store_secret};
 pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
 

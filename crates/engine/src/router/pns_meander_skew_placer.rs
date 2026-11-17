@@ -3,7 +3,7 @@
 use crate::geom::V2;
 
 use super::pns_algo_base::AlgoCtx;
-use super::pns_diff_pair::diff_pair::DiffPair;
+use super::pns_diff_pair::DiffPair;
 use super::pns_item::ItemId;
 use super::pns_itemset::ItemSet;
 use super::pns_link_holder::LinkHolder;

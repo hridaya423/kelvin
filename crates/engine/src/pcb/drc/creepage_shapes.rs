@@ -24,12 +24,11 @@ pub struct PathConnection {
     pub a1: V2D,
     pub a2: V2D,
     pub weight: f64,
-    pub show: bool,
 }
 
 impl Default for PathConnection {
     fn default() -> PathConnection {
-        PathConnection { a1: V2D::default(), a2: V2D::default(), weight: -1.0, show: true }
+        PathConnection { a1: V2D::default(), a2: V2D::default(), weight: -1.0 }
     }
 }
 

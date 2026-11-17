@@ -56,7 +56,7 @@ pub struct GraphConnection {
 }
 
 /// The `BOARD_ITEM` that a creepage shape comes from: a board edge or a copper item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Owner {
     Edge(usize),
     Item(ItemId),
@@ -383,9 +383,9 @@ impl<'g> CreepageGraph<'g> {
         connection
     }
 
-    /// `AddConnection( aN1, aN2 )`: a hidden zero-weight connection.
+    /// `AddConnection( aN1, aN2 )`: a zero-weight connection, which the marker path does not show.
     fn add_hidden_connection(&mut self, n1: usize, n2: usize) {
-        let path = PathConnection { a1: self.nodes[n1].pos.to_v2d(), a2: self.nodes[n2].pos.to_v2d(), weight: 0.0, show: false };
+        let path = PathConnection { a1: self.nodes[n1].pos.to_v2d(), a2: self.nodes[n2].pos.to_v2d(), weight: 0.0 };
         self.add_connection(n1, n2, path);
     }
 

@@ -19,7 +19,8 @@ use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::{Project, user_settings_dir};
-use crate::sch::hierarchy::{LoadError, Schematic, load_schematic, load_top_level_sheets, project_top_level_sheets};
+use crate::sch::eeschema_helpers::load_schematic;
+use crate::sch::hierarchy::{LoadError, Schematic, SheetPath};
 use crate::sch::screen::Screen;
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
@@ -102,28 +103,11 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let (schematic, top_level_names) = match &project {
-        Some(project) => {
-            let dir = project_file.parent().unwrap_or(Path::new(""));
-            let json = std::fs::read_to_string(&project_file).unwrap_or_default();
-            let sheets = project_top_level_sheets(&json, dir, &project.name);
-            let named = sheets.iter().find(|sheet| dir.join(&sheet.file_name) == root_file);
-            let (files, names): (Vec<(PathBuf, crate::kiid::Kiid)>, Vec<String>) = if sheets.len() > 1 && named.is_some() {
-                sheets
-                    .iter()
-                    .filter(|sheet| dir.join(&sheet.file_name).exists())
-                    .map(|sheet| ((dir.join(&sheet.file_name), sheet.uuid), sheet.name.clone()))
-                    .unzip()
-            } else {
-                let name = named.map(|sheet| sheet.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
-                (vec![(root_file.clone(), crate::kiid::Kiid::NIL)], vec![name])
-            };
-            (load_top_level_sheets(&files, &project.name), names)
-        }
-        None => (load_schematic(&root_file, ""), vec!["Root".to_string()]),
-    };
-    let schematic = schematic.map_err(SchPlotError::Load)?;
-    Ok(session_for(job, root_file, project, schematic, top_level_names))
+    let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let mut schematic = loaded.schematic;
+    let sorted = loaded.hierarchy.iter().enumerate();
+    schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
+    Ok(session_for(job, root_file, project, schematic, loaded.top_names))
 }
 
 /// The item order of each screen when `LoadSchematic` returns, by screen index of `schematic`: the iteration order of

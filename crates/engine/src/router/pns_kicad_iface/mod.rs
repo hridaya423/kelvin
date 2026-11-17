@@ -540,7 +540,7 @@ impl<'b> KicadIface<'b> {
             .link_list()
             .iter()
             .copied()
-            .filter(|id| Some(*id) != item.id())
+            .filter(|id| Some(*id) != item.id)
             .filter(|id| world.item(*id).of_kind(SEGMENT_T | ARC_T))
             .collect();
 

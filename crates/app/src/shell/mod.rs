@@ -880,19 +880,19 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
 }
 
+/// The inspector over the checks panel, above the toast lane. When both do not fit, layout shrinks their lists, each
+/// down to the rows that its `min_h` keeps.
 fn right(s: &State, room: f32) -> El {
-    let mut room = room - toasts::LANE;
-    let mut column = col().key("right").gap(8.0).items_end();
+    let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel, room - checks::floor(s) - 8.0)
+            inspector::view(s, sel)
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
-        room -= rune::memo::layout_size("inspector").map_or(space::CONTROL, |[_, h]| h) + 8.0;
     }
     if matches!(s.opening, Opening::Ready) {
-        column = column.child(if s.ui.checks_open { checks::view(s, room) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
 }

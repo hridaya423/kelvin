@@ -53,6 +53,7 @@ impl Checker {
 }
 
 const VISIBLE_ROWS: f32 = 12.0;
+const MIN_ROWS: f32 = 5.0;
 
 /// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
 /// schematic has several, else the project's entry for the root file, else `Root`.
@@ -242,21 +243,11 @@ pub fn row_key(id: u32) -> String {
     format!("violation{id}")
 }
 
-fn detail_height(s: &State) -> f32 {
-    s.ui.selected_violation.and_then(|_| rune::memo::layout_size("violation-detail")).map_or(0.0, |[_, h]| h + 4.0)
-}
-
-/// The height the checks panel keeps when the inspector above it is tall: its height, but at most five rows and the detail.
-pub fn floor(s: &State) -> f32 {
-    let five_rows = space::CONTROL + 4.0 + space::ROW_H * 5.0 + detail_height(s);
-    rune::memo::layout_size("checks").map_or(space::CONTROL, |[_, h]| h).min(five_rows)
-}
-
-pub fn view(s: &State, room: f32) -> El {
+/// The checks panel: the list scrolls, and shrinks to `MIN_ROWS` rows when the inspector above it is tall.
+pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Checks);
     let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
-    let room = (room - space::CONTROL - 4.0 - detail_height(s)).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
     let body = if let Some((checker, _)) = &s.check {
         note("Checking", format!("The {} is running.", checker.name()), c)
     } else if s.checked.is_none() {
@@ -273,13 +264,15 @@ pub fn view(s: &State, room: f32) -> El {
             |s: &State, i| violation_row(s, &s.doc.violations[i], &s.theme.c),
         );
         let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, count, [rows], c));
-        list.max_h(room).scroll(ScrollSpec { stick_bottom: false })
+        let rows = |n: f32| space::ROW_H * n + 4.0;
+        list.shrink().min_h(rows((count as f32).min(MIN_ROWS))).max_h(rows(VISIBLE_ROWS)).scroll(ScrollSpec { stick_bottom: false })
     };
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)
+        .shrink()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "checks-face").child(header(s, c)).child(body))
+        .child(face(col(), "checks-face").shrink().child(header(s, c)).child(body))
         .children(selected.map(|v| detail(v, c)))
 }

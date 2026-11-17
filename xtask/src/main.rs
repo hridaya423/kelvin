@@ -13,6 +13,8 @@ mod cli;
 mod core;
 mod drawing_sheet;
 mod erc;
+mod import_compare;
+mod import_qa_cadstar;
 mod legacy_lib;
 mod project;
 mod fab;
@@ -29,10 +31,10 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
-mod import_cadstar_pads;
 mod pcb_edit;
 mod pns;
 mod rule_editor;
+mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -76,8 +78,11 @@ fn main() -> ExitCode {
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["pns-regressions"] => pns::regressions(),
-        ["import-cadstar-pads", rest @ ..] if rest.len() <= 1 => import_cadstar_pads::compare(rest),
+        ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["import-qa-cadstar"] => import_qa_cadstar::run(),
         ["rule-editor"] => rule_editor::gate(),
+        ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
+        ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

@@ -12,7 +12,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::text::{RenderCache, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text};
 
-use super::archive::{IoError, Log, Result};
+use super::archive::{IoError, Log, Result, Severity};
 use super::pcb_loader::{default_layer_mapping_callback, CadstarPcbArchiveLoader};
 use super::pcb_loader_draw::model_chain;
 use super::pcb_parser::CadstarPcbArchive;
@@ -39,20 +39,31 @@ pub fn can_read_board(path: &Path) -> bool {
     extension_ok && std::fs::read(path).is_ok_and(|bytes| check_board_header(&bytes))
 }
 
-/// `LoadBoard` without properties or project, as `kicad-cli pcb import` calls it: the board and the messages
-/// KiCad logs on the way. The writer of KiCad generates the render caches of outline-font texts; the importer fills
-/// them here, because Kelvin's writer saves only a cache the item holds.
-pub fn load_board(path: &Path) -> std::result::Result<(Board, Log), (IoError, Log)> {
-    let bytes = std::fs::read(path).map_err(|e| (IoError(format!("Failed to open file '{}': {e}", path.display())), Log::default()))?;
-    let archive = CadstarPcbArchive::parse(&bytes, false).map_err(|e| (e, Log::default()))?;
-    let mut loader = CadstarPcbArchiveLoader::new(archive, default_layer_mapping_callback, true);
-    if let Err(e) = loader.load() {
-        return Err((e, std::mem::take(&mut loader.a.context.log)));
+/// The lines that wxLog prints for the messages, without the time stamp that wxLog puts first.
+fn wx_log_lines(log: &Log, wx_log: &mut Vec<String>) {
+    for message in &log.messages {
+        let prefix = match message.severity {
+            Severity::Message => "",
+            Severity::Warning => "Warning: ",
+            Severity::Error => "Error: ",
+        };
+        wx_log.push(format!("{prefix}{}", message.text));
     }
-    let log = std::mem::take(&mut loader.a.context.log);
+}
+
+/// `LoadBoard` without properties or project, as `kicad-cli pcb import` calls it. The messages KiCad logs on the
+/// way go to `wx_log`. The writer of KiCad generates the render caches of outline-font texts; the importer fills
+/// them here, because Kelvin's writer saves only a cache the item holds.
+pub fn load_board(path: &Path, wx_log: &mut Vec<String>) -> std::result::Result<Board, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to open file '{}': {e}", path.display()))?;
+    let archive = CadstarPcbArchive::parse(&bytes, false).map_err(|e| e.0)?;
+    let mut loader = CadstarPcbArchiveLoader::new(archive, default_layer_mapping_callback, true);
+    let loaded = loader.load();
+    wx_log_lines(&loader.a.context.log, wx_log);
+    loaded.map_err(|e| e.0)?;
     let mut board = std::mem::take(&mut loader.board);
     fill_render_caches(&mut board);
-    Ok((board, log))
+    Ok(board)
 }
 
 /// `ensureLoadedLibrary` and `FootprintLoad`: the footprints of a library archive, by name.

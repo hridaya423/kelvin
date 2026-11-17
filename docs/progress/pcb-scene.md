@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 15 of 30. Layers: 79 pass, 26 fail.
+Boards run: 16 of 30. Layers: 84 pass, 28 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -124,6 +124,7 @@ Boards run: 15 of 30. Layers: 79 pass, 26 fail.
 | RoyalBlue54L-Feather | 3 | 4 | 0.7157 | 0.171 | F.SilkS, B.SilkS, F.Fab, Edge.Cuts |
 | sonde xilinx | 5 | 2 | 0.9639 | 0.000 | F.SilkS, F.Fab |
 | StickHub | 6 | 1 | 0.8942 | 0.001 | B.SilkS |
+| tinytapeout-demo | 5 | 2 | 0.9545 | 0.558 | F.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -234,6 +235,13 @@ Boards run: 15 of 30. Layers: 79 pass, 26 fail.
 | StickHub | B.SilkS | **fail** | 0.8942 | 0.001 at (148.75, 114.05) | 101289 / 102957 |
 | StickHub | F.Fab | pass | 0.9834 | 0.000 at (141.55, 79.80) | 59904 / 60584 |
 | StickHub | Edge.Cuts | pass | 0.9971 | 0.000 at (141.55, 79.80) | 17950 / 17942 |
+| tinytapeout-demo | F.Cu | pass | 0.9937 | 0.000 at (56.30, 53.30) | 8674733 / 8718772 |
+| tinytapeout-demo | B.Cu | pass | 0.9988 | 0.000 at (56.30, 53.30) | 10025907 / 10029146 |
+| tinytapeout-demo | F.Mask | pass | 0.9933 | 0.000 at (56.30, 53.30) | 1535739 / 1539022 |
+| tinytapeout-demo | F.SilkS | **fail** | 0.9695 | 0.558 at (136.50, 85.88) | 1365402 / 1383353 |
+| tinytapeout-demo | B.SilkS | pass | 0.9737 | 0.323 at (89.97, 84.35) | 1570455 / 1577297 |
+| tinytapeout-demo | F.Fab | **fail** | 0.9545 | 0.000 at (56.30, 53.30) | 770826 / 794668 |
+| tinytapeout-demo | Edge.Cuts | pass | 0.9977 | 0.000 at (56.30, 53.30) | 60198 / 60181 |
 
 </details>
 

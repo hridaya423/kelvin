@@ -16,9 +16,6 @@ pub struct Registration {
     pub setter: String,
     pub group: String,
     pub chain: String,
-    pub ty: String,
-    pub is_enum: bool,
-    pub all_args: String,
 }
 
 #[derive(Debug, Default)]
@@ -181,7 +178,6 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
     while let Some(at) = text[from..].find("new PROPERTY") {
         let at = from + at;
         from = at + 12;
-        let is_enum = text[from..].starts_with("_ENUM");
         let mut cursor = from;
         if text[cursor..].starts_with("_ENUM") {
             cursor += 5;
@@ -199,9 +195,6 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
             class: targs[0].clone(),
             base: targs.get(2).cloned().unwrap_or_else(|| targs[0].clone()),
             file: file.to_string(),
-            ty: targs.get(1).cloned().unwrap_or_default(),
-            is_enum,
-            all_args: args_text.to_string(),
             ..Registration::default()
         };
         reg.name = args.first().and_then(|a| string_literal(a));
@@ -477,9 +470,13 @@ pub fn check() -> ExitCode {
         rules += 1;
         println!("InheritsAfter extra in Kelvin: {key:?}");
     }
+    let incomplete = properties::incomplete();
+    for (class, name, note) in &incomplete {
+        println!("incomplete {class}.{name}: {note}");
+    }
     println!(
         "properties missing: {missing}, extra: {extra}; Mask/Override/Replace/Inherits differences: {rules}; incomplete getters or setters: {}",
-        properties::incomplete().len()
+        incomplete.len()
     );
     if missing + extra + rules == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

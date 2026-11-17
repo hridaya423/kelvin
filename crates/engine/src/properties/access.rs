@@ -40,6 +40,11 @@ pub fn double(value: Value) -> f64 {
     }
 }
 
+/// The text size limits of `EDA_TEXT::SetTextWidth`, `SetTextHeight` and `SetTextSize` with the schematic internal units.
+pub fn clamp_sch_text_size(size: i32) -> i32 {
+    size.clamp(10, 2_500_000)
+}
+
 pub fn boolean(value: Value) -> bool {
     match value {
         Value::Bool(v) => v,

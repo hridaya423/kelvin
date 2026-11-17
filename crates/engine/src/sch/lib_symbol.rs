@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
 
 use super::common::{DEFAULT_PIN_NAME_OFFSET_MILS, LibId};
 use super::embedded::EmbeddedFiles;
@@ -221,6 +222,27 @@ impl LibItem {
         }
     }
 
+    /// `SCH_ITEM::Duplicate` with the unit changed, as `LIB_SYMBOL::SetUnitCount` copies draw items.
+    fn duplicate_for_unit(&self, unit: i32) -> LibItem {
+        let mut item = self.clone();
+        match &mut item {
+            LibItem::Shape(s) => {
+                s.unit = unit;
+                s.uuid = Kiid::random();
+            }
+            LibItem::Text(t) => {
+                t.unit = unit;
+                t.uuid = Kiid::random();
+            }
+            LibItem::TextBox(t) => {
+                t.unit = unit;
+                t.uuid = Kiid::random();
+            }
+            LibItem::Pin(p) => p.unit = unit,
+        }
+        item
+    }
+
     pub fn body_style(&self) -> i32 {
         match self {
             LibItem::Shape(s) => s.body_style,
@@ -362,6 +384,30 @@ impl LibSymbol {
         let mut fields: Vec<&Field> = self.fields.iter().collect();
         fields.sort_by_key(|field| field.ordinal());
         fields
+    }
+
+    /// `LIB_SYMBOL::SetUnitCount`: the caller has checked that the count is at least 1.
+    pub fn set_unit_count(&mut self, count: i32, duplicate_draw_items: bool) {
+        if self.unit_count == count {
+            return;
+        }
+        if count < self.unit_count {
+            self.items.retain(|item| item.unit() <= count);
+        } else if duplicate_draw_items {
+            let previous = self.unit_count;
+            let mut added = Vec::new();
+            for item in &self.items {
+                if item.unit() != 1 {
+                    continue;
+                }
+                for unit in previous + 1..=count {
+                    added.push(item.duplicate_for_unit(unit));
+                }
+            }
+            self.items.extend(added);
+        }
+        self.sort_items();
+        self.unit_count = count;
     }
 
     pub fn body_style_count(&self) -> i32 {

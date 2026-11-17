@@ -3,6 +3,8 @@
 // common/rc_item.cpp, the matching part of SCHEMATIC::ResolveERCExclusions of eeschema/schematic.cpp and the report
 // structures of common/rc_json_schema.h.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use crate::geom::V2;
@@ -59,6 +61,34 @@ pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
         (SchItem::Sheet(sheet), Part::SheetPin(pin)) => sheet.pins[pin].uuid,
         (_, Part::Field(_)) => Kiid::NIL,
         (other, _) => other.uuid(),
+    }
+}
+
+/// `SCH_SHEET_LIST::FillItemMap`: each identifier names the last item or child that has it, in the order of the
+/// hierarchy. Two sheet files can hold the same identifier, and the report then shows the item of the later sheet.
+fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
+    let mut map = HashMap::new();
+    for &sheet in &netlist.loaded.hierarchy {
+        let screen = netlist.design.sheets[sheet].screen;
+        for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
+            map.insert(item.uuid(), ItemRef { screen, index, part: Part::Whole });
+            let pins: Vec<(Kiid, Part)> = match item {
+                SchItem::Symbol(symbol) => symbol.pins.iter().enumerate().map(|(i, pin)| (pin.uuid, Part::Pin(i))).collect(),
+                SchItem::Sheet(sheet_item) => sheet_item.pins.iter().enumerate().map(|(i, pin)| (pin.uuid, Part::SheetPin(i))).collect(),
+                _ => Vec::new(),
+            };
+            for (uuid, part) in pins {
+                map.insert(uuid, ItemRef { screen, index, part });
+            }
+        }
+    }
+    map
+}
+
+fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: ItemRef) -> ItemRef {
+    match part.part {
+        Part::Field(_) => part,
+        _ => map.get(&item_uuid(netlist, part)).copied().unwrap_or(part),
     }
 }
 
@@ -303,6 +333,7 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
     let mut describer = Describer::new(&netlist.graph, labels);
+    let map = item_map(netlist);
     let mut text = format!("ERC report ({}, Encoding UTF8)\n", netlist.date);
     text.push_str(&format!("Report includes: {}\n", format_severities(severities)));
     let (mut total, mut errors, mut warnings) = (0, 0, 0);
@@ -324,6 +355,7 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
                 let mut parts = vec![(main, item.main_sheet)];
                 parts.extend(item.aux.map(|aux| (aux, item.aux_sheet)));
                 for (part, part_sheet) in parts {
+                    let part = mapped(netlist, &map, part);
                     let position = describer.position(part);
                     let coordinate = format!("@({}, {})", units.message_text(f64::from(position.x)), units.message_text(f64::from(position.y)));
                     text.push_str(&format!("    {coordinate}: {}\n", describer.describe(part, part_sheet)));
@@ -353,6 +385,7 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
     let mut describer = Describer::new(&netlist.graph, labels);
+    let map = item_map(netlist);
     let mut sheets = Vec::new();
     for &sheet in &hierarchy {
         let mut violations = Vec::new();
@@ -362,6 +395,7 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
             let mut items = Vec::new();
             for (part, item_sheet) in [(item.main, item.main_sheet), (item.aux, item.aux_sheet)] {
                 let Some(part) = part else { continue };
+                let part = mapped(netlist, &map, part);
                 let position = describer.position(part);
                 items.push(AffectedItem {
                     description: describer.describe(part, item_sheet),

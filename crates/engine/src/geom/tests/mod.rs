@@ -2,6 +2,7 @@ mod fixtures;
 mod test_arc_chord_params;
 mod test_chamfer;
 mod test_circle;
+mod test_convex_hull;
 mod test_distribute;
 mod test_dogbone;
 mod test_ellipse_to_bezier;

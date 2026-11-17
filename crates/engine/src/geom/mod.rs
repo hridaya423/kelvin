@@ -5,6 +5,7 @@ pub mod box2_minmax;
 pub mod circle;
 pub mod clipper;
 pub mod convert_basic_shapes_to_polygon;
+pub mod convex_hull;
 pub mod corner_operations;
 pub mod corner_strategy;
 pub mod direction45;

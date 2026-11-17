@@ -6,10 +6,11 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::board::SEXPR_BOARD_FILE_VERSION;
+use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::item::*;
 use super::layer::*;
 use super::lexer::{Result, Tok};
-use super::out::{iu, quote, xy, Out, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
+use super::out::{iu, quote, xy, Out, CTL_FOR_BOARD, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
 use super::pad::Pad;
 use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
@@ -111,6 +112,7 @@ pub struct Footprint {
     pub pads: Vec<Pad>,
     pub models: Vec<Model3d>,
     pub embedded_fonts: bool,
+    pub embedded_files: EmbeddedFiles,
 }
 
 impl Footprint {
@@ -163,6 +165,7 @@ impl Footprint {
             pads: Vec::new(),
             models: Vec::new(),
             embedded_fonts: false,
+            embedded_files: EmbeddedFiles::new(),
         }
     }
 
@@ -464,6 +467,7 @@ impl Parser<'_> {
                     fp.embedded_fonts = self.parse_bool()?;
                     self.need_right()?;
                 }
+                "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
                 _ => return Err(self.lx.error(format!("not yet supported in a footprint: '{token}'"))),
             }
         }
@@ -895,6 +899,16 @@ impl Out<'_> {
             self.format_pad(pad, Some(&frame), board_cu_stack);
         }
         self.format_bool("embedded_fonts", fp.embedded_fonts);
+        let for_board = self.ctl & CTL_FOR_BOARD != 0;
+        let library_drops_fonts = !for_board && !fp.embedded_fonts;
+        let files: Vec<&EmbeddedFile> = fp
+            .embedded_files
+            .values()
+            .filter(|file| !(library_drops_fonts && file.file_type == EmbeddedFileType::Font))
+            .collect();
+        if !files.is_empty() {
+            self.format_embedded_files(files.into_iter(), !for_board);
+        }
         for model in &fp.models {
             if model.filename.is_empty() {
                 continue;

@@ -147,6 +147,10 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    pub fn knows_bar(&self) -> bool {
+        self.knows_bar
+    }
+
     pub fn set_knows_bar(&mut self, knows_bar: bool) {
         self.knows_bar = knows_bar;
     }

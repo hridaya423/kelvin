@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
@@ -38,6 +39,7 @@ pub struct Board {
     pub drawings: Vec<Drawing>,
     pub tracks: Vec<BoardTrack>,
     pub embedded_fonts: bool,
+    pub embedded_files: EmbeddedFiles,
 }
 
 impl Default for Board {
@@ -75,6 +77,7 @@ impl Default for Board {
             drawings: Vec::new(),
             tracks: Vec::new(),
             embedded_fonts: false,
+            embedded_files: EmbeddedFiles::new(),
         }
     }
 }
@@ -119,6 +122,18 @@ impl Board {
 
     pub fn net_name(&self, code: i32) -> &str {
         usize::try_from(code).ok().and_then(|c| self.nets.get(c)).map(String::as_str).unwrap_or("")
+    }
+
+    /// `BOARD::FixupEmbeddedData`: a footprint's file takes the data of the board's file of the same name.
+    fn fixup_embedded_data(&mut self) {
+        for footprint in &mut self.footprints {
+            for (name, file) in &mut footprint.embedded_files {
+                if let Some(source) = self.embedded_files.get(name) {
+                    file.compressed_encoded_data = source.compressed_encoded_data.clone();
+                    file.data_hash = source.data_hash.clone();
+                }
+            }
+        }
     }
 
     /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
@@ -304,8 +319,13 @@ impl Parser<'_> {
                     self.board_mut().embedded_fonts = embedded;
                     self.need_right()?;
                 }
+                "embedded_files" => {
+                    let mut files = std::mem::take(&mut self.board_mut().embedded_files);
+                    self.parse_embedded_files(&mut files)?;
+                    self.board_mut().embedded_files = files;
+                }
                 "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated"
-                | "zone" | "target" | "point" | "embedded_files" => {
+                | "zone" | "target" | "point" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -319,7 +339,9 @@ impl Parser<'_> {
                 names.join(", ")
             )));
         }
-        Ok(self.board.take().expect("a board is being parsed"))
+        let mut board = self.board.take().expect("a board is being parsed");
+        board.fixup_embedded_data();
+        Ok(board)
     }
 
     /// `parseHeader`: the current token is `kicad_pcb`.
@@ -571,7 +593,7 @@ impl Out<'_> {
         }
         self.format_variants(&board.variants);
         let cu_stack = board.enabled_layers.cu_stack();
-        for footprint in footprints {
+        for footprint in &footprints {
             self.format_footprint(footprint, Some(&cu_stack));
         }
         for drawing in drawings {
@@ -583,7 +605,15 @@ impl Out<'_> {
         for track in tracks {
             self.format_track(track, &cu_stack);
         }
+        let mut files_to_write: BTreeMap<&str, &EmbeddedFile> = BTreeMap::new();
+        let board_files = board.embedded_files.values().filter(|file| board.embedded_fonts || file.file_type != EmbeddedFileType::Font);
+        for file in board_files.chain(footprints.iter().flat_map(|fp| fp.embedded_files.values())) {
+            files_to_write.entry(&file.name).or_insert(file);
+        }
         self.print(&format!("(embedded_fonts {})", super::out::yes_no(board.embedded_fonts)));
+        if !files_to_write.is_empty() {
+            self.format_embedded_files(files_to_write.into_values(), true);
+        }
         self.print(")");
     }
 

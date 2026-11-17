@@ -214,7 +214,7 @@ fn collide_circle_segment(
     location: Option<&mut V2>,
     mtv: Option<&mut V2>,
 ) -> bool {
-    if a.collide_seg(seg.get_seg(), clearance + seg.width() / 2, actual.as_deref_mut(), location) {
+    if a.collide_seg(seg.get_seg(), clearance.wrapping_add(seg.width() / 2), actual.as_deref_mut(), location) {
         if let Some(m) = mtv {
             *m = -pushout_force(a, seg.get_seg(), clearance + seg.width() / 2);
         }
@@ -371,7 +371,7 @@ fn collide_segment_segment(
     mtv: Option<&mut V2>,
 ) -> bool {
     debug_assert!(mtv.is_none());
-    let rv = a.collide_seg(b.get_seg(), clearance + b.width() / 2, actual.as_deref_mut(), location);
+    let rv = a.collide_seg(b.get_seg(), clearance.wrapping_add(b.width() / 2), actual.as_deref_mut(), location);
     if rv {
         if let Some(act) = actual {
             *act = 0.max(*act - b.width() / 2);
@@ -389,7 +389,7 @@ fn collide_lcb_segment(
     mtv: Option<&mut V2>,
 ) -> bool {
     debug_assert!(mtv.is_none());
-    let rv = a.collide_seg(b.get_seg(), clearance + b.width() / 2, actual.as_deref_mut(), location);
+    let rv = a.collide_seg(b.get_seg(), clearance.wrapping_add(b.width() / 2), actual.as_deref_mut(), location);
     if rv {
         if let Some(act) = actual {
             *act = 0.max(*act - b.width() / 2);
@@ -410,7 +410,7 @@ fn collide_rect_segment(
         return collide_lcb_segment(&a.outline(), b, clearance, actual, location, mtv);
     }
     debug_assert!(mtv.is_none());
-    let rv = a.collide_seg(b.get_seg(), clearance + b.width() / 2, actual.as_deref_mut(), location);
+    let rv = a.collide_seg(b.get_seg(), clearance.wrapping_add(b.width() / 2), actual.as_deref_mut(), location);
     if rv {
         if let Some(act) = actual {
             *act = 0.max(*act - b.width() / 2);
@@ -598,7 +598,7 @@ fn collide_arc_segment(
         let tmp = effective_line(a);
         return collide_segment_segment(&tmp, b, clearance, actual, location, mtv);
     }
-    let rv = a.collide_seg(b.get_seg(), clearance + b.width() / 2, actual.as_deref_mut(), location);
+    let rv = a.collide_seg(b.get_seg(), clearance.wrapping_add(b.width() / 2), actual.as_deref_mut(), location);
     if rv {
         if let Some(act) = actual {
             *act = 0.max(*act - b.width() / 2);

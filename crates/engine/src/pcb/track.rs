@@ -245,7 +245,7 @@ impl Via {
     }
 
     /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
-    fn drill_value(&self) -> i32 {
+    pub fn drill_value(&self) -> i32 {
         match self.padstack.drill.size.x {
             UNDEFINED_DRILL_DIAMETER if self.via_type == ViaType::Micro => DEFAULT_UVIA_DRILL,
             UNDEFINED_DRILL_DIAMETER => DEFAULT_VIA_DRILL,
@@ -254,7 +254,7 @@ impl Via {
     }
 
     /// `PCB_VIA::LayerPair`.
-    fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
+    pub fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
         if self.via_type == ViaType::Through {
             return (F_CU, B_CU);
         }

@@ -1,0 +1,27 @@
+// Port of KiCad 10.0.8 eeschema/sch_painter.cpp and eeschema/sch_view.cpp: the schematic painter and the scene of one
+// sheet.
+
+mod bitmaps;
+mod build;
+mod context;
+mod dangling;
+mod ds;
+mod gal;
+mod icons;
+mod inputs;
+mod lines;
+mod painter;
+mod pins;
+mod settings;
+mod shapes;
+mod sheets;
+mod stroke;
+mod symbols;
+mod text;
+mod textboxes;
+
+pub use build::{build_sheet_scene, ItemHandles, SheetScene, SCH_LAYER_ORDER};
+pub use context::SheetContext;
+pub use dangling::Dangling;
+pub use inputs::{Connectivity, ItemState, NetStyle};
+pub use settings::{SchRenderSettings, SchematicSettings};

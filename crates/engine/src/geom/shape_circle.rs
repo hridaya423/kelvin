@@ -30,7 +30,7 @@ impl ShapeCircle {
     }
 
     pub fn collide_seg(&self, seg: &Seg, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
-        let min_dist = clearance + self.circle.radius;
+        let min_dist = clearance.wrapping_add(self.circle.radius);
         let pn = seg.nearest_point(self.circle.center);
         let dist_sq = (pn - self.circle.center).squared_euclidean_norm();
         if dist_sq == 0 || dist_sq < Seg::square(min_dist) {

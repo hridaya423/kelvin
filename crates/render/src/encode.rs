@@ -74,6 +74,10 @@ pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mu
         Shape::Polyline { ref points, width } => {
             prims.extend(points.windows(2).map(|p| segment(p[0], p[1], width, id)));
         }
+        Shape::Image { min, max, .. } => {
+            let center = V2::new(min.x + (max.x - min.x) / 2, min.y + (max.y - min.y) / 2);
+            prims.push(rect(center, max - min, 0, 0, Corners(0), 0.0, id))
+        }
     }
 }
 

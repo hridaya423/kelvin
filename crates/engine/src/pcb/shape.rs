@@ -234,10 +234,13 @@ impl EdaShape {
         }
     }
 
-    fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
+    pub fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
-        let start = EdaAngle::from_vector(self.start.x.wrapping_sub(c.x) as f64, self.start.y.wrapping_sub(c.y) as f64);
-        let mut end = EdaAngle::from_vector(self.end.x.wrapping_sub(c.x) as f64, self.end.y.wrapping_sub(c.y) as f64);
+        let radial = |p: V2| ((p.x.wrapping_sub(c.x)) as f64, (p.y.wrapping_sub(c.y)) as f64);
+        let (start_x, start_y) = radial(self.start);
+        let (end_x, end_y) = radial(self.end);
+        let start = EdaAngle::from_vector(start_x, start_y);
+        let mut end = EdaAngle::from_vector(end_x, end_y);
         if end == start {
             end = start + ANGLE_360;
         }
@@ -725,5 +728,17 @@ impl Out<'_> {
         }
         self.format_uuid(&shape.uuid);
         self.print(")");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn near_zero_arc_of_reverse_via_does_not_overflow() {
+        let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+        let path = format!("{reference}/kicad/qa/data/pcbnew/reverse_via.kicad_pcb");
+        let source = std::fs::read_to_string(path).expect("the corpus file exists");
+        let board = crate::pcb::parse_board(&source).expect("the board loads");
+        assert!(crate::pcb::write_board(&board).contains("(gr_arc"));
     }
 }

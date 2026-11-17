@@ -37,6 +37,7 @@ pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
 pub mod sch_create;
+pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_draw;
 pub mod sch_edit;

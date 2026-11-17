@@ -1,0 +1,212 @@
+// Port of KiCad 10.0.8 cvpcb/cvpcb_mainframe.cpp (AssociateFootprint, UndoAssociation, RedoAssociation,
+// SetFootprintFilter's list), cvpcb/auto_associate.cpp (AutomaticFootprintMatching), cvpcb/cvpcb_association.h, and
+// cvpcb/tools/cvpcb_association_tool.cpp (the selection arguments of the tools).
+
+use crate::sch::erc::library::wildcard_match;
+
+use super::LibId;
+use super::equ::{FootprintEquivalence, sort_by_component_value};
+use super::footprints::{FootprintFilter, FootprintInfo, FootprintList};
+use super::netlist::{Component, Netlist};
+
+/// `CVPCB_ASSOCIATION`: the footprint to give to one component, and the footprint it had.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Association {
+    pub component: usize,
+    pub new_footprint: LibId,
+    pub old_footprint: LibId,
+}
+
+impl Association {
+    /// The constructor that takes a footprint as text: `LIB_ID::Parse` without fixing. A text that does not parse keeps
+    /// what was read before the fault, as `Parse` leaves it.
+    pub fn new(component: usize, footprint: &str) -> Association {
+        let parsed = |text: &str| LibId::parse(text, false).unwrap_or_else(|_| LibId { library: text.split_once(':').map_or("", |(library, _)| library).to_string(), item: String::new() });
+        Association { component, new_footprint: parsed(footprint), old_footprint: LibId::default() }
+    }
+
+    pub fn reverse(&self) -> Association {
+        Association { component: self.component, new_footprint: self.old_footprint.clone(), old_footprint: self.new_footprint.clone() }
+    }
+}
+
+/// Which footprint filters apply to the list of one component (`FOOTPRINTS_LISTBOX::FP_FILTER_T`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FilterOptions {
+    pub by_footprint_filters: bool,
+    pub by_pin_count: bool,
+    pub by_library: bool,
+}
+
+/// The state of the assignment tool: the component list, the footprint libraries, and the undo and redo stacks.
+pub struct Assignments {
+    pub netlist: Netlist,
+    pub footprints: FootprintList,
+    undo: Vec<Vec<Association>>,
+    redo: Vec<Vec<Association>>,
+    pub modified: bool,
+}
+
+/// The result of `AutomaticFootprintMatching`.
+#[derive(Debug, Default, PartialEq)]
+pub struct AutoMatch {
+    pub equivalences_found: usize,
+    pub errors: Vec<String>,
+    pub associated: Vec<usize>,
+}
+
+impl Assignments {
+    pub fn new(netlist: Netlist, footprints: FootprintList) -> Assignments {
+        Assignments { netlist, footprints, undo: Vec::new(), redo: Vec::new(), modified: false }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// `AssociateFootprint`: the footprint goes to every component that shares the first identifier of the named one,
+    /// and the old footprint of the named component enters the undo list.
+    pub fn associate_footprint(&mut self, association: &Association, new_entry: bool, add_undo_item: bool) -> Result<(), String> {
+        if self.netlist.components.is_empty() {
+            return Ok(());
+        }
+        let Some(symbol) = self.netlist.components.get(association.component) else { return Ok(()) };
+        let fpid = association.new_footprint.clone();
+        let old_fpid = symbol.fpid.clone();
+        if !fpid.is_empty() && !fpid.is_valid() {
+            return Err(format!("'{}' is not a valid footprint.", fpid.format()));
+        }
+        let id = symbol.kiids.first().cloned();
+        for candidate in &mut self.netlist.components {
+            if id.as_ref().is_some_and(|id| candidate.kiids.contains(id)) {
+                candidate.fpid = fpid.clone();
+            }
+        }
+        self.modified = true;
+        if !add_undo_item {
+            return Ok(());
+        }
+        let entry = Association { component: association.component, new_footprint: old_fpid, old_footprint: association.new_footprint.clone() };
+        if new_entry {
+            self.undo.push(vec![entry]);
+            self.redo.clear();
+        } else if let Some(last) = self.undo.last_mut() {
+            last.push(entry);
+        }
+        Ok(())
+    }
+
+    /// `UndoAssociation`.
+    pub fn undo_association(&mut self) {
+        let Some(entry) = self.undo.pop() else { return };
+        let mut redo_entries = Vec::new();
+        for association in &entry {
+            let _ = self.associate_footprint(association, true, false);
+            redo_entries.push(association.reverse());
+        }
+        self.redo.push(redo_entries);
+    }
+
+    /// `RedoAssociation`.
+    pub fn redo_association(&mut self) {
+        let Some(entry) = self.redo.pop() else { return };
+        let mut first = true;
+        for association in &entry {
+            let _ = self.associate_footprint(association, first, true);
+            first = false;
+        }
+    }
+
+    /// The footprint list of one component for the filters that are on, the library, and the search text
+    /// (`FOOTPRINTS_LISTBOX::SetFootprints`).
+    pub fn candidates(&self, component: Option<&Component>, library: &str, text: &str, options: FilterOptions) -> Vec<&FootprintInfo> {
+        let mut filter = FootprintFilter::new();
+        if let Some(component) = component {
+            if options.by_footprint_filters {
+                filter.filter_by_footprint_filters(&component.footprint_filters);
+            }
+            if options.by_pin_count {
+                filter.filter_by_pin_count(component.pin_count);
+            }
+        }
+        if options.by_library {
+            filter.filter_by_library(library);
+        }
+        if !text.is_empty() {
+            filter.filter_by_text_pattern(text);
+        }
+        filter.apply(&self.footprints)
+    }
+
+    /// `AutomaticFootprintMatching`: each component without a footprint gets one from the equivalence list, which is
+    /// sorted by value here, as KiCad sorts it. The associations form one undo entry.
+    pub fn automatic_footprint_matching(&mut self, mut equivalences: Vec<FootprintEquivalence>) -> AutoMatch {
+        let mut result = AutoMatch::default();
+        if self.netlist.components.is_empty() {
+            return result;
+        }
+        sort_by_component_value(&mut equivalences);
+        result.equivalences_found = equivalences.len();
+        let mut first_association = true;
+        for kk in 0..self.netlist.components.len() {
+            let component = self.netlist.components[kk].clone();
+            if !component.fpid.is_empty() {
+                continue;
+            }
+            let mut found = false;
+            let mut candidate = String::new();
+            let mut chosen: Option<String> = None;
+            for (idx, equivalence) in equivalences.iter().enumerate() {
+                if equivalence.component_value.to_lowercase() != component.value.to_lowercase() {
+                    continue;
+                }
+                let info = self.footprints.footprint_info(&equivalence.footprint_fpid);
+                let same_value = |other: Option<&FootprintEquivalence>| other.is_some_and(|other| other.component_value == equivalence.component_value);
+                let unique = !(same_value(equivalences.get(idx + 1)) || (idx > 0 && same_value(equivalences.get(idx - 1))));
+                if info.is_some() && unique {
+                    chosen = Some(equivalence.footprint_fpid.clone());
+                    found = true;
+                    break;
+                }
+                if info.is_some() && candidate.is_empty() {
+                    candidate = equivalence.footprint_fpid.clone();
+                }
+                if let Some(info) = info {
+                    let filters = &component.footprint_filters;
+                    found = filters.is_empty() || filters.iter().any(|filter| wildcard_match(&info.name, filter));
+                } else {
+                    result.errors.push(format!(
+                        "Component {}: footprint {} not found in any of the project footprint libraries.",
+                        component.reference, equivalence.footprint_fpid
+                    ));
+                }
+                if found {
+                    chosen = Some(equivalence.footprint_fpid.clone());
+                    break;
+                }
+            }
+            if chosen.is_none() && !candidate.is_empty() {
+                chosen = Some(candidate);
+            }
+            if chosen.is_none() && component.footprint_filters.len() == 1 && self.footprints.footprint_info(&component.footprint_filters[0]).is_some() {
+                chosen = Some(component.footprint_filters[0].clone());
+            }
+            if let Some(footprint) = chosen {
+                let _ = self.associate_footprint(&Association::new(kk, &footprint), first_association, true);
+                first_association = false;
+                result.associated.push(kk);
+            }
+        }
+        result
+    }
+
+    /// The components whose footprint is not in any library, as `AppendWarning` marks them in the symbol list.
+    pub fn missing_footprints(&self) -> Vec<usize> {
+        let missing = |component: &Component| self.footprints.footprint_info(&component.fpid.format()).is_none();
+        (0..self.netlist.components.len()).filter(|&index| missing(&self.netlist.components[index])).collect()
+    }
+}

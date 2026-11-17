@@ -111,7 +111,10 @@ fn svg_image_pixels(text: &str) -> String {
         let start = at + MARKER.len();
         let Some(len) = rest[start..].find('"') else { break };
         out.push_str(&rest[..start]);
-        let data: String = rest[start..start + len].chars().filter(|c| !c.is_whitespace()).collect();
+        let mut data: String = rest[start..start + len].chars().filter(|c| !c.is_whitespace()).collect();
+        while data.len() % 4 != 0 {
+            data.push('=');
+        }
         let image = kelvin_engine::sch::items::base64_decode(&data).and_then(|bytes| kelvin_engine::plot::png::decode(&bytes).ok());
         match image {
             Some(image) => {

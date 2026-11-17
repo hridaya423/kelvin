@@ -10,8 +10,12 @@ use kelvin_engine::sch;
 
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 /// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
+/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid.
 const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("EDA_TEXT", "Thickness"),
+    ("EDA_SHAPE", "Fill"),
+    ("LIB_SYMBOL", "Define as Power Symbol"),
+    ("SCH_LINE", "Line Style"),
     ("EDA_SHAPE", "Line Style"),
     ("EDA_SHAPE", "Radius"),
     ("EDA_SHAPE", "Angle"),
@@ -19,6 +23,9 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PAD", "Size X"),
     ("ZONE", "Layer"),
 ];
+
+/// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol of a file without any `(instances` has none.
+const KNOWN_WITHOUT_INSTANCES: &[(&str, &str)] = &[("SCH_SYMBOL", "Reference"), ("SCH_SYMBOL", "Unit")];
 
 #[derive(Default)]
 struct Tally {
@@ -174,7 +181,9 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
             }
         });
         let written = single.text();
-        if written != reference && KNOWN_CHANGES.contains(&(class.as_str(), name.as_str())) {
+        let known = KNOWN_CHANGES.contains(&(class.as_str(), name.as_str()))
+            || (!reference.contains("(instances") && KNOWN_WITHOUT_INSTANCES.contains(&(class.as_str(), name.as_str())));
+        if written != reference && known {
             tally.known_changes += 1;
         } else if written != reference {
             if let Ok(dir) = env::var("KELVIN_SWEEP_DUMP") {

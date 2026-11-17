@@ -222,7 +222,6 @@ fn unit_selection(cx: &Cx, symbol: &Symbol) -> i32 {
 
 fn set_unit_selection(cx: &Cx, symbol: &mut Symbol, unit: i32) {
     let path = current_path(cx);
-    eprintln!("DBG unit={} sym.unit={} path={:?} instances={:?}", unit, symbol.unit, path, symbol.instances.iter().map(|i| (i.path.clone(), i.unit, i.reference.clone(), i.project_name.clone())).collect::<Vec<_>>());
     match symbol.instances.iter_mut().find(|i| i.path == path) {
         Some(instance) => instance.unit = unit,
         None => {

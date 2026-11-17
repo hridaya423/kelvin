@@ -13,7 +13,7 @@ use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, 
 use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::altium;
+use super::super::{altium, eagle};
 
 /// A `PCB_IO` plugin that reads a foreign board. `load_board` sends the plugin's `wxLog` messages to its reporter.
 pub struct ImportPlugin {
@@ -27,12 +27,20 @@ pub struct ImportPlugin {
 /// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
 const FILE_TYPE_NONE: i32 = 18;
 
-pub const PLUGINS: &[ImportPlugin] = &[ImportPlugin {
-    format: ImportFormat::Altium,
-    name: "Altium Designer",
-    can_read_board: altium::designer::can_read_board,
-    load_board: altium::designer::load_board_for_job,
-}];
+pub const PLUGINS: &[ImportPlugin] = &[
+    ImportPlugin {
+        format: ImportFormat::Altium,
+        name: "Altium Designer",
+        can_read_board: altium::designer::can_read_board,
+        load_board: altium::designer::load_board_for_job,
+    },
+    ImportPlugin {
+        format: ImportFormat::Eagle,
+        name: "Eagle",
+        can_read_board: eagle::pcb_io_eagle::can_read_board,
+        load_board: |path, _| eagle::pcb_io_eagle::load_board(path),
+    },
+];
 
 /// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {

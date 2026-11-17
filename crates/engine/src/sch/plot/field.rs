@@ -42,11 +42,24 @@ fn owner_position(owner: FieldOwner) -> V2 {
     }
 }
 
+/// The text position that `SCH_FIELD` holds. A file stores `GetPosition()`, which applies the symbol transform; the text
+/// position of a symbol field is before that transform.
+fn field_text_pos(field: &Field, owner: FieldOwner) -> V2 {
+    match owner {
+        FieldOwner::Symbol(symbol) => {
+            transform_coordinate(&super::inverse_transform(&symbol.transform), field.text.pos - symbol.position) + symbol.position
+        }
+        _ => field.text.pos,
+    }
+}
+
 /// `SCH_FIELD::GetBoundingBox`.
 pub fn field_bounding_box(field: &Field, shown: &str, owner: FieldOwner, ctx: &PlotContext) -> Box2I {
-    let bbox = eda_text::text_box(&field.text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
+    let mut text = field.text.clone();
+    text.pos = field_text_pos(field, owner);
+    let bbox = eda_text::text_box(&text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
     let origin = owner_position(owner);
-    let pos = field.text.pos - origin;
+    let pos = text.pos - origin;
     let begin = rotate_point(bbox.origin() - origin, pos, text_angle(&field.text));
     let end = rotate_point(bbox.end() - origin, pos, text_angle(&field.text));
     let transform = if let FieldOwner::Symbol(symbol) = owner { symbol.transform } else { Transform::IDENTITY };

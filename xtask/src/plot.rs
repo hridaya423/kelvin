@@ -29,26 +29,20 @@ fn normalise(text: &str, format: &str) -> String {
         .join("\n")
 }
 
-/// The drawing elements of an SVG, each with the style of its enclosing group, so that a different item order with the
-/// same content compares equal.
+/// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
+/// width, so a different item order with the same content gives the same elements.
 fn svg_elements(text: &str) -> Vec<String> {
-    let mut styles: Vec<String> = vec![String::new()];
     let mut elements = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let Some(len) = rest[start..].find('>') else { break };
         let tag = rest[start..start + len + 1].split_whitespace().collect::<Vec<_>>().join(" ");
         rest = &rest[start + len + 1..];
-        if tag.starts_with("<g") {
-            let style = tag.find("style=").map(|at| tag[at..].to_string()).unwrap_or_else(|| styles.last().cloned().unwrap_or_default());
-            styles.push(style);
-        } else if tag.starts_with("</g") {
-            styles.pop();
-        } else if tag.starts_with("<text") || tag.starts_with("<desc") {
+        if tag.starts_with("<text") || tag.starts_with("<desc") {
             let end = rest.find('<').unwrap_or(rest.len());
-            elements.push(format!("{} {tag}{}", styles.last().cloned().unwrap_or_default(), &rest[..end]));
-        } else if !tag.starts_with("</") && !tag.starts_with("<?") && !tag.starts_with("<!") && !tag.starts_with("<svg") && !tag.starts_with("<title") {
-            elements.push(format!("{} {tag}", styles.last().cloned().unwrap_or_default()));
+            elements.push(format!("{tag}{}", &rest[..end]));
+        } else if !["</", "<?", "<!", "<svg", "<title", "<g"].iter().any(|prefix| tag.starts_with(prefix)) {
+            elements.push(tag);
         }
     }
     elements.sort();

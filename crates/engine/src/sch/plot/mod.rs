@@ -329,6 +329,12 @@ pub fn transform_coordinate(transform: &Transform, point: V2) -> V2 {
     V2::new(transform.x1 * point.x + transform.y1 * point.y, transform.x2 * point.x + transform.y2 * point.y)
 }
 
+/// `TRANSFORM::InverseTransform`.
+pub fn inverse_transform(transform: &Transform) -> Transform {
+    let inverse = crate::geom::transform::Transform::new(transform.x1, transform.y1, transform.x2, transform.y2).inverse_transform();
+    Transform { x1: inverse.x1, y1: inverse.y1, x2: inverse.x2, y2: inverse.y2 }
+}
+
 /// `SCH_ITEM::GetEffectivePenWidth` for a schematic item (not a library item).
 pub fn effective_pen_width(pen_width: i32, render: &SchRenderSettings) -> i32 {
     if pen_width < 0 {

@@ -4,7 +4,8 @@
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
-//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF.
+//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF. A `wxLog` message
+//! starts with the time of the run, which the comparison masks.
 //! Group members are uuids, so only their count is compared. A render cache is compared by its text and angle: its
 //! glyph points come from the font engine, which the `font-hinting` stream compares.
 //! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`); one that `kicad-cli` reaches only by
@@ -194,11 +195,24 @@ fn run_kelvin(format: &str, input: &Path, out: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
 }
 
+/// Replaces the `HH:MM:SS: ` that `wxLog` puts before each message with a fixed token.
+fn mask_log_times(text: &str) -> String {
+    let stamped = |line: &str| {
+        let bytes = line.as_bytes();
+        bytes.len() >= 10
+            && [0, 1, 3, 4, 6, 7].iter().all(|&i| bytes[i].is_ascii_digit())
+            && bytes[2] == b':'
+            && bytes[5] == b':'
+            && &bytes[8..10] == b": "
+    };
+    text.split_inclusive('\n').map(|line| if stamped(line) { format!("<time>{}", &line[8..]) } else { line.to_string() }).collect()
+}
+
 fn differences(oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
     let read = |dir: &Path, name: &str| String::from_utf8_lossy(&fs::read(dir.join(name)).unwrap_or_default()).into_owned();
     let mut found = Vec::new();
     for name in ["code.txt", "stdout.txt", "stderr.txt", RULES_FILE] {
-        let (theirs, mine) = (read(oracle, name).replace("\r\n", "\n"), read(ours, name));
+        let (theirs, mine) = (mask_log_times(&read(oracle, name).replace("\r\n", "\n")), mask_log_times(&read(ours, name)));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
         }

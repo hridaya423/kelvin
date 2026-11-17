@@ -122,7 +122,7 @@ fn move_board(board: &mut Board, delta: V2) {
 }
 
 /// `PCB_IO_EASYEDA::LoadBoard`.
-pub fn load_board(path: &Path) -> Result<Board, IoError> {
+pub fn load_board(path: &Path, load_info: &mut Vec<String>) -> Result<Board, IoError> {
     let name = file_name(path);
     let bytes = std::fs::read(path).map_err(|error| IoError(format!("Unable to read '{name}': {error}")))?;
     let wrap = |error: IoError| IoError(format!("Error loading board '{name}': {}", error.0));
@@ -154,7 +154,9 @@ pub fn load_board(path: &Path) -> Result<Board, IoError> {
 
     let origin = V2D::new(doc.head.x, doc.head.y);
     let mut footprints: BTreeMap<String, Footprint> = BTreeMap::new();
-    parser.parse_board(&mut board, origin, &mut footprints, &doc.shape)?;
+    let parsed = parser.parse_board(&mut board, origin, &mut footprints, &doc.shape);
+    load_info.append(&mut parser.load_info);
+    parsed?;
 
     let outline_bbox = board_edges_bbox(&board);
     let page_center = V2D::new(

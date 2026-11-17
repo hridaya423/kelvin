@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::font::fontconfig::find_font_report;
 use crate::font::strings::{escape_string, EscapeContext};
+use crate::font::KICAD_FONT_NAME;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -224,6 +226,8 @@ fn set_filled_polys(zone: &mut Zone, layer: PcbLayerId, fill: &ShapePolySet) {
 
 pub struct PcbParser {
     pub base: ParserBase,
+    pub loaded_fonts: Vec<String>,
+    pub load_info: Vec<String>,
 }
 
 impl Default for PcbParser {
@@ -234,7 +238,21 @@ impl Default for PcbParser {
 
 impl PcbParser {
     pub fn new() -> PcbParser {
-        PcbParser { base: ParserBase { rel_origin: V2D::new(0.0, 0.0), scale: scale_size } }
+        PcbParser {
+            base: ParserBase { rel_origin: V2D::new(0.0, 0.0), scale: scale_size },
+            loaded_fonts: Vec::new(),
+            load_info: Vec::new(),
+        }
+    }
+
+    /// `KIFONT::FONT::GetFont`: the first request of an outline font runs `FindFont`, whose report goes to the
+    /// `LOAD_INFO_REPORTER` that `LoadBoard` scopes.
+    fn get_font(&mut self, name: &str) {
+        if name.starts_with(KICAD_FONT_NAME) || self.loaded_fonts.iter().any(|loaded| loaded == name) {
+            return;
+        }
+        self.loaded_fonts.push(name.to_string());
+        self.load_info.extend(find_font_report(name, false, false));
     }
 
     fn convert_size(&self, value: &str) -> Result<f64, IoError> {
@@ -755,6 +773,7 @@ impl PcbParser {
         let font = at(arr, 14);
         if !font.is_empty() {
             text.base.font_name = font.to_string();
+            self.get_font(font);
         }
         transform_text_to_baseline(&mut text.base, "");
 

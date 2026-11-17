@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::jobs::{ImportFormat, ImportReportFormat, Job, PcbImport};
 use crate::pcb::board::Board;
 use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, OK};
-use crate::pcb::export::{Reporter, Severity};
+use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
 use super::super::{eagle, easyeda};
@@ -21,7 +21,8 @@ pub struct ImportPlugin {
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
-    pub load_board: fn(&Path) -> Result<Board, String>,
+    /// Reads the board; the plugin pushes the messages of its `LOAD_INFO_REPORTER` scope.
+    pub load_board: fn(&Path, &mut Vec<String>) -> Result<Board, String>,
 }
 
 /// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
@@ -33,13 +34,13 @@ pub const PLUGINS: &[ImportPlugin] = &[
         format: ImportFormat::Eagle,
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
-        load_board: eagle::pcb_io_eagle::load_board,
+        load_board: |path, _| eagle::pcb_io_eagle::load_board(path),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "EasyEDA / JLCEDA Std",
         can_read_board: easyeda::pcb::can_read_board,
-        load_board: |path| easyeda::pcb::load_board(path).map_err(|error| error.0),
+        load_board: |path, load_info| easyeda::pcb::load_board(path, load_info).map_err(|error| error.0),
     },
 ];
 
@@ -60,6 +61,12 @@ fn native(path: &str) -> String {
 
 fn file_name(path: &str) -> String {
     Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The time stamp of `wxLogMessage`, which `kicad-cli` writes to stderr; in UTC, as the port has no time zone database.
+fn log_time() -> String {
+    let now = DateTime::now();
+    format!("{:02}:{:02}:{:02}", now.hour, now.minute, now.second)
 }
 
 /// `PCBNEW_JOBS_HANDLER::JobImport`.
@@ -83,7 +90,12 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
         job.base.output_path.clone()
     };
     reporter.report(format!("Importing '{}' using {} format...\n", job.input_file, plugin.name), Severity::Info);
-    let board = match (plugin.load_board)(Path::new(&job.input_file)) {
+    let mut load_info = Vec::new();
+    let loaded = (plugin.load_board)(Path::new(&job.input_file), &mut load_info);
+    for message in load_info {
+        reporter.report(format!("{}: {message}\n", log_time()), Severity::Error);
+    }
+    let board = match loaded {
         Ok(board) => board,
         Err(error) => {
             reporter.report(format!("Error during import: {error}\n"), Severity::Error);

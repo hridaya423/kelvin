@@ -4,13 +4,19 @@ Stream: import-easyeda. Branch `t3/import-easyeda`. Build directory `C:/kelvin-b
 
 Brief: `docs/briefs/wave5.md`, section `import-easyeda`. Slices: (1) EasyEDA Std board and schematic, (2) EasyEDA Pro.
 
-## Paused 2026-11-17 20:52 (machine at its memory limit)
+## Schematic gate
 
-- Last: read all of `eeschema/sch_io/easyeda/` (`sch_io_easyeda.cpp`, `sch_easyeda_parser.cpp`) and Kelvin's `sch` model (`screen.rs`, `symbol.rs`, `lib_symbol.rs`, `field.rs`, `label.rs`, `text.rs`, `common.rs`); no schematic code written yet. The corpus schematic has one SVG `Pimage` in a symbol; Kelvin has no SVG importer (nanosvg, `SVG_IMPORT_PLUGIN`), so images stay open.
-- Next: write `import/easyeda/sch_parser.rs` (`SCH_EASYEDA_PARSER`) and `sch.rs` (`FindSchFileInStream`, `LoadSchematic`, `EnumerateSymbolLib`, `LoadSymbol`), then a schematic gate (re-read and re-save byte-identical, item counts against the source), because `kicad-cli` reads no foreign schematic.
-- First command on resume: `git merge dev-next`, then `CARGO_TARGET_DIR=C:/kelvin-build/target-import-easyeda TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo build -j 4 -p kelvin-engine -p xtask`.
+`cargo xtask import-easyeda sch [filter]`. `kicad-cli` imports no EasyEDA schematic (`sch upgrade` and every `sch` job load KiCad and legacy files only), so there is no direct oracle. Each corpus file that `CanReadSchematicFile` accepts is checked three ways:
 
-## Gate
+1. Kelvin's saved import reads back and re-saves byte-identical in Kelvin.
+2. Its item counts (symbols, labels, wire segments, junctions, no-connects, texts, rectangles) equal the counts of the source shapes.
+3. `kicad-cli sch upgrade --force` on a private copy loads it and re-saves it byte-identical. That re-save never writes the top-level `(embedded_fonts no)` (`sch_io_kicad_sexpr.cpp:537`, also in `docs/progress/sch-edit.md`), so that line is removed from Kelvin's text first.
+
+Result on head 1e721f5 (2026-11-17): 2 pass, 7 not a schematic, 0 failed. Both sources (`SCH_ESP32-PICO-D4 smart watch_2023-09-02.json` and the schematic inside `BackupProjects_ESP32-PICO-D4_smart_watch.zip`) give 135 symbols, 65 labels, 284 wire segments, 50 junctions, 50 no-connects, 15 texts. A PDF plot by `kicad-cli sch export pdf` of the import (`D:/kelvin/oracle/import-easyeda/sch/.../plot.pdf`) shows the sheet with its symbols, wires, labels, power flags and notes in place; the EasyEDA frame symbol overlaps KiCad's title block, as expected without the GUI's empty drawing sheet.
+
+What the gate cannot see: whether the geometry equals what KiCad's GUI import makes. A GUI oracle (eeschema, File > Import > EasyEDA) would close that; it is not run.
+
+## Board gate
 
 `cargo xtask import-easyeda oracle` runs `kicad-cli pcb import` three times on a private copy of each file of `qa/data/pcbnew/plugins/easyeda` and `easyedapro` (`.json`, `.zip`, `.epro`, `.efoo`). `cargo xtask import-easyeda [filter]` imports each file with Kelvin, saves it with `write_board`, and compares.
 

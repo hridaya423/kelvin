@@ -35,7 +35,7 @@ Rules since then:
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.
 
-Stream state at 00:40: alive: sch-io, clipper, project-io, font, shell, gerber; restarted: pcb-io, shapes, canvas; dead and waiting for a free slot: libeval (far along: four commits), calc, specctra; finished and merged: parity (`docs/parity.md`, 2,299 features).
+Stream state at 01:05: alive: sch-io, clipper, project-io, font, shell, gerber, and the restarted pcb-io, shapes, canvas; dead and waiting for a free slot: calc, specctra (resume each with `t3_thread_send`, `mode: "auto"`, to its child thread); finished and merged into `dev`: parity (`docs/parity.md`, 2,299 features) and libeval (19 tests pass; 54 of 54 corpus rule files parse; the board-specific resolver remains for the drc stream, see `docs/progress/libeval.md`).
 
 ## Roadmap
 

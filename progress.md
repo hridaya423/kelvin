@@ -13,6 +13,7 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 - Parity inventory merged: `docs/parity.md` lists 2,299 KiCad 10 features from source; 639 are not assigned to any stream yet.
 - `crates/cli/src/mcp.rs`: MCP stdio server plumbing with one end-to-end test.
+- `engine::libeval` merged: KiCad's expression compiler, virtual machine, numeric evaluator, and `.kicad_dru` rule reader. Evidence: 19 tests pass, 55 KiCad value cases match, 54 of 54 corpus rule files parse. The board-specific resolver is not written yet.
 
 ## Running
 

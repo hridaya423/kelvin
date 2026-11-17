@@ -60,6 +60,21 @@ Run 3 (bbc325a), output `D:/kelvin/tmp/drc-compare-3.txt`: **boards equal 300, d
 
 The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 
+## Release timing
+
+`demos/jetson-agx-thor-baseboard` (85 MB, 25,420 tracks and vias, 1,125 footprints, 604 zones, 34 keepouts), release `kelvin.exe pcb drc --format json --severity-all --schematic-parity`, phase times measured with temporary instrumentation (removed):
+
+| Phase | Before 7c3c646 | After |
+| --- | --- | --- |
+| `DrcBoard::load` (parse, project, load-time connectivity) | 6.4 s | 8.2 s |
+| schematic read for parity | 0.2 s | 0.2 s |
+| `rebuild_connectivity` | 6.2 s | 7.3 s |
+| `RunTests`: disallow | 864.3 s | 3.5 s |
+| `RunTests`: all other providers | 0.4 s | 0.4 s |
+| total to the report | 878 s | 20.3 s |
+
+The cause was `intersectsArea('<uuid>')`, the condition of every keepout's implicit rule: the port found the area by building the list of all board items for each call (34 keepouts times about 35,000 items). KiCad 10.0.8 uses `BOARD::GetItemByIdCache`; `ExprBoard::item_by_uuid` is its port, a map built on first use, and the area lookup, the exclusion check and the group boxes use it. The load phases vary by about 2 s between runs with the other streams' builds on the machine.
+
 ## Tests
 
 `cargo test -j 4 -p kelvin-engine -p xtask` at 94780ff: 683 passed, 0 failed (engine 660, font tests 12, 6 and 3, xtask 2). The 10 tests of `pcb::drc::tests` pass. One warning, in `xtask/src/properties.rs` (unread fields of `Registration`), which came with the properties merge.
@@ -139,7 +154,7 @@ Everything below is `kelvin_engine::pcb::drc::*` unless named otherwise.
 - `run.caches` (`DrcCaches`): `max_clearance`, `max_physical_clearance`, `zones`, `copper_zones`, `copper_item_tree(board)` (`m_copperTree`, built on first use), `copper_zone_tree(board, zone)` (`m_CopperZoneRTreeCache`).
 - `run.state` (`BoardState`): `isolated_islands`, `unconnected`, `visible_layers`.
 - `rtree::DrcRtree`: `insert`, `insert_on`, `check_colliding`, `check_colliding_resolved`, `query_colliding`, `query_colliding_actual`, `query_colliding_box`, `query_colliding_pairs`, `on_layer`, `overlapping`, `overlapping_point`.
-- Board geometry on `ExprBoard`: `bounding_box`, `effective_shape`, `effective_hole_shape`, `transform_shape_to_polygon`, `pad_shapes`, `courtyard`, `zone_outline`, `zone_fill`, `deflated_zone_outline`, `net_tie_cache`; `describe::{item_position, item_description}`.
+- Board lookups and geometry on `ExprBoard`: `item_by_uuid` (`GetItemByIdCache`), `bounding_box`, `effective_shape`, `effective_hole_shape`, `transform_shape_to_polygon`, `pad_shapes`, `courtyard`, `zone_outline`, `zone_fill`, `deflated_zone_outline`, `net_tie_cache`; `describe::{item_position, item_description}`.
 
 **Zones.** `PcbDrc.refill_zones` and `save_board` are read but not acted on: the job needs `FillAllZones` on `DrcBoard.board` before `rebuild_connectivity()`. The `zone_connections` and `sliver_checker` slots are empty.
 

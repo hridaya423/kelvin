@@ -35,12 +35,13 @@ Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`
 - `cargo xtask sch-edit-oracle [seed] [count]` (`xtask/src/sch_edit.rs`): picks 30 projects once and stores them in `D:/kelvin/oracle/sch-edit/oracle/projects.txt` (the log of every candidate is `baseline.txt` there). Candidates: every corpus `.kicad_pro` whose sheets lie in its directory, those with shared sheets first, then by screen count. A candidate is accepted when the port's netlist of the unedited copy equals `kicad-cli`'s. Each sequence copies one project (round robin), applies 1 to 6 random batches (half from `fuzz_calls`, half from core-fuzz's `random_calls`), saves, then compares the netlist and upgrades each saved file. The first different sequence runs again with a check after each batch, to name the batch that caused the difference. A sequence without a difference is deleted, and a different one keeps the port's netlist as `kelvin.net` beside KiCad's `kicad.net`. Shared xtask edits: `upgrade_written`, `ref_root`, `make_writable` (sch.rs) and `Rng`, `unique_ids`, `random_calls` (core.rs) are `pub(crate)`; main.rs has one arm.
 - `core/sch_delete.rs`: the schematic arm of `item.delete` is `SCH_EDIT_TOOL::DoDelete` (a sheet pin leaves its sheet unless the sheet goes too; a table cell loses its text; a group goes with its members; a selected junction is only marked; at each connection point of a deleted connectable item, `SCH_SCREEN::GetItem` finds a junction by `SCH_JUNCTION::HitTest`, and `DeleteJunction` runs when the junction is marked or `IsExplicitJunction` is false without the marked items). `core/sch_wire.rs::delete_junction` is `SCH_EDIT_FRAME::DeleteJunction` with `for_all_pairs` over a list that grows. Board ids keep the old path.
 - `core/sch_properties.rs`: `item.set_attribute` (`SetAttribute` with `CollectOtherUnits`; base attributes only, as with no current variant) and `field.set` (`editFieldText` with `UpdateField`: `SetRef` on the current sheet path, `SetFieldText`, the other units of Value, Footprint, and Datasheet, position change turns off autoplace, autoplaced fields placed again; `ConvertRefsToKIIDs`; `ConvertPathToFileUri` without variable resolution). The current sheet of a document is its first sheet path.
+- `core/sch_symbol.rs`: `symbol.set_unit` (`SCH_EDIT_FRAME::SelectUnit` with `FindSymbolByRefAndUnit`; the unit count comes from the symbol library, as `GetLibSymbol` reads it; `swap` answers the "unit already placed" dialog) and `symbol.set_body_style` (`SelectBodyStyle`, and `CycleBodyStyle` without a body style; the commit's `UpdatePins` gives the pins of the new body style). A single-unit or single-body-style symbol is refused, where KiCad does nothing.
 - `schematic.annotate` is the new name of `annotate`: the registry test requires `noun.verb`, and it failed before the rename.
 - Ported tests: `test_junction_helpers.cpp` (16 cases in `sch/wires/tests.rs`), `test_junction_place.cpp` (`CrossingSegmentsKeepJunction` in `core/sch_wire/tests.rs`), and a pin test there for the wire merge of `DeleteJunction`.
 
 ## Command table
 
-Counts on 2026-11-17: 19 commands edit a schematic (4 generic commands of engine-core, 15 of this stream). They bind 26 of the 226 actions of `docs/parity/03-actions-sch.md`. 200 actions have no command; the reasons follow the table.
+Counts on 2026-11-17: 21 commands edit a schematic (4 generic commands of engine-core, 17 of this stream). They bind 27 of the 226 actions of `docs/parity/03-actions-sch.md`. 199 actions have no command; the reasons follow the table.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -63,6 +64,8 @@ Counts on 2026-11-17: 19 commands edit a schematic (4 generic commands of engine
 | `item.mirror` | core/sch_edit.rs | `eeschema.InteractiveEdit.mirrorH`, `mirrorV` |
 | `item.set_attribute` | core/sch_properties.rs | `eeschema.EditorControl.setDNP`, `setExcludeFromBOM`, `setExcludeFromBoard`, `setExcludeFromSimulation`, `setExcludeFromPosFiles` |
 | `field.set` | core/sch_properties.rs | `eeschema.InteractiveEdit.editReference`, `editValue`, `editFootprint` |
+| `symbol.set_unit` | core/sch_symbol.rs | none (the unit menu of the selection tool, `ID_POPUP_SCH_SELECT_UNIT`) |
+| `symbol.set_body_style` | core/sch_symbol.rs | `eeschema.InteractiveEdit.toggleDeMorgan` |
 
 The query `annotation.check` binds no action (it is `SCH_EDIT_FRAME::CheckAnnotate`).
 
@@ -75,7 +78,7 @@ Actions of the sch-edit rows (47) without a command, with the reason:
 | `eeschema.InteractiveDrawing.placeNextSymbolUnit` | Not ported yet: KiCad finds the next unit that the schematic lacks. `symbol.place` takes an explicit `unit`, so an agent can place any unit now. |
 | `eeschema.InteractiveDrawing.placeBusWireEntry` | Not ported yet: no bus entry command. |
 | `eeschema.InteractiveDrawing.deleteLastPoint`, `closeOutline` | Steps of the interactive drawing loop (app-tools); a command receives the finished points. |
-| `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set` and `item.set_attribute` do the field and attribute parts; the symbol dialog's unit, body style, and pin edits have no command yet. |
+| `eeschema.InteractiveEdit.properties`, `symbolProperties` | Dialogs (app-tools). `field.set`, `item.set_attribute`, `symbol.set_unit`, and `symbol.set_body_style` do the field, attribute, unit, and body style parts; the pin table and alternate pin functions have no command yet. |
 | `eeschema.EditorControl.editSymbolFields` | Not ported yet: `fields_data_model.cpp` (item 8 of the brief). |
 | `eeschema.EditorControl.incrementAnnotations` | Not ported yet. |
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
@@ -83,9 +86,11 @@ Actions of the sch-edit rows (47) without a command, with the reason:
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
 | `eeschema.InteractiveMove.drag` | Not ported yet: drag with `sch_drag_net_collision.cpp`. |
 
-Actions of the unassigned rows (97) without a command, in groups:
+Actions of the unassigned rows (96) without a command, in groups:
 
-- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `repeatDrawItem`; `swap`, `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toggleDeMorgan`, `previousUnit`, `nextUnit`; `toLabel`, `toCLabel`, `toHLabel`, `toGLabel`, `toText`, `toTextBox`; `cleanupSheetPins`, `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `breakWire`, `slice`, `unfoldBus`; `AlignToGrid` and the six `Align` actions; `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `editPageNumber`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: text, text box, table, rectangle, circle, arc, Bézier, image, rule area, and lines (`placeSchematicText`, `drawTextBox`, `drawTable`, `drawRectangle`, `drawCircle`, `drawArc`, `drawBezier`, `placeImage`, `drawRuleArea`, `drawLines`); `repeatDrawItem`; `swap`, `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toLabel`, `toCLabel`, `toHLabel`, `toGLabel`, `toText`, `toTextBox`; `cleanupSheetPins`, `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` and the six `Align` actions; `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `editPageNumber`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- `breakWire` is a mode of `SCH_MOVE_TOOL::Main` (`sch_move_tool.cpp:550`): `BreakSegment` at the cursor, then a drag of the new corner. Without the drag, `CleanUp` merges the two halves again (by the code of `SCHEMATIC::CleanUp`: two parallel lines with no junction between them merge), so a break alone changes nothing. It waits for the drag port.
+- `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.
 - Legacy library rescue and remap (`rescueSymbols`, `remapSymbols`), `drawSheetOnClipboard`, `importGraphics`: not in this brief.
@@ -107,6 +112,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 | `SCH_EDIT_TOOL::DoDelete` | `item.delete` with `ids` | Not needed. |
 | `SCH_EDIT_TOOL::SetAttribute` | `item.set_attribute` with `ids`, `attribute`, and no `value` (the toggle rule) | Not needed. |
 | `SCH_EDIT_TOOL::EditField`, `DIALOG_FIELD_PROPERTIES` | `field.set` with `id`, `field`, `text`, `at`, `visible` when the dialog closes with OK | Not needed. |
+| Unit menu, `SCH_EDIT_TOOL::CycleBodyStyle` | `symbol.set_unit` with `id`, `unit`, and `swap` from the "unit already placed" dialog; `symbol.set_body_style` with `id` and no `body_style` for the cycle | Not needed. |
 | `DIALOG_ANNOTATE` | `schematic.annotate` with the dialog's options; `annotation.clear` for the clear button; the query `annotation.check` for the message list | Not needed. |
 | `SCH_MOVE_TOOL` (move) | `item.move` with `ids`, `dx`, `dy` when the move ends | The moved items at the cursor offset. Drag is not ported. |
 
@@ -122,7 +128,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
-- Edit commands besides rotate and mirror: delete with junction cleanup, duplicate, repeat, swap, change unit and body style, field edits, label conversion, break wire, DNP and exclude flags, align, move and drag, paste, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet).
+- Edit commands not written yet: duplicate, repeat, swap, label conversion, break wire (with drag), align, drag, paste with instances, find and replace, field autoplace (manual), field rotate and justification (a field is not an addressable item yet), sheet page number, sheet pin cleanup.
 - The oracle's 2,000 sequences, the command table, parity rows.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.
 
@@ -156,6 +162,7 @@ Each interactive tool ends in one batch. During the loop, the tool shows `Engine
 
 - `Engine::open` on a corpus project also parses its board, and a debug build panics there: `crates/engine/src/pcb/shape.rs:239` subtracts with overflow in `calc_arc_angles` (another stream's code, commit 4c28969). The oracle loads a candidate's schematic alone (`load_top_level_sheets`), and its private copies hold no board.
 - Drive C went to 0 MB free twice on 2026-11-17 while the page file (94 GB allocated) grew. The worktree is on C, so a file write then fails (`ENOSPC`); the progress file stayed intact. One 108 MB log of an earlier background task of this stream was moved from the Claude temp folder on C to `D:/kelvin/tmp/sch-edit-task-logs/`. Every large output of this stream now goes to D.
+- The compile of the second oracle run (seed 2, 60 sequences) died after 1,106 s with "memory allocation of 1234564 bytes failed" in rustc; six other streams compiled at the same time. No sequence ran.
 
 - `kicad-cli sch upgrade` rewrites only the file it is given: `JobUpgrade` calls `LoadSchematicFile` and `SaveSchematicFile` for that one path. The loaded sheet is not the schematic's first top-level sheet, so `SCH_IO_KICAD_SEXPR::Format` (`sch_io_kicad_sexpr.cpp:537`) skips the top-level `(embedded_fonts ...)` and the embedded files. An untouched corpus root (`demos/complex_hierarchy`) loses its `(embedded_fonts no)` line the same way. The oracle upgrades each file on its own and removes the line `	(embedded_fonts no)` from Kelvin's text before it compares.
 

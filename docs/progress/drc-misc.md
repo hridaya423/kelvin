@@ -1,6 +1,6 @@
 # Stream drc-misc
 
-Branch: `t3/implement-drc-misc-providers`. Build dir: `CARGO_TARGET_DIR=D:/kelvin/target-erc`. Add `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` to every cargo command. Build `-p kelvin-engine -p xtask` (the gate runs `kicad-cli pcb drc` through `kelvin_cli`, so `-p kelvin-cli` builds too).
+Branch: `t3/implement-drc-misc-providers`. Build dir (orchestrator, 2026-11-17 19:08): `CARGO_TARGET_DIR=C:/kelvin-build/target-drc-misc`; run the gate binaries from there. Oracle output and scratch data stay on drive D (`D:/kelvin/oracle/drc-misc/`). Merge `dev-next` before a slice report. Add `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` to every cargo command. Build `-p kelvin-engine -p xtask` (the gate runs `kicad-cli pcb drc` through `kelvin_cli`, so `-p kelvin-cli` builds too).
 
 Brief: `docs/briefs/drc.md`, part 3.
 

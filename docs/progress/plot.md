@@ -148,5 +148,26 @@ top-level blocks, `run.py` plots with both tools and classifies, `reduce.py` run
 - Checked by reading: `SCH_SCREEN::Plot` uses `std::sort`, not a stable sort; the port already runs a port of MSVC's
   `std::sort` (`geom/stl_sort.rs`), which matches MSVC 14.44 `_Sort_unchecked`, `_Partition_by_median_guess_unchecked`,
   `_Insertion_sort_unchecked` and the heap functions. `thirdparty/rtree` Insert, split, `PickBranch`, the spherical volume
-  in `double`, `RemoveRect` with its re-insert stack, and the iterator match the port. `SCH_SYMBOL_T` is 70 in KiCad 10.0.8,
-  Kelvin uses 80 (a constant shift of the type axis: it cannot change the tree).
+  in `double`, `RemoveRect` with its re-insert stack, and the iterator match the port. `SCH_SYMBOL_T` is 70 in KiCad 10.0.8;
+  Kelvin used 80, a constant shift of the type axis that cannot change the tree. Now 70 (`SCH_SHAPE_T` 51 + type rank).
+- Reduction: ddmin over the 163 items of `slow_gpio` (63 runs of both tools) leaves 10 symbols that still plot `Order`;
+  removing any one of them gives `Equal`. Files: `D:/kelvin/oracle/plot-2/red1/` (root with only the `slow_gpio` sheet,
+  child with 10 symbols: 6 `power:GND`, 1 `vme-wren:P3V3`, C278, IC51 `SN74LV595ARGYR`, R460). With one item type the
+  `std::sort` keeps the tree order, so the tree itself differed: `plot-order` showed symbols #5 (IC51) and #8 (a GND)
+  swapped at index 6.
+- Cause: `ScreenTree::update_all_screen_references` computed each re-inserted symbol's box with the context of the
+  *current* sheet. `LoadSchematic` runs `UpdateAllScreenReferences` for every sheet while the root is the current sheet,
+  and `PlotContext::lib_symbol` looks the library symbol up in the current sheet's screen. A symbol on a child screen whose
+  library symbol the root screen lacks (C278, IC51, R460 here; the GND symbols are also on the root) got the dummy body
+  (`LIB_SYMBOL::GetDummy()`, 400 mil square and `??`) instead of its own. In KiCad the body comes from the symbol's
+  `m_part`, which does not depend on the current sheet. Only the reference field depends on it: `SetText` clears the
+  field's box cache, and `SCH_FIELD::GetShownText` resolves `GetRef( CurrentSheet )`, which for a symbol of another sheet
+  finds no instance and returns the field text that `UpdateAllScreenReferences` just set. The trace of the 10-symbol file
+  showed the three dummy boxes in that step. A one-sheet project has the root as its only sheet, so it was not affected.
+- Fix (`sch/tree.rs`): the body box uses the sheet's own context; the instances are kept only when that sheet is the
+  current sheet, so the reference resolves to the field text otherwise. Both the 10-symbol pair and the full two-sheet
+  `slow_gpio` now plot `Equal`; vme-wren went from 62 `Order` pages to 0 (13 left pages differ only in junction colour).
+- `plot-compare` classes: `Order` hid colour changes, because it dropped the style lines. Now each element carries the
+  state it is drawn in (SVG group style; PS `setrgbcolor`, `setlinewidth`, dash; PDF `rg`, `RG`, `w`, `d`). `Order`: the
+  same shapes in the same states in another order. `Style` (new): the same shapes, some in another state (a colour or
+  width difference, or a reorder that changes the state an item inherits). `Different`: other shapes, as before.

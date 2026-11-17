@@ -5,6 +5,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::sch::annotate::AnnotationSettings;
+use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::{LibSymbol, Schematic, SymbolLib};
@@ -126,6 +127,8 @@ pub struct Design {
     symbol_lib_cache: BTreeMap<PathBuf, SymbolLib>,
     /// The project's annotation settings.
     pub annotation: AnnotationSettings,
+    /// The designators that annotation handed out. KiCad does not undo it, so it is not part of the design either.
+    pub refdes_tracker: RefDesTracker,
 }
 
 impl Design {
@@ -146,6 +149,7 @@ impl Design {
             symbol_libraries: Vec::new(),
             symbol_lib_cache: BTreeMap::new(),
             annotation: AnnotationSettings::default(),
+            refdes_tracker: RefDesTracker::default(),
         }
     }
 

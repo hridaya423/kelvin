@@ -11,6 +11,7 @@ use crate::sch::annotate::{
 use crate::sch::common::KiidPath;
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::{Schematic, SheetPath};
+use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sch::LibSymbol;
@@ -279,7 +280,9 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         all_references(schematic).into_iter().filter(|candidate| !references.iter().any(|r| r.is_same_instance(candidate))).collect()
     };
     annotate::split_references(&mut references);
-    annotate::annotate_by_options(&mut references, order, method, start_number, &locked, &additional, false);
+    let mut tracker = design.refdes_tracker.clone();
+    annotate::annotate_by_options(&mut references, order, method, start_number, &locked, &additional, false, &mut tracker);
+    commit.set_refdes_tracker(tracker);
     for reference in &mut references {
         reference.annotate();
         let is_current = reference.sheet_path == current.path;
@@ -406,9 +409,11 @@ fn annotation_check(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
 }
 
 /// The `annotate` step of `SCH_DRAWING_TOOLS::PlaceSymbol` for a symbol that is not on its screen yet: each sheet path of
-/// the screen, in page order, gets the first free number after the existing references.
-pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, lib: &LibSymbol) {
-    let DocId::Screen(screen) = doc else { return };
+/// the screen, in page order, gets the first free number after the existing references. Returns the designator tracker
+/// after the annotation.
+pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, lib: &LibSymbol) -> RefDesTracker {
+    let mut tracker = design.refdes_tracker.clone();
+    let DocId::Screen(screen) = doc else { return tracker };
     let schematic = design.schematic();
     let settings = design.annotation;
     let mut existing = all_references(schematic);
@@ -427,6 +432,7 @@ pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, 
             false,
             &|reference: &Reference| symbol_ref(placed, &reference.sheet_path),
             Some(&sheet_numbers),
+            &mut tracker,
         );
         annotate::update_annotation(&mut references);
         for reference in &references {
@@ -434,4 +440,5 @@ pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, 
         }
         existing.extend(references);
     }
+    tracker
 }

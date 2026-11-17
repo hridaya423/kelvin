@@ -18,6 +18,7 @@ mod lib_read;
 pub mod lib_symbol;
 mod lib_write;
 pub mod netlist;
+pub mod refdes_tracker;
 mod read;
 mod sch_read;
 mod sch_read_items;

@@ -86,6 +86,11 @@ impl<'a> Commit<'a> {
         self.design.symbol_library(nickname)
     }
 
+    /// Stores the designator tracker after an annotation. Undo leaves it, as KiCad's undo leaves `REFDES_TRACKER`.
+    pub fn set_refdes_tracker(&mut self, tracker: crate::sch::refdes_tracker::RefDesTracker) {
+        self.design.refdes_tracker = tracker;
+    }
+
     /// The document that holds the item. An identifier held twice does not name one item and is refused.
     pub fn find(&self, id: Kiid) -> Result<DocId, CommandError> {
         self.design.find_one(id).map(|(doc, _)| doc)

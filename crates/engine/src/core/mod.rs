@@ -226,6 +226,9 @@ impl Engine {
         let mut design = Design::new(dir, schematic, board);
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
+            let tracker = &mut design.refdes_tracker;
+            tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
+            tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
             for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
                 if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
                     design.symbol_libraries.push((library.nickname, library.path));

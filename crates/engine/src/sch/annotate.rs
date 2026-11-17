@@ -14,6 +14,7 @@ use crate::sch::field::FieldId;
 use crate::sch::hierarchy::{Schematic, SheetPath, to_long};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind};
 use crate::sch::screen::SchItem;
+use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::std_sort;
 use crate::sch::symbol::{Symbol, SymbolInstance};
 
@@ -526,32 +527,18 @@ fn units_matching_ref(locked: &[Reference], target: &Reference) -> Vec<i32> {
     units
 }
 
-/// `REFDES_TRACKER::areUnitsAvailable`.
-fn units_available(target: &Reference, users: &[&Reference], required: &[i32]) -> bool {
-    !required.iter().any(|&unit| {
-        users.iter().any(|reference| reference.compare_lib_name(target) != 0 || reference.compare_value(target) != 0 || reference.unit == unit)
-    })
-}
-
-/// `FindFirstUnusedReference` with `REFDES_TRACKER::GetNextRefDesForUnits` for a tracker that reuses designators.
-fn find_first_unused_reference(list: &[Reference], target: &Reference, min_value: i32, required_units: &[i32]) -> i32 {
+/// `FindFirstUnusedReference`.
+fn find_first_unused_reference(list: &[Reference], target: &Reference, min_value: i32, required_units: &[i32], tracker: &mut RefDesTracker) -> i32 {
     let mut by_number: BTreeMap<i32, Vec<&Reference>> = BTreeMap::new();
     for reference in list.iter().filter(|reference| reference.compare_ref(target) == 0 && !reference.is_new) {
         by_number.entry(reference.num_ref).or_default().push(reference);
     }
-    let required: Vec<i32> = required_units.iter().copied().filter(|&unit| unit >= 0).collect();
-    let mut candidate = min_value;
-    loop {
-        match by_number.get(&candidate) {
-            None => return candidate,
-            Some(users) if !required.is_empty() && units_available(target, users, &required) => return candidate,
-            Some(_) => candidate += 1,
-        }
-    }
+    tracker.next_ref_des_for_units(target, &by_number, required_units, min_value)
 }
 
 /// `SCH_REFERENCE_LIST::Annotate`. Returns false where KiCad's `wxCHECK` on a missing library symbol returns early;
 /// then the additional references stay in the list, as they do in KiCad.
+#[allow(clippy::too_many_arguments)]
 pub fn annotate(
     list: &mut Vec<Reference>,
     use_sheet_num: bool,
@@ -560,6 +547,7 @@ pub fn annotate(
     locked_units: &MultiUnitMap,
     additional: &[Reference],
     start_at_current: bool,
+    tracker: &mut RefDesTracker,
 ) -> bool {
     if list.is_empty() {
         return true;
@@ -593,7 +581,7 @@ pub fn annotate(
         let Some(lib) = list[ii].lib.as_ref() else { return false };
         if lib.unit_count <= 1 {
             if list[ii].is_new {
-                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &[]);
+                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &[], tracker);
                 list[ii].set_ref_num(number);
             }
             list[ii].flag = true;
@@ -603,7 +591,7 @@ pub fn annotate(
         if let Some(locked_list) = locked_list {
             let units = units_matching_ref(locked_list, &list[ii]);
             if list[ii].is_new {
-                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units);
+                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units, tracker);
                 list[ii].set_ref_num(number);
                 list[ii].is_new = false;
                 list[ii].flag = true;
@@ -635,7 +623,7 @@ pub fn annotate(
             }
         } else if list[ii].is_new {
             let units = [list[ii].unit];
-            let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units);
+            let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units, tracker);
             list[ii].set_ref_num(number);
             list[ii].is_new = false;
             list[ii].flag = true;
@@ -646,6 +634,7 @@ pub fn annotate(
 }
 
 /// `AnnotateByOptions`.
+#[allow(clippy::too_many_arguments)]
 pub fn annotate_by_options(
     list: &mut Vec<Reference>,
     order: AnnotateOrder,
@@ -654,6 +643,7 @@ pub fn annotate_by_options(
     locked_units: &MultiUnitMap,
     additional: &[Reference],
     start_at_current: bool,
+    tracker: &mut RefDesTracker,
 ) -> bool {
     match order {
         AnnotateOrder::YPosition => std_sort::sort_by(list, by_y_position),
@@ -664,11 +654,12 @@ pub fn annotate_by_options(
         AnnotateAlgo::SheetNumberX100 => (true, 100, false),
         AnnotateAlgo::SheetNumberX1000 => (true, 1000, false),
     };
-    annotate(list, use_sheet_num, step, start_number, locked_units, additional, start_at_current)
+    annotate(list, use_sheet_num, step, start_number, locked_units, additional, start_at_current, tracker)
 }
 
 /// `ReannotateByOptions`. `sheet_numbers` gives the page number of a sheet path in the full hierarchy, as
 /// `aHierarchy->FindSheetForPath` does; `None` keeps the references' sheet numbers.
+#[allow(clippy::too_many_arguments)]
 pub fn reannotate_by_options(
     list: &mut Vec<Reference>,
     order: AnnotateOrder,
@@ -678,6 +669,7 @@ pub fn reannotate_by_options(
     start_at_current: bool,
     symbol_refs: &dyn Fn(&Reference) -> String,
     sheet_numbers: Option<&dyn Fn(&KiidPath) -> Option<i32>>,
+    tracker: &mut RefDesTracker,
 ) -> bool {
     split_references(list);
     let mut locked: MultiUnitMap = BTreeMap::new();
@@ -695,7 +687,7 @@ pub fn reannotate_by_options(
         reference.is_new = true;
         locked.entry(full).or_default().push(reference.clone());
     }
-    annotate_by_options(list, order, algo, start_number, &locked, additional, start_at_current)
+    annotate_by_options(list, order, algo, start_number, &locked, additional, start_at_current, tracker)
 }
 
 /// The ERC code of an annotation error.

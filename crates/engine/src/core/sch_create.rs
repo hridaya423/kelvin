@@ -502,7 +502,8 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let always = lib.power != PowerKind::Normal || reference.starts_with('#');
     if args.opt_text("reference").is_none() && (args.bool("annotate") || always) {
-        super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
+        let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
+        commit.set_refdes_tracker(tracker);
     }
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;

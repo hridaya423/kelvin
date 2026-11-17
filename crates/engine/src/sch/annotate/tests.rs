@@ -150,7 +150,7 @@ fn reannotate() {
         let additional = additional(&loaded, &references);
         remove_annotation(&mut references);
         split_references(&mut references);
-        assert!(annotate(&mut references, false, 0, start, &locked, &additional, false));
+        assert!(annotate(&mut references, false, 0, start, &locked, &additional, false, &mut RefDesTracker::default()));
         update_annotation(&mut references);
         apply(&mut loaded.schematic, &references);
         check(&loaded, &settings, name, &expected);
@@ -188,6 +188,7 @@ fn reannotate_duplicates() {
         true,
         &symbol_refs,
         None,
+        &mut RefDesTracker::default(),
     ));
     update_annotation(&mut references);
     apply(&mut loaded.schematic, &references);
@@ -246,7 +247,7 @@ fn reannotate_same_value_multi_unit_preserves_grouping() {
     assert_eq!(locked["U2"].len(), 3);
     remove_annotation(&mut references);
     split_references(&mut references);
-    assert!(annotate(&mut references, false, 0, 1, &locked, &[], false));
+    assert!(annotate(&mut references, false, 0, 1, &locked, &[], false, &mut RefDesTracker::default()));
     update_annotation(&mut references);
     apply(&mut loaded.schematic, &references);
     let base = |id: &str| {

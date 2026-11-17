@@ -19,6 +19,7 @@ struct Tally {
     steps: usize,
     rejected: usize,
     previews: usize,
+    empty: usize,
     failures: Vec<String>,
 }
 
@@ -67,17 +68,17 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         let mut engine = engines.remove(&owner).flatten().expect("a selected owner opened");
         let name = owner.to_string_lossy().replace('\\', "/");
         let mut rng = Rng::new(seed ^ hash(&name));
-        tally.files += docs.len();
         fuzz_engine(&mut engine, &docs, &mut rng, &name, &mut tally);
     }
 
     println!(
-        "files: {}, steps: {}, rejected calls: {}, previews: {}, failures: {}, not fuzzed (current format, not saved identical): {skipped}",
+        "files: {}, steps: {}, rejected batches: {}, previews: {}, failures: {}; not fuzzed: {} without items, {skipped} current-format files not saved identical",
         tally.files,
         tally.steps,
         tally.rejected,
         tally.previews,
-        tally.failures.len()
+        tally.failures.len(),
+        tally.empty
     );
     for failure in &tally.failures {
         println!("FAIL {failure}");
@@ -101,68 +102,11 @@ fn first_difference(a: &[String], b: &[String]) -> String {
 
 fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, tally: &mut Tally) {
     let original = render_all(engine);
-    let mut applied = 0;
-    for attempt in 0..ATTEMPTS {
-        if applied >= STEPS {
-            break;
+    for &doc in docs {
+        let name = format!("{name} {}", engine.design.name(doc));
+        if !fuzz_document(engine, doc, rng, &name, tally) {
+            return;
         }
-        let doc = docs[rng.below(docs.len())];
-        let Some(calls) = random_calls(engine, doc, rng) else { continue };
-        let before = render_all(engine);
-        if attempt % 10 == 0 {
-            match engine.preview_batch(&calls) {
-                Ok(diff) => {
-                    tally.previews += 1;
-                    if render_all(engine) != before {
-                        tally.failures.push(format!("{name}: a preview changed the design: {}", first_difference(&before, &render_all(engine))));
-                        return;
-                    }
-                    if let Ok(done) = engine.apply_batch(&calls) {
-                        if done.diff != diff {
-                            tally.failures.push(format!("{name}: the preview diff differs from the apply diff for {calls:?}"));
-                        }
-                        engine.undo();
-                    }
-                }
-                Err(_) if render_all(engine) != before => {
-                    tally.failures.push(format!("{name}: a refused preview changed the design"));
-                    return;
-                }
-                Err(_) => {}
-            }
-        }
-        match engine.apply_batch(&calls) {
-            Ok(done) => {
-                let after = render_all(engine);
-                if done.diff.is_empty() {
-                    continue;
-                }
-                engine.undo();
-                let undone = render_all(engine);
-                if undone != before {
-                    tally.failures.push(format!("{name}: undo of {calls:?}: {}", first_difference(&undone, &before)));
-                    return;
-                }
-                engine.redo();
-                let redone = render_all(engine);
-                if redone != after {
-                    tally.failures.push(format!("{name}: redo of {calls:?}: {}", first_difference(&redone, &after)));
-                    return;
-                }
-                applied += 1;
-                tally.steps += 1;
-            }
-            Err(_) => {
-                tally.rejected += 1;
-                if render_all(engine) != before {
-                    tally.failures.push(format!("{name}: refused {calls:?} changed the design"));
-                    return;
-                }
-            }
-        }
-    }
-    if applied < STEPS {
-        tally.failures.push(format!("{name}: only {applied} of {STEPS} steps applied in {ATTEMPTS} attempts"));
     }
     let before = render_all(engine);
     let doc = docs[0];
@@ -185,6 +129,78 @@ fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, t
     }
 }
 
+/// Applies `STEPS` random batches to one document and checks each with undo and redo. False after a failure.
+fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tally: &mut Tally) -> bool {
+    if unique_ids(engine, doc).is_empty() {
+        tally.empty += 1;
+        return true;
+    }
+    tally.files += 1;
+    let mut applied = 0;
+    for attempt in 0..ATTEMPTS {
+        if applied >= STEPS {
+            break;
+        }
+        let Some(calls) = random_calls(engine, doc, rng) else { continue };
+        let before = render_all(engine);
+        if attempt % 10 == 0 {
+            match engine.preview_batch(&calls) {
+                Ok(diff) => {
+                    tally.previews += 1;
+                    if render_all(engine) != before {
+                        tally.failures.push(format!("{name}: a preview changed the design: {}", first_difference(&before, &render_all(engine))));
+                        return false;
+                    }
+                    if let Ok(done) = engine.apply_batch(&calls) {
+                        if done.diff != diff {
+                            tally.failures.push(format!("{name}: the preview diff differs from the apply diff for {calls:?}"));
+                        }
+                        engine.undo();
+                    }
+                }
+                Err(_) if render_all(engine) != before => {
+                    tally.failures.push(format!("{name}: a refused preview changed the design"));
+                    return false;
+                }
+                Err(_) => {}
+            }
+        }
+        match engine.apply_batch(&calls) {
+            Ok(done) => {
+                let after = render_all(engine);
+                if done.diff.is_empty() {
+                    continue;
+                }
+                engine.undo();
+                let undone = render_all(engine);
+                if undone != before {
+                    tally.failures.push(format!("{name}: undo of {calls:?}: {}", first_difference(&undone, &before)));
+                    return false;
+                }
+                engine.redo();
+                let redone = render_all(engine);
+                if redone != after {
+                    tally.failures.push(format!("{name}: redo of {calls:?}: {}", first_difference(&redone, &after)));
+                    return false;
+                }
+                applied += 1;
+                tally.steps += 1;
+            }
+            Err(_) => {
+                tally.rejected += 1;
+                if render_all(engine) != before {
+                    tally.failures.push(format!("{name}: refused {calls:?} changed the design"));
+                    return false;
+                }
+            }
+        }
+    }
+    if applied < STEPS {
+        tally.failures.push(format!("{name}: only {applied} of {STEPS} steps applied in {ATTEMPTS} attempts"));
+    }
+    true
+}
+
 /// The items of the document whose identifier names only them.
 fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
@@ -204,7 +220,9 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let calls = match rng.below(20) {
+    let roll = rng.below(20);
+    let roll = if ids.len() < 6 && (roll < 4 || roll == 19) { 11 } else { roll };
+    let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],
         4..11 => {
             let step = if rng.below(4) == 0 { 100 } else { 1_270_000 };

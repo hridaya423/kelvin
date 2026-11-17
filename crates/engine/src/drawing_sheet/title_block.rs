@@ -150,6 +150,16 @@ mod tests {
     }
 
     #[test]
+    fn simple_access_of_a_partly_filled_block() {
+        let mut block = TitleBlock { title: "title".into(), date: "date".into(), company: "company".into(), ..TitleBlock::default() };
+        for (index, name) in ["comment1", "comment2", "comment3", "comment4"].into_iter().enumerate() {
+            block.comments[index] = name.into();
+        }
+        let copy = block.clone();
+        assert_eq!((copy.title.as_str(), copy.revision.as_str(), copy.comment(0), copy.comment(3), copy.comment(20)), ("title", "", "comment1", "comment4", ""));
+    }
+
+    #[test]
     fn comments_resolve_by_digit_and_unknown_tokens_do_not() {
         let mut block = TitleBlock::default();
         block.comments[3] = "four".into();

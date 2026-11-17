@@ -107,22 +107,37 @@ mod tests {
     use super::increment_string;
 
     #[test]
-    fn steps_numbers_and_letters() {
-        assert_eq!(increment_string("A1", 1).as_deref(), Some("A2"));
-        assert_eq!(increment_string("1", 2).as_deref(), Some("3"));
-        assert_eq!(increment_string("007", 3).as_deref(), Some("010"));
-        assert_eq!(increment_string("99", 1).as_deref(), Some("100"));
-        assert_eq!(increment_string("A", 1).as_deref(), Some("B"));
-        assert_eq!(increment_string("Z", 1).as_deref(), Some("AA"));
-        assert_eq!(increment_string("z", 2).as_deref(), Some("ab"));
-        assert_eq!(increment_string("AZ", 1).as_deref(), Some("BA"));
-        assert_eq!(increment_string("Row C-", 1).as_deref(), Some("Row D-"));
-    }
-
-    #[test]
-    fn rejects_text_with_nothing_to_step() {
-        assert_eq!(increment_string("", 1), None);
-        assert_eq!(increment_string("---", 1), None);
-        assert_eq!(increment_string("2", -3), None);
+    fn matches_the_kicad_cases_that_use_the_drawing_sheet_settings() {
+        let cases = [
+            ("", 1, None),
+            ("1", 1, Some("2")),
+            ("1", 9, Some("10")),
+            ("2", -1, Some("1")),
+            ("10", -1, Some("9")),
+            ("0", -1, None),
+            ("01", 1, Some("02")),
+            ("A", 1, Some("B")),
+            ("E", -1, Some("D")),
+            ("H", 1, Some("I")),
+            ("I", 1, Some("J")),
+            ("I", -1, Some("H")),
+            ("Z", 1, Some("AA")),
+            ("A-1", 1, Some("A-2")),
+            ("A12", 1, Some("A13")),
+            ("A12", -1, Some("A11")),
+            ("010", -1, Some("009")),
+            ("01", 1000, Some("1001")),
+            ("z", 2, Some("ab")),
+            ("AZ", 1, Some("BA")),
+            ("Row C-", 1, Some("Row D-")),
+            ("---", 1, None),
+            ("1\u{3042}", 1, Some("2\u{3042}")),
+            ("\u{3042}1", 1, Some("\u{3042}2")),
+            ("\u{ff11}", 1, None),
+            ("A-\u{ff11}", 1, Some("B-\u{ff11}")),
+        ];
+        for (input, delta, expected) in cases {
+            assert_eq!(increment_string(input, delta).as_deref(), expected, "{input:?} {delta}");
+        }
     }
 }

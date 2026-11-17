@@ -70,6 +70,11 @@ impl SheetContext {
     }
 }
 
+/// `PlotDrawingSheet` takes the plotter's IUs per decimil, which holds `IU_PER_MILS / 10`, and multiplies it by 10.
+fn mils_to_iu(context: &SheetContext) -> f64 {
+    context.iu_per_mm * 0.0254 / 10.0 * 10.0
+}
+
 /// The variables that `DS_DRAW_ITEM_LIST::GetTextVars` lists.
 pub fn text_vars() -> Vec<String> {
     let mut vars: Vec<String> =
@@ -306,14 +311,16 @@ impl Builder<'_> {
                 .contours
                 .iter()
                 .map(|contour| {
-                    contour
-                        .iter()
-                        .map(|corner| {
-                            let rotated = rotate_point_d(crate::font::V2D::new(corner.x, corner.y), Angle::from_degrees(polygons.orient));
-                            let units = self.environment.units_to_iu;
-                            V2::new(((rotated.x + start.x) * units) as i32, ((rotated.y + start.y) * units) as i32)
-                        })
-                        .collect()
+                    let mut outline: Vec<V2> = Vec::with_capacity(contour.len());
+                    for corner in contour {
+                        let rotated = rotate_point_d(crate::font::V2D::new(corner.x, corner.y), Angle::from_degrees(polygons.orient));
+                        let units = self.environment.units_to_iu;
+                        let point = V2::new(((rotated.x + start.x) * units) as i32, ((rotated.y + start.y) * units) as i32);
+                        if outline.last() != Some(&point) {
+                            outline.push(point);
+                        }
+                    }
+                    outline
                 })
                 .collect();
             out.push(DrawItem::Polygons(DrawPolygons { peer: Peer { item: item_index, index: j }, position: self.start_iu(item, j), pen_width, outlines }));
@@ -322,7 +329,7 @@ impl Builder<'_> {
 
     fn bitmap(&self, item_index: usize, item: &DsItem, bitmap: &DsBitmap, out: &mut Vec<DrawItem>) {
         let Some(header) = PngHeader::read(&bitmap.image) else { return };
-        let pixel_size_iu = self.context.iu_per_mm * 0.0254 * 1000.0 / f64::from(header.ppi);
+        let pixel_size_iu = mils_to_iu(self.context) * 1000.0 / f64::from(header.ppi);
         let scaling_factor = pixel_size_iu * bitmap.scale;
         let size = V2::new(ki_round(f64::from(header.width) * scaling_factor), ki_round(f64::from(header.height) * scaling_factor));
         for j in self.repeats(item) {
@@ -393,7 +400,7 @@ impl Builder<'_> {
 
 /// `DS_DRAW_ITEM_LIST::BuildDrawItemsList`: the draw items of one drawing sheet on one page.
 pub fn build_draw_items(sheet: &DrawingSheet, page: &PageInfo, title_block: &TitleBlock, context: &SheetContext) -> Vec<DrawItem> {
-    let units_to_iu = context.iu_per_mm * 0.0254 / MILS_TO_MM;
+    let units_to_iu = mils_to_iu(context) / MILS_TO_MM;
     let environment = Environment {
         units_to_iu,
         left_top: Xy { x: sheet.left_margin, y: sheet.top_margin },

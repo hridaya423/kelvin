@@ -92,7 +92,7 @@ fn sheet_sources() -> Vec<SheetSource> {
         paths.extend(fs::read_dir(&templates).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "kicad_wks")));
     }
     paths.sort();
-    sources.extend(paths.into_iter().map(|path| SheetSource { label: path.file_name().expect("a file has a name").to_string_lossy().into_owned(), path: Some(path) }));
+    sources.extend(paths.into_iter().map(|path| SheetSource { label: format!("{}/{}", path.parent().and_then(Path::file_name).map_or_else(String::new, |d| d.to_string_lossy().into_owned()), path.file_name().expect("a file has a name").to_string_lossy()), path: Some(path) }));
     sources
 }
 
@@ -119,10 +119,30 @@ fn parse_svg(svg: &str, units_per_svg_unit: f64) -> SvgContent {
         let mut parts = text.split_whitespace();
         (scaled(parts.next().expect("x")), scaled(parts.next().expect("y")))
     };
+    let comma_point = |text: &str| {
+        let (x, y) = text.split_once(',').expect("a coordinate pair");
+        (scaled(x), scaled(y))
+    };
     let (mut content, mut width, mut current, mut in_text) = (SvgContent::default(), 0_i64, None::<Vec<(i64, i64)>>, false);
+    let mut polygon: Option<Vec<(i64, i64)>> = None;
     for line in svg.lines() {
         if let Some(rest) = line.split("stroke-width:").nth(1) {
             width = scaled(rest.split(';').next().expect("a width"));
+        }
+        if let Some(start) = line.split("d=\"M ").nth(1) {
+            polygon = Some(vec![comma_point(start)]);
+            continue;
+        }
+        if let Some(points) = polygon.as_mut() {
+            let ends = line.starts_with('Z') || line.contains("/>");
+            let body = line.trim_end().trim_end_matches("/>").trim_end().trim_end_matches('"');
+            if body.contains(',') {
+                points.push(comma_point(body));
+            }
+            if ends {
+                content.polys.push(SvgPoly { points: polygon.take().expect("inside a polygon"), width });
+            }
+            continue;
         }
         if let Some(start) = line.split("<path d=\"M").nth(1) {
             current = Some(vec![point(start)]);
@@ -169,7 +189,9 @@ fn expected(items: &[DrawItem], default_pen_width: i32) -> Expected {
             }
             DrawItem::Polygons(polygons) => {
                 for outline in &polygons.outlines {
-                    out.polys.push(SvgPoly { points: outline.iter().map(|p| point(*p)).collect(), width: i64::from(polygons.pen_width.max(default_pen_width)) });
+                    let closed = outline.len() > 1 && outline.first() == outline.last();
+                    let kept = &outline[..outline.len() - usize::from(closed)];
+                    out.polys.push(SvgPoly { points: kept.iter().map(|p| point(*p)).collect(), width: i64::from(polygons.pen_width.max(default_pen_width)) });
                 }
             }
             DrawItem::Text(text) => {

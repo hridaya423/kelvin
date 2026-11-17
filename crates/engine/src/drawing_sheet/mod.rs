@@ -5,6 +5,8 @@ mod draw_item;
 mod increment;
 mod page_info;
 mod png;
+#[cfg(test)]
+mod tests;
 mod title_block;
 
 pub use build::{build_draw_items, text_vars, SheetContext};

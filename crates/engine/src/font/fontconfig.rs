@@ -99,11 +99,9 @@ fn style_names(database: &fontdb::Database, id: fontdb::ID) -> Vec<String> {
             let Ok(face) = rustybuzz::ttf_parser::Face::parse(data, index) else {
                 return Vec::new();
             };
-            face.names()
-                .into_iter()
-                .filter(|name| (name.name_id == 2 || name.name_id == 17) && name.is_unicode())
-                .filter_map(|name| name.to_string())
-                .collect()
+            let mut names: Vec<_> = face.names().into_iter().filter(|name| (name.name_id == 2 || name.name_id == 17) && name.is_unicode()).collect();
+            names.sort_by_key(|name| name.language_id != 0x0409);
+            names.into_iter().filter_map(|name| name.to_string()).collect()
         })
         .unwrap_or_default()
 }

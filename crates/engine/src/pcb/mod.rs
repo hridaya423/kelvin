@@ -2,6 +2,7 @@
 
 pub mod barcode;
 pub mod board;
+pub mod board_outline;
 pub mod board_stackup;
 pub mod dimension;
 pub mod embedded;
@@ -13,6 +14,7 @@ pub mod generator;
 pub mod group;
 pub mod image;
 pub mod item;
+pub mod item_polygons;
 pub mod layer;
 pub mod lexer;
 pub mod out;

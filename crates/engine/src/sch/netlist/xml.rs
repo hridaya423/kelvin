@@ -2,10 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::graph::{ConnectionGraph, wx_cmp};
-use crate::sch::connectivity::items::{ItemType, expand_stacked_pin_notation};
+use crate::sch::connectivity::items::{ItemType, expand_stacked_pin_notation, symbol_pins};
 use crate::sch::field::{Field, FieldId, FieldParent};
+use crate::sch::label::Label;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, str_num_cmp, str_num_cmp_ignore_case};
 use crate::sch::lib_write::pin_type_token;
 use crate::sch::screen::SchItem;
@@ -22,6 +25,7 @@ pub const GNL_PARTS: u32 = 1 << 2;
 pub const GNL_HEADER: u32 = 1 << 3;
 pub const GNL_NETS: u32 = 1 << 4;
 pub const GNL_OPT_KICAD: u32 = 1 << 5;
+pub const GNL_OPT_BOM: u32 = 1 << 6;
 pub const GNL_ALL: u32 = GNL_LIBRARIES | GNL_SYMBOLS | GNL_PARTS | GNL_HEADER | GNL_NETS;
 
 /// The state of `NETLIST_EXPORTER_XML` while it builds one tree.
@@ -30,11 +34,15 @@ pub struct XmlExporter<'n, 'a> {
     references_found: HashSet<String>,
     /// `m_libParts`, ordered by `LIB_ID`: the screen and cache key of the first symbol seen for each.
     lib_parts: BTreeMap<(String, String), (usize, String)>,
+    /// `m_sheetComponentClasses`.
+    sheet_classes: Vec<(Vec<Kiid>, Vec<String>)>,
 }
 
 impl<'n, 'a> XmlExporter<'n, 'a> {
     pub fn new(n: &'n Netlist<'a>) -> XmlExporter<'n, 'a> {
-        XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new() }
+        let mut exporter = XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new() };
+        exporter.sheet_classes = exporter.sheet_component_classes();
+        exporter
     }
 
     fn graph(&self) -> &'n ConnectionGraph<'a> {
@@ -188,6 +196,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     continue;
                 }
                 let symbol = s.2;
+                if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || symbol.excluded_from_bom) {
+                    continue;
+                }
                 if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || symbol.excluded_from_board) {
                     continue;
                 }
@@ -365,20 +376,72 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         }
     }
 
-    /// `getComponentClassNamesForAllSymbolUnits`, for classes set on symbols.
+    /// `SCH_SYMBOL::GetComponentClassNames`: the classes of the symbol's fields and of the directive labels of the
+    /// rule areas that hold it.
+    fn symbol_component_classes(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<String> {
+        let mut names: Vec<String> = s
+            .2
+            .fields
+            .iter()
+            .filter(|f| f.canonical_name(FieldParent::Symbol) == "Component Class")
+            .map(|f| self.shown(s, &f.text.text, sheet))
+            .filter(|t| !t.is_empty())
+            .collect();
+        let (min, max) = self.symbol_box(s, sheet);
+        for area in self.n.rule_areas[s.0].iter().filter(|area| area.collides_box(min, max)) {
+            names.extend(area.directives.iter().flat_map(|label| self.label_component_classes(label, sheet)));
+        }
+        names
+    }
+
+    /// The box of the symbol's position and pins. KiCad's `GetBoundingBox` also covers the body, the pin texts and
+    /// the fields; the two agree for a symbol that lies wholly inside or outside a rule area.
+    fn symbol_box(&self, s: SymbolRef<'a>, sheet: usize) -> (V2, V2) {
+        let graph = self.graph();
+        let pins = symbol_pins(&graph.table, self.n.design, s.0, s.1, s.2, sheet);
+        pins.iter().map(|&pin| graph.item(pin).position()).fold((s.2.position, s.2.position), |(min, max), p| {
+            (V2 { x: min.x.min(p.x), y: min.y.min(p.y) }, V2 { x: max.x.max(p.x), y: max.y.max(p.y) })
+        })
+    }
+
+    fn label_component_classes(&self, label: &Label, sheet: usize) -> Vec<String> {
+        label
+            .fields
+            .iter()
+            .filter(|f| f.canonical_name(FieldParent::Label) == "Component Class")
+            .map(|f| self.n.design.field_shown_text(&f.text.text, sheet))
+            .filter(|t| !t.is_empty())
+            .collect()
+    }
+
+    /// `NETLIST_EXPORTER_XML::getSheetComponentClasses`: the path of each sheet that a rule area holds, with the
+    /// classes of the area's directive labels. The sheet's box is its body; KiCad's also covers its fields.
+    fn sheet_component_classes(&self) -> Vec<(Vec<Kiid>, Vec<String>)> {
+        let d = self.n.design;
+        let mut classes = Vec::new();
+        for sheet in self.n.hierarchy() {
+            let screen = d.sheets[sheet].screen;
+            for item in &d.screen(screen).items {
+                let SchItem::Sheet(sheet_item) = item else { continue };
+                let max = V2 { x: sheet_item.position.x + sheet_item.size.x, y: sheet_item.position.y + sheet_item.size.y };
+                let names: Vec<String> = self.n.rule_areas[screen]
+                    .iter()
+                    .filter(|area| area.collides_box(sheet_item.position, max))
+                    .flat_map(|area| area.directives.iter().flat_map(|label| self.label_component_classes(label, sheet)))
+                    .collect();
+                let mut path = d.sheets[sheet].path.0.clone();
+                path.push(sheet_item.uuid);
+                classes.push((path, names));
+            }
+        }
+        classes
+    }
+
+    /// `getComponentClassNamesForAllSymbolUnits`.
     fn component_class_names(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<String> {
         let d = self.n.design;
-        let class_fields = |owner: SymbolRef<'a>, on_sheet: usize| -> Vec<String> {
-            owner
-                .2
-                .fields
-                .iter()
-                .filter(|f| f.canonical_name(FieldParent::Symbol) == "Component Class")
-                .map(|f| self.shown(owner, &f.text.text, on_sheet))
-                .filter(|t| !t.is_empty())
-                .collect()
-        };
-        let mut names: Vec<String> = class_fields(s, sheet);
+        let mut names: Vec<String> = self.symbol_component_classes(s, sheet);
+        let mut symbol_sheets = vec![sheet];
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.n.reference(s, sheet);
             let primary = d.unit_selection(s.2, sheet);
@@ -387,8 +450,14 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     if !self.n.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
                         continue;
                     }
-                    names.extend(class_fields(s2, other_sheet));
+                    symbol_sheets.push(other_sheet);
+                    names.extend(self.symbol_component_classes(s2, other_sheet));
                 }
+            }
+        }
+        for (path, classes) in &self.sheet_classes {
+            if symbol_sheets.iter().any(|&symbol_sheet| d.sheets[symbol_sheet].path.0.starts_with(path)) {
+                names.extend(classes.iter().cloned());
             }
         }
         names.sort_by(|a, b| wx_cmp(a, b));
@@ -579,6 +648,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         continue;
                     }
                     let symbol = d.symbol(g.screen, g.index);
+                    if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || symbol.excluded_from_bom) {
+                        continue;
+                    }
                     if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || symbol.excluded_from_board) {
                         continue;
                     }

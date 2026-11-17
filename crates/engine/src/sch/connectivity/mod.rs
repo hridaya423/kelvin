@@ -2,8 +2,12 @@
 
 pub mod connection;
 pub mod design;
+mod drivers;
 pub mod graph;
 pub mod items;
 pub mod netclass;
 mod propagate;
+pub mod rule_area;
+#[cfg(test)]
+mod tests;
 mod text_vars;

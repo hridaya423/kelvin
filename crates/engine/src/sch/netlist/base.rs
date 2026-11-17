@@ -97,9 +97,10 @@ impl<'a> Netlist<'a> {
         pins
     }
 
-    /// The net lists of the CADSTAR and PADS exporters: for each net of `GetNetMap()`, its pins as reference and shown
-    /// number, sorted and without repeats, and the nets sorted by their written name.
-    pub fn sorted_net_pins(&self, net_name: impl Fn(&str) -> String) -> Vec<(String, Vec<(String, String)>)> {
+    /// The net lists of the CADSTAR, PADS and Allegro exporters: for each net of `GetNetMap()`, the pins of the
+    /// symbols to keep as reference and shown number, sorted and without repeats, and the nets sorted by their
+    /// written name.
+    pub fn sorted_net_pins(&self, net_name: impl Fn(&str) -> String, keep: impl Fn(&Symbol) -> bool) -> Vec<(String, Vec<(String, String)>)> {
         let graph = &self.graph;
         let d = self.design;
         let mut all_nets = Vec::new();
@@ -109,9 +110,13 @@ impl<'a> Netlist<'a> {
                 let sheet = graph.subgraphs[sg].sheet;
                 for &item in &graph.subgraphs[sg].items {
                     let g = graph.item(item);
-                    if g.ty == ItemType::Pin {
+                    if g.ty != ItemType::Pin {
+                        continue;
+                    }
+                    let symbol = d.symbol(g.screen, g.index);
+                    if keep(symbol) {
                         let number = g.pin.as_ref().expect("a pin item has pin data").number.clone();
-                        sorted_items.push((d.symbol_ref(g.screen, d.symbol(g.screen, g.index), sheet, false), number));
+                        sorted_items.push((d.symbol_ref(g.screen, symbol, sheet, false), number));
                     }
                 }
             }

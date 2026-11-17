@@ -9,9 +9,10 @@ use regex::Regex;
 use crate::project::project_file::{NetClass, NetSettings};
 use crate::sch::connectivity::connection::{parse_bus_group, parse_bus_vector};
 use crate::sch::connectivity::graph::{ConnectionGraph, SgId, wx_cmp};
-use crate::sch::connectivity::items::{ItemId, ItemType};
+use crate::sch::connectivity::items::ItemId;
+use crate::sch::connectivity::rule_area::RuleArea;
 use crate::sch::field::FieldParent;
-use crate::sch::label::LabelKind;
+use crate::sch::label::{Label, LabelKind};
 use crate::sch::screen::SchItem;
 
 pub const DEFAULT: &str = "Default";
@@ -259,7 +260,7 @@ impl NetClasses {
 }
 
 /// `NET_SETTINGS::m_netClassLabelAssignments` after `CONNECTION_GRAPH::buildConnectionGraph` with `aUnconditional`.
-pub fn label_assignments(graph: &ConnectionGraph) -> BTreeMap<String, BTreeSet<String>> {
+pub fn label_assignments(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>]) -> BTreeMap<String, BTreeSet<String>> {
     let mut net_name_to_subgraphs: BTreeMap<String, Vec<SgId>> = BTreeMap::new();
     for &sg in &graph.driver_subgraphs {
         let conn = graph.subgraphs[sg].driver_connection.expect("a driver subgraph has a driver connection");
@@ -269,7 +270,10 @@ pub fn label_assignments(graph: &ConnectionGraph) -> BTreeMap<String, BTreeSet<S
     for (net_name, subgraphs) in &net_name_to_subgraphs {
         let netclasses: BTreeSet<String> = subgraphs
             .iter()
-            .flat_map(|&sg| graph.subgraphs[sg].items.iter().flat_map(move |&item| netclasses_for_driver(graph, item, graph.subgraphs[sg].sheet)))
+            .flat_map(|&sg| {
+                let sheet = graph.subgraphs[sg].sheet;
+                graph.subgraphs[sg].items.iter().flat_map(|&item| netclasses_for_driver(graph, rule_areas, item, sheet)).collect::<Vec<_>>()
+            })
             .collect();
         if netclasses.is_empty() {
             continue;
@@ -291,20 +295,24 @@ pub fn label_assignments(graph: &ConnectionGraph) -> BTreeMap<String, BTreeSet<S
     assignments
 }
 
-/// `CONNECTION_SUBGRAPH::GetNetclassesForDriver` without rule areas: the shown text of each `Netclass` field.
-fn netclasses_for_driver(graph: &ConnectionGraph, item: ItemId, sheet: usize) -> Vec<String> {
+/// `CONNECTION_SUBGRAPH::GetNetclassesForDriver`: the shown text of each `Netclass` field of the directive labels of
+/// the rule areas that hold the item, and of the item itself.
+fn netclasses_for_driver(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>], item: ItemId, sheet: usize) -> Vec<String> {
     let g = graph.item(item);
-    let ItemType::Label(kind) = g.ty else {
-        return Vec::new();
-    };
-    let SchItem::Label(label) = &graph.design.screen(g.screen).items[g.index] else {
-        panic!("item {} of screen {} is a label", g.index, g.screen);
-    };
-    let parent = if kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
-    label
-        .fields
+    let items = &graph.design.screen(g.screen).items;
+    let mut labels: Vec<&Label> = rule_areas[g.screen].iter().filter(|area| area.contains(g, items)).flat_map(|area| area.directives.iter().copied()).collect();
+    if g.is_label() {
+        let SchItem::Label(label) = &items[g.index] else {
+            panic!("item {} of screen {} is a label", g.index, g.screen);
+        };
+        labels.push(label);
+    }
+    labels
         .iter()
-        .filter(|field| field.canonical_name(parent) == "Netclass")
+        .flat_map(|label| {
+            let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
+            label.fields.iter().filter(move |field| field.canonical_name(parent) == "Netclass")
+        })
         .map(|field| graph.design.field_shown_text(&field.text.text, sheet))
         .filter(|text| !text.is_empty())
         .collect()

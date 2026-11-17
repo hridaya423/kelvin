@@ -1,4 +1,4 @@
-// Port of std::sort from the Microsoft C++ Standard Library <algorithm> (Apache-2.0 WITH LLVM-exception), which
+// Port of std::sort and std::stable_sort from the Microsoft C++ Standard Library <algorithm> (Apache-2.0 WITH LLVM-exception), which
 // the Windows build of KiCad 10.0.8 runs. Elements that compare equal keep the order this algorithm leaves them in.
 
 const ISORT_MAX: usize = 32;
@@ -7,6 +7,59 @@ const ISORT_MAX: usize = 32;
 pub fn sort_by<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     let len = v.len();
     sort_unchecked(v, 0, len, len as isize, &less);
+}
+
+/// `std::stable_sort( first, last, pred )`: an insertion sort up to 32 elements; else each half is merge-sorted from
+/// 32-element insertion-sorted chunks and the halves are merged. The final merge is a plain stable merge, where
+/// Microsoft's skips the sorted prefix and suffix first; the two differ only for a predicate that is not a strict
+/// weak order.
+pub fn stable_sort_by<T: Clone>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+    let len = v.len();
+    if len <= ISORT_MAX {
+        insertion_sort(v, 0, len, &less);
+        return;
+    }
+    let half_ceil = len - len / 2;
+    buffered_merge_sort(&mut v[..half_ceil], &less);
+    buffered_merge_sort(&mut v[half_ceil..], &less);
+    let merged = merge_move(&v[..half_ceil], &v[half_ceil..], &less);
+    v.clone_from_slice(&merged);
+}
+
+/// `_Buffered_merge_sort_unchecked`.
+fn buffered_merge_sort<T: Clone>(v: &mut [T], less: &impl Fn(&T, &T) -> bool) {
+    let len = v.len();
+    for start in (0..len).step_by(ISORT_MAX) {
+        insertion_sort(v, start, (start + ISORT_MAX).min(len), less);
+    }
+    let mut chunk = ISORT_MAX;
+    while chunk < len {
+        let mut merged = Vec::with_capacity(len);
+        for start in (0..len).step_by(2 * chunk) {
+            let (mid, end) = ((start + chunk).min(len), (start + 2 * chunk).min(len));
+            merged.extend(merge_move(&v[start..mid], &v[mid..end], less));
+        }
+        v.clone_from_slice(&merged);
+        chunk *= 2;
+    }
+}
+
+/// `_Merge_move`: a right element goes first only when it is less than the left one.
+fn merge_move<T: Clone>(left: &[T], right: &[T], less: &impl Fn(&T, &T) -> bool) -> Vec<T> {
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut i, mut j) = (0, 0);
+    while i < left.len() && j < right.len() {
+        if less(&right[j], &left[i]) {
+            out.push(right[j].clone());
+            j += 1;
+        } else {
+            out.push(left[i].clone());
+            i += 1;
+        }
+    }
+    out.extend_from_slice(&left[i..]);
+    out.extend_from_slice(&right[j..]);
+    out
 }
 
 fn sort_unchecked<T>(v: &mut [T], mut first: usize, mut last: usize, mut ideal: isize, less: &impl Fn(&T, &T) -> bool) {

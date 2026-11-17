@@ -3,7 +3,8 @@
 // common/title_block.cpp (TITLE_BLOCK::TextVarResolver) and common/project.cpp (PROJECT::TextVarResolver).
 
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars};
-use crate::sch::field::{Field, FieldId};
+use crate::sch::field::{Field, FieldId, FieldParent};
+use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::symbol::Symbol;
 
 use super::design::Design;
@@ -16,6 +17,19 @@ fn same_no_case(a: &str, b: &str) -> bool {
 
 fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
+}
+
+/// `LIB_SYMBOL::ResolveTextVar` for its fields and the simulation fields.
+fn resolve_lib_symbol_var(design: &Design, lib: &LibSymbol, token: &mut String, depth: i32) -> bool {
+    if let Some(field) = lib.fields.iter().find(|f| f.canonical_name(FieldParent::LibSymbol).to_uppercase() == *token || same_no_case(token, &f.display_name())) {
+        *token = design.lib_symbol_text(lib, &field.text.text, depth + 1);
+        return true;
+    }
+    if SIM_FIELDS.contains(&token.as_str()) {
+        token.clear();
+        return true;
+    }
+    false
 }
 
 impl<'a> Design<'a> {
@@ -53,6 +67,16 @@ impl<'a> Design<'a> {
             return text.to_string();
         }
         let resolver = |token: &mut String| self.resolve_symbol_var(screen, symbol, sheet, token, depth + 1);
+        let mut depth = depth;
+        resolve_text_vars(text, Some(&resolver), &mut depth)
+    }
+
+    /// `SCH_FIELD::GetShownText( false, 0 )` for a field of a library symbol.
+    pub fn lib_symbol_text(&self, lib: &LibSymbol, text: &str, depth: i32) -> String {
+        if !has_text_vars(text) {
+            return text.to_string();
+        }
+        let resolver = |token: &mut String| resolve_lib_symbol_var(self, lib, token, depth + 1);
         let mut depth = depth;
         resolve_text_vars(text, Some(&resolver), &mut depth)
     }

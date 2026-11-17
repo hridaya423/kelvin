@@ -34,7 +34,7 @@ impl Netlist<'_> {
     /// `NETLIST_EXPORTER_PADS::writeListOfNets`: the nets with two pins or more, six connections and a seventh per line.
     fn write_list_of_nets_pads(&self, out: &mut String) {
         out.push_str("*NET*\n");
-        for (net_name, pins) in self.sorted_net_pins(str::to_string) {
+        for (net_name, pins) in self.sorted_net_pins(str::to_string, |_| true) {
             let net_conns: Vec<String> =
                 pins.iter().filter(|(reference, _)| !reference.starts_with('#')).map(|(reference, pin)| format!("{reference}.{pin}")).collect();
             if net_conns.len() > 1 {

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_generator.cpp and the netlist job of
 // eeschema/eeschema_jobs_handler.cpp (JobExportNetlist).
 
+mod allegro;
 pub mod base;
 mod cadstar;
 mod orcadpcb2;
@@ -17,11 +18,12 @@ use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::connectivity::items::build_items;
 use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
+use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
 use crate::sch::symbol::Variant;
 
-use xml::{GNL_ALL, GNL_OPT_KICAD, XmlExporter};
+use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 
 /// `wxT( "Eeschema " ) + GetBuildVersion()`.
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
@@ -37,10 +39,21 @@ pub struct Netlist<'a> {
     pub date: String,
     lib_table: Option<LibraryTable>,
     net_classes: NetClasses,
+    /// The rule areas of each screen, as `SCH_RULE_AREA::UpdateRuleAreasInScreens` leaves them.
+    pub rule_areas: Vec<Vec<RuleArea<'a>>>,
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
 pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, String> {
+    with_netlist(file, |netlist| netlist.write(format))
+}
+
+/// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
+pub fn export_python_bom(file: &Path) -> Result<String, String> {
+    with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
+}
+
+fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, String>) -> Result<String, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
@@ -54,8 +67,7 @@ pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, Stri
             design.subpart_first_id = first;
         }
     }
-    let netlist = Netlist::new(&loaded, &design);
-    netlist.write(format)
+    write(&Netlist::new(&loaded, &design))
 }
 
 impl<'a> Netlist<'a> {
@@ -64,8 +76,9 @@ impl<'a> Netlist<'a> {
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded));
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
-        let net_classes = NetClasses::new(&net_settings, label_assignments(&graph));
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes }
+        let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
+        let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
@@ -75,6 +88,7 @@ impl<'a> Netlist<'a> {
             SchNetlistFormat::OrcadPcb2 => Ok(self.write_orcadpcb2()),
             SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
             SchNetlistFormat::Pads => Ok(self.write_pads()),
+            SchNetlistFormat::Allegro => Ok(self.write_allegro()),
             other => Err(format!("the {other:?} netlist format is not ported yet")),
         }
     }

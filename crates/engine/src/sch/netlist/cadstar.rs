@@ -31,7 +31,7 @@ impl Netlist<'_> {
     /// `NETLIST_EXPORTER_CADSTAR::writeListOfNets`. A net is written from its second pin on.
     fn write_list_of_nets_cadstar(&self, out: &mut String) {
         let mut init_net_desc_line = String::new();
-        for (net_name, pins) in self.sorted_net_pins(|name| format!("\"{name}\"")) {
+        for (net_name, pins) in self.sorted_net_pins(|name| format!("\"{name}\""), |_| true) {
             let mut print_ter = 0;
             for (reference, pin) in pins.iter().filter(|(reference, _)| !reference.starts_with('#')) {
                 match print_ter {

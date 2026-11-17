@@ -11,9 +11,12 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 - `xtask`: `roundtrip`, `oracle drc`, `oracle erc`.
 - KiCad 10.0.8 installed at `D:/KiCad`. KiCad source at tag 10.0.8 in `D:/kelvin/ref/kicad`.
 
+- Parity inventory merged: `docs/parity.md` lists 2,299 KiCad 10 features from source; 639 are not assigned to any stream yet.
+- `crates/cli/src/mcp.rs`: MCP stdio server plumbing with one end-to-end test.
+
 ## Running
 
-- Wave 1: ten streams, listed in `docs/handoff.md`.
+- Wave 1 streams, listed in `docs/handoff.md`. Six died at 00:15 from memory exhaustion; three are restarted, three wait for a free slot.
 - `cargo xtask oracle drc` and `oracle erc` are writing KiCad's expected results into `D:/kelvin/oracle`.
 
 ## Known gaps

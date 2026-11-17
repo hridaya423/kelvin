@@ -22,6 +22,19 @@ The user wants a full port of KiCad 10 to Rust, with a command core that agents 
 
 Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, and `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5" | "claude-sonnet-5-5", "options": {"effort": ...}}`. Use Opus 5.5 at `xhigh` for the hardest ports and for design. Copy the brief style of the wave 1 briefs: read `AGENTS.md` first, stream name, build directory, owned paths, KiCad source list, gate, finish rules.
 
+## Capacity limit of this machine
+
+At 00:15 on 2026-11-17 the machine reached its memory commit limit (141 GB) and six streams died with exit code 3221226505. The cause: thirteen streams, plus workloads that are not ours and must not be touched: a `text-to-cad` engine daemon with 35 Python workers (31 GB), a WSL virtual machine (31 GB), a QEMU machine (7 GB), and jobs of the user's `perry-desktop` project. The page file is on drive C, which has 0.2 GB free, so the limit cannot rise without the user.
+
+Rules since then:
+
+- Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is below 128 GB of 141 GB. Start streams one at a time, two minutes apart.
+- Keep at most nine streams alive. Every brief includes the memory rules from `AGENTS.md`.
+- A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
+- Never stop a process that is not ours.
+
+Stream state at 00:40: alive: sch-io, clipper, project-io, font, shell, gerber; restarted: pcb-io, shapes, canvas; dead and waiting for a free slot: libeval (far along: four commits), calc, specctra; finished and merged: parity (`docs/parity.md`, 2,299 features).
+
 ## Roadmap
 
 A stream starts when the streams it needs are merged.

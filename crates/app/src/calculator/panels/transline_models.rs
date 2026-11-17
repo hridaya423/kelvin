@@ -7,7 +7,7 @@ use crate::calculator::units::Units;
 
 const ER: FieldSpec = FieldSpec::input("\u{3b5}r:", "Substrate relative permittivity (dielectric constant)", Units::Fixed, "4.5");
 const TAND: FieldSpec = FieldSpec::input("tan \u{3b4}:", "Dielectric loss (dissipation factor)", Units::Fixed, "0.02");
-const RHO: FieldSpec = FieldSpec::input("\u{3c1}:", "Electrical resistivity or specific electrical resistance of conductor (ohm*meter)", Units::Fixed, "1.72e-08").suffix("\u{3a9} \u{2219} m");
+const RHO: FieldSpec = FieldSpec::input("\u{3c1}:", "Electrical resistivity or specific electrical resistance of conductor (ohm*meter)", Units::Fixed, "1.72e-08").suffix("\u{3a9}\u{b7}m");
 const FREQUENCY: FieldSpec = FieldSpec::input("Frequency:", "Frequency of the input signal", Units::Frequency, "1");
 const ER_FM: Fm = fm("Er", "epsilon_r").check(Check::NonPositive);
 const TAND_FM: Fm = fm("TanD", "tan_delta").check(Check::Negative);

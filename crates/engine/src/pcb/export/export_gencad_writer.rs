@@ -276,8 +276,9 @@ fn via_sort(board: &Board, a: &Via, b: &Via) -> bool {
     if via_width(a) != via_width(b) {
         return via_width(a) < via_width(b);
     }
-    if a.drill_value() != b.drill_value() {
-        return a.drill_value() < b.drill_value();
+    let (drill_a, drill_b) = (a.drill_value(&board.legacy, board.net_name(a.net)), b.drill_value(&board.legacy, board.net_name(b.net)));
+    if drill_a != drill_b {
+        return drill_a < drill_b;
     }
     let (set_a, set_b) = (via_layer_set(board, a), via_layer_set(board, b));
     if set_a != set_b {
@@ -461,13 +462,14 @@ impl GencadExporter<'_> {
             }
         }
         for via in &unique {
+            let drill = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
             let _ = write!(
                 self.out,
                 "PAD V{}.{}.{} ROUND {}\nCIRCLE 0 0 {}\n",
                 via_width(via),
-                via.drill_value(),
+                drill,
                 fmt_mask(via_layer_set(self.board, via).and(master_layermask)),
-                scaled(via.drill_value()),
+                scaled(drill),
                 d(via_width(via) as f64 / (SCALE_FACTOR * 2.0))
             );
         }
@@ -489,8 +491,9 @@ impl GencadExporter<'_> {
         self.out += "\n$ENDPADS\n\n$PADSTACKS\n";
         for via in &unique {
             let mask = via_layer_set(self.board, via).and(master_layermask);
-            let name = format!("{}.{}.{}", via_width(via), via.drill_value(), fmt_mask(mask));
-            let _ = writeln!(self.out, "PADSTACK VIA{name} {}", scaled(via.drill_value()));
+            let drill = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
+            let name = format!("{}.{}.{}", via_width(via), drill, fmt_mask(mask));
+            let _ = writeln!(self.out, "PADSTACK VIA{name} {}", scaled(drill));
             for layer in mask.seq_of(&gc_seq) {
                 let _ = writeln!(self.out, "PAD V{name} {} 0 0", gencad_layer_name(cu_count, layer));
             }
@@ -812,14 +815,15 @@ impl GencadExporter<'_> {
                 }
                 BoardTrack::Via(via) => {
                     let vset = via_layer_set(self.board, via).and(master_layermask);
+                    let drill = via.drill_value(&self.board.legacy, self.board.net_name(via.net));
                     let line = format!(
                         "VIA VIA{}.{}.{} {} {} ALL {} via{vianum}\n",
                         via_width(via),
-                        via.drill_value(),
+                        drill,
                         fmt_mask(vset),
                         self.map_x_to(via.pos.x),
                         self.map_y_to(via.pos.y),
-                        scaled(via.drill_value())
+                        scaled(drill)
                     );
                     vianum += 1;
                     self.out += &line;

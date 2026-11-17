@@ -1,10 +1,10 @@
-use rune::{Color, Cursor, El, Icon, el, icon, row, spacer, text};
+use rune::{Cursor, El, LiveText, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::chrome::{caps, pill, swap};
+use super::chrome::{caps, pill};
 use super::keymap::Action;
-use super::model::{Severity, length};
-use super::{State, View, checks, icons};
+use super::model::length;
+use super::{State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const SEGMENTS: [(View, &str, f32, Action); 2] = [(View::Board, "Board", 64.0, Action::ViewBoard), (View::Schematic, "Schematic", 88.0, Action::ViewSchematic)];
@@ -43,7 +43,7 @@ pub fn identity(s: &State) -> El {
         .pr(4.0)
         .gap(10.0)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
-        .child(text(s.doc.project.clone()).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
         .children(s.doc.dirty.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
@@ -68,87 +68,48 @@ pub fn search_trigger(s: &State) -> El {
         .child(caps(c, &s.keymap.caps(Action::Palette)))
 }
 
-struct Tool {
-    action: Action,
-    name: &'static str,
-    glyph: &'static Icon,
-}
-
-fn tools(view: View) -> [Tool; 4] {
-    let t = |action, name, glyph| Tool { action, name, glyph };
-    match view {
-        View::Board => [
-            t(Action::Select, "Select", &icons::SELECT),
-            t(Action::Route, "Route", &icons::ROUTE),
-            t(Action::PlaceFootprint, "Place footprint", &icons::PLACE),
-            t(Action::Measure, "Measure", &icons::MEASURE),
-        ],
-        View::Schematic => [
-            t(Action::Select, "Select", &icons::SELECT),
-            t(Action::DrawWire, "Wire", &icons::WIRE),
-            t(Action::PlaceSymbol, "Place symbol", &icons::SYMBOL),
-            t(Action::PlaceLabel, "Label", &icons::LABEL),
-        ],
-    }
-}
-
-pub fn tool_strip(s: &State) -> El {
-    let c = &s.theme.c;
-    let board = tools(View::Board);
-    let sheet = tools(View::Schematic);
-    let schematic = s.ui.view == View::Schematic;
-    let cells = board.iter().zip(sheet.iter()).enumerate().map(|(i, (b, sc))| {
-        let tool = if schematic { sc } else { b };
-        let active = s.ui.tool == tool.action;
-        let ink = if active { c.ink } else { c.ink_muted };
-        let action = tool.action;
-        el().key(format!("tool{i}"))
-            .size(space::CONTROL, space::CONTROL)
-            .center()
-            .radius(radius::ROW)
-            .fill(if active { c.active } else { Color::TRANSPARENT })
-            .hover(c.hover)
-            .press(c.active)
-            .cursor(Cursor::Pointer)
-            .motion(motion::FAST)
-            .help(tool.name)
-            .help_keys(s.keymap.caps(action))
-            .on_press(move |s: &mut State| s.run(action))
-            .child(if std::ptr::eq(b.glyph, sc.glyph) { icon(b.glyph, 16.0).color(ink) } else { swap(b.glyph, sc.glyph, schematic, 16.0, ink) })
-    });
-    pill(c).key("tools").h(space::CONTROL + 8.0).padding(4.0).gap(2.0).children(cells)
-}
-
 fn field(label: &str, value: String, c: &Colors) -> El {
     row().gap(6.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::FIGURE).color(c.ink))
 }
 
+fn live(label: &str, sizing: &str, value: &LiveText, c: &Colors) -> El {
+    row().gap(6.0)
+        .items_center()
+        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted))
+        .child(text(sizing.to_owned()).live_text(value).font(ty::FIGURE).color(c.ink))
+}
+
 pub fn status(s: &State) -> El {
     let c = &s.theme.c;
-    let cur = &s.doc.cursor;
-    let fmt = |nm: i32| length(nm, cur.units).0;
-    let unit = length(0, cur.units).1;
+    let (grid, unit) = length(s.grid(), s.doc.cursor.units);
+    let board = s.ui.view == View::Board && !s.doc.layers.is_empty();
     let active = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
-    let zoom = (s.ui.zoom as f32 / 1000.0 / (96.0 / 25.4) * 100.0).round();
-    let count = |n: usize, severity: Severity| row().gap(6.0).items_center().child(checks::severity_mark(severity, c)).child(text(n.to_string()).font(ty::FIGURE).color(c.ink));
+    let drawn = match s.ui.view {
+        View::Board => s.board_drawn(),
+        View::Schematic => s.sheets.is_some(),
+    };
     let left = row()
         .gap(20.0)
         .items_center()
-        .child(row().gap(12.0).child(field("X", fmt(cur.pos.x), c)).child(field("Y", fmt(cur.pos.y), c)).child(text(unit).font(ty::LABEL).color(c.ink_muted)))
-        .child(field("Grid", fmt(cur.grid), c))
-        .child(field("Zoom", format!("{zoom}%"), c))
-        .children((s.ui.view == View::Board).then(|| {
+        .child(field("Grid", format!("{grid} {unit}"), c))
+        .children(drawn.then(|| live("Zoom", "00000%", &s.zoom, c)))
+        .children(board.then(|| {
             row().gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(3.0).fill(s.ui.layer_colors.color(s.doc.active_layer)))
+                .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink))
-        }));
+        }))
+        .children(drawn.then(|| text("X 00000.000  Y 00000.000  mil").live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));
+    let sheet = match (s.ui.view, &s.sheets) {
+        (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
+        _ => None,
+    };
     let right = row()
         .gap(20.0)
         .items_center()
-        .child(row().gap(12.0).child(count(s.doc.errors(), Severity::Error)).child(count(s.doc.warnings(), Severity::Warning)))
+        .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
-        .child(text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted));
+        .children(s.engine.is_some().then(|| text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")
         .h(space::STATUS_H)
         .px(space::EDGE)
@@ -159,3 +120,4 @@ pub fn status(s: &State) -> El {
         .child(spacer())
         .child(right)
 }
+

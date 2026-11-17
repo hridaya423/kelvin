@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp (LoadBoard and the board sections).
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -38,6 +40,19 @@ const DEFAULT_UVIA_DRILL: i32 = 100_000;
 const ZONE_BORDER_HATCH_DIST: i32 = 500_000;
 const ZONE_BORDER_HATCH_MIN: i32 = 100_000;
 const ZONE_BORDER_HATCH_MAX: i32 = 2_000_000;
+
+/// `PCB_IO_KICAD_LEGACY::CanReadBoard`: a `.brd` file whose first line gives a legacy board version.
+pub fn can_read_board(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("brd"))
+        && fs::read(path).is_ok_and(|bytes| get_version(&mut LineReader::new(&bytes), "").is_ok())
+}
+
+/// `PCB_IO_KICAD_LEGACY::LoadBoard` on a file.
+pub fn load_board_file(path: &Path) -> Result<Board, String> {
+    let source = path.display().to_string();
+    let bytes = fs::read(path).map_err(|_| format!("Unable to open file '{source}'"))?;
+    load_board(&source, &bytes).map_err(|error| error.0)
+}
 
 /// `PCB_IO_KICAD_LEGACY::LoadBoard`. `source` names the file in messages.
 pub fn load_board(source: &str, bytes: &[u8]) -> Result<Board, IoError> {

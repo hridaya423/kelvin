@@ -110,7 +110,7 @@ impl ScreenTree {
     }
 
     /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order and
-    /// links the library symbols; `LoadSchematic` links them again and updates the references of every sheet while the
+    /// links the library symbols (the legacy reader, which leaves the version 0, does not); `LoadSchematic` links them again and updates the references of every sheet while the
     /// root is the current sheet.
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let screen = ctx.screen();
@@ -126,7 +126,10 @@ impl ScreenTree {
                 _ => tree.insert(index, item, false, ctx),
             }
         }
-        tree.update_local_lib_symbol_links(screen, ctx);
+        let legacy_file = screen.version == 0;
+        if !legacy_file {
+            tree.update_local_lib_symbol_links(screen, ctx);
+        }
         tree.update_local_lib_symbol_links(screen, ctx);
         let root = ctx.with_sheet(0);
         for sheet in 0..ctx.schematic.hierarchy.len() {

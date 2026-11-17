@@ -439,7 +439,7 @@ fn read_constraints(file: &ProjectFile, board: Option<&Board>) -> Value {
 
 fn constraints_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let fields = CONSTRAINTS.iter().flat_map(|group| group.fields);
-    for field in fields.clone() {
+    for field in fields.clone().filter(|field| field.kind == ConstraintKind::Length) {
         if let (Some(range), Some(value)) = (field.range, args.opt_int(constraint_arg(field.key))) {
             check_range(field.label, value, range, EdaUnits::Mm).map_err(CommandError::Refused)?;
         }

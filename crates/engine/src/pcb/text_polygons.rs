@@ -205,6 +205,38 @@ pub fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
     ki_round(thickness as f64 / 2.0).max(ki_round(size.y as f64 / 9.0))
 }
 
+/// `PCB_TEXT::TransformTextToPolySet`: the rendered strokes, or the knockout box around them.
+pub fn transform_text_to_poly_set(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    text: &Text,
+    buffer: &mut ShapePolySet,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) {
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    let mut text_shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
+    text_shape.simplify();
+    if text.knockout {
+        let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
+        let mut final_poly = ShapePolySet::new();
+        build_bounding_hull(&mut final_poly, &text_shape, margin + clearance, rotation, text.base.pos);
+        final_poly.boolean_subtract(&text_shape);
+        buffer.append_set(&final_poly);
+    } else {
+        let mut clearance = clearance;
+        if clearance > 0 || error_loc == ErrorLoc::Outside {
+            if error_loc == ErrorLoc::Outside {
+                clearance += max_error;
+            }
+            text_shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+        }
+        buffer.append_set(&text_shape);
+    }
+}
+
 /// `PCB_TEXT::TransformShapeToPolygon`: the rotated bounding box of the rendered text.
 pub fn text_to_polygon(
     board: &Board,

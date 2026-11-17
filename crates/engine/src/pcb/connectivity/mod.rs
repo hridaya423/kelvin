@@ -27,7 +27,7 @@ use algo::{ClusterSearchMode, ConnectivityAlgo, IsolatedIslands};
 use items::ItemId;
 use ratsnest::RnNet;
 
-/// A missing connection as `RunOnUnconnectedEdges` reports it: the parents of the edge's two anchors, and the anchors' positions.
+/// A ratsnest edge (`CN_EDGE`) whose two anchors are clean: the parents of the anchors, and the anchors' positions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnconnectedEdge {
     pub net: i32,
@@ -38,11 +38,20 @@ pub struct UnconnectedEdge {
     pub visible: bool,
 }
 
+/// `RN_DYNAMIC_LINE`: a ratsnest line drawn while items move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RnDynamicLine {
+    pub net_code: i32,
+    pub a: V2,
+    pub b: V2,
+}
+
 /// `CONNECTIVITY_DATA`.
 #[derive(Default)]
 pub struct ConnectivityData {
     pub algo: ConnectivityAlgo,
     nets: Vec<RnNet>,
+    dynamic_ratsnest: Vec<RnDynamicLine>,
 }
 
 /// `BOARD::BuildConnectivity`, which kicad-cli runs after it loads a board. Net propagation changes the nets of tracks and vias in `board`.
@@ -67,6 +76,77 @@ impl ConnectivityData {
         data.algo.build(board);
         data.internal_recalculate_ratsnest(board);
         data
+    }
+
+    /// `CONNECTIVITY_DATA::Build( aGlobalConnectivity, aLocalItems )` with `CN_CONNECTIVITY_ALGO::LocalBuild`, for the items
+    /// that move. A footprint is passed as its pads. KiCad's local data also cleans the global data's invalid references;
+    /// here every query of the global data does that itself.
+    pub fn local_build(board: &mut Board, local_items: &[ItemRef]) -> ConnectivityData {
+        let mut data = ConnectivityData::default();
+        for &item in local_items.iter().filter(|i| !matches!(i, ItemRef::Zone(_))) {
+            data.algo.add(board, item);
+        }
+        data.internal_recalculate_ratsnest(board);
+        data
+    }
+
+    /// `CONNECTIVITY_DATA::Move`.
+    pub fn move_by(&mut self, delta: V2) {
+        for anchor in &mut self.algo.list.anchors {
+            anchor.pos = anchor.pos + delta;
+        }
+    }
+
+    /// `CONNECTIVITY_DATA::BlockRatsnestItems`. A footprint is passed as its pads.
+    pub fn block_ratsnest_items(&mut self, items: &[ItemRef]) {
+        let list = &self.algo.list;
+        let anchors: Vec<usize> =
+            items.iter().flat_map(|&i| self.algo.item_entry(i)).flat_map(|&c| list.items[c].anchors().iter().copied()).collect();
+        for anchor in anchors {
+            self.algo.list.anchors[anchor].noline = true;
+        }
+    }
+
+    /// `CONNECTIVITY_DATA::ComputeLocalRatsnest`: the nearest pair between each net of the board and of the moving items in
+    /// `dynamic`, then the ratsnest among the moving items, shifted by `internal_offset`. KiCad collects the first part on
+    /// a thread pool, in no fixed net order; here the nets come in order.
+    pub fn compute_local_ratsnest(&mut self, board: &Board, items: &[ItemRef], dynamic: &ConnectivityData, internal_offset: V2) {
+        self.dynamic_ratsnest.clear();
+        for nc in 1..self.nets.len().min(dynamic.nets.len()) {
+            let (dynamic_net, static_net) = (&dynamic.nets[nc], &self.nets[nc]);
+            if dynamic_net.node_count() != 0 && dynamic_net.node_count() != static_net.node_count() {
+                if let Some((a, b)) = static_net.nearest_bicolored_pair(&self.algo.list, dynamic_net, &dynamic.algo.list) {
+                    self.dynamic_ratsnest.push(RnDynamicLine { net_code: nc as i32, a, b });
+                }
+            }
+        }
+        for edge in self.ratsnest_for_items(board, items) {
+            let (a, b) = (board.item_position(edge.source) + internal_offset, board.item_position(edge.target) + internal_offset);
+            self.dynamic_ratsnest.push(RnDynamicLine { net_code: 0, a, b });
+        }
+    }
+
+    /// `CONNECTIVITY_DATA::ClearLocalRatsnest`.
+    pub fn clear_local_ratsnest(&mut self) {
+        for anchor in &mut self.algo.list.anchors {
+            anchor.noline = false;
+        }
+        self.hide_local_ratsnest();
+    }
+
+    /// `CONNECTIVITY_DATA::HideLocalRatsnest`.
+    pub fn hide_local_ratsnest(&mut self) {
+        self.dynamic_ratsnest.clear();
+    }
+
+    /// `CONNECTIVITY_DATA::GetLocalRatsnest`.
+    pub fn local_ratsnest(&self) -> &[RnDynamicLine] {
+        &self.dynamic_ratsnest
+    }
+
+    /// `CONNECTIVITY_DATA::MarkItemNetAsDirty`. A footprint is passed as its pads.
+    pub fn mark_item_net_as_dirty(&mut self, board: &Board, item: ItemRef) {
+        self.algo.mark_net_as_dirty(board.item_net(item));
     }
 
     /// `CONNECTIVITY_DATA::Add`.
@@ -179,9 +259,36 @@ impl ConnectivityData {
 
     /// `CONNECTIVITY_DATA::RunOnUnconnectedEdges`, collected in its order. Edges with a dirty end are skipped, as DRC skips them.
     pub fn unconnected_edges(&mut self) -> Vec<UnconnectedEdge> {
+        self.clean_edges(0..self.nets.len() as i32)
+    }
+
+    /// `CONNECTIVITY_DATA::GetRatsnestForItems`: the edges whose two ends belong to `items`.
+    pub fn ratsnest_for_items(&mut self, board: &Board, items: &[ItemRef]) -> Vec<UnconnectedEdge> {
+        let set: BTreeSet<ItemRef> = items.iter().copied().collect();
+        let nets: BTreeSet<i32> = items.iter().map(|&i| board.item_net(i)).collect();
+        self.clean_edges(nets).into_iter().filter(|e| set.contains(&e.source) && set.contains(&e.target)).collect()
+    }
+
+    /// `CONNECTIVITY_DATA::GetRatsnestForPad`.
+    pub fn ratsnest_for_pad(&mut self, board: &Board, pad: ItemRef) -> Vec<UnconnectedEdge> {
+        self.clean_edges([board.item_net(pad)]).into_iter().filter(|e| e.source == pad || e.target == pad).collect()
+    }
+
+    /// `CONNECTIVITY_DATA::GetRatsnestForComponent`. KiCad's `aSkipInternalConnections` has no effect: an edge between two
+    /// pads of the footprint passes its second test. The argument is left out.
+    pub fn ratsnest_for_component(&mut self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
+        let pads: BTreeSet<ItemRef> =
+            (0..board.footprints[footprint].pads.len()).map(|p| ItemRef::Pad { footprint: footprint as u32, pad: p as u32 }).collect();
+        let nets: BTreeSet<i32> = pads.iter().map(|&p| board.item_net(p)).collect();
+        self.clean_edges(nets).into_iter().filter(|e| pads.contains(&e.source) || pads.contains(&e.target)).collect()
+    }
+
+    /// The edges of `nets` whose ends are both clean, in `GetEdges` order.
+    fn clean_edges(&mut self, nets: impl IntoIterator<Item = i32>) -> Vec<UnconnectedEdge> {
         let list = &self.algo.list;
         let mut result = Vec::new();
-        for (code, net) in self.nets.iter_mut().enumerate() {
+        for code in nets {
+            let Some(net) = usize::try_from(code).ok().and_then(|c| self.nets.get_mut(c)) else { continue };
             let edges = net.edges(list).to_vec();
             for edge in edges {
                 let (Some(source), Some(target)) = (edge.source, edge.target) else { continue };
@@ -191,7 +298,7 @@ impl ConnectivityData {
                 let (a, b) = (net.anchor(source, list), net.anchor(target, list));
                 let parent = |item: Option<ItemId>| list.items[item.expect("a clean anchor has an item")].parent;
                 result.push(UnconnectedEdge {
-                    net: code as i32,
+                    net: code,
                     source: parent(a.item),
                     target: parent(b.item),
                     source_pos: a.pos,
@@ -279,6 +386,32 @@ impl ConnectivityData {
         let set: BTreeSet<ItemRef> =
             self.connected_of(item).filter(|&c| items[c].valid() && items[c].kicad_type == PCB_PAD_T).map(|c| items[c].parent).collect();
         set.into_iter().collect()
+    }
+
+    /// `CONNECTIVITY_DATA::GetConnectedPadsAndVias`: the pads and the vias, with repeats, in the order of the connections.
+    pub fn connected_pads_and_vias(&self, item: ItemRef) -> (Vec<ItemRef>, Vec<ItemRef>) {
+        let items = &self.algo.list.items;
+        let (mut pads, mut vias) = (Vec::new(), Vec::new());
+        for c in self.connected_of(item).filter(|&c| items[c].valid()) {
+            match items[c].kicad_type {
+                PCB_PAD_T => pads.push(items[c].parent),
+                PCB_VIA_T => vias.push(items[c].parent),
+                _ => {}
+            }
+        }
+        (pads, vias)
+    }
+
+    /// `CONNECTIVITY_DATA::GetZoneIslandConnections`: for each island of the zone on `layer`, the items it connects to.
+    pub fn zone_island_connections(&self, zone: ItemRef, layer: PcbLayerId) -> Vec<BTreeSet<ItemRef>> {
+        let items = &self.algo.list.items;
+        self.algo
+            .item_entry(zone)
+            .iter()
+            .map(|&c| &items[c])
+            .filter(|island| island.zone.is_some() && island.valid() && island.board_layer() == layer)
+            .map(|island| island.connected_items().iter().filter(|&&o| items[o].valid()).map(|&o| items[o].parent).collect())
+            .collect()
     }
 
     /// `CONNECTIVITY_DATA::FillIsolatedIslandsMap` with connectivity already rebuilt.

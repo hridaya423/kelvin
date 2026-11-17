@@ -352,16 +352,16 @@ impl RnNet {
         &self.rn_edges
     }
 
-    /// `RN_NET::NearestBicoloredPair`.
-    pub fn nearest_bicolored_pair(&self, other: &RnNet, list: &CnList) -> Option<(V2, V2)> {
+    /// `RN_NET::NearestBicoloredPair`. `list` holds this net's anchors and `other_list` those of `other`.
+    pub fn nearest_bicolored_pair(&self, list: &CnList, other: &RnNet, other_list: &CnList) -> Option<(V2, V2)> {
         let mut best: Option<(V2, V2)> = None;
         let mut dist_max_sq = i64::MAX;
         let pos = |n: AnchorId| list.anchors[n].pos;
         for &node_a in &other.nodes {
-            if list.anchors[node_a].noline {
+            if other_list.anchors[node_a].noline {
                 continue;
             }
-            let pa = pos(node_a);
+            let pa = other_list.anchors[node_a].pos;
             let start = self.nodes.partition_point(|&n| (pos(n).x, pos(n).y) < (pa.x, pa.y));
             let verify = |node_b: AnchorId, best: &mut Option<(V2, V2)>, dist_max_sq: &mut i64| -> bool {
                 if list.anchors[node_b].noline {

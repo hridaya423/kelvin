@@ -204,6 +204,38 @@ impl<T: ParamValue> ParamValue for BTreeMap<String, T> {
     }
 }
 
+/// `wxPoint` as `{"x", "y"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// `wxSize` as `{"width", "height"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
+}
+
+impl ParamValue for Point {
+    fn from_json(json: &Value) -> Option<Point> {
+        Some(Point { x: i32::from_json(json.get("x")?)?, y: i32::from_json(json.get("y")?)? })
+    }
+    fn to_json(&self) -> Value {
+        serde_json::json!({ "x": self.x, "y": self.y })
+    }
+}
+
+impl ParamValue for Size {
+    fn from_json(json: &Value) -> Option<Size> {
+        Some(Size { width: i32::from_json(json.get("width")?)?, height: i32::from_json(json.get("height")?)? })
+    }
+    fn to_json(&self) -> Value {
+        serde_json::json!({ "width": self.width, "height": self.height })
+    }
+}
+
 pub trait Spec {
     type Value;
 
@@ -518,12 +550,22 @@ pub struct Lambda<T: Clone> {
     default: T,
     get: fn(&T) -> Value,
     set: fn(&Value) -> T,
+    clear_unknown_keys: bool,
 }
 
 impl<T: Clone> Lambda<T> {
     pub fn new(path: &'static str, default: T, get: fn(&T) -> Value, set: fn(&Value) -> T) -> Lambda<T> {
-        Lambda { path, default, get, set }
+        Lambda { path, default, get, set, clear_unknown_keys: false }
     }
+
+    pub fn clear_unknown_keys(mut self) -> Lambda<T> {
+        self.clear_unknown_keys = true;
+        self
+    }
+}
+
+pub fn lambda_json(path: &'static str, default: Value) -> Lambda<Value> {
+    Lambda::new(path, default, Value::clone, |json| json.clone())
 }
 
 impl<T: Clone> Spec for Lambda<T> {
@@ -531,6 +573,10 @@ impl<T: Clone> Spec for Lambda<T> {
 
     fn path(&self) -> &str {
         self.path
+    }
+
+    fn clear_unknown_keys(&self) -> bool {
+        self.clear_unknown_keys
     }
 
     fn default_value(&self) -> T {

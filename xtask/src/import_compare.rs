@@ -5,6 +5,10 @@
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
 //! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF.
+//! Group members are uuids, so only their count is compared. A render cache is compared by its text and angle: its
+//! glyph points come from the font engine, which the `font-hinting` stream compares.
+//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`); one that `kicad-cli` reaches only by
+//! detection runs with `--format auto`.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -26,10 +30,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         eprintln!("usage: cargo xtask import-compare <format> [filter]");
         return ExitCode::FAILURE;
     };
-    let Some(plugin) = PLUGINS.iter().find(|p| p.name.eq_ignore_ascii_case(format)) else {
+    let Some(plugin) = PLUGINS.iter().find(|p| slug(p.name) == slug(format)) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
+    let format = &slug(plugin.name);
+    let cli_format = plugin.format.json_value().as_str().expect("a format has a name").to_string();
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
@@ -43,12 +49,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
-        if !OUTPUTS.iter().all(|name| oracle.join(name).exists()) && !run_kicad(format, path, &oracle, &root.join("work")) {
+        if !OUTPUTS.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, path, &oracle, &root.join("work")) {
             failed.push(format!("{shown}: kicad-cli did not finish"));
             continue;
         }
         let ours = root.join("kelvin").join(relative);
-        run_kelvin(format, path, &ours, &root.join("work-kelvin"));
+        run_kelvin(&cli_format, path, &ours, &root.join("work-kelvin"));
         let differences = differences(&oracle, &ours, &root.join("diff").join(relative));
         if differences.is_empty() {
             equal += 1;
@@ -61,6 +67,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("FAIL {failure}");
     }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// A plugin name as a command argument and a directory name: its letters and digits, in lower case.
+fn slug(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
@@ -267,6 +278,10 @@ fn canonical(node: &Node) -> String {
         Node::Atom(atom) if atom.quoted => format!("\"{}\"", atom.raw),
         Node::Atom(atom) => atom.raw.to_string(),
         Node::List(list) if matches!(list.name(), "uuid" | "tstamp") => format!("({} *)", list.name()),
+        Node::List(list) if list.name() == "members" => format!("(members{})", " *".repeat(list.args().len())),
+        Node::List(list) if list.name() == "render_cache" => {
+            format!("(render_cache {})", list.args().iter().take(2).map(canonical).collect::<Vec<_>>().join(" "))
+        }
         Node::List(list) => {
             let mut items: Vec<String> = list.args().iter().map(canonical).collect();
             if list.name() == "footprint" {

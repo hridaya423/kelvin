@@ -13,10 +13,11 @@ use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, 
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::eagle;
+use super::super::{eagle, easyeda};
 
 /// A `PCB_IO` plugin that reads a foreign board.
 pub struct ImportPlugin {
+    /// The `--format` that selects the plugin; `Auto` for a plugin that `kicad-cli` reaches only by detection.
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
@@ -27,12 +28,20 @@ pub struct ImportPlugin {
 /// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
 const FILE_TYPE_NONE: i32 = 18;
 
-pub const PLUGINS: &[ImportPlugin] = &[ImportPlugin {
-    format: ImportFormat::Eagle,
-    name: "Eagle",
-    can_read_board: eagle::pcb_io_eagle::can_read_board,
-    load_board: eagle::pcb_io_eagle::load_board,
-}];
+pub const PLUGINS: &[ImportPlugin] = &[
+    ImportPlugin {
+        format: ImportFormat::Eagle,
+        name: "Eagle",
+        can_read_board: eagle::pcb_io_eagle::can_read_board,
+        load_board: eagle::pcb_io_eagle::load_board,
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "EasyEDA / JLCEDA Std",
+        can_read_board: easyeda::pcb::can_read_board,
+        load_board: |path| easyeda::pcb::load_board(path).map_err(|error| error.0),
+    },
+];
 
 /// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {

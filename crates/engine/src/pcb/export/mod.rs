@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod pad_compare;
 pub mod place_file_exporter;
 pub mod plotter_gerber;
+pub mod vrml;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

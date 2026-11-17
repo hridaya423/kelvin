@@ -432,9 +432,6 @@ pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
         }
         if let SchItem::Symbol(symbol) = item {
             let bbox = bbox::item_bbox(item, true, ctx);
-            if std::env::var_os("KELVIN_DEBUG_BBOX").is_some() {
-                eprintln!("{} {:?} {:?}", ctx.symbol_ref(symbol, true), bbox, tree.overlapping_symbols(&bbox));
-            }
             if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
                 overlapping.push(symbol);
             }

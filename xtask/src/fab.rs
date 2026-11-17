@@ -9,6 +9,7 @@ use kelvin_engine::gerber;
 mod compare;
 mod mutate;
 mod pbm;
+mod render;
 
 pub fn run(command: &str, args: &[&str]) -> ExitCode {
     match (command, args) {
@@ -17,6 +18,7 @@ pub fn run(command: &str, args: &[&str]) -> ExitCode {
         ("fab-compare", _) => compare::run(args),
         ("fab-mutate", _) => mutate::run(args),
         ("fab-vs-pbm", _) => pbm::run(args),
+        ("fab-render", _) => render::run(args),
         _ => {
             eprintln!("usage: cargo xtask fab-oracle | fab-parse <dir>... | fab-compare <dir-a> <dir-b> [options] | fab-mutate <src> <dst> pad|track|drill");
             ExitCode::FAILURE

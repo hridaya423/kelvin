@@ -61,6 +61,7 @@ pub struct Dimension {
 
 const TEXT_POSITION_OUTSIDE: i32 = 0;
 const TEXT_POSITION_INLINE: i32 = 1;
+const TEXT_POSITION_MANUAL: i32 = 2;
 
 impl Dimension {
     pub fn new(kind: DimensionKind) -> Dimension {
@@ -142,6 +143,17 @@ impl Dimension {
             3 => (self.auto_units, self.units) = (true, DimUnits::Mm),
             _ => {}
         }
+    }
+
+    /// `PCB_DIM_ALIGNED::UpdateHeight`, without its `Update()`: the parser calls `update` once, after the last token.
+    fn update_height(&mut self, crossbar_start: V2, crossbar_end: V2) {
+        let DimensionKind::Aligned { height, .. } = &mut self.kind else {
+            return;
+        };
+        let (hx, hy) = ((crossbar_start.x - self.start.x) as f64, (crossbar_start.y - self.start.y) as f64);
+        let (cx, cy) = ((crossbar_end.x - crossbar_start.x) as f64, (crossbar_end.y - crossbar_start.y) as f64);
+        let norm = euclidean_norm(hx, hy);
+        *height = (if hx * cy - hy * cx > 0.0 { -norm } else { norm }) as i32;
     }
 
     /// `Update`: `updateGeometry` of the dimension's kind, for the parts that decide the text.
@@ -322,6 +334,22 @@ impl Dimension {
     }
 }
 
+/// `EDA_UNIT_UTILS::FetchUnitsFromString`, for the units a dimension holds. KiCad's `if( cm )` starts a second
+/// `if`/`else` chain, so "mm" and "um" end in its `return false`: the units are set and the result is "not found".
+/// A designator that names a unit outside `DimUnits` is returned as the error.
+fn fetch_units_from_string(text: &str) -> std::result::Result<(DimUnits, bool), String> {
+    let stripped = text.trim_matches(|c: char| c.is_ascii_whitespace());
+    let rest = stripped.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'));
+    let unit: String = rest.trim_start().chars().take(2).collect::<String>().to_lowercase();
+    match unit.as_str() {
+        "mm" => Ok((DimUnits::Mm, false)),
+        "mi" | "th" => Ok((DimUnits::Mils, true)),
+        "in" | "\"" => Ok((DimUnits::Inch, true)),
+        "um" | "\u{b5}m" | "\u{3bc}m" | "cm" | "de" | "ra" | "fs" | "ps" => Err(unit),
+        _ => Ok((DimUnits::Mm, false)),
+    }
+}
+
 /// `VECTOR2I::EuclideanNorm`.
 pub(super) fn vector_norm(v: V2) -> i32 {
     ki_round(euclidean_norm(v.x as f64, v.y as f64))
@@ -370,23 +398,29 @@ impl Parser<'_> {
             self.need_left()?;
         }
         self.next()?;
-        if self.is("width") {
-            return Err(self.lx.error("the dimension format of KiCad 5 and older is not supported"));
-        }
-        if !self.is("type") {
-            return Err(self.lx.expecting("type"));
-        }
-        self.next()?;
-        let kind = match self.lx.text() {
-            "aligned" => DimensionKind::Aligned { height: 0, extension_height: 0 },
-            "orthogonal" => DimensionKind::Orthogonal { height: 0, extension_height: 0, vertical: false },
-            "leader" => DimensionKind::Leader { text_border: 0 },
-            "center" => DimensionKind::Center,
-            "radial" => DimensionKind::Radial { leader_length: 0 },
-            other => return Err(self.lx.error(format!("Cannot parse unknown dimension type {other}"))),
+        let legacy = self.is("width");
+        let mut dim = if legacy {
+            let mut dim = Dimension::new(DimensionKind::Aligned { height: 0, extension_height: 0 });
+            dim.line_thickness = self.parse_board_units("dimension width value")?;
+            self.need_right()?;
+            dim
+        } else {
+            if !self.is("type") {
+                return Err(self.lx.expecting("type"));
+            }
+            self.next()?;
+            let kind = match self.lx.text() {
+                "aligned" => DimensionKind::Aligned { height: 0, extension_height: 0 },
+                "orthogonal" => DimensionKind::Orthogonal { height: 0, extension_height: 0, vertical: false },
+                "leader" => DimensionKind::Leader { text_border: 0 },
+                "center" => DimensionKind::Center,
+                "radial" => DimensionKind::Radial { leader_length: 0 },
+                other => return Err(self.lx.error(format!("Cannot parse unknown dimension type {other}"))),
+            };
+            self.need_right()?;
+            Dimension::new(kind)
         };
-        self.need_right()?;
-        let mut dim = Dimension::new(kind);
+        let mut style_known = false;
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
@@ -399,7 +433,65 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "tstamp" | "uuid" => dim.text.uuid = self.parse_uuid()?,
-                "gr_text" => self.parse_dimension_text(&mut dim.text, frame)?,
+                "gr_text" => {
+                    let (was_aligned, was_position) = (dim.keep_text_aligned, dim.text_position);
+                    if !style_known {
+                        dim.text_position = TEXT_POSITION_MANUAL;
+                        dim.keep_text_aligned = false;
+                    }
+                    self.parse_dimension_text(&mut dim.text, frame)?;
+                    if legacy {
+                        // KiCad's SetText clears the render cache, which calls Update() on a dimension, and
+                        // Update() replaces the text with the value in the dimension's units (inches, still).
+                        dim.update();
+                        let (units, found) = fetch_units_from_string(&dim.text.base.text)
+                            .map_err(|unit| self.lx.error(format!("dimension units {unit} are not supported")))?;
+                        dim.auto_units = !found;
+                        dim.units = units;
+                    }
+                    if !style_known {
+                        dim.keep_text_aligned = was_aligned;
+                        dim.text_position = was_position;
+                    }
+                }
+                "feature1" | "feature2" => {
+                    self.need_left()?;
+                    self.next()?;
+                    if !self.is("pts") {
+                        return Err(self.lx.expecting("pts"));
+                    }
+                    let point = self.parse_xy()?;
+                    self.parse_xy()?;
+                    self.need_right()?;
+                    self.need_right()?;
+                    if key == "feature1" {
+                        dim.start = point;
+                    } else {
+                        dim.end = point;
+                    }
+                }
+                "crossbar" => {
+                    self.need_left()?;
+                    self.next()?;
+                    if self.is("pts") {
+                        let point1 = self.parse_xy()?;
+                        let point2 = self.parse_xy()?;
+                        dim.update_height(point2, point1);
+                        self.need_right()?;
+                    }
+                    self.need_right()?;
+                }
+                "arrow1a" | "arrow1b" | "arrow2a" | "arrow2b" => {
+                    self.need_left()?;
+                    self.next()?;
+                    if !self.is("pts") {
+                        return Err(self.lx.expecting("pts"));
+                    }
+                    self.parse_xy()?;
+                    self.parse_xy()?;
+                    self.need_right()?;
+                    self.need_right()?;
+                }
                 "pts" => {
                     dim.start = self.parse_xy()?;
                     dim.end = self.parse_xy()?;
@@ -427,7 +519,10 @@ impl Parser<'_> {
                     }
                 }
                 "format" => self.parse_dimension_format(&mut dim)?,
-                "style" => self.parse_dimension_style(&mut dim)?,
+                "style" => {
+                    style_known = true;
+                    self.parse_dimension_style(&mut dim)?
+                }
                 "locked" => dim.text.locked = self.parse_maybe_absent_bool(true)?,
                 _ => {
                     return Err(self.lx.expecting(

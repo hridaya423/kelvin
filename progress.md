@@ -50,9 +50,9 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 18:55 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 19:20 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive at 18:55, eighteen: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2, drc-clearance, drc-misc, zones, router-board, library, cli-jobs, import-eagle, import-altium (parity-ledger finished). Waiting for a slot: 3d-model, sim, three importer streams, ipc-api, font-hinting, vcs.
+- Alive at 19:20, twenty: sch-edit, pcb-edit, app-wire, board-plot, plot-2, properties-2, fab-export, barcode, pcb-io-2, drc-clearance, drc-misc, zones, router-board, library, cli-jobs, import-eagle, import-altium, 3d-model, sim. Waiting for a slot: three importer streams, ipc-api, font-hinting, vcs; the UI streams of `docs/briefs/ui.md` wait for the merge of app-wire's slice 1; the streams of `docs/briefs/wave6.md` wait for their inputs.
 
 ## Known gaps
 

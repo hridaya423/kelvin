@@ -185,7 +185,7 @@ fn collect_drill_line_items(board: &Board) -> Vec<DrillLineItem> {
     }
     for track in &board.tracks {
         let BoardTrack::Via(via) = track else { continue };
-        let drill = via.drill_value();
+        let drill = via.drill_value(&board.legacy, board.net_name(via.net));
         if drill <= 0 {
             continue;
         }
@@ -361,7 +361,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
                 }
                 for track in &board.tracks {
                     if let BoardTrack::Via(via) = track {
-                        let drill = via.drill_value() as f64;
+                        let drill = via.drill_value(&board.legacy, board.net_name(via.net)) as f64;
                         data.board_area -= std::f64::consts::PI * 0.25 * drill * drill;
                     }
                 }
@@ -474,7 +474,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
     for track in &board.tracks {
         if let BoardTrack::Via(via) = track {
             let layers = track.layer_set(board.copper_layer_count, true, true);
-            let radius = via.drill_value() / 2;
+            let radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
             if layers.contains(F_CU) {
                 transform_circle_to_polygon(&mut front_holes, via.pos, radius, ARC_LOW_DEF, ErrorLoc::Outside);
             }

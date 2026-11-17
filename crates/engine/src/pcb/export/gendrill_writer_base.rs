@@ -387,7 +387,7 @@ impl<'a> GendrillWriterBase<'a> {
                     try_emit_backdrill(&padstack.tertiary_drill);
                     continue;
                 }
-                let hole_sz = via.drill_value();
+                let hole_sz = via.drill_value(&self.pcb.legacy, self.pcb.net_name(via.net));
                 if hole_sz == 0 {
                     continue;
                 }

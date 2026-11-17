@@ -33,9 +33,15 @@ So `specctra/lexer.rs` ports `DSNLEXER::NextTok` for specctraMode. The output si
 - `PN`: `Place::Format` writes `(PN x)`, but the keyword table only holds `pn` and its lookup is `strcmp`. KiCad's `LoadPCB` rejects its own DSN. The lexer here maps the exact text `PN` to `pn` so that KiCad's own files read. `LoadPCB` has no caller in KiCad (`specctra_test.cpp` has it commented out).
 - `PIN_REF` has no `Format` override, so `SUPPLY_PIN`/`WAS_IS` writers print an empty `(pin` element. Ported as is.
 - `ROUTE` is typed `T_route`, so a written session says `(route`, while the reader wants `(routes`. Ported as is.
+- `PARSER::Format` writes `(routes_include guides ...)` but the reader keyword is `guide`. A written `guides` does not read back. Ported as is.
+- `doPLACE` and `doPLACEMENT` never read `(place_control ...)` correctly; `doPLACE` reads `mirror`, `status`, `logical_part`, `lock_type` without consuming their closing `)`. A file that uses them does not read. Ported as is.
+- `WIRE::Format` writes `(turrent N)` (sic). Ported as is.
 - `Layer` `(cost 1)` is stored as `-1`, which means "none", so it is dropped on write. Ported as is.
-- Pin counting `WIRE::Format` writes `(turrent N)` (sic). Ported as is.
 - `doSUPPLY_PIN` copies the text of the token `net` into `net_id`. Ported as is.
+- `T_NONE` is `-12` as an int, not `0`: `DSN_NONE` starts the token enum, and keyword codes start at 0. `Layer::cost` and `T::dsn_code` rely on this.
+- The keyword lookup is exact-case `strcmp`, not case-insensitive, although the grammar document says keywords are case-insensitive.
+- KiCad on Windows writes DSN files with `\r\n`. The Rust writer emits `\n`; the round-trip test converts when the input has `\r\n`.
+- The DSN `pcb` name is the output path that KiCad was given.
 - Time stamps: KiCad stores `time_t` through local `mktime`/`localtime`. `Timestamp` keeps the written calendar fields. It differs only for dates that local time does not have. `Timestamp::default()` is 1 Jan 1970; the later conversion task sets the real time.
 
 ## Later conversion task: functions to port from the board side
@@ -49,12 +55,51 @@ So `specctra/lexer.rs` ports `DSNLEXER::NextTok` for specctraMode. The output si
 
 `specctra_import.cpp` (model to board): static `scale(double, UNIT_RES*)`, `mapPt(const POINT&, UNIT_RES*)`; `SPECCTRA_DB::makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`; `ImportSpecctraSession`.
 
-Model helpers that the export side calls (`LIBRARY::FindIMAGE`, `LookupIMAGE`, `FindVia`, `LookupVia`, `AppendIMAGE`, `AppendVia`, `AppendPADSTACK`, `FindPADSTACK`, `IMAGE::Compare`, `PADSTACK::Compare`, `PLACEMENT::LookupCOMPONENT`) are in this model; see Status.
+Model helpers that the export side calls (`LIBRARY::FindIMAGE`, `LookupIMAGE`, `FindVia`, `LookupVia`, `AppendIMAGE`, `AppendVia`, `AppendPADSTACK`, `FindPADSTACK`, `IMAGE::Compare`, `PADSTACK::Compare`, `PLACEMENT::LookupCOMPONENT`) are in this model.
 
-## Status
+## Corpus and tools
 
-See the gate section below; it is rewritten at each commit.
+KiCad has no DSN export in `kicad-cli`. `tools/export_dsn.py` drives KiCad's bundled Python:
+
+```
+D:/KiCad/bin/python.exe tools/export_dsn.py <source_root> <work_root> <out_dir> [relative board paths...]
+```
+
+It copies the board's directory to a private directory under `<work_root>`, runs `pcbnew.LoadBoard` and `pcbnew.ExportSpecctraDSN`, writes `<out_dir>/<path with / as __>.dsn`, and skips outputs that exist. `SPECCTRA_STEM_ONLY=1` copies only the files that share the board's stem. `tools/gen_tokens.py` regenerates `tokens.rs` from `specctra.keywords`.
+
+Oracle output: `D:/kelvin/oracle/specctra/dsn` (demos), `D:/kelvin/oracle/specctra/dsn-qa` (QA boards). Round-trip test: `KELVIN_SPECCTRA_CORPUS=<dir>` selects the directory; the default is the demos directory.
+
+Limits:
+
+- Freerouting is not on this machine (Java 22 is). Session files are written by hand from the `doSESSION` grammar. The tests prove that the reader accepts them and that the writer follows the KiCad formatter. They do not prove that a real router writes the same layout.
+- `tiny_tapeout` made KiCad's Python die with no output. `RoyalBlue54L-Feather` hangs KiCad's board loader. No DSN exists for either; both failures sit on the KiCad side.
+- Most QA boards hang KiCad's loader or exporter. Of the 85 sampled QA boards (`D:/kelvin/oracle/specctra/qa-list.txt`), the run exported 3 and timed out on the 11 it reached before I stopped it (30 s cap each; the first batch used a 600 s cap per chunk and stalled on one board). The remaining QA boards were not tried.
 
 ## Gate
 
-(pending)
+Run on 2026-11-17: `cargo test -j 4 -p kelvin-engine specctra -- --nocapture`.
+
+- Tests: 8 passed, 0 failed.
+- DSN round trip, `write(parse(file))` equals the file byte for byte (CRLF restored):
+  - demos (`D:/kelvin/oracle/specctra/dsn`): 17 files parsed, 17 identical, 0 failed. Largest: `jetson-agx-thor-baseboard`, 7 MB.
+  - QA boards (`D:/kelvin/oracle/specctra/dsn-qa`): 3 files parsed, 3 identical, 0 failed.
+  - Total: 20 files parsed, 20 identical.
+- Sessions: no Freerouting here. One hand-written session parses to the expected model; its written form equals the text derived by hand from the KiCad formatter.
+- Rare elements: a fragment with elements the corpus never writes reaches a write, parse, write fixed point.
+
+Element types that the corpus (both directories) exercises: `pcb`, `parser` (`string_quote`, `space_in_quoted_tokens`, `host_cad`, `host_version`), `resolution`, `unit`, `structure`, `layer` (with `type`, `property`/`index`), `boundary`, `rect`, `path`, `polygon`, `circle`, `outline`, `plane`, `keepout`, `via_keepout`, `wire_keepout`, `via`, `use_via`, `rule` (`width`, `clearance`), `placement`, `component`, `place` (`PN`, `rotate`), `library`, `image`, `pin`, `shape`, `padstack`, `attach`, `network`, `net`, `pins`, `class`, `circuit`, `wiring`, `wire`.
+
+Element types that the corpus never exercises, covered only by the hand-written tests (`tests.rs`) or not at all:
+
+- Structure: `control`, `grid`, `region`, `layer_rule`, `place_boundary`, `snap_angle`, `layer_noise_weight`, `layer_pair`, `place_rule`, layer `direction`, `cost`, `use_net`, `bend_keepout`, `elongate_keepout`, `place_keepout`.
+- Library: `window`, `qarc`, image `side`, `connect`, `rotate`/`absolute` on padstacks.
+- Network: `fromto`, `comp_order`, `topology`, `net_number`, `unassigned`, `via_number`, `contact`, `virtual_pin`, `supply`, `shield`.
+- Session only: `session`, `base_design`, `history`, `ancestor`, `was_is`, `routes`, `network_out`, `library_out`, `supply_pin`. The session ones have the hand-written test only.
+- `qarc` and a few others are read in the session test and the fragment; `Connect` terminals are discarded on read, as in KiCad.
+
+Remaining, with reasons:
+
+- Real router output (Freerouting) was not available; session coverage is by hand-written files.
+- More KiCad-written DSN files need a KiCad that does not hang on the QA fixtures; the corpus is 20 files.
+- `specctra_export.cpp` and `specctra_import.cpp` are not ported, by the brief; the function lists are above.
+- No xtask subcommand was added (outside the owned paths); the test in `tests.rs` is the gate.

@@ -321,7 +321,7 @@ fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
 
 /// `EDA_ITEM::ResetUuid` of the item, and of every child of a footprint or a table, as `FOOTPRINT::Duplicate` does.
 /// A footprint's groups name their members by the new uuids.
-fn reset_uuids(item: &mut BoardItem) {
+pub(super) fn reset_uuids(item: &mut BoardItem) {
     let mut renamed: HashMap<Kiid, Kiid> = HashMap::new();
     let mut reset = |id: &mut Kiid| {
         let new = Kiid::random();

@@ -344,7 +344,7 @@ fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
 }
 
-fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
+pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
     let ids = unique_ids(engine, doc);
     if ids.is_empty() {
         return None;
@@ -434,14 +434,14 @@ fn shift_first_point(text: &str) -> Option<String> {
     Some(format!("{}{}{}", &text[..start], value + 2.54, &text[end..]))
 }
 
-fn hash(text: &str) -> u64 {
+pub(crate) fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
         Rng(seed | 1)
     }
 
@@ -452,7 +452,7 @@ impl Rng {
         self.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 

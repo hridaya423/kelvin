@@ -17,16 +17,16 @@ use serde_json::Value;
 const EXTENDED_ERROR_LIMIT: usize = 499;
 
 type Point = (i64, i64);
-type Anchors = HashMap<String, Vec<Point>>;
+pub(crate) type Anchors = HashMap<String, Vec<Point>>;
 
 /// An item of a DRC report: its uuid and `GetPosition`.
-struct Theirs {
+pub(crate) struct Theirs {
     pos: Point,
     uuid: String,
 }
 
 /// An end of our edge: the item's uuid and `GetPosition`, and the anchor where the edge ends.
-struct Ours {
+pub(crate) struct Ours {
     pos: Point,
     uuid: String,
     anchor: Point,
@@ -108,7 +108,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if all_equal { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn ignored(oracle: &Value) -> bool {
+pub(crate) fn ignored(oracle: &Value) -> bool {
     oracle["ignored_checks"].as_array().is_some_and(|checks| checks.iter().any(|c| c["key"] == "unconnected_items"))
 }
 
@@ -116,6 +116,15 @@ fn ignored(oracle: &Value) -> bool {
 fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
     let data = ConnectivityData::build(board);
+    let (edges, anchors) = edges_of(board, &data);
+    if ignored(oracle) {
+        return (Vec::new(), anchors);
+    }
+    (edges, anchors)
+}
+
+/// The unconnected edges of `data` as DRC reports them, and the anchor positions of every item by uuid.
+pub(crate) fn edges_of(board: &Board, data: &ConnectivityData) -> (Vec<(Ours, Ours)>, Anchors) {
     let mut anchors: Anchors = HashMap::new();
     for item in data.algo.list.items.iter().filter(|i| i.valid()) {
         let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();
@@ -123,9 +132,6 @@ fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors
             let p = data.algo.list.anchors[a].pos;
             (p.x as i64, p.y as i64)
         }));
-    }
-    if ignored(oracle) {
-        return (Vec::new(), anchors);
     }
     let end = |board: &Board, item: ItemRef, anchor: V2| {
         let pos = board.item_position(item);
@@ -140,7 +146,7 @@ fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors
     (edges, anchors)
 }
 
-fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
+pub(crate) fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
     let end = |item: &Value| {
         let nm = |v: &Value| (v.as_f64().expect("a coordinate") * 1e6).round() as i64;
         Theirs { pos: (nm(&item["pos"]["x"]), nm(&item["pos"]["y"])), uuid: item["uuid"].as_str().unwrap_or_default().to_string() }
@@ -176,7 +182,7 @@ fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
 }
 
 /// The edges that only one side has, and the number of ties. Exact matches pair first, then ties.
-fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+pub(crate) fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
     let mut used = vec![false; ours.len()];
     let mut unmatched: Vec<&(Theirs, Theirs)> = expected.iter().collect();
     let mut ties = 0;

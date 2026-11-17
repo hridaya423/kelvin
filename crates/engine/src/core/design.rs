@@ -122,6 +122,8 @@ pub struct Design {
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
     connectivity: Option<ConnectivityData>,
+    /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
+    pub footprint_libraries: Vec<(String, String, PathBuf)>,
 }
 
 impl Design {
@@ -141,7 +143,7 @@ impl Design {
             data.algo.net_changes.clear();
             data
         });
-        Design { dir, schematic, board, sheet_links, connectivity }
+        Design { dir, schematic, board, sheet_links, connectivity, footprint_libraries: Vec::new() }
     }
 
     pub fn documents(&self) -> Vec<DocId> {

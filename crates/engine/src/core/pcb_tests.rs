@@ -334,9 +334,11 @@ fn box_selection_promotes_and_filters() {
     let around_footprint = json!([5_000_000, 5_000_000, 15_000_000, 15_000_000]);
     assert_eq!(select(json!({ "box": around_footprint })), [FOOTPRINT]);
     assert_eq!(select(json!({ "box": around_footprint, "filter": { "footprints": false, "text": false } })), [PAD]);
-    let on_pad = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
-    assert_eq!(select(json!({ "box": on_pad, "mode": "crossing" })), [FOOTPRINT]);
-    assert!(select(json!({ "box": on_pad })).is_empty());
+    let inside_pad = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
+    assert!(select(json!({ "box": inside_pad, "mode": "crossing" })).is_empty());
+    let on_pad_edge = json!([9_400_000, 9_900_000, 9_700_000, 10_100_000]);
+    assert_eq!(select(json!({ "box": on_pad_edge, "mode": "crossing" })), [FOOTPRINT]);
+    assert!(select(json!({ "box": on_pad_edge })).is_empty());
     let everything = json!([-1_000_000, -1_000_000, 30_000_000, 30_000_000]);
     assert_eq!(select(json!({ "box": everything })), [TRACK, FOOTPRINT, GROUP]);
     assert_eq!(select(json!({ "box": everything, "entered_group": GROUP })), [SHAPE]);
@@ -362,4 +364,51 @@ fn net_sheet_and_ratsnest_queries() {
     assert!(ends.contains(&PAD) && ends.contains(&TRACK), "{edges}");
     let items = engine.query("board.net_items", &json!({ "net": "N1" })).unwrap();
     assert_eq!(items["items"].as_array().unwrap().len(), 2);
+}
+
+/// A project with a footprint library `Test` that holds `R`, and an empty board.
+fn project_with_library() -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
+    std::fs::write(
+        dir.join("fp-lib-table"),
+        "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("test.pretty").join("R.kicad_mod"),
+        "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000003\")))",
+    )
+    .unwrap();
+    let file = dir.join("p.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    Engine::open(&file).unwrap()
+}
+
+#[test]
+fn place_footprint_from_library() {
+    let mut engine = project_with_library();
+    let before = engine.design().render(DocId::Board);
+    let place = |engine: &mut Engine, footprint: &str| {
+        engine.apply_batch(&[call("board.place_footprint", json!({ "footprint": footprint, "at": [5_000_000, 6_000_000] }))])
+    };
+    place(&mut engine, "Test:R").unwrap();
+    let placed = the_footprint(&engine);
+    assert_eq!((placed.pos, placed.pads[0].pos), (V2::new(5_000_000, 6_000_000), V2::new(4_000_000, 6_000_000)));
+    assert_eq!(placed.fpid.format(), "Test:R");
+    assert_ne!(placed.pads[0].uuid.to_string(), "dddddddd-0000-4000-8000-000000000003");
+    assert_eq!(placed.fields[0].text.base.text, "REF**");
+    place(&mut engine, "R").unwrap();
+    assert_eq!(engine.design().pcb().footprints.len(), 2);
+    assert!(place(&mut engine, "Test:C").is_err());
+    assert!(place(&mut engine, "Other:R").is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
 }

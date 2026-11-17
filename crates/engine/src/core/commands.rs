@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_edit, pcb_item, pcb_property, sch_item};
+use super::{CommandError, pcb_create, pcb_edit, pcb_item, pcb_property, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -72,6 +72,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit::ITEM_MIRROR,
     pcb_edit::ITEM_DUPLICATE,
     pcb_property::SET_PROPERTY,
+    pcb_create::PLACE_FOOTPRINT,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

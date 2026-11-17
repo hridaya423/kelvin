@@ -1,10 +1,270 @@
-use std::path::Path;
-use std::process::ExitCode;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
+use std::{env, fs};
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{Call, DocId, Engine};
 use kelvin_engine::pcb::connectivity::ConnectivityData;
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::connectivity::{differences, edges_of, expected_edges, ignored};
+use crate::core::{Rng, hash, random_calls};
+use crate::pcb::{Outcome, check, mask_new_uuids, run_with_timeout, uuids};
+
+/// The boards of `pcb-edit-oracle`: current-format corpus boards that pcb-roundtrip saves identical, from small test
+/// boards with teardrops, zones, keepouts, backdrills and tuning patterns to the kitchen sink and two demos.
+const BOARDS: [&str; 30] = [
+    "qa/data/pcbnew/teardrop_close_via.kicad_pcb",
+    "qa/data/pcbnew/issue24649.kicad_pcb",
+    "qa/data/pcbnew/issue23418_diffnet/testing.kicad_pcb",
+    "qa/data/pcbnew/issue24442.kicad_pcb",
+    "qa/data/pcbnew/issue24853/issue24853.kicad_pcb",
+    "qa/data/pcbnew/teardrop_arc_anchor.kicad_pcb",
+    "qa/data/pcbnew/keepout_no_clearance/keepout_no_clearance.kicad_pcb",
+    "qa/data/pcbnew/drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance.kicad_pcb",
+    "qa/data/pcbnew/issue23790/touching_zones.kicad_pcb",
+    "qa/data/pcbnew/issue25021/backdrill.kicad_pcb",
+    "qa/data/pcbnew/teardrop_elongated_pad.kicad_pcb",
+    "qa/data/pcbnew/issue24974.kicad_pcb",
+    "qa/data/pcbnew/issue24340/issue24340.kicad_pcb",
+    "qa/data/pcbnew/teardrop_custom_pad_anchor.kicad_pcb",
+    "qa/data/pcbnew/tuning_path_through_pad.kicad_pcb",
+    "qa/data/pcbnew/issue25521_zone_names.kicad_pcb",
+    "qa/data/pcbnew/issue23690_via_in_pad.kicad_pcb",
+    "qa/data/pcbnew/npth_mask_bridge_test.kicad_pcb",
+    "qa/data/pcbnew/diff_pair_uncoupled_tuning_drc.kicad_pcb",
+    "qa/data/pcbnew/via_off_center.kicad_pcb",
+    "qa/data/pcbnew/issue24192/issue24192.kicad_pcb",
+    "qa/data/pcbnew/issue24286/issue24286.kicad_pcb",
+    "qa/data/pcbnew/issue24758/issue24758.kicad_pcb",
+    "qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb",
+    "qa/data/pcbnew/length_calculations.kicad_pcb",
+    "qa/data/pcbnew/issue24474/issue24474.kicad_pcb",
+    "qa/data/pcbnew/creepage_slots/creepage_slots.kicad_pcb",
+    "qa/data/pcbnew/api_kitchen_sink.kicad_pcb",
+    "demos/pic_programmer/pic_programmer.kicad_pcb",
+    "demos/complex_hierarchy/complex_hierarchy.kicad_pcb",
+];
+
+#[derive(Default)]
+struct Tally {
+    sequences: usize,
+    equal: usize,
+    different: Vec<String>,
+    unconnected_equal: usize,
+    unconnected_different: Vec<String>,
+    kicad_failed: Vec<String>,
+    errors: Vec<String>,
+}
+
+fn kicad_cli() -> Command {
+    Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
+}
+
+/// KiCad opens its output in text mode, so the Windows build writes CRLF.
+fn read(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+}
+
+fn first_line_difference(want: &str, got: &str) -> Option<String> {
+    if want == got {
+        return None;
+    }
+    let (want, got): (Vec<&str>, Vec<&str>) = (want.split('\n').collect(), got.split('\n').collect());
+    let line = want.iter().zip(&got).position(|(a, b)| a != b).unwrap_or(want.len().min(got.len()));
+    let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));
+    Some(format!("line {}: kicad {} kelvin {}", line + 1, shown(&want), shown(&got)))
+}
+
+/// Writes the engine's board over `board`; with `drc`, the differences between the engine's unconnected edges and the
+/// `unconnected_items` of `kicad-cli pcb drc` on that file; then the first line where `kicad-cli pcb upgrade --force`
+/// writes the file differently.
+fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<String>, String>>, Result<Option<String>, String>) {
+    let text = engine.design().render(DocId::Board);
+    if let Err(e) = fs::write(board, &text) {
+        return (None, Err(e.to_string()));
+    }
+    let unconnected = drc.then(|| {
+        let json = board.with_extension("drc.json");
+        let _ = fs::remove_file(&json);
+        let mut command = kicad_cli();
+        command.args(["pcb", "drc", "--format", "json", "--severity-all", "--output"]).arg(&json).arg(board);
+        run_with_timeout(command).map_err(|e| format!("kicad-cli pcb drc: {e}"))?;
+        let oracle: Value = serde_json::from_str(&read(&json)?).map_err(|e| e.to_string())?;
+        if ignored(&oracle) {
+            return Ok(Vec::new());
+        }
+        let design = engine.design();
+        let (ours, anchors) = edges_of(design.pcb(), design.connectivity().expect("a board has connectivity"));
+        Ok(differences(&expected_edges(&oracle), &ours, &anchors).0)
+    });
+    let mut command = kicad_cli();
+    command.args(["pcb", "upgrade", "--force"]).arg(board);
+    let upgraded = run_with_timeout(command).map_err(|e| format!("kicad-cli pcb upgrade: {e}")).and_then(|()| read(board)).map(|theirs| {
+        let known: HashSet<&str> = uuids(&text).collect();
+        let difference = first_line_difference(&mask_new_uuids(&theirs, &known), &text);
+        if difference.is_some() {
+            let _ = fs::write(board.with_extension("kicad"), &theirs);
+            let _ = fs::write(board.with_extension("kelvin"), &text);
+        }
+        difference
+    });
+    (unconnected, upgraded)
+}
+
+/// A selection query on a random box, and a command on the ids it returns.
+fn selection_calls(engine: &Engine, rng: &mut Rng) -> Option<Vec<Call>> {
+    let corner = |rng: &mut Rng| rng.below(250_000_000) as i64 - 25_000_000;
+    let (x, y) = (corner(rng), corner(rng));
+    let size = 5_000_000 + rng.below(80_000_000) as i64;
+    let mode = ["window", "crossing"][rng.below(2)];
+    let selected = engine.query("board.select_box", &json!({ "box": [x, y, x + size, y + size], "mode": mode })).ok()?;
+    let ids = selected["ids"].as_array().filter(|ids| !ids.is_empty())?.clone();
+    let call = |command: &str, args: Value| Call { command: command.to_string(), args };
+    Some(vec![match rng.below(3) {
+        0 => call("item.move", json!({ "ids": ids, "dx": 1_270_000, "dy": -2_540_000 })),
+        1 => call("board_item.rotate", json!({ "ids": ids, "angle": 90.0, "center": [x, y] })),
+        _ => call("item.delete", json!({ "ids": ids })),
+    }])
+}
+
+/// Applies one to five random batches that change the board; returns them in order.
+fn random_sequence(engine: &mut Engine, rng: &mut Rng) -> Vec<Vec<Call>> {
+    let length = 1 + rng.below(5);
+    let mut done = Vec::new();
+    for _ in 0..50 {
+        if done.len() == length {
+            break;
+        }
+        let calls = if rng.below(5) == 0 { selection_calls(engine, rng) } else { random_calls(engine, DocId::Board, rng) };
+        let Some(calls) = calls else { continue };
+        if engine.apply_batch(&calls).is_ok_and(|applied| !applied.diff.is_empty()) {
+            done.push(calls);
+        }
+    }
+    done
+}
+
+/// The first batch of the sequence after which KiCad writes the saved board differently, replayed from the start.
+fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String {
+    while engine.undo().is_some() {}
+    for (step, calls) in sequence.iter().enumerate() {
+        if engine.apply_batch(calls).is_err() {
+            return format!("step {} no longer applies: {calls:?}", step + 1);
+        }
+        if let (_, Ok(Some(line))) = check_saved(engine, board, false) {
+            return format!("step {}: {calls:?}: {line}", step + 1);
+        }
+    }
+    "no single prefix differs".to_string()
+}
+
+/// `cargo xtask pcb-edit-oracle [seed] [count] [--drc-every n]`: on private copies of `BOARDS`, random sequences of
+/// valid commands, each saved and re-saved with `kicad-cli pcb upgrade --force`, which must write the same bytes; and
+/// on every n-th saved file, the engine's unconnected edges against `kicad-cli pcb drc`.
+pub fn oracle(args: &[&str]) -> ExitCode {
+    let mut numbers = Vec::new();
+    let mut drc_every = 1;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match *arg {
+            "--drc-every" => drc_every = rest.next().and_then(|value| value.parse().ok()).expect("--drc-every takes a number"),
+            other => numbers.push(other.parse::<u64>().expect("seed and count are numbers")),
+        }
+    }
+    let seed = numbers.first().copied().unwrap_or(1);
+    let count = numbers.get(1).map_or(2000, |&count| count as usize);
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
+    let upgrade_root = oracle_root.join("upgrade/pcb-io");
+    let work_root = oracle_root.join("pcb-edit");
+    let per_board = count.div_ceil(BOARDS.len());
+    let mut tally = Tally::default();
+    let started = Instant::now();
+    for (index, relative) in BOARDS.iter().enumerate() {
+        let source = ref_root.join(relative);
+        if !matches!(check(&source, Path::new(relative), &upgrade_root), Outcome::Identical) {
+            tally.errors.push(format!("{relative}: not identical in pcb-roundtrip"));
+            continue;
+        }
+        let dir = work_root.join(format!("{index:02}"));
+        let _ = fs::remove_dir_all(&dir);
+        if let Err(e) = fs::create_dir_all(&dir) {
+            tally.errors.push(format!("{relative}: {e}"));
+            continue;
+        }
+        let files = std::iter::once(source.clone()).chain(["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| source.with_extension(e)));
+        for file in files.filter(|file| file.exists()) {
+            let _ = fs::copy(&file, dir.join(file.file_name().expect("a file name")));
+        }
+        let board = dir.join(source.file_name().expect("a file name"));
+        let mut engine = match Engine::open(&board) {
+            Ok(engine) => engine,
+            Err(e) => {
+                tally.errors.push(format!("{relative}: does not open: {e}"));
+                continue;
+            }
+        };
+        let original = engine.design().render(DocId::Board);
+        for _ in 0..per_board {
+            if tally.sequences == count {
+                break;
+            }
+            let number = tally.sequences;
+            let mut rng = Rng::new(seed ^ hash(relative) ^ ((number as u64) << 24));
+            let sequence = random_sequence(&mut engine, &mut rng);
+            tally.sequences += 1;
+            let name = format!("{relative} #{number}");
+            let (unconnected, upgraded) = check_saved(&engine, &board, number % drc_every == 0);
+            match unconnected {
+                Some(Ok(lines)) if lines.is_empty() => tally.unconnected_equal += 1,
+                Some(Ok(lines)) => tally.unconnected_different.push(format!("{name}: {} differences, first {}; {sequence:?}", lines.len(), lines[0])),
+                Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}")),
+                None => {}
+            }
+            match upgraded {
+                Ok(None) => tally.equal += 1,
+                Ok(Some(_)) => {
+                    let cause = culprit(&mut engine, &board, &sequence);
+                    tally.different.push(format!("{name}: {cause}"));
+                }
+                Err(e) => tally.kicad_failed.push(format!("{name}: {e}")),
+            }
+            while engine.undo().is_some() {}
+            if engine.design().render(DocId::Board) != original {
+                tally.errors.push(format!("{name}: undo of the sequence does not give back the board"));
+                break;
+            }
+        }
+        println!("{relative}: {} sequences so far, {:.0} s", tally.sequences, started.elapsed().as_secs_f64());
+    }
+    println!(
+        "pcb-edit-oracle: sequences {}, files equal {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
+        tally.sequences,
+        tally.equal,
+        tally.different.len(),
+        tally.unconnected_equal,
+        tally.unconnected_different.len(),
+        tally.kicad_failed.len(),
+        tally.errors.len()
+    );
+    for line in &tally.different {
+        println!("DIFF {line}");
+    }
+    for line in &tally.unconnected_different {
+        println!("UNCONNECTED {line}");
+    }
+    for line in &tally.kicad_failed {
+        println!("KICAD-FAILED {line}");
+    }
+    for line in &tally.errors {
+        println!("ERROR {line}");
+    }
+    let clean = tally.different.is_empty() && tally.unconnected_different.is_empty() && tally.errors.is_empty();
+    if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
 
 type Edge = (i32, (i32, i32), (i32, i32));
 

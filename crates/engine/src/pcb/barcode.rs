@@ -187,7 +187,7 @@ impl Out<'_> {
     /// `format( const PCB_BARCODE* )`.
     pub fn format_barcode(&mut self, barcode: &Barcode) {
         self.print("(barcode");
-        if barcode.locked {
+        if barcode.locked || self.group_locked.contains(&barcode.uuid) {
             self.format_bool("locked", true);
         }
         self.print(&format!("(at {} {})", xy(barcode.pos), format_angle(barcode.angle.0)));

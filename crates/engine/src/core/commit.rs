@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use crate::kiid::Kiid;
+use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
@@ -16,6 +18,8 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    /// The other file name of a screen that a commit created: empty while the screen is not in the design.
+    Screen { index: usize, file: PathBuf },
 }
 
 impl Picker {
@@ -23,14 +27,15 @@ impl Picker {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
             Picker::Nets { .. } => DocId::Board,
+            Picker::Screen { index, .. } => DocId::Screen(*index),
         }
     }
 
-    fn target(&self) -> Option<(DocId, Kiid)> {
+    pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
         }
     }
 
@@ -38,7 +43,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
         }
     }
 
@@ -56,6 +61,7 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
         }
     }
 }
@@ -64,16 +70,32 @@ impl Picker {
 /// `COMMIT` does for changes staged with `CHT_DONE`.
 pub struct Commit<'a> {
     design: &'a mut Design,
+    project: Option<&'a Project>,
     pickers: Vec<Picker>,
 }
 
 impl<'a> Commit<'a> {
-    pub(super) fn new(design: &'a mut Design) -> Commit<'a> {
-        Commit { design, pickers: Vec::new() }
+    pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
+        Commit { design, project, pickers: Vec::new() }
     }
 
     pub fn design(&self) -> &Design {
         self.design
+    }
+
+    /// The project that the design was opened with, for its settings.
+    pub fn project(&self) -> Option<&'a Project> {
+        self.project
+    }
+
+    /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
+    pub fn symbol_library(&mut self, nickname: &str) -> Result<&crate::sch::SymbolLib, CommandError> {
+        self.design.symbol_library(nickname)
+    }
+
+    /// Stores the designator tracker after an annotation. Undo leaves it, as KiCad's undo leaves `REFDES_TRACKER`.
+    pub fn set_refdes_tracker(&mut self, tracker: crate::sch::refdes_tracker::RefDesTracker) {
+        self.design.refdes_tracker = tracker;
     }
 
     /// The document that holds the item. An identifier held twice does not name one item and is refused.
@@ -241,7 +263,32 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub(super) fn finish(self) -> Vec<Picker> {
+    /// Each item that a picker records, in picker order: its document, its state before the commit if it was there,
+    /// and its state now if it is there.
+    pub(super) fn touched(&self) -> Vec<(DocId, Option<Item>, Option<Item>)> {
+        let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.get(doc, slot));
+        self.pickers
+            .iter()
+            .filter_map(|picker| match picker {
+                Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
+                Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
+                Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Adds an empty screen for a sheet file that the schematic does not hold yet, as `SCH_EDIT_FRAME::InitSheet`
+    /// does. Undo takes the screen out of the design again.
+    pub fn new_screen(&mut self, file: PathBuf, screen: crate::sch::Screen) -> DocId {
+        let index = self.design.push_screen(screen);
+        let other = self.design.swap_screen_file(index, file);
+        self.pickers.push(Picker::Screen { index, file: other });
+        DocId::Screen(index)
+    }
+
+    pub(super) fn finish(mut self) -> Vec<Picker> {
+        super::pcb_commit::recalculate(self.design, &mut self.pickers);
         self.pickers
     }
 
@@ -263,6 +310,9 @@ pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picke
     let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
+    }
+    if inverted.iter().any(|picker| picker.doc() == DocId::Board) {
+        design.refresh_board();
     }
     inverted
 }

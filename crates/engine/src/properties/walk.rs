@@ -84,7 +84,7 @@ fn footprint(board: &BoardCx, footprint: &mut Footprint, visit: &mut impl FnMut(
         let cx = Cx { in_locked_group: board.locked.contains(&point.uuid), ..child };
         visit(ItemMut::Point(point), &cx);
     }
-    visit(ItemMut::Footprint(footprint), &board.of(footprint.uuid));
+    { let cx = board.of(footprint.uuid); visit(ItemMut::Footprint(footprint), &cx) };
 }
 
 /// Every item of a board, children before the item that holds them, each with its context.
@@ -126,21 +126,21 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
     }
     for track in &mut board.tracks {
         match track {
-            BoardTrack::Track(t) => visit(ItemMut::Track(t), &board_cx.of(t.uuid)),
-            BoardTrack::Via(v) => visit(ItemMut::Via(v), &board_cx.of(v.uuid)),
+            BoardTrack::Track(t) => { let cx = board_cx.of(t.uuid); visit(ItemMut::Track(t), &cx) },
+            BoardTrack::Via(v) => { let cx = board_cx.of(v.uuid); visit(ItemMut::Via(v), &cx) },
         }
     }
     for zone in &mut board.zones {
-        visit(ItemMut::Zone(zone), &board_cx.of(zone.uuid));
+        { let cx = board_cx.of(zone.uuid); visit(ItemMut::Zone(zone), &cx) };
     }
     for group in &mut board.groups {
-        visit(ItemMut::PcbGroup(group), &board_cx.of(group.uuid));
+        { let cx = board_cx.of(group.uuid); visit(ItemMut::PcbGroup(group), &cx) };
     }
     for generator in &mut board.generators {
-        visit(ItemMut::TuningPattern(generator), &board_cx.of(generator.uuid));
+        { let cx = board_cx.of(generator.uuid); visit(ItemMut::TuningPattern(generator), &cx) };
     }
     for point in &mut board.points {
-        visit(ItemMut::Point(point), &board_cx.of(point.uuid));
+        { let cx = board_cx.of(point.uuid); visit(ItemMut::Point(point), &cx) };
     }
 }
 

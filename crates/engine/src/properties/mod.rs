@@ -164,6 +164,17 @@ pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), 
     set(cx, item, value)
 }
 
+/// The effective net class name of each net of a board, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`).
+pub fn net_class_names(nets: &[String], settings: &crate::project::project_file::NetSettings) -> Vec<String> {
+    let assignments = settings
+        .netclass_assignments
+        .iter()
+        .map(|(net, names)| (net.clone(), names.iter().cloned().collect::<std::collections::BTreeSet<String>>()))
+        .collect();
+    let classes = crate::sch::connectivity::netclass::NetClasses::new(settings, assignments);
+    nets.iter().map(|net| classes.effective_name(net)).collect()
+}
+
 /// The getters and setters that are not complete: `(class, property, what is missing)`.
 pub fn incomplete() -> Vec<(&'static str, &'static str, &'static str)> {
     let mut out = Vec::new();

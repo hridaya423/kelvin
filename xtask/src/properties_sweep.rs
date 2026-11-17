@@ -8,10 +8,6 @@ use kelvin_engine::pcb;
 use kelvin_engine::properties::{self, Cx, ItemMut, PropError, walk};
 use kelvin_engine::sch;
 
-const SAMPLE: usize = 60;
-const SEED: u64 = 0x4b49_4341_4452_3130;
-const MAX_BYTES: u64 = 3_000_000;
-
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 const KNOWN_CHANGES: &[(&str, &str)] = &[("EDA_TEXT", "Thickness")];
 
@@ -19,9 +15,10 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[("EDA_TEXT", "Thickness")];
 struct Tally {
     known_changes: usize,
     files: usize,
+    skipped: Vec<String>,
     items: usize,
     read: usize,
-    unported_reads: usize,
+    unported_reads: BTreeMap<String, usize>,
     set: usize,
     partial_skipped: usize,
     readback_differs: Vec<String>,
@@ -29,20 +26,9 @@ struct Tally {
     byte_failures: Vec<String>,
 }
 
-fn shuffled(mut files: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut state = SEED;
-    for i in (1..files.len()).rev() {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        files.swap(i, (state % (i as u64 + 1)) as usize);
-    }
-    files
-}
-
 struct Subject {
     name: String,
-    fresh: Box<dyn Fn() -> Box<dyn Document>>,
+    fresh: Box<dyn Fn() -> Option<Box<dyn Document>>>,
 }
 
 trait Document {
@@ -50,29 +36,45 @@ trait Document {
     fn text(&self) -> String;
 }
 
-struct Board(pcb::board::Board);
+struct Board {
+    board: pcb::board::Board,
+    net_classes: Vec<String>,
+}
 
 impl Document for Board {
     fn walk(&mut self, visit: &mut dyn FnMut(ItemMut, &Cx)) {
-        walk::walk_board(&mut self.0, |item, cx| visit(item, cx));
+        walk::walk_board_with(&mut self.board, &self.net_classes, |item, cx| visit(item, cx));
     }
 
     fn text(&self) -> String {
-        pcb::write_board(&self.0)
+        pcb::write_board(&self.board)
     }
 }
 
 struct Sheet {
     schematic: sch::Schematic,
+    index: usize,
 }
 
 impl Document for Sheet {
     fn walk(&mut self, visit: &mut dyn FnMut(ItemMut, &Cx)) {
-        walk::walk_screen(&mut self.schematic.screens[0].screen, |item, cx| visit(item, cx));
+        walk::walk_screen(&mut self.schematic.screens[self.index].screen, |item, cx| visit(item, cx));
     }
 
     fn text(&self) -> String {
-        sch::write_screen(&self.schematic.screens[0].screen, &self.schematic.save_context(0))
+        sch::write_screen(&self.schematic.screens[self.index].screen, &self.schematic.save_context(self.index))
+    }
+}
+
+struct Library(sch::SymbolLib);
+
+impl Document for Library {
+    fn walk(&mut self, visit: &mut dyn FnMut(ItemMut, &Cx)) {
+        walk::walk_symbol_lib(&mut self.0, |item, cx| visit(item, cx));
+    }
+
+    fn text(&self) -> String {
+        sch::write_symbol_lib(&self.0)
     }
 }
 
@@ -83,7 +85,11 @@ fn first_difference(want: &str, got: &str) -> String {
 }
 
 fn sweep(subject: &Subject, tally: &mut Tally) {
-    let mut document = (subject.fresh)();
+    let Some(mut document) = (subject.fresh)() else {
+        tally.skipped.push(subject.name.clone());
+        return;
+    };
+    tally.files += 1;
     let reference = document.text();
     let mut touched: BTreeMap<(String, String), usize> = BTreeMap::new();
     document.walk(&mut |mut item, cx| {
@@ -102,7 +108,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                     value
                 }
                 Err(PropError::SetterIncomplete(_)) => {
-                    tally.unported_reads += 1;
+                    *tally.unported_reads.entry(format!("{}.{}", listed.owner.name, prop.name)).or_default() += 1;
                     continue;
                 }
                 Err(e) => {
@@ -141,7 +147,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
         return;
     }
     for (class, name) in touched.into_keys() {
-        let mut single = (subject.fresh)();
+        let Some(mut single) = (subject.fresh)() else { continue };
         let reference = single.text();
         single.walk(&mut |mut item, cx| {
             let Some(listed) = properties::find(item.kind(), &name) else { return };
@@ -165,64 +171,63 @@ fn name_of(path: &Path, ref_root: &Path) -> String {
     path.strip_prefix(ref_root).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
-fn pcb_subjects(ref_root: &Path) -> Vec<Subject> {
-    let mut out = Vec::new();
-    for path in shuffled(super::corpus(&["kicad_pcb"])) {
-        if out.len() == SAMPLE {
-            break;
-        }
-        if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&path) else { continue };
-        let source = String::from_utf8_lossy(&bytes).into_owned();
-        let Ok(board) = pcb::parse_board(&source) else { continue };
-        if pcb::write_board(&board) != source {
-            continue;
-        }
-        let text = source.clone();
-        out.push(Subject {
-            name: name_of(&path, ref_root),
-            fresh: Box::new(move || Box::new(Board(pcb::parse_board(&text).expect("a parsed board parses again")))),
-        });
-    }
-    out
+/// The project file that sits beside a board, with the board's name.
+fn net_classes_of(path: &Path, nets: &[String]) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(path.with_extension("kicad_pro")) else { return Vec::new() };
+    let Ok(project) = kelvin_engine::project::project_file::ProjectFile::parse(&text) else { return Vec::new() };
+    properties::net_class_names(nets, &project.net_settings())
 }
 
-fn sch_subjects(ref_root: &Path) -> Vec<Subject> {
-    let mut out = Vec::new();
-    for path in shuffled(super::corpus(&["kicad_sch"])) {
-        if out.len() == SAMPLE {
-            break;
+fn load_board(path: &Path) -> Option<Box<dyn Document>> {
+    let source = String::from_utf8_lossy(&fs::read(path).ok()?).into_owned();
+    let board = pcb::parse_board(&source).ok()?;
+    let net_classes = net_classes_of(path, &board.nets);
+    Some(Box::new(Board { board, net_classes }))
+}
+
+fn load_sheet(path: &Path) -> Option<Box<dyn Document>> {
+    for pro in super::sch::project_candidates(path) {
+        if let Some(schematic) = super::sch::editor_project(&pro)
+            && let Some(index) = schematic.screens.iter().position(|loaded| loaded.file == path)
+        {
+            return Some(Box::new(Sheet { schematic, index }));
         }
-        if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&path) else { continue };
-        let source = String::from_utf8_lossy(&bytes).into_owned();
-        let Ok(schematic) = sch::load_schematic(&path, "") else { continue };
-        if (Sheet { schematic }).text() != source {
-            continue;
-        }
-        let file = path.clone();
-        out.push(Subject {
-            name: name_of(&path, ref_root),
-            fresh: Box::new(move || Box::new(Sheet { schematic: sch::load_schematic(&file, "").expect("a loaded schematic loads again") })),
-        });
     }
-    out
+    let schematic = sch::load_schematic(path, "").ok()?;
+    Some(Box::new(Sheet { schematic, index: 0 }))
+}
+
+fn load_library(path: &Path) -> Option<Box<dyn Document>> {
+    let source = fs::read_to_string(path).ok()?.replace("\r\n", "\n");
+    Some(Box::new(Library(sch::parse_symbol_lib(&source).ok()?)))
+}
+
+fn subjects(ref_root: &Path, extension: &str, load: fn(&Path) -> Option<Box<dyn Document>>) -> Vec<Subject> {
+    let only = env::var("KELVIN_SWEEP_ONLY").ok();
+    let max_bytes: u64 = env::var("KELVIN_SWEEP_MAX_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(u64::MAX);
+    super::corpus(&[extension])
+        .into_iter()
+        .filter(|path| only.as_ref().is_none_or(|o| name_of(path, ref_root).contains(o.as_str())))
+        .filter(|path| fs::metadata(path).is_ok_and(|m| m.len() <= max_bytes))
+        .map(|path| Subject { name: name_of(&path, ref_root), fresh: Box::new(move || load(&path)) })
+        .collect()
 }
 
 fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
     let mut tally = Tally::default();
-    let only = env::var("KELVIN_SWEEP_ONLY").ok();
-    for subject in subjects.iter().filter(|s| only.as_ref().is_none_or(|o| s.name.contains(o.as_str()))) {
-        tally.files += 1;
+    for subject in subjects {
         sweep(subject, &mut tally);
     }
+    let unported: usize = tally.unported_reads.values().sum();
     println!(
-        "{label}: files {}, items {}, properties read {}, not readable (getter not ported) {}, properties set {}, partial setters skipped {}",
-        tally.files, tally.items, tally.read, tally.unported_reads, tally.set, tally.partial_skipped
+        "{label}: files {}, not loaded {}, items {}, properties read {}, not readable (getter not ported) {}, properties set {}, partial setters skipped {}",
+        tally.files,
+        tally.skipped.len(),
+        tally.items,
+        tally.read,
+        unported,
+        tally.set,
+        tally.partial_skipped
     );
     println!(
         "{label}: known KiCad non-identity sets {}
@@ -232,6 +237,12 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
         tally.readback_differs.len(),
         tally.byte_failures.len()
     );
+    for name in &tally.skipped {
+        println!("  not loaded {name}");
+    }
+    for (key, n) in &tally.unported_reads {
+        println!("  not readable {key} x{n}");
+    }
     let all: Vec<&String> = tally.set_errors.iter().chain(&tally.readback_differs).chain(&tally.byte_failures).collect();
     let mut counted: BTreeMap<String, usize> = BTreeMap::new();
     for line in &all {
@@ -248,14 +259,16 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
             println!("  e.g. {line}");
         }
     }
-    *failed |= !all.is_empty();
+    *failed |= !all.is_empty() || unported > 0;
 }
 
-/// Reads every property of every item of a seeded sample of files and sets each complete writable property to the value it read; the saved bytes must not change.
+/// Reads every property of every item of every board, schematic, and symbol library of the corpus and sets each complete writable property to the value it read; the saved bytes must not change.
+/// Set `KELVIN_SWEEP_ONLY` to a substring of the path to run one file, and `KELVIN_SWEEP_MAX_BYTES` to skip large files.
 pub fn sweep_all() -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut failed = false;
-    report("pcb", &pcb_subjects(&ref_root), &mut failed);
-    report("sch", &sch_subjects(&ref_root), &mut failed);
+    report("pcb", &subjects(&ref_root, "kicad_pcb", load_board), &mut failed);
+    report("sch", &subjects(&ref_root, "kicad_sch", load_sheet), &mut failed);
+    report("lib", &subjects(&ref_root, "kicad_sym", load_library), &mut failed);
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

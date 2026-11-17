@@ -1,5 +1,6 @@
 pub mod action;
 pub mod calc;
+pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
 pub mod gerber;

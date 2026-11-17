@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/footprint.cpp (GetBoundingHull, HitTestAccurate, TransformPadsToPolySet and
-// TransformFPShapesToPolySet for UNDEFINED_LAYER, polygonArea, CoverageRatio) for the board editor.
+// TransformFPShapesToPolySet for UNDEFINED_LAYER, polygonArea) for the board editor, and pcbnew/pad.cpp
+// (TransformHoleToPolygon).
 
 use crate::geom::V2;
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;

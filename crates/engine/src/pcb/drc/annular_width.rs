@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with PAD::TransformHoleToPolygon and
-// FOOTPRINT::GetPads.
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with FOOTPRINT::GetPads.
 
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;

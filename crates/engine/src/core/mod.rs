@@ -63,6 +63,8 @@ mod pcb_delete_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_select_point_tests;
+#[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]
 mod tests;

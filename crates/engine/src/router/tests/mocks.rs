@@ -260,6 +260,7 @@ impl RouterIface for MockIface<'_> {
 
     fn import_sizes(
         &self,
+        _world: &World<'_>,
         _sizes: &mut SizesSettings,
         _start_item: Option<ItemRef<'_>>,
         _net: NetHandle,

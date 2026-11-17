@@ -81,7 +81,14 @@ pub trait RouterIface {
 
     fn commit(&self);
 
-    fn import_sizes(&self, sizes: &mut SizesSettings, start_item: Option<ItemRef<'_>>, net: NetHandle, start_position: V2D) -> bool;
+    fn import_sizes(
+        &self,
+        world: &World<'_>,
+        sizes: &mut SizesSettings,
+        start_item: Option<ItemRef<'_>>,
+        net: NetHandle,
+        start_position: V2D,
+    ) -> bool;
 
     fn stackup_height(&self, first_layer: i32, second_layer: i32) -> i32;
 

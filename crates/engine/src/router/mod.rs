@@ -9,6 +9,7 @@ pub mod pns_index;
 pub mod pns_item;
 pub mod pns_itemset;
 pub mod pns_joint;
+pub mod pns_kicad_iface;
 pub mod pns_layerset;
 pub mod pns_line;
 pub mod pns_line_placer;

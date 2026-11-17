@@ -233,3 +233,6 @@ impl RefDesTracker {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;

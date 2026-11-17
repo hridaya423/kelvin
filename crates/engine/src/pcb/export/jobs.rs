@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
     StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
@@ -15,6 +15,7 @@ use super::gendrill_gerber_writer::GerberWriter;
 use super::gendrill_writer_base::ZerosFmt;
 use super::board_statistics_report::{board_statistics, BoardStatisticsOptions, Units};
 use super::export_d356::Ipc356dWriter;
+use super::export_gencad_writer::{write_gencad, GencadOptions};
 use super::place_file_exporter::PlaceFileExporter;
 use super::{BoardFile, Reporter, Severity};
 
@@ -36,6 +37,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
         Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
+        Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -153,6 +155,28 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create IPC-D-356 file\n", Severity::Error);
         ERR_INVALID_OUTPUT_CONFLICT
     }
+}
+
+fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let options = GencadOptions {
+        flip_bottom_pads: job.flip_bottom_pads,
+        use_unique_pins: job.use_unique_pins,
+        use_individual_shapes: job.use_individual_shapes,
+        store_origin_coords: job.store_origin_coords,
+        offset: if job.use_drill_origin { board.design.aux_origin } else { Default::default() },
+    };
+    let out_path = output_file_path(&job.base, &board_file, "cad");
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if fs::write(&out_path, write_gencad(&board, &board_file, &options)).is_err() {
+        reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    reporter.report("Successfully created genCAD file\n", Severity::Info);
+    OK
 }
 
 /// The clearance of the `Default` net class in the project file next to the board, else `NETCLASS`'s default.

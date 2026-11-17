@@ -16,7 +16,7 @@ use super::padstack::{Padstack, PadstackMode, INNER_LAYERS};
 use super::shape::{EdaShape, ShapeType};
 use super::text::Text;
 use super::textbox::TextBox;
-use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180};
+use super::trigo::{ANGLE_0, ANGLE_180};
 
 const RECT_CHAMFER_TOP_LEFT: i32 = 1;
 const RECT_CHAMFER_TOP_RIGHT: i32 = 2;
@@ -100,8 +100,7 @@ fn mirror_bit_flags(bitfield: &mut i32, a: i32, b: i32) {
     }
 }
 
-/// `PADSTACK::FlipLayers`. The solder mask margins of the front outer layers move to the back ones; Kelvin keeps
-/// one set of margins, so the caller tracks that move.
+/// `PADSTACK::FlipLayers`. The solder mask and paste margins need no swap: a pad sets them on both sides.
 fn flip_padstack_layers(board: &Board, padstack: &mut Padstack) {
     match padstack.mode {
         PadstackMode::FrontInnerBack => {
@@ -138,7 +137,7 @@ pub fn flip_pad(board: &Board, pad: &mut Pad, centre: V2) {
         shape.offset = mirror_y(shape.offset, 0);
         shape.trapezoid_delta_size = mirror_y(shape.trapezoid_delta_size, 0);
     }
-    padstack.orientation = (ANGLE_0 - padstack.orientation).normalized();
+    padstack.orientation = (-padstack.orientation + ANGLE_0).normalized();
     for layer in padstack.unique_layers() {
         let positions = &mut padstack.copper_layer_mut(layer).shape.chamfered_rect_positions;
         mirror_bit_flags(positions, RECT_CHAMFER_TOP_LEFT, RECT_CHAMFER_BOTTOM_LEFT);
@@ -160,11 +159,11 @@ pub fn flip_pad(board: &Board, pad: &mut Pad, centre: V2) {
     }
 }
 
-/// `FOOTPRINT::Flip( GetPosition(), FLIP_DIRECTION::TOP_BOTTOM )`.
+/// `FOOTPRINT::Flip( GetPosition(), FLIP_DIRECTION::TOP_BOTTOM )`, without the zones, which no caller reads.
 pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
     let centre = footprint.pos;
     footprint.layer = flip_layer(board, footprint.layer);
-    let new_orientation = (EdaAngle(0.0) - footprint.orient).normalize180();
+    let new_orientation = (-footprint.orient).normalize180();
     footprint.orient = ANGLE_0;
     for field in &mut footprint.fields {
         flip_text(board, &mut field.text, centre);
@@ -173,15 +172,6 @@ pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
         flip_pad(board, pad, centre);
     }
     footprint.orient = new_orientation;
-    for zone in &mut footprint.zones {
-        let mut flipped = Lset::EMPTY;
-        for layer in 0..PCB_LAYER_ID_COUNT {
-            if zone.layers.contains(PcbLayerId(layer)) {
-                flipped.set(flip_layer(board, PcbLayerId(layer)));
-            }
-        }
-        zone.layers = flipped;
-    }
     for drawing in &mut footprint.drawings {
         match drawing {
             Drawing::Shape(shape) => {

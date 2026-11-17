@@ -124,7 +124,7 @@ pub fn draw_rotation(text: &EdaText, in_footprint: bool) -> EdaAngle {
     rotation
 }
 
-fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
+pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
     TextAttributes {
         font_name: text.font_name.clone(),
         halign: match text.h_align {

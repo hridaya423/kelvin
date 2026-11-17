@@ -26,7 +26,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 /// The requests that KiCad's board handler registers and that this port does not answer yet.
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
-    "kiapi.common.commands.SaveDocument",
     "kiapi.common.commands.SaveCopyOfDocument",
     "kiapi.common.commands.RevertDocument",
     "kiapi.common.commands.GetSelection",
@@ -42,7 +41,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.GetBoundingBox",
     "kiapi.board.commands.GetPadShapeAsPolygon",
     "kiapi.board.commands.CheckPadstackPresenceOnLayers",
-    "kiapi.common.commands.GetTitleBlockInfo",
     "kiapi.common.commands.SetTitleBlockInfo",
     "kiapi.common.commands.ExpandTextVariables",
     "kiapi.board.commands.SetBoardOrigin",
@@ -99,6 +97,8 @@ impl PcbHandler {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
+            "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
+            "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
             "kiapi.board.commands.GetBoardEnabledLayers" => {

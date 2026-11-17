@@ -159,6 +159,37 @@ impl PcbHandler {
     }
 }
 
+impl PcbHandler {
+    pub(super) fn handle_get_title_block_info(&self, engine: &Engine, request: &cmd::GetTitleBlockInfo) -> Result<ct::TitleBlockInfo, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let (_, board) = board(engine);
+        let block = &board.title_block;
+        let [comment1, comment2, comment3, comment4, comment5, comment6, comment7, comment8, comment9] = block.comments.clone();
+        Ok(ct::TitleBlockInfo {
+            title: block.title.clone(),
+            date: block.date.clone(),
+            revision: block.revision.clone(),
+            company: block.company.clone(),
+            comment1,
+            comment2,
+            comment3,
+            comment4,
+            comment5,
+            comment6,
+            comment7,
+            comment8,
+            comment9,
+        })
+    }
+
+    /// `handleSaveDocument`. The engine writes the documents that changed; KiCad's `SaveBoard` also rewrites an
+    /// unchanged board.
+    pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        engine.save().map(|_| ()).map_err(|error| bad_request(error.to_string()))
+    }
+}
+
 fn item_uuid(item: ItemRef) -> Kiid {
     match item {
         ItemRef::Pad(pad, _) => pad.uuid,

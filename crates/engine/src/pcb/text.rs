@@ -448,11 +448,13 @@ impl Parser<'_> {
             text.base.set_text_angle(ANGLE_0);
         }
         if let Some(frame) = frame.filter(|_| !is_dimension) {
+            let cache = text.base.render_cache.take();
             text.base.set_text_angle(text.base.angle - frame.orient);
             text.rotate(V2::default(), frame.orient);
             if has_pos {
                 text.base.pos = text.base.pos + frame.pos;
             }
+            text.base.render_cache = cache;
         }
         Ok(())
     }

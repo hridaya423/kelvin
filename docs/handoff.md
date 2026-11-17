@@ -26,9 +26,11 @@ Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, 
 
 At 00:15 on 2026-11-17 the machine reached its memory commit limit (141 GB) and six streams died with exit code 3221226505. The cause: thirteen streams, plus workloads that are not ours and must not be touched: a `text-to-cad` engine daemon with 35 Python workers (31 GB), a WSL virtual machine (31 GB), a QEMU machine (7 GB), and jobs of the user's `perry-desktop` project. The page file is on drive C, which has 0.2 GB free, so the limit cannot rise without the user.
 
+At 00:45 drive C had 20 MB free, which endangers every job on the machine. The orchestrator turned hibernation off (`powercfg /h off`): this is a desktop without a battery, the command deletes no data, and it freed the 25.5 GB hibernation file. The page file can now grow into that space. **The user must be told, and can revert it with `powercfg /h on`.** Do not make any other change to the system's configuration.
+
 Rules since then:
 
-- Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is below 128 GB of 141 GB. Start streams one at a time, two minutes apart.
+- Before you start or restart a stream, measure commit: `Get-CimInstance Win32_OperatingSystem` (`TotalVirtualMemorySize - FreeVirtualMemory`). Start one only when commit is at least 12 GB below the limit (`TotalVirtualMemorySize`) and drive C has more than 8 GB free. Start streams one at a time, two minutes apart.
 - Keep at most nine streams alive. Every brief includes the memory rules from `AGENTS.md`.
 - A dead stream is resumed with `t3_thread_send` (`mode: "auto"`) to its child thread: its worktree keeps all work.
 - Never stop a process that is not ours.

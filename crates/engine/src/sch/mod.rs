@@ -5,6 +5,7 @@ use std::fmt;
 use crate::sexpr;
 
 pub mod common;
+pub mod connectivity;
 pub mod embedded;
 pub mod field;
 pub mod format;
@@ -14,6 +15,7 @@ pub mod label;
 mod lib_read;
 pub mod lib_symbol;
 mod lib_write;
+pub mod netlist;
 mod read;
 mod sch_read;
 mod sch_read_items;

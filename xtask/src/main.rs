@@ -12,6 +12,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod cli;
 mod project;
 mod fab;
+mod netlist;
 mod sch;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -29,6 +30,9 @@ fn main() -> ExitCode {
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
+        ["netlist-compare", rest @ ..] => netlist::compare(rest),
+        ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
+        ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

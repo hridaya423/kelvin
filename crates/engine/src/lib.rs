@@ -11,3 +11,4 @@ pub mod project;
 pub mod sch;
 pub mod sexpr;
 pub mod specctra;
+pub mod text_eval;

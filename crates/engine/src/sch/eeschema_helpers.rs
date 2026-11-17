@@ -1,11 +1,12 @@
 // Port of KiCad 10.0.8 eeschema/eeschema_helpers.cpp (LoadSchematic), with the load fix-ups it calls from
-// eeschema/sch_sheet_path.cpp (UpdateSymbolInstanceData, CheckForMissingSymbolInstances, SetInitialPageNumbers,
-// RepairPageNumbers) and eeschema/sch_screen.cpp (FixLegacyPowerSymbolMismatches).
+// eeschema/sch_sheet_path.cpp (UpdateSymbolInstanceData, UpdateSheetInstanceData, CheckForMissingSymbolInstances,
+// SetInitialPageNumbers, RepairPageNumbers) and eeschema/sch_screen.cpp (FixLegacyPowerSymbolMismatches).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
+use crate::sch::common::KiidPath;
 use crate::project::project_file::ProjectFile;
 
 use super::field::FieldId;
@@ -57,6 +58,8 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         let instances = schematic.screens[root].screen.legacy_symbol_instances.clone();
         update_symbol_instance_data(&mut schematic, &instances);
     }
+    let sheet_instances = schematic.screens[root].screen.legacy_sheet_instances.clone();
+    update_sheet_instance_data(&mut schematic.hierarchy, &sheet_instances);
     if version < 20230221 {
         fix_legacy_power_symbol_mismatches(&mut schematic);
     }
@@ -75,6 +78,15 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
 }
 
 /// `SCH_SHEET_LIST::RepairPageNumbers`.
+/// `SCH_SHEET_LIST::UpdateSheetInstanceData` with the root screen's `(sheet_instances)` pages.
+fn update_sheet_instance_data(hierarchy: &mut [SheetPath], instances: &[(KiidPath, String)]) {
+    for path in hierarchy {
+        if let Some((_, page)) = instances.iter().find(|(instance_path, _)| *instance_path == path.path) {
+            path.page_number = page.clone();
+        }
+    }
+}
+
 fn repair_page_numbers(hierarchy: &mut [SheetPath]) {
     let reserved: BTreeSet<String> = hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
     let mut assigned: BTreeSet<String> = BTreeSet::new();

@@ -435,11 +435,16 @@ pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: us
     name
 }
 
-/// `boost::uuids::hash_value`, as Boost 1.86 computes it.
+/// `boost::uuids::hash_value` of Boost 1.86 and later, with the mixing functions of boost/uuid/detail/hash_mix.hpp.
 pub fn kiid_hash(id: &Kiid) -> u64 {
-    let mut seed: u64 = 0;
-    for &byte in &id.0 {
-        seed ^= u64::from(byte).wrapping_add(0x9e37_79b9).wrapping_add(seed << 6).wrapping_add(seed >> 2);
-    }
-    seed
+    let hash_mix_mx = |x: u64| {
+        let x = x.wrapping_mul(0xD96A_AA55);
+        x ^ (x >> 16)
+    };
+    let hash_mix_fmx = |x: u64| {
+        let x = x.wrapping_mul(0x7DF9_54AB);
+        x ^ (x >> 16)
+    };
+    let r = id.0.chunks_exact(4).fold(0u64, |r, word| hash_mix_mx(r.wrapping_add(u64::from(u32::from_le_bytes([word[0], word[1], word[2], word[3]])))));
+    hash_mix_fmx(r)
 }

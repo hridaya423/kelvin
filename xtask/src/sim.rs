@@ -336,20 +336,48 @@ fn workbook_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// A corpus workbook loaded and saved again must equal the file with the version raised to 7 and the
-/// `custom_cursors` count that KiCad 10 adds; a second load and save must not change it. The JSON writer must also
-/// write each file back exactly.
+/// What KiCad 10.0.8 writes after it loads an older workbook: version 7 and the `custom_cursors` count
+/// (`SaveWorkbook`); each command trimmed at its end (`loadJsonWorkbook`); the margins of a transient or DC tab
+/// with traces set by `SIM_PLOT_TAB::updateAxes`, wider for a third y axis; and the signal of a gain or phase trace
+/// written with its suffix (`TRACE::SetName`).
+fn kicad10_workbook(mut value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let object = value.as_object_mut().ok_or("the workbook is not an object")?;
+    object.insert("version".to_string(), 7.into());
+    object.entry("custom_cursors").or_insert(2.into());
+    for tab in object.get_mut("tabs").and_then(|tabs| tabs.as_array_mut()).into_iter().flatten() {
+        for command in tab.get_mut("commands").and_then(|c| c.as_array_mut()).into_iter().flatten() {
+            if let Some(text) = command.as_str() {
+                *command = text.trim_end().into();
+            }
+        }
+        let analysis = tab.get("analysis").and_then(|a| a.as_str()).unwrap_or_default().to_string();
+        let third_axis = tab.get("fixedY3scale").is_some();
+        let Some(traces) = tab.get_mut("traces").and_then(|t| t.as_array_mut()) else { continue };
+        let mut power = third_axis;
+        for trace_js in traces.iter_mut() {
+            let trace_type = trace_js.get("trace_type").and_then(|t| t.as_u64()).unwrap_or_default() as u32;
+            power |= trace_type & 0x10 != 0;
+            let signal = trace_js.get("signal").and_then(|s| s.as_str()).unwrap_or_default();
+            let name = signal.strip_suffix(" (gain)").or_else(|| signal.strip_suffix(" (phase)")).unwrap_or(signal);
+            let suffix = if trace_type & 0x08 != 0 { " (gain)" } else if trace_type & 0x04 != 0 { " (phase)" } else { "" };
+            trace_js["signal"] = format!("{name}{suffix}").into();
+        }
+        if !traces.is_empty() && (analysis == "TRAN" || analysis == "DC") {
+            tab["margins"] = serde_json::json!({ "top": 30, "right": if power { 160 } else { 70 }, "bottom": 45, "left": 70 });
+        }
+    }
+    Ok(value)
+}
+
+/// A corpus workbook loaded and saved again must equal what KiCad 10 writes for it, and a second load and save must
+/// not change it. The JSON writer must also write each file back exactly.
 fn workbook_check(path: &Path) -> Result<(), String> {
     let original = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let value = json::parse(&original).map_err(|e| e.to_string())?;
     if json::dump(&value) != original {
         return Err("the JSON writer does not give the file back".to_string());
     }
-    let mut expected = value;
-    let object = expected.as_object_mut().ok_or("the workbook is not an object")?;
-    object.insert("version".to_string(), 7.into());
-    object.entry("custom_cursors").or_insert(2.into());
-    let expected = json::dump(&expected);
+    let expected = json::dump(&kicad10_workbook(value)?);
     let mut workbook = Workbook::default();
     workbook.load(&original).map_err(|e| e.0)?;
     let saved = workbook.save();

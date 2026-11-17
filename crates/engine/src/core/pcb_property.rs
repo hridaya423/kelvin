@@ -125,10 +125,13 @@ fn child_view(footprint: &mut Footprint, id: Kiid) -> Option<ItemMut<'_>> {
 
 /// The registry's view of `id` inside the top-level `item`, and whether it is a footprint child.
 fn view(item: &mut BoardItem, id: Kiid) -> Option<(ItemMut<'_>, bool)> {
+    if item.as_ref().uuid() == id {
+        return Some((board_view(item), false));
+    }
     match item {
-        BoardItem::Footprint(footprint) if footprint.uuid != id => child_view(footprint, id).map(|view| (view, true)),
+        BoardItem::Footprint(footprint) => child_view(footprint, id).map(|view| (view, true)),
         BoardItem::Drawing(drawing) => drawing_view(drawing, id).map(|view| (view, false)),
-        _ => Some((board_view(item), false)),
+        _ => None,
     }
 }
 

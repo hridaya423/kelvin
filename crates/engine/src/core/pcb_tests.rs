@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
 use crate::pcb::item::{Drawing, PCB_PAD_T};
+use crate::pcb::track::BoardTrack;
 use crate::pcb::padstack::PadstackMode;
 use crate::pcb::trigo::EdaAngle;
 
@@ -166,4 +167,57 @@ fn custom_padstack_flip_keeps_a_shape() {
     assert_eq!(padstack.copper_props.keys().copied().collect::<Vec<_>>(), vec![crate::pcb::layer::B_CU]);
     assert_eq!(padstack.effective_layer_for(crate::pcb::layer::F_CU), crate::pcb::layer::B_CU);
     assert_eq!(padstack.copper_layer(crate::pcb::layer::F_CU).shape.shape, crate::pcb::padstack::PadShape::Circle);
+}
+
+const TRACK: &str = "cccccccc-0000-4000-8000-000000000010";
+
+fn track() -> String {
+    format!("(segment (start 0 0) (end 10 0) (width 0.25) (layer \"F.Cu\") (net \"N1\") (uuid \"{TRACK}\"))")
+}
+
+fn the_footprint(engine: &Engine) -> &crate::pcb::footprint::Footprint {
+    &engine.design().pcb().footprints[0]
+}
+
+#[test]
+fn duplicate_gives_new_uuids_and_keeps_the_original() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("duplicate", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    engine.apply_batch(&[call("board_item.duplicate", json!({ "ids": [FOOTPRINT], "dx": 2_000_000 }))]).unwrap();
+    let footprints = &engine.design().pcb().footprints;
+    assert_eq!(footprints.len(), 2);
+    let copy = footprints.iter().find(|footprint| footprint.uuid.to_string() != FOOTPRINT).unwrap();
+    assert_eq!(copy.pos, V2::new(12_000_000, 10_000_000));
+    assert_eq!(copy.fields[0].text.base.text, "R1");
+    assert_ne!(copy.pads[0].uuid.to_string(), PAD);
+    assert_eq!(net_pads(&engine, "N1"), 2);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn set_property_edits_as_the_properties_panel() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("property", &format!("{}\n{}", footprint(&pad), track()));
+    let set = |engine: &mut Engine, id: &str, name: &str, value: Value| {
+        engine.apply_batch(&[call("board_item.set_property", json!({ "ids": [id], "name": name, "value": value }))])
+    };
+    set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
+    let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
+    assert_eq!(segment.width, 400_000);
+    set(&mut engine, PAD, "Position X", json!(0)).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(11_000_000, 10_000_000));
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(10_000_000, 10_000_000));
+    set(&mut engine, FOOTPRINT, "Orientation", json!(90.0)).unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(11_000_000, 11_000_000));
+    set(&mut engine, FOOTPRINT, "Layer", json!("B.Cu")).unwrap();
+    assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::B_CU);
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(11_000_000, 11_000_000));
+    assert!(set(&mut engine, FOOTPRINT, "Layer", json!("F.SilkS")).is_err());
+    set(&mut engine, TRACK, "Net", json!("")).unwrap();
+    let properties = engine.query("board_item.properties", &json!({ "id": TRACK })).unwrap();
+    let net = properties["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net").unwrap();
+    assert_eq!(net["value"], json!(""));
+    assert_eq!(net["type"], json!("net"));
 }

@@ -27,6 +27,12 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 ### Slice 1 gates, after the `dev` merge
 
 - `cargo test -p kelvin-engine -p kelvin-cli -p xtask -j 4` at 6b1f177: every suite passed, 0 failures (the engine library 757 tests), 381 s.
+- `cargo xtask core-fuzz demos` at 6b1f177: schematics 13 files, 650 steps, 47 rejected batches, 81 previews, 0 failures; boards 13 files, 650 steps, 12 rejected batches, 71 previews, 0 failures; 500 s.
+- `cargo xtask core-fuzz qa/data/eeschema` at 6b1f177: schematics 29 files, 1,450 steps, 121 rejected batches, 176 previews, 0 failures (3 without items and 11 current-format files that do not save identical are not fuzzed); boards 7 files, 350 steps, 9 rejected batches, 36 previews, 0 failures; 140 s.
+- `cargo xtask sch-build` at 6b1f177: the batch, the annotation check, and the netlist passed (44 calls, 50 items, 2 files; `annotation.check` 0 errors; netlist equal; 5 of 5 nets), then `kicad-cli sch erc` timed out at 180 s while other streams loaded the machine (the netlist export alone took 35 s). Commit 10ffbee raises the harness's `kicad-cli` timeout to 600 s.
+- `cargo xtask sch-build` at 10ffbee: passed. 44 calls, 50 items, 2 files; `annotation.check` 0 errors; `kicad-cli` opens the result, and its netlist equals the port's; 5 of 5 intended nets; `kicad-cli sch erc` 0 violations; `kicad-cli sch upgrade --force` writes both files byte-identical; 232 s. The harness still prints "the port has no ERC on this branch", from before the merge of ERC pass 2; it does not run the port's ERC.
+- 10ffbee differs from 6b1f177 only in the timeout constant of `xtask/src/sch_edit.rs`, so the test and fuzz numbers hold for 10ffbee.
+- The legacy-root save loss ("Surprises") is still open after the merge: `dev` does not migrate `(sheet_instances ...)` and `(symbol_instances ...)` at `Engine::open`, and the writer does not write them.
 
 ### Remaining for an interactive editor, in order of value
 

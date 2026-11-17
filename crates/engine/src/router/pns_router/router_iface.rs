@@ -1,34 +1,18 @@
-// Port of KiCad 10.0.8 pcbnew/router/pns_router.h (ROUTER_MODE, DRAG_MODE and ROUTER_IFACE).
+// Port of KiCad 10.0.8 pcbnew/router/pns_router.h (ROUTER_IFACE).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::vector2d::V2D;
 
-use super::pns_debug_decorator::DebugDecorator;
-use super::pns_item::{ItemId, ItemRef, NetHandle};
-use super::pns_itemset::ItemSet;
-use super::pns_layerset::PnsLayerRange;
-use super::pns_node::{NodeId, RuleResolver, World};
-use super::pns_sizes_settings::SizesSettings;
-use super::pns_solid::Solid;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RouterMode {
-    RouteSingle = 1,
-    RouteDiffPair,
-    TuneSingle,
-    TuneDiffPair,
-    TuneDiffPairSkew,
-}
-
-pub const DM_CORNER: i32 = 0x1;
-pub const DM_SEGMENT: i32 = 0x2;
-pub const DM_VIA: i32 = 0x4;
-pub const DM_FREE_ANGLE: i32 = 0x8;
-pub const DM_ARC: i32 = 0x10;
-pub const DM_ANY: i32 = 0x17;
-pub const DM_COMPONENT: i32 = 0x20;
+use crate::router::pns_debug_decorator::DebugDecorator;
+use crate::router::pns_item::{BoardItemRef, ItemId, ItemRef, NetHandle};
+use crate::router::pns_itemset::ItemSet;
+use crate::router::pns_layerset::PnsLayerRange;
+use crate::router::pns_node::{NodeId, RuleResolver, World};
+use crate::router::pns_sizes_settings::SizesSettings;
+use crate::router::pns_solid::Solid;
+use crate::router::pns_topology_dp::TuningBoardItems;
 
 pub trait RouterIface {
     fn sync_world(&self, world: &mut World<'_>, node: NodeId);
@@ -59,7 +43,14 @@ pub trait RouterIface {
 
     fn commit(&self);
 
-    fn import_sizes(&self, sizes: &mut SizesSettings, start_item: Option<ItemRef<'_>>, net: NetHandle, start_position: V2D) -> bool;
+    fn import_sizes(
+        &self,
+        world: &World<'_>,
+        sizes: &mut SizesSettings,
+        start_item: Option<ItemRef<'_>>,
+        net: NetHandle,
+        start_position: V2D,
+    ) -> bool;
 
     fn stackup_height(&self, first_layer: i32, second_layer: i32) -> i32;
 
@@ -120,4 +111,16 @@ pub trait RouterIface {
     fn get_pns_layer_from_board_layer(&self, layer: i32) -> i32;
 
     fn remove_board_connected(&self, _joined: &[ItemRef<'_>], _items: &mut BTreeSet<ItemId>) {}
+
+    fn get_zone_name(&self, zone: &BoardItemRef) -> String;
+
+    fn get_effective_net_class(&self, _item: &BoardItemRef) -> Option<String> {
+        None
+    }
+
+    fn tuning_board_items(&self) -> &TuningBoardItems {
+        &EMPTY_TUNING_BOARD_ITEMS
+    }
 }
+
+static EMPTY_TUNING_BOARD_ITEMS: TuningBoardItems = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };

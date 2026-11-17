@@ -311,13 +311,24 @@ impl ConnectionGraph<'_> {
         for sg in self.driver_subgraphs.clone() {
             self.update_item_connections_task(sg);
         }
-        self.clear_net_map();
         self.net_name_to_subgraphs.clear();
+        let mut keys = Vec::new();
         for sg in self.driver_subgraphs.clone() {
             let conn = self.driver_conn(sg);
-            let key = (self.subgraph_net_name(sg), self.conns.get(conn).net_code);
-            self.net_map_push(key, sg);
+            keys.push(((self.subgraph_net_name(sg), self.conns.get(conn).net_code), sg));
             self.net_name_to_subgraphs.entry(self.conn_name(conn)).or_default().push(sg);
+        }
+        self.refill_net_map_as_the_second_load_pass(&keys);
+    }
+
+    /// `LoadSchematic` recalculates the graph twice, and `Reset` keeps the bucket count of the map, so the map that
+    /// the ERC and the exporters read was filled with the bucket count that the first pass left.
+    fn refill_net_map_as_the_second_load_pass(&mut self, keys: &[((String, i32), SgId)]) {
+        for _ in 0..2 {
+            self.net_map.clear();
+            for (key, sg) in keys {
+                self.net_map_push(key.clone(), *sg);
+            }
         }
     }
 

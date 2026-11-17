@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
@@ -50,6 +51,8 @@ impl std::ops::BitOr for Corners {
 pub enum Shape {
     Segment { a: V2, b: V2, width: i32 },
     Arc { center: V2, radius: i32, start: V2, end: V2, width: i32 },
+    Hairline { a: V2, b: V2 },
+    HairlineArc { center: V2, radius: i32, start: V2, end: V2 },
     Circle { center: V2, radius: i32 },
     Ring { center: V2, radius: i32, width: i32 },
     Rect { center: V2, size: V2, rotation: f64 },
@@ -58,12 +61,30 @@ pub enum Shape {
     ChamferRect { center: V2, size: V2, chamfer: i32, corners: Corners, radius: i32, rotation: f64 },
     Polygon { outline: Vec<V2>, holes: Vec<Vec<V2>> },
     Polyline { points: Vec<V2>, width: i32 },
+    Image { min: V2, max: V2, image: Arc<Image> },
+}
+
+/// Straight-alpha RGBA pixels, rows from the top. A layer that holds images takes its colour from them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PlacedImage {
+    pub(crate) handle: u32,
+    pub(crate) min: V2,
+    pub(crate) max: V2,
+    pub(crate) image: Arc<Image>,
 }
 
 pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
     pub(crate) layers: Vec<Layer>,
+    order: Vec<u32>,
     slots: Vec<Slot>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
@@ -75,6 +96,8 @@ pub(crate) struct Layer {
     pub(crate) style: LayerStyle,
     pub(crate) prims: Pool<GpuPrim>,
     pub(crate) tris: Pool<GpuTri>,
+    pub(crate) images: Vec<PlacedImage>,
+    pub(crate) images_dirty: bool,
 }
 
 #[derive(Clone)]
@@ -90,6 +113,7 @@ impl Scene {
             background,
             dim_normal: false,
             layers: Vec::new(),
+            order: Vec::new(),
             slots: Vec::new(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
@@ -99,8 +123,26 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default() });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: false });
         LayerId(self.layers.len() as u32 - 1)
+    }
+
+    /// Bottom to top. Layers left out of the list draw after it, in creation order.
+    pub fn set_layer_order(&mut self, order: &[LayerId]) {
+        self.order = order.iter().map(|l| l.0).collect();
+    }
+
+    pub(crate) fn draw_order(&self) -> Vec<usize> {
+        let mut listed = vec![false; self.layers.len()];
+        let mut out: Vec<usize> = Vec::with_capacity(self.layers.len());
+        for &l in &self.order {
+            if let Some(seen) = listed.get_mut(l as usize).filter(|s| !**s) {
+                *seen = true;
+                out.push(l as usize);
+            }
+        }
+        out.extend((0..self.layers.len()).filter(|&i| !listed[i]));
+        out
     }
 
     pub fn layer_count(&self) -> usize {
@@ -136,8 +178,20 @@ impl Scene {
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
         self.slots[id as usize] = Slot { layer: layer.0, prims, tris };
+        self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
         Handle(id)
+    }
+
+    fn place_image(&mut self, layer: u32, id: u32, shape: Option<&Shape>) {
+        let target = &mut self.layers[layer as usize];
+        let before = target.images.len();
+        target.images.retain(|placed| placed.handle != id);
+        target.images_dirty |= target.images.len() != before;
+        if let Some(Shape::Image { min, max, image }) = shape {
+            target.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
+            target.images_dirty = true;
+        }
     }
 
     pub fn replace(&mut self, handle: Handle, shape: &Shape) {
@@ -147,6 +201,7 @@ impl Scene {
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
         self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris };
+        self.place_image(slot.layer, handle.0, Some(shape));
     }
 
     pub fn remove(&mut self, handle: Handle) {
@@ -154,6 +209,7 @@ impl Scene {
         let target = &mut self.layers[slot.layer as usize];
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
+        self.place_image(slot.layer, handle.0, None);
         self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
         self.write_emphasis(handle.0, Emphasis::Normal);
         self.free_slots.push(handle.0);

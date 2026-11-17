@@ -323,34 +323,34 @@ impl Box2I {
 
     pub fn inflate(&mut self, dx: i32, dy: i32) -> &mut Box2I {
         if self.size.x >= 0 {
-            if self.size.x < (-2 * dx) as i64 {
+            if self.size.x < dx.wrapping_mul(-2) as i64 {
                 self.pos.x = ki_checked_cast(self.pos.x as i64 + self.size.x / 2);
                 self.size.x = 0;
             } else {
                 self.pos.x = self.pos.x.wrapping_sub(dx);
-                self.size.x += (2 * dx) as i64;
+                self.size.x += dx.wrapping_mul(2) as i64;
             }
-        } else if self.size.x > (2 * dx) as i64 {
+        } else if self.size.x > dx.wrapping_mul(2) as i64 {
             self.pos.x = ki_checked_cast(self.pos.x as i64 - self.size.x / 2);
             self.size.x = 0;
         } else {
             self.pos.x = self.pos.x.wrapping_add(dx);
-            self.size.x -= (2 * dx) as i64;
+            self.size.x -= dx.wrapping_mul(2) as i64;
         }
         if self.size.y >= 0 {
-            if self.size.y < (-2 * dy) as i64 {
+            if self.size.y < dy.wrapping_mul(-2) as i64 {
                 self.pos.y = ki_checked_cast(self.pos.y as i64 + self.size.y / 2);
                 self.size.y = 0;
             } else {
                 self.pos.y = self.pos.y.wrapping_sub(dy);
-                self.size.y += (2 * dy) as i64;
+                self.size.y += dy.wrapping_mul(2) as i64;
             }
-        } else if self.size.y > (2 * dy) as i64 {
+        } else if self.size.y > dy.wrapping_mul(2) as i64 {
             self.pos.y = ki_checked_cast(self.pos.y as i64 - self.size.y / 2);
             self.size.y = 0;
         } else {
             self.pos.y = self.pos.y.wrapping_add(dy);
-            self.size.y -= (2 * dy) as i64;
+            self.size.y -= dy.wrapping_mul(2) as i64;
         }
         self
     }

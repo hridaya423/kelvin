@@ -18,6 +18,20 @@ Read the progress file of each:
 - `crates/engine/src/gerber/` and `xtask/src/fab.rs` (`docs/progress/gerber.md`): Gerber and Excellon readers, a rasterizer, `cargo xtask fab-compare` (pixel comparison of two Gerber sets), `fab-oracle` (833 files that `kicad-cli` exported from the 19 demo boards).
 - `crates/engine/src/jobs/`, `crates/cli/src/cli/` (`docs/progress/cli-surface.md`): the plot jobs. `LayerRef` resolution of `--layers` and `--common-layers` is yours (item 2 of its "Inputs" list).
 
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+
+From the fab-export stream (2026-11-17): the Gerber X3 position format (`kelvin pcb export pos --format gerber`, `gerber_placefile_writer.cpp`, item 4 of your work) is yours. `cargo xtask fab-export-compare` shows 88 position files different for that reason and 176 equal; after your work it must show 0 different. `docs/progress/fab-export.md` says what the writer gets from the position code.
+
+State on `dev` since the plot merge (2026-11-17):
+
+- The plotters are in `crates/engine/src/plot/`: the `Plotter` trait with `PlotterBase`, `SvgPlotter`, `PsPlotter`, `DxfPlotter`, `PdfPlotter`, `GerberPlotter` with `Aperture`, and `gerber_metadata` (`GbrMetadata`, the aperture and net attributes, the string encoders). `docs/progress/plot.md` lists the API and, under "How the gate compares PDF files", the PDF method to reuse.
+- The Gerber plotter has unit tests only; no oracle has checked it yet. Your Gerber gate is its first real test: expect to fix it. You may edit `plot/gerber*.rs`; for the other plotter files, make the smallest edit, because the stream `plot-2` works in `crates/engine/src/plot/` and `crates/engine/src/sch/plot/` at the same time.
+- Outline fonts differ from KiCad by up to 0.0135 mm on schematic plots. `plot-2` finds out whether TrueType hinting closes that; read its progress file before you decide the same question for Gerber files, and do not add the hinting twice.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

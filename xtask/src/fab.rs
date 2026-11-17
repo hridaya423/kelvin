@@ -6,7 +6,7 @@ use std::{env, fs, thread};
 
 use kelvin_engine::gerber;
 
-mod compare;
+pub mod compare;
 mod mutate;
 mod pbm;
 mod render;

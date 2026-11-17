@@ -76,6 +76,10 @@ pub fn loaded_from(
     if version < 20230221 {
         fix_legacy_power_symbol_mismatches(&mut schematic);
     }
+    let sim_project_dir = project.as_ref().map(|_| project_dir.as_path());
+    let text_variables = project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
+    let environment = crate::sim::lib_mgr::sim_environment(&text_variables, sim_project_dir);
+    crate::sim::migrate::migrate_sim_models(&mut schematic, sim_project_dir, &environment);
     check_for_missing_symbol_instances(&mut schematic, instance_project);
     if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
         for (index, path) in schematic.hierarchy.iter_mut().enumerate() {

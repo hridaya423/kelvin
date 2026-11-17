@@ -18,11 +18,26 @@ Read the progress file of each:
 - `crates/engine/src/project/` (`docs/progress/project-io.md`): `.kicad_pro` (board design settings, net classes, DRC severities and exclusions), library tables.
 - `D:/kelvin/oracle/drc/`: for 301 of 307 corpus boards, the JSON that `kicad-cli pcb drc --format json --severity-all --schematic-parity` wrote. No zone refill was asked for, so KiCad checked the fills stored in each file.
 
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+
+State on `dev` since the router-placers merge (2026-11-17):
+
+- The router's board adapter holds a small port of `drc_engine.cpp` for a board without custom rules: `crates/engine/src/router/pns_kicad_iface/drc_engine.rs` (`DesignSettings`, `NetClass`, implicit rules, `eval_rules`, `match_dp_suffix`, `query_worst_constraint`) and `net_settings.rs` (`get_effective_net_class`, wildcard patterns only). Read them before you write step 1 and step 3, and take what is correct. Write the full engine in `crates/engine/src/pcb/drc/` and the settings in `crates/engine/src/pcb/`; do not extend the router's copy and do not edit files under `crates/engine/src/router/` (the router-tuning stream works there now). The router-board stream later makes the adapter call your engine and deletes the copy; give it the interface it needs (`eval_rules` for one or two items by constraint type, the worst constraint, the biggest clearance) in your progress file.
+
+State on `dev` since the properties and router-tuning merges (2026-11-17):
+
+- `crates/engine/src/properties/` is on `dev` (`docs/progress/properties.md`). 216 getters or setters are not finished (`properties::incomplete()`); the stream `properties-2` finishes them. If a rule expression needs one of them, list the property in your progress file; do not port it in `drc`.
+- `crates/engine/src/pcb/length_delay/` is on `dev` (the length and delay calculation with tuning profiles); `matched_length` of part 3 uses it.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Part 1: stream `drc-engine`
 
-Build directory: `D:/kelvin/target-drc-engine`. Needs `connectivity` and `properties` on `dev`.
+Build directory: `D:/kelvin/target-drc-engine`. Needs `connectivity` on `dev`. The `properties` stream still runs (branch `t3/kicad-property-registry`, `crates/engine/src/properties/`); it is not on `dev` at your start. Do the work that does not need it first: step 1, the parts of step 2 that are functions and the context, steps 3 to 8. For property lookup in rule expressions, read the API section of `docs/progress/properties.md` on that branch (`git show t3/kicad-property-registry:docs/progress/properties.md`) and write the resolver against it. The orchestrator tells you when properties is on `dev`; then merge `dev` and connect it. Do not write a second property table.
 
 Owned paths:
 

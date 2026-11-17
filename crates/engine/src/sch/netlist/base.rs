@@ -30,11 +30,10 @@ impl<'a> Netlist<'a> {
     pub fn sheet_symbols(&self, sheet: usize) -> Vec<SymbolRef<'a>> {
         let d = self.design;
         let screen = d.sheets[sheet].screen;
-        d.screen(screen)
-            .items
+        let items = &d.screen(screen).items;
+        self.graph.item_orders[screen]
             .iter()
-            .enumerate()
-            .filter_map(|(index, item)| match item {
+            .filter_map(|&index| match &items[index] {
                 SchItem::Symbol(symbol) => Some((screen, index, symbol)),
                 _ => None,
             })
@@ -104,7 +103,7 @@ impl<'a> Netlist<'a> {
         let graph = &self.graph;
         let d = self.design;
         let mut all_nets = Vec::new();
-        for ((name, _), subgraphs) in &graph.net_map {
+        for ((name, _), subgraphs) in graph.net_map.iter() {
             let mut sorted_items: Vec<(String, String)> = Vec::new();
             for &sg in subgraphs {
                 let sheet = graph.subgraphs[sg].sheet;

@@ -13,6 +13,7 @@ pub(crate) const KIND_RECT: u32 = 5;
 pub(crate) const CORNERS_SHIFT: u32 = 8;
 pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
 pub(crate) const ARC_WIDE: u32 = 1 << 13;
+pub(crate) const HAIRLINE: u32 = 1 << 14;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -39,23 +40,9 @@ pub(crate) struct GpuTri {
 pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mut Vec<GpuTri>) {
     match *shape {
         Shape::Segment { a, b, width } => prims.push(segment(a, b, width, id)),
-        Shape::Arc { center, radius, start, end, width } => {
-            let s = (i64::from(start.x - center.x), i64::from(start.y - center.y));
-            let e = (i64::from(end.x - center.x), i64::from(end.y - center.y));
-            let cross = s.0 * e.1 - s.1 * e.0;
-            let dot = s.0 * e.0 + s.1 * e.1;
-            let wide = cross < 0 || (cross == 0 && dot > 0);
-            prims.push(GpuPrim {
-                p0: [start.x, start.y],
-                p1: [end.x, end.y],
-                p2: [center.x, center.y],
-                i0: width,
-                i1: radius,
-                kind: KIND_ARC | if wide { ARC_WIDE } else { 0 },
-                shape: id,
-                ..GpuPrim::default()
-            });
-        }
+        Shape::Hairline { a, b } => prims.push(GpuPrim { kind: KIND_SEGMENT | HAIRLINE, ..segment(a, b, 0, id) }),
+        Shape::Arc { center, radius, start, end, width } => prims.push(arc(center, radius, start, end, width, 0, id)),
+        Shape::HairlineArc { center, radius, start, end } => prims.push(arc(center, radius, start, end, 0, HAIRLINE, id)),
         Shape::Circle { center, radius } => prims.push(disc(center, radius, 0, id)),
         Shape::Ring { center, radius, width } => {
             prims.push(disc(center, radius + width / 2, (radius - width / 2).max(0), id))
@@ -74,6 +61,28 @@ pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mu
         Shape::Polyline { ref points, width } => {
             prims.extend(points.windows(2).map(|p| segment(p[0], p[1], width, id)));
         }
+        Shape::Image { min, max, .. } => {
+            let center = V2::new(min.x + (max.x - min.x) / 2, min.y + (max.y - min.y) / 2);
+            prims.push(rect(center, max - min, 0, 0, Corners(0), 0.0, id))
+        }
+    }
+}
+
+fn arc(center: V2, radius: i32, start: V2, end: V2, width: i32, flags: u32, id: u32) -> GpuPrim {
+    let s = (i64::from(start.x - center.x), i64::from(start.y - center.y));
+    let e = (i64::from(end.x - center.x), i64::from(end.y - center.y));
+    let cross = s.0 * e.1 - s.1 * e.0;
+    let dot = s.0 * e.0 + s.1 * e.1;
+    let wide = cross < 0 || (cross == 0 && dot > 0);
+    GpuPrim {
+        p0: [start.x, start.y],
+        p1: [end.x, end.y],
+        p2: [center.x, center.y],
+        i0: width,
+        i1: radius,
+        kind: KIND_ARC | flags | if wide { ARC_WIDE } else { 0 },
+        shape: id,
+        ..GpuPrim::default()
     }
 }
 

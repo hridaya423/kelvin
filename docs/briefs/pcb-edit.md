@@ -29,6 +29,15 @@ State on `dev` since the engine-core merge (2026-11-17), from the orchestrator's
 - Set `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`: the core tests write their fixtures to the temp directory.
 - Board side: every board item kind already has a `Move` port in `core/pcb_item.rs`; build `Rotate`, `Flip`, and `Mirror` beside it. Removing an item from a group or a generator modifies that group, and a new net name is appended with undo (`Commit::set_nets`).
 
+State on `dev` since the connectivity merge (2026-11-17):
+
+- `docs/progress/connectivity.md` has the public API: `connectivity::build_connectivity(&mut Board)`, `ConnectivityData` with KiCad's queries and the incremental `add`, `remove`, `update`, `move_by`, the ratsnest and the local ratsnest, `FromToCache`, `topo_match`, and the item geometry (`pad_geom.rs`, `track_geom.rs`, `shape_geom.rs`: effective shapes, polygons, boxes, hit tests, `flash_layer`). Use them; do not port item geometry again.
+- Gates on its branch: unconnected items equal the DRC oracle on 300 boards, and pad and via nets equal `kicad-cli pcb export ipcd356` on 303 boards. `cargo xtask connectivity-compare` and `ipc356-compare` are regression gates for you.
+- An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
+- **Yours, and first, because every interactive edit and every agent edit depends on it:** connectivity after a commit. `ItemRef` indices break when a commit removes an item from a list (the progress file says: after a deletion, rebuild), and a rebuild takes seconds on a large board. Make the engine keep one `ConnectivityData` for the open board and update it per commit as `BOARD_COMMIT::Push` does (`Add`, `Remove`, `Update`, `PropagateNets` on the dirty clusters, the ratsnest of the dirty nets). Solve the identity problem at its root: either stable handles instead of list indices in `ItemRef`, or an index fix-up from the commit's pickers; choose with the engine-core slot design in view and record the choice. Keep the zone triangulation of an unchanged zone. Target: a move of one footprint on `jetson-agx-thor-baseboard` updates connectivity in less than 10 ms in release; report the real number. The full build at open may triangulate zone fills on scoped threads, in a fixed order, because the result does not depend on the thread count; say what the open time becomes.
+- Port `RemovedFootprintChildLeavesConnectivity` (`qa/tests/pcbnew/test_board_commit.cpp`), which the connectivity stream left for a stream with a commit.
+- Expose connectivity to agents and the app as queries: the nets with their pad counts, the items of a net, the unconnected edges, the ratsnest of a net and of a component.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

@@ -230,14 +230,17 @@ impl EdaShape {
         match self.shape {
             ShapeType::Arc => self.arc_center,
             ShapeType::Circle => self.start,
-            _ => V2 { x: (self.start.x + self.end.x) / 2, y: (self.start.y + self.end.y) / 2 },
+            _ => V2 { x: self.start.x.wrapping_add(self.end.x) / 2, y: self.start.y.wrapping_add(self.end.y) / 2 },
         }
     }
 
-    fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
+    pub fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
-        let start = EdaAngle::from_vector((self.start.x - c.x) as f64, (self.start.y - c.y) as f64);
-        let mut end = EdaAngle::from_vector((self.end.x - c.x) as f64, (self.end.y - c.y) as f64);
+        let radial = |p: V2| ((p.x.wrapping_sub(c.x)) as f64, (p.y.wrapping_sub(c.y)) as f64);
+        let (start_x, start_y) = radial(self.start);
+        let (end_x, end_y) = radial(self.end);
+        let start = EdaAngle::from_vector(start_x, start_y);
+        let mut end = EdaAngle::from_vector(end_x, end_y);
         if end == start {
             end = start + ANGLE_360;
         }
@@ -267,8 +270,8 @@ impl EdaShape {
         self.arc_center = calc_arc_center(start, mid, end);
         let new_mid = self.arc_mid();
         self.arc_mid_data = ArcMidData { start, end, center: self.arc_center, mid };
-        let dist = ((new_mid.x - mid.x) as f64, (new_mid.y - mid.y) as f64);
-        let dist2 = ((new_mid.x - self.arc_center.x) as f64, (new_mid.y - self.arc_center.y) as f64);
+        let dist = (new_mid.x.wrapping_sub(mid.x) as f64, new_mid.y.wrapping_sub(mid.y) as f64);
+        let dist2 = (new_mid.x.wrapping_sub(self.arc_center.x) as f64, new_mid.y.wrapping_sub(self.arc_center.y) as f64);
         if dist.0 * dist.0 + dist.1 * dist.1 > dist2.0 * dist2.0 + dist2.1 * dist2.1 {
             std::mem::swap(&mut self.start, &mut self.end);
         }
@@ -725,5 +728,17 @@ impl Out<'_> {
         }
         self.format_uuid(&shape.uuid);
         self.print(")");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn near_zero_arc_of_reverse_via_does_not_overflow() {
+        let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+        let path = format!("{reference}/kicad/qa/data/pcbnew/reverse_via.kicad_pcb");
+        let source = std::fs::read_to_string(path).expect("the corpus file exists");
+        let board = crate::pcb::parse_board(&source).expect("the board loads");
+        assert!(crate::pcb::write_board(&board).contains("(gr_arc"));
     }
 }

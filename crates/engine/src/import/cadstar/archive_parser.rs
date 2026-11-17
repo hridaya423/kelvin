@@ -42,7 +42,6 @@ pub enum TextFieldName {
     UnitsAbbrev,
     UnitsFull,
     Hyperlink,
-    None,
 }
 
 /// `CADSTAR_TO_KICAD_FIELDS`.
@@ -861,11 +860,10 @@ pub fn parse_text_fields(text: &str, ctx: &mut ParserContext) -> String {
         }
         remaining = remaining[startpos + 2..].to_vec();
         let rest: String = remaining.iter().collect();
-        let found = TXT_TOKENS.iter().find(|(_, token)| rest.starts_with(token)).map(|(f, _)| *f).unwrap_or(TextFieldName::None);
-        if found == TextFieldName::None {
+        let Some(found) = TXT_TOKENS.iter().find(|(_, token)| rest.starts_with(token)).map(|(f, _)| *f) else {
             result.push_str("<@");
             continue;
-        }
+        };
         let Some(endpos) = find(&remaining, "@>") else {
             result.push_str("<@");
             result.push_str(&rest);
@@ -924,7 +922,6 @@ pub fn parse_text_fields(text: &str, ctx: &mut ParserContext) -> String {
                 ctx.text_to_hyperlinks_map.insert(field_value.clone(), address.clone());
                 result.push_str(&parse_text_fields(&field_value, ctx));
             }
-            None => {}
         }
         if endpos + 2 >= remaining.len() {
             break;

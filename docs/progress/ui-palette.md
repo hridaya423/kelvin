@@ -33,6 +33,29 @@ Done:
 - Recent: the last five commands run from the palette, above Suggested when the query is empty, and a ranking boost in search.
 - Disabled rows: KiCad's enable conditions, plus Kelvin's (no project, no schematic, no board, no pending proposal). The row is muted, its meta text gives the reason, and Enter does nothing.
 
+### The form for the dialog streams
+
+A dialog shows the form of one engine command like this (all in `crate::shell::palette`):
+
+```rust
+s.ui.palette_open = true;
+palette::open_form(s, "item.move");               // Form::new + form::check: defaults, prefill, first preview
+if let Some(form) = s.palette.form.as_mut() {
+    form.fill("dx", "2.54");                       // remembered or computed values, as typed text in form.units
+}
+palette::form::check(s);                           // preview_batch again: Outcome and the error at each field
+if let Some(key) = s.palette.form.as_ref().and_then(palette::form::Form::first_focus) {
+    tx.focus_when_shown(key, false);
+}
+```
+
+- Defaults: `ArgDef::default` (JSON text) becomes the placeholder of a text field, the state of a switch, the chosen chip of an enum.
+- Prefill: id lists take the shown selection, one id takes a single selected item, `document` takes the shown document.
+- Validation text: `form::check` runs `Engine::preview_batch`; a `CommandError::Argument` sets `Field::error` (shown under the field in the error colour); any other error is `Outcome::Failed` in the footer; missing required fields are `Outcome::Missing`.
+- Apply: Enter, or `palette::form::apply(s)`, runs `State::engine_call` (one transaction) and remembers the command among Recent.
+- Remembered state: the form keeps none between openings. `Form::fill` sets a text field, and `Field::input` (`Input::Text`, `Input::Toggle`, `Input::Choice`) is public for switches and chips. KiCad's `DIALOG_SHIM` state belongs to the dialog streams, which own the settings JSON for it.
+- The view: `palette::form::view(s, form)` inside the palette sheet; `palette::view` picks it while `s.palette.form` is `Some`. Escape returns to the list.
+
 ## Slice 2: hotkey editor, presets, context menu
 
 Done:

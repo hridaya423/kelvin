@@ -11,7 +11,7 @@ mod keymap;
 mod layers_panel;
 pub mod model;
 mod open;
-mod palette;
+pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;

@@ -168,9 +168,9 @@ fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clear
     let mut poly = rendered.clone();
     poly.rotate(geom_angle(-rotation), draw_pos);
     let rect = poly.bbox(clearance);
-    let (left, top) = (rect.pos.x, rect.pos.y);
-    let (right, bottom) = ((rect.pos.x as i64 + rect.size.x) as i32, (rect.pos.y as i64 + rect.size.y) as i32);
-    let corners = [V2::new(left, top), V2::new(right, top), V2::new(right, bottom), V2::new(left, bottom)];
+    let origin = rect.origin();
+    let (right, bottom) = (rect.right(), rect.bottom());
+    let corners = [origin, V2::new(right, origin.y), V2::new(right, bottom), V2::new(origin.x, bottom)];
     let corners: Vec<V2> = corners.iter().map(|&c| rotate_point_about(c, draw_pos, rotation)).collect();
     append_outline(buffer, &corners);
 }

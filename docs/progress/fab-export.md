@@ -33,6 +33,19 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   attributes). The `plot` stream owns the full plotter; when it lands, replace this subset.
 - The default stackup (`board_stackup.rs`) is built when the file has none, as KiCad's loader does.
 - Nets come from the board file. KiCad uses `CONNECTIVITY_DATA` in none of drill, pos and IPC-D-356.
+- Stats: `GetOwnClearance` in KiCad asks the DRC engine (netclasses and `.kicad_dru` rules). Kelvin takes the pad
+  local clearance, then the footprint clearance, then the `Default` netclass clearance of the `.kicad_pro`
+  (0.2 mm when absent). A board with custom rules or netclass assignments can differ in the courtyard area.
+- Stats: via `GetEffectiveShape` uses the via's copper size on the layer. KiCad's `FlashLayer` for vias with
+  `REMOVE_ALL` unconnected layers needs `CONNECTIVITY_DATA`; Kelvin treats every via as flashed.
+- Stats: KiCad starts the track clearance sweep with clearance `INT_MAX` and adds widths to it in `int`. The sum
+  wraps on MSVC, so `collide` sees a negative clearance whose square is large. The geometry ports use
+  `wrapping_add` at those sums (`shape_collisions.rs`, `shape_circle.rs`, `shape_segment.rs`, `shape_arc.rs`) and
+  `wrapping_mul` in `Box2I::inflate`, to keep that result instead of a panic.
+- Stats: MSVC prints `0.0 / 0.0` as `-nan(ind)`; `msvc_fixed2` writes the same.
+- Copper text: `pcb/text_polygons.rs` ports `PCB_TEXT::TransformShapeToPolygon` (the rotated bounding hull of the
+  rendered text). Text variables resolve from the footprint, the title block and the board properties; project
+  text variables, `FILENAME`, `PROJECTNAME` and `CURRENT_DATE` stay unresolved.
 
 ## Done
 
@@ -41,6 +54,10 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   report file. Files: `export/gendrill_writer_base.rs`, `gendrill_excellon_writer.rs`, `gendrill_gerber_writer.rs`.
 - Position files, ASCII and CSV: `export/place_file_exporter.rs` and `JobExportPos` in `export/jobs.rs`.
 - IPC-D-356: `export/export_d356.rs` and `JobExportIpcD356`.
+- Board statistics, report and JSON: `export/board_statistics_report.rs` and `JobExportStats`.
+- Board outline: `pcb/board_outline.rs` (`ConvertOutlineToPolygon`, `BuildBoardPolygonOutlines` without the
+  inferred bounding-box outline). Item polygons: `pcb/item_polygons.rs` (shapes, pads, custom pads) and
+  `pcb/text_polygons.rs` (text bounding hulls).
 - Board helpers added: `pcb/board_stackup.rs` (default stackup, layer distance), `pcb/footprint_query.rs`
   (reference, value, variant DNP/BOM/pos flags, variant field values). `Via::drill_value` and `Via::layer_pair`
   are public.

@@ -62,10 +62,13 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Re
 }
 
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
-/// on the screens of the schematic.
+/// on the screens of the schematic, with a marker for each exclusion that no marker matches.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
     let mut erc = Erc::new(netlist, settings);
     erc.run_tests();
+    for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
+        erc.screens.add(marker);
+    }
     let mut markers = erc.screens.into_markers();
     report::resolve_exclusions(netlist, &mut markers, settings);
     markers

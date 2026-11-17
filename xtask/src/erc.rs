@@ -13,7 +13,8 @@ type Key = (String, String, String, bool, Vec<(String, String, String, String)>)
 
 /// The violation types where two `kicad-cli` runs on the same file name different items, because KiCad takes them
 /// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<type>/`.
-const POINTER_ORDER_TYPES: [&str; 6] = [
+const POINTER_ORDER_TYPES: [&str; 7] = [
+    "different_unit_net",
     "no_connect_connected",
     "pin_not_connected",
     "net_not_bus_member",

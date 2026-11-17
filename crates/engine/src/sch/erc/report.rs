@@ -5,14 +5,16 @@
 
 use serde::Serialize;
 
+use crate::geom::V2;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::kiid::Kiid;
+use crate::sch::common::kiid_from_string;
 use crate::sch::netlist::Netlist;
 use crate::sch::screen::SchItem;
 
 use super::describe::{Describer, Units, current_sheet};
 use super::label_text::LabelText;
-use super::item::{ErcCode, ItemRef, Marker, Part, RPT_SEVERITY_IGNORE, severity_name};
+use super::item::{ErcCode, ErcItem, ItemRef, Marker, Part, RPT_SEVERITY_IGNORE, severity_name};
 use super::settings::ErcSettings;
 
 /// `SCH_MARKER::SerializeToString`, the key of an exclusion.
@@ -62,6 +64,94 @@ pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
 
 /// The matching part of `SCHEMATIC::ResolveERCExclusions`: each exclusion marks the first marker with its key, in the
 /// order of the hierarchy.
+/// The rest of `SCHEMATIC::ResolveERCExclusions` with `ResolveERCExclusionsPostUpdate`: each exclusion that no marker
+/// has as its key becomes an excluded marker, on the screen of its main item or else on the root screen.
+pub fn unmatched_exclusion_markers(netlist: &Netlist, markers: &[Marker], settings: &ErcSettings) -> Vec<Marker> {
+    let mut exclusions = settings.exclusions.clone();
+    for &sheet in &netlist.loaded.hierarchy {
+        let screen = netlist.design.sheets[sheet].screen;
+        for marker in markers.iter().filter(|m| m.screen == screen) {
+            exclusions.remove(&serialize(netlist, marker));
+        }
+    }
+    exclusions
+        .iter()
+        .filter_map(|serialized| {
+            let mut marker = deserialize(netlist, serialized)?;
+            marker.excluded = true;
+            marker.comment = settings.exclusion_comments.get(serialized).cloned().unwrap_or_default();
+            Some(marker)
+        })
+        .collect()
+}
+
+/// `(int) strtol( text, nullptr, 10 )`.
+fn strtol(text: &str) -> i32 {
+    let text = text.trim_start();
+    let sign = usize::from(text.starts_with(['-', '+']));
+    let digits = text[sign..].bytes().take_while(u8::is_ascii_digit).count();
+    text[..sign + digits].parse::<i64>().map_or(0, |value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
+}
+
+/// `SCH_SHEET_LIST::ResolveItem`: the sheet and the item or child with an identifier. Fields have no stored
+/// identifier, so none matches.
+fn resolve_item(netlist: &Netlist, uuid: Kiid) -> Option<(usize, ItemRef)> {
+    netlist.loaded.hierarchy.iter().find_map(|&sheet| {
+        let screen = netlist.design.sheets[sheet].screen;
+        netlist.design.screen(screen).items.iter().enumerate().find_map(|(index, item)| {
+            let part = if item.uuid() == uuid {
+                Some(Part::Whole)
+            } else {
+                match item {
+                    SchItem::Symbol(symbol) => symbol.pins.iter().position(|pin| pin.uuid == uuid).map(Part::Pin),
+                    SchItem::Sheet(sheet_item) => sheet_item.pins.iter().position(|pin| pin.uuid == uuid).map(Part::SheetPin),
+                    _ => None,
+                }
+            };
+            part.map(|part| (sheet, ItemRef { screen, index, part }))
+        })
+    })
+}
+
+/// `SCH_MARKER::DeserializeFromString` for an exclusion of the current format. A generic or unresolved-variable
+/// exclusion with a text names a field through its parent; no corpus project has one, and it makes no marker here.
+fn deserialize(netlist: &Netlist, data: &str) -> Option<Marker> {
+    let props: Vec<&str> = data.split('|').collect();
+    if props.len() != 8 {
+        return None;
+    }
+    let code = ErcCode::from_key(props[0])?;
+    let generic = matches!(code, ErcCode::GenericWarning | ErcCode::GenericError | ErcCode::UnresolvedVariable);
+    if generic && !props[4].is_empty() {
+        return None;
+    }
+    let resolve = |text: &str| resolve_item(netlist, kiid_from_string(text));
+    let main = resolve(props[3]);
+    let mut item = ErcItem::new(code);
+    item.main = main.map(|(_, item)| item);
+    if !generic {
+        item.aux = resolve(props[4]).map(|(_, item)| item);
+    }
+    let sheet = |path: &str| (0..netlist.design.sheets.len()).find(|&s| netlist.design.sheets[s].path.as_string() == path);
+    if !props[5].is_empty() {
+        item.specific_sheet = sheet(props[5]);
+    }
+    if !props[6].is_empty()
+        && let Some(main_sheet) = sheet(props[6])
+    {
+        if props[7].is_empty() {
+            item.main_sheet = Some(main_sheet);
+        } else if let Some(aux_sheet) = sheet(props[7]) {
+            item.main_sheet = Some(main_sheet);
+            item.aux_sheet = Some(aux_sheet);
+        }
+    }
+    let root = netlist.design.sheets[netlist.loaded.hierarchy[0]].screen;
+    let screen = main.map_or(root, |(sheet, _)| netlist.design.sheets[sheet].screen);
+    let position = V2::new(strtol(props[1]), strtol(props[2]));
+    Some(Marker { item, position, screen, excluded: false, comment: String::new() })
+}
+
 pub fn resolve_exclusions(netlist: &Netlist, markers: &mut [Marker], settings: &ErcSettings) {
     let mut exclusions = settings.exclusions.clone();
     for &sheet in &netlist.loaded.hierarchy {

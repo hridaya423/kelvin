@@ -152,7 +152,7 @@ fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -
     let mut keys: Vec<String> = footprint
         .drawings
         .iter()
-        .filter_map(|drawing| drawing_key(drawing, Some(footprint), HASH_FLAGS))
+        .map(|drawing| drawing_key(drawing, Some(footprint), HASH_FLAGS))
         .filter(|key| key != "0")
         .collect();
     keys.extend(footprint.pads.iter().enumerate().map(|(pi, pad)| {

@@ -19,7 +19,7 @@ use super::units::mm_to_iu;
 use super::zone::Zone;
 
 /// `PCB_TEXT::GetBoundingBox`.
-fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
+pub(crate) fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
     let angle = draw_rotation(base, footprint.is_some());
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
@@ -47,7 +47,7 @@ fn zone_bbox(zone: &Zone) -> Box2I {
 
 /// `FOOTPRINT::GetBoundingBox( true )` on a board that shows every layer and element. `None` for a footprint with an
 /// item whose box is not ported: dimensions, targets, text boxes, tables, barcodes and points.
-fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box2I> {
+pub(crate) fn footprint_bbox(board: &Board, footprint: &Footprint) -> Option<Box2I> {
     let max_error = board.design.max_error;
     let mut bbox = Box2I::new(footprint.pos, V2L::new(0, 0));
     bbox.inflate_by(mm_to_iu(0.25));

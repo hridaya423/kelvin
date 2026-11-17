@@ -111,15 +111,41 @@ pub fn textbox_key(textbox: &TextBox, footprint: Option<&Footprint>, flags: i32)
     key
 }
 
-/// `hash_fp_item` of a footprint graphic. `None` for a barcode or a table, whose hashes are not ported; `"0"` for the
-/// kinds that KiCad does not hash.
-pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32) -> Option<String> {
+/// `hash_fp_item` of a footprint graphic: `"0"` for the kinds that KiCad does not hash.
+pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32) -> String {
     match drawing {
-        Drawing::Shape(shape) => Some(shape_key(shape, footprint, flags)),
-        Drawing::Text(text) => Some(text_key(text, footprint, flags)),
-        Drawing::TextBox(textbox) => Some(textbox_key(textbox, footprint, flags)),
-        Drawing::Barcode(_) | Drawing::Table(_) => None,
-        Drawing::Dimension(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => Some("0".into()),
+        Drawing::Shape(shape) => shape_key(shape, footprint, flags),
+        Drawing::Text(text) => text_key(text, footprint, flags),
+        Drawing::TextBox(textbox) => textbox_key(textbox, footprint, flags),
+        Drawing::Barcode(barcode) => {
+            let mut key = String::from("barcode");
+            board_item(&mut key, Lset::of(&[barcode.layer]), flags);
+            let _ = write!(
+                key,
+                " {} {} {:?} {:?} {:?} {} {:?} {} {:?}",
+                barcode.width,
+                barcode.height,
+                barcode.pos,
+                barcode.margin,
+                barcode.text,
+                barcode.text_size,
+                barcode.kind,
+                angle_key(barcode.angle.degrees()),
+                barcode.error_correction
+            );
+            key
+        }
+        Drawing::Table(table) => {
+            let mut key = String::from("table");
+            board_item(&mut key, Lset::of(&[table.layer]), flags);
+            let _ = write!(
+                key,
+                " {} {} {} {} {:?} {:?}",
+                table.stroke_external, table.stroke_header_separator, table.stroke_columns, table.stroke_rows, table.separators_stroke, table.border_stroke
+            );
+            key
+        }
+        Drawing::Dimension(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => "0".into(),
     }
 }
 
@@ -181,17 +207,17 @@ pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> boo
 }
 
 /// The hashes of a footprint's graphics and pads, sorted. `pad_flash` answers `PAD::FlashLayer` for the pad with
-/// the given index. `None` when a graphic has no ported hash.
+/// the given index.
 pub fn footprint_item_keys(
     board: &Board,
     footprint: &Footprint,
     flags: i32,
     pad_flash: impl Fn(usize, PcbLayerId) -> bool,
-) -> Option<Vec<String>> {
-    let mut keys = footprint.drawings.iter().map(|drawing| drawing_key(drawing, Some(footprint), flags)).collect::<Option<Vec<_>>>()?;
+) -> Vec<String> {
+    let mut keys: Vec<String> = footprint.drawings.iter().map(|drawing| drawing_key(drawing, Some(footprint), flags)).collect();
     keys.extend(footprint.pads.iter().enumerate().map(|(index, pad)| pad_key(board, pad, Some(footprint), flags, |layer| pad_flash(index, layer))));
     keys.sort();
-    Some(keys)
+    keys
 }
 
 /// `hash_fp_item` of a `FOOTPRINT`.
@@ -200,7 +226,7 @@ pub fn footprint_key(
     footprint: &Footprint,
     flags: i32,
     pad_flash: impl Fn(usize, PcbLayerId) -> bool,
-) -> Option<Vec<String>> {
+) -> Vec<String> {
     let mut key = String::from("footprint");
     board_item(&mut key, Lset::of(&[footprint.layer]), flags);
     if flags & HASH_POS != 0 {
@@ -210,6 +236,6 @@ pub fn footprint_key(
         let _ = write!(key, " {}", angle_key(footprint.orient.degrees()));
     }
     let mut keys = vec![key];
-    keys.extend(footprint_item_keys(board, footprint, flags, pad_flash)?);
-    Some(keys)
+    keys.extend(footprint_item_keys(board, footprint, flags, pad_flash));
+    keys
 }

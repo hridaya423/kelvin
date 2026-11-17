@@ -10,3 +10,4 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 rustybuzz.workspace = true
 fontdb.workspace = true
 regex.workspace = true
+flate2 = "1"

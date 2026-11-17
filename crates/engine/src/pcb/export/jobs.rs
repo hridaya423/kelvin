@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
-    StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job,
+    StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::build_connectivity;
@@ -19,8 +19,9 @@ use super::gendrill_writer_base::ZerosFmt;
 use super::board_statistics_report::{board_statistics, BoardStatisticsOptions, Units};
 use super::export_d356::Ipc356dWriter;
 use super::export_gencad_writer::{write_gencad, GencadOptions};
+use super::ipc2581::{write_ipc2581, Ipc2581Options};
 use super::place_file_exporter::PlaceFileExporter;
-use super::{BoardFile, Reporter, Severity};
+use super::{archive, BoardFile, DateTime, Reporter, Severity};
 
 pub const OK: i32 = 0;
 pub const ERR_UNKNOWN: i32 = 2;
@@ -41,6 +42,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
+        Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -212,6 +214,64 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         return ERR_UNKNOWN;
     }
     reporter.report("Successfully created genCAD file\n", Severity::Info);
+    OK
+}
+
+/// The BOM revision that `DIALOG_EXPORT_2581::GenerateFile` passes: the job's, else the project's IPC-2581 BOM
+/// revision, else its schematic revision.
+fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
+    if !job.bom_rev.is_empty() {
+        return job.bom_rev.clone();
+    }
+    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let setting = |key: &str| {
+        project.as_ref().and_then(|p| p.get(&format!("board.ipc2581.{key}"))).and_then(|v| v.as_str()).unwrap_or_default().to_string()
+    };
+    let bom_rev = setting("bom_rev");
+    if bom_rev.is_empty() { setting("sch_revision") } else { bom_rev }
+}
+
+/// `JobExportIpc2581` with `DIALOG_EXPORT_2581::GenerateFile`.
+fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
+    let out_path = output_file_path(&job.base, &board_file, if job.compress { "zip" } else { "xml" });
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let options = Ipc2581Options {
+        units: job.units,
+        precision: job.precision,
+        version: job.version,
+        oem_ref: job.col_internal_id.clone(),
+        mpn: job.col_mfg_pn.clone(),
+        mfg: job.col_mfg.clone(),
+        dist: job.col_dist.clone(),
+        distpn: job.col_dist_pn.clone(),
+        bom_rev: ipc2581_bom_rev(job, &board_file),
+    };
+    let now = DateTime::now();
+    let (xml, messages) = write_ipc2581(&board, &connectivity, &board_file.name(), &options, &now);
+    reporter.messages.extend(messages.messages);
+    let bytes = if job.compress {
+        let entry = out_path.with_extension("xml");
+        let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        archive::zip(&[(&entry_name, xml.as_bytes())], &now)
+    } else {
+        xml.into_bytes()
+    };
+    if fs::write(&out_path, bytes).is_err() {
+        reporter.report(
+            format!(
+                "Error generating IPC-2581 file '{}'.\nFailed to rename temporary file '{}.",
+                out_path.to_string_lossy(),
+                out_path.to_string_lossy()
+            ),
+            Severity::Error,
+        );
+        return ERR_UNKNOWN;
+    }
     OK
 }
 

@@ -26,6 +26,7 @@ pub mod out;
 pub mod overbar;
 pub mod pad;
 pub mod pad_geom;
+pub mod pad_margins;
 pub mod padstack;
 pub mod page;
 pub mod parser;

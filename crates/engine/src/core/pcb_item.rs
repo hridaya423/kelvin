@@ -172,7 +172,7 @@ pub fn move_item(item: &mut BoardItem, delta: V2) {
 }
 
 /// `FOOTPRINT::Move`, which is `SetPosition` of the moved position.
-fn move_footprint(footprint: &mut Footprint, delta: V2) {
+pub fn move_footprint(footprint: &mut Footprint, delta: V2) {
     if delta == V2::ZERO {
         return;
     }

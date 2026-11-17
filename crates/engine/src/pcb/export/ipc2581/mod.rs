@@ -12,6 +12,7 @@ mod xml;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::geom::V2;
+use crate::jobs::{Ipc2581Units, Ipc2581Version};
 use crate::pcb::board::Board;
 use crate::pcb::board_stackup::synchronize_with_board;
 use crate::pcb::connectivity::ConnectivityData;
@@ -21,19 +22,7 @@ use crate::pcb::units::IU_PER_MM;
 
 use xml::{NodeId, XmlDoc};
 
-use super::DateTime;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ipc2581Units {
-    Mm,
-    Inch,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ipc2581Version {
-    B,
-    C,
-}
+use super::{DateTime, Reporter, Severity};
 
 /// The properties that `DIALOG_EXPORT_2581::GenerateFile` passes to `SaveBoard`.
 #[derive(Debug, Clone)]
@@ -89,7 +78,7 @@ struct Ipc2581Writer<'a> {
     shape_user_node: NodeId,
     std_shape_dict: HashMap<String, String>,
     shape_std_node: NodeId,
-    line_dict: HashMap<String, String>,
+    line_dict: HashMap<(i32, i32), String>,
     line_node: NodeId,
     padstack_dict: HashMap<String, String>,
     padstacks: Vec<NodeId>,
@@ -110,6 +99,7 @@ struct Ipc2581Writer<'a> {
     auxiliary_layers: BTreeMap<(AuxLayerType, PcbLayerId, PcbLayerId), Vec<usize>>,
     element_names: HashSet<String>,
     generated_names: HashMap<String, String>,
+    reporter: Reporter,
 }
 
 /// `wxString::FromCDouble( aVal, aPrecision )`, then `floatVal`'s trimming of trailing zeros.
@@ -166,6 +156,10 @@ impl<'a> Ipc2581Writer<'a> {
     fn gen_layers_string(&mut self, top: PcbLayerId, bottom: PcbLayerId, prefix: &str) -> String {
         let name = format!("{}_{}", self.board.layer_name(top), self.board.layer_name(bottom));
         self.gen_string(&name, Some(prefix))
+    }
+
+    fn report(&mut self, message: impl Into<String>, severity: Severity) {
+        self.reporter.report(message, severity);
     }
 
     fn float_val(&self, value: f64) -> String {
@@ -327,8 +321,8 @@ impl<'a> Ipc2581Writer<'a> {
 }
 
 /// `PCB_IO_IPC2581::SaveBoard`: the XML text. `board_name` is the board file name without its extension; `now` is
-/// `wxDateTime::Now().FormatISOCombined()`.
-pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> String {
+/// `wxDateTime::Now().FormatISOCombined()`. The reporter holds the messages that `Report` leaves.
+pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (String, Reporter) {
     let (units_str, scale) = match options.units {
         Ipc2581Units::Mm => ("MILLIMETER", 1.0 / IU_PER_MM),
         Ipc2581Units::Inch => ("INCH", (1.0 / 25.4) / IU_PER_MM),
@@ -383,8 +377,10 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         auxiliary_layers: BTreeMap::new(),
         element_names: HashSet::new(),
         generated_names: HashMap::new(),
+        reporter: Reporter::default(),
     };
-    writer.save_board()
+    let text = writer.save_board();
+    (text, writer.reporter)
 }
 
 #[cfg(test)]

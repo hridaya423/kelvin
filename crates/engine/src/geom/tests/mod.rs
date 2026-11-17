@@ -12,6 +12,8 @@ mod test_shape_line_chain_queries;
 mod test_shape_line_chain_shapes;
 mod test_shape_nearest_points;
 mod test_shape_poly_set;
+mod test_shape_poly_set_arcs;
 mod test_shape_poly_set_collision;
+mod test_shape_poly_set_split_outlines;
 mod test_shape_poly_set_iterator;
 mod test_shape_poly_set_distance;

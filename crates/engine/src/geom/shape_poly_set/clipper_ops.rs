@@ -9,6 +9,7 @@ use crate::geom::clipper::{
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
+use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::{ClipperZValue, ShapeLineChain};
 
@@ -238,6 +239,83 @@ impl ShapePolySet {
 
     pub fn cache_triangulation(&mut self, _partition: bool, _simplify: bool) {
         todo!("CacheTriangulation: polygon_triangulation.h is not ported yet")
+    }
+}
+
+impl ShapeLineChain {
+    pub fn offset_line(
+        &self,
+        amount: i32,
+        corner_strategy: CornerStrategy,
+        max_error: i32,
+        left: &mut ShapeLineChain,
+        right: &mut ShapeLineChain,
+        simplify: bool,
+    ) -> bool {
+        if self.point_count() < 2 {
+            return false;
+        }
+        let mut poly = ShapePolySet::new();
+        poly.offset_line_chain(self, amount, corner_strategy, max_error, simplify);
+        if poly.outline_count() != 1 || poly.coutline(0).point_count() < 3 || poly.has_holes() {
+            return false;
+        }
+        let mut outline = poly.coutline(0).clone();
+        let start = self.cpoint(0);
+        let end = self.clast_point();
+        outline.split_at(start, true);
+        outline.split_at(end, true);
+        let id_a = outline.find(start, 0);
+        let id_b = outline.find(end, 0);
+        if id_a == -1 || id_b == -1 {
+            return false;
+        }
+        left.clear();
+        right.clear();
+        if !walk_ring(&outline, id_a, id_b, left) || left.point_count() < 2 {
+            return false;
+        }
+        if !walk_ring(&outline, id_b, id_a, right) || right.point_count() < 2 {
+            return false;
+        }
+        if left.cpoint(0) != start {
+            *left = left.reverse();
+        }
+        if right.cpoint(0) != start {
+            *right = right.reverse();
+        }
+        let base = Seg::new(self.cpoint(0), self.cpoint(1));
+        let side_left = base.side(left.cpoint(1));
+        let side_right = base.side(right.cpoint(1));
+        if side_left == 0 || side_right == 0 || side_left == side_right {
+            return false;
+        }
+        if side_left > 0 && side_right < 0 {
+            std::mem::swap(left, right);
+        }
+        if left.point_count() < 4 || right.point_count() < 4 {
+            return false;
+        }
+        left.remove_one(0);
+        left.remove_one(left.point_count() - 1);
+        right.remove_one(0);
+        right.remove_one(right.point_count() - 1);
+        true
+    }
+}
+
+fn walk_ring(outline: &ShapeLineChain, from: i32, to: i32, out: &mut ShapeLineChain) -> bool {
+    let mut i = from;
+    loop {
+        out.append(outline.cpoint(i), false);
+        i = (i + 1) % outline.point_count();
+        if i == to {
+            out.append(outline.cpoint(i), false);
+            return true;
+        }
+        if i == from {
+            return false;
+        }
     }
 }
 

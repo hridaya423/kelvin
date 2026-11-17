@@ -518,6 +518,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
     }
     let kicad = fs::read_to_string(dir.join("kicad.net")).map_err(|error| error.to_string())?.replace("\r\n", "\n");
     if let Some(difference) = first_difference(&normalize(&port, dir), &normalize(&kicad, dir)) {
+        fs::write(dir.join("kelvin.net"), &port).map_err(|error| error.to_string())?;
         return Ok(Some(format!("netlist: {difference}")));
     }
     let mut expected = Vec::new();

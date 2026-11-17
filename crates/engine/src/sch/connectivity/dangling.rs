@@ -46,8 +46,7 @@ impl ConnectionGraph<'_> {
     fn screen_dangling(&self, sheet: usize, state: &mut Dangling) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
-        let mut order: Vec<usize> = (0..screen.items.len()).collect();
-        order.sort_by_key(|&i| screen.items[i].type_rank());
+        let order = self.item_orders[screen_index].clone();
         let mut ends: Vec<(End, ItemId, V2)> = Vec::new();
         let mut updated: Vec<ItemId> = Vec::new();
         for index in order {

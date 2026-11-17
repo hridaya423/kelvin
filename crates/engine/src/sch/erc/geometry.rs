@@ -32,7 +32,8 @@ impl Erc<'_, '_> {
         let graph = &self.netlist.graph;
         let mut markers = Vec::new();
         for screen in 0..design.schematic.screens.len() {
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
+            for index in self.screens.items(screen) {
+                let item = &design.screen(screen).items[index];
                 let whole = ItemRef::whole(screen, index);
                 match item {
                     SchItem::Line(line) if line.layer != LineLayer::Notes => {

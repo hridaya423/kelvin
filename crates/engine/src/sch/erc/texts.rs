@@ -16,6 +16,7 @@ use super::describe::{current_sheet, item_position, shown_text};
 use super::label_text::LabelText;
 use super::library::project_environment;
 use super::item::{ErcCode, ErcItem, ItemRef, Part};
+use super::screens::{SCH_SHEET_T, SCH_SYMBOL_T};
 
 /// The next match of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`: the end of the whole match and the message.
 fn next_assertion(text: &str, token: &str) -> Option<(usize, String)> {
@@ -131,7 +132,8 @@ impl Erc<'_, '_> {
         }
         for &sheet in &hierarchy {
             let screen = design.sheets[sheet].screen;
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
+            for index in self.screens.items(screen) {
+                let item = &design.screen(screen).items[index];
                 let whole = ItemRef::whole(screen, index);
                 match item {
                     SchItem::Symbol(symbol) => {
@@ -191,14 +193,14 @@ impl Erc<'_, '_> {
         let mut markers = Vec::new();
         for screen in 0..design.schematic.screens.len() {
             let Some(text_sheet) = (0..design.sheets.len()).find(|&s| design.sheets[s].screen == screen) else { continue };
-            let items = &design.screen(screen).items;
-            let sheets: Vec<(usize, String)> = (0..items.len())
-                .filter_map(|i| match &items[i] {
-                    SchItem::Sheet(sheet) => {
-                        let name = sheet.field(FieldId::SheetName).map_or(String::new(), |f| shown_text(design, &f.text.text, text_sheet));
-                        Some((i, name.to_lowercase()))
-                    }
-                    _ => None,
+            let sheets: Vec<(usize, String)> = self
+                .screens
+                .items_of_type(screen, SCH_SHEET_T)
+                .into_iter()
+                .map(|i| {
+                    let sheet = design.sheet_item(screen, i);
+                    let name = sheet.field(FieldId::SheetName).map_or(String::new(), |f| shown_text(design, &f.text.text, text_sheet));
+                    (i, name.to_lowercase())
                 })
                 .collect();
             for (i, (index, name)) in sheets.iter().enumerate() {
@@ -219,30 +221,28 @@ impl Erc<'_, '_> {
     /// `ERC_TESTER::TestFieldNameWhitespace`.
     pub(super) fn test_field_name_whitespace(&mut self) {
         let design = self.netlist.design;
-        let mut markers = Vec::new();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let fields = match item {
-                    SchItem::Symbol(symbol) => &symbol.fields,
-                    SchItem::Sheet(sheet_item) => &sheet_item.fields,
-                    _ => continue,
-                };
-                for (i, field) in fields.iter().enumerate() {
-                    let name = field.display_name();
-                    if strip_whitespace(&name) != name {
-                        let erc = ErcItem::new(ErcCode::FieldNameWhitespace)
-                            .items(Some(ItemRef::whole(screen, index)), Some(ItemRef { screen, index, part: Part::Field(i) }))
-                            .sheets(sheet, Some(sheet))
-                            .sheet_specific(sheet)
-                            .message(format!("Field name has leading or trailing whitespace: '{name}'"));
-                        markers.push((erc, field.text.pos, screen));
+            for kind in [SCH_SYMBOL_T, SCH_SHEET_T] {
+                self.for_each_of_type(screen, kind, |erc, index| {
+                    let fields = match &design.screen(screen).items[index] {
+                        SchItem::Symbol(symbol) => &symbol.fields,
+                        SchItem::Sheet(sheet_item) => &sheet_item.fields,
+                        _ => return,
+                    };
+                    for (i, field) in fields.iter().enumerate() {
+                        let name = field.display_name();
+                        if strip_whitespace(&name) != name {
+                            let item = ErcItem::new(ErcCode::FieldNameWhitespace)
+                                .items(Some(ItemRef::whole(screen, index)), Some(ItemRef { screen, index, part: Part::Field(i) }))
+                                .sheets(sheet, Some(sheet))
+                                .sheet_specific(sheet)
+                                .message(format!("Field name has leading or trailing whitespace: '{name}'"));
+                            erc.add_marker(item, field.text.pos, screen);
+                        }
                     }
-                }
+                });
             }
-        }
-        for (item, position, screen) in markers {
-            self.add_marker(item, position, screen);
         }
     }
 }

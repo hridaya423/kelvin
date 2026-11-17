@@ -361,6 +361,7 @@ pub fn scene(s: &mut State, name: &str) {
         "locked" => {
             let file = s.manager.files.as_ref().map_or_else(|| PathBuf::from("pic_programmer.kicad_pro"), |f| f.project.clone());
             s.manager.prompt = Some(Prompt::Locked { file, user: "jlee".into(), host: "BENCH-04".into() });
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }
         "overwrite" => {
             let project = PathBuf::from("my-board.kicad_pro");

@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::files::{Files, activate};
@@ -249,10 +249,10 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let height = (window[1] - top - space::STATUS_H - e * 2.0).clamp(360.0, 720.0);
     let body = row().w_full().max_w(MAX_W).gap(12.0).items_start().child(side(s, height)).child(main_pane(s, height));
     el().key("manager")
-        .pin(Some(0.0), Some(top), Some(0.0), Some(space::STATUS_H))
-        .fill(Color::TRANSPARENT)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
         .px(e)
-        .pt(((window[1] - top - space::STATUS_H - height) * 0.35).max(0.0))
+        .pt(top + ((window[1] - top - space::STATUS_H - height) * 0.35).max(0.0))
         .justify_center()
         .items_start()
         .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))

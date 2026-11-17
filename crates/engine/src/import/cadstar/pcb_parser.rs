@@ -1041,7 +1041,7 @@ impl CadstarPcbArchive {
             match c.name.as_str() {
                 "HEADER" => {
                     archive.header.parse(c, ctx)?;
-                    archive.kicad_unit_multiplier = (crate::pcb::units::PCB_IU_PER_MM / 1e5) as i32;
+                    archive.kicad_unit_multiplier = (crate::pcb::units::IU_PER_MM / 1e5) as i32;
                     let format_type = archive.header.format.type_.as_str();
                     if library && format_type != "LIBRARY" {
                         return Err(IoError("The selected file is not a valid CADSTAR library file.".to_string()));

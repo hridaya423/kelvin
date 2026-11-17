@@ -53,8 +53,17 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
     with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
 }
 
+/// The netlist text of a schematic that `LoadSchematic` left in memory.
+pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
+    netlist_of(loaded, |netlist| netlist.write(format))
+}
+
 fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, String>) -> Result<String, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    netlist_of(&loaded, write)
+}
+
+fn netlist_of(loaded: &LoadedSchematic, write: impl FnOnce(&Netlist) -> Result<String, String>) -> Result<String, String> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
     let mut design = Design::new(&loaded.schematic, loaded.top_names.clone(), text_vars);
@@ -67,7 +76,7 @@ fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, Stri
             design.subpart_first_id = first;
         }
     }
-    write(&Netlist::new(&loaded, &design))
+    write(&Netlist::new(loaded, &design))
 }
 
 impl<'a> Netlist<'a> {

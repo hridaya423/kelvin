@@ -434,7 +434,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
                 }
             }
             if sketch_this && plot_opt.plot_pad_numbers {
-                todo!("PlotPadNumber")
+                itemplotter.plot_pad_number(pad, &color);
             }
             for layer in seq_stackup_for_plotting(layer_mask) {
                 plot_pad_layer(

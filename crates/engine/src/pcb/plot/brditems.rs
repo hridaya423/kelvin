@@ -2,6 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use crate::font::strings::{printable_char_count, unescape_string};
+use crate::font::{Angle, Metrics, TextAttributes};
+use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::ANGLE_0;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -12,6 +15,9 @@ use crate::pcb::item_polygons::{geom_angle, pad_effective_polygon, pad_round_rec
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape};
+use crate::pcb::shape::ShapeType;
+use crate::pcb::trigo::rotate_point;
+use crate::pcb::units::{ki_round, mm_to_iu};
 use crate::pcb::track::BoardTrack;
 use crate::plot::dxf::DxfPlotter;
 use crate::plot::gerber::GerberPlotter;
@@ -113,6 +119,43 @@ impl<'a> BrdItemsPlotter<'a> {
     pub fn get_color(&self, layer: i32) -> Color4d {
         let color = self.opts.colors.get_color(layer);
         if color == Color4d::WHITE { light_gray() } else { color }
+    }
+
+    pub fn plot_pad_number(&mut self, pad: &Pad, color: &Color4d) {
+        let pad_number = unescape_string(&pad.number);
+        if pad_number.is_empty() {
+            return;
+        }
+        let pad_bbox = pad.build_effective_shapes(self.board.design.max_error).bbox;
+        let mut position = pad_bbox.centre();
+        let size = pad_bbox.size();
+        let mut padsize = V2::new(size.x as i32, size.y as i32);
+        if pad.shape(F_CU) == PadShape::Custom {
+            let primitive = pad.padstack.copper_layer(F_CU).custom_shapes.iter().find(|p| p.proxy && p.shape.base.shape == ShapeType::Rectangle);
+            if let Some(primitive) = primitive {
+                let shape = &primitive.shape.base;
+                position = rotate_point(Box2I::by_corners(shape.start, shape.end).centre(), pad.padstack.orientation) + pad.shape_pos(F_CU);
+                padsize = V2::new((shape.end.x - shape.start.x).abs(), (shape.end.y - shape.start.y).abs());
+            }
+        }
+        if pad.shape(F_CU) != PadShape::Custom {
+            let pad_size = pad.size(F_CU);
+            let limit = ki_round(pad_size.x.min(pad_size.y) as f64 * 1.1);
+            if padsize.x > limit && padsize.y > limit {
+                padsize = V2::new(limit, limit);
+            }
+        }
+        let mut attrs = TextAttributes { mirrored: self.out.p().base().plot_mirror, ..TextAttributes::default() };
+        if (padsize.x as f64) < padsize.y as f64 * 0.95 {
+            attrs.angle = Angle::from_degrees(90.0);
+            padsize = V2::new(padsize.y, padsize.x);
+        }
+        let mut tsize = ki_round(padsize.x as f64 / printable_char_count(&pad_number).max(3) as f64);
+        tsize = tsize.min(padsize.y);
+        tsize = tsize.min(mm_to_iu(5.0));
+        attrs.size = V2::new(tsize, tsize);
+        attrs.stroke_width = ki_round(tsize as f64 / 12.0);
+        self.out.p().plot_text(position, color, &pad_number, &attrs, None, &Metrics::DEFAULT, None);
     }
 
     pub fn fine_width_adj(&self) -> i32 {

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/string_utils.cpp (EscapeString, UnescapeString) and common/common.cpp (ExpandTextVars, ResolveTextVars).
+// Port of KiCad 10.0.8 common/string_utils.cpp (EscapeString, UnescapeString, PrintableCharCount) and common/common.cpp (ExpandTextVars, ResolveTextVars).
 const MAX_RESOLVE_DEPTH: i32 = 6;
 const ESCAPED_DOLLAR: &str = "<<<ESC_DOLLAR:";
 const ESCAPED_AT: &str = "<<<ESC_AT:";
@@ -243,4 +243,54 @@ pub fn resolve_text_vars(source: &str, resolver: Option<Resolver>, depth: &mut i
 
 pub fn restore_escaped_markers(text: &str) -> String {
     text.replace(ESCAPED_DOLLAR, "${").replace(ESCAPED_AT, "@{")
+}
+
+pub fn printable_char_count(text: &str) -> i32 {
+    let chars: Vec<char> = text.chars().collect();
+    let mut char_count = 0;
+    let mut overbar_depth = -1;
+    let mut super_sub_depth = -1;
+    let mut brace_nesting = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        let opens_brace = chars.get(i + 1) == Some(&'{');
+        if ch == '	' {
+            i += 1;
+            continue;
+        } else if (ch == '^' || ch == '_') && super_sub_depth == -1 {
+            if opens_brace {
+                i += 2;
+                super_sub_depth = brace_nesting;
+                brace_nesting += 1;
+                continue;
+            }
+        } else if ch == '~' && overbar_depth == -1 {
+            if opens_brace {
+                i += 2;
+                overbar_depth = brace_nesting;
+                brace_nesting += 1;
+                continue;
+            }
+        } else if ch == '{' {
+            brace_nesting += 1;
+        } else if ch == '}' {
+            if brace_nesting > 0 {
+                brace_nesting -= 1;
+            }
+            if brace_nesting == super_sub_depth {
+                super_sub_depth = -1;
+                i += 1;
+                continue;
+            }
+            if brace_nesting == overbar_depth {
+                overbar_depth = -1;
+                i += 1;
+                continue;
+            }
+        }
+        char_count += 1;
+        i += 1;
+    }
+    char_count
 }

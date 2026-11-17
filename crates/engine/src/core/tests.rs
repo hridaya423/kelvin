@@ -307,3 +307,36 @@ fn item_set_names_why_a_value_is_not_set() {
     assert!(matches!(refuse(json!({ "id": "bbbbbbbb-0000-4000-8000-000000000000", "property": "Text", "value": "x" })), CommandError::UnknownItem(_)));
     assert_eq!(text(&engine), before);
 }
+
+#[test]
+fn a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root() {
+    let dir = std::env::temp_dir().join(format!("kelvin-core-legacy-root-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sheet = "aaaaaaaa-0000-4000-8000-000000000010";
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20210406) (generator eeschema) (uuid aaaaaaaa-0000-4000-8000-0000000000ff) (paper \"A4\") \
+             (lib_symbols) (sheet (at 50.8 50.8) (size 20.32 10.16) (stroke (width 0) (type solid) (color 0 0 0 0)) \
+             (fill (color 0 0 0 0.0000)) (uuid {sheet}) \
+             (property \"Sheet name\" \"Sub\" (id 0) (at 50.8 50.0 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+             (property \"Sheet file\" \"sub.kicad_sch\" (id 1) (at 50.8 61.5 0) (effects (font (size 1.27 1.27)) (justify left top)))) \
+             (sheet_instances (path \"/\" (page \"1\")) (path \"/{sheet}\" (page \"5\"))))\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sub.kicad_sch"),
+        "(kicad_sch (version 20210406) (generator eeschema) (uuid aaaaaaaa-0000-4000-8000-0000000000fe) (paper \"A4\") (lib_symbols))\n",
+    )
+    .unwrap();
+    let pages = |engine: &Engine| -> Vec<String> { engine.design().schematic().hierarchy.iter().map(|path| path.page_number.clone()).collect() };
+    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    assert_eq!(pages(&engine), ["1", "5"]);
+    engine.apply_batch(&[call("item.add", json!({ "document": "t.kicad_sch", "text": wire(WIRE_A, 0) }))]).unwrap();
+    let written = engine.save().unwrap();
+    assert_eq!(written.len(), 2);
+    let reopened = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    assert_eq!(pages(&reopened), ["1", "5"]);
+    assert!(std::fs::read_to_string(dir.join("sub.kicad_sch")).unwrap().contains(&format!("(version {})", sch::SEXPR_SCHEMATIC_FILE_VERSION)));
+}

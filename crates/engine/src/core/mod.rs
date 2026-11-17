@@ -364,8 +364,16 @@ impl Engine {
         Some(applied)
     }
 
-    /// Writes each document that a change touched since the last save, and returns the files written.
+    /// Writes each document that a change touched since the last save, and returns the files written. A schematic
+    /// saves every screen when one changed or when the root file has an old format, as `SCH_EDIT_FRAME::SaveProject`
+    /// does, so that the load's fix-ups reach the files.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        if let Some(schematic) = &self.design.schematic {
+            let old_root = schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION;
+            if old_root || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) {
+                self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
+            }
+        }
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
             let path = self.design.file(doc).to_path_buf();

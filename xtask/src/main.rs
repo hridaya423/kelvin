@@ -20,6 +20,8 @@ mod sch;
 mod sch_scene;
 mod settings;
 mod pcb;
+mod properties;
+mod properties_sweep;
 mod connectivity;
 mod pns;
 
@@ -43,6 +45,9 @@ fn main() -> ExitCode {
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
+        ["properties-check"] => properties::check(),
+        ["properties-dump"] => properties::dump(),
+        ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),

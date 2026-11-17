@@ -7,6 +7,7 @@ pub mod connectivity;
 pub mod dimension;
 pub mod embedded;
 pub mod footprint;
+pub mod footprint_save;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;

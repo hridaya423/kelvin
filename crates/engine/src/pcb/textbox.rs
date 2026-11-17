@@ -56,7 +56,7 @@ impl TextBox {
 
     /// `PCB_TEXTBOX::Rotate`: a polygon whose text angle becomes a multiple of 90 degrees turns back into a
     /// rectangle, from the corners of its bounding box (the stroke width does not count).
-    fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
+    pub(super) fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
         self.shape.rotate(centre, angle, max_error);
         self.text.set_text_angle((self.text.angle + angle).normalized());
         if !self.text.angle.is_cardinal() || self.shape.shape == ShapeType::Rectangle {

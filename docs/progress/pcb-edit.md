@@ -1,6 +1,6 @@
 # Stream pcb-edit
 
-Branch `t3/pcb-edit-commands`. Build directory `D:/kelvin/target-pcb-edit`. Every cargo command: `CARGO_TARGET_DIR=D:/kelvin/target-pcb-edit TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp cargo ... -j 4 -p kelvin-engine -p kelvin-cli -p xtask`. Brief: `docs/briefs/pcb-edit.md`.
+Branch `t3/pcb-edit-commands`. Build directory `C:/kelvin-build/target-pcb-edit` (from 19:08 on 2026-11-17; drive D is saturated). Every cargo command: `CARGO_TARGET_DIR=C:/kelvin-build/target-pcb-edit TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp cargo ... -j 4 -p kelvin-engine -p kelvin-cli -p xtask`. Brief: `docs/briefs/pcb-edit.md`.
 
 ## Slice 1 (merge for milestone 1, 2026-11-17)
 

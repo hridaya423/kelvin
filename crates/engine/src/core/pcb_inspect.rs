@@ -1,7 +1,11 @@
-// Port of KiCad 10.0.8 pcbnew/tools/board_inspection_tool.cpp (ShowBoardStatistics) and
-// pcbnew/dialogs/dialog_board_statistics.cpp (getDataFromPCB, saveReportClicked) as a query.
+// Port of KiCad 10.0.8 pcbnew/tools/board_inspection_tool.cpp (ShowBoardStatistics),
+// pcbnew/dialogs/dialog_board_statistics.cpp (getDataFromPCB, saveReportClicked) and
+// common/preview_items/ruler_item.cpp (RULER_ITEM::GetDimensionStrings) as queries.
 
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
+
+use crate::geom::eda_angle::EdaAngle;
+use crate::geom::vector2d::V2D;
 
 use crate::pcb::export::board_statistics_report::{BoardStatisticsOptions, Units, board_statistics};
 use crate::pcb::units::mm_to_iu;
@@ -47,4 +51,23 @@ fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         .unwrap_or(0.2);
     let report = board_statistics(design.pcb(), &options, mm_to_iu(default_clearance), units, true, &project_name, &board_name);
     Ok(serde_json::from_str(&report).expect("the statistics writer writes JSON"))
+}
+
+pub(super) const MEASURE: QueryDef = QueryDef {
+    name: "board.measure",
+    title: "Measure",
+    description: "The values that KiCad's measure tool shows between two points: x and y, the distances along the axes                   in nanometres; r, the length; angle, in degrees counterclockwise on screen from the x axis. The tool                   snaps its points first; board.snap gives the snapped points.",
+    args: &[
+        ArgDef::new("from", ArgKind::Point, "The first point, [x, y] in nanometres.").required(),
+        ArgDef::new("to", ArgKind::Point, "The second point, [x, y] in nanometres.").required(),
+    ],
+    run: measure,
+};
+
+/// `RULER_ITEM::GetDimensionStrings` with the axes as the board editor shows them.
+fn measure(_engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let ([from_x, from_y], [to_x, to_y]) = (args.point("from"), args.point("to"));
+    let ruler = V2D::new((to_x - from_x) as f64, (to_y - from_y) as f64);
+    let angle = 0.0 - EdaAngle::from_vector_d(ruler).as_degrees();
+    Ok(json!({ "x": ruler.x, "y": ruler.y, "r": ruler.euclidean_norm(), "angle": angle }))
 }

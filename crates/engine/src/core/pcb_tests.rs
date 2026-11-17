@@ -259,7 +259,7 @@ fn group_without_footprint_still_mirrors() {
 fn group_with_dimension_still_mirrors() {
     let dimension = format!(
         "(dimension (type aligned) (layer \"F.SilkS\") (uuid \"{DIMENSION}\") (pts (xy 1 0) (xy 5 0)) (height 0) \
-         (gr_text \"4.0000 mm\" (at 3 -1 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000023\") \
+         (gr_text \"4.0000 mm\" (at 3 -1 0) (layer \"F.SilkS\") \
          (effects (font (size 1 1) (thickness 0.15)))) (format (prefix \"\") (suffix \"\") (units 3) (units_format 1) \
          (precision 4)) (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (extension_height 0.58642) \
          (extension_offset 0.5) (keep_text_aligned yes)))"

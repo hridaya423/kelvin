@@ -127,7 +127,7 @@ impl Pcb {
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, active, b.view().high_contrast);
             if b.view().palette != palette {
-                b.set_palette(palette);
+                b.set_palette(palette, None);
             }
         });
         scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));

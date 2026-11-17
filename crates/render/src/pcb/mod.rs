@@ -30,6 +30,8 @@ pub struct ViewOptions {
     pub flipped: bool,
     pub palette: Palette,
     pub opacity: Opacities,
+    /// A user's colour theme, which replaces the palette's colours and keeps its painter rules.
+    pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
 }
 
 impl Default for ViewOptions {
@@ -42,6 +44,7 @@ impl Default for ViewOptions {
             flipped: false,
             palette: Palette::Kelvin,
             opacity: Opacities::default(),
+            theme: None,
         }
     }
 }
@@ -150,7 +153,10 @@ impl BoardScene {
     }
 
     fn settings_for(view: &ViewOptions) -> RenderSettings {
-        let mut s = RenderSettings::new(view.palette);
+        let mut s = match &view.theme {
+            Some(theme) => RenderSettings::load(view.palette, theme),
+            None => RenderSettings::new(view.palette),
+        };
         s.set_active_layer(view.active_layer, view.high_contrast);
         s.opacity = view.opacity;
         s
@@ -311,8 +317,9 @@ impl BoardScene {
         self.restyle();
     }
 
-    pub fn set_palette(&mut self, palette: Palette) {
+    pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {
         self.view.palette = palette;
+        self.view.theme = theme;
         self.settings = BoardScene::settings_for(&self.view);
         self.restyle();
     }

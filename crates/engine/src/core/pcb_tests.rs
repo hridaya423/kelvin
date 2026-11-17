@@ -1,0 +1,885 @@
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::geom::shape::FlipDirection;
+use crate::pcb::item::{Drawing, PCB_PAD_T};
+use crate::pcb::track::BoardTrack;
+use crate::pcb::padstack::PadstackMode;
+use crate::pcb::shape::{FillType, LineStyle};
+use crate::pcb::trigo::EdaAngle;
+
+use super::pcb_item::{BoardItem, move_item, position};
+use super::pcb_transform::{FlipContext, flip_item, refusal, rotate_item};
+use super::*;
+
+pub(super) const FOOTPRINT: &str = "cccccccc-0000-4000-8000-000000000001";
+pub(super) const PAD: &str = "cccccccc-0000-4000-8000-000000000002";
+
+pub(super) fn call(command: &str, args: Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+pub(super) fn footprint(pads: &str) -> String {
+    format!(
+        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) \
+         (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000004\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"10k\" (at 0 2 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000005\") (effects (font (size 1 1) (thickness 0.15)))) {pads})"
+    )
+}
+
+/// An engine on an empty board file in a fresh directory, with `text` added as one undo entry.
+pub(super) fn board(name: &str, text: &str) -> Engine {
+    static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kelvin-pcb-{name}-{}-{index}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("b.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    engine
+}
+
+fn net_pads(engine: &Engine, net: &str) -> usize {
+    let design = engine.design();
+    let code = design.pcb().find_net_by_name(net).unwrap();
+    design.connectivity().unwrap().net_items(code, &[PCB_PAD_T]).len()
+}
+
+#[test]
+fn command_names_are_unique() {
+    let mut names: Vec<&str> = commands::COMMANDS.iter().map(|def| def.name).collect();
+    names.sort_unstable();
+    let count = names.len();
+    names.dedup();
+    assert_eq!(names.len(), count, "two commands share a name");
+}
+
+#[test]
+fn removed_footprint_child_leaves_connectivity() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("child", &footprint(&pad));
+    assert_eq!(net_pads(&engine, "N1"), 1);
+    engine.apply_batch(&[call("item.replace", json!({ "id": FOOTPRINT, "text": footprint("") }))]).unwrap();
+    assert_eq!(net_pads(&engine, "N1"), 0);
+    engine.undo().unwrap();
+    assert_eq!(net_pads(&engine, "N1"), 1);
+}
+
+/// The top-level items of `qa/data/pcbnew/api_kitchen_sink.kicad_pcb`, which holds every board item kind, with the
+/// zones unfilled as a new zone is, and the board.
+fn kitchen_sink() -> (crate::pcb::board::Board, Vec<BoardItem>) {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+    let path = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew/api_kitchen_sink.kicad_pcb");
+    let board = crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut items: Vec<BoardItem> = Vec::new();
+    items.extend(board.footprints.iter().cloned().map(BoardItem::Footprint));
+    items.extend(board.drawings.iter().cloned().map(BoardItem::Drawing));
+    items.extend(board.tracks.iter().cloned().map(BoardItem::Track));
+    items.extend(board.zones.iter().cloned().map(|mut zone| {
+        zone.is_filled = false;
+        zone.fills.clear();
+        BoardItem::Zone(zone)
+    }));
+    items.extend(board.points.iter().cloned().map(BoardItem::Point));
+    (board, items)
+}
+
+/// The item as `CompareItems` sees it: without render caches, which KiCad regenerates, and with a barcode's angle
+/// normalized, as its property reads it.
+fn compared(item: &BoardItem) -> BoardItem {
+    let mut item = item.clone();
+    let clear_drawing = |drawing: &mut Drawing| match drawing {
+        Drawing::Text(text) => text.base.render_cache = None,
+        Drawing::TextBox(text_box) => text_box.text.render_cache = None,
+        Drawing::Dimension(dimension) => dimension.text.base.render_cache = None,
+        Drawing::Barcode(barcode) => barcode.angle = barcode.angle.normalized(),
+        _ => {}
+    };
+    match &mut item {
+        BoardItem::Footprint(footprint) => {
+            footprint.fields.iter_mut().for_each(|field| field.text.base.render_cache = None);
+            footprint.drawings.iter_mut().for_each(clear_drawing);
+        }
+        BoardItem::Drawing(drawing) => clear_drawing(drawing),
+        _ => {}
+    }
+    item
+}
+
+/// The positions and references of `IterateOverPositionsAndReferences` (`qa/qa_utils/eda_item_test_utils.h`).
+fn positions_and_references() -> Vec<(V2, V2)> {
+    let steps = |step: i32| [-step, 0, step];
+    let points: Vec<V2> = steps(1_000_000).into_iter().flat_map(|x| steps(500_000).into_iter().map(move |y| V2::new(x, y))).collect();
+    points.iter().flat_map(|&at| points.iter().map(move |&reference| (at, reference))).collect()
+}
+
+/// `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp`, for each item of the
+/// kitchen sink board at each position and reference: a move and its inverse, four turns of 90 degrees, and two equal
+/// flips keep the position. KiCad compares the position and the bounding box; the port compares the whole item, after
+/// one cycle, which turns a field that `KeepUpright` corrects. Tables and reference images are refused by the port.
+#[test]
+fn board_item_transforms_are_identities() {
+    let (board, items) = kitchen_sink();
+    let context = FlipContext::new(&board);
+    let mut checked = 0;
+    for item in items.into_iter().filter(|item| refusal(item, Some(EdaAngle(90.0))).is_none()) {
+        let Some(start) = position(item.as_ref()) else { continue };
+        for (at, reference) in positions_and_references() {
+            let mut original = item.clone();
+            move_item(&mut original, at - start);
+            let kind = original.as_ref().kind();
+            let mut moved = original.clone();
+            move_item(&mut moved, reference);
+            assert_eq!(position(moved.as_ref()), Some(at + reference), "{kind} moves to {reference:?}");
+            move_item(&mut moved, V2::ZERO - reference);
+            assert_eq!(compared(&moved), compared(&original), "{kind} moves back");
+            let check = |cycle: &str, transform: &dyn Fn(&mut BoardItem)| {
+                let mut once = original.clone();
+                transform(&mut once);
+                assert_eq!(position(once.as_ref()), Some(at), "{kind} at {at:?}: {cycle} about {reference:?}");
+                let mut twice = once.clone();
+                transform(&mut twice);
+                assert_eq!(compared(&twice), compared(&once), "{kind} at {at:?}: {cycle} about {reference:?}, twice");
+            };
+            check("four turns", &|item| (0..4).for_each(|_| rotate_item(item, reference, EdaAngle(90.0), board.design.max_error)));
+            for direction in [FlipDirection::LeftRight, FlipDirection::TopBottom] {
+                check(&format!("two flips {direction:?}"), &|item| {
+                    flip_item(item, reference, direction, &context);
+                    flip_item(item, reference, direction, &context);
+                });
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 40 * 81, "{checked} checks");
+}
+
+/// `Issue23234_CustomPadstackFlip` (`test_board_item.cpp`): a pad whose custom padstack has only F.Cu flips to B.Cu,
+/// and its shape is still found for every layer.
+#[test]
+fn custom_padstack_flip_keeps_a_shape() {
+    let pad = "(pad \"1\" smd circle (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
+    let board = crate::pcb::board::Board::default();
+    let (mut items, _) = super::pcb_item::parse_text(&board, &footprint(pad)).unwrap();
+    let BoardItem::Footprint(footprint) = &mut items[0] else { panic!("a footprint") };
+    footprint.pads[0].padstack.mode = PadstackMode::Custom;
+    flip_item(&mut items[0], V2::ZERO, FlipDirection::TopBottom, &FlipContext::new(&board));
+    let BoardItem::Footprint(footprint) = &items[0] else { panic!("a footprint") };
+    let padstack = &footprint.pads[0].padstack;
+    assert_eq!(padstack.copper_props.keys().copied().collect::<Vec<_>>(), vec![crate::pcb::layer::B_CU]);
+    assert_eq!(padstack.effective_layer_for(crate::pcb::layer::F_CU), crate::pcb::layer::B_CU);
+    assert_eq!(padstack.copper_layer(crate::pcb::layer::F_CU).shape.shape, crate::pcb::padstack::PadShape::Circle);
+}
+
+const TRACK: &str = "cccccccc-0000-4000-8000-000000000010";
+
+fn track() -> String {
+    format!("(segment (start 0 0) (end 10 0) (width 0.25) (layer \"F.Cu\") (net \"N1\") (uuid \"{TRACK}\"))")
+}
+
+fn the_footprint(engine: &Engine) -> &crate::pcb::footprint::Footprint {
+    &engine.design().pcb().footprints[0]
+}
+
+#[test]
+fn duplicate_gives_new_uuids_and_keeps_the_original() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("duplicate", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    engine.apply_batch(&[call("board_item.duplicate", json!({ "ids": [FOOTPRINT], "dx": 2_000_000 }))]).unwrap();
+    let footprints = &engine.design().pcb().footprints;
+    assert_eq!(footprints.len(), 2);
+    let copy = footprints.iter().find(|footprint| footprint.uuid.to_string() != FOOTPRINT).unwrap();
+    assert_eq!(copy.pos, V2::new(12_000_000, 10_000_000));
+    assert_eq!(copy.fields[0].text.base.text, "R1");
+    assert_ne!(copy.pads[0].uuid.to_string(), PAD);
+    assert_eq!(net_pads(&engine, "N1"), 2);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn set_property_edits_as_the_properties_panel() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("property", &format!("{}
+{}", footprint(&pad), track()));
+    let set = |engine: &mut Engine, id: &str, name: &str, value: Value| {
+        engine.apply_batch(&[call("item.set", json!({ "id": id, "property": name, "value": value }))])
+    };
+    set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
+    let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
+    assert_eq!(segment.width, 400_000);
+    for (name, value) in [("Position X", json!(1_000_000)), ("Orientation", json!(90.0)), ("Layer", json!("B.Cu"))] {
+        assert!(set(&mut engine, FOOTPRINT, name, value).is_err(), "item.set refuses a footprint's {name} until its setter moves the children");
+    }
+    set(&mut engine, TRACK, "Net", json!("")).unwrap();
+    let properties = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();
+    let net = properties["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net").unwrap();
+    assert_eq!(net["value"]["name"], json!(""));
+}
+
+const SHAPE: &str = "cccccccc-0000-4000-8000-000000000020";
+const GROUP: &str = "cccccccc-0000-4000-8000-000000000021";
+const DIMENSION: &str = "cccccccc-0000-4000-8000-000000000022";
+
+fn mirrored_group(members: &str, extra: &str) -> Engine {
+    let shape = format!("(gr_line (start 1 2) (end 3 4) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\" {members}))");
+    let mut engine = board("mirror", &format!("{shape}\n{extra}\n{group}"));
+    engine.apply_batch(&[call("board_item.mirror", json!({ "ids": [GROUP], "flip": "left_right", "center": [0, 0] }))]).unwrap();
+    engine
+}
+
+fn the_shape(engine: &Engine) -> (V2, V2) {
+    let Drawing::Shape(shape) = &engine.design().pcb().drawings[0] else { panic!("a shape") };
+    (shape.base.start, shape.base.end)
+}
+
+/// `GroupWithFootprintIsLeftIntact` (`qa/tests/pcbnew/test_group_mirror.cpp`).
+#[test]
+fn group_with_footprint_is_left_intact() {
+    let engine = mirrored_group(&format!("\"{FOOTPRINT}\""), &footprint(""));
+    assert_eq!(the_shape(&engine), (V2::new(1_000_000, 2_000_000), V2::new(3_000_000, 4_000_000)));
+    assert_eq!(the_footprint(&engine).pos, V2::new(10_000_000, 10_000_000));
+}
+
+/// `GroupWithoutFootprintStillMirrors`.
+#[test]
+fn group_without_footprint_still_mirrors() {
+    let engine = mirrored_group("", "");
+    assert_eq!(the_shape(&engine), (V2::new(-1_000_000, 2_000_000), V2::new(-3_000_000, 4_000_000)));
+}
+
+/// `GroupWithDimensionStillMirrors`.
+#[test]
+fn group_with_dimension_still_mirrors() {
+    let dimension = format!(
+        "(dimension (type aligned) (layer \"F.SilkS\") (uuid \"{DIMENSION}\") (pts (xy 1 0) (xy 5 0)) (height 0) \
+         (gr_text \"4.0000 mm\" (at 3 -1 0) (layer \"F.SilkS\") \
+         (effects (font (size 1 1) (thickness 0.15)))) (format (prefix \"\") (suffix \"\") (units 3) (units_format 1) \
+         (precision 4)) (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (extension_height 0.58642) \
+         (extension_offset 0.5) (keep_text_aligned yes)))"
+    );
+    let engine = mirrored_group(&format!("\"{DIMENSION}\""), &dimension);
+    assert_eq!(the_shape(&engine).0, V2::new(-1_000_000, 2_000_000));
+    let Some(Drawing::Dimension(dimension)) = engine.design().pcb().drawings.iter().find(|d| matches!(d, Drawing::Dimension(_))) else {
+        panic!("a dimension")
+    };
+    assert_eq!((dimension.start, dimension.end), (V2::new(-1_000_000, 0), V2::new(-5_000_000, 0)));
+}
+
+/// `FootprintBoundingBoxWithoutMandatoryFields` (`qa/tests/pcbnew/test_footprint.cpp`): hidden reference and value
+/// fields do not count, so removing them keeps the box.
+#[test]
+fn footprint_box_without_mandatory_fields() {
+    let rect = "(fp_rect (start 0 0) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Cu\") \
+                (uuid \"cccccccc-0000-4000-8000-000000000030\"))";
+    let board = crate::pcb::board::Board::default();
+    let (mut items, _) = super::pcb_item::parse_text(&board, &footprint(rect)).unwrap();
+    let BoardItem::Footprint(footprint) = &mut items[0] else { panic!("a footprint") };
+    footprint.fields.iter_mut().for_each(|field| field.text.base.visible = false);
+    let with_fields = crate::pcb::item_bbox::footprint_bbox(&board, footprint, true).unwrap();
+    footprint.fields.retain(|field| !matches!(field.id, crate::pcb::text::FieldId::Reference | crate::pcb::text::FieldId::Value));
+    assert_eq!(crate::pcb::item_bbox::footprint_bbox(&board, footprint, true).unwrap(), with_fields);
+    let corner = crate::geom::V2::new(10_000_000 + 3_000_000, 10_000_000 + 3_000_000);
+    assert!(crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner, 0).unwrap());
+    assert!(!crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner + V2::new(200_000, 0), 0).unwrap());
+}
+
+const SEGMENTS: [&str; 3] =
+    ["cccccccc-0000-4000-8000-000000000040", "cccccccc-0000-4000-8000-000000000041", "cccccccc-0000-4000-8000-000000000042"];
+
+/// The chain A-B-C-D of `qa/tests/pcbnew/test_issue24967.cpp`, with the middle segment in a group.
+fn chain() -> Engine {
+    let segments: Vec<String> = SEGMENTS
+        .iter()
+        .enumerate()
+        .map(|(i, id)| format!("(segment (start {i} 0) (end {} 0) (width 0.25) (layer \"F.Cu\") (uuid \"{id}\"))", i + 1))
+        .collect();
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{}\"))", SEGMENTS[1]);
+    board("chain", &format!("{}\n{group}", segments.join("\n")))
+}
+
+fn ids(result: &Value) -> Vec<String> {
+    result["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect()
+}
+
+/// `ExpansionStaysInsideEnteredGroup` (`qa/tests/pcbnew/test_issue24967.cpp`).
+#[test]
+fn expansion_stays_inside_entered_group() {
+    let engine = chain();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "entered_group": GROUP })).unwrap();
+    assert_eq!(ids(&result), [SEGMENTS[1]]);
+}
+
+/// `ExpansionFromOutsideLeavesGroupIntact`.
+#[test]
+fn expansion_from_outside_leaves_group_intact() {
+    let engine = chain();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]] })).unwrap();
+    assert_eq!(ids(&result), [SEGMENTS[0], SEGMENTS[2]]);
+}
+
+#[test]
+fn box_selection_promotes_and_filters() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let shape = format!("(gr_line (start 20 20) (end 22 20) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\"))");
+    let engine = board("box", &format!("{}\n{}\n{shape}\n{group}", footprint(&pad), track()));
+    let select = |args: Value| ids(&engine.query("board.select_box", &args).unwrap());
+    let around_footprint = json!([5_000_000, 5_000_000, 15_000_000, 15_000_000]);
+    assert_eq!(select(json!({ "box": around_footprint })), [FOOTPRINT]);
+    assert_eq!(select(json!({ "box": around_footprint, "filter": { "footprints": false, "text": false } })), [PAD]);
+    let inside_pad = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
+    assert!(select(json!({ "box": inside_pad, "mode": "crossing" })).is_empty());
+    let on_pad_edge = json!([9_400_000, 9_900_000, 9_700_000, 10_100_000]);
+    assert_eq!(select(json!({ "box": on_pad_edge, "mode": "crossing" })), [FOOTPRINT]);
+    assert!(select(json!({ "box": on_pad_edge })).is_empty());
+    let everything = json!([-1_000_000, -1_000_000, 30_000_000, 30_000_000]);
+    assert_eq!(select(json!({ "box": everything })), [TRACK, FOOTPRINT, GROUP]);
+    assert_eq!(select(json!({ "box": everything, "entered_group": GROUP })), [SHAPE]);
+    assert_eq!(select(json!({ "box": everything, "filter": { "tracks": false } })), [FOOTPRINT, GROUP]);
+}
+
+#[test]
+fn net_sheet_and_ratsnest_queries() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let path = "(path \"/aaaaaaaa-0000-4000-8000-000000000001/bbbbbbbb-0000-4000-8000-000000000001\")";
+    let placed = footprint(&format!("{path} {pad}"));
+    let engine = board("nets", &format!("{placed}\n{}", track()));
+    assert_eq!(ids(&engine.query("board.select_net", &json!({ "net": "N1" })).unwrap()), [TRACK]);
+    let sheet = engine.query("board.select_sheet", &json!({ "sheet": "/aaaaaaaa-0000-4000-8000-000000000001" })).unwrap();
+    assert_eq!(ids(&sheet), [FOOTPRINT, TRACK]);
+    let same = engine.query("board.select_sheet", &json!({ "footprint": FOOTPRINT })).unwrap();
+    assert_eq!(ids(&same), ids(&sheet));
+    let nets = engine.query("board.nets", &json!({})).unwrap();
+    let n1 = nets["nets"].as_array().unwrap().iter().find(|net| net["name"] == "N1").unwrap().clone();
+    assert_eq!((n1["pads"].clone(), n1["unconnected"].clone()), (json!(1), json!(1)));
+    let edges = engine.query("board.ratsnest", &json!({ "footprint": FOOTPRINT })).unwrap()["edges"].clone();
+    let ends: Vec<&str> = ["source", "target"].iter().map(|end| edges[0][end]["id"].as_str().unwrap()).collect();
+    assert!(ends.contains(&PAD) && ends.contains(&TRACK), "{edges}");
+    let items = engine.query("board.net_items", &json!({ "net": "N1" })).unwrap();
+    assert_eq!(items["items"].as_array().unwrap().len(), 2);
+}
+
+/// A project with a footprint library `Test` that holds `R`, and an empty board.
+fn project_with_library() -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
+    std::fs::write(
+        dir.join("fp-lib-table"),
+        "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("test.pretty").join("R.kicad_mod"),
+        "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000003\")))",
+    )
+    .unwrap();
+    let file = dir.join("p.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    Engine::open(&file).unwrap()
+}
+
+#[test]
+fn place_footprint_from_library() {
+    let mut engine = project_with_library();
+    let before = engine.design().render(DocId::Board);
+    let place = |engine: &mut Engine, footprint: &str| {
+        engine.apply_batch(&[call("board.place_footprint", json!({ "footprint": footprint, "at": [5_000_000, 6_000_000] }))])
+    };
+    place(&mut engine, "Test:R").unwrap();
+    let placed = the_footprint(&engine);
+    assert_eq!((placed.pos, placed.pads[0].pos), (V2::new(5_000_000, 6_000_000), V2::new(4_000_000, 6_000_000)));
+    assert_eq!(placed.fpid.format(), "Test:R");
+    assert_ne!(placed.pads[0].uuid.to_string(), "dddddddd-0000-4000-8000-000000000003");
+    assert_eq!(placed.fields[0].text.base.text, "REF**");
+    place(&mut engine, "R").unwrap();
+    assert_eq!(engine.design().pcb().footprints.len(), 2);
+    assert!(place(&mut engine, "Test:C").is_err());
+    assert!(place(&mut engine, "Other:R").is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+fn filled_zone(net: &str, layer: &str, x: i32, uuid: &str) -> String {
+    let pts = format!("(pts (xy {x} 20) (xy {} 20) (xy {} 30) (xy {x} 30))", x + 10, x + 10);
+    format!(
+        "(zone (net \"{net}\") (layer \"{layer}\") (uuid \"{uuid}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) \
+         (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon {pts}) \
+         (filled_polygon (layer \"{layer}\") {pts}))"
+    )
+}
+
+fn the_vias(engine: &Engine) -> Vec<crate::pcb::track::Via> {
+    let vias = engine.design().pcb().tracks.iter().filter_map(|track| match track {
+        BoardTrack::Via(via) => Some(via.clone()),
+        BoardTrack::Track(_) => None,
+    });
+    vias.collect()
+}
+
+#[test]
+fn add_via_takes_nets_and_splits_tracks() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let zones = [
+        filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050"),
+        filled_zone("N4", "B.Cu", 25, "cccccccc-0000-4000-8000-000000000051"),
+    ];
+    let mut engine = board("via", &format!("{}\n{}\n{}\n{}", footprint(&pad), track(), zones[0], zones[1]));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let place = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.add_via", args)]);
+    let last = |engine: &Engine| {
+        let via = the_vias(engine).pop().unwrap();
+        (engine.design().pcb().net_name(via.net).to_string(), via.is_free)
+    };
+    place(&mut engine, json!({ "at": [mm(5), 0] })).unwrap();
+    let pcb = engine.design().pcb();
+    let segments: Vec<(V2, V2)> = pcb.tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(track) => Some((track.start, track.end)),
+        BoardTrack::Via(_) => None,
+    }).collect();
+    assert_eq!(segments, [(V2::new(0, 0), V2::new(5_000_000, 0)), (V2::new(5_000_000, 0), V2::new(10_000_000, 0))]);
+    let via = the_vias(&engine).pop().unwrap();
+    assert_eq!((via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (600_000, 300_000));
+    assert_eq!(last(&engine), ("N1".to_string(), false));
+    place(&mut engine, json!({ "at": [mm(10), 0] })).unwrap();
+    assert_eq!(engine.design().pcb().tracks.len(), 4);
+    place(&mut engine, json!({ "at": [mm(9), mm(10)] })).unwrap();
+    assert_eq!(last(&engine), ("N2".to_string(), false));
+    place(&mut engine, json!({ "at": [mm(22), mm(25)] })).unwrap();
+    assert_eq!(last(&engine), ("N3".to_string(), true));
+    assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)] })).is_err());
+    assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N1" })).is_err());
+    place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N4" })).unwrap();
+    assert_eq!(last(&engine), ("N4".to_string(), true));
+    assert!(place(&mut engine, json!({ "at": [mm(50), mm(50)], "net": "N4" })).is_err());
+    place(&mut engine, json!({ "at": [mm(50), mm(50)], "diameter": 800_000, "drill": 400_000 })).unwrap();
+    let via = the_vias(&engine).pop().unwrap();
+    assert_eq!((via.net, via.is_free, via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (0, false, 800_000, 400_000));
+    assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
+    assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 400_000, "drill": 400_000 })).is_err());
+    for _ in 0..6 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+fn last_shape(engine: &Engine) -> crate::pcb::shape::Shape {
+    match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Shape(shape) => shape.clone(),
+        other => panic!("not a shape: {other:?}"),
+    }
+}
+
+#[test]
+fn drawing_commands_follow_the_drawing_tool() {
+    let file = std::env::temp_dir().join(format!("kelvin-pcb-draw-{}", std::process::id())).join("b.kicad_pcb");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let draw = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    draw(&mut engine, "board.add_line", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(10), 0] })).unwrap();
+    let line = last_shape(&engine);
+    assert_eq!((line.base.start, line.base.end, line.base.stroke.width), (V2::new(0, 0), V2::new(10_000_000, 0), 100_000));
+    assert!(draw(&mut engine, "board.add_line", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [0, 0] })).is_err());
+    assert!(draw(&mut engine, "board.add_line", json!({ "layer": "In5.Cu", "start": [0, 0], "end": [mm(1), 0] })).is_err());
+    let rect = json!({ "layer": "F.Cu", "start": [mm(10), mm(10)], "end": [0, 0], "width": 250_000 });
+    draw(&mut engine, "board.add_rectangle", rect).unwrap();
+    let rect = last_shape(&engine);
+    assert_eq!((rect.base.start, rect.base.end, rect.base.stroke.width), (V2::new(0, 0), V2::new(10_000_000, 10_000_000), 250_000));
+    draw(&mut engine, "board.add_circle", json!({ "layer": "Edge.Cuts", "center": [0, 0], "point": [mm(5), 0] })).unwrap();
+    let circle = last_shape(&engine);
+    assert_eq!((circle.base.start, circle.base.end, circle.base.stroke.width), (V2::new(0, 0), V2::new(5_000_000, 0), 50_000));
+    let arc = |clockwise: bool| json!({ "layer": "F.Fab", "center": [0, 0], "start": [mm(10), 0], "end": [0, mm(10)], "clockwise": clockwise });
+    draw(&mut engine, "board.add_arc", arc(true)).unwrap();
+    let quarter = last_shape(&engine);
+    assert_eq!((quarter.base.start, quarter.base.end), (V2::new(10_000_000, 0), V2::new(0, 10_000_000)));
+    assert_eq!(quarter.base.arc_mid(), V2::new(7_071_068, 7_071_068));
+    draw(&mut engine, "board.add_arc", arc(false)).unwrap();
+    let three_quarters = last_shape(&engine);
+    assert_eq!((three_quarters.base.start, three_quarters.base.end), (V2::new(0, 10_000_000), V2::new(10_000_000, 0)));
+    assert_eq!(three_quarters.base.arc_mid(), V2::new(-7_071_068, -7_071_068));
+    let on_start_ray = json!({ "layer": "F.Fab", "center": [0, 0], "start": [mm(10), 0], "end": [mm(3), 0], "clockwise": true });
+    assert!(draw(&mut engine, "board.add_arc", on_start_ray).is_err());
+    for _ in 0..5 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn add_text_takes_the_layer_defaults_and_cross_references() {
+    let mut engine = board("text", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let place = |engine: &mut Engine, layer: &str, text: &str| {
+        engine.apply_batch(&[call("board.add_text", json!({ "layer": layer, "at": [1_000_000, 2_000_000], "text": text }))])
+    };
+    let last_text = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Text(text) => text.clone(),
+        other => panic!("not a text: {other:?}"),
+    };
+    place(&mut engine, "F.SilkS", "say \"${R1:VALUE}\" and ${R9:VALUE}").unwrap();
+    let silk = last_text(&engine);
+    assert_eq!(silk.base.text, format!("say {{dblquote}}${{{FOOTPRINT}:VALUE}}{{dblquote}} and ${{R9:VALUE}}"));
+    assert_eq!((silk.base.size, silk.base.stroke_width), (V2::new(1_000_000, 1_000_000), 100_000));
+    assert_eq!((silk.base.bold, silk.base.italic, silk.base.keep_upright, silk.base.mirrored), (false, false, true, false));
+    assert_eq!((silk.base.h_align, silk.base.v_align, silk.base.pos), (crate::pcb::text::HAlign::Left, crate::pcb::text::VAlign::Bottom, V2::new(1_000_000, 2_000_000)));
+    place(&mut engine, "B.Cu", "copper").unwrap();
+    let copper = last_text(&engine);
+    assert_eq!((copper.base.size.x, copper.base.stroke_width, copper.base.bold, copper.base.mirrored), (1_500_000, 300_000, true, true));
+    assert!(place(&mut engine, "F.SilkS", " \n ").is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn add_track_takes_the_start_net_and_width_and_splits() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("track", &format!("{}\n{}", footprint(&pad), track()));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let segment = |engine: &Engine, start: V2, end: V2| {
+        let pcb = engine.design().pcb();
+        pcb.tracks.iter().find_map(|track| match track {
+            BoardTrack::Track(track) if track.start == start && track.end == end => {
+                Some((pcb.net_name(track.net).to_string(), track.width))
+            }
+            _ => None,
+        })
+    };
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(5), 0], "end": [mm(5), mm(5)] })).unwrap();
+    let n1 = Some(("N1".to_string(), 250_000));
+    assert_eq!(segment(&engine, V2::new(mm(5), 0), V2::new(mm(5), mm(5))), n1);
+    assert_eq!(segment(&engine, V2::new(0, 0), V2::new(mm(5), 0)), n1);
+    assert_eq!(segment(&engine, V2::new(mm(5), 0), V2::new(mm(10), 0)), n1);
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(9), mm(10)], "end": [mm(9), mm(15)] })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(9), mm(10)), V2::new(mm(9), mm(15))), Some(("N2".to_string(), 200_000)));
+    place(&mut engine, "board.add_track", json!({ "layer": "F.Cu", "start": [mm(9), mm(15)], "end": [mm(12), mm(15)], "width": 300_000 })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(9), mm(15)), V2::new(mm(12), mm(15))), Some(("N2".to_string(), 300_000)));
+    place(&mut engine, "board.add_track", json!({ "layer": "B.Cu", "start": [mm(30), mm(30)], "end": [mm(35), mm(30)] })).unwrap();
+    assert_eq!(segment(&engine, V2::new(mm(30), mm(30)), V2::new(mm(35), mm(30))), Some((String::new(), 200_000)));
+    place(&mut engine, "board.add_track_arc", json!({ "layer": "F.Cu", "start": [0, 0], "mid": [-mm(1), mm(1)], "end": [0, mm(2)] })).unwrap();
+    let pcb = engine.design().pcb();
+    let arc = pcb.tracks.iter().find_map(|track| match track {
+        BoardTrack::Track(track) if track.mid.is_some() => Some(track.clone()),
+        _ => None,
+    });
+    assert_eq!(arc.map(|arc| (pcb.net_name(arc.net).to_string(), arc.width)), n1);
+    for (command, args) in [
+        ("board.add_track", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(1), 0] })),
+        ("board.add_track", json!({ "layer": "F.Cu", "start": [0, 0], "end": [0, 0] })),
+        ("board.add_track", json!({ "layer": "F.Cu", "start": [0, 0], "end": [mm(1), 0], "width": 0 })),
+        ("board.add_track_arc", json!({ "layer": "F.Cu", "start": [0, 0], "mid": [mm(1), 0], "end": [mm(2), 0] })),
+    ] {
+        assert!(place(&mut engine, command, args).is_err(), "{command} was not refused");
+    }
+    for _ in 0..5 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn add_polygon_closes_and_simplifies_the_outline() {
+    let mut engine = board("polygon", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let corners = json!([[mm(5), 0], [mm(10), 0], [mm(10), mm(10)], [mm(10), mm(10)], [0, mm(10)], [0, 0]]);
+    let place = |engine: &mut Engine, layer: &str, points: &Value| {
+        engine.apply_batch(&[call("board.add_polygon", json!({ "layer": layer, "points": points }))])
+    };
+    place(&mut engine, "F.SilkS", &corners).unwrap();
+    let silk = last_shape(&engine);
+    let mut points = silk.base.poly[0][0].points.clone();
+    points.sort_by_key(|point| (point.x, point.y));
+    let m = 10_000_000;
+    assert_eq!(points, [V2::new(0, 0), V2::new(0, m), V2::new(m, 0), V2::new(m, m)]);
+    assert!(silk.base.poly[0][0].closed);
+    assert_eq!((silk.base.fill, silk.base.stroke.width, silk.base.stroke.style), (FillType::FilledShape, 100_000, LineStyle::Solid));
+    place(&mut engine, "Edge.Cuts", &corners).unwrap();
+    let edge = last_shape(&engine);
+    assert_eq!((edge.base.fill, edge.base.stroke.width), (FillType::NoFill, 50_000));
+    assert!(place(&mut engine, "F.SilkS", &json!([[0, 0], [mm(1), 0]])).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn add_bezier_keeps_the_control_points() {
+    let mut engine = board("bezier", &footprint(""));
+    let points = |end: [i32; 2]| json!({ "layer": "F.Fab", "start": [0, 0], "c1": [0, 1_000_000], "c2": [2_000_000, 1_000_000], "end": end });
+    engine.apply_batch(&[call("board.add_bezier", points([2_000_000, 0]))]).unwrap();
+    let bezier = last_shape(&engine);
+    assert_eq!(bezier.base.shape, crate::pcb::shape::ShapeType::Bezier);
+    assert_eq!((bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end), (V2::new(0, 1_000_000), V2::new(2_000_000, 1_000_000), V2::new(2_000_000, 0)));
+    assert_eq!((bezier.base.stroke.width, bezier.base.stroke.style), (100_000, LineStyle::Default));
+    assert!(engine.apply_batch(&[call("board.add_bezier", points([0, 0]))]).is_err());
+}
+
+#[test]
+fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let zone = filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050");
+    let mut engine = board("zone", &format!("{}\n{zone}", footprint(&pad)));
+    let before = engine.design().render(DocId::Board);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let last_zone = |engine: &Engine| engine.design().pcb().zones.last().unwrap().clone();
+    place(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square, "net": "N2", "name": "GND fill" })).unwrap();
+    let copper = last_zone(&engine);
+    assert_eq!((engine.design().pcb().net_name(copper.net), copper.priority, copper.name.as_str()), ("N2", 1, "GND fill"));
+    assert_eq!((copper.clearance, copper.min_thickness, copper.hatch_pitch, copper.is_filled, copper.is_rule_area), (500_000, 250_000, 500_000, false, false));
+    assert_eq!(copper.outline[0].points.len(), 4);
+    place(&mut engine, "board.add_rule_area", json!({ "layer": "F.Cu", "points": square })).unwrap();
+    let keepout = last_zone(&engine);
+    assert_eq!((keepout.is_rule_area, keepout.priority, keepout.net), (true, 2, 0));
+    assert!(keepout.do_not_allow_tracks && keepout.do_not_allow_vias && keepout.do_not_allow_pads && !keepout.do_not_allow_zone_fills);
+    assert!(place(&mut engine, "board.add_zone", json!({ "layer": "F.SilkS", "points": square, "net": "N2" })).is_err());
+    assert!(place(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square, "net": "N9" })).is_err());
+    place(&mut engine, "board.add_zone", json!({ "layer": "F.SilkS", "points": square })).unwrap();
+    assert_eq!((last_zone(&engine).priority, last_zone(&engine).net), (0, 0));
+    for _ in 0..3 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn dimension_commands_take_the_board_defaults() {
+    let mut engine = board("dimension", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let last_dimension = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Dimension(dimension) => dimension.clone(),
+        other => panic!("not a dimension: {other:?}"),
+    };
+    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) })).unwrap();
+    let aligned = last_dimension(&engine);
+    assert!(matches!(aligned.kind, crate::pcb::dimension::DimensionKind::Aligned { height, .. } if height == mm(2)));
+    assert!(aligned.text.base.text.contains("10"), "{}", aligned.text.base.text);
+    assert_eq!((aligned.line_thickness, aligned.text.base.size.x, aligned.precision, aligned.suppress_zeroes), (100_000, 1_000_000, 4, true));
+    place(&mut engine, "board.add_dimension_orthogonal", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(3), mm(4)], "height": mm(1), "vertical": true })).unwrap();
+    assert!(last_dimension(&engine).text.base.text.contains('4'), "{}", last_dimension(&engine).text.base.text);
+    place(&mut engine, "board.add_dimension_center", json!({ "layer": "Cmts.User", "center": [0, 0], "end": [mm(5), mm(1)] })).unwrap();
+    assert_eq!(last_dimension(&engine).end, V2::new(mm(5), 0));
+    place(&mut engine, "board.add_dimension_radial", json!({ "layer": "Cmts.User", "center": [0, 0], "end": [mm(3), 0] })).unwrap();
+    let radial = last_dimension(&engine);
+    assert_eq!(radial.text.base.pos, V2::new(3_000_000 + 3_810_000 + 12_700_000, 0));
+    assert!(radial.text.base.text.starts_with("R "), "{}", radial.text.base.text);
+    assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [0, 0], "height": 0 })).is_err());
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn lock_follows_modify_lock_selected() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("lock", &format!("{}\n{}", footprint(&pad), track()));
+    let before = engine.design().render(DocId::Board);
+    let lock = |engine: &mut Engine, ids: &[&str], mode: &str| {
+        engine.apply_batch(&[call("board_item.lock", json!({ "ids": ids, "mode": mode }))]).unwrap();
+    };
+    let locks = |engine: &Engine| {
+        let pcb = engine.design().pcb();
+        let BoardTrack::Track(track) = &pcb.tracks[0] else { panic!("a track") };
+        (pcb.footprints[0].locked, pcb.footprints[0].fields[0].text.locked, track.locked)
+    };
+    lock(&mut engine, &[TRACK], "lock");
+    assert_eq!(locks(&engine), (false, false, true));
+    lock(&mut engine, &[TRACK, FOOTPRINT], "toggle");
+    assert_eq!(locks(&engine), (false, false, false));
+    lock(&mut engine, &[FOOTPRINT, "cccccccc-0000-4000-8000-000000000004", PAD], "toggle");
+    assert_eq!(locks(&engine), (true, true, false));
+    lock(&mut engine, &[FOOTPRINT], "unlock");
+    assert_eq!(locks(&engine), (false, false, false));
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn group_takes_items_from_their_groups_and_ungroup_frees_them() {
+    let mut engine = chain();
+    let before = engine.design().render(DocId::Board);
+    let parent = |engine: &Engine, id: &str| engine.design().parent_group(DocId::Board, Kiid::parse(id).unwrap());
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [SEGMENTS[0], SEGMENTS[1]] }))]).unwrap();
+    let group = parent(&engine, SEGMENTS[0]).unwrap();
+    assert_eq!(parent(&engine, SEGMENTS[1]), Some(group));
+    assert_ne!(group.to_string(), GROUP);
+    assert!(engine.apply_batch(&[call("board_item.group", json!({ "ids": [SEGMENTS[2]] }))]).is_err());
+    engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [group.to_string(), SEGMENTS[2]] }))]).unwrap();
+    assert_eq!((parent(&engine, SEGMENTS[0]), parent(&engine, SEGMENTS[1])), (None, None));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+pub(super) fn line(id: u32, start: f64, end: f64, y: f64) -> String {
+    format!(
+        "(gr_line (start {start} {y}) (end {end} {y}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") \
+         (uuid \"dddddddd-0000-4000-8000-{id:012}\"))"
+    )
+}
+
+pub(super) fn line_id(id: u32) -> String {
+    format!("dddddddd-0000-4000-8000-{id:012}")
+}
+
+fn line_start(engine: &Engine, id: u32) -> V2 {
+    let id = Kiid::parse(&line_id(id)).unwrap();
+    match engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id) {
+        Some(Drawing::Shape(shape)) => shape.base.start,
+        _ => panic!("no line {id}"),
+    }
+}
+
+#[test]
+fn align_lines_up_on_the_first_locked_or_cursor_item() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 5.0, 7.0, 3.0), line(3, 9.0, 11.0, 6.0)].concat();
+    let mut engine = board("align", &lines);
+    let ids = json!([line_id(2), line_id(3), line_id(1)]);
+    let starts = |engine: &Engine| [1, 2, 3].map(|id| line_start(engine, id).x);
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "left" }))]).unwrap();
+    assert_eq!(starts(&engine), [0, 0, 0]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "right", "cursor": [6_000_000, 3_000_000] }))]).unwrap();
+    assert_eq!(starts(&engine), [5_000_000; 3]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(3)], "mode": "lock" }))]).unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "left", "cursor": [1_000_000, 0] }))]).unwrap();
+    assert_eq!(starts(&engine), [9_000_000; 3]);
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": ids, "edge": "center_y" }))]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).y), [6_000_000; 3]);
+}
+
+#[test]
+fn align_moves_the_footprint_of_a_pad() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("align-pad", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
+    assert_eq!(engine.design().pcb().footprints[0].pos, V2::new(1_400_000, 10_000_000));
+    assert_eq!(line_start(&engine, 1).x, 0);
+}
+
+#[test]
+fn distribute_spaces_gaps_or_centres_and_refuses_locked_items() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 1.0, 5.0, 3.0), line(3, 10.0, 16.0, 6.0)].concat();
+    let mut engine = board("distribute", &lines);
+    let ids = json!([line_id(3), line_id(1), line_id(2)]);
+    let distribute = |spacing: &str| call("board_item.distribute", json!({ "ids": ids, "axis": "horizontal", "spacing": spacing }));
+    engine.apply_batch(&[distribute("gaps")]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).x), [0, 4_000_000, 10_000_000]);
+    engine.undo().unwrap();
+    engine.apply_batch(&[distribute("centers")]).unwrap();
+    assert_eq!([1, 2, 3].map(|id| line_start(&engine, id).x), [0, 5_000_000, 10_000_000]);
+    engine.undo().unwrap();
+    let pair = call("board_item.distribute", json!({ "ids": [line_id(1), line_id(2)], "axis": "vertical", "spacing": "gaps" }));
+    assert!(engine.apply_batch(&[pair]).is_err());
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(1)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[distribute("gaps")]).is_err());
+}
+
+#[test]
+fn swap_exchanges_positions_sides_orientations_and_layers() {
+    let first = "eeeeeeee-0000-4000-8000-000000000001";
+    let second = "eeeeeeee-0000-4000-8000-000000000002";
+    let footprints = format!(
+        "(footprint \"A\" (layer \"F.Cu\") (uuid \"{first}\") (at 10 10 90)) (footprint \"B\" (layer \"B.Cu\") (uuid \"{second}\") (at 20 30))"
+    );
+    let other = "(gr_line (start 5 5) (end 6 5) (stroke (width 0.2) (type solid)) (layer \"B.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000009\"))";
+    let track = "(segment (start 0 0) (end 1 0) (width 0.25) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000008\"))";
+    let mut engine = board("swap", &format!("{footprints}{}{other}{track}", line(1, 0.0, 2.0, 0.0)));
+    engine.apply_batch(&[call("board_item.swap", json!({ "ids": [first, second] }))]).unwrap();
+    let state = |engine: &Engine, at: usize| {
+        let footprint = &engine.design().pcb().footprints[at];
+        (footprint.pos, footprint.layer, footprint.orient.0)
+    };
+    assert_eq!(state(&engine, 0), (V2::new(20_000_000, 30_000_000), crate::pcb::layer::B_CU, 0.0));
+    assert_eq!(state(&engine, 1), (V2::new(10_000_000, 10_000_000), crate::pcb::layer::F_CU, 90.0));
+    engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(9), line_id(8)] }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), line_start(&engine, 9)), (V2::new(5_000_000, 5_000_000), V2::new(0, 0)));
+    let layer = |engine: &Engine, id: u32| {
+        let id = Kiid::parse(&line_id(id)).unwrap();
+        engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id).unwrap().layer()
+    };
+    assert_eq!((layer(&engine, 1), layer(&engine, 9)), (crate::pcb::layer::B_SILKS, crate::pcb::layer::F_SILKS));
+    assert!(engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(8)] }))]).is_err());
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(9)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.swap", json!({ "ids": [line_id(1), line_id(9)] }))]).is_err());
+}
+
+#[test]
+fn justify_track_width_and_footprint_attribute_edits() {
+    let text = "(gr_text \"T\" (at 1 1) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))";
+    let track = "(segment (start 0 0) (end 1 0) (width 0.25) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000008\"))";
+    let via = "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000006\"))";
+    let mut engine = board("attributes", &format!("{}{text}{track}{via}", footprint("")));
+    let reference = "cccccccc-0000-4000-8000-000000000004";
+    engine.apply_batch(&[call("board_item.justify_text", json!({ "ids": [line_id(7), reference, line_id(8)], "justify": "right" }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let Some(Drawing::Text(text)) = pcb.drawings.first() else { panic!("no text") };
+    assert_eq!(text.base.h_align, crate::pcb::text::HAlign::Right);
+    assert_eq!(pcb.footprints[0].fields[0].text.base.h_align, crate::pcb::text::HAlign::Right);
+    engine.apply_batch(&[call("board_item.change_track_width", json!({ "ids": [line_id(8), line_id(6), FOOTPRINT] }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let [BoardTrack::Track(track), BoardTrack::Via(via)] = &pcb.tracks[..] else { panic!("a track and a via") };
+    assert_eq!(track.width, 200_000);
+    assert_eq!((via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x, via.padstack.drill.size.x), (600_000, 300_000));
+    let toggle = call("board_item.toggle_footprint_attribute", json!({ "ids": [FOOTPRINT, line_id(8)], "attribute": "exclude_from_bom" }));
+    engine.apply_batch(std::slice::from_ref(&toggle)).unwrap();
+    assert_ne!(engine.design().pcb().footprints[0].attributes & crate::pcb::footprint::FP_EXCLUDE_FROM_BOM, 0);
+    engine.apply_batch(&[toggle]).unwrap();
+    assert_eq!(engine.design().pcb().footprints[0].attributes & crate::pcb::footprint::FP_EXCLUDE_FROM_BOM, 0);
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(8)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.change_track_width", json!({ "ids": [line_id(8)] }))]).is_err());
+}
+
+#[test]
+fn move_exact_moves_then_turns_about_the_anchor() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("move-exact", &lines);
+    let end = |engine: &Engine, id: u32| {
+        let id = Kiid::parse(&line_id(id)).unwrap();
+        match engine.design().pcb().drawings.iter().find(|drawing| drawing.uuid() == id) {
+            Some(Drawing::Shape(shape)) => shape.base.end,
+            _ => panic!("no line"),
+        }
+    };
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "dx": 1_000_000, "angle": 90.0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 0), V2::new(1_000_000, -2_000_000)));
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "angle": 180.0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 2)), (V2::new(2_000_000, 4_000_000), V2::new(0, 0)));
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(2)], "mode": "lock" }))]).unwrap();
+    assert!(engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "dx": 5 }))]).is_err());
+}
+
+#[test]
+fn a_locked_group_saves_its_members_locked() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("group-lock", &lines);
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(1)], "mode": "lock" }))]).unwrap();
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 3);
+    engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [engine.design().pcb().groups[0].uuid.to_string()] }))]).unwrap();
+    assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 1);
+}

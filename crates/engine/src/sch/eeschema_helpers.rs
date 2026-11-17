@@ -43,7 +43,7 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));
-    let (mut schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && sch_file.exists() {
+    let (schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && sch_file.exists() {
         let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| project_dir.join(&info.file_name).exists()).collect();
         let files: Vec<(PathBuf, Kiid)> = present.iter().map(|info| (project_dir.join(&info.file_name), info.uuid)).collect();
         let names = present.iter().map(|info| info.name.clone()).collect();

@@ -364,6 +364,7 @@ impl Painter<'_> {
                 continue;
             }
             self.on(view_layer, view_layer, lod);
+            self.fade_text(text.base.size.y);
             self.draw_text(text, fp, view_layer);
         }
     }

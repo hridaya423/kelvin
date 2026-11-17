@@ -92,7 +92,7 @@ impl Out<'_> {
         if image.scale != 1.0 {
             self.print(&format!("(scale {})", format_g(image.scale, 6)));
         }
-        if image.locked {
+        if image.locked || self.group_locked.contains(&image.uuid) {
             self.format_bool("locked", true);
         }
         self.print("(data");

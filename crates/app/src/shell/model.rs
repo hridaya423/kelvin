@@ -1,4 +1,7 @@
+use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayerId(pub u8);
@@ -10,31 +13,10 @@ impl LayerId {
     pub const B_MASK: LayerId = LayerId(3);
     pub const F_SILKS: LayerId = LayerId(5);
     pub const B_SILKS: LayerId = LayerId(7);
-    pub const F_ADHES: LayerId = LayerId(9);
-    pub const B_ADHES: LayerId = LayerId(11);
-    pub const F_PASTE: LayerId = LayerId(13);
-    pub const B_PASTE: LayerId = LayerId(15);
-    pub const DWGS_USER: LayerId = LayerId(17);
-    pub const CMTS_USER: LayerId = LayerId(19);
-    pub const ECO1_USER: LayerId = LayerId(21);
-    pub const ECO2_USER: LayerId = LayerId(23);
     pub const EDGE_CUTS: LayerId = LayerId(25);
-    pub const MARGIN: LayerId = LayerId(27);
-    pub const B_CRTYD: LayerId = LayerId(29);
-    pub const F_CRTYD: LayerId = LayerId(31);
-    pub const B_FAB: LayerId = LayerId(33);
-    pub const F_FAB: LayerId = LayerId(35);
-
-    pub fn inner(n: u8) -> LayerId {
-        LayerId(2 + 2 * n)
-    }
 
     pub fn is_copper(self) -> bool {
         self.0 % 2 == 0
-    }
-
-    pub fn inner_index(self) -> u8 {
-        if self.is_copper() && self.0 >= 4 { self.0 / 2 - 1 } else { 0 }
     }
 }
 
@@ -49,11 +31,14 @@ pub struct LayerRow {
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum PropValue {
     Text(String),
-    Length(i32),
-    Angle(i32),
-    Layer(LayerId),
+    /// Internal units of the document; the inspector formats them in the user's units.
+    Distance { iu: i64, schematic: bool, area: bool },
+    Time { iu: i64 },
     Flag(bool),
-    Count(u32),
+    Color { css: String, hex: String },
+    Mixed,
+    /// The engine has no getter for the property yet.
+    Unavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -68,6 +53,7 @@ pub struct PropertyGroup {
     pub props: Vec<Property>,
 }
 
+/// What the inspector shows for the selection.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Selection {
     pub kind: String,
@@ -86,26 +72,39 @@ pub enum Severity {
 pub struct Violation {
     pub id: u32,
     pub severity: Severity,
+    /// The title of the rule, as the ERC settings list it.
     pub rule: String,
     pub message: String,
     pub items: Vec<String>,
-    pub measured: Option<i32>,
-    pub required: Option<i32>,
+    pub ids: Vec<Kiid>,
+    /// The hierarchy path of the sheet that shows the violation.
+    pub sheet: String,
     pub at: V2,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct NetEntry {
+    pub code: i32,
     pub name: String,
     pub pads: u32,
     pub class: String,
 }
 
+/// A symbol instance on one sheet of the hierarchy.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub struct SymbolRef {
+    pub id: Kiid,
+    pub sheet: usize,
+}
+
+/// A footprint and the symbols with its path: one component in both views.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct ComponentEntry {
     pub reference: String,
     pub value: String,
     pub footprint: String,
+    pub footprint_id: Option<Kiid>,
+    pub symbols: Vec<SymbolRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -120,10 +119,7 @@ pub struct Proposal {
     pub title: String,
     pub author: String,
     pub summary: String,
-    pub errors_before: u32,
-    pub errors_after: u32,
     pub commands: Vec<String>,
-    pub nets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash, Default)]
@@ -140,15 +136,16 @@ pub enum Units {
 
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub struct CursorStatus {
-    pub pos: V2,
-    pub grid: i32,
+    pub grid: i64,
     pub units: Units,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Document {
     pub project: String,
+    /// The stackup rows, then the technical ones.
     pub layers: Vec<LayerRow>,
+    pub stackup: usize,
     pub active_layer: LayerId,
     pub selection: Option<Selection>,
     pub violations: Vec<Violation>,
@@ -159,7 +156,109 @@ pub struct Document {
     pub dirty: bool,
 }
 
+impl Default for Document {
+    fn default() -> Document {
+        Document {
+            project: String::new(),
+            layers: Vec::new(),
+            stackup: 0,
+            active_layer: LayerId::F_CU,
+            selection: None,
+            violations: Vec::new(),
+            nets: Vec::new(),
+            components: Vec::new(),
+            agent: AgentStatus::default(),
+            cursor: CursorStatus { grid: 100_000, units: Units::Mm },
+            dirty: false,
+        }
+    }
+}
+
+fn query(engine: &Engine, name: &str) -> Value {
+    engine.query(name, &json!({})).expect("a query without arguments answers")
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+
 impl Document {
+    /// The panels' data for an open project, read through the engine's queries as an agent reads it.
+    pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
+        let summary = query(engine, "summary");
+        let directory = text(&summary["directory"]);
+        let project = summary["project"].as_str().map(str::to_owned).unwrap_or_else(|| {
+            std::path::Path::new(&directory).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        });
+        let layer_info = query(engine, "layers");
+        let mut layers: Vec<LayerRow> = layer_info["layers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|l| {
+                let user_name = text(&l["user_name"]);
+                LayerRow {
+                    id: LayerId(l["id"].as_u64().unwrap_or(0) as u8),
+                    name: if user_name.is_empty() { text(&l["name"]) } else { user_name },
+                    visible: l["visible"].as_bool().unwrap_or(true),
+                    opacity: 100,
+                }
+            })
+            .collect();
+        layers.sort_by_key(|l| stackup_rank(l.id));
+        let stackup = layers.iter().filter(|l| stackup_rank(l.id).0 == 0).count();
+        let nets = query(engine, "nets")["nets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|n| NetEntry {
+                code: n["code"].as_i64().unwrap_or(0) as i32,
+                name: text(&n["name"]),
+                pads: n["pads"].as_u64().unwrap_or(0) as u32,
+                class: text(&n["class"]),
+            })
+            .collect();
+        let listed = query(engine, "components");
+        let mut components: Vec<ComponentEntry> = Vec::new();
+        let mut by_path: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for f in listed["footprints"].as_array().into_iter().flatten() {
+            by_path.insert(text(&f["path"]), components.len());
+            components.push(ComponentEntry {
+                reference: text(&f["reference"]),
+                value: text(&f["value"]),
+                footprint: text(&f["footprint"]),
+                footprint_id: f["id"].as_str().and_then(Kiid::parse),
+                symbols: Vec::new(),
+            });
+        }
+        for s in listed["symbols"].as_array().into_iter().flatten() {
+            let Some(id) = s["id"].as_str().and_then(Kiid::parse) else { continue };
+            let sheet = hierarchy.iter().position(|path| *path == text(&s["sheet"])).unwrap_or(0);
+            let reference = text(&s["reference"]);
+            if reference.starts_with('#') {
+                continue;
+            }
+            let symbol = SymbolRef { id, sheet };
+            match by_path.get(&text(&s["path"])) {
+                Some(&k) => components[k].symbols.push(symbol),
+                None => {
+                    by_path.insert(text(&s["path"]), components.len());
+                    components.push(ComponentEntry { reference, value: text(&s["value"]), footprint: String::new(), footprint_id: None, symbols: vec![symbol] });
+                }
+            }
+        }
+        Document {
+            project,
+            layers,
+            stackup,
+            active_layer: LayerId(layer_info["active"].as_u64().unwrap_or(0) as u8),
+            nets,
+            components,
+            dirty: summary["documents"].as_array().into_iter().flatten().any(|d| d["modified"].as_bool() == Some(true)),
+            ..Document::default()
+        }
+    }
+
     pub fn layer(&self, id: LayerId) -> Option<&LayerRow> {
         self.layers.iter().find(|l| l.id == id)
     }
@@ -173,7 +272,22 @@ impl Document {
     }
 }
 
-pub fn length(nm: i32, units: Units) -> (String, &'static str) {
+/// The physical stackup from the top (silkscreen, mask, copper down to the bottom mirror, then the outline) first, the
+/// technical layers after it in layer order.
+fn stackup_rank(id: LayerId) -> (u8, u8) {
+    const TOP: [LayerId; 2] = [LayerId::F_SILKS, LayerId::F_MASK];
+    const BOTTOM: [LayerId; 3] = [LayerId::B_MASK, LayerId::B_SILKS, LayerId::EDGE_CUTS];
+    match id {
+        id if TOP.contains(&id) => (0, TOP.iter().position(|&l| l == id).unwrap_or(0) as u8),
+        LayerId::F_CU => (0, 2),
+        LayerId::B_CU => (0, 200),
+        id if id.is_copper() => (0, 2 + id.0),
+        id if BOTTOM.contains(&id) => (0, 201 + BOTTOM.iter().position(|&l| l == id).unwrap_or(0) as u8),
+        id => (1, id.0),
+    }
+}
+
+pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     match units {
         Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
         Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),

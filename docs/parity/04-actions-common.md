@@ -2,13 +2,13 @@
 
 Part of [docs/parity.md](../parity.md). Every `TOOL_ACTION` in `common/tool/actions.cpp`. Every editor uses these. 189 rows.
 
-Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file.
+Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:16 (method in [docs/progress/parity-ledger.md](../progress/parity-ledger.md)); a row is `done` only with a gate result in a progress file and code on `dev`.
 
 | Feature | KiCad source | Kelvin stream | Oracle | Status | Note |
 | --- | --- | --- | --- | --- | --- |
 | New... (`common.Control.new`; key Ctrl+N; Create a new document in the editor) | common/tool/actions.cpp | app-wire | none | in progress | was `engine-core` (merged) |
-| New Library... (`common.Control.newLibrary`; Create a new library folder) | common/tool/actions.cpp | editors | none | not started |  |
-| Add Library... (`common.Control.addLibrary`; Add an existing library folder) | common/tool/actions.cpp | editors | none | not started |  |
+| New Library... (`common.Control.newLibrary`; Create a new library folder) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Add Library... (`common.Control.addLibrary`; Add an existing library folder) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
 | Open... (`common.Control.open`; key Ctrl+O; Open existing document) | common/tool/actions.cpp | app-wire | none | partial | engine-core.md: Engine::open and save exist; the UI action is open |
 | Edit in a Text Editor... (`common.Control.openWithTextEditor`; Open a library file with a text editor) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Open in file explorer... (`common.Control.openDirectory`; Open a library file with system file explorer) | common/tool/actions.cpp | app-wire | none | in progress | was `engine-core` (merged) |
@@ -19,17 +19,17 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Revert (`common.Control.revert`; Throw away changes) | common/tool/actions.cpp | app-wire | none | in progress | was `engine-core` (merged) |
 | Page Settings... (`common.Control.pageSettings`; Settings for paper size and title block info) | common/tool/actions.cpp | sch-edit | none | in progress |  |
 | Print... (`common.Control.print`; key Ctrl+P) | common/tool/actions.cpp | board-plot | none | in progress |  |
-| Plot... (`common.Control.plot`) | common/tool/actions.cpp | board-plot | kicad-cli pcb export gerbers / sch export pdf | not started | board plot dialog |
+| Plot... (`common.Control.plot`) | common/tool/actions.cpp | board-plot | kicad-cli pcb export gerbers / sch export pdf | in progress | board plot dialog |
 | Quit (`common.Control.quit`; Close the current editor) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| `common.InteractiveSelection` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.cursor` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.selectItem` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.selectItems` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.unselectItem` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.unselectItems` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.reselectItem` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.clear` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractiveSelection.selectionMenu` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| `common.InteractiveSelection` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.cursor` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.selectItem` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.selectItems` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.unselectItem` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.unselectItems` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.reselectItem` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.clear` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractiveSelection.selectionMenu` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
 | Group Items (`common.Interactive.group`; Group the selected items so that they are treated as a single item) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | Ungroup Items (`common.Interactive.ungroup`; Ungroup any selected groups) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | Add Items (`common.Interactive.addToGroup`; Add items to group) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
@@ -38,8 +38,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Leave Group (`common.Interactive.groupLeave`; Leave the current group) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | `common.Groups.groupProperties` (internal event, no label) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | `common.Groups.selectNewGroupMember` (internal event, no label) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
-| Cancel (`common.Interactive.cancel`; Cancel current tool) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Finish (`common.Interactive.finish`; key End; Finish current tool) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| Cancel (`common.Interactive.cancel`; Cancel current tool) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Finish (`common.Interactive.finish`; key End; Finish current tool) | common/tool/actions.cpp | app-tools | none | in progress |  |
 | Show Context Menu (`common.Control.showContextMenu`; Perform the right-mouse-button action) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
 | `common.Interactive.updateMenu` (internal event, no label) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Undo (`common.Interactive.undo`; key Ctrl+Z) | common/tool/actions.cpp | app-wire | none | partial | engine-core.md: undo and redo exact in core-fuzz; the binding is open |
@@ -47,14 +47,14 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Cut (`common.Interactive.cut`; key Ctrl+X; Cut selected item(s) to clipboard) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
 | Copy (`common.Interactive.copy`; key Ctrl+C; Copy selected item(s) to clipboard) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
 | Copy as Text (`common.Interactive.copyAsText`; key Ctrl+Shift+C; Copy selected item(s) to clipboard as text) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Paste (`common.Interactive.paste`; key Ctrl+V; Paste item(s) from clipboard) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Rectangle (`common.Interactive.selectSetRect`; Set selection mode to use rectangle) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Lasso (`common.Interactive.selectSetLasso`; Set selection mode to use polygon lasso) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Select All (`common.Interactive.selectAll`; key Ctrl+A; Select all items on screen) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Unselect All (`common.Interactive.unselectAll`; key Ctrl+Shift+A; Unselect all items on screen) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| Paste (`common.Interactive.paste`; key Ctrl+V; Paste item(s) from clipboard) | common/tool/actions.cpp | pcb-edit, sch-edit | none | partial | sch-edit.md: `item.add` (engine-core) pastes items, and a pasted sheet gets its symbol instances; paste does not re-annotate, and there is no clipboard in the app |
+| Rectangle (`common.Interactive.selectSetRect`; Set selection mode to use rectangle) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Lasso (`common.Interactive.selectSetLasso`; Set selection mode to use polygon lasso) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Select All (`common.Interactive.selectAll`; key Ctrl+A; Select all items on screen) | common/tool/actions.cpp | app-tools | none | partial | app-wire.md: built on `dev` (mod+a); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Unselect All (`common.Interactive.unselectAll`; key Ctrl+Shift+A; Unselect all items on screen) | common/tool/actions.cpp | app-tools | none | in progress |  |
 | Paste Special... (`common.Interactive.pasteSpecial`; key Ctrl+Shift+V; Paste item(s) from clipboard with options) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
 | Duplicate (`common.Interactive.duplicate`; key Ctrl+D; Duplicates the selected item(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Delete (`common.Interactive.delete`; key Delete; Delete selected item(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| Delete (`common.Interactive.delete`; key Delete; Delete selected item(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | partial | sch-edit.md: `item.delete` (core/sch_delete.rs, with KiCad's DeleteJunction and wire merge) on `dev`, in `core-fuzz` with 0 failures, and the app Delete key runs it; the board side is `pcb-edit` |
 | Interactive Delete Tool (`common.Interactive.deleteTool`; Delete clicked items) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
 | Left Justify (`common.Control.leftJustify`; Left-justify fields and text items) | common/tool/actions.cpp | sch-edit | none | in progress |  |
 | Center Justify (`common.Control.centerJustify`; Center-justify fields and text items) | common/tool/actions.cpp | sch-edit | none | in progress |  |
@@ -66,9 +66,9 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Decrement Primary (`eeschema.Interactive.decrementPrimary`; Decrement the primary field of the selected item(s)) | common/tool/actions.cpp | sch-edit | none | in progress |  |
 | Increment Secondary (`eeschema.Interactive.incrementSecondary`; Increment the secondary field of the selected item(s)) | common/tool/actions.cpp | sch-edit | none | in progress |  |
 | Decrement Secondary (`eeschema.Interactive.decrementSecondary`; Decrement the secondary field of the selected item(s)) | common/tool/actions.cpp | sch-edit | none | in progress |  |
-| Select Column(s) (`common.InteractiveSelection.SelectColumns`; Select complete column(s) containing the current selected cell(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Select Row(s) (`common.InteractiveSelection.Rows`; Select complete row(s) containing the current selected cell(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Select Table (`common.InteractiveSelection.SelectTable`; Select parent table of selected cell(s)) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| Select Column(s) (`common.InteractiveSelection.SelectColumns`; Select complete column(s) containing the current selected cell(s)) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Select Row(s) (`common.InteractiveSelection.Rows`; Select complete row(s) containing the current selected cell(s)) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Select Table (`common.InteractiveSelection.SelectTable`; Select parent table of selected cell(s)) | common/tool/actions.cpp | app-tools | none | in progress |  |
 | Add Row Above (`common.TableEditor.addRowAbove`; Insert a new table row above the selected cell(s)) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | Add Row Below (`common.TableEditor.addRowBelow`; Insert a new table row below the selected cell(s)) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | Add Column Before (`common.TableEditor.addColBefore`; Insert a new table column before the selected cell(s)) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
@@ -85,23 +85,23 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Keep Arc Radius and Center, adjust angle (`pcbnew.PointEditor.arcKeepRadius`; Switch arc editing mode to maintaining radius when endpoint are moved) | common/tool/actions.cpp | pcb-edit | none | in progress |  |
 | Cycle Arc Editing Mode (`common.Interactive.cycleArcEditMode`; key Ctrl+ ; Switch to a different method of editing arcs) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
 | Search (`common.Interactive.search`; key Ctrl+G; Show/hide the search panel) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Find (`common.Interactive.find`; key Ctrl+F) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Find and Replace (`common.Interactive.findAndReplace`; key Ctrl+Alt+F) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Find Next (`common.Interactive.findNext`; key F3) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Find Previous (`common.Interactive.findPrevious`; key Shift+static_cast<int>( WXK_F3 )) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Find Next Marker (`common.Interactive.findNextMarker`; key Ctrl+Shift+static_cast<int>( WXK_F3 )) | common/tool/actions.cpp | app-wire | none | in progress |  |
+| Find (`common.Interactive.find`; key Ctrl+F) | common/tool/actions.cpp | ui-palette | none | partial | app-wire.md: built on `dev` (the palette in search mode, mod+f); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Find and Replace (`common.Interactive.findAndReplace`; key Ctrl+Alt+F) | common/tool/actions.cpp | dialogs-pcb, dialogs-sch | none | not started |  |
+| Find Next (`common.Interactive.findNext`; key F3) | common/tool/actions.cpp | dialogs-pcb, dialogs-sch | none | not started |  |
+| Find Previous (`common.Interactive.findPrevious`; key Shift+static_cast<int>( WXK_F3 )) | common/tool/actions.cpp | dialogs-pcb, dialogs-sch | none | not started |  |
+| Find Next Marker (`common.Interactive.findNextMarker`; key Ctrl+Shift+static_cast<int>( WXK_F3 )) | common/tool/actions.cpp | ui-checks | none | not started |  |
 | Replace and Find Next (`common.Interactive.replaceAndFindNext`) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Replace All (`common.Interactive.replaceAll`) | common/tool/actions.cpp | app-wire | none | in progress |  |
+| Replace All (`common.Interactive.replaceAll`) | common/tool/actions.cpp | sch-edit | none | partial | sch-edit.md: `schematic.replace_all` and the query `schematic.find` on `dev`; regular expressions, net names and the selection scope are not ported |
 | `common.Control.updateFind` (internal event, no label) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Previous Marker (`common.Checker.prevMarker`) | common/tool/actions.cpp | drc, erc | none | in progress |  |
 | Next Marker (`common.Checker.nextMarker`) | common/tool/actions.cpp | drc, erc | none | in progress |  |
 | Exclude Marker (`common.Checker.excludeMarker`; Mark current violation in Checker window as an exclusion) | common/tool/actions.cpp | drc, erc | none | in progress |  |
 | Refresh (`common.Control.zoomRedraw`; key F5) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Zoom to Fit (`common.Control.zoomFitScreen`; key Home; Zoom to worksheet area if exists or edited object) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
+| Zoom to Fit (`common.Control.zoomFitScreen`; key Home; Zoom to worksheet area if exists or edited object) | common/tool/actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (shift+1; `feather-default`); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Zoom to All Objects (`common.Control.zoomFitObjects`; key Ctrl+static_cast<int>( WXK_HOME ); Zoom to all objects on screen) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Zoom to Selected Objects (`common.Control.zoomFitSelection`; Zoom to items currently selected) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Zoom In at Cursor (`common.Control.zoomIn`; key F1) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Zoom Out at Cursor (`common.Control.zoomOut`; key F2) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
+| Zoom to Selected Objects (`common.Control.zoomFitSelection`; Zoom to items currently selected) | common/tool/actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (shift+2; strip-select_zoom); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Zoom In at Cursor (`common.Control.zoomIn`; key F1) | common/tool/actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (mod+equal; strip-pan_zoom); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
+| Zoom Out at Cursor (`common.Control.zoomOut`; key F2) | common/tool/actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (mod+minus; strip-pan_zoom); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Zoom In (`common.Control.zoomInCenter`) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Zoom Out (`common.Control.zoomOutCenter`) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Zoom In Horizontally (`common.Control.zoomInHorizontally`; Zoom in horizontally the plot area) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
@@ -126,11 +126,11 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Click (`common.Control.cursorClick`; key Return; Performs left mouse button click) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Double-click (`common.Control.cursorDblClick`; key End; Performs left mouse button double-click) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | `common.Control.refreshPreview` (internal event, no label) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Pin Library (`common.Control.pinLibrary`; Keep the library at the top of the list) | common/tool/actions.cpp | editors | none | not started |  |
-| Unpin Library (`common.Control.unpinLibrary`; No longer keep the library at the top of the list) | common/tool/actions.cpp | editors | none | not started |  |
-| Library Tree (`common.Control.showLibraryTree`) | common/tool/actions.cpp | editors | none | not started |  |
-| Hide Library Tree (`common.Control.hideLibraryTree`) | common/tool/actions.cpp | editors | none | not started |  |
-| Focus Library Tree Search Field (`common.Control.libraryTreeSearch`; key Ctrl+L) | common/tool/actions.cpp | editors | none | not started |  |
+| Pin Library (`common.Control.pinLibrary`; Keep the library at the top of the list) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Unpin Library (`common.Control.unpinLibrary`; No longer keep the library at the top of the list) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Library Tree (`common.Control.showLibraryTree`) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Hide Library Tree (`common.Control.hideLibraryTree`) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Focus Library Tree Search Field (`common.Control.libraryTreeSearch`; key Ctrl+L) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
 | Pan Up (`common.Control.panUp`; key Shift+static_cast<int>( WXK_UP )) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Pan Down (`common.Control.panDown`; key Shift+static_cast<int>( WXK_DOWN )) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Pan Left (`common.Control.panLeft`; key Shift+static_cast<int>( WXK_LEFT )) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
@@ -153,7 +153,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | `common.Control.updateUnits` (internal event, no label) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
 | `common.Control.updatePreferences` (internal event, no label) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
 | Select Columns... (`common.Control.selectColumns`) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| Switch units (`common.Control.toggleUnits`; key Ctrl+U; Switch between imperial and metric units) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
+| Switch units (`common.Control.toggleUnits`; key Ctrl+U; Switch between imperial and metric units) | common/tool/actions.cpp | app-wire | none | partial | app-wire.md: built on `dev` (mod+u; millimetres and mils only); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Polar Coordinates (`common.Control.togglePolarCoords`; Switch between polar and cartesian coordinate systems) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
 | Reset Local Coordinates (`common.Control.resetLocalCoords`; key  ) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
 | Always Show Crosshairs (`common.Control.toggleCursor`; Display crosshairs even when not drawing objects) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
@@ -163,26 +163,26 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Inactive Layer View Mode (`common.Control.highContrastMode`; Toggle inactive layers between normal and dimmed) | common/tool/actions.cpp | app-wire | none | partial | pcb-scene.md: HighContrastMode ported; the action is open |
 | Inactive Layer View Mode (3-state) (`common.Control.highContrastModeCycle`; key H; Cycle inactive layers between normal, dimmed, and hidden) | common/tool/actions.cpp | app-wire | none | partial | pcb-scene.md: HighContrastMode ported; the action is open |
 | Draw Bounding Boxes (`common.Control.toggleBoundingBoxes`) | common/tool/actions.cpp | app-wire | none | in progress | was `canvas` (merged) |
-| Select item(s) (`common.InteractiveSelection.selectionTool`) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| Measure Tool (`common.Interactive.measureTool`; key Ctrl+Shift+M; Interactively measure distance between points) | common/tool/actions.cpp | app-tools | none | not started |  |
-| `common.InteractivePicker.pickerTool` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
-| `common.InteractivePicker.pickerSubTool` (internal event, no label) | common/tool/actions.cpp | pcb-edit, sch-edit | none | in progress |  |
+| Select item(s) (`common.InteractiveSelection.selectionTool`) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| Measure Tool (`common.Interactive.measureTool`; key Ctrl+Shift+M; Interactively measure distance between points) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractivePicker.pickerTool` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
+| `common.InteractivePicker.pickerSubTool` (internal event, no label) | common/tool/actions.cpp | app-tools | none | in progress |  |
 | Switch to Project Manager (`common.Control.showProjectManager`; Show project window) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
 | 3D Viewer (`common.Control.show3DViewer`; key Alt+3; Show 3D viewer window) | common/tool/actions.cpp | 3d-viewer | none | not started |  |
 | Symbol Library Browser (`common.Control.showSymbolBrowser`) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Symbol Editor (`common.Control.showSymbolEditor`; Create, delete and edit schematic symbols) | common/tool/actions.cpp | editors | none | not started |  |
+| Symbol Editor (`common.Control.showSymbolEditor`; Create, delete and edit schematic symbols) | common/tool/actions.cpp | symbol-editor | none | not started |  |
 | Footprint Library Browser (`common.Control.showFootprintBrowser`) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Footprint Editor (`common.Control.showFootprintEditor`; Create, delete and edit board footprints) | common/tool/actions.cpp | editors | none | not started |  |
-| Calculator Tools (`common.Control.showCalculatorTools`; Run component calculations, track width calculations, etc.) | common/tool/actions.cpp | calculator-ui | none | not started |  |
-| Properties (`common.Control.showProperties`; Show/hide the properties manager) | common/tool/actions.cpp | app-wire | none | in progress |  |
+| Footprint Editor (`common.Control.showFootprintEditor`; Create, delete and edit board footprints) | common/tool/actions.cpp | footprint-editor | none | not started |  |
+| Calculator Tools (`common.Control.showCalculatorTools`; Run component calculations, track width calculations, etc.) | common/tool/actions.cpp | calculator-ui | none | in progress |  |
+| Properties (`common.Control.showProperties`; Show/hide the properties manager) | common/tool/actions.cpp | ui-inspector | none | partial | app-wire.md: built on `dev` (Inspector panel, alt+i; `feather-selection`; read-only); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Show Datasheet (`common.Control.showDatasheet`; key D; Open the datasheet in a browser) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Update PCB from Schematic... (`common.Control.updatePcbFromSchematic`; key F8; Update PCB with changes made to schematic) | common/tool/actions.cpp | sch-edit | kicad-cli pcb drc --schematic-parity | in progress |  |
 | Update Schematic from PCB... (`common.Control.updateSchematicFromPCB`; Update schematic with changes made to PCB) | common/tool/actions.cpp | sync | none | not started |  |
 | Preferences... (`common.SuiteControl.openPreferences`; key Ctrl+,; Show preferences for all open tools) | common/tool/actions.cpp | app-wire | none | in progress | was `shell` (merged) |
-| Configure Paths... (`common.SuiteControl.configurePaths`; Edit path configuration environment variables) | common/tool/actions.cpp | setup-panels | none | not started | dialog; project-io.md has the tables and paths, no dialog |
-| Manage Symbol Libraries... (`common.SuiteControl.showSymbolLibTable`; Edit the global and project symbol library lists) | common/tool/actions.cpp | setup-panels | none | not started | dialog; project-io.md has the tables and paths, no dialog |
-| Manage Footprint Libraries... (`common.SuiteControl.showFootprintLibTable`; Edit the global and project footprint library lists) | common/tool/actions.cpp | setup-panels | none | not started | dialog; project-io.md has the tables and paths, no dialog |
-| Manage Design Block Libraries... (`common.SuiteControl.showDesignBLockLibTable`; Edit the global and project design block library lists) | common/tool/actions.cpp | setup-panels | none | not started | dialog; project-io.md has the tables and paths, no dialog |
+| Configure Paths... (`common.SuiteControl.configurePaths`; Edit path configuration environment variables) | common/tool/actions.cpp | setup-panels | none | in progress | dialog; project-io.md has the tables and paths, no dialog |
+| Manage Symbol Libraries... (`common.SuiteControl.showSymbolLibTable`; Edit the global and project symbol library lists) | common/tool/actions.cpp | setup-panels | none | in progress | dialog; project-io.md has the tables and paths, no dialog |
+| Manage Footprint Libraries... (`common.SuiteControl.showFootprintLibTable`; Edit the global and project footprint library lists) | common/tool/actions.cpp | setup-panels | none | in progress | dialog; project-io.md has the tables and paths, no dialog |
+| Manage Design Block Libraries... (`common.SuiteControl.showDesignBLockLibTable`; Edit the global and project design block library lists) | common/tool/actions.cpp | setup-panels | none | in progress | dialog; project-io.md has the tables and paths, no dialog |
 | Getting Started with KiCad (`common.SuiteControl.gettingStarted`; Open "Getting Started in KiCad" guide for beginners) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Help (`common.SuiteControl.help`; Open product documentation in a web browser) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | About KiCad (`common.SuiteControl.about`) | common/tool/actions.cpp | app-wire | none | in progress |  |
@@ -190,8 +190,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 (method in [docs/pr
 | Get Involved (`common.SuiteControl.getInvolved`; Open "Contribute to KiCad" in a web browser) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Donate (`common.SuiteControl.donate`; Open "Donate to KiCad" in a web browser) | common/tool/actions.cpp | app-wire | none | in progress |  |
 | Report Bug (`common.SuiteControl.reportBug`; Report a problem with KiCad) | common/tool/actions.cpp | app-wire | none | in progress |  |
-| `common.Control.ddaddLibrary` (internal event, no label) | common/tool/actions.cpp | editors | none | not started |  |
-| Refresh Plugins (`common.API.pluginsReload`; Reload all python plugins and refresh plugin menus) | common/tool/actions.cpp | ipc-api | none | not started |  |
+| `common.Control.ddaddLibrary` (internal event, no label) | common/tool/actions.cpp | symbol-editor, footprint-editor | none | not started |  |
+| Refresh Plugins (`common.API.pluginsReload`; Reload all python plugins and refresh plugin menus) | common/tool/actions.cpp | ipc-api | none | in progress |  |
 | Embedded Files (`common.Embed.embededFile`; Manage embedded files) | common/tool/actions.cpp | pcb-io-2 | none | in progress |  |
 | Remove File (`common.Embed.removeFile`; Remove an embedded file) | common/tool/actions.cpp | pcb-io-2 | none | in progress |  |
 | Extract File (`common.Embed.extractFile`; Extract an embedded file) | common/tool/actions.cpp | pcb-io-2 | none | in progress |  |

@@ -26,6 +26,8 @@ pub struct Out<'b> {
     pub copper_layer_count: Option<i32>,
     pub board_layers: Option<Lset>,
     pub nets: &'b [String],
+    /// The board items in a locked group or tuning pattern at any depth: `BOARD_ITEM::IsLocked` holds for them.
+    pub group_locked: std::collections::HashSet<Kiid>,
     pub legacy: Option<&'b super::legacy_settings::LegacySettings>,
     pub board: Option<&'b super::board::Board>,
 }
@@ -68,7 +70,7 @@ pub fn yes_no(value: bool) -> &'static str {
 
 impl<'b> Out<'b> {
     pub fn new(ctl: u32, copper_layer_count: Option<i32>, nets: &'b [String]) -> Out<'b> {
-        Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets, legacy: None, board: None }
+        Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets, group_locked: Default::default(), legacy: None, board: None }
     }
 
     pub fn print(&mut self, text: &str) {

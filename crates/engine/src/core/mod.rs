@@ -10,6 +10,8 @@ pub mod sch_item;
 pub mod variants;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variant_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;

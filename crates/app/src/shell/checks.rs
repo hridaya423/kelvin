@@ -6,12 +6,13 @@ use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::eeschema_helpers::{LoadedSchematic, same_file};
 use kelvin_engine::sch::erc::describe::{IU_PER_MM, Units};
+use kelvin_engine::sch::erc::item::ErcCode;
 use kelvin_engine::sch::erc::settings::ErcSettings;
 use kelvin_engine::sch::erc::{self, report};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::netlist::with_loaded;
 use kelvin_engine::sch::project_top_level_sheets;
-use rune::{Color, Cursor, El, Waker, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, Waker, col, el, row, spacer, text};
 use serde_json::Value;
 
 use super::chrome::{face, glide, hovered, icon_button, surface};
@@ -82,7 +83,8 @@ fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
             violations.push(Violation {
                 id: violations.len() as u32 + 1,
                 severity: if v["severity"] == "error" { Severity::Error } else { Severity::Warning },
-                rule: text(&v["description"]),
+                rule: v["type"].as_str().and_then(ErcCode::from_key).map_or_else(|| text(&v["type"]), |code| code.title().to_owned()),
+                message: text(&v["description"]),
                 items: items.iter().map(|item| text(&item["description"])).collect(),
                 ids: items.iter().filter_map(|item| item["uuid"].as_str().and_then(Kiid::parse)).collect(),
                 sheet: text(&sheet["uuid_path"]),
@@ -114,9 +116,9 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| s.travel_to_violation(id))
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(v.rule.clone()).font(ty::LABEL).color(c.ink).truncate().shrink())
+        .child(text(v.items.first().unwrap_or(&v.message).clone()).font(ty::LABEL).color(c.ink).truncate().shrink())
         .child(spacer())
-        .child(text(v.items.first().cloned().unwrap_or_default()).font(ty::LABEL).color(c.ink_muted).truncate().max_w(140.0))
+        .child(text(v.rule.clone()).font(ty::LABEL).color(c.ink_muted).truncate().max_w(140.0))
 }
 
 fn detail(v: &Violation, c: &Colors) -> El {
@@ -129,6 +131,7 @@ fn detail(v: &Violation, c: &Colors) -> El {
         .fill(c.well)
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .child(text(v.rule.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
+        .child(text(v.message.clone()).font(ty::LABEL).color(c.ink).wrap())
         .children(v.items.iter().map(|item| text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
 }
 
@@ -157,10 +160,13 @@ fn note(title: &str, line: String, c: &Colors) -> El {
     col().px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
-pub fn view(s: &State) -> El {
+pub fn view(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Checks);
     let run = s.keymap.binding(Action::RunErc).name.clone();
+    let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
+    let detail_h = selected.and_then(|_| rune::memo::layout_size("violation-detail")).map_or(0.0, |[_, h]| h + 4.0);
+    let room = (room - space::CONTROL - 4.0 - detail_h).max(space::ROW_H * 3.0);
     let body = if s.erc.is_some() {
         note("Checking", "The electrical rules check is running.".into(), c)
     } else if !s.checks_ran {
@@ -168,10 +174,11 @@ pub fn view(s: &State) -> El {
     } else if s.doc.violations.is_empty() {
         note("No violations", "The electrical rules check found no errors or warnings.".into(), c)
     } else {
-        let rows = s.doc.violations.iter().map(|v| violation_row(s, v, c)).collect();
-        col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c))
+        let rows: Vec<El> = s.doc.violations.iter().map(|v| violation_row(s, v, c)).collect();
+        let tall = rows.len() as f32 * space::ROW_H > room;
+        let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c));
+        if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list }
     };
-    let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)

@@ -72,7 +72,9 @@ pub enum Severity {
 pub struct Violation {
     pub id: u32,
     pub severity: Severity,
+    /// The title of the rule, as the ERC settings list it.
     pub rule: String,
+    pub message: String,
     pub items: Vec<String>,
     pub ids: Vec<Kiid>,
     /// The hierarchy path of the sheet that shows the violation.

@@ -788,7 +788,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
 }
 
-fn right(s: &State) -> El {
+fn right(s: &State, mut room: f32) -> El {
     let mut column = col().key("right").gap(8.0).items_end();
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
@@ -796,9 +796,10 @@ fn right(s: &State) -> El {
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
+        room -= rune::memo::layout_size("inspector").map_or(space::CONTROL, |[_, h]| h) + 8.0;
     }
     if matches!(s.opening, Opening::Ready) {
-        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+        column = column.child(if s.ui.checks_open { checks::view(s, room) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
 }
@@ -820,7 +821,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s).pin(None, Some(below_top), Some(e), None))
+            .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))

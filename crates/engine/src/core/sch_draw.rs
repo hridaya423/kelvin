@@ -1,26 +1,29 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_drawing_tools.cpp (SingleClickPlace for a wire-to-bus entry, createNewText,
-// DrawShape for a rectangle, circle, arc, or Bezier curve) with DIALOG_TEXT_PROPERTIES::TransferDataFromWindow for a
-// text (eeschema/dialogs/dialog_text_properties.cpp), the drawing steps of EDA_SHAPE (common/eda_shape.cpp: beginEdit,
-// calcEdit, continueEdit, SetArcGeometry), EDA_TEXT::SetBold (common/eda_text.cpp), and SCH_BUS_ENTRY_BASE::HitTest
-// (eeschema/sch_bus_entry.cpp).
+// DrawShape for a text box, rectangle, circle, arc, or Bezier curve) with DIALOG_TEXT_PROPERTIES::TransferDataFromWindow
+// and TransferDataToWindow for a text and a text box (eeschema/dialogs/dialog_text_properties.cpp),
+// SCH_TEXTBOX::GetMinSize and GetShownText (eeschema/sch_textbox.cpp), the drawing steps of EDA_SHAPE
+// (common/eda_shape.cpp: beginEdit, calcEdit, continueEdit, SetArcGeometry), EDA_TEXT::SetBold (common/eda_text.cpp),
+// and SCH_BUS_ENTRY_BASE::HitTest (eeschema/sch_bus_entry.cpp).
 
+use crate::font::get_font;
 use crate::font::text::pen_size_for_bold;
 use crate::geom::V2;
 use crate::geom::trigo::test_segment_hit;
-use crate::sch::bounding_box::bus_entry_bbox;
-use crate::sch::common::{FillType, HAlign, LineStyle, Stroke, VAlign};
+use crate::sch::bounding_box::{bus_entry_bbox, text_box as text_box_extent, text_pen_width};
+use crate::sch::common::{EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::format::mils_to_iu;
 use crate::sch::items::BusEntry;
 use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind};
-use crate::sch::text::Text;
+use crate::sch::text::{Text, TextBox, TextBoxLayer};
 
 use super::CommandError;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::Item;
+use super::design::{Design, DocId, Item};
 use super::sch_create::{DOCUMENT, NEW_ID, new_id, point_iu, screen_document, to_iu};
+use super::sch_edit::Work;
 use super::sch_properties::convert_refs_to_kiids;
 
 pub(super) const BUS_ENTRY_ADD: CommandDef = CommandDef {
@@ -60,6 +63,36 @@ pub(super) const TEXT_ADD: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveDrawing.placeSchematicText"],
     run: text_add,
+};
+
+pub(super) const TEXT_BOX_ADD: CommandDef = CommandDef {
+    name: "text_box.add",
+    title: "Add text box",
+    description: "Adds a text box, which no net reads, as KiCad's text box tool and its dialog do: the text wraps to \
+                  the width of the box, a box lower than its text grows to fit it, and the border is a solid line of \
+                  the project's default width unless a style or width is given.",
+    args: &[
+        DOCUMENT.required(),
+        ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").required(),
+        ArgDef::new("start", ArgKind::Point, "The first corner in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The opposite corner in nanometres.").required(),
+        ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres, from 0.01 mm to 1000 mm."),
+        ArgDef::new("h_justify", ArgKind::Text, "The horizontal justification.").values(&["left", "center", "right"]).default("\"left\""),
+        ArgDef::new("v_justify", ArgKind::Text, "The vertical justification.").values(&["top", "center", "bottom"]).default("\"top\""),
+        ArgDef::new("vertical", ArgKind::Bool, "Turns the text by 90 degrees counterclockwise.").default("false"),
+        ArgDef::new("bold", ArgKind::Bool, "Bold text.").default("false"),
+        ArgDef::new("italic", ArgKind::Bool, "Italic text.").default("false"),
+        ArgDef::new("border", ArgKind::Bool, "Draws the border.").default("true"),
+        ArgDef::new("border_width", ArgKind::Integer, "The border width in nanometres; 0 is the project's default line width.")
+            .default("0"),
+        ArgDef::new("line_style", ArgKind::Text, "The border style.")
+            .values(&["solid", "dash", "dot", "dash_dot", "dash_dot_dot"])
+            .default("\"solid\""),
+        ArgDef::new("filled", ArgKind::Bool, "Fills the box.").default("false"),
+        NEW_ID,
+    ],
+    kicad_actions: &["eeschema.InteractiveDrawing.drawTextBox"],
+    run: text_box_add,
 };
 
 pub(super) const SHAPE_ADD: CommandDef = CommandDef {
@@ -120,9 +153,8 @@ fn bus_entry_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::BusEntry(entry)))
 }
 
-fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let design = commit.design();
-    let doc = screen_document(design, args.text("document"))?;
+/// The text part of `DIALOG_TEXT_PROPERTIES::TransferDataFromWindow`, on a new text that has the default text size.
+fn transfer_text(design: &Design, args: &Args, item: &mut EdaText) -> Result<(), CommandError> {
     let size = match args.opt_int("size") {
         Some(nm) if !(10_000..=1_000_000_000).contains(&nm) => {
             return Err(CommandError::argument("size", format!("{nm} nm is outside 0.01 mm to 1000 mm")));
@@ -130,9 +162,6 @@ fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         Some(nm) => to_iu("size", nm)?,
         None => design.drawing.default_text_size,
     };
-    let mut text = Text::new(new_id(args));
-    let item = &mut text.text;
-    item.pos = point_iu("at", args.point("at"))?;
     item.text = convert_refs_to_kiids(design, args.text("text"));
     item.size = V2::new(size, size);
     if args.bool("bold") {
@@ -151,7 +180,74 @@ fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         _ => VAlign::Center,
     };
     item.angle = if args.bool("vertical") { 90.0 } else { 0.0 };
+    Ok(())
+}
+
+fn line_style(name: &str) -> LineStyle {
+    match name {
+        "solid" => LineStyle::Solid,
+        "dash" => LineStyle::Dash,
+        "dot" => LineStyle::Dot,
+        "dash_dot" => LineStyle::DashDot,
+        "dash_dot_dot" => LineStyle::DashDotDot,
+        _ => LineStyle::Default,
+    }
+}
+
+fn line_width(args: &Args, name: &str) -> Result<i32, CommandError> {
+    match args.int(name) {
+        width if width < 0 => Err(CommandError::argument(name, "the width is negative".to_string())),
+        width => to_iu(name, width),
+    }
+}
+
+fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let doc = screen_document(design, args.text("document"))?;
+    let mut text = Text::new(new_id(args));
+    text.text.pos = point_iu("at", args.point("at"))?;
+    transfer_text(design, args, &mut text.text)?;
     commit.add(doc, Item::Sch(SchItem::Text(text)))
+}
+
+/// `SCH_TEXTBOX::GetMinSize` of the shown text, which `SCH_TEXTBOX::GetShownText` wraps to the box.
+fn text_box_min_size(design: &Design, doc: DocId, text_box: &TextBox) -> V2 {
+    if text_box.text.text.is_empty() {
+        return V2::ZERO;
+    }
+    let [left, top, right, bottom] = text_box.margins;
+    let size = text_box.end - text_box.start;
+    let vertical = text_box.text.angle == 90.0;
+    let column_width = if vertical { size.y.abs() - (top + bottom) } else { size.x.abs() - (left + right) };
+    let shown = Work::new(design, doc).text(&text_box.text.text);
+    let text = &text_box.text;
+    let font = get_font(&text.font, text.bold, text.italic, &[]);
+    let wrapped = font.linebreak_text(&shown, column_width, text.size, text_pen_width(text, 0), text.bold, text.italic);
+    let height = text_box_extent(text, &wrapped).height().abs() as i32;
+    if vertical { V2::new(height + left + right, 0) } else { V2::new(0, height + top + bottom) }
+}
+
+fn text_box_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let doc = screen_document(design, args.text("document"))?;
+    let mut text_box = TextBox::new(TextBoxLayer::Notes, new_id(args));
+    text_box.start = point_iu("start", args.point("start"))?;
+    text_box.end = point_iu("end", args.point("end"))?;
+    transfer_text(design, args, &mut text_box.text)?;
+    let width = if args.bool("border") { line_width(args, "border_width")? } else { -1 };
+    text_box.stroke = Stroke::new(width, line_style(args.text("line_style")));
+    if args.bool("filled") {
+        text_box.fill.kind = FillType::Color;
+    }
+    let min = text_box_min_size(design, doc, &text_box);
+    let (start, end) = (text_box.start, &mut text_box.end);
+    if min.x > 0 && (end.x - start.x).abs() < min.x {
+        end.x = if end.x >= start.x { start.x + min.x } else { start.x - min.x };
+    }
+    if min.y > 0 && (end.y - start.y).abs() < min.y {
+        end.y = if end.y >= start.y { start.y + min.y } else { start.y - min.y };
+    }
+    commit.add(doc, Item::Sch(SchItem::TextBox(text_box)))
 }
 
 fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -166,10 +262,7 @@ fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if points.len() != count {
         return Err(CommandError::argument("points", format!("a {} takes {count} points, not {}", args.text("kind"), points.len())));
     }
-    let width = args.int("stroke_width");
-    if width < 0 {
-        return Err(CommandError::argument("stroke_width", "the width is negative".to_string()));
-    }
+    let width = line_width(args, "stroke_width")?;
     let mut shape = Shape::new(kind, new_id(args));
     match kind {
         ShapeKind::Arc => {
@@ -190,15 +283,7 @@ fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             shape.end = points[1];
         }
     }
-    let style = match args.text("line_style") {
-        "solid" => LineStyle::Solid,
-        "dash" => LineStyle::Dash,
-        "dot" => LineStyle::Dot,
-        "dash_dot" => LineStyle::DashDot,
-        "dash_dot_dot" => LineStyle::DashDotDot,
-        _ => LineStyle::Default,
-    };
-    shape.stroke = Stroke::new(to_iu("stroke_width", width)?, style);
+    shape.stroke = Stroke::new(width, line_style(args.text("line_style")));
     shape.fill.kind = match args.text("fill") {
         "outline" => FillType::Outline,
         "background" => FillType::Background,

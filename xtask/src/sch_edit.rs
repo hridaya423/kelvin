@@ -276,6 +276,11 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                         "vertical": vertical, "bold": bold }),
             )]
         }
+        18 if below(2) == 0 => {
+            let text = ["FUZZ", "FUZZ TEXT IN A BOX THAT WRAPS", "TWO\nLINES"][below(3)];
+            let (start, end) = (point(below), point(below));
+            vec![call("text_box.add", json!({ "document": document, "text": text, "start": start, "end": end, "border": below(4) != 0 }))]
+        }
         18 => {
             let (kind, count) = [("rectangle", 2), ("circle", 2), ("arc", 3), ("bezier", 4)][below(4)];
             let mut points = Vec::new();

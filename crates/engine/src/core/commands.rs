@@ -84,6 +84,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_create::SHEET_PIN_ADD,
     sch_draw::BUS_ENTRY_ADD,
     sch_draw::TEXT_ADD,
+    sch_draw::TEXT_BOX_ADD,
     sch_draw::SHAPE_ADD,
     sch_annotate::ANNOTATE,
     sch_annotate::ANNOTATION_CLEAR,

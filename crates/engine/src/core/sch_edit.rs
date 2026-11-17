@@ -177,7 +177,7 @@ impl<'a> Work<'a> {
     }
 
     /// The shown text of a text, a label, or a field outside a symbol, before the field name is added.
-    fn text(&self, text: &str) -> String {
+    pub(super) fn text(&self, text: &str) -> String {
         let text = unescape_string(text);
         match self.sheet {
             Some(sheet) => self.texts.field_shown_text(&text, sheet),

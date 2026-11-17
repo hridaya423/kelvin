@@ -8,7 +8,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_PLOT`
     pub struct PcbPlot {
         param plot_layer_sequence: Vec<LayerRef> = "layers" => Vec::new();
         param plot_on_all_layers_sequence: Vec<LayerRef> = "layers_to_include_on_all_layers" => Vec::new();
@@ -36,7 +35,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_GERBER`
     pub struct PcbGerber {
         param include_netlist_attributes: bool = "include_netlist_attributes" => true;
         param use_x2_format: bool = "use_x2_format" => true;
@@ -47,7 +45,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_GERBERS`
     pub struct ExportPcbGerbers {
         base: false;
         parent plot: PcbPlot;
@@ -80,7 +77,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_DRILL`
     pub struct ExportPcbDrill {
         base: true;
         param excellon_mirror_y: bool = "excellon.mirror_y" => false;
@@ -109,7 +105,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_DXF`
     pub struct ExportPcbDxf {
         base: false;
         parent plot: PcbPlot;
@@ -131,7 +126,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_PDF`
     pub struct ExportPcbPdf {
         base: false;
         parent plot: PcbPlot;
@@ -152,7 +146,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_PS`
     pub struct ExportPcbPs {
         base: false;
         parent plot: PcbPlot;
@@ -173,7 +166,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_SVG`
     pub struct ExportPcbSvg {
         base: false;
         parent plot: PcbPlot;
@@ -187,7 +179,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_HPGL`
     pub struct ExportPcbHpgl {
         base: false;
         parent plot: PcbPlot;
@@ -213,7 +204,6 @@ json_enum! {
     pub enum VrmlUnits { Inch = "in", Meters = "m", Mm = "mm", Tenths = "tenths" }
 }
 
-/// `EXPORTER_STEP_PARAMS::FORMAT`, which KiCad serializes as its integer value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OcctFormat {
     #[default]
@@ -240,7 +230,6 @@ impl crate::jobs::params::Param for OcctFormat {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_3D` with its `EXPORTER_STEP_PARAMS`
     pub struct ExportPcb3d {
         base: false;
         param overwrite: bool = "overwrite" => false;
@@ -282,7 +271,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_GENCAD`
     pub struct ExportPcbGencad {
         base: false;
         param flip_bottom_pads: bool = "flip_bottom_pads" => false;
@@ -302,7 +290,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_IPC2581`
     pub struct ExportPcbIpc2581 {
         base: false;
         param drawing_sheet: String = "drawing_sheet" => String::new();
@@ -322,7 +309,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_IPCD356`
     pub struct ExportPcbIpcd356 {
         base: false;
         plain filename: String = String::new();
@@ -337,7 +323,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_ODB`
     pub struct ExportPcbOdb {
         base: false;
         param drawing_sheet: String = "drawing_sheet" => String::new();
@@ -361,7 +346,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_POS`
     pub struct ExportPcbPos {
         base: false;
         param use_drill_place_file_origin: bool = "use_drill_place_file_origin" => true;
@@ -389,7 +373,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_PCB_STATS`
     pub struct ExportPcbStats {
         base: false;
         param format: StatsFormat = "output_format" => StatsFormat::Report;

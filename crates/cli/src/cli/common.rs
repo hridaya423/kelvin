@@ -14,10 +14,8 @@ pub const ERR_INVALID_INPUT_FILE: i32 = 3;
 pub const ERR_INVALID_OUTPUT_CONFLICT: i32 = 4;
 pub const ERR_RC_VIOLATIONS: i32 = 5;
 pub const ERR_JOBS_RUN_FAILED: i32 = 6;
-/// Kelvin only: a job that no stream has implemented yet.
 pub const ERR_NOT_IMPLEMENTED: i32 = 70;
 
-/// A failed command: the exit code and the text that goes to stderr.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Failure {
     pub code: i32,
@@ -41,7 +39,6 @@ pub enum Io {
     FileOrDirectory,
 }
 
-/// `COMMAND::addCommonArgs`: the input argument and the `--output` option.
 pub fn input(io: Io) -> Arg {
     match io {
         Io::File => Arg::positional("input", "INPUT_FILE", "Input file"),
@@ -162,8 +159,6 @@ pub fn scale() -> Arg {
     Arg::float(&["--scale"], 1.0, "SCALE", SCALE_DESC)
 }
 
-/// What a command builder reads: the parsed arguments, the common arguments that `COMMAND::Perform` resolves, and
-/// the text that the command prints.
 pub struct Args<'a> {
     command: &'a Command,
     parsed: &'a Parsed,
@@ -248,14 +243,12 @@ impl<'a> Args<'a> {
         self.stderr.push(text.to_string());
     }
 
-    /// `std::cout << m_argParser`: the command prints its help and fails.
     pub fn print_help_and_fail(&mut self) -> Failure {
         let help = self.command.help(&self.path);
         self.stdout.push(help.trim_end_matches('\n').to_string());
         Failure::silent(ERR_ARGS)
     }
 
-    /// `COMMAND::Perform`: resolves the common arguments before the command runs.
     pub fn resolve(command: &'a Command, parsed: &'a Parsed, path: &str) -> Result<Args<'a>, Failure> {
         let mut args = Args {
             command,
@@ -303,7 +296,6 @@ impl<'a> Args<'a> {
     }
 }
 
-/// `wxStringTokenizer( list, "," )` in its default mode: empty tokens stay, except the one after a last delimiter.
 pub fn tokenize_default(list: &str) -> Vec<String> {
     if list.is_empty() {
         return Vec::new();
@@ -315,7 +307,6 @@ pub fn tokenize_default(list: &str) -> Vec<String> {
     tokens
 }
 
-/// `wxStringTokenizer( list, ",", wxTOKEN_STRTOK )`: empty tokens go away.
 pub fn tokenize_strtok(list: &str) -> Vec<String> {
     list.split(',').filter(|token| !token.is_empty()).map(str::to_string).collect()
 }
@@ -336,7 +327,6 @@ pub fn require_schematic_file(args: &Args) -> Result<(), Failure> {
     if file_exists(&args.input) { Ok(()) } else { Err(Failure::new(ERR_INVALID_INPUT_FILE, "Schematic file does not exist or is not accessible")) }
 }
 
-/// The part of every PCB plot command that reads the four fab layer flags.
 pub fn read_fab_layer_flags(args: &Args, plot: &mut PcbPlot) {
     plot.sketch_pads_on_fab_layers = args.flag("--sketch-pads-on-fab-layers");
     if plot.sketch_pads_on_fab_layers {

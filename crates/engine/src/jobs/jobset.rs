@@ -24,8 +24,6 @@ pub struct JobsetJob {
     pub job: Job,
 }
 
-/// `JOBSET_DESTINATION` with its `JOBS_OUTPUT_FOLDER` or `JOBS_OUTPUT_ARCHIVE` handler. Both handlers store only
-/// an output path; the archive handler always stores the format `zip`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobsetDestination {
     pub id: String,
@@ -72,7 +70,6 @@ fn required_string(entry: &Value, key: &'static str, kind: &'static str) -> Resu
 }
 
 impl JobsetJob {
-    /// `from_json( const nlohmann::json&, JOBSET_JOB& )`
     fn from_json(entry: &Value) -> Result<JobsetJob, JobsetError> {
         let job_type = required_string(entry, "type", "job")?;
         let id = required_string(entry, "id", "job")?;
@@ -147,7 +144,6 @@ impl Jobset {
         Ok(Jobset { jobs, destinations, original })
     }
 
-    /// `JSON_SETTINGS::formatFileContents`: the file as read, with the stored parameters written over it.
     pub fn to_text(&self) -> String {
         let mut file = self.original.clone();
         file.insert("jobs".into(), Value::Array(self.jobs.iter().map(JobsetJob::to_json).collect()));
@@ -161,14 +157,12 @@ impl Jobset {
         json::dump(&Value::Object(file))
     }
 
-    /// `JOBSET::FindDestination`: the destination whose id or description equals the text, if exactly one does.
     pub fn find_destination(&self, text: &str) -> Option<&JobsetDestination> {
         let mut matching = self.destinations.iter().filter(|d| d.id == text || d.description == text);
         let found = matching.next()?;
         matching.next().is_none().then_some(found)
     }
 
-    /// `JOBSET::GetJobsForDestination`
     pub fn jobs_for_destination(&self, destination: &JobsetDestination) -> Vec<&JobsetJob> {
         if destination.only.is_empty() {
             return self.jobs.iter().collect();

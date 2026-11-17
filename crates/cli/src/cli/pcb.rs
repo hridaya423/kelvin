@@ -832,7 +832,6 @@ fn svg() -> Command {
     )
 }
 
-/// The `pcb export` subcommands other than the 3D formats.
 pub fn export_commands() -> Vec<Command> {
     vec![drill(), dxf(), gerbers(), hpgl(), gencad(), ipc2581(), ipcd356(), odb(), pdf(), pos(), ps(), stats(), svg()]
 }

@@ -19,14 +19,11 @@ use argparse::{Action, Arg, Command, Parsed};
 pub use common::{Args, Failure};
 use common::{ERR_ARGS, ERR_NOT_IMPLEMENTED, EXIT_OK};
 
-/// The function that turns the parsed arguments of one command into its `Job`: `doPerform` without the call to
-/// the kiway.
 pub type JobBuilder = fn(&mut Args) -> Result<Job, Failure>;
 
 pub const PROGRAM_NAME: &str = "kicad-cli";
 const HELP_DESCRIPTION: &str = "Shows help message and exits";
 
-/// What one run of the command line writes and returns.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Outcome {
     pub code: i32,
@@ -48,7 +45,6 @@ impl Outcome {
     }
 }
 
-/// A job that parsed correctly but that no stream has implemented yet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CliError {
     NotImplemented(&'static str),
@@ -72,7 +68,6 @@ impl fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
-/// The command path that a job belongs to, as the command line spells it.
 pub fn command_path(job: &Job) -> &'static str {
     match job {
         Job::PcbDrc(_) => "pcb drc",
@@ -126,12 +121,10 @@ pub fn command_path(job: &Job) -> &'static str {
     }
 }
 
-/// The single place where a parsed job reaches the code that does the work. No stream has implemented any job yet.
 pub fn run(job: &Job) -> Result<(), CliError> {
     Err(CliError::NotImplemented(command_path(job)))
 }
 
-/// The tree of `kicad-cli` commands, with the root as `OnPgmRun` builds it.
 pub fn tree() -> Command {
     let (drc, import, pcb_upgrade) = pcb::pcb_commands();
     let mut export = pcb::export_commands();
@@ -166,17 +159,14 @@ pub fn tree() -> Command {
     }
 }
 
-/// The text that `argparse` shows as the name of the command: the name of its parent and its own name.
 fn parser_path(chain: &[&Command], depth: usize) -> String {
     if depth == 0 { chain[0].name.to_string() } else { format!("{} {}", chain[depth - 1].name, chain[depth].name) }
 }
 
-/// `looksLikeNegativeVectorValue`
 fn looks_like_negative_vector_value(value: &str) -> bool {
     value.starts_with('-') && value.contains(',') && value[1..].chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'))
 }
 
-/// `preprocessArgs`: wraps a negative vector value so that the parser does not take it for an option.
 fn preprocess_args(argv: &[String]) -> Vec<String> {
     let mut result = Vec::with_capacity(argv.len());
     let mut index = 0;
@@ -217,8 +207,6 @@ fn print_version(format: &str, out: &mut Outcome) {
     out.code = EXIT_OK;
 }
 
-/// `COMMAND::Perform` up to the job: resolves the common arguments and builds the job. The notices that the
-/// command prints go to `out`.
 fn perform(command: &Command, parsed: &Parsed, path: &str, out: &mut Outcome) -> Result<Job, Failure> {
     let mut args = Args::resolve(command, parsed, path)?;
     let Action::Job(build) = command.action else {
@@ -257,7 +245,6 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
     out.code = if requested_help { EXIT_OK } else { ERR_ARGS };
 }
 
-/// `PGM_KICAD::OnPgmRun` for one command line. `argv[0]` is the program name.
 pub fn execute(argv: &[String]) -> Outcome {
     let (outcome, job) = execute_to_job(argv);
     match job {
@@ -277,8 +264,6 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
     out
 }
 
-/// Everything that `execute` does before the job runs. The job is `None` when the command line asked for help or
-/// the version, or failed.
 pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
     let root = tree();
     let mut out = Outcome::default();
@@ -331,14 +316,11 @@ pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
     }
 }
 
-/// The same command line as `execute_to_job`, with the failure as a value. For callers that build jobs without a
-/// terminal: the notices that the command prints are dropped.
 pub fn job_from_argv(argv: &[String]) -> Result<Job, Failure> {
     let (out, job) = execute_to_job(argv);
     job.ok_or_else(|| Failure { code: out.code, message: Some(format!("{}{}", out.stdout, out.stderr).trim_end().to_string()) })
 }
 
-/// Every command that builds a job, as its path words.
 pub fn job_command_paths() -> Vec<Vec<&'static str>> {
     fn walk(command: &Command, prefix: &mut Vec<&'static str>, paths: &mut Vec<Vec<&'static str>>) {
         for sub in &command.subcommands {

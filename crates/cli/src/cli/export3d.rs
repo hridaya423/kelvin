@@ -10,7 +10,8 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
-/// `REGEX_QUANTITY`: `([\s]*[+-]?[\d]*[.]?[\d]*)`. Returns the end of the greedy match.
+// KiCad finds both values with std::regex_search, case-insensitively, and the unit is part of the match: a value
+// without a unit gives 0. The unit text is then compared case-sensitively, and an inch value scales internal units.
 fn quantity_end(text: &[u8], start: usize) -> usize {
     let mut index = start;
     let skip = |index: &mut usize, test: fn(u8) -> bool| {
@@ -30,14 +31,12 @@ fn quantity_end(text: &[u8], start: usize) -> usize {
     index
 }
 
-/// `REGEX_UNIT`: `([m]{2}|(?:in))`, case-insensitive. Returns the matched text.
 fn unit_at(text: &[u8], start: usize) -> Option<&str> {
     let candidate = text.get(start..start + 2)?;
     let lower = [candidate[0].to_ascii_lowercase(), candidate[1].to_ascii_lowercase()];
     (lower == *b"mm" || lower == *b"in").then(|| std::str::from_utf8(candidate).expect("ASCII letters are UTF-8"))
 }
 
-/// `atof` on text that holds only white space, a sign, digits and a point.
 fn atof(text: &str) -> f64 {
     let trimmed = text.trim_start_matches(is_space_char);
     let (sign, rest) = match trimmed.strip_prefix('-') {
@@ -67,7 +66,6 @@ struct Match<'a> {
     unit: &'a str,
 }
 
-/// `std::regex_search` of `QUANTITY x QUANTITY UNIT`.
 fn search_origin(text: &str) -> Option<Match<'_>> {
     let bytes = text.as_bytes();
     (0..=bytes.len()).find_map(|start| {
@@ -85,7 +83,6 @@ fn search_origin(text: &str) -> Option<Match<'_>> {
     })
 }
 
-/// `std::regex_search` of `QUANTITY UNIT`.
 fn search_distance(text: &str) -> Option<(&str, &str)> {
     let bytes = text.as_bytes();
     (0..=bytes.len()).find_map(|start| {

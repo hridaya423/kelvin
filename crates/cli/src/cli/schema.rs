@@ -1,6 +1,3 @@
-// The command table as an MCP tool: the JSON Schema of a command's arguments, and the job that a JSON object of
-// arguments builds. A JSON object becomes the command line that carries the same arguments, so that one parser and
-// one set of checks serve both.
 
 use serde_json::{Map, Number, Value, json};
 
@@ -9,7 +6,6 @@ use crate::cli::common::{ERR_ARGS, Failure};
 use crate::cli::{PROGRAM_NAME, job_from_argv, tree};
 use kelvin_engine::jobs::Job;
 
-/// The JSON name of an argument: the long name without the dashes, in snake case.
 pub fn property_name(arg: &Arg) -> String {
     arg.key().trim_start_matches('-').replace('-', "_")
 }
@@ -49,7 +45,6 @@ fn property(arg: &Arg) -> Value {
     Value::Object(schema)
 }
 
-/// The JSON Schema of the arguments of one leaf command, for example `["pcb", "export", "gerbers"]`.
 pub fn command_schema(path: &[&str]) -> Option<Value> {
     let root = tree();
     let command = find(&root, path).filter(|command| matches!(command.action, Action::Job(_)))?;
@@ -71,7 +66,6 @@ fn mismatch(name: &str, expected: &str) -> Failure {
     Failure::new(ERR_ARGS, &format!("Argument \"{name}\" must be {expected}"))
 }
 
-/// The tokens of one JSON property: what the user would type for it.
 fn tokens(arg: &Arg, name: &str, value: &Value) -> Result<Vec<String>, Failure> {
     let flag = arg.names.iter().rev().find(|n| n.starts_with("--")).map_or_else(String::new, |n| (*n).to_string());
     let one = |text: String| Ok(vec![flag.clone(), text]);
@@ -100,7 +94,6 @@ fn tokens(arg: &Arg, name: &str, value: &Value) -> Result<Vec<String>, Failure> 
     }
 }
 
-/// The command line that carries the arguments of a JSON object to the command at `path`.
 pub fn argv_from_json(path: &[&str], arguments: &Value) -> Result<Vec<String>, Failure> {
     let root = tree();
     let command = find(&root, path)
@@ -131,7 +124,6 @@ pub fn argv_from_json(path: &[&str], arguments: &Value) -> Result<Vec<String>, F
     Ok(argv)
 }
 
-/// The job of the command at `path`, built from a JSON object of arguments with the checks of the command line.
 pub fn job_from_json(path: &[&str], arguments: &Value) -> Result<Job, Failure> {
     job_from_argv(&argv_from_json(path, arguments)?)
 }

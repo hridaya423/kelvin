@@ -53,7 +53,6 @@ fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n").trim_end().to_string()
 }
 
-/// The names under `Subcommands:` in a help text.
 fn subcommand_names(help: &str) -> Vec<String> {
     help.lines()
         .skip_while(|line| *line != "Subcommands:")
@@ -85,7 +84,6 @@ fn our_paths() -> Vec<Vec<String>> {
     paths
 }
 
-/// Runs `kicad-cli --help` for every command and group, starting at the root, and compares each text with ours.
 fn help_parity() -> usize {
     let mut reference: BTreeMap<Vec<String>, Reference> = BTreeMap::new();
     let mut pending = vec![Vec::new()];
@@ -141,15 +139,12 @@ fn help_parity() -> usize {
     differences
 }
 
-/// What a written jobset has in comparison with its source: keys it adds, and keys it drops, by name.
 #[derive(Default)]
 struct Delta {
     added: usize,
     dropped: Vec<String>,
 }
 
-/// Compares the written value with the source. The first value of the source that the written file changes is an
-/// error; keys that the written file adds or drops go into the delta.
 fn compare(source: &Value, written: &Value, path: &str, delta: &mut Delta) -> Result<(), String> {
     match (source, written) {
         (Value::Object(source), Value::Object(written)) => {
@@ -173,7 +168,6 @@ fn compare(source: &Value, written: &Value, path: &str, delta: &mut Delta) -> Re
     }
 }
 
-/// The text of the KiCad sources that register job parameters.
 fn job_sources() -> String {
     let dir = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/common/jobs");
     let mut text = String::new();
@@ -185,11 +179,6 @@ fn job_sources() -> String {
     text
 }
 
-/// Reads every corpus jobset file and writes it back. KiCad writes every parameter of every job and every key of
-/// a destination, and nothing else: a hand-written or older file may gain keys and lose the keys of parameters that
-/// KiCad 10 no longer registers. It may not change a value, a second write must not change the first, and a dropped
-/// key must not be one that the KiCad job sources register. `output_dir` and `output_filename` are exempt: which of
-/// the two a job writes depends on its type, and the job tests cover that.
 fn jobset_roundtrip() -> usize {
     let (mut identical, mut canonical, mut failed) = (0, 0, 0);
     let files: Vec<PathBuf> = corpus(&["kicad_jobset"]);
@@ -211,6 +200,7 @@ fn jobset_roundtrip() -> usize {
             let (before, after) = (json::parse(&source).map_err(|e| e.to_string())?, json::parse(&written).map_err(|e| e.to_string())?);
             let mut delta = Delta::default();
             compare(&before, &after, "", &mut delta)?;
+// Which of output_dir and output_filename a job writes depends on its type, so neither counts as dropped.
             let registered = |key: &&String| !matches!(key.as_str(), "output_dir" | "output_filename") && sources.contains(&format!("\"{key}\""));
             if let Some(key) = delta.dropped.iter().find(registered) {
                 return Err(format!("the key \"{key}\" is dropped, but KiCad registers it"));

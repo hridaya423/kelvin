@@ -14,12 +14,10 @@ fn names_text(names: &[&str]) -> String {
     names.join(", ")
 }
 
-/// `magic_enum::enum_cast` with `case_insensitive`.
 fn enum_name(names: &[&str], input: &str) -> Option<usize> {
     names.iter().position(|name| name.eq_ignore_ascii_case(input))
 }
 
-/// `wxString::ToCDouble` after `Trim()`: the whole text is one number.
 fn to_c_double(text: &str) -> Option<f64> {
     let text = text.trim_end().trim_start_matches(|c: char| c.is_ascii_whitespace());
     if text.is_empty() || text.starts_with(['+', '-']) && text[1..].starts_with(['+', '-']) {

@@ -11,7 +11,6 @@ pub use other::*;
 pub use params::{JobBase, JobError, LayerRef, MillimetresInFile, Param};
 pub use pcb::*;
 
-/// `JOB_UNKNOWN`: a job type this version does not know. It keeps the settings so that a jobset round-trips.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnknownJob {
     pub base: JobBase,
@@ -94,7 +93,6 @@ macro_rules! each_job {
     };
 }
 
-/// The jobs that `JOB_REGISTRY` knows, by the type name that a jobset file stores.
 pub const REGISTERED_TYPES: [&str; 26] = [
     "pcb_drc",
     "sch_erc",
@@ -125,7 +123,6 @@ pub const REGISTERED_TYPES: [&str; 26] = [
 ];
 
 impl Job {
-    /// `JOB_REGISTRY::CreateInstance`: a job with its defaults, or `None` for a type that is not registered.
     pub fn create(job_type: &str) -> Option<Job> {
         Some(match job_type {
             "pcb_drc" => Job::PcbDrc(PcbDrc::default()),
@@ -158,7 +155,6 @@ impl Job {
         })
     }
 
-    /// The type name that a jobset file stores for this job. `None` for jobs the registry does not hold.
     pub fn registered_type(&self) -> Option<&str> {
         Some(match self {
             Job::PcbDrc(_) => "pcb_drc",
@@ -210,7 +206,6 @@ impl Job {
         }
     }
 
-    /// `JOB::FromJson`
     pub fn read_params(&mut self, settings: &Value) -> Result<(), JobError> {
         match self {
             Job::JobsetRun(_) => Ok(()),
@@ -251,7 +246,6 @@ impl Job {
         }
     }
 
-    /// `JOB::ToJson`
     pub fn to_settings(&self) -> Value {
         let mut settings = Map::new();
         match self {
@@ -300,7 +294,6 @@ fn each_base_mut(job: &mut Job) -> Option<&mut JobBase> {
     each_job!(job, inner => base_of_mut(inner))
 }
 
-/// Gives the `JOB` base of a job class. `JobsetRun` and `UnknownJob` are matched out by the callers.
 trait HasBase {
     fn base_ref(&self) -> Option<&JobBase>;
     fn base_mut_ref(&mut self) -> Option<&mut JobBase>;

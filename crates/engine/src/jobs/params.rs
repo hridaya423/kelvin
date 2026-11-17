@@ -19,7 +19,6 @@ impl fmt::Display for JobError {
 
 impl std::error::Error for JobError {}
 
-/// A value that a job setting can hold, with the conversions that nlohmann performs in `j.value( key, default )`.
 pub trait Param: Sized {
     const EXPECTED: &'static str;
     fn from_json(value: &Value) -> Option<Self>;
@@ -87,7 +86,6 @@ impl Param for f64 {
     }
 }
 
-/// `JOB_PARAM_LIST<wxString>`: a missing key keeps the default, a non-array value gives an empty list.
 impl Param for Vec<String> {
     const EXPECTED: &'static str = "a list of strings";
     fn from_json(value: &Value) -> Option<Self> {
@@ -101,7 +99,6 @@ impl Param for Vec<String> {
     }
 }
 
-/// `VECTOR3D` in `job_pcb_render.cpp`.
 impl Param for [f64; 3] {
     const EXPECTED: &'static str = "an array of three numbers";
     fn from_json(value: &Value) -> Option<Self> {
@@ -115,8 +112,6 @@ impl Param for [f64; 3] {
     }
 }
 
-/// One entry of an `LSEQ`. KiCad resolves names and numbers through the board layer table (`LSET::NameToLayer`);
-/// that table is a later stream's input, so the entry keeps what the file said.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayerRef {
     Name(String),
@@ -147,7 +142,6 @@ impl Param for Vec<LayerRef> {
     }
 }
 
-/// A length stored in internal units that the file stores in millimetres (`JOB_PARAM_MM_TO_PCB_IU`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MillimetresInFile(pub f64);
 
@@ -163,7 +157,6 @@ impl Param for MillimetresInFile {
     }
 }
 
-/// The part of `JOB` that every job has: description, output path, variable overrides.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobBase {
     pub description: String,
@@ -209,8 +202,6 @@ impl JobBase {
     }
 }
 
-/// Declares an enum with the JSON names that `NLOHMANN_JSON_SERIALIZE_ENUM` gives it. The first entry is the
-/// value that nlohmann returns for a name that is not in the table.
 #[macro_export]
 macro_rules! json_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $first:ident = $first_name:tt $(, $variant:ident = $json_name:tt)* $(,)? }) => {
@@ -261,8 +252,6 @@ macro_rules! json_name {
     };
 }
 
-/// Declares one class level of the job hierarchy: its serialized settings with their JSON keys and defaults, the
-/// settings that are not serialized, the parent levels it contains, and optionally the `JOB` base.
 #[macro_export]
 macro_rules! job_params {
     (

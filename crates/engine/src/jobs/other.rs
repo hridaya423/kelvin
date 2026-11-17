@@ -16,7 +16,6 @@ pub const RPT_SEVERITY_WARNING: i32 = 0x10;
 pub const RPT_SEVERITY_EXCLUSION: i32 = 0x04;
 
 job_params! {
-    /// `JOB_RC`
     pub struct RulesCheck {
         param units: RcUnits = "units" => RcUnits::Mm;
         param severity: i32 = "severity" => RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING;
@@ -27,7 +26,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_PCB_DRC`
     pub struct PcbDrc {
         base: false;
         parent rc: RulesCheck;
@@ -39,7 +37,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SCH_ERC`
     pub struct SchErc {
         base: false;
         parent rc: RulesCheck;
@@ -49,7 +46,7 @@ job_params! {
 json_enum! {
     pub enum RenderFormat { Jpeg = "jpeg", Png = "png" }
 }
-/// `JOB_PCB_RENDER::QUALITY`. `JobSettings` is not in the serialization table, so nlohmann writes it as the first entry.
+// KiCad writes JobSettings as the first table entry, because it is not in the serialization table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RenderQuality {
     #[default]
@@ -86,14 +83,11 @@ json_enum! {
     pub enum RenderBackground { Default = "default", Opaque = "opaque", Transparent = "transparent" }
 }
 
-/// Members of `JOB_PCB_RENDER::QUALITY` and the other render enumerations that the command line accepts, in
-/// declaration order, as `magic_enum` lists them.
 pub const RENDER_QUALITY_NAMES: [&str; 4] = ["basic", "high", "user", "job_settings"];
 pub const RENDER_SIDE_NAMES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
 pub const RENDER_BACKGROUND_NAMES: [&str; 3] = ["default", "transparent", "opaque"];
 
 job_params! {
-    /// `JOB_PCB_RENDER`
     pub struct PcbRender {
         base: false;
         param format: RenderFormat = "format" => RenderFormat::Png;
@@ -146,7 +140,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_PCB_IMPORT`
     pub struct PcbImport {
         base: false;
         param format: ImportFormat = "format" => ImportFormat::Auto;
@@ -157,7 +150,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_PCB_UPGRADE`
     pub struct PcbUpgrade {
         base: false;
         plain filename: String = String::new();
@@ -166,7 +158,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SCH_UPGRADE`
     pub struct SchUpgrade {
         base: false;
         plain filename: String = String::new();
@@ -175,7 +166,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_FP_UPGRADE`
     pub struct FpUpgrade {
         base: true;
         plain library_path: String = String::new();
@@ -185,7 +175,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SYM_UPGRADE`
     pub struct SymUpgrade {
         base: false;
         plain library_path: String = String::new();
@@ -195,7 +184,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_FP_EXPORT_SVG`
     pub struct FpExportSvg {
         base: true;
         parent plot: PcbPlot;
@@ -213,7 +201,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SYM_EXPORT_SVG`
     pub struct SymExportSvg {
         base: true;
         plain library_path: String = String::new();
@@ -234,7 +221,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_SCH_PLOT`; the output path is a directory for every format except PDF.
     pub struct SchPlotLevel {
         param plot_format: SchPlotFormat = "format" => SchPlotFormat::Pdf;
         param drawing_sheet: String = "drawing_sheet" => String::new();
@@ -257,8 +243,6 @@ job_params! {
     }
 }
 
-/// `JOB_EXPORT_SCH_PLOT` with the `JOB` base. KiCad registers one subclass per format; the format selects the
-/// subclass and the type name in the jobset file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportSchPlot {
     pub base: crate::jobs::params::JobBase,
@@ -266,7 +250,6 @@ pub struct ExportSchPlot {
 }
 
 impl ExportSchPlot {
-    /// `JOB_EXPORT_SCH_PLOT_PDF`, `_DXF`, `_SVG`, `_PS` and `_HPGL`.
     pub fn new(format: SchPlotFormat) -> ExportSchPlot {
         let output_is_directory = format != SchPlotFormat::Pdf;
         let mut plot = SchPlotLevel::default();
@@ -286,7 +269,6 @@ impl ExportSchPlot {
 }
 
 job_params! {
-    /// `JOB_EXPORT_SCH_BOM`
     pub struct ExportSchBom {
         base: false;
         param field_delimiter: String = "field_delimiter" => String::new();
@@ -324,7 +306,6 @@ json_enum! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_SCH_NETLIST`
     pub struct ExportSchNetlist {
         base: false;
         param format: SchNetlistFormat = "format" => SchNetlistFormat::KicadSexpr;
@@ -338,7 +319,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_EXPORT_SCH_PYTHONBOM`
     pub struct ExportSchPythonBom {
         base: false;
         plain filename: String = String::new();
@@ -346,7 +326,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SPECIAL_COPYFILES`
     pub struct SpecialCopyFiles {
         base: false;
         param source: String = "source" => String::new();
@@ -357,7 +336,6 @@ job_params! {
 }
 
 job_params! {
-    /// `JOB_SPECIAL_EXECUTE`
     pub struct SpecialExecute {
         base: false;
         param command: String = "command" => String::new();
@@ -366,7 +344,6 @@ job_params! {
     }
 }
 
-/// The work of `JOBSET_RUN_COMMAND::doPerform`: it is a command that runs jobs, not a `JOB` itself.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct JobsetRun {
     pub project_file: String,

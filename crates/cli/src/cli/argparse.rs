@@ -69,7 +69,6 @@ impl Arg {
         self
     }
 
-    /// The name that the command code asks for: the long name, or the positional name.
     pub fn key(&self) -> &'static str {
         self.names.iter().rev().find(|n| n.starts_with("--")).or(self.names.last()).copied().unwrap_or("")
     }
@@ -188,7 +187,6 @@ impl Arg {
     }
 }
 
-/// A node of the command tree: a command group or a command.
 #[derive(Debug, Clone)]
 pub struct Command {
     pub name: &'static str,
@@ -212,7 +210,6 @@ impl Command {
         command
     }
 
-    /// `COMMAND::COMMAND` adds `--help`; the arguments follow in the order the command registers them.
     pub fn new(name: &'static str, description: &str, action: Action, arguments: Vec<Arg>) -> Command {
         let mut all = vec![Arg::flag(&["-h", "--help"], "Shows help message and exits")];
         all.extend(arguments);
@@ -247,7 +244,6 @@ impl Command {
         subs
     }
 
-    /// `ArgumentParser::usage`. `path` is the parser path: the parent's name, a space, and the name.
     pub fn usage(&self, path: &str) -> String {
         let mut line = format!("Usage: {path}");
         for arg in self.arguments.iter().filter(|a| !a.positional) {
@@ -266,7 +262,6 @@ impl Command {
         line
     }
 
-    /// `operator<<( std::ostream&, const ArgumentParser& )`
     pub fn help(&self, path: &str) -> String {
         let map = self.name_map();
         let width = if map.is_empty() {
@@ -308,7 +303,6 @@ impl Command {
     }
 }
 
-/// `std::ostream << double`: six significant digits, the shortest form.
 fn cxx_double(value: f64) -> String {
     if value == value.trunc() && value.abs() < 1e6 {
         return format!("{}", value as i64);
@@ -353,7 +347,6 @@ fn is_decimal_literal(text: &str) -> bool {
     index == bytes.len()
 }
 
-/// `Argument::is_positional`
 pub fn is_positional(name: &str) -> bool {
     match name.strip_prefix('-') {
         None => true,
@@ -368,7 +361,6 @@ pub struct ArgState {
     pub values: Vec<String>,
 }
 
-/// The values of one parsed command, by argument index in `Command::arguments`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
     pub states: Vec<ArgState>,
@@ -400,7 +392,6 @@ fn levenshtein(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// `parse_number<int>` with the shape `i`: a hexadecimal, binary, octal or decimal integer.
 pub fn parse_int(text: &str) -> Result<i64, String> {
     let (radix, digits, label) = if let Some(rest) = text.strip_prefix("0x").or(text.strip_prefix("0X")) {
         (16, rest, "hexadecimal")
@@ -426,7 +417,6 @@ pub fn parse_int(text: &str) -> Result<i64, String> {
     Err(format!("Failed to parse '{text}' as {label}: {reason}"))
 }
 
-/// `parse_number<double, chars_format::general>`
 pub fn parse_float(text: &str) -> Result<f64, String> {
     let fail = |reason: String| Err(format!("Failed to parse '{text}' as number: {reason}"));
     if text.starts_with("0x") || text.starts_with("0X") {
@@ -470,7 +460,6 @@ fn preprocess(command: &Command, raw: &[String]) -> Vec<String> {
     out
 }
 
-/// `Argument::consume`: takes the values that follow an option and returns the index of the next argument.
 fn consume(arg: &Arg, state: &mut ArgState, args: &[String], start: usize, used_name: &str) -> Result<usize, String> {
     if !arg.is_repeatable() && state.used {
         return Err(format!("Duplicate argument {used_name}"));

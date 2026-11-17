@@ -3,6 +3,7 @@
 
 use super::box2::Box2I;
 use super::seg::{Ecoord, Seg};
+use super::shape_line_chain::ShapeLineChain;
 use super::util::rescale;
 use super::vector2d::{ECOORD_MAX, V2};
 
@@ -14,6 +15,10 @@ pub trait LineChainBase {
     fn is_closed_base(&self) -> bool;
 
     fn get_cached_bbox(&self) -> Option<&Box2I> {
+        None
+    }
+
+    fn as_line_chain(&self) -> Option<&ShapeLineChain> {
         None
     }
 

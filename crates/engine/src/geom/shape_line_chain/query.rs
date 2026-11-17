@@ -45,6 +45,10 @@ impl LineChainBase for ShapeLineChain {
         Some(&self.bbox)
     }
 
+    fn as_line_chain(&self) -> Option<&ShapeLineChain> {
+        Some(self)
+    }
+
     fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
         let mut actual = actual;
         let mut location = location;

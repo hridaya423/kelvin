@@ -264,7 +264,12 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(16) {
+    let calls = match below(17) {
+        16 => {
+            let dx = (below(5) as i64 - 2) * GRID_NM;
+            let dy = (below(5) as i64 - 2) * GRID_NM;
+            vec![call("item.repeat", json!({ "ids": some, "dx": dx, "dy": dy, "increment": below(3) as i64 - 1 }))]
+        }
         15 => vec![call("item.swap", json!({ "ids": some }))],
         14 => {
             let edge = ["left", "center_x", "right", "top", "center_y", "bottom"][below(6)];

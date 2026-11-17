@@ -495,6 +495,59 @@ impl SymbolLib {
         }
         current
     }
+
+    /// `LIB_SYMBOL::Flatten`: the root's items with the fields, keywords and filters of each derived symbol down to
+    /// `symbol`.
+    pub fn flatten(&self, symbol: &LibSymbol) -> LibSymbol {
+        if !symbol.is_derived {
+            return symbol.clone();
+        }
+        let mut chain: Vec<&LibSymbol> = Vec::new();
+        let mut visited = vec![symbol.name.as_str()];
+        let mut current = symbol;
+        while current.is_derived {
+            let Some(parent) = self.symbol(&current.parent_name) else { break };
+            if visited.contains(&parent.name.as_str()) {
+                break;
+            }
+            visited.push(&parent.name);
+            chain.push(parent);
+            current = parent;
+        }
+        let Some((root, parents)) = chain.split_last() else {
+            let mut copy = symbol.clone();
+            copy.is_derived = false;
+            return copy;
+        };
+        let mut flat = (*root).clone();
+        for derived in parents.iter().rev().copied().chain([symbol]) {
+            for id in MANDATORY_FIELDS {
+                if let Some(field) = derived.field(id).filter(|field| !field.text.text.is_empty()) {
+                    *flat.field_mut(id).expect("a library symbol has every mandatory field") = field.clone();
+                }
+            }
+            for field in derived.fields.iter().filter(|field| !MANDATORY_FIELDS.contains(&field.id)) {
+                match flat.fields.iter().position(|existing| existing.display_name() == field.display_name()) {
+                    Some(index) => flat.fields[index] = field.clone(),
+                    None => flat.fields.push(field.clone()),
+                }
+            }
+            if !derived.keywords.is_empty() {
+                flat.keywords = derived.keywords.clone();
+            }
+            if !derived.fp_filters.is_empty() {
+                flat.fp_filters = derived.fp_filters.clone();
+            }
+        }
+        flat.name = symbol.name.clone();
+        flat.lib_id = symbol.lib_id.clone();
+        let parent = chain[0];
+        flat.excluded_from_sim = parent.excluded_from_sim;
+        flat.excluded_from_bom = parent.excluded_from_bom;
+        flat.excluded_from_board = parent.excluded_from_board;
+        flat.excluded_from_pos_files = parent.excluded_from_pos_files;
+        flat
+    }
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
 use crate::sch::field::{Field, FieldId};
-use crate::sch::label::Label;
+use crate::sch::label::{Label, LabelKind};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, TitleBlock};
 use crate::sch::sheet::Sheet;
@@ -52,6 +52,9 @@ pub enum FieldOwner<'a> {
     Label(&'a Label),
 }
 
+/// `ADVANCED_CFG::m_ResolveTextRecursionDepth`.
+const RESOLVE_TEXT_RECURSION_DEPTH: i32 = 6;
+
 fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
 }
@@ -89,7 +92,7 @@ fn title_block_var(title_block: &TitleBlock, token: &mut String, project: &Proje
 }
 
 /// `PROJECT::TextVarResolver` without the clock and VCS tokens.
-fn project_var(project: &ProjectInfo, token: &mut String) -> bool {
+pub(super) fn project_var(project: &ProjectInfo, token: &mut String) -> bool {
     if token == "PROJECTNAME" {
         *token = project.name.clone();
         return true;
@@ -129,17 +132,14 @@ impl PlotContext<'_> {
         self.schematic.screens[parent.screen].screen.sheets().find(|sheet| sheet.uuid == uuid)
     }
 
-    /// `SCH_SHEET_PATH::PathHumanReadable( false )` of the current path.
+    /// `SCH_SHEET_PATH::PathHumanReadable()` of the current path: the short root name, and the top-level sheet's name
+    /// when the schematic has more than one.
     pub fn path_human_readable(&self) -> String {
-        let len = self.sheet().path.0.len();
-        let top = self.prefix_entry(1).map(|entry| entry.screen).unwrap_or(self.sheet().screen);
-        let stem = self.schematic.screens[top].file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut s = format!("{stem}/");
-        for i in 2..=len {
-            if let Some(sheet) = self.prefix_sheet(i) {
-                s.push_str(&unescape_string(sheet.name()));
-                s.push('/');
-            }
+        let first = if self.schematic.top_levels.len() > 1 { 1 } else { 2 };
+        let mut s = String::from("/");
+        for len in first..=self.sheet().path.0.len() {
+            s.push_str(&unescape_string(&self.sheet_name(len)));
+            s.push('/');
         }
         s
     }
@@ -371,8 +371,13 @@ impl PlotContext<'_> {
         true
     }
 
-    /// `SCH_LABEL_BASE::ResolveTextVar`, without operating points, cross references and net names.
+    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar`, without operating points, cross
+    /// references and net names.
     pub fn resolve_label_token(&self, label: &Label, token: &mut String, depth: i32) -> bool {
+        if label.kind == LabelKind::Global && token == "INTERSHEET_REFS" {
+            *token = self.intersheet_refs(label, depth);
+            return true;
+        }
         for field in &label.fields {
             if *token == field.name {
                 *token = self.field_shown_text(field, FieldOwner::Label(label), false, depth + 1);
@@ -380,6 +385,45 @@ impl PlotContext<'_> {
             }
         }
         self.resolve_sheet_token(token, depth + 1)
+    }
+
+    /// The `INTERSHEET_REFS` value of `SCH_GLOBALLABEL::ResolveTextVar`.
+    fn intersheet_refs(&self, label: &Label, depth: i32) -> String {
+        let settings = self.settings;
+        let pages = if !has_text_vars(&label.text.text) || depth < RESOLVE_TEXT_RECURSION_DEPTH {
+            self.page_refs.get(&super::label::label_shown_text_at(label, self, depth))
+        } else {
+            None
+        };
+        let refs = match pages {
+            None => "?".to_string(),
+            Some(pages) => {
+                let current = self.sheet().virtual_page_number;
+                let own_page = settings.intersheet_refs_list_own_page;
+                let numbers: Vec<String> =
+                    pages.iter().filter(|&&page| own_page || page != current).map(|&page| self.sheet_page(page)).collect();
+                if settings.intersheet_refs_format_short && numbers.len() > 2 {
+                    format!("{}..{}", numbers[0], numbers[numbers.len() - 1])
+                } else {
+                    numbers.join(",")
+                }
+            }
+        };
+        format!("{}{refs}{}", settings.intersheet_refs_prefix, settings.intersheet_refs_suffix)
+    }
+
+    /// The page numbers of `SCH_LABEL_BASE::GetIntersheetRefs`.
+    pub fn intersheet_ref_pages(&self, label: &Label) -> Vec<String> {
+        let Some(pages) = self.page_refs.get(&super::label::label_shown_text(label, self)) else { return Vec::new() };
+        let current = self.sheet().virtual_page_number;
+        let own_page = self.settings.intersheet_refs_list_own_page;
+        pages.iter().filter(|&&page| own_page || page != current).map(|&page| self.sheet_page(page)).collect()
+    }
+
+    /// `SCHEMATIC::GetVirtualPageToSheetPagesMap()[ virtual_page ]`.
+    fn sheet_page(&self, virtual_page: usize) -> String {
+        let sheet = self.schematic.hierarchy.iter().find(|sheet| sheet.virtual_page_number == virtual_page);
+        sheet.map(|sheet| sheet.page_number.clone()).unwrap_or_default()
     }
 
     /// `LIB_SYMBOL::ResolveTextVar`: the symbol's fields by name.
@@ -448,6 +492,16 @@ impl PlotContext<'_> {
                 }
                 self.resolve_sheet_token(token, 1)
             };
+            text = self.resolve_text(&text, &resolver, 0);
+        }
+        restore_escaped_markers(&text)
+    }
+
+    /// `SCH_TEXT::GetShownText` of a text whose parent is a library symbol outside a schematic.
+    pub fn lib_text_shown_text(&self, raw: &str, lib: &LibSymbol) -> String {
+        let mut text = unescape_string(raw);
+        if has_text_vars(&text) {
+            let resolver = |token: &mut String| -> bool { self.resolve_lib_symbol_token(lib, token, 1) };
             text = self.resolve_text(&text, &resolver, 0);
         }
         restore_escaped_markers(&text)

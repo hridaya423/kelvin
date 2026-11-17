@@ -184,3 +184,6 @@ pub fn renew_ids(symbol: &mut LibSymbol) {
         item.set_uuid(Kiid::random());
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -34,9 +34,10 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 07:55 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 07:59 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive: plot, engine-core, connectivity, fab-export, router-placers, sch-connectivity (resumed at 05:28; last gate `netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2), sch-scene (resumed at 05:31), properties (resumed at 05:45), pcb-scene (its gate numbers are not written yet; resumed at 07:29 to finish the gate), router-tuning (resumed at 07:30).
+- Stopped without a final report at 07:58, to resume first: plot (schematic plots against `kicad-cli` on 152 demo pages, as equal / same elements in another order / different: SVG 37 / 88 / 27, PS 7 / 136 / 9, DXF 0 / 114 / 38, PDF not measured; the Gerber plotter is ported).
+- Alive: engine-core, connectivity, fab-export, router-placers, sch-connectivity (resumed at 05:28; last gate `netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2), sch-scene (resumed at 05:31), properties (resumed at 05:45), pcb-scene (its gate numbers are not written yet; resumed at 07:29 to finish the gate), router-tuning (resumed at 07:30).
 - Cancelled at 07:54 to make room (headroom 0.8 GB), to resume: pcb-io-2 (started at 07:37; it committed the reader for the KiCad 5 dimension format): the KiCad 5 dimension format, the items that `docs/progress/pcb-io.md` lists as remaining, and the board gate over the whole corpus. Brief: `docs/briefs/pcb-io-2.md`.
 
 ## Known gaps

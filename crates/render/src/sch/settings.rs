@@ -135,7 +135,8 @@ pub struct SchRenderSettings {
     pub gap_length_ratio: f64,
     pub is_printing: bool,
     pub print_black_and_white: bool,
-    /// `PSLIKE_PLOTTER::SetColor` in black and white, which the scene builder applies to every colour.
+    /// The black-and-white plotter: `PSLIKE_PLOTTER::SetColor` on every colour, and `SCH_SHAPE::Plot` keeps a colour
+    /// fill that has no outline.
     pub plotter_black_and_white: bool,
     pub show_unit: i32,
     pub show_body_style: i32,

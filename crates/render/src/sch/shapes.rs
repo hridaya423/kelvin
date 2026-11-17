@@ -285,7 +285,8 @@ impl Painter<'_> {
             gal.stroke_color = color;
             draw_shape_geometry(&mut gal, shape);
         } else if matches!(layer, LAYER_DEVICE_BACKGROUND | LAYER_NOTES_BACKGROUND | LAYER_SHAPES_BACKGROUND) {
-            if matches!(shape.fill.kind, FillType::Color | FillType::Background) && !self.settings.print_black_and_white {
+            let plotted_alone = self.settings.plotter_black_and_white && shape.fill.kind == FillType::Color && pen <= 0;
+            if matches!(shape.fill.kind, FillType::Color | FillType::Background) && (!self.settings.print_black_and_white || plotted_alone) {
                 gal.is_fill = true;
                 gal.is_stroke = false;
                 gal.fill_color = color;

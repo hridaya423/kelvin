@@ -4,6 +4,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::generator::Generator;
 use crate::pcb::group::Group as PcbGroup;
 use crate::pcb::image::ReferenceImage;
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::pcb::pad::Pad;
 use crate::pcb::point::Point;
 use crate::pcb::shape::Shape as PcbShape;
@@ -97,6 +98,8 @@ pub struct MemberTrack {
 pub struct Cx<'a> {
     /// The net names of the board, indexed by net code.
     pub nets: &'a [String],
+    /// The legacy setup values of the board, which give a via without a drill its drill (`PCB_VIA::GetDrillValue`).
+    pub legacy: Option<&'a LegacySettings>,
     /// `item->GetBoard() != nullptr`.
     pub has_board: bool,
     /// `BOARD::IsFootprintHolder`: the footprint editor's board.

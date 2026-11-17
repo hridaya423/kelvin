@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::legacy_settings::LegacySettings;
 use crate::sch::common::KiidPath;
 use crate::sch::lib_symbol::LibSymbol;
 
@@ -14,6 +15,7 @@ use super::walk::{generator_view, locked_by_group, member_tracks};
 #[derive(Debug, Default)]
 pub struct Surroundings {
     nets: Vec<String>,
+    legacy: Option<LegacySettings>,
     net_classes: Vec<String>,
     has_board: bool,
     legacy_teardrops: bool,
@@ -42,6 +44,7 @@ impl Surroundings {
             .unwrap_or_default();
         Surroundings {
             nets: board.nets.clone(),
+            legacy: Some(board.legacy.clone()),
             net_classes,
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
@@ -72,6 +75,7 @@ impl Surroundings {
     pub fn cx(&self, owner: Owner) -> Cx<'_> {
         Cx {
             nets: &self.nets,
+            legacy: self.legacy.as_ref(),
             has_board: self.has_board,
             legacy_teardrops: self.legacy_teardrops,
             parent: &self.parent,

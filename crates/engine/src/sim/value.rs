@@ -266,7 +266,7 @@ fn significand_value(text: &str) -> f64 {
     text.trim_start().parse::<f64>().unwrap_or(0.0)
 }
 
-fn pow10(exponent: i32) -> f64 {
+pub fn pow10(exponent: i32) -> f64 {
     10f64.powf(f64::from(exponent))
 }
 

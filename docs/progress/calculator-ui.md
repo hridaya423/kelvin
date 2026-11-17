@@ -24,7 +24,7 @@ First command on resume: `export TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARG
 - Settings: the file is `pcb_calculator.json` in the KiCad user settings directory (`KICAD_CONFIG_HOME` overrides it). `last_page` uses KiCad's tree-book index (group headings count as pages). `translines.type` stores the last transline page. The file is written on page switch, on every button press and on close. The window close of a standalone calculator has no hook.
 - KiCad quirk kept: `PANEL_REGULATOR::SaveSettings` sets the Vout field from the settings and never saves it, so `regulators.voutTyp` stays at its loaded value. The UI field is not reset on save.
 - Regulator data file: written right after each Add, Edit or Remove when a file name is set (KiCad writes on close). With no file name the panel shows "No data filename to save modifications.". The file name is a text field with a Load button, because the shell has no file dialog. Loading over a non-empty list asks for confirmation, as KiCad does.
-- KiCad writes the `.pcbcalc` header with an increasing nest level (`version`, `date`, `tool` each one level deeper). The writer keeps that layout. The `tool` text is `kelvin <build version>`.
+- KiCad writes the `.pcbcalc` header with an increasing nest level (`version`, `date`, `tool` each one level deeper) and ends the file with three unmatched `)` lines. The writer keeps both, and the reader ignores trailing content after the root list. The `tool` text is `kelvin <build version>`.
 - The Add and Edit dialog shows a hint when the values are invalid. KiCad shows nothing and keeps the dialog open.
 - The Remove dialog is a list of names (KiCad uses `wxGetSingleChoice`).
 

@@ -76,7 +76,11 @@ impl std::error::Error for DataFileError {}
 const TYPE_NAMES: [&str; 2] = ["normal", "3terminal"];
 
 pub fn parse(text: &str) -> Result<RegulatorList, DataFileError> {
-    let root = sexpr::parse(text).map_err(|error| DataFileError::Syntax(error.to_string()))?;
+    let root = match sexpr::parse(text) {
+        Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, offset }) => sexpr::parse(&text[..offset]),
+        other => other,
+    }
+    .map_err(|error| DataFileError::Syntax(error.to_string()))?;
     let mut list = RegulatorList::default();
     find_regulators(&root, &mut list)?;
     Ok(list)
@@ -213,6 +217,7 @@ pub fn format(list: &RegulatorList, date: &str, tool: &str) -> String {
         print(&mut out, nest_level + 1, ")\n");
     }
     print(&mut out, nest_level, ")\n");
+    // KiCad closes `nest_level` lists but opened one: the file ends with three unmatched parentheses, and its reader ignores them.
     for level in (0..nest_level).rev() {
         print(&mut out, level, ")\n");
     }

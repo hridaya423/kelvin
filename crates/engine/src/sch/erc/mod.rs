@@ -1,17 +1,21 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (ERC_TESTER::RunTests).
 
 pub mod describe;
+mod geometry;
 pub mod item;
+mod labels;
 mod library;
 mod pins;
 pub mod report;
 pub mod settings;
+mod units;
 
 use std::path::Path;
 
 use crate::geom::V2;
 use crate::sch::connectivity::dangling::Dangling;
 use crate::sch::netlist::{Netlist, with_netlist};
+use crate::sch::screen::SchItem;
 
 use describe::Units;
 use item::{ErcCode, ErcItem, Marker};
@@ -38,7 +42,17 @@ pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<St
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
 /// on the screens of the schematic.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    let dangling = netlist.graph.dangling();
+    let mut dangling = netlist.graph.dangling();
+    for (screen, areas) in netlist.rule_areas.iter().enumerate() {
+        for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
+            if let SchItem::Label(label) = item
+                && areas.iter().any(|area| area.directives.iter().any(|&d| std::ptr::eq(d, label)))
+                && let Some(id) = netlist.graph.table.first[screen][index]
+            {
+                dangling.start[id] = false;
+            }
+        }
+    }
     let mut erc = Erc { netlist, settings, dangling, markers: Vec::new() };
     erc.run_tests();
     let mut markers = erc.markers;
@@ -64,8 +78,35 @@ impl Erc<'_, '_> {
     fn run_tests(&mut self) {
         let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
         self.markers.extend(graph_markers);
+        if self.enabled(ErcCode::DifferentUnitFp) {
+            self.test_multiunit_footprints();
+        }
+        if [ErcCode::MissingUnit, ErcCode::MissingInputPin, ErcCode::MissingPowerInputPin, ErcCode::MissingBidiPin]
+            .into_iter()
+            .any(|code| self.enabled(code))
+        {
+            self.test_missing_units();
+        }
+        if self.enabled(ErcCode::DifferentUnitNet) {
+            self.test_mult_unit_pin_conflicts();
+        }
+        if self.enabled(ErcCode::DuplicatePinError) {
+            self.test_duplicate_pin_nets();
+        }
         if self.enabled(ErcCode::PinToPinError) || self.enabled(ErcCode::PowerpinNotDriven) || self.enabled(ErcCode::PinNotDriven) {
             self.test_pin_to_pin();
+        }
+        if self.enabled(ErcCode::GroundPinNotGround) {
+            self.test_ground_pins();
+        }
+        if self.enabled(ErcCode::StackedPinSyntax) {
+            self.test_stacked_pin_notation();
+        }
+        if self.enabled(ErcCode::SimilarLabels) || self.enabled(ErcCode::SimilarPower) || self.enabled(ErcCode::SimilarLabelAndPower) {
+            self.test_similar_labels();
+        }
+        if self.enabled(ErcCode::SameLocalGlobalLabel) || self.enabled(ErcCode::SameLocalGlobalPower) {
+            self.test_same_local_global_label();
         }
         let loaded = self.netlist.loaded;
         let mut libraries = Libraries::new(&loaded.project_dir, loaded.project.is_some());
@@ -74,6 +115,9 @@ impl Erc<'_, '_> {
         }
         if self.enabled(ErcCode::FootprintLinkIssues) {
             self.test_footprint_link_issues(&mut libraries);
+        }
+        if self.enabled(ErcCode::EndpointOffGrid) {
+            self.test_off_grid_endpoints();
         }
     }
 }

@@ -5,6 +5,7 @@ pub mod design;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
+pub mod sch_wire;
 #[cfg(test)]
 mod tests;
 
@@ -319,6 +320,11 @@ impl Engine {
                 commit.revert();
                 return Err(BatchError { index, command: call.command.clone(), error });
             }
+        }
+        if let Err(error) = sch_wire::push_hook(&mut commit) {
+            commit.revert();
+            let index = calls.len().saturating_sub(1);
+            return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
         Ok(commit.finish())
     }

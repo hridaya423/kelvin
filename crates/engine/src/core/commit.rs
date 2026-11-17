@@ -241,6 +241,21 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Each item that a picker records, in picker order: its document, its state before the commit if it was there,
+    /// and its state now if it is there.
+    pub(super) fn touched(&self) -> Vec<(DocId, Option<Item>, Option<Item>)> {
+        let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.get(doc, slot));
+        self.pickers
+            .iter()
+            .filter_map(|picker| match picker {
+                Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
+                Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
+                Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
+                Picker::LibSymbol { .. } | Picker::Nets { .. } => None,
+            })
+            .collect()
+    }
+
     pub(super) fn finish(self) -> Vec<Picker> {
         self.pickers
     }

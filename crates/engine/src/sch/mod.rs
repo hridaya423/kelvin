@@ -27,6 +27,7 @@ pub mod sheet;
 pub mod std_sort;
 pub mod symbol;
 pub mod text;
+pub mod wires;
 mod write;
 
 pub use lib_read::parse_symbol_lib;

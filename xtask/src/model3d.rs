@@ -1,4 +1,4 @@
-//! `cargo xtask model3d-compare [vrml] [filter]`: Kelvin's 3D exports against `kicad-cli` on demo boards whose
+//! `cargo xtask model3d-compare [vrml|vrml-inline] [filter]`: Kelvin's 3D exports against `kicad-cli` on demo boards whose
 //! footprint 3D models are removed.
 //!
 //! Each board is copied to `$KELVIN_ORACLE/3d-model/<name>/` without its `(model ...)` blocks, because kicad-cli
@@ -122,8 +122,11 @@ fn tokenize(text: &str) -> Vec<Token> {
     let mut lines = text.lines();
     lines.next();
     for line in lines {
+        let mut quoted = false;
         for c in line.chars() {
             match c {
+                '"' => quoted = !quoted,
+                _ if quoted => word.push(c),
                 '{' | '[' => {
                     flush(&mut word, &mut tokens);
                     tokens.push(Token::Open(c));
@@ -376,16 +379,25 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
+/// The text without the `WorldInfo` title of the inline output, which names the output file.
+fn without_title(text: &str) -> String {
+    text.lines().filter(|line| !line.starts_with("  title \"")).collect::<Vec<_>>().join("\n")
+}
+
 pub fn compare(rest: &[&str]) -> ExitCode {
     let (format, filter) = match rest {
         [] => ("vrml", None),
         [format] => (*format, None),
         [format, filter, ..] => (*format, Some(*filter)),
     };
-    if format != "vrml" {
-        eprintln!("model3d-compare: the formats are: vrml");
-        return ExitCode::FAILURE;
-    }
+    let options: &[&str] = match format {
+        "vrml" => &["--units", "mm"],
+        "vrml-inline" => &["--units", "mm", "--models-dir", "shapes3D"],
+        _ => {
+            eprintln!("model3d-compare: the formats are: vrml, vrml-inline");
+            return ExitCode::FAILURE;
+        }
+    };
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-model");
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
@@ -396,19 +408,22 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
         let copy = prepare(&board, &work);
-        let expected_path = work.join("kicad.wrl");
+        let suffix = if format == "vrml" { "" } else { "-inline" };
+        let expected_path = work.join(format!("kicad{suffix}.wrl"));
         if !expected_path.exists() {
             let started = Instant::now();
             let mut command = Command::new(&cli);
-            command.args(["pcb", "export", "vrml", "--units", "mm", "-o"]).arg(&expected_path).arg(&copy);
+            command.args(["pcb", "export", "vrml"]).args(options).arg("-o").arg(&expected_path).arg(&copy);
             let code = run_with_timeout(&mut command);
             println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
         }
-        let actual_path = work.join("kelvin.wrl");
+        let actual_path = work.join(format!("kelvin{suffix}.wrl"));
         let _ = fs::remove_file(&actual_path);
         let started = Instant::now();
-        let argv: Vec<String> = ["kelvin", "pcb", "export", "vrml", "--units", "mm", "-o"]
+        let argv: Vec<String> = ["kelvin", "pcb", "export", "vrml"]
             .iter()
+            .chain(options)
+            .chain(&["-o"])
             .map(|s| s.to_string())
             .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
             .collect();
@@ -418,13 +433,14 @@ pub fn compare(rest: &[&str]) -> ExitCode {
             failed.push(format!("{stem}: an output is missing (Kelvin exit {}: {}{})", outcome.code, outcome.stdout, outcome.stderr));
             continue;
         };
-        if expected == actual {
+        let same_bytes = without_title(&expected) == without_title(&actual);
+        if same_bytes {
             identical += 1;
         }
         let differences = compare_vrml(&expected, &actual);
         if differences.is_empty() {
             equal += 1;
-            println!("{stem}: equal{} (Kelvin {seconds:.1} s)", if expected == actual { ", byte-identical" } else { "" });
+            println!("{stem}: equal{} (Kelvin {seconds:.1} s)", if same_bytes { ", byte-identical" } else { "" });
         } else {
             println!("{stem}: {} differences (Kelvin {seconds:.1} s)", differences.len());
             for difference in differences.iter().take(8) {
@@ -433,7 +449,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
             failed.push(stem);
         }
     }
-    println!("model3d-compare vrml: {boards} boards, {equal} equal in geometry, {identical} byte-identical, {} failed", failed.len());
+    println!("model3d-compare {format}: {boards} boards, {equal} equal in geometry, {identical} byte-identical, {} failed", failed.len());
     for failure in &failed {
         println!("FAIL {failure}");
     }

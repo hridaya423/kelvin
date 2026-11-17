@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/exporter_vrml.cpp (EXPORTER_PCB_VRML) without the footprint 3D models.
 
 use std::f64::consts::PI;
+use std::fmt::Write;
 
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
@@ -17,6 +18,7 @@ use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::mm_to_iu;
+use crate::plot::fmt::general;
 use crate::settings::color4d::Color4d;
 
 use super::super::{ExportError, Reporter, Severity};
@@ -27,6 +29,7 @@ const ERR_APPROX_MAX_MM: f64 = 0.005;
 const ART_OFFSET: f64 = 0.025;
 const PLATE_OFFSET: f64 = 0.005;
 const MM_PER_IU: f64 = 1.0 / 1e6;
+const PRECISION: usize = 6;
 
 /// `VRML_COLOR_INDEX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,6 +248,7 @@ pub struct ExporterPcbVrml<'a> {
     plated_holes: VrmlLayer,
     output: BoardScene,
     sg_material: [Option<usize>; 7],
+    inline: Option<String>,
 }
 
 impl<'a> ExporterPcbVrml<'a> {
@@ -270,6 +274,7 @@ impl<'a> ExporterPcbVrml<'a> {
             plated_holes: VrmlLayer::new(),
             output: BoardScene::default(),
             sg_material: [None; 7],
+            inline: None,
         }
     }
 
@@ -545,12 +550,15 @@ impl<'a> ExporterPcbVrml<'a> {
         layer: SceneLayer,
         color: VrmlColorIndex,
         which: fn(&mut Self) -> &mut VrmlLayer,
-        holes: Option<&VrmlLayer>,
+        with_holes: bool,
         top_z: f64,
         bottom_z: f64,
     ) {
         let (top_z, bottom_z) = if top_z < bottom_z { (bottom_z, top_z) } else { (top_z, bottom_z) };
-        let Some(triangles) = which(self).get_3d_triangles(holes, top_z, bottom_z) else { return };
+        let holes = std::mem::take(&mut self.holes);
+        let triangles = which(self).get_3d_triangles(with_holes.then_some(&holes), top_z, bottom_z);
+        self.holes = holes;
+        let Some(triangles) = triangles else { return };
         if triangles.plane.is_empty() || triangles.side.is_empty() {
             return;
         }
@@ -575,36 +583,92 @@ impl<'a> ExporterPcbVrml<'a> {
         self.new_shape(tx0, model_color, side_coords, side_index, side_normals);
     }
 
-    /// `writeLayers` for the default output, without the file write.
+    /// `write_triangle_bag`: one layer as a VRML text shape, for the inline output.
+    #[allow(clippy::too_many_arguments)]
+    fn write_triangle_bag(
+        &mut self,
+        color: VrmlColorIndex,
+        which: fn(&mut Self) -> &mut VrmlLayer,
+        with_holes: bool,
+        plane: bool,
+        top: bool,
+        top_z: f64,
+        bottom_z: f64,
+    ) {
+        let mut out = self.inline.take().expect("the inline output");
+        let holes = std::mem::take(&mut self.holes);
+        let c = self.colors[color as usize];
+        let f = |value: f32| general(f64::from(value), 3);
+        out.push_str("Transform {\n  children [\n    Group {\n      children [\n        Shape {\n          appearance Appearance {\n            material Material {\n");
+        let _ = writeln!(out, "              diffuseColor {} {} {}", f(c.diffuse[0]), f(c.diffuse[1]), f(c.diffuse[2]));
+        let _ = writeln!(out, "              specularColor {} {} {}", f(c.spec[0]), f(c.spec[1]), f(c.spec[2]));
+        let _ = writeln!(out, "              emissiveColor {} {} {}", f(c.emit[0]), f(c.emit[1]), f(c.emit[2]));
+        let _ = writeln!(out, "              ambientIntensity {}", f(c.ambient));
+        let _ = writeln!(out, "              transparency {}", f(c.transp));
+        let _ = writeln!(out, "              shininess {}", f(c.shiny));
+        out.push_str("            }\n          }\n          geometry IndexedFaceSet {\n            solid TRUE\n            coord Coordinate {\n              point [\n");
+        let layer = which(self);
+        let holes_ref = with_holes.then_some(&holes);
+        if plane {
+            layer.write_vertices(holes_ref, top_z, &mut out, PRECISION);
+        } else {
+            layer.write_3d_vertices(holes_ref, top_z, bottom_z, &mut out, PRECISION);
+        }
+        out.push_str("\n              ]\n            }\n            coordIndex [\n");
+        if plane {
+            layer.write_indices(top, &mut out);
+        } else {
+            layer.write_3d_indices(holes_ref, &mut out);
+        }
+        out.push_str("\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}\n");
+        self.holes = holes;
+        self.inline = Some(out);
+    }
+
+    fn plane(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, z: f64, top: bool) {
+        if self.inline.is_some() {
+            self.write_triangle_bag(color, which, true, true, top, z, 0.0);
+        } else {
+            self.create_vrml_plane(layer, color, which, z, top);
+        }
+    }
+
+    fn shell(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, with_holes: bool, top_z: f64, bottom_z: f64) {
+        if self.inline.is_some() {
+            self.write_triangle_bag(color, which, with_holes, false, false, top_z, bottom_z);
+        } else {
+            self.create_vrml_shell(layer, color, which, with_holes, top_z, bottom_z);
+        }
+    }
+
+    /// `writeLayers`, without the file write.
     fn write_layers(&mut self) {
         let art = f64::from(mm_to_iu(ART_OFFSET / 2.0)) * self.board_to_vrml_scale;
-        let mut holes = std::mem::take(&mut self.holes);
-        self.board_3d.tesselate(Some(&mut holes), false);
+        self.tesselate(|e| &mut e.board_3d);
         let brdz = self.brd_thickness / 2.0 - art;
-        self.create_vrml_shell(SceneLayer::Board, VrmlColorIndex::Pcb, |e| &mut e.board_3d, Some(&holes), brdz, -brdz);
-        self.top_copper.tesselate(Some(&mut holes), false);
-        self.holes = holes;
+        self.shell(SceneLayer::Board, VrmlColorIndex::Pcb, |e| &mut e.board_3d, true, brdz, -brdz);
         let f_cu = self.layer_z(F_CU);
         let b_cu = self.layer_z(B_CU);
-        self.create_vrml_plane(SceneLayer::TopCopper, VrmlColorIndex::Copper, |e| &mut e.top_copper, f_cu, true);
+        self.tesselate(|e| &mut e.top_copper);
+        self.plane(SceneLayer::TopCopper, VrmlColorIndex::Copper, |e| &mut e.top_copper, f_cu, true);
         self.tesselate(|e| &mut e.top_paste);
-        self.create_vrml_plane(SceneLayer::TopPaste, VrmlColorIndex::Paste, |e| &mut e.top_paste, f_cu + art, true);
+        self.plane(SceneLayer::TopPaste, VrmlColorIndex::Paste, |e| &mut e.top_paste, f_cu + art, true);
         self.tesselate(|e| &mut e.top_soldermask);
-        self.create_vrml_plane(SceneLayer::TopSolderMask, VrmlColorIndex::TopSoldmask, |e| &mut e.top_soldermask, f_cu + art, true);
+        self.plane(SceneLayer::TopSolderMask, VrmlColorIndex::TopSoldmask, |e| &mut e.top_soldermask, f_cu + art, true);
         self.tesselate(|e| &mut e.bot_copper);
-        self.create_vrml_plane(SceneLayer::BottomCopper, VrmlColorIndex::Copper, |e| &mut e.bot_copper, b_cu, false);
+        self.plane(SceneLayer::BottomCopper, VrmlColorIndex::Copper, |e| &mut e.bot_copper, b_cu, false);
         self.tesselate(|e| &mut e.bot_paste);
-        self.create_vrml_plane(SceneLayer::BottomPaste, VrmlColorIndex::Paste, |e| &mut e.bot_paste, b_cu - art, false);
+        self.plane(SceneLayer::BottomPaste, VrmlColorIndex::Paste, |e| &mut e.bot_paste, b_cu - art, false);
         self.tesselate(|e| &mut e.bot_soldermask);
-        self.create_vrml_plane(SceneLayer::BottomSolderMask, VrmlColorIndex::BotSoldmask, |e| &mut e.bot_soldermask, b_cu - art, false);
+        self.plane(SceneLayer::BottomSolderMask, VrmlColorIndex::BotSoldmask, |e| &mut e.bot_soldermask, b_cu - art, false);
         self.plated_holes.tesselate(None, true);
-        self.create_vrml_shell(SceneLayer::PlatedHoles, VrmlColorIndex::Paste, |e| &mut e.plated_holes, None, f_cu + art, b_cu - art);
-        self.tesselate(|e| &mut e.top_silk);
+        self.shell(SceneLayer::PlatedHoles, VrmlColorIndex::Paste, |e| &mut e.plated_holes, false, f_cu + art, b_cu - art);
         let f_silk = self.layer_z(F_SILKS);
         let b_silk = self.layer_z(B_SILKS);
-        self.create_vrml_plane(SceneLayer::TopSilk, VrmlColorIndex::TopSilk, |e| &mut e.top_silk, f_silk, true);
+        self.tesselate(|e| &mut e.top_silk);
+        self.plane(SceneLayer::TopSilk, VrmlColorIndex::TopSilk, |e| &mut e.top_silk, f_silk, true);
         self.tesselate(|e| &mut e.bot_silk);
-        self.create_vrml_plane(SceneLayer::BottomSilk, VrmlColorIndex::BotSilk, |e| &mut e.bot_silk, b_silk, false);
+        self.plane(SceneLayer::BottomSilk, VrmlColorIndex::BotSilk, |e| &mut e.bot_silk, b_silk, false);
     }
 
     fn tesselate(&mut self, which: fn(&mut Self) -> &mut VrmlLayer) {
@@ -613,16 +677,13 @@ impl<'a> ExporterPcbVrml<'a> {
         self.holes = holes;
     }
 
-    /// `ExportVRML_File` without footprint models: the scene of the board, in mm, with its top node scaled to the
-    /// output unit and the board centred on (`x_ref`, `y_ref`) mm.
-    pub fn export(mut self, options: &VrmlOptions, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
+    /// The body of `ExportVRML_File`, with board coordinates in units of `unit_mm` mm.
+    fn export_layers(&mut self, options: &VrmlOptions, unit_mm: f64, reporter: &mut Reporter) -> Result<(), ExportError> {
         if !(0.001..=10.0).contains(&options.mm_to_wrml_unit) {
             return Err(ExportError { message: "WorldScale out of range (valid range is 0.001 to 10.0)".into() });
         }
-        let world_scale = options.mm_to_wrml_unit * 2.54;
-        self.output.scene.transforms.push(Transform { scale: [world_scale; 3], ..Transform::default() });
-        self.board_to_vrml_scale = MM_PER_IU;
-        self.set_offset(-options.x_ref, options.y_ref);
+        self.board_to_vrml_scale = MM_PER_IU / unit_mm;
+        self.set_offset(-options.x_ref / unit_mm, options.y_ref / unit_mm);
         self.compute_layer_3d_zpos();
         self.export_vrml_board(reporter);
         self.export_vrml_solder_mask()?;
@@ -632,6 +693,28 @@ impl<'a> ExporterPcbVrml<'a> {
             self.export_vrml_footprint(footprint);
         }
         self.write_layers();
+        Ok(())
+    }
+
+    /// `ExportVRML_File` without footprint models: the scene of the board, in mm, with its top node scaled to the
+    /// output unit and the board centred on (`x_ref`, `y_ref`) mm.
+    pub fn export(mut self, options: &VrmlOptions, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
+        let world_scale = options.mm_to_wrml_unit * 2.54;
+        self.output.scene.transforms.push(Transform { scale: [world_scale; 3], ..Transform::default() });
+        self.export_layers(options, 1.0, reporter)?;
         Ok(self.output)
+    }
+
+    /// `ExportVRML_File` with `aExport3DFiles` (`--models-dir`) and without footprint models: the text that
+    /// `ExportFp3DModelsAsLinkedFile` writes to `file_name`, with board coordinates in 0.1 inch.
+    pub fn export_inline(mut self, options: &VrmlOptions, file_name: &str, reporter: &mut Reporter) -> Result<String, ExportError> {
+        self.inline = Some(String::new());
+        self.export_layers(options, 2.54, reporter)?;
+        let scale = general(options.mm_to_wrml_unit * 2.54, PRECISION);
+        let mut out = format!("#VRML V2.0 utf8\nWorldInfo {{\n  title \"{} - Generated by Pcbnew\"\n}}\n", file_name.replace('\\', "/"));
+        let _ = write!(out, "Transform {{\n  scale {scale} {scale} {scale}\n  children [\n");
+        out.push_str(&self.inline.take().expect("the inline output"));
+        out.push_str("]\n}\n");
+        Ok(out)
     }
 }

@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 utils/idftools/vrml_layer.cpp.
 
 use std::f64::consts::PI;
+use std::fmt::Write;
 
 use super::libtess::{Data, PrimitiveKind, Tesselator, TessOutput, WindingRule};
+use crate::plot::fmt::fixed;
 
 const MIN_NSIDES: i32 = 6;
 const PI2: f64 = PI / 2.0;
@@ -580,4 +582,113 @@ impl VrmlLayer {
         };
         Some((vertices, plane))
     }
+
+    fn ordered_xy(&self, holes: Option<&VrmlLayer>, precision: usize) -> Vec<(String, String)> {
+        self.ordmap
+            .iter()
+            .map(|&index| {
+                let v = self.vertex(holes, self.vertex_by_index(index, holes));
+                (format_singlet(v.x + self.offset_x, precision), format_singlet(v.y + self.offset_y, precision))
+            })
+            .collect()
+    }
+
+    fn write_points(&self, holes: Option<&VrmlLayer>, heights: &[f64], out: &mut String, precision: usize) {
+        let precision = precision.max(4);
+        let xy = self.ordered_xy(holes, precision);
+        for (h, &z) in heights.iter().enumerate() {
+            let z = format_singlet(z, precision);
+            for (i, (x, y)) in xy.iter().enumerate() {
+                let separator = match h * xy.len() + i {
+                    0 => "",
+                    m if m & 1 == 1 => ", ",
+                    _ => ",\n",
+                };
+                let _ = write!(out, "{separator}{x} {y} {z}");
+            }
+        }
+    }
+
+    /// `WriteVertices`.
+    pub fn write_vertices(&self, holes: Option<&VrmlLayer>, z: f64, out: &mut String, precision: usize) {
+        if self.ordmap.len() >= 3 {
+            self.write_points(holes, &[z], out, precision);
+        }
+    }
+
+    /// `Write3DVertices`: the vertices at the top height, then at the bottom height.
+    pub fn write_3d_vertices(&self, holes: Option<&VrmlLayer>, top_z: f64, bottom_z: f64, out: &mut String, precision: usize) {
+        if self.ordmap.len() >= 3 && top_z > bottom_z {
+            self.write_points(holes, &[top_z, bottom_z], out, precision);
+        }
+    }
+
+    /// `WriteIndices`.
+    pub fn write_indices(&self, top: bool, out: &mut String) {
+        let mut i = 1;
+        for (k, t) in self.triplets.iter().enumerate() {
+            let (a, b) = if top { (t[0], t[1]) } else { (t[1], t[0]) };
+            let separator = if k == 0 { "" } else if wraps(&mut i, 7, 4) { ",\n" } else { ", " };
+            let _ = write!(out, "{separator}{a}, {b}, {}, -1", t[2]);
+        }
+    }
+
+    /// `Write3DIndices` without the walls of plated holes.
+    pub fn write_3d_indices(&self, holes: Option<&VrmlLayer>, out: &mut String) {
+        if self.outline.is_empty() {
+            return;
+        }
+        let holes_only = self.triplets.is_empty();
+        let idx2 = self.ordmap.len() as i32;
+        let mut i = 1;
+        let mut mark = ' ';
+        if !holes_only {
+            mark = ',';
+            let top = self.triplets.iter().map(|t| [t[0], t[1], t[2]]);
+            let bottom = self.triplets.iter().map(|t| [t[1] + idx2, t[0] + idx2, t[2] + idx2]);
+            for (k, t) in top.chain(bottom).enumerate() {
+                let separator = if k == 0 { "" } else if wraps(&mut i, 7, 4) { ",\n" } else { ", " };
+                let _ = write!(out, "{separator}{}, {}, {}, -1", t[0], t[1], t[2]);
+            }
+        }
+        let wall = |out: &mut String, separator: &str, cur: i32, last: i32| {
+            let _ = if holes_only {
+                write!(out, "{separator}{cur}, {}, {last}, -1, {}, {}, {last}, -1", cur + idx2, cur + idx2, last + idx2)
+            } else {
+                write!(out, "{separator}{cur}, {last}, {}, -1, {}, {last}, {}, -1", cur + idx2, cur + idx2, last + idx2)
+            };
+        };
+        i = 2;
+        for (contour, points) in self.outline.iter().enumerate() {
+            if points.len() < 3 {
+                continue;
+            }
+            if !self.solid[contour] && self.vertex(holes, self.vertex_by_index(self.ordmap[points[0] as usize], holes)).pth {
+                continue;
+            }
+            for pair in points.windows(2) {
+                let separator = if wraps(&mut i, 3, 2) { format!("{mark}\n") } else { format!("{mark} ") };
+                wall(out, &separator, pair[1], pair[0]);
+                mark = ',';
+            }
+            let separator = if wraps(&mut i, 3, 2) { ",\n" } else { ", " };
+            wall(out, separator, points[0], *points.last().expect("three points"));
+        }
+    }
+}
+
+/// `( i++ & mask ) == at`, then `i = 1` when true: the line breaks of the index lists.
+fn wraps(i: &mut i32, mask: i32, at: i32) -> bool {
+    let wrap = *i & mask == at;
+    *i = if wrap { 1 } else { *i + 1 };
+    wrap
+}
+
+/// `FormatSinglet`: fixed decimals without trailing zeros.
+fn format_singlet(value: f64, precision: usize) -> String {
+    let mut text = fixed(value, precision);
+    while text.ends_with('0') {
+        text.pop();
+    }
+    text
 }

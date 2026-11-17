@@ -6,6 +6,8 @@
 mod draw;
 mod edit;
 mod items;
+#[cfg(test)]
+mod tests;
 
 use std::path::Path;
 

@@ -4,6 +4,8 @@
 pub mod functions;
 pub mod item;
 pub mod resolver;
+#[cfg(test)]
+mod tests;
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;

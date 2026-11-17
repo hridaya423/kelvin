@@ -301,7 +301,7 @@ impl Painter<'_> {
     }
 
     /// `SCH_TEXT::GetBoundingBox`.
-    fn text_bounding_box(&self, item: &TextItem) -> Box2I {
+    pub fn text_bounding_box(&self, item: &TextItem) -> Box2I {
         let mut bbox = text_box(item);
         if item.attributes.angle.degrees != 0.0 {
             let angle = EdaAngle::degrees(item.attributes.angle.degrees);

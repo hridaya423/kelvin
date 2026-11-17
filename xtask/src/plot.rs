@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,7 +12,9 @@ const OUT: &str = "D:/kelvin/plot-out";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Class {
     Equal,
+    Pixels,
     Streams,
+    Outline,
     Order,
     Different,
     Missing,
@@ -98,6 +101,32 @@ fn pdf_elements(text: &str) -> Vec<String> {
     elements
 }
 
+/// The SVG with each embedded PNG replaced by its size and a hash of its decoded pixels. wxImage writes other PNG bytes
+/// than Kelvin's encoder for the same pixels.
+fn svg_image_pixels(text: &str) -> String {
+    const MARKER: &str = "data:image/png;base64,";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(MARKER) {
+        let start = at + MARKER.len();
+        let Some(len) = rest[start..].find('"') else { break };
+        out.push_str(&rest[..start]);
+        let data: String = rest[start..start + len].chars().filter(|c| !c.is_whitespace()).collect();
+        let image = kelvin_engine::sch::items::base64_decode(&data).and_then(|bytes| kelvin_engine::plot::png::decode(&bytes).ok());
+        match image {
+            Some(image) => {
+                let mut hasher = DefaultHasher::new();
+                image.rgba.hash(&mut hasher);
+                out.push_str(&format!("pixels {}x{} {:016x}", image.width, image.height, hasher.finish()));
+            }
+            None => out.push_str(&data),
+        }
+        rest = &rest[start + len..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
 /// width, so a different item order with the same content gives the same elements.
 fn svg_elements(text: &str) -> Vec<String> {
@@ -156,6 +185,35 @@ fn elements(text: &str, format: &str) -> Option<Vec<String>> {
     }
 }
 
+/// The largest difference between the numbers of two texts that are equal outside their numbers; `None` otherwise.
+fn numeric_difference(a: &str, b: &str) -> Option<f64> {
+    let split = |text: &str| -> (String, Vec<f64>) {
+        let mut skeleton = String::new();
+        let mut numbers = Vec::new();
+        let mut current = String::new();
+        for c in text.chars().chain(std::iter::once(' ')) {
+            if c.is_ascii_digit() || c == '.' || (c == '-' && current.is_empty()) {
+                current.push(c);
+            } else {
+                if !current.is_empty() {
+                    match current.parse::<f64>() {
+                        Ok(value) => {
+                            numbers.push(value);
+                            skeleton.push('#');
+                        }
+                        Err(_) => skeleton.push_str(&current),
+                    }
+                    current.clear();
+                }
+                skeleton.push(c);
+            }
+        }
+        (skeleton, numbers)
+    };
+    let ((sa, na), (sb, nb)) = (split(a), split(b));
+    (sa == sb).then(|| na.iter().zip(&nb).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max))
+}
+
 /// The elements of two sorted lists that the other list lacks, counting repeats.
 fn multiset_difference<'a>(a: &'a [String], b: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
     let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
@@ -210,6 +268,10 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     if a == b {
         return (Class::Equal, String::new());
     }
+    let (a, b) = if format == "svg" { (svg_image_pixels(&a), svg_image_pixels(&b)) } else { (a, b) };
+    if format == "svg" && a == b {
+        return (Class::Pixels, String::new());
+    }
     if streams_equal {
         return (Class::Streams, first_difference(&a, &b));
     }
@@ -218,6 +280,14 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
             return (Class::Order, first_difference(&a, &b));
         }
         let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
+        if format == "svg"
+            && only_kicad.len() == only_kelvin.len()
+            && only_kicad.iter().chain(&only_kelvin).all(|e| e.contains("fill-rule:evenodd"))
+            && let Some(max) = only_kicad.iter().zip(&only_kelvin).map(|(k, m)| numeric_difference(k, m)).sum::<Option<Vec<f64>>>()
+        {
+            let max = max.into_iter().fold(0.0, f64::max);
+            return (Class::Outline, format!("{} outline-font glyph paths differ; largest coordinate difference {max:.4} mm", only_kicad.len()));
+        }
         let example = only_kicad.first().or(only_kelvin.first()).map(|e| e.chars().take(120).collect::<String>()).unwrap_or_default();
         return (
             Class::Different,

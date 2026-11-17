@@ -82,8 +82,6 @@ The later board task implements `Resolver` (A, B, L, `AB`, null, `NetClass`, `Co
 - Unrecognized-character messages show the low byte of a non-ASCII character, as the C++ `(char)` cast does.
 - Property validation (`Unrecognized property`) depends on the board property manager; the test host accepts any property on `A`, `B`, `AB`, `L`.
 
-## Tests
-
 ## Evidence
 
 `cargo test -p kelvin-engine libeval`: 19 passed, 0 failed (2026-11-17).

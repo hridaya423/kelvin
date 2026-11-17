@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 27 of 30. Layers: 143 pass, 46 fail.
+Boards run: 28 of 30. Layers: 150 pass, 46 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -136,6 +136,7 @@ Boards run: 27 of 30. Layers: 143 pass, 46 fail.
 | issue5093 | 6 | 1 | 0.9235 | 0.000 | Edge.Cuts |
 | issue12831 | 5 | 2 | 0.9528 | 0.000 | F.SilkS, F.Fab |
 | issue6945 | 7 | 0 | 0.9737 | 0.000 | - |
+| issue24312 | 7 | 0 | 0.9758 | 0.000 | - |
 
 <details><summary>Per layer</summary>
 
@@ -330,6 +331,13 @@ Boards run: 27 of 30. Layers: 143 pass, 46 fail.
 | issue6945 | B.SilkS | pass | 1.0000 | 0.000 at (162.30, 84.80) | 0 / 0 |
 | issue6945 | F.Fab | pass | 0.9737 | 0.000 at (162.30, 84.80) | 45565 / 46429 |
 | issue6945 | Edge.Cuts | pass | 1.0000 | 0.000 at (162.30, 84.80) | 18396 / 18396 |
+| issue24312 | F.Cu | pass | 0.9983 | 0.000 at (139.80, 102.80) | 42794 / 42724 |
+| issue24312 | B.Cu | pass | 0.9982 | 0.000 at (139.80, 102.80) | 42842 / 42785 |
+| issue24312 | F.Mask | pass | 0.9982 | 0.000 at (139.80, 102.80) | 2276 / 2272 |
+| issue24312 | F.SilkS | pass | 0.9959 | 0.000 at (139.80, 102.80) | 4655 / 4654 |
+| issue24312 | B.SilkS | pass | 0.9785 | 0.000 at (139.80, 102.80) | 5175 / 5230 |
+| issue24312 | F.Fab | pass | 0.9973 | 0.000 at (139.80, 102.80) | 4755 / 4762 |
+| issue24312 | Edge.Cuts | pass | 0.9758 | 0.000 at (139.80, 102.80) | 4216 / 4199 |
 
 </details>
 

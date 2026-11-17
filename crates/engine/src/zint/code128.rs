@@ -43,10 +43,6 @@ fn is_a0a1(cset: u8) -> bool {
     cset & 1 != 0
 }
 
-fn cset_ab(cset: u8) -> u8 {
-    cset >> (cset > C128_B0) as u8
-}
-
 /// `c128_cost_ab`.
 fn cost_ab(cset: u8, ch: u8, mode: &mut u8) -> i32 {
     let mask_0x60 = ch & 0x60;

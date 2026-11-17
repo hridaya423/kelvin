@@ -6,7 +6,6 @@ use super::Symbology;
 pub struct Symbol {
     pub symbology: Symbology,
     pub option_1: i32,
-    pub option_2: i32,
     pub eci: i32,
     pub rows: usize,
     pub width: usize,
@@ -17,7 +16,7 @@ pub struct Symbol {
 
 impl Symbol {
     pub fn new(symbology: Symbology) -> Symbol {
-        Symbol { symbology, option_1: -1, option_2: 0, eci: 0, rows: 0, width: 0, height: 0.0, row_height: Vec::new(), modules: Vec::new() }
+        Symbol { symbology, option_1: -1, eci: 0, rows: 0, width: 0, height: 0.0, row_height: Vec::new(), modules: Vec::new() }
     }
 
     pub fn module_is_set(&self, y: usize, x: usize) -> bool {

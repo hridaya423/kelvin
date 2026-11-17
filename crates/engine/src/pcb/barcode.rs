@@ -179,6 +179,8 @@ impl Parser<'_> {
                 }
             }
         }
+        barcode.width = (barcode.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
+        barcode.height = (barcode.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
         Ok(barcode)
     }
 }

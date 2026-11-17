@@ -308,7 +308,6 @@ fn switch_mode(next_mode: u8, target: &mut Vec<u8>, b256_start: &mut usize) {
 struct Edge {
     mode: u8,
     end_mode: u8,
-    from: u16,
     len: u16,
     size: u16,
     bytes: u16,
@@ -394,7 +393,7 @@ fn number_of_c40_words(source: &[u8], from: usize, mode: u8) -> (i32, usize) {
 /// `dm_new_Edge`.
 fn new_edge(source: &[u8], edges: &[Edge], mode: u8, from: usize, len: usize, previous: Option<usize>, cwds: i32) -> Edge {
     let length = source.len();
-    let mut edge = Edge { mode, end_mode: mode, from: from as u16, len: len as u16, bytes: 0, ..Edge::default() };
+    let mut edge = Edge { mode, end_mode: mode, len: len as u16, bytes: 0, ..Edge::default() };
     let (previous_mode, mut size) = match previous {
         Some(index) => {
             edge.previous = index as u16;

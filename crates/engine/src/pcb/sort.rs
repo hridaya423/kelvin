@@ -23,18 +23,144 @@ pub fn stable_sort_by_less<T>(items: &mut Vec<T>, less: &impl Fn(&T, &T) -> bool
     items.extend(right);
 }
 
-/// A `std::set` built from `items` in order: sorted, and an item equivalent to an earlier one is dropped.
+/// The iteration order of a `std::set` that MSVC's red-black tree builds from the range `items`: an item greater than
+/// the last one goes after it, any other goes where a lower-bound search puts it, and one equivalent to that bound is
+/// dropped. KiCad's shape comparator has a tolerance, so it is not a strict weak order, and the tree's order is not a sort.
 pub fn ordered_set_by_less<T>(items: Vec<T>, less: impl Fn(&T, &T) -> bool) -> Vec<T> {
-    let mut items = items;
-    stable_sort_by_less(&mut items, &less);
-    let mut out: Vec<T> = Vec::with_capacity(items.len());
-    for item in items {
-        if out.last().is_some_and(|last| !less(last, &item) && !less(&item, last)) {
-            continue;
+    let n = items.len();
+    let mut tree = RbTree { root: NIL, parent: vec![NIL; n], left: vec![NIL; n], right: vec![NIL; n], red: vec![false; n] };
+    let mut rightmost = NIL;
+    for item in 0..n {
+        let (parent, as_right) = if rightmost == NIL || less(&items[rightmost], &items[item]) {
+            (rightmost, true)
+        } else {
+            let (mut node, mut bound, mut parent, mut as_right) = (tree.root, NIL, NIL, true);
+            while node != NIL {
+                parent = node;
+                as_right = less(&items[node], &items[item]);
+                if as_right {
+                    node = tree.right[node];
+                } else {
+                    bound = node;
+                    node = tree.left[node];
+                }
+            }
+            if bound != NIL && !less(&items[item], &items[bound]) {
+                continue;
+            }
+            (parent, as_right)
+        };
+        if parent == rightmost && as_right {
+            rightmost = item;
         }
-        out.push(item);
+        tree.insert(item, parent, as_right);
     }
-    out
+    let mut order = Vec::with_capacity(n);
+    let (mut stack, mut node) = (Vec::new(), tree.root);
+    while node != NIL || !stack.is_empty() {
+        while node != NIL {
+            stack.push(node);
+            node = tree.left[node];
+        }
+        let top = stack.pop().expect("a node on the stack");
+        order.push(top);
+        node = tree.right[top];
+    }
+    let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    order.into_iter().map(|index| slots[index].take().expect("each node once")).collect()
+}
+
+const NIL: usize = usize::MAX;
+
+struct RbTree {
+    root: usize,
+    parent: Vec<usize>,
+    left: Vec<usize>,
+    right: Vec<usize>,
+    red: Vec<bool>,
+}
+
+impl RbTree {
+    fn is_red(&self, node: usize) -> bool {
+        node != NIL && self.red[node]
+    }
+
+    fn put_in_place_of(&mut self, old: usize, new: usize) {
+        let parent = self.parent[old];
+        self.parent[new] = parent;
+        if parent == NIL {
+            self.root = new;
+        } else if self.left[parent] == old {
+            self.left[parent] = new;
+        } else {
+            self.right[parent] = new;
+        }
+        self.parent[old] = new;
+    }
+
+    fn rotate_left(&mut self, node: usize) {
+        let pivot = self.right[node];
+        self.right[node] = self.left[pivot];
+        if self.left[pivot] != NIL {
+            self.parent[self.left[pivot]] = node;
+        }
+        self.put_in_place_of(node, pivot);
+        self.left[pivot] = node;
+    }
+
+    fn rotate_right(&mut self, node: usize) {
+        let pivot = self.left[node];
+        self.left[node] = self.right[pivot];
+        if self.right[pivot] != NIL {
+            self.parent[self.right[pivot]] = node;
+        }
+        self.put_in_place_of(node, pivot);
+        self.right[pivot] = node;
+    }
+
+    fn insert(&mut self, node: usize, parent: usize, as_right: bool) {
+        self.parent[node] = parent;
+        self.red[node] = true;
+        if parent == NIL {
+            self.root = node;
+        } else if as_right {
+            self.right[parent] = node;
+        } else {
+            self.left[parent] = node;
+        }
+        let mut node = node;
+        while self.is_red(self.parent[node]) {
+            let parent = self.parent[node];
+            let grandparent = self.parent[parent];
+            let parent_is_left = self.left[grandparent] == parent;
+            let uncle = if parent_is_left { self.right[grandparent] } else { self.left[grandparent] };
+            if self.is_red(uncle) {
+                self.red[parent] = false;
+                self.red[uncle] = false;
+                self.red[grandparent] = true;
+                node = grandparent;
+                continue;
+            }
+            if parent_is_left && node == self.right[parent] {
+                node = parent;
+                self.rotate_left(node);
+            } else if !parent_is_left && node == self.left[parent] {
+                node = parent;
+                self.rotate_right(node);
+            }
+            let parent = self.parent[node];
+            let grandparent = self.parent[parent];
+            self.red[parent] = false;
+            self.red[grandparent] = true;
+            if parent_is_left {
+                self.rotate_right(grandparent);
+            } else {
+                self.rotate_left(grandparent);
+            }
+        }
+        let root = self.root;
+        self.red[root] = false;
+    }
 }
 
 pub fn str_num_cmp(a: &str, b: &str) -> i32 {
@@ -105,5 +231,7 @@ mod tests {
         stable_sort_by_less(&mut v, &|a: &i32, b: &i32| a < b);
         assert_eq!(v, vec![1, 1, 2, 3]);
         assert_eq!(ordered_set_by_less(vec![3, 1, 2, 1], |a, b| a < b), vec![1, 2, 3]);
+        let scrambled: Vec<i32> = (0..5000).map(|i| (i * 7919) % 1009).collect();
+        assert_eq!(ordered_set_by_less(scrambled, |a, b| a < b), (0..1009).collect::<Vec<_>>());
     }
 }

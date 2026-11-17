@@ -152,7 +152,7 @@ impl Painter<'_> {
     }
 
     /// `renderNetNameForSegment`, with one name per segment: the scene does not clip names to a viewport.
-    fn render_net_name_for_segment(&mut self, a: V2, b: V2, width: i32, name: &str) {
+    pub fn render_net_name_for_segment(&mut self, a: V2, b: V2, width: i32, name: &str) {
         let num_char = name.chars().count() as i64;
         let min_len = i64::from(width) * num_char;
         let d = b - a;

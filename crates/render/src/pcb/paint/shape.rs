@@ -107,7 +107,7 @@ pub fn is_hatched_fill(fill: FillType) -> bool {
 /// `EDA_SHAPE::makeEffectiveShapes( aEdgeOnly = false, aLineChainOnly = false )`.
 pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
     let w = shape.stroke.width;
-    let solid = is_solid_fill(shape.fill);
+    let solid = is_solid_fill(shape.fill) || is_hatched_fill(shape.fill);
     let mut out = Vec::new();
     match shape.shape {
         ShapeType::Segment => out.push(Part::Segment { a: shape.start, b: shape.end, w }),
@@ -153,7 +153,6 @@ pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
                 out.push(Part::Segment { a: p[0], b: p[1], w });
             }
         }
-        ShapeType::Undefined => {}
     }
     out
 }
@@ -259,7 +258,6 @@ pub fn dashed_outline(shape: &EdaShape, style: LineStyle, width: i32, max_error:
                 stroke_segment(p[0], p[1], &pattern, &mut out);
             }
         }
-        ShapeType::Undefined => {}
     }
     out
 }
@@ -350,7 +348,7 @@ impl Painter<'_> {
             }
             let name = self.net_name(shape.net);
             if !name.is_empty() {
-                self.draw_segment_net_name(base.start, base.end, base.stroke.width, &name);
+                self.render_net_name_for_segment(base.start, base.end, base.stroke.width, &name);
             }
             return;
         }
@@ -450,7 +448,6 @@ impl Painter<'_> {
                         }
                     }
                 }
-                ShapeType::Undefined => {}
             }
         }
         if style != LineStyle::Solid {
@@ -537,5 +534,5 @@ pub fn line_thickness(width: i32) -> i32 {
 
 /// `EDA_SHAPE::GetHatchLineWidth`.
 pub fn hatch_line_width(base: &EdaShape) -> i32 {
-    base.stroke.width.max(mm(0.1))
+    base.stroke.width
 }

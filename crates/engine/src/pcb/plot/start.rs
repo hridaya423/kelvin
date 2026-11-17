@@ -7,7 +7,10 @@ use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, Pr
 use crate::geom::{V2, V2D};
 use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::PcbLayerId;
-use crate::pcb::units::{mm_to_iu, IU_PER_MILS};
+use crate::geom::box2::Box2I;
+use crate::pcb::footprint_bbox::compute_bounding_box;
+use crate::pcb::page::{PageInfo, PageSizeType as BoardPageSizeType};
+use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS};
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
 use crate::plot::gerber::GerberPlotter;
 use crate::plot::pdf::PdfPlotter;
@@ -35,21 +38,54 @@ pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
     plotter
 }
 
+/// `FillNegativeKnockout`.
+fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
+    let margin = mm_to_iu(5.0);
+    plotter.set_negative(true);
+    plotter.set_color(&Color4d::WHITE);
+    let mut area = *bbox;
+    area.inflate_by(margin);
+    plotter.rect(area.origin(), area.end(), FillT::FilledShape, 0, 0);
+    plotter.set_color(&Color4d::BLACK);
+}
+
 /// `initializePlotter`.
 fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
-    let page = &ctx.board.page;
-    let page_size_iu = V2D { x: page.width_mils * IU_PER_MILS, y: page.height_mils * IU_PER_MILS };
-    let autocenter = opts.scale != 1.0 || opts.auto_scale;
-    if opts.a4_output || autocenter {
-        todo!("ComputeBoundingBox( false, false ) for an A4, scaled or autoscaled plot");
-    }
-    let compound_scale = opts.scale;
-    let offset = if opts.use_aux_origin { ctx.board.design.aux_origin } else { Default::default() };
+    let page_a4 = PageInfo::of_type(BoardPageSizeType::A4);
+    let page_info = &ctx.board.page;
+    let size_iu = |page: &PageInfo| V2::new((IU_PER_MILS * page.width_mils) as i32, (IU_PER_MILS * page.height_mils) as i32);
+    let page_size_iu = size_iu(page_info);
+    let (sheet_info, paper_size_iu, paperscale, autocenter) = if opts.a4_output {
+        let paper_size_iu = size_iu(&page_a4);
+        (&page_a4, paper_size_iu, paper_size_iu.x as f64 / page_size_iu.x as f64, true)
+    } else {
+        (page_info, page_size_iu, 1.0, opts.scale != 1.0 || opts.auto_scale)
+    };
+    let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
+    let board_center = bbox.centre();
+    let board_size = bbox.size();
+    let compound_scale = if opts.auto_scale && board_size.x > 0 && board_size.y > 0 {
+        let xscale = (paper_size_iu.x as f64 * 0.8) / board_size.x as f64;
+        let yscale = (paper_size_iu.y as f64 * 0.8) / board_size.y as f64;
+        xscale.min(yscale) * paperscale
+    } else {
+        opts.scale * paperscale
+    };
+    let offset = if autocenter {
+        V2::new(
+            ki_round(board_center.x as f64 - (paper_size_iu.x as f64 / 2.0) / compound_scale),
+            ki_round(board_center.y as f64 - (paper_size_iu.y as f64 / 2.0) / compound_scale),
+        )
+    } else if opts.use_aux_origin {
+        ctx.board.design.aux_origin
+    } else {
+        V2::default()
+    };
     let p = plotter.p();
     p.set_page_settings(PageSettings {
-        size_mils: V2D { x: page_size_iu.x / IU_PER_MILS, y: page_size_iu.y / IU_PER_MILS },
-        type_name: page.type_name().to_string(),
-        portrait: page.portrait,
+        size_mils: V2D { x: sheet_info.width_mils, y: sheet_info.height_mils },
+        type_name: sheet_info.type_name().to_string(),
+        portrait: sheet_info.portrait,
     });
     p.set_viewport(offset, IU_PER_MILS / 10.0, compound_scale, opts.mirror);
     p.set_gerber_coordinates_format(opts.gerber_precision, false);
@@ -224,7 +260,8 @@ pub fn start_plot_board(
         }
     }
     if opts.negative {
-        todo!("FillNegativeKnockout over ComputeBoundingBox( false, false )");
+        let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
+        fill_negative_knockout(plotter.p(), &bbox);
     }
     Some(plotter)
 }

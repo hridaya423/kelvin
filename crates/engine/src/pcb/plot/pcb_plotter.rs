@@ -8,6 +8,7 @@ use crate::jobs::{DrillMarks, DxfGenMode, DxfUnits, ExportPcbDxf, ExportPcbGerbe
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::export::jobs::native;
 use crate::pcb::export::{DateTime, Reporter, Severity};
+use crate::pcb::footprint_bbox::compute_bounding_box;
 use crate::pcb::layer::*;
 use crate::pcb::text_polygons::board_resolve;
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
@@ -227,11 +228,11 @@ pub fn plot(
     let existing_aux_origin = loaded.board.design.aux_origin;
     let fit_page_to_board = plot_opts.plot_format() == PlotFormat::Svg && plot_opts.svg_fit_page_to_board;
     if fit_page_to_board {
+        let mut bbox = compute_bounding_box(&loaded.board, &loaded.visibility, false, false);
         let (ok, board_outlines) = board_polygon_outlines(&loaded.board, false);
-        if !ok || board_outlines.outline_count() == 0 {
-            todo!("SVG fit-to-board without a board outline needs ComputeBoundingBox( false, false )");
+        if ok && board_outlines.outline_count() > 0 {
+            bbox = board_outlines.bbox(0);
         }
-        let bbox = board_outlines.bbox(0);
         loaded.board.page.set_width_mils(bbox.width() as f64 / IU_PER_MILS);
         loaded.board.page.set_height_mils(bbox.height() as f64 / IU_PER_MILS);
         plot_opts.use_aux_origin = true;

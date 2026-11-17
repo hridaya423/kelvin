@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/footprint.cpp (FOOTPRINT::GetBoundingBox) with the GetBoundingBox of pcbnew/pcb_text.cpp,
-// pcbnew/pcb_dimension.cpp and pcbnew/pcb_point.cpp, and BOARD::IsLayerVisible and BOARD::IsElementVisible.
+// pcbnew/pcb_dimension.cpp, pcbnew/pcb_point.cpp and pcbnew/pcb_target.cpp, BOARD::ComputeBoundingBox, and
+// BOARD::IsLayerVisible and BOARD::IsElementVisible.
 
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
@@ -10,7 +11,7 @@ use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VA
 use crate::settings::layer_settings_utils::render_layer_from_visibility_string;
 
 use super::board::Board;
-use super::board_bbox::{shape_bbox, zone_bbox};
+use super::board_bbox::{board_track_bbox, shape_bbox, zone_bbox};
 use super::dimension::Dimension;
 use super::footprint::Footprint;
 use super::item::Drawing;
@@ -18,7 +19,9 @@ use super::item_polygons::geom_angle;
 use super::layer::*;
 use super::plot::dimension_shapes::{dimension_shapes, DimShape};
 use super::text::{FieldId, Text};
+use super::target::Target;
 use super::text_polygons::{attributes, draw_rotation, shown_text};
+use super::track::BoardTrack;
 use super::units::mm_to_iu;
 
 /// The layer and item visibility of the project's local settings, which `BOARD::IsLayerVisible` and
@@ -179,6 +182,73 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
             if (reference.base.visible && layer_visible) || no_draw_items {
                 bbox.merge(&pcb_text_bbox(board, Some(footprint), reference));
             }
+        }
+    }
+    bbox
+}
+
+/// `PCB_TARGET::GetBoundingBox`.
+fn target_bbox(target: &Target) -> Box2I {
+    Box2I::new(V2::new(target.pos.x - target.size / 2, target.pos.y - target.size / 2), V2L::new(target.size as i64, target.size as i64))
+}
+
+/// `BOARD::ComputeBoundingBox` on a board that is not a footprint holder.
+pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_edges_only: bool, physical_layers_only: bool) -> Box2I {
+    let max_error = board.design.max_error;
+    let mut bbox = Box2I::default();
+    let mut visible = visibility.visible_layers;
+    if physical_layers_only {
+        visible = visible.and(Lset::all_cu().or(Lset::of(&[F_SILKS, B_SILKS, F_MASK, B_MASK, F_PASTE, B_PASTE, F_ADHES, B_ADHES])));
+    }
+    if board_edges_only {
+        visible.set(EDGE_CUTS);
+    }
+    for item in &board.drawings {
+        if board_edges_only && (item.layer() != EDGE_CUTS || !matches!(item, Drawing::Shape(_))) {
+            continue;
+        }
+        if !item.layer_set().and(visible).any() {
+            continue;
+        }
+        let item_box = match item {
+            Drawing::Shape(shape) => shape_bbox(&shape.base, max_error),
+            Drawing::Text(text) => pcb_text_bbox(board, None, text),
+            Drawing::Dimension(dim) => dimension_bbox(board, None, dim),
+            Drawing::Target(target) => target_bbox(target),
+            _ => todo!("GetBoundingBox of a board text box, table, barcode or reference image"),
+        };
+        bbox.merge(&item_box);
+    }
+    for footprint in &board.footprints {
+        if board_edges_only {
+            for item in &footprint.drawings {
+                if let Drawing::Shape(shape) = item {
+                    if shape.layer == EDGE_CUTS {
+                        bbox.merge(&shape_bbox(&shape.base, max_error));
+                    }
+                }
+            }
+        } else if visible.contains(footprint.layer) {
+            bbox.merge(&footprint_bbox(board, visibility, footprint, true));
+        }
+    }
+    if !board_edges_only {
+        for track in &board.tracks {
+            let layers = match track {
+                BoardTrack::Via(via) => via.board_layer_set(board),
+                BoardTrack::Track(track) => track.layer_set(),
+            };
+            if layers.and(visible).any() {
+                bbox.merge(&board_track_bbox(track));
+            }
+        }
+        for zone in &board.zones {
+            if zone.layers.and(visible).any() {
+                bbox.merge(&zone_bbox(zone));
+            }
+        }
+        for point in &board.points {
+            bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
         }
     }
     bbox

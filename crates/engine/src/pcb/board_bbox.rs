@@ -105,7 +105,7 @@ fn via_bbox(via: &Via) -> Box2I {
 }
 
 /// `PCB_TRACK::GetBoundingBox` and `PCB_VIA::GetBoundingBox`.
-fn board_track_bbox(track: &BoardTrack) -> Box2I {
+pub fn board_track_bbox(track: &BoardTrack) -> Box2I {
     let track = match track {
         BoardTrack::Via(via) => return via_bbox(via),
         BoardTrack::Track(track) => track,

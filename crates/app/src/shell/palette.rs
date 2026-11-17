@@ -572,7 +572,7 @@ pub mod scenes {
 
     use super::super::keymap::Action;
     use super::super::{State, select_first_component};
-    use super::form::{self, Input};
+    use super::form;
     use super::{Target, open_form};
 
     fn query(s: &mut State, text: &str) {
@@ -581,9 +581,8 @@ pub mod scenes {
     }
 
     fn fill(s: &mut State, name: &str, text: &str) {
-        let field = s.palette.form.as_mut().and_then(|f| f.fields.iter_mut().find(|f| f.def.name == name));
-        if let Some(Input::Text(edit)) = field.map(|f| &mut f.input) {
-            *edit = TextEdit::new(text);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill(name, text);
         }
         form::check(s);
     }

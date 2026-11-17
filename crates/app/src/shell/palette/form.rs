@@ -87,6 +87,8 @@ impl Field {
     fn hint(&self) -> &'static str {
         if self.holds_ids() {
             "Ids, separated by commas"
+        } else if self.schema.pointer("/items/type").and_then(Value::as_str) == Some("string") {
+            "Separated by commas"
         } else if self.schema.pointer("/items/items").is_some_and(is_point_list) {
             "x, y; x, y; \u{2026}"
         } else if is_point_list(&self.schema) && self.schema.get("maxItems") == Some(&Value::from(2)) {
@@ -158,6 +160,9 @@ fn convert(schema: &Value, raw: &str, is_length: bool, units: Units) -> Value {
         Some("array") if schema.pointer("/items/format").and_then(Value::as_str) == Some("uuid") => {
             Value::Array(raw.split([',', ' ', ';']).filter(|id| !id.is_empty()).map(|id| Value::String(id.to_owned())).collect())
         }
+        Some("array") if schema.pointer("/items/type").and_then(Value::as_str) == Some("string") && !raw.starts_with('[') => {
+            Value::Array(raw.split(',').map(str::trim).filter(|part| !part.is_empty()).map(|part| Value::String(part.to_owned())).collect())
+        }
         Some("array") if is_point_list(schema) => numbers(raw, units).unwrap_or_else(text),
         Some("array") if schema.get("items").is_some_and(|items| is_point_list(items) || items.get("oneOf").is_some()) => {
             let items = &schema["items"];
@@ -196,6 +201,18 @@ impl Form {
             })
             .collect();
         Form { command, fields, units, outcome: Outcome::Missing(Vec::new()) }
+    }
+
+    /// Sets a text field to `text` as the user would type it, in the form's units; `false` when no text field has
+    /// that name.
+    pub fn fill(&mut self, name: &str, text: &str) -> bool {
+        match self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            Some(Input::Text(edit)) => {
+                *edit = TextEdit::new(text);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn call(&self) -> Call {
@@ -511,7 +528,9 @@ mod tests {
         assert_eq!(convert(&json!({}), "Hello", false, Units::Mm), json!("Hello"));
     }
 
-    static EVERY_KIND: [ArgDef; 14] = [
+    static EVERY_KIND: [ArgDef; 16] = [
+        ArgDef::new("paths", ArgKind::Texts, "Paths."),
+        ArgDef::new("rotation", ArgKind::Number, "An angle in degrees."),
         ArgDef::new("id", ArgKind::Id, "An item."),
         ArgDef::new("ids", ArgKind::Ids, "Items."),
         ArgDef::new("text", ArgKind::Text, "A name."),
@@ -532,6 +551,8 @@ mod tests {
     fn every_argument_kind_takes_text_that_the_engine_parses() {
         let id = "00000000-0000-0000-0000-000000000001";
         let texts = [
+            "board.kicad_pcb, my sheet.kicad_sch".to_owned(),
+            "12.5".into(),
             id.to_owned(),
             format!("{id}, 00000000-0000-0000-0000-000000000002"),
             "Hello".into(),
@@ -564,5 +585,7 @@ mod tests {
         assert_eq!(parsed.point("at"), [1_000_000, 2_000_000]);
         assert_eq!(parsed.int("angle"), 90);
         assert_eq!(parsed.text("side"), "back");
+        assert_eq!(parsed.texts("paths"), ["board.kicad_pcb", "my sheet.kicad_sch"]);
+        assert_eq!(parsed.number("rotation"), 12.5);
     }
 }

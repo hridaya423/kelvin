@@ -32,7 +32,7 @@ use super::AltiumError;
 const DEFAULT_BOARD_THICKNESS_MM: f64 = 1.6;
 const DEFAULT_EDGE_WIDTH_MM: f64 = 0.05;
 const FORBIDDEN_FILE_NAME_CHARS: &str = "*?\\/:\"<>|";
-const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+pub(super) const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 fn not_fully_parsed(stream: &str) -> AltiumError {
     AltiumError(format!("{stream} stream is not fully parsed"))

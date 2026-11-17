@@ -50,3 +50,21 @@ pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumE
     reporter.messages.append(&mut pcb.reporter.messages);
     result.map(|()| board)
 }
+
+/// `IO_UTILS::fileHasBinaryHeader` with `IO_UTILS::COMPOUND_FILE_HEADER`.
+fn check_file_header(path: &Path) -> bool {
+    let mut header = [0u8; 8];
+    std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header)).is_ok()
+        && header == super::pcb_board::COMPOUND_FILE_HEADER
+}
+
+/// `PCB_IO_ALTIUM_DESIGNER::CanReadBoard`.
+pub fn can_read_board(path: &Path) -> bool {
+    let extension = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
+    extension == "pcbdoc" && check_file_header(path)
+}
+
+/// `load_board` as `JobImport` calls it: the error is the `IO_ERROR` text.
+pub fn load_board_for_job(path: &Path, reporter: &mut Reporter) -> Result<Board, String> {
+    load_board(path, reporter).map_err(|error| error.0)
+}

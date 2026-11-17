@@ -6,3 +6,4 @@ pub mod graph;
 pub mod items;
 pub mod netclass;
 mod propagate;
+mod text_vars;

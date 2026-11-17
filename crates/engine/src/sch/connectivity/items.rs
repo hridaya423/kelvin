@@ -395,7 +395,7 @@ pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: us
     let symbol = d.symbol(item.screen, item.index);
     if pin.is_global_power() || pin.is_local_power() {
         if pin.lib_parent_global_power() || pin.lib_parent_local_power() {
-            return escape_net_name(&d.symbol_value(symbol, sheet));
+            return escape_net_name(&d.symbol_value(item.screen, symbol, sheet));
         }
         return escape_net_name(pin.lib.as_ref().map_or("??", |lib| lib.name.as_str()));
     }

@@ -216,26 +216,10 @@ impl<'a> Design<'a> {
         sub
     }
 
-    /// The text of a field after variable expansion, as `GetShownText` gives it for a sheet.
-    pub fn field_shown_text(&self, text: &str, _sheet: usize) -> String {
-        if !text.contains("${") {
-            return text.to_string();
-        }
-        let vars = &self.text_vars;
-        let resolver = |token: &mut String| match vars.get(token.as_str()) {
-            Some(value) => {
-                *token = value.clone();
-                true
-            }
-            None => false,
-        };
-        let mut depth = 0;
-        crate::font::strings::resolve_text_vars(text, Some(&resolver), &mut depth)
-    }
-
-    pub fn symbol_value(&self, symbol: &Symbol, sheet: usize) -> String {
+    /// `SCH_SYMBOL::GetValue( true, aPath, false )`.
+    pub fn symbol_value(&self, screen: usize, symbol: &Symbol, sheet: usize) -> String {
         let value = symbol.fields.iter().find(|f| f.id == FieldId::Value).map(|f| f.text.text.as_str()).unwrap_or("");
-        self.field_shown_text(value, sheet)
+        self.symbol_text(screen, symbol, value, sheet, 0)
     }
 
     pub fn is_global_power(lib: Option<&LibSymbol>) -> bool {

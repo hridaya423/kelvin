@@ -850,7 +850,7 @@ impl<'a> ConnectionGraph<'a> {
             let name = if lib_global {
                 let item = &self.table.items[pin];
                 let symbol = self.design.symbol(item.screen, item.index);
-                self.design.symbol_value(symbol, sheet)
+                self.design.symbol_value(item.screen, symbol, sheet)
             } else {
                 pin_data.shown_name.clone()
             };

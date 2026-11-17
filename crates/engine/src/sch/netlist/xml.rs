@@ -113,8 +113,8 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         self.n.design.lib_symbol(screen, symbol)
     }
 
-    fn shown(&self, text: &str, sheet: usize) -> String {
-        self.n.design.field_shown_text(text, sheet)
+    fn shown(&self, (screen, _, symbol): SymbolRef<'a>, text: &str, sheet: usize) -> String {
+        self.n.design.symbol_text(screen, symbol, text, sheet, 0)
     }
 
     fn field_text(symbol: &Symbol, id: FieldId) -> &str {
@@ -141,19 +141,19 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     }
                     let unit = d.unit_selection(s2.2, sheet);
                     let better = |current: &String| unit < min_unit || current.is_empty();
-                    let candidate = d.symbol_value(s2.2, other_sheet);
+                    let candidate = d.symbol_value(s2.0, s2.2, other_sheet);
                     if !candidate.is_empty() && better(&value) {
                         value = candidate;
                     }
-                    let candidate = self.shown(Self::field_text(s2.2, FieldId::Footprint), other_sheet);
+                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Footprint), other_sheet);
                     if !candidate.is_empty() && better(&footprint) {
                         footprint = candidate;
                     }
-                    let candidate = self.shown(Self::field_text(s2.2, FieldId::Datasheet), other_sheet);
+                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Datasheet), other_sheet);
                     if !candidate.is_empty() && better(&datasheet) {
                         datasheet = candidate;
                     }
-                    let candidate = self.shown(Self::field_text(s2.2, FieldId::Description), other_sheet);
+                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Description), other_sheet);
                     if !candidate.is_empty() && better(&description) {
                         description = candidate;
                     }
@@ -161,7 +161,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         let name = field.display_name();
                         let present = fields.iter().any(|(n, _)| *n == name);
                         if unit < min_unit || !present {
-                            set_field(&mut fields, name, self.shown(&field.text.text, sheet));
+                            set_field(&mut fields, name, self.shown(s2, &field.text.text, sheet));
                         }
                     }
                     min_unit = min_unit.min(unit);
@@ -169,12 +169,12 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             }
         } else {
             let symbol = s.2;
-            value = d.symbol_value(symbol, sheet);
-            footprint = self.shown(Self::field_text(symbol, FieldId::Footprint), sheet);
-            datasheet = self.shown(Self::field_text(symbol, FieldId::Datasheet), sheet);
-            description = self.shown(Self::field_text(symbol, FieldId::Description), sheet);
+            value = d.symbol_value(s.0, symbol, sheet);
+            footprint = self.shown(s, Self::field_text(symbol, FieldId::Footprint), sheet);
+            datasheet = self.shown(s, Self::field_text(symbol, FieldId::Datasheet), sheet);
+            description = self.shown(s, Self::field_text(symbol, FieldId::Description), sheet);
             for field in user_fields(symbol) {
-                set_field(&mut fields, field.display_name(), self.shown(&field.text.text, sheet));
+                set_field(&mut fields, field.display_name(), self.shown(s, &field.text.text, sheet));
             }
         }
         set_field(&mut fields, FieldId::Footprint.canonical_name(), footprint.clone());
@@ -234,15 +234,15 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     if symbol.lib_name.is_empty() { (lib_name, part_name) } else { (String::new(), symbol.sch_symbol_library_name()) };
                 let libsource = comp.add(XNode::new("libsource", ""));
                 libsource.attr("lib", &lib_name).attr("part", &part_name);
-                let lib_description = lib.and_then(|l| l.field(FieldId::Description)).map_or(String::new(), |f| self.shown(&f.text.text, sheet));
+                let lib_description = lib.and_then(|l| l.field(FieldId::Description)).map_or(String::new(), |f| d.field_shown_text(&f.text.text, sheet));
                 libsource.attr("description", &lib_description);
                 for field in symbol.fields.iter().filter(|f| !f.id.is_mandatory() && !f.private) {
                     comp.add(XNode::new("property", ""))
                         .attr("name", &field.canonical_name(FieldParent::Symbol))
-                        .attr("value", &self.shown(&field.text.text, sheet));
+                        .attr("value", &self.shown(s, &field.text.text, sheet));
                 }
                 for (name, value) in self.n.sheet_fields(sheet) {
-                    comp.add(XNode::new("property", "")).attr("name", &name).attr("value", &self.shown(&value, sheet));
+                    comp.add(XNode::new("property", "")).attr("name", &name).attr("value", &d.field_shown_text(&value, sheet));
                 }
                 let flags: [(&str, bool); 4] = [
                     ("exclude_from_bom", symbol.excluded_from_bom || d.excluded_from_bom(sheet)),
@@ -379,7 +379,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     if *field_value == base {
                         continue;
                     }
-                    let resolved = self.shown(field_value, sheet);
+                    let resolved = self.shown(s, field_value, sheet);
                     xfields
                         .get_or_insert_with(|| XNode::new("fields", ""))
                         .add(XNode::new("field", &unescape_string(&resolved)))
@@ -402,16 +402,17 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     /// `getComponentClassNamesForAllSymbolUnits`, for classes set on symbols.
     fn component_class_names(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<String> {
         let d = self.n.design;
-        let class_fields = |symbol: &Symbol, on_sheet: usize| -> Vec<String> {
-            symbol
+        let class_fields = |owner: SymbolRef<'a>, on_sheet: usize| -> Vec<String> {
+            owner
+                .2
                 .fields
                 .iter()
                 .filter(|f| f.canonical_name(FieldParent::Symbol) == "Component Class")
-                .map(|f| self.shown(&f.text.text, on_sheet))
+                .map(|f| self.shown(owner, &f.text.text, on_sheet))
                 .filter(|t| !t.is_empty())
                 .collect()
         };
-        let mut names: Vec<String> = class_fields(s.2, sheet);
+        let mut names: Vec<String> = class_fields(s, sheet);
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.reference(s, sheet);
             let primary = d.unit_selection(s.2, sheet);
@@ -420,7 +421,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     if !self.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
                         continue;
                     }
-                    names.extend(class_fields(s2.2, other_sheet));
+                    names.extend(class_fields(s2, other_sheet));
                 }
             }
         }
@@ -506,7 +507,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 .attr("name", &d.path_human_readable(sheet, false, false))
                 .attr("tstamps", &d.path_as_string(sheet));
             let tb = &screen.title_block;
-            let expand = |text: &str| d.field_shown_text(text, sheet);
+            let expand = |text: &str| d.project_text(text);
             let block = xsheet.add(XNode::new("title_block", ""));
             block.add(XNode::new("title", &expand(&tb.title)));
             block.add(XNode::new("company", &expand(&tb.company)));

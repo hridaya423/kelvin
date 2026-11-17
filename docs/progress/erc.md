@@ -35,6 +35,10 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 - `Erc::new` builds an `ERC_TESTER` (with the directive-label dangling fix-up); `ErcSettings::set_severity` sets one severity.
 - `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
 
+## Interface for later streams
+
+`sch::erc::run(&mut Netlist, &ErcSettings) -> Vec<Marker>` takes the loaded schematic with its connection graph and the settings, and returns every marker as a plain struct (`ErcItem` with code, message, main and auxiliary `ItemRef`, sheet; position; screen; excluded flag). `report::serialize(netlist, marker)` is the stable identifier (KiCad's `SerializeToString`: type, position, item uuids), the same key the exclusions use. A violation delta after a transaction is the set difference of these keys; `report::provider` gives the order and the dedup that the reports show.
+
 ## Remaining
 
 - `TestTextVars` for the text items inside library symbols (no oracle report needs it).

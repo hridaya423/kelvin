@@ -1,15 +1,14 @@
-// Port of KiCad 10.0.8 eeschema/schematic.cpp (ResolveTextVar), eeschema/sch_sheet.cpp (ResolveTextVar),
-// eeschema/sch_symbol.cpp (ResolveTextVar, GetRef, GetUnitSelection, SubReference) and eeschema/sch_field.cpp
-// (GetShownText): the text a sheet shows on one sheet path.
-
-use std::cell::Cell;
+// Port of KiCad 10.0.8 eeschema/schematic.cpp, eeschema/sch_sheet.cpp, eeschema/sch_label.cpp and
+// eeschema/sch_symbol.cpp (ResolveTextVar, GetRef, GetUnitSelection, SubReference), eeschema/sch_field.cpp and
+// eeschema/sch_text.cpp (GetShownText): the text a sheet shows on one sheet path.
 
 use kelvin_engine::drawing_sheet::{Clock, PageInfo, PageSizeType, ProjectVars, TitleBlock};
 use kelvin_engine::geom::V2;
 use kelvin_engine::sch::format::mils_to_iu;
-use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
+use kelvin_engine::font::strings::{expand_text_vars, unescape_string, ExpandFlags};
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::field::{Field, FieldId};
+use kelvin_engine::sch::label::{Label, LabelKind, LabelShape};
 use kelvin_engine::sch::hierarchy::{Schematic, SheetPath};
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::sch::sheet::Sheet;
@@ -134,13 +133,13 @@ impl<'a> SheetContext<'a> {
         self.project.text_var_resolver(token, &self.clock)
     }
 
-    /// `SCH_SHEET::ResolveTextVar` for the sheet that the path ends with, then the schematic.
-    fn resolve_sheet_var(&self, token: &mut String, depth: i32) -> bool {
-        if let Some(sheet) = self.sheet {
+    /// `SCH_SHEET::ResolveTextVar`: the fields of `sheet`, then the page.
+    fn resolve_sheet_var(&self, sheet: Option<&Sheet>, token: &mut String, depth: i32) -> bool {
+        if let Some(sheet) = sheet {
             for field in &sheet.fields {
-                let name = if field.id.is_mandatory() { field.canonical_name(kelvin_engine::sch::field::FieldParent::Sheet).to_uppercase() } else { field.name.clone() };
+                let name = if field.id.is_mandatory() { field.id.canonical_name().to_uppercase() } else { field.name.clone() };
                 if *token == name {
-                    *token = self.expand(&field.text.text, None, depth + 1);
+                    *token = self.field_text(field, Owner::Sheet(sheet), false, depth + 1);
                     return true;
                 }
             }
@@ -148,7 +147,27 @@ impl<'a> SheetContext<'a> {
         self.resolve_schematic_var(token)
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar`, the cases that need no simulator or connection graph.
+    /// `SCH_LABEL_BASE::ResolveTextVar`, the cases that need no simulator or connection graph, then the page.
+    fn resolve_label_var(&self, label: &Label, token: &mut String, depth: i32) -> bool {
+        let value = match token.as_str() {
+            "CONNECTION_TYPE" if matches!(label.kind, LabelKind::Global | LabelKind::Hierarchical) => Some(electrical_type_label(label.shape)),
+            "SHORT_NET_NAME" | "NET_NAME" | "NET_CLASS" => Some(String::new()),
+            _ => None,
+        };
+        if let Some(value) = value {
+            *token = value;
+            return true;
+        }
+        for field in &label.fields {
+            if *token == field.name {
+                *token = self.field_text(field, Owner::Label(label), false, depth + 1);
+                return true;
+            }
+        }
+        self.resolve_sheet_var(self.sheet, token, depth)
+    }
+
+    /// `SCH_SYMBOL::ResolveTextVar`, the cases that need no simulator or connection graph, then the page.
     fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
         for field in &symbol.fields {
             let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
@@ -160,7 +179,7 @@ impl<'a> SheetContext<'a> {
                 *token = if field.id == FieldId::Reference {
                     self.reference(symbol, lib, true)
                 } else {
-                    self.field_text(field, Some((symbol, lib)), false, depth + 1)
+                    self.field_text(field, Owner::Symbol(symbol, lib), false, depth + 1)
                 };
                 return true;
             }
@@ -169,10 +188,7 @@ impl<'a> SheetContext<'a> {
         let value = match token.as_str() {
             "SIM.DEVICE" | "SIM.TYPE" | "SIM.PINS" | "SIM.PARAMS" | "SIM.LIBRARY" | "SIM.NAME" => Some(String::new()),
             "FOOTPRINT_LIBRARY" => Some(footprint().split(':').next().unwrap_or("").to_string()),
-            "FOOTPRINT_NAME" => {
-                let parts: Vec<String> = footprint().split(':').map(str::to_string).collect();
-                Some(if parts.len() > 1 { parts[1].clone() } else { String::new() })
-            }
+            "FOOTPRINT_NAME" => Some(footprint().split(':').nth(1).unwrap_or("").to_string()),
             "UNIT" => Some(sub_reference(self.unit_selection(symbol))),
             "SHORT_REFERENCE" => Some(self.reference(symbol, lib, false)),
             "SYMBOL_LIBRARY" => Some(symbol.lib_id.lib_nickname.clone()),
@@ -187,20 +203,20 @@ impl<'a> SheetContext<'a> {
             *token = value;
             return true;
         }
-        self.resolve_sheet_var(token, depth)
+        self.resolve_sheet_var(self.sheet, token, depth)
     }
 
-    /// Text variable expansion for an item, with its parent symbol when it has one.
-    pub fn expand(&self, text: &str, symbol: Option<(&Symbol, Option<&LibSymbol>)>, depth: i32) -> String {
+    /// `SCH_ITEM::ResolveText`: text variable expansion for an item of this page.
+    pub fn expand(&self, text: &str, owner: Owner, depth: i32) -> String {
         if !text.contains("${") || depth > MAX_DEPTH {
             return text.to_string();
         }
-        let depth_cell = Cell::new(depth);
         let resolver = |token: &mut String| -> bool {
-            let depth = depth_cell.get();
-            match symbol {
-                Some((s, lib)) => self.resolve_symbol_var(s, lib, token, depth),
-                None => self.resolve_sheet_var(token, depth),
+            match owner {
+                Owner::Page => self.resolve_sheet_var(self.sheet, token, depth),
+                Owner::Symbol(symbol, lib) => self.resolve_symbol_var(symbol, lib, token, depth),
+                Owner::Sheet(sheet) => self.resolve_sheet_var(Some(sheet), token, depth),
+                Owner::Label(label) => self.resolve_label_var(label, token, depth),
             }
         };
         let expanded = expand_text_vars(text, Some(&resolver), ExpandFlags::default(), depth);
@@ -228,21 +244,27 @@ impl<'a> SheetContext<'a> {
     }
 
     /// `SCH_FIELD::GetShownText` on this sheet path.
-    pub fn field_text(&self, field: &Field, symbol: Option<(&Symbol, Option<&LibSymbol>)>, allow_extra_text: bool, depth: i32) -> String {
-        let mut text = kelvin_engine::font::strings::unescape_string(&field.text.text);
-        if let (Some((s, lib)), FieldId::Reference) = (symbol, field.id) {
-            text = self.reference(s, lib, true);
+    pub fn field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32) -> String {
+        let mut text = unescape_string(&field.text.text);
+        if let (Owner::Symbol(symbol, lib), FieldId::Reference) = (owner, field.id) {
+            text = self.reference(symbol, lib, true);
         }
         if field.show_name && allow_extra_text {
             text = format!("{}: {}", field.display_name(), text);
         }
         if text.contains("${") {
-            text = self.expand(&text, symbol, depth);
+            text = self.expand(&text, owner, depth);
         }
         if field.id == FieldId::SheetFilename && allow_extra_text && !field.show_name {
             text = format!("File: {text}");
         }
         text.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{")
+    }
+
+    /// `SCH_TEXT::GetShownText`.
+    pub fn text_shown(&self, text: &str, owner: Owner) -> String {
+        let shown = unescape_string(text);
+        if shown.contains("${") { self.expand(&shown, owner, 0) } else { shown }
     }
 
     pub fn items(&self) -> &'a [SchItem] {
@@ -269,4 +291,26 @@ pub fn letter_sub_reference(unit: i32, first_id: char) -> String {
         }
     }
     suffix
+}
+
+/// The item whose text is shown, for `ResolveTextVar`.
+#[derive(Clone, Copy)]
+pub enum Owner<'s> {
+    Page,
+    Symbol(&'s Symbol, Option<&'s LibSymbol>),
+    Sheet(&'s Sheet),
+    Label(&'s Label),
+}
+
+/// `getElectricalTypeLabel`.
+fn electrical_type_label(shape: LabelShape) -> String {
+    match shape {
+        LabelShape::Input => "Input",
+        LabelShape::Output => "Output",
+        LabelShape::Bidi => "Bidirectional",
+        LabelShape::TriState => "Tri-State",
+        LabelShape::Unspecified => "Passive",
+        _ => "???",
+    }
+    .to_string()
 }

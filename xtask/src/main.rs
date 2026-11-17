@@ -16,6 +16,7 @@ mod fab;
 mod sch;
 mod settings;
 mod pcb;
+mod properties;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -33,6 +34,8 @@ fn main() -> ExitCode {
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["settings"] => settings::corpus(),
+        ["properties-check"] => properties::check(),
+        ["properties-dump"] => properties::dump(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         _ => {

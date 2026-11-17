@@ -1,4 +1,6 @@
 pub mod attributes;
+pub mod bezier;
+pub mod fontconfig;
 pub mod geometry;
 pub mod glyph;
 pub mod layout;
@@ -9,6 +11,7 @@ pub mod stroke;
 pub mod text;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub use attributes::{HAlign, Metrics, TextAttributes, TextStyle, VAlign};
@@ -21,7 +24,7 @@ pub const KICAD_FONT_NAME: &str = "KiCad Font";
 
 type FontKey = (String, bool, bool);
 
-pub fn get_font(name: &str, bold: bool, italic: bool) -> Font {
+pub fn get_font(name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Font {
     if name.is_empty() || name.starts_with(KICAD_FONT_NAME) {
         return Font::Stroke(stroke::StrokeFont::default_font());
     }
@@ -29,7 +32,7 @@ pub fn get_font(name: &str, bold: bool, italic: bool) -> Font {
     let mut cache = CACHE.get_or_init(Default::default).lock().expect("font cache lock");
     cache
         .entry((name.to_string(), bold, italic))
-        .or_insert_with(|| match outline::OutlineFont::load(name, bold, italic) {
+        .or_insert_with(|| match outline::OutlineFont::load(name, bold, italic, embedded_files) {
             Some(font) => Font::Outline(Arc::new(font)),
             None => Font::Stroke(stroke::StrokeFont::default_font()),
         })

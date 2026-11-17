@@ -198,6 +198,17 @@ impl Font {
         glyphs
     }
 
+    pub fn get_lines_as_glyphs(&self, text: &str, position: V2, attrs: &TextAttributes, metrics: &Metrics) -> Vec<Glyph> {
+        let mut glyphs = Vec::new();
+        let (lines, positions, _) = self.get_line_positions(text, position, attrs, metrics);
+        let style = TextStyle(if attrs.italic { TextStyle::ITALIC } else { 0 });
+        let placement = Placement { size: attrs.size, angle: attrs.angle, mirror: attrs.mirrored, origin: position };
+        for (line, line_position) in lines.iter().zip(&positions) {
+            self.draw_markup(None, Some(&mut glyphs), line, *line_position, &placement, style, metrics);
+        }
+        glyphs
+    }
+
     pub fn string_boundary_limits(&self, text: &str, size: V2, thickness: i32, bold: bool, italic: bool, metrics: &Metrics) -> V2 {
         let mut bounding_box = Box2I::default();
         let mut style = TextStyle(0);

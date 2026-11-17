@@ -61,7 +61,7 @@ impl TextItem {
     }
 
     pub fn interline(&self, metrics: &Metrics) -> i32 {
-        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic);
+        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic, &[]);
         ki_round(font.interline(self.attributes.size.y as f64, metrics))
     }
 
@@ -73,7 +73,7 @@ impl TextItem {
         if attributes.multiline && !strings.is_empty() {
             text = if line >= 0 && (line as usize) < strings.len() { strings[line as usize].clone() } else { strings[0].clone() };
         }
-        let font = get_font(&attributes.font_name, attributes.bold, attributes.italic);
+        let font = get_font(&attributes.font_name, attributes.bold, attributes.italic, &[]);
         let font_size = attributes.size;
         let extents = font.string_boundary_limits(&text, font_size, thickness, attributes.bold, attributes.italic, metrics);
         let mut overbar_offset = 0;
@@ -148,7 +148,7 @@ impl TextItem {
     }
 
     pub fn effective_text_shape(&self, bounding_box: Option<(Box2I, super::geometry::Angle)>, metrics: &Metrics) -> Vec<Glyph> {
-        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic);
+        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic, &[]);
         let mut draw_pos = self.draw_pos;
         let mut attributes = self.attributes.clone();
         match bounding_box {
@@ -160,17 +160,24 @@ impl TextItem {
             }
             _ => attributes.angle = self.attributes.angle,
         }
+        if font.is_outline() && bounding_box.is_none_or(|(bbox, _)| bbox.width == 0) {
+            return font.get_lines_as_glyphs(&self.shown_text, draw_pos, &attributes, metrics);
+        }
         font.draw(&self.shown_text, draw_pos, V2::ZERO, &attributes, metrics)
     }
+
     pub fn plot_glyphs(&self, default_pen_width: i32, offset: V2, metrics: &Metrics) -> Vec<Glyph> {
         if self.shown_text.is_empty() {
             return Vec::new();
         }
-        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic);
+        let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic, &[]);
         let mut attributes = self.attributes.clone();
         attributes.stroke_width = self.effective_pen_width(default_pen_width);
         attributes.angle = self.attributes.angle.normalized();
         attributes.multiline = false;
+        if font.is_outline() {
+            return font.get_lines_as_glyphs(&self.shown_text, self.draw_pos, &attributes, metrics);
+        }
         let mut item = self.clone();
         item.attributes = attributes.clone();
         if !self.attributes.multiline {

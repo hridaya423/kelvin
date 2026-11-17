@@ -83,7 +83,7 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
 
 pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
     let source = match fs::read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Ok(bytes) => String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
         Err(e) => return Outcome::Error(e.to_string()),
     };
     let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");

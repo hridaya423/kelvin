@@ -214,7 +214,7 @@ impl PcbIoEagle {
         shape.base.poly = vec![vec![closed_chain(&[p(r.x1, r.y1), p(r.x2, r.y1), p(r.x2, r.y2), p(r.x1, r.y2)])]];
         if let Some(rot) = r.rot {
             let centre = shape.base.bounding_box(ARC_HIGH_DEF).centre();
-            shape.base.rotate(centre, EdaAngle(rot.degrees));
+            shape.base.rotate(centre, EdaAngle(rot.degrees), ARC_HIGH_DEF);
         }
         place_in_footprint(&mut shape, footprint);
         footprint.drawings.push(Drawing::Shape(shape));
@@ -416,6 +416,6 @@ fn closed_chain(points: &[V2]) -> LineChain {
 
 /// `Rotate( { 0, 0 }, aFootprint->GetOrientation() )` and `Move( aFootprint->GetPosition() )`.
 fn place_in_footprint(shape: &mut Shape, footprint: &Footprint) {
-    shape.base.rotate(V2::default(), footprint.orient);
+    shape.base.rotate(V2::default(), footprint.orient, ARC_HIGH_DEF);
     shape.base.move_by(footprint.pos);
 }

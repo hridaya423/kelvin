@@ -8,6 +8,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::{flip_footprint, flip_layer};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::shape::ARC_HIGH_DEF;
 use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::ki_round;
@@ -382,7 +383,7 @@ fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) {
     }
     for drawing in &mut footprint.drawings {
         match drawing {
-            Drawing::Shape(shape) => shape.base.rotate(centre, change),
+            Drawing::Shape(shape) => shape.base.rotate(centre, change, ARC_HIGH_DEF),
             Drawing::Text(text) => text.rotate(centre, change),
             _ => {}
         }

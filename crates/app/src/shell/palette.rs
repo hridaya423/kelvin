@@ -554,6 +554,11 @@ pub fn view(s: &State, window_h: f32) -> El {
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
             tx.instant();
+            if let Some(editor) = s.palette.hotkeys.as_mut().filter(|e| e.conflict.is_some() || e.capture.is_some()) {
+                editor.reject_conflict();
+                editor.capture = None;
+                return;
+            }
             if s.palette.hotkeys.take().is_some() || s.palette.form.take().is_none() {
                 s.ui.palette_open = false;
             }

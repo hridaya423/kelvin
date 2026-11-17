@@ -46,16 +46,19 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
     files.sort();
     let (mut parsed, mut skipped, mut with_messages, mut panics, mut items) = (0, 0, 0, 0, 0usize);
     let started = Instant::now();
+    let mut parse_time = Duration::ZERO;
     for path in &files {
         let Ok(bytes) = fs::read(path) else { continue };
         if !is_fab_file(path, &bytes) {
             skipped += 1;
             continue;
         }
+        let parse_started = Instant::now();
         let outcome = std::panic::catch_unwind(|| match gerber::detect_file(path, &bytes) {
             gerber::FileKind::Excellon => gerber::read_excellon(&bytes, gerber::ExcellonDefaults::default()),
             gerber::FileKind::Gerber => gerber::read_gerber(&bytes),
         });
+        parse_time += parse_started.elapsed();
         match outcome {
             Ok(image) => {
                 parsed += 1;
@@ -74,7 +77,7 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
             }
         }
     }
-    println!("files parsed {parsed}, skipped (not Gerber or Excellon) {skipped}, with messages {with_messages}, panics {panics}, items {items}, {:.2} s", started.elapsed().as_secs_f64());
+    println!("files parsed {parsed}, skipped (not Gerber or Excellon) {skipped}, with messages {with_messages}, panics {panics}, items {items}, total {:.2} s, parsing only {:.2} s", started.elapsed().as_secs_f64(), parse_time.as_secs_f64());
     if panics == 0 && with_messages == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

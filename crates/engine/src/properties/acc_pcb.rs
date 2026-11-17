@@ -2,6 +2,7 @@
 
 use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
 use crate::pcb::layer::F_CU;
+use crate::pcb::dimension::{ArrowDirection, DimUnits, Dimension, DimensionKind};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape};
 use crate::pcb::trigo::EdaAngle;
@@ -19,6 +20,10 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
         "PCB_TARGET" => target(name),
         "PCB_POINT" => point(name),
         "PCB_BARCODE" => barcode(name),
+        "PCB_DIMENSION_BASE" => dimension_base(name),
+        "PCB_DIM_ALIGNED" => dimension_extra(name),
+        "PCB_DIM_LEADER" => dimension_extra(name),
+        "PCB_DIM_RADIAL" => dimension_extra(name),
         _ => None,
     }
 }
@@ -299,8 +304,8 @@ fn zone(name: &str) -> Option<Accessor> {
             zone_mut(i).min_island_area = long(v);
             Ok(())
         }),
-        "Clearance" => read_write(|_, i| Ok(Value::Int(zone_of(i).clearance)), |i, v| {
-            zone_mut(i).clearance = int(v);
+        "Clearance" => read_write(|_, i| Ok(Value::OptInt(Some(zone_of(i).clearance))), |i, v| {
+            zone_mut(i).clearance = opt_int(v).unwrap_or(0);
             Ok(())
         }),
         "Minimum Width" => read_write(|_, i| Ok(Value::Int(zone_of(i).min_thickness)), |i, v| {
@@ -452,6 +457,168 @@ fn barcode(name: &str) -> Option<Accessor> {
             barcode_mut(i).margin.y = int(v);
             Ok(())
         }),
+        _ => None,
+    }
+}
+
+fn dim_of<'a>(item: &'a ItemRef) -> &'a Dimension {
+    match item {
+        ItemRef::Dimension(d) => d,
+        _ => wrong_item(),
+    }
+}
+
+fn dim_mut<'a>(item: &'a mut ItemMut) -> &'a mut Dimension {
+    match item {
+        ItemMut::Dimension(d) => d,
+        _ => wrong_item(),
+    }
+}
+
+fn dimension_base(name: &str) -> Option<Accessor> {
+    match name {
+        "Prefix" => read_write(|_, i| Ok(Value::Str(dim_of(i).prefix.clone())), |i, v| {
+            dim_mut(i).prefix = string(v);
+            Ok(())
+        }),
+        "Suffix" => read_write(|_, i| Ok(Value::Str(dim_of(i).suffix.clone())), |i, v| {
+            dim_mut(i).suffix = string(v);
+            Ok(())
+        }),
+        "Override Text" | "Text" => partial(
+            |_, i| Ok(Value::Str(dim_of(i).override_text.clone().unwrap_or_default())),
+            |i, v| {
+                let text = string(v);
+                dim_mut(i).override_text = if text.is_empty() { None } else { Some(text) };
+                Ok(())
+            },
+            "PCB_DIMENSION_BASE::ChangeOverrideText updates the measured text after the change",
+        ),
+        "Units" => partial(
+            |_, i| {
+                let d = dim_of(i);
+                Ok(Value::Enum(if d.auto_units {
+                    3
+                } else {
+                    match d.units {
+                        DimUnits::Inch => 0,
+                        DimUnits::Mils => 1,
+                        DimUnits::Mm => 2,
+                    }
+                }))
+            },
+            |i, v| {
+                let d = dim_mut(i);
+                match int(v) {
+                    0 => (d.units, d.auto_units) = (DimUnits::Inch, false),
+                    1 => (d.units, d.auto_units) = (DimUnits::Mils, false),
+                    2 => (d.units, d.auto_units) = (DimUnits::Mm, false),
+                    _ => d.auto_units = true,
+                }
+                Ok(())
+            },
+            "PCB_DIMENSION_BASE::ChangeUnitsMode updates the measured text after the change",
+        ),
+        "Units Format" => read_write(|_, i| Ok(Value::Enum(dim_of(i).units_format)), |i, v| {
+            dim_mut(i).units_format = int(v);
+            Ok(())
+        }),
+        "Precision" => read_write(|_, i| Ok(Value::Enum(dim_of(i).precision)), |i, v| {
+            dim_mut(i).precision = int(v);
+            Ok(())
+        }),
+        "Suppress Trailing Zeroes" => read_write(|_, i| Ok(Value::Bool(dim_of(i).suppress_zeroes)), |i, v| {
+            dim_mut(i).suppress_zeroes = boolean(v);
+            Ok(())
+        }),
+        "Arrow Direction" => read_write(
+            |_, i| Ok(Value::Enum(match dim_of(i).arrow_direction {
+                ArrowDirection::Inward => 0,
+                ArrowDirection::Outward => 1,
+            })),
+            |i, v| {
+                dim_mut(i).arrow_direction = if int(v) == 0 { ArrowDirection::Inward } else { ArrowDirection::Outward };
+                Ok(())
+            },
+        ),
+        "Line Thickness" => read_write(|_, i| Ok(Value::Int(dim_of(i).line_thickness)), |i, v| {
+            dim_mut(i).line_thickness = int(v);
+            Ok(())
+        }),
+        "Arrow Length" => read_write(|_, i| Ok(Value::Int(dim_of(i).arrow_length)), |i, v| {
+            dim_mut(i).arrow_length = int(v);
+            Ok(())
+        }),
+        "Extension Line Offset" => read_write(|_, i| Ok(Value::Int(dim_of(i).extension_offset)), |i, v| {
+            dim_mut(i).extension_offset = int(v);
+            Ok(())
+        }),
+        "Text Position" => read_write(|_, i| Ok(Value::Enum(dim_of(i).text_position)), |i, v| {
+            dim_mut(i).text_position = int(v);
+            Ok(())
+        }),
+        "Keep Aligned with Dimension" => read_write(|_, i| Ok(Value::Bool(dim_of(i).keep_text_aligned)), |i, v| {
+            dim_mut(i).keep_text_aligned = boolean(v);
+            Ok(())
+        }),
+        "Orientation" => read_write(|_, i| Ok(Value::Double(dim_of(i).text.base.angle.degrees())), |i, v| {
+            dim_mut(i).text.base.angle = EdaAngle(double(v));
+            Ok(())
+        }),
+        _ => None,
+    }
+}
+
+fn dimension_extra(name: &str) -> Option<Accessor> {
+    match name {
+        "Crossbar Height" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } => Ok(Value::Int(*height)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } = &mut dim_mut(i).kind {
+                    *height = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Extension Line Overshoot" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Aligned { extension_height, .. } | DimensionKind::Orthogonal { extension_height, .. } => Ok(Value::Int(*extension_height)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Aligned { extension_height, .. } | DimensionKind::Orthogonal { extension_height, .. } = &mut dim_mut(i).kind {
+                    *extension_height = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Text Frame" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Leader { text_border } => Ok(Value::Enum(*text_border)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Leader { text_border } = &mut dim_mut(i).kind {
+                    *text_border = int(v);
+                }
+                Ok(())
+            },
+        ),
+        "Leader Length" => read_write(
+            |_, i| match &dim_of(i).kind {
+                DimensionKind::Radial { leader_length } => Ok(Value::Int(*leader_length)),
+                _ => wrong_item(),
+            },
+            |i, v| {
+                if let DimensionKind::Radial { leader_length } = &mut dim_mut(i).kind {
+                    *leader_length = int(v);
+                }
+                Ok(())
+            },
+        ),
         _ => None,
     }
 }

@@ -87,103 +87,103 @@ pub static PCB_DIM_RADIAL: Class = Class {
     write_overrides: &[],
 };
 
-fn is_leader(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_leader(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::Dimension(d) if matches!(d.kind, crate::pcb::dimension::DimensionKind::Leader { .. }))
 }
 
-fn is_multi_arrow_direction(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_multi_arrow_direction(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::Dimension(d) if matches!(d.kind, crate::pcb::dimension::DimensionKind::Aligned { .. }))
 }
 
-fn is_not_center(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_not_center(_: &Cx, item: &ItemRef) -> bool {
+    !matches!(item, ItemRef::Dimension(d) if matches!(d.kind, crate::pcb::dimension::DimensionKind::Center))
 }
 
-fn is_not_leader(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_not_leader(_: &Cx, item: &ItemRef) -> bool {
+    !matches!(item, ItemRef::Dimension(d) if matches!(d.kind, crate::pcb::dimension::DimensionKind::Leader { .. }))
 }
 
-fn is_text_orientation_writeable(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+fn is_text_orientation_writeable(_: &Cx, item: &ItemRef) -> bool {
+    matches!(item, ItemRef::Dimension(d) if !d.keep_text_aligned)
 }
 
 fn pcb_dim_aligned_hyperlink_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_aligned_knockout_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_aligned_text_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_aligned_vertical_justification_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_center_hyperlink_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_center_knockout_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_center_text_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_center_vertical_justification_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_leader_hyperlink_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_leader_knockout_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_leader_text_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_leader_vertical_justification_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_orthogonal_hyperlink_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_orthogonal_knockout_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_orthogonal_text_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_orthogonal_vertical_justification_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_radial_hyperlink_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_radial_knockout_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_radial_text_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 
 fn pcb_dim_radial_vertical_justification_avail(_: &Cx, _: &ItemRef) -> bool {
-    pending()
+    false
 }
 

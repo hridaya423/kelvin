@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -86,7 +87,12 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
         let kind = item.kind();
         for listed in properties::available(cx, &item.as_ref()) {
             let prop = listed.prop;
-            let value = match properties::get(cx, &item.as_ref(), prop.name) {
+            let read = catch_unwind(AssertUnwindSafe(|| properties::get(cx, &item.as_ref(), prop.name)));
+            let Ok(read) = read else {
+                tally.set_errors.push(format!("{} {kind:?} {}: get: panic", subject.name, prop.name));
+                continue;
+            };
+            let value = match read {
                 Ok(value) => {
                     tally.read += 1;
                     value
@@ -108,7 +114,12 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                 tally.partial_skipped += 1;
                 continue;
             }
-            match properties::set(cx, &mut item, prop.name, value.clone()) {
+            let written = catch_unwind(AssertUnwindSafe(|| properties::set(cx, &mut item, prop.name, value.clone())));
+            let Ok(written) = written else {
+                tally.set_errors.push(format!("{} {kind:?} {}: set: panic", subject.name, prop.name));
+                continue;
+            };
+            match written {
                 Ok(()) => {
                     tally.set += 1;
                     *touched.entry((listed.owner.name.to_string(), prop.name.to_string())).or_default() += 1;

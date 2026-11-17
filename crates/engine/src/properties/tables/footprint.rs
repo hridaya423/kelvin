@@ -7,7 +7,7 @@ pub static FOOTPRINT: Class = Class {
     name: "FOOTPRINT",
     bases: &["BOARD_ITEM", "BOARD_ITEM_CONTAINER"],
     props: &[
-        Property { name: "Layer", kind: K::Enum(Choices::AllLayers), ..D },
+        Property { name: "Layer", kind: K::Enum(Choices::FootprintLayers), avail: Some(is_not_footprint_holder), ..D },
         Property { name: "Orientation", kind: K::Double, display: Display::Degree, avail: Some(is_not_footprint_holder), ..D },
         Property { name: "Reference", group: "Fields", kind: K::Str, ..D },
         Property { name: "Library Link", group: "Footprint Properties", kind: K::Str, read_only: true, ..D },

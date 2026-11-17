@@ -37,6 +37,18 @@ pub mod board_item {
     }
 }
 
+pub mod board_connected_item {
+    use super::*;
+
+    pub fn supports_teardrops(cx: &Cx, item: &ItemRef) -> bool {
+        cx.has_board && !cx.legacy_teardrops && matches!(item, ItemRef::Pad(_) | ItemRef::Via(_))
+    }
+
+    pub fn supports_teardrop_prefer_zone_setting(cx: &Cx, item: &ItemRef) -> bool {
+        cx.has_board && !cx.legacy_teardrops && matches!(item, ItemRef::Pad(_))
+    }
+}
+
 pub mod eda_text {
     use super::*;
 

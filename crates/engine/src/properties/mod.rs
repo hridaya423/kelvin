@@ -176,3 +176,6 @@ pub fn incomplete() -> Vec<(&'static str, &'static str, &'static str)> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

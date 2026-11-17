@@ -191,3 +191,6 @@ fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         "item": item,
     }))
 }
+
+#[cfg(test)]
+mod tests;

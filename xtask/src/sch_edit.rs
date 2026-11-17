@@ -391,6 +391,7 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
 const ORACLE_PROJECTS: usize = 30;
 const MAX_BATCHES: usize = 6;
 const TIE: &str = "R-tree tie";
+const SAVED: &str = "netlist port: the same from the saved files";
 
 /// A corpus project that the oracle edits in private copies.
 struct OracleProject {
@@ -410,14 +411,15 @@ struct Sequence {
     difference: Option<String>,
 }
 
-/// `cargo xtask sch-edit-oracle [seed] [count]`: `count` random command sequences on private copies of 30 corpus
-/// projects. After each sequence, `kicad-cli sch upgrade --force` must write each saved file as the port predicts the
-/// upgrade writes it, and `kicad-cli sch export netlist` on the saved project must equal the port's netlist of the
-/// schematic in memory.
+/// `cargo xtask sch-edit-oracle [seed] [count] [first]`: `count` random command sequences from index `first` on
+/// private copies of 30 corpus projects. After each sequence, `kicad-cli sch upgrade --force` must write each saved
+/// file as the port predicts the upgrade writes it, and `kicad-cli sch export netlist` on the saved project must equal
+/// the port's netlist of the schematic in memory.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let seed = args.first().and_then(|text| text.parse().ok()).unwrap_or(1);
     let count = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(100);
-    match run_oracle(seed, count) {
+    let first = args.get(2).and_then(|text| text.parse().ok()).unwrap_or(0);
+    match run_oracle(seed, first, count) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -431,14 +433,16 @@ fn sequence_rng(seed: u64, index: usize) -> Rng {
     Rng::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (index as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9))
 }
 
-fn run_oracle(seed: u64, count: usize) -> Result<bool, String> {
+fn run_oracle(seed: u64, start: usize, count: usize) -> Result<bool, String> {
     let root = work_root().join("oracle");
     let projects = oracle_projects(&root)?;
     println!("projects: {}", projects.len());
-    let (mut equal, mut different, mut tied, mut rejected) = (0, 0, 0, 0);
+    let (mut equal, mut different, mut tied, mut saved, mut rejected) = (0, 0, 0, 0, 0);
     let tie_prefix = format!("netlist ({TIE}");
+    let saved_prefix = format!("netlist ({SAVED}");
+    let in_netlist_port = |difference: &str| difference.starts_with(&tie_prefix) || difference.starts_with(&saved_prefix);
     let mut first: Option<(usize, String)> = None;
-    for index in 0..count {
+    for index in start..start + count {
         let project = &projects[index % projects.len()];
         let dir = root.join(format!("{seed}-{index}"));
         let mut rng = sequence_rng(seed, index);
@@ -452,21 +456,22 @@ fn run_oracle(seed: u64, count: usize) -> Result<bool, String> {
             }
             Some(difference) => {
                 different += 1;
-                let tie = difference.starts_with(&tie_prefix);
-                tied += usize::from(tie);
+                tied += usize::from(difference.starts_with(&tie_prefix));
+                saved += usize::from(difference.starts_with(&saved_prefix));
                 println!("different {seed}-{index} {}: {difference}", project.name);
                 for batch in &sequence.batches {
                     println!("  {batch}");
                 }
                 match &first {
-                    Some((_, found)) if tie || !found.starts_with(&tie_prefix) => {}
+                    Some((_, found)) if in_netlist_port(&difference) || !in_netlist_port(found.as_str()) => {}
                     _ => first = Some((index, difference)),
                 }
             }
         }
     }
     println!(
-        "sequences: {count}, equal: {equal}, different: {different} ({tied} of them only in an R-tree tie), rejected batches: {rejected}"
+        "sequences: {count}, equal: {equal}, different: {different} ({tied} of them only in an R-tree tie, {saved} the same in the port's \
+         netlist of the saved files), rejected batches: {rejected}"
     );
     if let Some((index, difference)) = first {
         let project = &projects[index % projects.len()];
@@ -682,7 +687,8 @@ fn tie_order(ours: &str, theirs: &str) -> Option<&'static str> {
 }
 
 /// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file. A
-/// netlist difference in a tie of R-tree order is returned only when the upgraded files are equal.
+/// netlist difference in a tie of R-tree order, or one that the port's netlist of the saved files repeats, is returned
+/// only when the upgraded files are equal.
 fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> Result<Option<String>, String> {
     let written = engine.save().map_err(|error| error.to_string())?;
     let schematic = engine.design().schematic();
@@ -700,7 +706,13 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
         fs::write(dir.join("kelvin.net"), &port).map_err(|error| error.to_string())?;
         match tie_order(&ours, &theirs) {
             Some(class) => tie = Some(format!("netlist ({TIE}: {class}): {difference}")),
-            None => return Ok(Some(format!("netlist: {difference}"))),
+            None => {
+                let saved = sch::netlist::export_file(Path::new(&root), SchNetlistFormat::KicadSexpr)?;
+                if normalize(&saved, dir) != ours {
+                    return Ok(Some(format!("netlist: {difference}")));
+                }
+                tie = Some(format!("netlist ({SAVED}): {difference}"));
+            }
         }
     }
     let mut expected = Vec::new();

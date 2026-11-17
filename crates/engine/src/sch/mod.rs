@@ -5,6 +5,7 @@ use std::fmt;
 use crate::sexpr;
 
 pub mod annotate;
+pub mod autoplace_fields;
 pub mod bounding_box;
 pub mod common;
 pub mod connectivity;

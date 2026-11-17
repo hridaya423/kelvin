@@ -11,9 +11,10 @@ use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_180, EdaAngle};
 use crate::geom::trigo::{get_rotated, rotate_point_around};
 use crate::geom::util::ki_round;
-use crate::geom::{V2, V2D, V2L};
+use crate::geom::{V2, V2L};
 
 use super::common::{EdaText, FillType, HAlign, VAlign, unescape_string};
+use super::connectivity::items::transform_coordinate;
 use super::field::{Field, FieldId};
 use super::format::mils_to_iu;
 use super::items::{Bitmap, BusEntry, Junction, Line, LineLayer, NoConnect, Table};
@@ -26,7 +27,6 @@ use super::text::TextBox;
 
 const DANGLING_SYMBOL_SIZE: f64 = 12.0;
 const TARGET_PIN_RADIUS: f64 = 15.0;
-const PIN_TEXT_MARGIN: f64 = 4.0;
 const JUNCTION_SIZE_MULT: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 
 /// The `SCHEMATIC_SETTINGS` that the boxes read, with the default net class wire and bus widths.
@@ -146,7 +146,7 @@ pub fn text_bbox(text: &EdaText, shown: &str) -> Box2I {
 
 /// `EDA_SHAPE::buildBezierToSegmentsPointsList`.
 pub fn bezier_points(shape: &Shape, max_error: i32) -> Vec<V2> {
-    let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end].map(|p| V2D::new(p.x as f64, p.y as f64)).to_vec();
+    let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end].map(|p| font::V2D::new(p.x as f64, p.y as f64)).to_vec();
     font::bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
 }
 
@@ -223,7 +223,7 @@ pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> Pi
         PinOrientation::Left => V2::new(-1, 0),
         PinOrientation::Right => V2::new(1, 0),
     };
-    let end = transform.transform_coordinate(end);
+    let end = transform_coordinate(transform,end);
     if end.x == 0 {
         if end.y > 0 { PinOrientation::Down } else { PinOrientation::Up }
     } else if end.x < 0 {
@@ -423,7 +423,7 @@ fn dummy_body_bbox(max_error: i32) -> Box2I {
 
 /// `TRANSFORM::TransformCoordinate` of a box, then `Normalize`.
 fn transform_box(transform: &Transform, bbox: Box2I) -> Box2I {
-    corners(transform.transform_coordinate(bbox.origin()), transform.transform_coordinate(bbox.end()))
+    corners(transform_coordinate(transform,bbox.origin()), transform_coordinate(transform,bbox.end()))
 }
 
 /// `SCH_SYMBOL::doGetBoundingBox( aIncludePins, false )`. `lib` is `m_part`, `None` when the library symbol is missing.
@@ -448,12 +448,12 @@ fn inverse(t: &Transform) -> Transform {
 
 /// `SCH_FIELD::GetTextPos` of a symbol field: the file holds the drawn position, and KiCad keeps it untransformed.
 pub fn field_text_pos(symbol: &Symbol, drawn: V2) -> V2 {
-    inverse(&symbol.transform).transform_coordinate(drawn - symbol.position) + symbol.position
+    transform_coordinate(&inverse(&symbol.transform), drawn - symbol.position) + symbol.position
 }
 
 /// `SCH_FIELD::SetPosition` of a symbol field: the drawn position of an untransformed one.
 pub fn field_drawn_pos(symbol: &Symbol, text_pos: V2) -> V2 {
-    symbol.transform.transform_coordinate(text_pos - symbol.position) + symbol.position
+    transform_coordinate(&symbol.transform, text_pos - symbol.position) + symbol.position
 }
 
 /// `SCH_FIELD::GetShownText( aPath, true )` from the field's resolved text: the name when it is shown, and the
@@ -481,7 +481,7 @@ pub fn field_bbox(field: &Field, shown: &str, text_pos: V2, origin: V2, transfor
     let mut end = bbox.end() - origin;
     rotate_point_around(&mut begin, pos, angle);
     rotate_point_around(&mut end, pos, angle);
-    corners(transform.transform_coordinate(begin) + origin, transform.transform_coordinate(end) + origin)
+    corners(transform_coordinate(transform,begin) + origin, transform_coordinate(transform,end) + origin)
 }
 
 /// `SCH_FIELD::GetBoundingBox` of a field of a symbol.

@@ -6,8 +6,8 @@ use super::super::Engine;
 
 const WIRE: &str = "cccccccc-0000-4000-8000-000000000001";
 
-fn engine() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-grid-{}", std::process::id()));
+fn engine(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-grid-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file: PathBuf = dir.join("t.kicad_sch");
     std::fs::write(
@@ -28,7 +28,7 @@ fn snap(engine: &Engine, at: [i64; 2], grid: &str, snap_to_grid: bool) -> Value 
 
 #[test]
 fn grid_point_wins_with_grid_snapping() {
-    let engine = engine();
+    let engine = engine("grid");
     let snapped = snap(&engine, [100_000, 30_000], "connectable", true);
     assert_eq!(snapped, json!({ "at": [0, 0], "grid": 1_270_000, "snapped_to": "grid", "item": null }));
     let snapped = snap(&engine, [100_000, 30_000], "text", true);
@@ -38,7 +38,7 @@ fn grid_point_wins_with_grid_snapping() {
 
 #[test]
 fn wire_anchor_wins_without_grid_snapping() {
-    let engine = engine();
+    let engine = engine("anchor");
     let snapped = snap(&engine, [100_000, 30_000], "wires", false);
     assert_eq!(snapped, json!({ "at": [100_000, 0], "grid": 1_270_000, "snapped_to": "anchor", "item": WIRE }));
     let past_the_end = snap(&engine, [12_730_000, 20_000], "connectable", false);
@@ -47,7 +47,7 @@ fn wire_anchor_wins_without_grid_snapping() {
 
 #[test]
 fn graphics_and_far_points_keep_the_point() {
-    let engine = engine();
+    let engine = engine("none");
     let graphics = snap(&engine, [100_000, 30_000], "graphics", false);
     assert_eq!(graphics, json!({ "at": [100_000, 30_000], "grid": 1_270_000, "snapped_to": "none", "item": null }));
     let far = snap(&engine, [5_000_000, 5_000_000], "connectable", false);

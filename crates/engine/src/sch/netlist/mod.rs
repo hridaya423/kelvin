@@ -9,10 +9,10 @@ use std::path::Path;
 
 use crate::jobs::SchNetlistFormat;
 use crate::project::library_table::{LibraryTable, LibraryTableType};
-use crate::project::project_file::NetSettings;
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::connectivity::items::build_items;
+use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
 use crate::sch::symbol::Variant;
@@ -29,7 +29,7 @@ pub struct Netlist<'a> {
     pub graph: ConnectionGraph<'a>,
     pub date: String,
     lib_table: Option<LibraryTable>,
-    net_settings: NetSettings,
+    net_classes: NetClasses,
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
@@ -57,7 +57,8 @@ impl<'a> Netlist<'a> {
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded));
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_settings }
+        let net_classes = NetClasses::new(&net_settings, label_assignments(&graph));
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes }
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
@@ -65,6 +66,11 @@ impl<'a> Netlist<'a> {
             SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()),
             other => Err(format!("the {other:?} netlist format is not ported yet")),
         }
+    }
+
+    /// `SCHEMATIC::Hierarchy()`: the sheet indices in the order the exporters visit them.
+    pub fn hierarchy(&self) -> impl Iterator<Item = usize> + '_ {
+        self.loaded.hierarchy.iter().copied()
     }
 
     /// `SCHEMATIC::GetFileName`: the file of the first top-level sheet.
@@ -77,7 +83,9 @@ impl<'a> Netlist<'a> {
         self.loaded.schematic.screens[screen].file.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
     }
 
-    /// The canonical name and text of each field of the last sheet of a path. A top-level sheet has its name and file.
+    /// The canonical name and text of each field of the last sheet of a path. A top-level sheet has its name and its
+    /// file name relative to the project, which stays absolute without a project because `kicad-cli` then relates it
+    /// to a working directory on another drive. `SCH_SHEET::SetFileName` writes it with forward slashes.
     pub fn sheet_fields(&self, sheet: usize) -> Vec<(String, String)> {
         let d = self.design;
         match d.last_sheet(sheet) {
@@ -85,7 +93,12 @@ impl<'a> Netlist<'a> {
             None => {
                 let info = &d.sheets[sheet];
                 let name = d.top_names.get(info.top).cloned().unwrap_or_default();
-                vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), self.screen_file_name(info.screen))]
+                let file = &self.loaded.schematic.screens[info.screen].file;
+                let file = match self.loaded.project {
+                    Some(_) => file.strip_prefix(&self.loaded.project_dir).unwrap_or(file),
+                    None => file,
+                };
+                vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), file.to_string_lossy().replace('\\', "/"))]
             }
         }
     }
@@ -144,9 +157,7 @@ impl<'a> Netlist<'a> {
 
     /// `NET_SETTINGS::GetEffectiveNetClass( aNetName )->GetName()`.
     pub fn net_class(&self, net_name: &str) -> String {
-        let _ = &self.net_settings;
-        let _ = net_name;
-        "Default".to_string()
+        self.net_classes.effective_name(net_name)
     }
 }
 

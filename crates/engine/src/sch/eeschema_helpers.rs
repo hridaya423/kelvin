@@ -1,14 +1,17 @@
 // Port of KiCad 10.0.8 eeschema/eeschema_helpers.cpp (LoadSchematic), with the load fix-ups it calls from
-// eeschema/sch_sheet_path.cpp (UpdateSymbolInstanceData, CheckForMissingSymbolInstances) and eeschema/sch_screen.cpp
-// (FixLegacyPowerSymbolMismatches).
+// eeschema/sch_sheet_path.cpp (UpdateSymbolInstanceData, CheckForMissingSymbolInstances, SetInitialPageNumbers,
+// RepairPageNumbers) and eeschema/sch_screen.cpp (FixLegacyPowerSymbolMismatches).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
 use crate::project::project_file::ProjectFile;
 
 use super::field::FieldId;
-use super::hierarchy::{LoadError, Schematic, TopLevelSheetInfo, load_top_level_sheets, project_top_level_sheets};
+use super::hierarchy::{
+    LoadError, Schematic, SheetPath, TopLevelSheetInfo, compare_page_num, load_top_level_sheets, project_top_level_sheets,
+};
 use super::lib_symbol::{LibItem, PinType, PowerKind};
 use super::screen::{LegacySymbolInstance, SchItem};
 use super::symbol::SymbolInstance;
@@ -18,6 +21,9 @@ pub struct LoadedSchematic {
     pub schematic: Schematic,
     /// The name of each top-level sheet.
     pub top_names: Vec<String>,
+    /// `SCHEMATIC::Hierarchy()` after the page numbers are repaired, as indices into `schematic.hierarchy`, which keeps
+    /// the order the connection graph runs in.
+    pub hierarchy: Vec<usize>,
     pub project: Option<ProjectFile>,
     pub project_dir: PathBuf,
 }
@@ -30,8 +36,9 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let project_name = if project.is_some() { stem(&pro) } else { String::new() };
+    let has_schema_version = project.as_ref().is_some_and(|p| p.get("meta.version").is_some_and(|v| v.is_number()));
     let project_sheets: Vec<TopLevelSheetInfo> = match &project_text {
-        Some(text) if project.is_some() => project_top_level_sheets(text, &project_dir, &project_name),
+        Some(text) if has_schema_version => project_top_level_sheets(text, &project_dir, &project_name),
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));
@@ -55,7 +62,36 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     }
     let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
     check_for_missing_symbol_instances(&mut schematic, &instance_project);
-    Ok(LoadedSchematic { schematic, top_names, project, project_dir })
+    if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
+        for (index, path) in schematic.hierarchy.iter_mut().enumerate() {
+            path.page_number = (index + 1).to_string();
+        }
+    } else {
+        repair_page_numbers(&mut schematic.hierarchy);
+    }
+    let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
+    hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
+    Ok(LoadedSchematic { schematic, top_names, hierarchy, project, project_dir })
+}
+
+/// `SCH_SHEET_LIST::RepairPageNumbers`.
+fn repair_page_numbers(hierarchy: &mut [SheetPath]) {
+    let reserved: BTreeSet<String> = hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
+    let mut assigned: BTreeSet<String> = BTreeSet::new();
+    let mut next_page = 1;
+    for path in hierarchy {
+        if !path.page_number.is_empty() && assigned.insert(path.page_number.clone()) {
+            continue;
+        }
+        let mut page = next_page.to_string();
+        while reserved.contains(&page) || assigned.contains(&page) {
+            next_page += 1;
+            page = next_page.to_string();
+        }
+        assigned.insert(page.clone());
+        path.page_number = page;
+        next_page += 1;
+    }
 }
 
 fn stem(path: &Path) -> String {

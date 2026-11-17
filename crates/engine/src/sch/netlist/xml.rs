@@ -133,7 +133,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.reference(s, sheet);
             let mut min_unit = d.unit_selection(s.2, sheet);
-            for other_sheet in 0..d.sheets.len() {
+            for other_sheet in self.n.hierarchy() {
                 for s2 in self.sheet_symbols(other_sheet) {
                     if !self.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) {
                         continue;
@@ -198,7 +198,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         self.references_found.clear();
         self.lib_parts.clear();
         let variant_names = self.n.variant_names();
-        for sheet in 0..d.sheets.len() {
+        for sheet in self.n.hierarchy() {
             let mut ordered: Vec<(String, SymbolRef<'a>)> = Vec::new();
             let mut extra_units: Vec<(String, SymbolRef<'a>)> = Vec::new();
             for s in self.sheet_symbols(sheet) {
@@ -414,7 +414,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.reference(s, sheet);
             let primary = d.unit_selection(s.2, sheet);
-            for other_sheet in 0..d.sheets.len() {
+            for other_sheet in self.n.hierarchy() {
                 for s2 in self.sheet_symbols(other_sheet) {
                     if !self.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
                         continue;
@@ -432,7 +432,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     fn make_groups(&self) -> XNode {
         let d = self.n.design;
         let mut groups = XNode::new("groups", "");
-        for sheet in 0..d.sheets.len() {
+        for sheet in self.n.hierarchy() {
             let screen_index = d.sheets[sheet].screen;
             let screen = d.screen(screen_index);
             let prefix = d.path_as_string(sheet);
@@ -456,7 +456,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         SchItem::Sheet(_) => {
                             let Some(child) = d.child_sheet(sheet, (screen_index, index)) else { continue };
                             let base = &d.sheets[child].path.0;
-                            for descendant in (0..d.sheets.len()).filter(|&s| d.sheets[s].path.0.starts_with(base)) {
+                            for descendant in self.n.hierarchy().filter(|&s| d.sheets[s].path.0.starts_with(base)) {
                                 for (_, _, symbol) in self.sheet_symbols(descendant) {
                                     members
                                         .add(XNode::new("member", ""))
@@ -496,12 +496,12 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         for (name, value) in &d.text_vars {
             design.add(XNode::new("textvar", value)).attr("name", name);
         }
-        for sheet in 0..d.sheets.len() {
+        for (number, sheet) in self.n.hierarchy().enumerate() {
             let screen_index = d.sheets[sheet].screen;
             let screen = d.screen(screen_index);
             let xsheet = design.add(XNode::new("sheet", ""));
             xsheet
-                .attr("number", &(sheet + 1).to_string())
+                .attr("number", &(number + 1).to_string())
                 .attr("name", &d.path_human_readable(sheet, false, false))
                 .attr("tstamps", &d.path_as_string(sheet));
             let tb = &screen.title_block;

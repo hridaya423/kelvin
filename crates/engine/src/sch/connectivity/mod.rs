@@ -4,4 +4,5 @@ pub mod connection;
 pub mod design;
 pub mod graph;
 pub mod items;
+pub mod netclass;
 mod propagate;

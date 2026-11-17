@@ -6,10 +6,10 @@ use kelvin_engine::kiid::Kiid;
 use rune::{Align, Cursor, Drag, El, LoopSpec, Phase, PointerEvent, Tx, col, el, text};
 use serde_json::json;
 
-use super::model::{PropValue, Property, PropertyGroup, Selection};
+use super::model::Selection;
 use super::open::Opening;
 use super::sheets::is_sheet;
-use super::{BOARD, SHEET, State, View};
+use super::{BOARD, SHEET, State, View, props};
 use crate::theme::{motion, radius, space, text as ty};
 
 const DRAG_SLOP: f32 = 4.0;
@@ -133,8 +133,12 @@ impl State {
         let engine = self.engine.as_ref()?;
         let shown = self.shown_selection();
         let first = *shown.first()?;
+        let groups = match (self.ui.view, &self.sheets, &engine.design().schematic) {
+            (View::Schematic, Some(sheets), Some(schematic)) => props::groups(&props::screen_items(sheets.screen(schematic), &shown), true),
+            _ => Vec::new(),
+        };
         if shown.len() > 1 {
-            return Some(Selection { kind: "Items".into(), reference: format!("{} selected", shown.len()), value: String::new(), groups: Vec::new() });
+            return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
         }
         let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
         let component = self.doc.components.iter().find(|c| c.footprint_id == Some(first) || c.symbols.iter().any(|r| r.id == first));
@@ -143,20 +147,6 @@ impl State {
             Some(c) => (c.reference.clone(), c.value.clone()),
             None => (item["label"].as_str().unwrap_or_default().to_owned(), String::new()),
         };
-        let mut placement = Vec::new();
-        if let (Some(x), Some(y)) = (item["x"].as_i64(), item["y"].as_i64()) {
-            placement.push(Property { name: "X".into(), value: PropValue::Length(x) });
-            placement.push(Property { name: "Y".into(), value: PropValue::Length(y) });
-        }
-        let mut source = vec![Property { name: "Document".into(), value: PropValue::Text(item["document"].as_str().unwrap_or_default().to_owned()) }];
-        if let Some(footprint) = component.map(|c| &c.footprint).filter(|f| !f.is_empty()) {
-            source.push(Property { name: "Footprint".into(), value: PropValue::Text(footprint.clone()) });
-        }
-        let groups = [("Placement", placement), ("Source", source)]
-            .into_iter()
-            .filter(|(_, props)| !props.is_empty())
-            .map(|(title, props)| PropertyGroup { title: title.into(), props })
-            .collect();
         Some(Selection { kind, reference, value, groups })
     }
 

@@ -12,6 +12,7 @@ mod layers_panel;
 pub mod model;
 mod open;
 mod palette;
+mod props;
 mod sheets;
 mod stage;
 mod toasts;

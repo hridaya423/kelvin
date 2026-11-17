@@ -48,7 +48,14 @@ pub struct LayerRow {
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum PropValue {
     Text(String),
-    Length(i64),
+    /// Internal units of the document; the inspector formats them in the user's units.
+    Distance { iu: i64, schematic: bool, area: bool },
+    Time { iu: i64 },
+    Flag(bool),
+    Color { css: String, hex: String },
+    Mixed,
+    /// The engine has no getter for the property yet.
+    Unavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]

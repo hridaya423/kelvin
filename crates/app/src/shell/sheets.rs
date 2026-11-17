@@ -6,6 +6,7 @@ use kelvin_engine::project::Project;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
+use kelvin_engine::sch::screen::Screen;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene};
 use kelvin_render::{Emphasis, Scene};
@@ -158,6 +159,10 @@ impl Sheets {
         self.entries.iter().position(|e| e.path == parent)
     }
 
+    pub fn screen<'a>(&self, schematic: &'a Schematic) -> &'a Screen {
+        &schematic.screens[schematic.hierarchy[self.current].screen].screen
+    }
+
     /// The sheet `step` places away from the current one in page-number order.
     pub fn by_page(&self, step: isize) -> Option<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
@@ -169,6 +174,5 @@ impl Sheets {
 
 /// Whether the item with `id` on the current sheet is a sheet, for enter on double click.
 pub fn is_sheet(schematic: &Schematic, sheets: &Sheets, id: Kiid) -> bool {
-    let screen = schematic.hierarchy[sheets.current].screen;
-    schematic.screens[screen].screen.sheets().any(|s| s.uuid == id)
+    sheets.screen(schematic).sheets().any(|s| s.uuid == id)
 }

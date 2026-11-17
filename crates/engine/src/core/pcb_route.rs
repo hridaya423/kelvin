@@ -3,7 +3,7 @@
 
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::layer::{PcbLayerId, F_CU};
+use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_item::NetHandle;
 use crate::router::pns_kicad_iface::{net_handle, BoardChange, BoardRules, KicadIface};
 use crate::router::pns_router::Router;

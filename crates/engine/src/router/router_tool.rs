@@ -64,7 +64,7 @@ pub fn route_between(
     let mut sizes = router.sizes().clone();
     iface.set_start_layer_from_pcbnew(pcb_layer);
     let start_ref = start_item.map(|id| router.get_world().item(id));
-    iface.import_sizes(router.get_world(), &mut sizes, start_ref, NetHandle::NULL, V2D::from(from));
+    iface.import_sizes(router.get_world(), &mut sizes, start_ref, V2D::from(from));
     sizes.add_layer_pair(iface.get_pns_layer_from_board_layer(F_CU.0), iface.get_pns_layer_from_board_layer(B_CU.0));
     router.update_sizes(&sizes);
 

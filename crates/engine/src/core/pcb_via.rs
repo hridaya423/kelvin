@@ -73,16 +73,16 @@ fn custom_via_size(args: &Args) -> Result<Option<(i32, i32)>, CommandError> {
     };
     let (diameter, drill) = (value("diameter")?, value("drill")?);
     if diameter.is_some_and(|diameter| diameter < GEOMETRY_MIN_SIZE) {
-        return Err(CommandError::argument("diameter", "Via diameter is too small."));
+        return Err(CommandError::argument("diameter", "Via diameter is too small.".to_string()));
     }
     if drill.is_some_and(|drill| drill < GEOMETRY_MIN_SIZE) {
-        return Err(CommandError::argument("drill", "Via drill is too small."));
+        return Err(CommandError::argument("drill", "Via drill is too small.".to_string()));
     }
     match (diameter, drill) {
-        (Some(_), None) => Err(CommandError::argument("drill", "No via hole size defined.")),
-        (None, Some(_)) => Err(CommandError::argument("diameter", "No via diameter defined.")),
+        (Some(_), None) => Err(CommandError::argument("drill", "No via hole size defined.".to_string())),
+        (None, Some(_)) => Err(CommandError::argument("diameter", "No via diameter defined.".to_string())),
         (Some(diameter), Some(drill)) if diameter <= drill => {
-            Err(CommandError::argument("drill", "Via hole size must be smaller than via diameter"))
+            Err(CommandError::argument("drill", "Via hole size must be smaller than via diameter".to_string()))
         }
         (Some(diameter), Some(drill)) => Ok(Some((diameter, drill))),
         (None, None) => Ok(None),
@@ -211,7 +211,7 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if !asked && args.opt_text("net").is_some() {
-        return Err(CommandError::argument("net", "only a point covered by filled zones of more than one net takes a net"));
+        return Err(CommandError::argument("net", "only a point covered by filled zones of more than one net takes a net".to_string()));
     }
     commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
     let Some(track) = track else { return Ok(()) };

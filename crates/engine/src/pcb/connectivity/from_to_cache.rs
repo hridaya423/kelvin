@@ -26,8 +26,7 @@ pub struct FtPath {
     pub path_items: BTreeSet<ItemRef>,
 }
 
-/// `FROM_TO_CACHE`. KiCad keeps one inside `CONNECTIVITY_DATA` and resets it on each build; every caller rebuilds it
-/// before use, so here the caller owns it.
+/// `FROM_TO_CACHE`. The caller owns it and calls `rebuild` before use.
 #[derive(Default)]
 pub struct FromToCache {
     endpoints: Vec<FtEndpoint>,

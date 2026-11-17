@@ -1,5 +1,4 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
-// KiCad searches connections and builds zone R-trees on a thread pool; this port runs them in order and keeps each sort that follows a parallel step.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 

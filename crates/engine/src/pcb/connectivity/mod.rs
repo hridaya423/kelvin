@@ -79,8 +79,7 @@ impl ConnectivityData {
     }
 
     /// `CONNECTIVITY_DATA::Build( aGlobalConnectivity, aLocalItems )` with `CN_CONNECTIVITY_ALGO::LocalBuild`, for the items
-    /// that move. A footprint is passed as its pads. KiCad's local data also cleans the global data's invalid references;
-    /// here every query of the global data does that itself.
+    /// that move. A footprint is passed as its pads.
     pub fn local_build(board: &mut Board, local_items: &[ItemRef]) -> ConnectivityData {
         let mut data = ConnectivityData::default();
         for &item in local_items.iter().filter(|i| !matches!(i, ItemRef::Zone(_))) {
@@ -108,8 +107,7 @@ impl ConnectivityData {
     }
 
     /// `CONNECTIVITY_DATA::ComputeLocalRatsnest`: the nearest pair between each net of the board and of the moving items in
-    /// `dynamic`, then the ratsnest among the moving items, shifted by `internal_offset`. KiCad collects the first part on
-    /// a thread pool, in no fixed net order; here the nets come in order.
+    /// `dynamic`, in net order, then the ratsnest among the moving items, shifted by `internal_offset`.
     pub fn compute_local_ratsnest(&mut self, board: &Board, items: &[ItemRef], dynamic: &ConnectivityData, internal_offset: V2) {
         self.dynamic_ratsnest.clear();
         for nc in 1..self.nets.len().min(dynamic.nets.len()) {
@@ -274,8 +272,8 @@ impl ConnectivityData {
         self.clean_edges([board.item_net(pad)]).into_iter().filter(|e| e.source == pad || e.target == pad).collect()
     }
 
-    /// `CONNECTIVITY_DATA::GetRatsnestForComponent`. KiCad's `aSkipInternalConnections` has no effect: an edge between two
-    /// pads of the footprint passes its second test. The argument is left out.
+    /// `CONNECTIVITY_DATA::GetRatsnestForComponent`, which keeps the edges between two of the footprint's pads whatever
+    /// KiCad's `aSkipInternalConnections` says.
     pub fn ratsnest_for_component(&mut self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
         let pads: BTreeSet<ItemRef> =
             (0..board.footprints[footprint].pads.len()).map(|p| ItemRef::Pad { footprint: footprint as u32, pad: p as u32 }).collect();

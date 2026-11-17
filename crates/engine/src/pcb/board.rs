@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (the fields the board file holds), parseBOARD_unchecked and the board-level parsers of pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp, and format( const BOARD* ) of pcb_io_kicad_sexpr.cpp.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use crate::kiid::Kiid;
 
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
+use super::group::{resolve_groups, Group};
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
 use super::lexer::{Lexer, PcbError, Result, Tok};
@@ -44,6 +47,7 @@ pub struct Board {
     pub embedded_files: EmbeddedFiles,
     pub points: Vec<Point>,
     pub zones: Vec<Zone>,
+    pub groups: Vec<Group>,
 }
 
 impl Default for Board {
@@ -84,6 +88,7 @@ impl Default for Board {
             embedded_files: EmbeddedFiles::new(),
             points: Vec::new(),
             zones: Vec::new(),
+            groups: Vec::new(),
         }
     }
 }
@@ -128,6 +133,17 @@ impl Board {
 
     pub fn net_name(&self, code: i32) -> &str {
         usize::try_from(code).ok().and_then(|c| self.nets.get(c)).map(String::as_str).unwrap_or("")
+    }
+
+    /// The uuid and layer set of each board-level item that a board group can hold, groups aside.
+    fn child_items(&self) -> impl Iterator<Item = (Kiid, Lset)> + '_ {
+        let (count, front, back) = (self.copper_layer_count, self.design.tent_vias_front, self.design.tent_vias_back);
+        let footprints = self.footprints.iter().map(|f| (f.uuid, Lset::of(&[f.layer])));
+        let drawings = self.drawings.iter().map(|d| (d.uuid(), d.layer_set()));
+        let tracks = self.tracks.iter().map(move |t| (t.uuid(), t.layer_set(count, front, back)));
+        let zones = self.zones.iter().map(|z| (z.uuid, z.layers));
+        let points = self.points.iter().map(|p| (p.uuid, Lset::of(&[p.layer])));
+        footprints.chain(drawings).chain(tracks).chain(zones).chain(points)
     }
 
     /// `BOARD::FixupEmbeddedData`: a footprint's file takes the data of the board's file of the same name.
@@ -340,7 +356,11 @@ impl Parser<'_> {
                         self.board_mut().zones.push(zone);
                     }
                 }
-                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "group" | "generated" | "target" => {
+                "group" => {
+                    let group = self.parse_group()?;
+                    self.board_mut().groups.push(group);
+                }
+                "image" | "barcode" | "gr_text_box" | "table" | "dimension" | "generated" | "target" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -361,6 +381,8 @@ impl Parser<'_> {
                 zone.layers = layers;
             }
         }
+        let scope: HashSet<Kiid> = board.child_items().map(|(uuid, _)| uuid).collect();
+        resolve_groups(&mut board.groups, &scope);
         board.fixup_embedded_data();
         Ok(board)
     }
@@ -638,6 +660,7 @@ impl Out<'_> {
         for zone in zones {
             self.format_zone(zone);
         }
+        self.format_groups(&board.groups, board.child_items());
         let mut files_to_write: BTreeMap<&str, &EmbeddedFile> = BTreeMap::new();
         let board_files = board.embedded_files.values().filter(|file| board.embedded_fonts || file.file_type != EmbeddedFileType::Font);
         for file in board_files.chain(footprints.iter().flat_map(|fp| fp.embedded_files.values())) {

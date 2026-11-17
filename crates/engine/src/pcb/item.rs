@@ -51,6 +51,13 @@ impl Drawing {
         }
     }
 
+    pub fn layer_set(&self) -> super::layer::Lset {
+        match self {
+            Drawing::Shape(shape) => shape.layer_set(),
+            Drawing::Text(text) => super::layer::Lset::of(&[text.layer]),
+        }
+    }
+
     pub fn uuid(&self) -> Kiid {
         match self {
             Drawing::Shape(shape) => shape.uuid,

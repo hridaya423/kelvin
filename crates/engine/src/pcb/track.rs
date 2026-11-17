@@ -73,6 +73,14 @@ impl BoardTrack {
         }
     }
 
+    /// `PCB_TRACK::GetLayerSet` and `PCB_VIA::GetLayerSet`.
+    pub fn layer_set(&self, copper_count: i32, tent_front: bool, tent_back: bool) -> Lset {
+        match self {
+            BoardTrack::Via(via) => via.layer_set(copper_count, tent_front, tent_back),
+            BoardTrack::Track(track) => track.layer_set(),
+        }
+    }
+
     fn net(&self) -> i32 {
         match self {
             BoardTrack::Track(track) => track.net,
@@ -80,11 +88,26 @@ impl BoardTrack {
         }
     }
 
-    fn uuid(&self) -> Kiid {
+    pub fn uuid(&self) -> Kiid {
         match self {
             BoardTrack::Track(track) => track.uuid,
             BoardTrack::Via(via) => via.uuid,
         }
+    }
+}
+
+impl Track {
+    /// `PCB_TRACK::GetLayerSet`.
+    pub fn layer_set(&self) -> Lset {
+        let mut layers = Lset::of(&[self.layer]);
+        if self.has_solder_mask {
+            if self.layer == F_CU {
+                layers.set(F_MASK);
+            } else if self.layer == B_CU {
+                layers.set(B_MASK);
+            }
+        }
+        layers
     }
 }
 
@@ -100,6 +123,44 @@ pub fn cmp_tracks(a: &&BoardTrack, b: &&BoardTrack) -> bool {
         return a.kicad_type() < b.kicad_type();
     }
     a.uuid() < b.uuid()
+}
+
+/// The copper layers that `LAYER_RANGE( start, stop, copper_count )` walks, in stack order.
+fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<PcbLayerId> {
+    let count = copper_count.max(2);
+    let last_inner = F_CU.0 + 2 * (count - 2) + 2;
+    let next = |layer: i32, reverse: bool| -> i32 {
+        if reverse {
+            if layer == B_CU.0 {
+                if count == 2 { F_CU.0 } else { last_inner }
+            } else if layer == stop.0 || layer == UNDEFINED_LAYER.0 {
+                UNDEFINED_LAYER.0
+            } else if layer == IN1_CU.0 {
+                F_CU.0
+            } else {
+                layer - 2
+            }
+        } else if layer == F_CU.0 && count == 2 {
+            B_CU.0
+        } else if layer == stop.0 || layer == UNDEFINED_LAYER.0 {
+            UNDEFINED_LAYER.0
+        } else if layer == last_inner {
+            B_CU.0
+        } else if layer == F_CU.0 {
+            IN1_CU.0
+        } else {
+            layer + 2
+        }
+    };
+    let reverse = (start == B_CU && stop != B_CU) || !(stop == B_CU || stop.0 >= start.0);
+    let end = next(stop.0, false);
+    let mut layers = Vec::new();
+    let mut layer = start.0;
+    while layer != end && layers.len() < PCB_LAYER_ID_COUNT as usize {
+        layers.push(PcbLayerId(layer));
+        layer = next(layer, reverse);
+    }
+    layers
 }
 
 /// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
@@ -155,6 +216,29 @@ impl Via {
                 backdrill.size = V2::default();
             }
         }
+    }
+
+    /// `PCB_VIA::GetLayerSet`. `tent_front` and `tent_back` are the board's via tenting defaults.
+    pub fn layer_set(&self, copper_count: i32, tent_front: bool, tent_back: bool) -> Lset {
+        let drill = &self.padstack.drill;
+        let mut layers = Lset::EMPTY;
+        if drill.start.0 < 0 {
+            return layers;
+        }
+        if self.via_type == ViaType::Through {
+            layers = Lset::all_cu_mask(copper_count);
+        } else {
+            for layer in layer_range(drill.start, drill.end, copper_count).into_iter().take(copper_count.max(1) as usize) {
+                layers.set(layer);
+            }
+        }
+        if !self.padstack.front_mask.unwrap_or(tent_front) && layers.contains(F_CU) {
+            layers.set(F_MASK);
+        }
+        if !self.padstack.back_mask.unwrap_or(tent_back) && layers.contains(B_CU) {
+            layers.set(B_MASK);
+        }
+        layers
     }
 
     /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
@@ -444,14 +528,7 @@ impl Out<'_> {
                 if track.locked {
                     self.format_bool("locked", true);
                 }
-                let mut layers = Lset::of(&[track.layer]);
-                if track.has_solder_mask {
-                    if track.layer == F_CU {
-                        layers.set(F_MASK);
-                    } else if track.layer == B_CU {
-                        layers.set(B_MASK);
-                    }
-                }
+                let layers = track.layer_set();
                 if layers.count() > 1 {
                     self.format_layers(layers, false, false);
                 } else {

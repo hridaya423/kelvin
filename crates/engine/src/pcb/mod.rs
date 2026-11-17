@@ -3,6 +3,7 @@
 pub mod board;
 pub mod embedded;
 pub mod footprint;
+pub mod group;
 pub mod item;
 pub mod layer;
 pub mod lexer;

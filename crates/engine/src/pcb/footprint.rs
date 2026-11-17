@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/footprint.cpp, common/lib_id.cpp and the footprint parts of pcbnew/pcb_io/kicad_sexpr.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -11,6 +11,7 @@ use super::item::*;
 use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_FOR_BOARD, CTL_OMIT_AT, CTL_OMIT_FOOTPRINT_VERSION, CTL_OMIT_INITIAL_COMMENTS, CTL_OMIT_LIBNAME, CTL_OMIT_PATH, CTL_OMIT_UUIDS};
+use super::group::{resolve_groups, Group};
 use super::pad::Pad;
 use super::point::{cmp_points, Point};
 use super::zone::{cmp_footprint_zones, Zone};
@@ -118,6 +119,7 @@ pub struct Footprint {
     pub component_classes: Vec<String>,
     pub points: Vec<Point>,
     pub zones: Vec<Zone>,
+    pub groups: Vec<Group>,
 }
 
 impl Footprint {
@@ -174,7 +176,18 @@ impl Footprint {
             component_classes: Vec::new(),
             points: Vec::new(),
             zones: Vec::new(),
+            groups: Vec::new(),
         }
+    }
+
+    /// The uuid and layer set of each child that `FOOTPRINT::RunOnChildren` visits, groups aside.
+    fn child_items(&self) -> impl Iterator<Item = (Kiid, Lset)> + '_ {
+        let fields = self.fields.iter().map(|f| (f.text.uuid, Lset::of(&[f.text.layer])));
+        let pads = self.pads.iter().map(|p| (p.uuid, p.padstack.layer_set));
+        let drawings = self.drawings.iter().map(|d| (d.uuid(), d.layer_set()));
+        let zones = self.zones.iter().map(|z| (z.uuid, z.layers));
+        let points = self.points.iter().map(|p| (p.uuid, Lset::of(&[p.layer])));
+        fields.chain(pads).chain(drawings).chain(zones).chain(points)
     }
 
     pub fn frame(&self) -> FpFrame {
@@ -501,9 +514,13 @@ impl Parser<'_> {
                         fp.component_classes = names.into_iter().collect();
                     }
                 }
+                "group" => fp.groups.push(self.parse_group()?),
                 _ => return Err(self.lx.error(format!("not yet supported in a footprint: '{token}'"))),
             }
         }
+
+        let scope: HashSet<Kiid> = fp.child_items().map(|(uuid, _)| uuid).collect();
+        resolve_groups(&mut fp.groups, &scope);
 
         if let Some(board) = self.board.as_ref() {
             if fp.stackup_mode == StackupMode::ExpandInnerLayers {
@@ -948,6 +965,7 @@ impl Out<'_> {
         for zone in zones {
             self.format_zone(zone);
         }
+        self.format_groups(&fp.groups, fp.child_items());
         self.format_bool("embedded_fonts", fp.embedded_fonts);
         let for_board = self.ctl & CTL_FOR_BOARD != 0;
         let library_drops_fonts = !for_board && !fp.embedded_fonts;

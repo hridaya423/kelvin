@@ -429,3 +429,36 @@ fn topology_assemble_diff_pair_needs_a_coupled_net() {
     let mut pair = DiffPair::default();
     assert!(!Topology::new(World::ROOT, None).assemble_diff_pair(&world, p, &mut pair));
 }
+
+#[test]
+fn topology_assemble_diff_pair_stops_at_track_width_changes() {
+    let resolver = DpRuleResolver { base: MockRuleResolver::default() };
+    let mut world = World::new();
+    world.set_max_clearance(World::ROOT, 10000000);
+    world.set_rule_resolver(&resolver);
+
+    let p = world
+        .add_segment(World::ROOT, segment((0, 0), (2000000, 0), F_CU, DpRuleResolver::P, 85000), false)
+        .unwrap();
+    world.add_segment(World::ROOT, segment((2000000, 0), (4000000, 0), F_CU, DpRuleResolver::P, 200000), false).unwrap();
+    world
+        .add_segment(World::ROOT, segment((0, 185000), (2000000, 185000), F_CU, DpRuleResolver::N, 85000), false)
+        .unwrap();
+    world
+        .add_segment(World::ROOT, segment((2000000, 185000), (4000000, 185000), F_CU, DpRuleResolver::N, 200000), false)
+        .unwrap();
+
+    let mut pair = DiffPair::default();
+    assert!(Topology::new(World::ROOT, None).assemble_diff_pair(&world, p, &mut pair));
+    assert_eq!(pair.gap(), 100000);
+
+    for line in [pair.pline().clone(), pair.nline().clone()] {
+        assert_eq!(line.width(), 85000);
+        assert!(!line.links.is_empty());
+        for link in &line.links {
+            assert_eq!(world.item(*link).as_segment().unwrap().width(), line.width());
+        }
+    }
+    assert_eq!(points(pair.cp()), vec![(0, 0), (2000000, 0)]);
+    assert_eq!(points(pair.cn()), vec![(0, 185000), (2000000, 185000)]);
+}

@@ -165,7 +165,8 @@ pub fn init() -> State {
         first_frame: false,
     };
     let Some(path) = path else { return s };
-    let at_once = args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some());
+    let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
+    let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
         let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
         match open::open(&path, colors) {

@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_xml.cpp (makeRoot and the parts it builds) and
-// findNextSymbol from eeschema/netlist_exporters/netlist_exporter_base.cpp.
+// Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_xml.cpp (makeRoot and the parts it builds).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -13,7 +12,8 @@ use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
 use crate::sch::symbol::Symbol;
 
-use super::Netlist;
+use super::{EESCHEMA_TOOL, Netlist};
+use super::base::{SymbolRef, field_text};
 use super::xnode::XNode;
 
 pub const GNL_LIBRARIES: u32 = 1 << 0;
@@ -23,9 +23,6 @@ pub const GNL_HEADER: u32 = 1 << 3;
 pub const GNL_NETS: u32 = 1 << 4;
 pub const GNL_OPT_KICAD: u32 = 1 << 5;
 pub const GNL_ALL: u32 = GNL_LIBRARIES | GNL_SYMBOLS | GNL_PARTS | GNL_HEADER | GNL_NETS;
-
-/// One symbol of a sheet: the screen, the item index and the symbol.
-type SymbolRef<'a> = (usize, usize, &'a Symbol);
 
 /// The state of `NETLIST_EXPORTER_XML` while it builds one tree.
 pub struct XmlExporter<'n, 'a> {
@@ -74,38 +71,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         root
     }
 
-    fn sheet_symbols(&self, sheet: usize) -> Vec<SymbolRef<'a>> {
-        let d = self.n.design;
-        let screen = d.sheets[sheet].screen;
-        d.screen(screen)
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| match item {
-                SchItem::Symbol(symbol) => Some((screen, index, symbol)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn reference(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
-        self.n.design.symbol_ref(screen, symbol, sheet, false)
-    }
-
-    /// `NETLIST_EXPORTER_BASE::findNextSymbol`.
+    /// `NETLIST_EXPORTER_BASE::findNextSymbol` with its `m_libParts` record.
     fn find_next_symbol(&mut self, s: SymbolRef<'a>, sheet: usize) -> bool {
-        let reference = self.reference(s, sheet);
-        if reference.starts_with('#') {
-            return false;
-        }
-        let (screen, _, symbol) = s;
-        let key = symbol.sch_symbol_library_name();
-        let Some(lib) = self.n.design.screen(screen).lib_symbols.get(&key) else { return false };
-        if lib.unit_count > 1 && !self.references_found.insert(reference) {
-            return false;
-        }
+        let Some(lib) = self.n.find_next_symbol(&mut self.references_found, s, sheet) else { return false };
         let id = (lib.lib_id.lib_nickname.clone(), lib.lib_id.item_name.clone());
-        self.lib_parts.entry(id).or_insert((screen, key));
+        self.lib_parts.entry(id).or_insert((s.0, s.2.sch_symbol_library_name()));
         true
     }
 
@@ -115,10 +85,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
 
     fn shown(&self, (screen, _, symbol): SymbolRef<'a>, text: &str, sheet: usize) -> String {
         self.n.design.symbol_text(screen, symbol, text, sheet, 0)
-    }
-
-    fn field_text(symbol: &Symbol, id: FieldId) -> &str {
-        symbol.fields.iter().find(|f| f.id == id).map_or("", |f| f.text.text.as_str())
     }
 
     /// `NETLIST_EXPORTER_XML::addSymbolFields`.
@@ -132,11 +98,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         };
         let user_fields = |symbol: &'a Symbol| symbol.fields.iter().filter(|f| !f.id.is_mandatory() && !f.private).collect::<Vec<&Field>>();
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
-            let reference = self.reference(s, sheet);
+            let reference = self.n.reference(s, sheet);
             let mut min_unit = d.unit_selection(s.2, sheet);
             for other_sheet in self.n.hierarchy() {
-                for s2 in self.sheet_symbols(other_sheet) {
-                    if !self.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) {
+                for s2 in self.n.sheet_symbols(other_sheet) {
+                    if !self.n.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) {
                         continue;
                     }
                     let unit = d.unit_selection(s2.2, sheet);
@@ -145,15 +111,15 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     if !candidate.is_empty() && better(&value) {
                         value = candidate;
                     }
-                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Footprint), other_sheet);
+                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Footprint), other_sheet);
                     if !candidate.is_empty() && better(&footprint) {
                         footprint = candidate;
                     }
-                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Datasheet), other_sheet);
+                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Datasheet), other_sheet);
                     if !candidate.is_empty() && better(&datasheet) {
                         datasheet = candidate;
                     }
-                    let candidate = self.shown(s2, Self::field_text(s2.2, FieldId::Description), other_sheet);
+                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Description), other_sheet);
                     if !candidate.is_empty() && better(&description) {
                         description = candidate;
                     }
@@ -170,9 +136,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         } else {
             let symbol = s.2;
             value = d.symbol_value(s.0, symbol, sheet);
-            footprint = self.shown(s, Self::field_text(symbol, FieldId::Footprint), sheet);
-            datasheet = self.shown(s, Self::field_text(symbol, FieldId::Datasheet), sheet);
-            description = self.shown(s, Self::field_text(symbol, FieldId::Description), sheet);
+            footprint = self.shown(s, field_text(symbol, FieldId::Footprint), sheet);
+            datasheet = self.shown(s, field_text(symbol, FieldId::Datasheet), sheet);
+            description = self.shown(s, field_text(symbol, FieldId::Description), sheet);
             for field in user_fields(symbol) {
                 set_field(&mut fields, field.display_name(), self.shown(s, &field.text.text, sheet));
             }
@@ -202,8 +168,8 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         for sheet in self.n.hierarchy() {
             let mut ordered: Vec<(String, SymbolRef<'a>)> = Vec::new();
             let mut extra_units: Vec<(String, SymbolRef<'a>)> = Vec::new();
-            for s in self.sheet_symbols(sheet) {
-                let reference = self.reference(s, sheet);
+            for s in self.n.sheet_symbols(sheet) {
+                let reference = self.n.reference(s, sheet);
                 let found = ordered.binary_search_by(|(r, _)| str_num_cmp_ignore_case(r, &reference));
                 match found {
                     Ok(at) => {
@@ -414,11 +380,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         };
         let mut names: Vec<String> = class_fields(s, sheet);
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
-            let reference = self.reference(s, sheet);
+            let reference = self.n.reference(s, sheet);
             let primary = d.unit_selection(s.2, sheet);
             for other_sheet in self.n.hierarchy() {
-                for s2 in self.sheet_symbols(other_sheet) {
-                    if !self.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
+                for s2 in self.n.sheet_symbols(other_sheet) {
+                    if !self.n.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
                         continue;
                     }
                     names.extend(class_fields(s2, other_sheet));
@@ -459,7 +425,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                             let Some(child) = d.child_sheet(sheet, (screen_index, index)) else { continue };
                             let base = &d.sheets[child].path.0;
                             for descendant in self.n.hierarchy().filter(|&s| d.sheets[s].path.0.starts_with(base)) {
-                                for (_, _, symbol) in self.sheet_symbols(descendant) {
+                                for (_, _, symbol) in self.n.sheet_symbols(descendant) {
                                     members
                                         .add(XNode::new("member", ""))
                                         .attr("uuid", &format!("{}{}", d.path_as_string(descendant), symbol.uuid));
@@ -494,7 +460,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         let mut design = XNode::new("design", "");
         design.add(XNode::new("source", &self.n.source_file()));
         design.add(XNode::new("date", &self.n.date));
-        design.add(XNode::new("tool", "Eeschema 10.0.8"));
+        design.add(XNode::new("tool", EESCHEMA_TOOL));
         for (name, value) in &d.text_vars {
             design.add(XNode::new("textvar", value)).attr("name", name);
         }

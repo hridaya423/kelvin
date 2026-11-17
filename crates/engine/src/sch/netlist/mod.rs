@@ -1,6 +1,10 @@
 // Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_generator.cpp and the netlist job of
 // eeschema/eeschema_jobs_handler.cpp (JobExportNetlist).
 
+pub mod base;
+mod cadstar;
+mod orcadpcb2;
+mod pads;
 pub mod xml;
 pub mod xnode;
 
@@ -18,6 +22,9 @@ use crate::sch::field::FieldParent;
 use crate::sch::symbol::Variant;
 
 use xml::{GNL_ALL, GNL_OPT_KICAD, XmlExporter};
+
+/// `wxT( "Eeschema " ) + GetBuildVersion()`.
+pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
 const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
 const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
@@ -65,6 +72,9 @@ impl<'a> Netlist<'a> {
         match format {
             SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()),
             SchNetlistFormat::KicadXml => Ok(XmlExporter::new(self).make_root(GNL_ALL).to_xml()),
+            SchNetlistFormat::OrcadPcb2 => Ok(self.write_orcadpcb2()),
+            SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
+            SchNetlistFormat::Pads => Ok(self.write_pads()),
             other => Err(format!("the {other:?} netlist format is not ported yet")),
         }
     }

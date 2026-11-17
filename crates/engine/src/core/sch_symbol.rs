@@ -212,6 +212,9 @@ fn symbol_place_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let at = sch_create::point_iu("at", args.point("at"))?;
     let mut symbol = source.clone();
     symbol.uuid = args.opt_id("new_id").unwrap_or_else(Kiid::random);
+    for pin in &mut symbol.pins {
+        pin.uuid = Kiid::random();
+    }
     for instance in &mut symbol.instances {
         instance.unit = unit;
     }

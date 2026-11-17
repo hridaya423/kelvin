@@ -263,18 +263,47 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let scope = parse_scope(args);
     let current = current_sheet(design, args, scope)?;
     let (selected_symbols, selected_sheets) = selection(design, &current, args)?;
-    let order = parse_order(design, args);
-    let method = parse_method(design, args);
     let start_number = match args.opt_int("start_number") {
         Some(number) => i32::try_from(number).map_err(|_| CommandError::argument("start_number", "the number is too large".to_string()))?,
         None => design.annotation.start_number,
     };
-    let recursive = args.bool("recursive");
-    let reset = args.bool("reset");
-    let regroup = args.bool("regroup_units");
+    let options = AnnotateOptions {
+        scope,
+        order: parse_order(design, args),
+        method: parse_method(design, args),
+        start_number,
+        recursive: args.bool("recursive"),
+        reset: args.bool("reset"),
+        regroup: args.bool("regroup_units"),
+    };
+    annotate_symbols(commit, &current, &selected_symbols, &selected_sheets, options)
+}
+
+/// The settings of one `SCH_EDIT_FRAME::AnnotateSymbols` call.
+pub(super) struct AnnotateOptions {
+    pub(super) scope: AnnotateScope,
+    pub(super) order: AnnotateOrder,
+    pub(super) method: AnnotateAlgo,
+    pub(super) start_number: i32,
+    pub(super) recursive: bool,
+    pub(super) reset: bool,
+    pub(super) regroup: bool,
+}
+
+/// `SCH_EDIT_FRAME::AnnotateSymbols` with the non-power filter for a selection, with `current` as the current sheet.
+pub(super) fn annotate_symbols(
+    commit: &mut Commit,
+    current: &SheetPath,
+    selected_symbols: &[Kiid],
+    selected_sheets: &[Kiid],
+    options: AnnotateOptions,
+) -> Result<(), CommandError> {
+    let design = commit.design();
+    let AnnotateOptions { scope, order, method, start_number, recursive, reset, regroup } = options;
+    let current = current.clone();
     let filter = SymbolFilter::NonPower;
     let schematic = design.schematic();
-    let selected_paths = sub_sheets(schematic, &current, Some(&selected_sheets));
+    let selected_paths = sub_sheets(schematic, &current, Some(selected_sheets));
     let subs = sub_sheets(schematic, &current, None);
 
     let mut locked = MultiUnitMap::new();
@@ -294,7 +323,7 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
                 }
             }
             AnnotateScope::Selection => {
-                for &id in &selected_symbols {
+                for &id in selected_symbols {
                     let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
                     annotate::append_multi_unit_symbol(&mut locked, schematic, &current, symbol, filter);
                 }
@@ -325,7 +354,7 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             }
         }
         AnnotateScope::Selection => {
-            for &id in &selected_symbols {
+            for &id in selected_symbols {
                 let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
                 annotate::append_symbol(&mut references, schematic, &current, symbol, filter, true);
             }

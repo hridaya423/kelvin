@@ -1,0 +1,177 @@
+// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (ERC_TESTER::RunTests).
+
+mod connections;
+pub mod describe;
+mod geometry;
+pub mod item;
+mod label_text;
+mod labels;
+mod library;
+mod mismatch;
+mod pins;
+pub mod report;
+pub mod settings;
+#[cfg(test)]
+mod tests;
+mod texts;
+mod units;
+
+use std::path::Path;
+
+use crate::geom::V2;
+use crate::sch::connectivity::dangling::Dangling;
+use crate::sch::netlist::{Netlist, with_netlist};
+use crate::sch::screen::SchItem;
+
+use describe::Units;
+use item::{ErcCode, ErcItem, Marker};
+use library::Libraries;
+use settings::ErcSettings;
+
+/// The state of one ERC run: the schematic with its connection graph, the settings, and the markers placed so far.
+pub struct Erc<'n, 'a> {
+    pub netlist: &'n mut Netlist<'a>,
+    pub settings: &'n ErcSettings,
+    pub dangling: Dangling,
+    pub markers: Vec<Marker>,
+}
+
+/// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
+pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, String> {
+    report_file(file, severities, units, true).map(|(report, _)| report)
+}
+
+/// The part of `JobSchErc` between loading the schematic and writing the file: the JSON or text report and the
+/// number of violations that the severities let through.
+pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Result<(String, usize), String> {
+    with_netlist(file, |netlist| {
+        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let markers = run(netlist, &settings);
+        let (shown, _) = report::provider(netlist, &settings, &markers, severities);
+        let text = if json {
+            report::json_report(netlist, &settings, &markers, severities, units)
+        } else {
+            report::text_report(netlist, &settings, &markers, severities, units)
+        };
+        Ok((text, shown.len()))
+    })
+}
+
+/// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
+/// on the screens of the schematic.
+pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
+    let mut erc = Erc::new(netlist, settings);
+    erc.run_tests();
+    let mut markers = erc.markers;
+    report::resolve_exclusions(netlist, &mut markers, settings);
+    markers
+}
+
+impl<'n, 'a> Erc<'n, 'a> {
+    /// An `ERC_TESTER` with the dangling flags that `TestDanglingEnds` left on the screens.
+    pub fn new(netlist: &'n mut Netlist<'a>, settings: &'n ErcSettings) -> Erc<'n, 'a> {
+        let mut dangling = netlist.graph.dangling();
+        for (screen, areas) in netlist.rule_areas.iter().enumerate() {
+            for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
+                if let SchItem::Label(label) = item
+                    && areas.iter().any(|area| area.directives.iter().any(|&d| std::ptr::eq(d, label)))
+                    && let Some(id) = netlist.graph.table.first[screen][index]
+                {
+                    dangling.start[id] = false;
+                }
+            }
+        }
+        Erc { netlist, settings, dangling, markers: Vec::new() }
+    }
+
+    /// `CONNECTION_GRAPH::RunERC`.
+    fn run_graph_erc(&mut self) {
+        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
+        self.markers.extend(graph_markers);
+    }
+}
+
+impl Erc<'_, '_> {
+    fn enabled(&self, code: ErcCode) -> bool {
+        self.settings.is_test_enabled(code)
+    }
+
+    /// `SCH_SCREEN::Append( new SCH_MARKER( aItem, aPosition ) )` on a screen.
+    pub fn add_marker(&mut self, item: ErcItem, position: V2, screen: usize) {
+        self.markers.push(Marker { item, position, screen, excluded: false, comment: String::new() });
+    }
+
+    /// The screen of a sheet path.
+    pub fn sheet_screen(&self, sheet: usize) -> usize {
+        self.netlist.design.sheets[sheet].screen
+    }
+
+    fn run_tests(&mut self) {
+        if self.enabled(ErcCode::DuplicateSheetName) {
+            self.test_duplicate_sheet_names();
+        }
+        self.run_graph_erc();
+        if self.enabled(ErcCode::DifferentUnitFp) {
+            self.test_multiunit_footprints();
+        }
+        if [ErcCode::MissingUnit, ErcCode::MissingInputPin, ErcCode::MissingPowerInputPin, ErcCode::MissingBidiPin]
+            .into_iter()
+            .any(|code| self.enabled(code))
+        {
+            self.test_missing_units();
+        }
+        if self.enabled(ErcCode::DifferentUnitNet) {
+            self.test_mult_unit_pin_conflicts();
+        }
+        if self.enabled(ErcCode::DuplicatePinError) {
+            self.test_duplicate_pin_nets();
+        }
+        if self.enabled(ErcCode::PinToPinError) || self.enabled(ErcCode::PowerpinNotDriven) || self.enabled(ErcCode::PinNotDriven) {
+            self.test_pin_to_pin();
+        }
+        if self.enabled(ErcCode::GroundPinNotGround) {
+            self.test_ground_pins();
+        }
+        if self.enabled(ErcCode::StackedPinSyntax) {
+            self.test_stacked_pin_notation();
+        }
+        if self.enabled(ErcCode::SimilarLabels) || self.enabled(ErcCode::SimilarPower) || self.enabled(ErcCode::SimilarLabelAndPower) {
+            self.test_similar_labels();
+        }
+        if self.enabled(ErcCode::SameLocalGlobalLabel) || self.enabled(ErcCode::SameLocalGlobalPower) {
+            self.test_same_local_global_label();
+        }
+        if self.enabled(ErcCode::UnresolvedVariable) {
+            self.test_text_vars();
+        }
+        if self.enabled(ErcCode::FieldNameWhitespace) {
+            self.test_field_name_whitespace();
+        }
+        if self.enabled(ErcCode::NoconnectConnected) {
+            self.test_no_connect_pins();
+        }
+        let loaded = self.netlist.loaded;
+        let mut libraries = Libraries::new(&loaded.project_dir, loaded.project.is_some());
+        if self.enabled(ErcCode::LibSymbolIssues) || self.enabled(ErcCode::LibSymbolMismatch) {
+            self.test_lib_symbol_issues(&mut libraries);
+        }
+        if self.enabled(ErcCode::FootprintLinkIssues) {
+            self.test_footprint_link_issues(&mut libraries);
+        }
+        if self.enabled(ErcCode::FootprintFilters) {
+            self.test_footprint_filters();
+        }
+        if self.enabled(ErcCode::EndpointOffGrid) {
+            self.test_off_grid_endpoints();
+        }
+        if self.enabled(ErcCode::FourWayJunction) {
+            self.test_four_way_junction();
+        }
+        if self.enabled(ErcCode::LabelMultipleWires) {
+            self.test_label_multiple_wires();
+        }
+        if self.enabled(ErcCode::UndefinedNetclass) {
+            self.test_missing_netclasses();
+        }
+    }
+}

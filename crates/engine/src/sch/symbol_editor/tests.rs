@@ -47,7 +47,7 @@ fn count_matching_pins(symbol: &LibSymbol, edited: &Pin) -> usize {
         .count()
 }
 
-fn edit(symbol: &mut LibSymbol, id: Kiid, change: impl FnOnce(&mut Pin)) {
+fn edit(symbol: &mut LibSymbol, id: Kiid, change: impl Fn(&mut Pin)) {
     for item in &mut symbol.items {
         if let LibItem::Pin(pin) = item
             && pin.uuid == id

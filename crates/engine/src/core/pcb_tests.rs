@@ -15,7 +15,7 @@ use super::*;
 const FOOTPRINT: &str = "cccccccc-0000-4000-8000-000000000001";
 const PAD: &str = "cccccccc-0000-4000-8000-000000000002";
 
-fn call(command: &str, args: Value) -> Call {
+pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
@@ -28,7 +28,7 @@ fn footprint(pads: &str) -> String {
 }
 
 /// An engine on an empty board file in a fresh directory, with `text` added as one undo entry.
-fn board(name: &str, text: &str) -> Engine {
+pub(super) fn board(name: &str, text: &str) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-{name}-{}-{index}", std::process::id()));
@@ -739,14 +739,14 @@ fn group_takes_items_from_their_groups_and_ungroup_frees_them() {
     assert_eq!(engine.design().render(DocId::Board), before);
 }
 
-fn line(id: u32, start: f64, end: f64, y: f64) -> String {
+pub(super) fn line(id: u32, start: f64, end: f64, y: f64) -> String {
     format!(
         "(gr_line (start {start} {y}) (end {end} {y}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") \
          (uuid \"dddddddd-0000-4000-8000-{id:012}\"))"
     )
 }
 
-fn line_id(id: u32) -> String {
+pub(super) fn line_id(id: u32) -> String {
     format!("dddddddd-0000-4000-8000-{id:012}")
 }
 

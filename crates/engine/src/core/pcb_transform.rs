@@ -281,7 +281,7 @@ fn flip_shape(shape: &mut Shape, centre: V2, direction: FlipDirection, context: 
 }
 
 /// `EDA_SHAPE::GetCornersInSequence` for a cardinal angle.
-fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
+pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
     let angle = angle.normalized();
     let bbox = shape.bounding_box(0);
     let (left, top, right, bottom) = (bbox.left(), bbox.top(), bbox.right(), bbox.bottom());

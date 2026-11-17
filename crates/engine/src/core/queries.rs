@@ -94,6 +94,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_select::SELECT_BOX,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,
+    super::pcb_snap::SNAP,
     super::pcb_expand::EXPAND_CONNECTION,
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,

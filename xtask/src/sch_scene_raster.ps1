@@ -35,9 +35,14 @@ $svg = "$Out.svg"
 $png = "$Out.png"
 if (Test-Path $png) { Remove-Item $png }
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-$userData = Join-Path (Split-Path (Split-Path (Split-Path $Out))) 'edge-profile'
+$userData = 'D:\kelvin\tmp\edge-sch-scene'
 $arguments = @('--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=$userData", "--screenshot=$png", "--window-size=$Px,$Py", '--force-device-scale-factor=1', '--hide-scrollbars', '--default-background-color=FFFFFFFF', ('file:///' + $svg.Replace('\', '/')))
 $proc = Start-Process -FilePath $edge -ArgumentList $arguments -PassThru -WindowStyle Hidden
-if (-not $proc.WaitForExit(180000)) { $proc.Kill(); throw 'edge timed out' }
+try {
+  if (-not $proc.WaitForExit(180000)) { $proc.Kill(); throw 'edge timed out' }
+} finally {
+  Start-Sleep -Milliseconds 500
+  Remove-Item -Recurse -Force $userData -ErrorAction SilentlyContinue
+}
 if (-not (Test-Path $png)) { throw 'no screenshot' }
 [Raster]::ToPbm($png, $Out)

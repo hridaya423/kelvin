@@ -336,7 +336,7 @@ impl CnItem {
                 }
             }
             Item::Track(track) => EffectiveShape::Owned(track.effective_shape(layer, board)),
-            Item::Via(via) => EffectiveShape::Owned(GeomShape::Circle(via.effective_shape(layer, flash))),
+            Item::Via(via) => EffectiveShape::Owned(GeomShape::Circle(via.effective_shape(layer, flash, board))),
             Item::Shape(_) => {
                 let ItemGeometry::Shape(compound) = &self.geometry else { unreachable!("a shape item caches its shapes") };
                 EffectiveShape::Borrowed(compound)

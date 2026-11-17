@@ -17,6 +17,7 @@ pub mod export;
 pub mod footprint;
 pub mod footprint_flip;
 pub mod footprint_query;
+pub mod footprint_save;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;
@@ -122,6 +123,7 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
+    out.legacy = Some(&board.legacy);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

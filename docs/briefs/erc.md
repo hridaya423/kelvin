@@ -16,7 +16,13 @@ Read the progress file of each:
 - `crates/engine/src/jobs/` and `crates/cli/src/cli/` (`docs/progress/cli-surface.md`): the `sch erc` job and its command line.
 - `D:/kelvin/oracle/erc/`: for 422 of 424 corpus schematics, the JSON that `kicad-cli sch erc --format json --severity-all` wrote (`xtask/src/main.rs`, subcommand `oracle erc`, has the exact command line).
 
-(The orchestrator adds here what changed since this brief was written.)
+State on `dev` since the sch-connectivity merge (2026-11-17):
+
+- No `ercCheck*` function of `connection_graph.cpp` is ported. Port `RunERC` and all 11: `ercCheckMultipleDrivers`, `ercCheckBusToNetConflicts`, `ercCheckBusToBusConflicts`, `ercCheckBusToBusEntryConflicts`, `ercCheckNoConnects`, `ercCheckDanglingWireEndpoints`, `ercCheckFloatingWires`, `ercCheckLabels`, `ercCheckSingleGlobalLabel`, `ercCheckDirectiveLabels`, `ercCheckHierSheets`.
+- The API to build on: `sch::eeschema_helpers::load_schematic(&Path)`, `sch::connectivity::design::Design::new`, `sch::connectivity::items::build_items`, `sch::connectivity::graph::ConnectionGraph::recalculate` (with `subgraphs`, `driver_subgraphs`, `net_map`, `conns`, `item(id)`, `connection(item, sheet)`), `sch::connectivity::rule_area::{RuleArea, screen_rule_areas}`, `sch::connectivity::netclass::{NetClasses, label_assignments}`, `sch::netlist::Netlist::new`.
+- The text-variable resolver evaluates `@{...}` arithmetic (`crate::text_eval`).
+- Not ported, and ERC may need each: KiCad's R-tree item order of a screen (the plot branch has it as `ScreenTree::items()`; it moves to `sch/` when that branch merges; until then compare as sets and do not port it again), `RecomputeIntersheetRefs`, the `SchematicCleanUp` part of `RecalculateConnections( GLOBAL_CLEANUP )`, and `MigrateSimModels` for the legacy `Spice_*` fields (a later stream `sim-models`; a schematic with such fields may differ in ERC for that reason: list those files).
+- `netlist-compare` on `dev` is the regression gate for the connectivity code: kicadsexpr 209 equal and 30 different of 241, the other formats in `docs/progress/sch-connectivity.md`.
 
 ## Owned paths
 

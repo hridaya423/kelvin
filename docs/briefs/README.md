@@ -37,6 +37,6 @@ A brief is committed on `dev` before its stream starts, so the child's worktree 
 
 The drc stream of the roadmap is three streams here. Reason: zones and router-board need only the constraint evaluation of the DRC engine, so they start when part 1 is merged, and the check providers split cleanly by file.
 
-Later streams that these briefs name but do not cover: `sync` (update the board from the schematic, back-annotation; after pcb-edit and sch-edit), `app-tools` (interactive tools on the canvas; after app-wire and pcb-edit), `cleanup` (the duplicated types that `docs/handoff.md` lists; after all board streams).
+Later streams that these briefs name but do not cover: `sim-models` (`eeschema/sim`: SPICE library parser, model pin tables, `MigrateSimModels` at load, the `spice` and `spicemodel` netlist exporters; about 14,000 lines in KiCad; it closes the 9 netlist differences from legacy simulation fields), `sync` (update the board from the schematic, back-annotation; after pcb-edit and sch-edit), `app-tools` (interactive tools on the canvas; after app-wire and pcb-edit), `cleanup` (the duplicated types that `docs/handoff.md` lists; after all board streams).
 
 Only one stream that builds `kelvin-app` runs at a time. That build compiles Rune and needs the most memory.

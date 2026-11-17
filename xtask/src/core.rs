@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::env;
 use std::process::ExitCode;
 
-use kelvin_engine::core::{Call, DocId, Engine, Item};
+use kelvin_engine::core::{Call, Diff, DocId, Engine, Item, ItemChange};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::{self};
@@ -233,8 +233,8 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                         return false;
                     }
                     if let Ok(done) = engine.apply_batch(&calls) {
-                        if done.diff != diff {
-                            tally.failures.push(format!("{name}: the preview diff differs from the apply diff for {calls:?}"));
+                        if masked(&done.diff, &calls) != masked(&diff, &calls) {
+                            tally.failures.push(format!("{name}: preview diff {diff:?} and apply diff {:?} differ for {calls:?}", done.diff));
                         }
                         engine.undo();
                     }
@@ -280,6 +280,24 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
         tally.failures.push(format!("{name}: only {applied} of {STEPS} steps applied in {ATTEMPTS} attempts"));
     }
     true
+}
+
+/// The diff with the identifier of each added item that the calls do not name masked: item text without a uuid, such
+/// as a teardrop zone, which KiCad writes without one, gets a new identifier at each read.
+fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'static str)> {
+    let named = format!("{calls:?}");
+    let entries = |state: &'static str, changes: &[ItemChange]| {
+        changes
+            .iter()
+            .map(|change| {
+                let id = if state == "added" && !named.contains(&change.id) { "*".to_string() } else { change.id.clone() };
+                (state, change.document.clone(), id, change.kind)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut all = [entries("added", &diff.added), entries("removed", &diff.removed), entries("modified", &diff.modified)].concat();
+    all.sort();
+    all
 }
 
 /// The items of the document whose identifier names only them.

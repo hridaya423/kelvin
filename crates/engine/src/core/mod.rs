@@ -177,9 +177,9 @@ pub struct Engine {
 impl Engine {
     /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
     /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
-    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. A
-    /// project's board that does not read is a load error, and the project opens without it, as the schematic editor
-    /// opens without the board; the board itself, opened by its own path, is an error.
+    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. The file
+    /// that `path` names must read. A schematic or board that only the project names and that does not read is a load
+    /// error, and the project opens without it, as each KiCad editor opens without the other's file.
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
         let mut load_errors = Vec::new();
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
@@ -196,8 +196,11 @@ impl Engine {
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
             let files: Vec<(PathBuf, Kiid)> =
                 sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
-            let schematic =
-                if files.is_empty() { None } else { Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?) };
+            let schematic = match (files.is_empty(), extension.as_str()) {
+                (true, _) => None,
+                (false, "kicad_sch") => Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?),
+                (false, _) => sch::load_top_level_sheets(&files, &project.name).map_err(|error| load_errors.push(error.to_string())).ok(),
+            };
             let board = match project.board_file.clone().map(load_board) {
                 Some(Ok(board)) => Some(board),
                 Some(Err(error)) if extension == "kicad_pcb" => return Err(error),

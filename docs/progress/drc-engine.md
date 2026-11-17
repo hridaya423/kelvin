@@ -79,7 +79,7 @@ The cause was `intersectsArea('<uuid>')`, the condition of every keepout's impli
 
 ## Tests
 
-`cargo test -j 4 -p kelvin-engine -p xtask` at 94780ff: 683 passed, 0 failed (engine 660, font tests 12, 6 and 3, xtask 2). The 10 tests of `pcb::drc::tests` pass. One warning, in `xtask/src/properties.rs` (unread fields of `Registration`), which came with the properties merge.
+`cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask` at f7ead44: 699 passed, 0 failed (engine 660, font tests 12, 6 and 3, kelvin-cli 14, the `kelvin` binary 1, `mcp` 1, xtask 2). The 10 tests of `pcb::drc::tests` pass. `cli::tests::a_parsed_job_is_not_implemented_yet` used `pcb drc` as its unimplemented job; it now uses `sch erc`. One warning, in `xtask/src/properties.rs` (unread fields of `Registration`), which came with the properties merge.
 
 ## Merges
 

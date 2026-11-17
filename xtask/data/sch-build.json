@@ -3,13 +3,13 @@
   "footprint_libraries": ["Package_SO", "Package_TO_SOT_SMD"],
   "calls": [
     {"command": "sheet.add", "args": {"document": "build.kicad_sch", "name": "Power", "file": "power.kicad_sch",
-      "at": [76200000, 63500000], "size": [25400000, 15240000], "id": "6a1d3c52-7f0e-4b8a-9c21-0d5e4f3a2b10"}},
+      "at": [76200000, 50800000], "size": [25400000, 15240000], "id": "6a1d3c52-7f0e-4b8a-9c21-0d5e4f3a2b10"}},
     {"command": "sheet_pin.add", "args": {"sheet": "6a1d3c52-7f0e-4b8a-9c21-0d5e4f3a2b10", "name": "VIN", "side": "left",
       "shape": "input", "offset": 7620000}},
 
     {"command": "symbol.place", "args": {"document": "build.kicad_sch", "lib_id": "Connector_Generic:Conn_01x04",
       "at": [50800000, 88900000], "mirror": "y", "reference": "J1"}},
-    {"command": "wire.connect", "args": {"document": "build.kicad_sch", "from": [76200000, 71120000], "to": "J1:1"}},
+    {"command": "wire.connect", "args": {"document": "build.kicad_sch", "from": [76200000, 58420000], "to": "J1:1"}},
     {"command": "wire.connect", "args": {"from": "J1:2", "to": [66040000, 88900000]}},
     {"command": "label.add", "args": {"document": "build.kicad_sch", "text": "D0", "at": [66040000, 88900000]}},
     {"command": "wire.connect", "args": {"from": "J1:3", "to": [66040000, 91440000]}},

@@ -5,7 +5,7 @@
 
 use kelvin_engine::font::attributes::{HAlign as FHAlign, Metrics, TextAttributes, VAlign as FVAlign};
 use kelvin_engine::font::geometry::Angle;
-use kelvin_engine::font::strings::{resolve_text_vars, unescape_string};
+use kelvin_engine::font::strings::resolve_text_vars;
 use kelvin_engine::font::{get_font, Glyph};
 use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use kelvin_engine::geom::eda_angle::EdaAngle as GeomAngle;
@@ -718,8 +718,4 @@ pub fn table_borders(table: &Table) -> Vec<(V2, V2, Stroke)> {
         out.push((bl[3], tl[0], s));
     }
     out
-}
-
-pub fn unescape(text: &str) -> String {
-    unescape_string(text)
 }

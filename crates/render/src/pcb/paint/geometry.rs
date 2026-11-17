@@ -25,11 +25,6 @@ pub fn ki_round(v: f64) -> i32 {
     v.round() as i32
 }
 
-/// Radians of a KiCad angle, turning +x toward +y as the scene does (KiCad's positive angles turn the other way).
-pub fn scene_rotation(angle: EdaAngle) -> f64 {
-    -angle.0.to_radians()
-}
-
 pub fn rot(p: V2, angle: EdaAngle) -> V2 {
     rotate_point(p, angle)
 }

@@ -16,7 +16,7 @@ use kelvin_engine::settings::layer_ids::*;
 use super::gal::Prim;
 use super::geometry::*;
 use super::shape::{bezier_points, poly_outlines, rect_corners, rounded_rect_outline};
-use super::{deps, ItemId, Painter, LOD_HIDE, LOD_SHOW};
+use super::{deps, ItemId, Painter, LOD_SHOW};
 use crate::pcb::color::ItemClass;
 use crate::pcb::layers::*;
 

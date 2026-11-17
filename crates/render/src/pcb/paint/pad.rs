@@ -14,7 +14,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::layer::{Lset, PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
+use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib};
 use kelvin_engine::pcb::padstack::{PadShape, PostMachining, PostMachiningMode};
 use kelvin_engine::pcb::shape::ShapeType;

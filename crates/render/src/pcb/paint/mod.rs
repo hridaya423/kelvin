@@ -198,7 +198,7 @@ impl<'a> Painter<'a> {
     }
 }
 
-pub use misc::paint_item;
+pub use misc::{board_outline_loops, nest_loops, paint_item};
 
 /// One drawable board item, as KiCad's VIEW holds them: footprint children are items of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

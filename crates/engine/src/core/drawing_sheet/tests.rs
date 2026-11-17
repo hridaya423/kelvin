@@ -150,3 +150,54 @@ fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes()
         assert_eq!(rendered(&engine), expected, "{relative}");
     }
 }
+
+fn template_sheets() -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir("D:/KiCad/share/kicad/template") else { return Vec::new() };
+    let mut sheets: Vec<String> = entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "kicad_wks")).filter_map(|path| std::fs::read_to_string(path).ok()).collect();
+    sheets.sort();
+    sheets
+}
+
+#[test]
+fn every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back_the_bytes() {
+    let mut sheets: Vec<String> = [
+        "demos/interf_u/pagelayout_logo.kicad_wks",
+        "demos/vme-wren/cern-ohl-left.kicad_wks",
+        "qa/data/cli/basic_test/custom_ds.kicad_wks",
+        "qa/data/eeschema/netlists/issue24220/cartiglio_IPSES.kicad_wks",
+    ]
+    .iter()
+    .filter_map(|relative| corpus(relative))
+    .collect();
+    sheets.extend(template_sheets());
+    sheets.push(DEFAULT_DRAWING_SHEET.to_string());
+    let script = [
+        ("ds_item.add", json!({ "kind": "line", "x": 40.0, "y": 50.0, "end_x": 90.0, "end_y": 50.0 })),
+        ("ds_item.add", json!({ "kind": "rectangle", "x": 20.0, "y": 20.0, "end_x": 60.0, "end_y": 40.0 })),
+        ("ds_item.add", json!({ "kind": "text", "x": 30.0, "y": 30.0, "text": "scripted" })),
+        ("ds_item.move", json!({ "indexes": [0], "dx": 1.5, "dy": -2.0 })),
+        ("ds_item.set", json!({ "index": 0, "property": "info", "value": "scripted comment" })),
+        ("ds_item.set", json!({ "index": 0, "property": "page_option", "value": "First page only" })),
+        ("ds_item.set_point", json!({ "index": 0, "point": "start", "x": 12.0, "y": 13.0 })),
+        ("ds_settings.set", json!({ "property": "left_margin", "value": 12.0 })),
+        ("ds_settings.set", json!({ "property": "default_text_width", "value": 2.0 })),
+        ("ds_settings.reset", json!({})),
+        ("ds_item.delete", json!({ "indexes": [0] })),
+    ];
+    assert!(sheets.len() >= 5, "{} sheets", sheets.len());
+    for (number, text) in sheets.iter().enumerate() {
+        let mut engine = Engine::open(&scratch("script", text)).unwrap();
+        for (command, args) in &script {
+            let before = rendered(&engine);
+            let Ok(_) = engine.apply_batch(&[call(command, args.clone())]) else { continue };
+            let after = rendered(&engine);
+            let reparsed = DrawingSheet::parse(&after).unwrap_or_else(|error| panic!("sheet {number} {command}: {error}")).write();
+            assert_eq!(reparsed, after, "sheet {number} {command}: the written file is not a fixed point of the reader and the writer");
+            if after != before {
+                engine.undo().unwrap();
+                assert_eq!(rendered(&engine), before, "sheet {number} {command}: undo");
+                engine.redo().unwrap();
+            }
+        }
+    }
+}

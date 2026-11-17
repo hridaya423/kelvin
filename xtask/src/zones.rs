@@ -11,7 +11,7 @@ use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::zone::Zone;
 use kelvin_engine::pcb::zone_fill::fill_board_zones;
 
-const ORACLE_TIMEOUT: Duration = Duration::from_secs(3600);
+const ORACLE_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// The vertices of one side that the distance measure takes at most, spread over all vertices that the other
 /// side lacks.
@@ -119,6 +119,10 @@ fn refill_with_kicad(board: &Path, copy: &Path) -> Result<f64, String> {
     let seconds = started.elapsed().as_secs_f64();
     for file in &companions {
         let _ = fs::remove_file(copy.with_extension(file.extension().expect("an extension")));
+    }
+    let stem = copy.file_stem().expect("a board has a name").to_string_lossy();
+    for extension in ["kicad_pro", "kicad_pcb"] {
+        let _ = fs::remove_file(dir.join(format!("~{stem}.{extension}.lck")));
     }
     match status {
         Some(0) => {

@@ -268,7 +268,17 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
         21 => {
             let dx = (below(5) as i64 - 2) * GRID_NM;
             let dy = (below(5) as i64 - 2) * GRID_NM;
-            vec![call("item.drag", json!({ "ids": some, "dx": dx, "dy": dy }))]
+            let lines: Vec<String> =
+                screen.items.iter().filter(|item| matches!(item, SchItem::Line(_))).map(|item| item.uuid().to_string()).collect();
+            match below(3) {
+                0 if !lines.is_empty() => {
+                    let command = ["wire.break", "wire.slice"][below(2)];
+                    let id = &lines[below(lines.len())];
+                    let at = if below(2) == 0 { point(below) } else { Value::Null };
+                    vec![call(command, json!({ "ids": [id], "at": at, "dx": dx, "dy": dy }))]
+                }
+                _ => vec![call("item.drag", json!({ "ids": some, "dx": dx, "dy": dy }))],
+            }
         }
         20 => {
             let find = ["FUZZ", "R", "1", "GND", "?*"][below(5)];

@@ -344,6 +344,23 @@ fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
 }
 
+/// A line, rectangle, circle or arc on a random layer, one in four with its own width.
+fn drawing_call(rng: &mut Rng) -> Call {
+    let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
+    let mut point = || json!([rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000]);
+    let (a, b, c) = (point(), point(), point());
+    let (command, mut args) = match rng.below(4) {
+        0 => ("board.add_line", json!({ "layer": layer, "start": a, "end": b })),
+        1 => ("board.add_rectangle", json!({ "layer": layer, "start": a, "end": b })),
+        2 => ("board.add_circle", json!({ "layer": layer, "center": a, "point": b })),
+        _ => ("board.add_arc", json!({ "layer": layer, "center": a, "start": b, "end": c, "clockwise": rng.below(2) == 0 })),
+    };
+    if rng.below(4) == 0 {
+        args["width"] = json!(50_000 + rng.below(10) as i64 * 50_000);
+    }
+    Call { command: command.to_string(), args }
+}
+
 /// A via at the middle of a straight track, at a pad, or at a random point; one in four with a custom size.
 fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
     let board = engine.design().pcb();
@@ -386,7 +403,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(7) {
+        let calls = match rng.below(8) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -396,6 +413,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
                 vec![call("board.place_footprint", json!({ "footprint": footprints[rng.below(footprints.len())], "at": at }))]
             }
             5 => vec![call("board.add_via", via_args(engine, rng))],
+            6 => vec![drawing_call(rng)],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

@@ -225,7 +225,7 @@ fn a_board_selection_saves_and_places_with_new_uuids_and_nets() {
     let board = engine.design().pcb();
     assert_eq!(board.footprints.len(), 2);
     let placed = board.footprints.iter().find(|footprint| footprint.uuid.to_string() != FOOTPRINT).unwrap();
-    assert_eq!(placed.pos, crate::geom::V2::new(50_000_000, 50_000_000), "the top-left item is the footprint");
+    assert_eq!(placed.pos, crate::geom::V2::new(51_000_000, 50_000_000), "the track start, 1 mm left of the footprint, is the reference");
     assert_eq!(board.net_name(placed.pads[0].net), "SIG");
     let mut seen = BTreeSet::new();
     for (_, item) in engine.design().board_items() {

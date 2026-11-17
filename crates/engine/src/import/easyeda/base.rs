@@ -203,8 +203,11 @@ impl ParserBase {
                 let pt1 = V2D::new(convert(&fields[0])?, convert(&fields[1])?);
                 let pt2 = V2D::new(convert(&fields[2])?, convert(&fields[3])?);
                 let pt3 = V2D::new(convert(&fields[4])?, convert(&fields[5])?);
-                let control: Vec<V2D> =
-                    [prev_pt, pt1, pt2, pt3].iter().map(|&p| self.rel_pos_i(p)).map(|p| V2D::new(p.x as f64, p.y as f64)).collect();
+                let control: Vec<crate::font::V2D> = [prev_pt, pt1, pt2, pt3]
+                    .iter()
+                    .map(|&p| self.rel_pos_i(p))
+                    .map(|p| crate::font::V2D { x: p.x as f64, y: p.y as f64 })
+                    .collect();
                 let points: Vec<V2> = flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect();
                 chain.append_chain(&ShapeLineChain::from_points(&points, false));
                 prev_pt = pt3;

@@ -770,7 +770,7 @@ impl PcbParser {
     }
 
     /// A pad of a footprint, or of the footprint that `PAD` and `HOLE` make on the board.
-    fn add_pad(&mut self, container: &mut Container, mut pad: Pad, center: V2, name: &str) {
+    fn add_pad(&mut self, container: &mut Container, pad: Pad, center: V2, name: &str) {
         match container {
             Container::Footprint(footprint, _) => footprint.pads.push(pad),
             Container::Board(board) => {

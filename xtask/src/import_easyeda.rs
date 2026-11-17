@@ -1,0 +1,293 @@
+// The import gate of the EasyEDA Std and Pro plugins: Kelvin's import, saved, against what `kicad-cli pcb import`
+// writes for the same file.
+//
+// KiCad gives each imported item a random uuid, and it saves footprints, drawings, tracks and zones sorted by uuid
+// among equal keys. The comparison therefore reads both files as s-expressions, replaces each uuid by the content of
+// the item that owns it, and compares the children of the board and of each footprint as multisets.
+
+use std::collections::{BTreeMap, HashMap};
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+
+use kelvin_engine::sexpr::{self, Node};
+
+const CORPUS_DIRS: &[&str] = &["kicad/qa/data/pcbnew/plugins/easyeda", "kicad/qa/data/pcbnew/plugins/easyedapro"];
+
+fn ref_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"))
+}
+
+fn work_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-easyeda")
+}
+
+fn kicad_cli() -> String {
+    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
+}
+
+/// The files of the corpus that a board importer may read.
+fn corpus() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for dir in CORPUS_DIRS {
+        let Ok(entries) = fs::read_dir(ref_root().join(dir)) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            if path.is_file() && matches!(ext.as_str(), "json" | "zip" | "epro" | "efoo") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn key(path: &Path) -> String {
+    let parent = path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
+    let stem = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    format!("{parent}/{stem}")
+}
+
+fn safe_name(key: &str) -> String {
+    key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
+}
+
+fn oracle_path(key: &str) -> PathBuf {
+    work_root().join("kicad").join(format!("{}.kicad_pcb", safe_name(key)))
+}
+
+pub fn run(args: &[&str]) -> ExitCode {
+    match args {
+        ["oracle", rest @ ..] => oracle(rest.first().copied()),
+        rest => compare(rest.first().copied()),
+    }
+}
+
+/// `kicad-cli pcb import` on a private copy of each corpus file. A file that KiCad does not import leaves a log and no
+/// board.
+fn oracle(filter: Option<&str>) -> ExitCode {
+    let input_dir = work_root().join("input");
+    let out_dir = work_root().join("kicad");
+    fs::create_dir_all(&input_dir).expect("create the input directory");
+    fs::create_dir_all(&out_dir).expect("create the oracle directory");
+    for file in corpus() {
+        let key = key(&file);
+        if filter.is_some_and(|f| !key.contains(f)) {
+            continue;
+        }
+        let private = input_dir.join(safe_name(&key));
+        fs::create_dir_all(&private).expect("create a private directory");
+        let copy = private.join(file.file_name().expect("a corpus file has a name"));
+        fs::copy(&file, &copy).expect("copy the corpus file");
+        let out = oracle_path(&key);
+        let _ = fs::remove_file(&out);
+        let log = out.with_extension("log");
+        let mut command = Command::new(kicad_cli());
+        command.args(["pcb", "import", "-o"]).arg(&out).arg(&copy);
+        command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
+        let finished = crate::run_with_timeout(&mut command, Duration::from_secs(900));
+        println!("{key}: {}", if !finished { "timeout" } else if out.exists() { "imported" } else { "not imported" });
+    }
+    ExitCode::SUCCESS
+}
+
+/// An s-expression with owned atoms.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Tree {
+    Atom(String),
+    List(Vec<Tree>),
+}
+
+impl Tree {
+    fn from_node(node: &Node) -> Tree {
+        match node {
+            Node::Atom(atom) => Tree::Atom(if atom.quoted { format!("\"{}\"", atom.raw) } else { atom.raw.to_string() }),
+            Node::List(list) => Tree::List(list.items.iter().map(Tree::from_node).collect()),
+        }
+    }
+
+    fn name(&self) -> Option<&str> {
+        match self {
+            Tree::List(items) => match items.first() {
+                Some(Tree::Atom(name)) => Some(name),
+                _ => None,
+            },
+            Tree::Atom(_) => None,
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Tree::Atom(atom) => atom.clone(),
+            Tree::List(items) => format!("({})", items.iter().map(Tree::text).collect::<Vec<_>>().join(" ")),
+        }
+    }
+}
+
+/// The uuid of each item, with the item's text after its own uuid is blanked.
+fn collect_owners(tree: &Tree, owners: &mut HashMap<String, String>) {
+    let Tree::List(items) = tree else { return };
+    for item in items {
+        if item.name() == Some("uuid") {
+            if let Tree::List(parts) = item {
+                if let Some(Tree::Atom(uuid)) = parts.get(1) {
+                    owners.insert(uuid.clone(), blank_uuids(tree).text());
+                }
+            }
+        }
+        collect_owners(item, owners);
+    }
+}
+
+fn blank_uuids(tree: &Tree) -> Tree {
+    match tree {
+        Tree::Atom(_) => tree.clone(),
+        Tree::List(items) => {
+            if tree.name() == Some("uuid") {
+                return Tree::List(vec![Tree::Atom("uuid".into()), Tree::Atom("_".into())]);
+            }
+            if tree.name() == Some("members") {
+                return Tree::List(vec![Tree::Atom("members".into())]);
+            }
+            Tree::List(items.iter().map(blank_uuids).collect())
+        }
+    }
+}
+
+/// The canonical form: uuids blanked, group members replaced by their owners' texts, and the children of the board
+/// and of each footprint sorted.
+fn canonical(tree: &Tree, owners: &HashMap<String, String>) -> Tree {
+    match tree {
+        Tree::Atom(_) => tree.clone(),
+        Tree::List(items) => {
+            if tree.name() == Some("uuid") {
+                return Tree::List(vec![Tree::Atom("uuid".into()), Tree::Atom("_".into())]);
+            }
+            if tree.name() == Some("members") {
+                let mut members: Vec<Tree> = items[1..]
+                    .iter()
+                    .map(|member| match member {
+                        Tree::Atom(uuid) => Tree::Atom(owners.get(uuid).cloned().unwrap_or_else(|| format!("unknown member {uuid}"))),
+                        other => other.clone(),
+                    })
+                    .collect();
+                members.sort();
+                members.insert(0, Tree::Atom("members".into()));
+                return Tree::List(members);
+            }
+            let mut children: Vec<Tree> = items.iter().map(|item| canonical(item, owners)).collect();
+            if matches!(tree.name(), Some("kicad_pcb" | "footprint")) {
+                let head = children.remove(0);
+                children.sort();
+                children.insert(0, head);
+            }
+            Tree::List(children)
+        }
+    }
+}
+
+fn canonical_board(text: &str) -> Result<Tree, String> {
+    let list = sexpr::parse(text).map_err(|error| error.to_string())?;
+    let tree = Tree::from_node(&Node::List(list));
+    let mut owners = HashMap::new();
+    collect_owners(&tree, &mut owners);
+    Ok(canonical(&tree, &owners))
+}
+
+/// The children of the two boards that differ, as counts by kind and the first few texts.
+fn describe_difference(ours: &Tree, theirs: &Tree) -> Vec<String> {
+    let (Tree::List(ours), Tree::List(theirs)) = (ours, theirs) else { return vec!["not a list".into()] };
+    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
+    for item in &ours[1..] {
+        *counts.entry(item.text()).or_default() += 1;
+    }
+    for item in &theirs[1..] {
+        *counts.entry(item.text()).or_default() -= 1;
+    }
+    let mut by_kind: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    let mut examples = Vec::new();
+    for (text, count) in &counts {
+        if *count == 0 {
+            continue;
+        }
+        let kind = text.trim_start_matches('(').split([' ', ')']).next().unwrap_or("").to_string();
+        let entry = by_kind.entry(kind).or_default();
+        if *count > 0 {
+            entry.0 += count;
+        } else {
+            entry.1 -= count;
+        }
+        if examples.len() < 6 {
+            let side = if *count > 0 { "ours" } else { "KiCad" };
+            let shown: String = text.chars().take(600).collect();
+            examples.push(format!("    only in {side}: {shown}"));
+        }
+    }
+    let mut lines: Vec<String> =
+        by_kind.iter().map(|(kind, (ours, theirs))| format!("  {kind}: {ours} only in ours, {theirs} only in KiCad")).collect();
+    lines.extend(examples);
+    lines
+}
+
+/// `PCB_IO_MGR::FindPluginTypeFromBoardPath` over the EasyEDA plugins, then `LoadBoard`.
+fn load_board(path: &Path) -> Result<kelvin_engine::pcb::board::Board, String> {
+    use kelvin_engine::import::easyeda;
+    if easyeda::pcb::can_read_board(path) {
+        return easyeda::pcb::load_board(path).map_err(|error| error.0);
+    }
+    Err("no plugin reads the file".into())
+}
+
+fn compare(filter: Option<&str>) -> ExitCode {
+    let out_dir = work_root().join("kelvin");
+    fs::create_dir_all(&out_dir).expect("create the output directory");
+    let (mut equal, mut both_refused, mut failed) = (0, 0, 0);
+    for file in corpus() {
+        let key = key(&file);
+        if filter.is_some_and(|f| !key.contains(f)) {
+            continue;
+        }
+        let oracle = fs::read_to_string(oracle_path(&key)).ok();
+        let ours = load_board(&file);
+        match (ours, oracle) {
+            (Err(error), None) => {
+                both_refused += 1;
+                println!("{key}: both refuse ({error})");
+            }
+            (Err(error), Some(_)) => {
+                failed += 1;
+                println!("{key}: FAIL: KiCad imports, Kelvin refuses: {error}");
+            }
+            (Ok(_), None) => {
+                failed += 1;
+                println!("{key}: FAIL: KiCad refuses, Kelvin imports");
+            }
+            (Ok(board), Some(oracle)) => {
+                let text = kelvin_engine::pcb::write_board(&board);
+                fs::write(out_dir.join(format!("{}.kicad_pcb", safe_name(&key))), &text).expect("write our board");
+                match (canonical_board(&text), canonical_board(&oracle)) {
+                    (Ok(ours), Ok(theirs)) if ours == theirs => {
+                        equal += 1;
+                        println!("{key}: equal");
+                    }
+                    (Ok(ours), Ok(theirs)) => {
+                        failed += 1;
+                        println!("{key}: FAIL: the boards differ");
+                        for line in describe_difference(&ours, &theirs) {
+                            println!("{line}");
+                        }
+                    }
+                    (ours, theirs) => {
+                        failed += 1;
+                        println!("{key}: FAIL: unreadable output: {:?} {:?}", ours.err(), theirs.err());
+                    }
+                }
+            }
+        }
+    }
+    println!("import-easyeda: {equal} equal, {both_refused} refused by both, {failed} failed");
+    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

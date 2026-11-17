@@ -17,6 +17,7 @@ mod legacy_lib;
 mod project;
 mod fab;
 mod fab_export;
+mod import_easyeda;
 mod plot;
 mod netlist;
 mod sch;
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pns-regressions"] => pns::regressions(),
+        ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

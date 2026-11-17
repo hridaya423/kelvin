@@ -210,14 +210,12 @@ fn set_property_edits_as_the_properties_panel() {
     set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
     let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
     assert_eq!(segment.width, 400_000);
-    set(&mut engine, FOOTPRINT, "Position X", json!(1_000_000)).unwrap();
-    assert_eq!(the_footprint(&engine).pos, V2::new(1_000_000, 10_000_000));
-    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(0, 10_000_000));
+    assert!(set(&mut engine, FOOTPRINT, "Position X", json!(1_000_000)).is_err());
     set(&mut engine, FOOTPRINT, "Orientation", json!(90.0)).unwrap();
-    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(10_000_000, 11_000_000));
     set(&mut engine, FOOTPRINT, "Layer", json!("B.Cu")).unwrap();
     assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::B_CU);
-    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(10_000_000, 11_000_000));
     assert!(set(&mut engine, FOOTPRINT, "Layer", json!("F.SilkS")).is_err());
     set(&mut engine, TRACK, "Net", json!("")).unwrap();
     let properties = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();

@@ -69,15 +69,16 @@ Counts: 46 board commands, 4 generic item commands, 11 board queries.
 
 ## What remains, in order of value for an interactive editor
 
-1. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
-2. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
-3. Lasso selection and `selectAllConnectedShapes`.
-4. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports. They wait for the drc merge.
-5. Text box, table, leader, reference image and design block creation.
-6. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
-7. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
-8. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
-9. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
+1. Position edits through `item.set`: properties-2 refuses `Position X` and `Position Y` of a footprint (the setter is marked incomplete and names pcb-edit). The completion (a move of every child, a pad's position as a move of its footprint) is `complete` in `core/pcb_property.rs`; wire it into the `item.set` path. Until then an agent moves with `item.move` or `board_item.move_exact`.
+2. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
+3. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
+4. Lasso selection and `selectAllConnectedShapes`.
+5. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports, on the DRC engine that is now on `dev`.
+6. Text box, table, leader, reference image and design block creation.
+7. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
+8. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
+9. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
+10. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
 
 ## 1. Live connectivity
 

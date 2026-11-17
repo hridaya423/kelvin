@@ -1,6 +1,6 @@
 # Stream erc: electrical rules check
 
-Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Every cargo command uses `-j 4` and builds `-p kelvin-engine -p kelvin-cli -p xtask`. `kicad-cli` runs on private copies under `D:/kelvin/oracle/erc-work/` (not under `D:/kelvin/oracle/erc/`, which holds the oracle JSON files that the gate walks).
+Branch `t3/erc-export-compare-gate`, merged with `dev-next`. Build directory `C:/kelvin-build/target-erc` (since pass 3). Set `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe` on every engine, gate and `kicad-cli` command. Every cargo command uses `-j 4` and builds `-p kelvin-engine -p kelvin-cli -p xtask`. `kicad-cli` runs on private copies under `D:/kelvin/oracle/erc-work/` (not under `D:/kelvin/oracle/erc/`, which holds the oracle JSON files that the gate walks).
 
 ## Done
 
@@ -76,6 +76,18 @@ Files that still differ by R-tree order, for the recheck after the `plot-2` merg
 One file differs for another reason: `issue25406/issue25406` (`net_not_bus_member`). Kelvin names the net `/Input/DIRECT.EARTH`, as KiCad's netlist does. In 14 KiCad ERC runs the message names it `/Input/DIRECT.INPUT.EARTH` or `/Input/DIRECT.DIRECT.EARTH` (the bus prefix twice; the message reads `m_driver_connection->Name()`), and the count changes from 1 to 4 between runs. Kelvin's two violations have the buses of run 2. The cause is in the bus member renaming of the hierarchy propagation and is not found.
 
 The plot-2 notes say the load-time tree has another shape in KiCad and the cause is not found. These files are the ERC side of the same open item.
+
+## Third pass (orchestrator notes of 2026-11-17, 20:20 and 20:37)
+
+1. Footprint link issues (`pic_programmer`: Kelvin 44, KiCad 49). Cause: the oracle and the gate copied only the top-level files of a project directory. `pic_programmer/fp-lib-table` names `${KIPRJMOD}/libs/pic_programmer_fp.pretty`, so the copy had no `footprints` library and KiCad reported 5 more "does not include the footprint library 'footprints'". app-wire ran Kelvin on the full directory and found 44. Kelvin is not wrong; the oracle copy was incomplete.
+   - Decision: the ERC gate, `erc-proof` and the new `cargo xtask erc-oracle [filter]` copy the top-level files and each subdirectory that a top-level `.kicad_sch`, `.kicad_pro`, `sym-lib-table` or `fp-lib-table` names (name followed by `/` or an escaped backslash). A full recursive copy was tried first: on the loaded drive D it took about 8 minutes per `cm5_minima` file, and `qa/data/pcbnew` would copy 152 MB per file.
+   - `erc-oracle` re-makes the oracle file of each corpus schematic whose copy has such a subdirectory. The former top-level-copy file moves to `D:/kelvin/oracle/erc-work/top-level-oracle/`. The shared `cargo xtask oracle erc` still copies the top level only; use `erc-oracle` after it.
+   - `stored_uuids` reads the schematic files of the subdirectories too.
+2. Annotation (`unannotated`, `duplicate_reference`, `extra_units`, `unit_value_mismatch`). Finding: `ERC_TESTER` and `kicad-cli sch erc` (`JobSchErc`) do not call `CheckAnnotation`. The 422 oracle reports hold none of the four types. Only the editor's ERC dialog does: `DIALOG_ERC::OnRunERCClick` calls `SCH_EDIT_FRAME::CheckAnnotate( handler, ANNOTATE_ALL, ... )` before `testErc()`, and its handler puts a marker on the first symbol's screen at the symbol's position. `kicad-cli` calls `CheckAnnotation` only in `JobExportNetlist`, `JobExportBom` and `JobExportPythonBom`, for a warning line.
+   - `erc/annotation.rs`: `annotation_markers` (the dialog handler on `CheckAnnotate`), `project_annotation_settings`, `export_job_warnings`. `erc::run_dialog` is the dialog's run: annotation markers, then `run`. `erc::run` and `kelvin sch erc` stay as `kicad-cli`, without annotation markers, so `erc-compare` has nothing to count for these types.
+   - `kelvin sch export netlist` and `sch export python-bom` print `Warning: schematic has annotation errors, please use the schematic editor to fix them` and `Warning: duplicate sheet names.` on stdout before they write, as `JobExportNetlist` and `JobExportPythonBom` do. `JobExportBom` belongs to cli-jobs.
+   - `check_annotation` (sch-edit) is called unchanged. Two points for sch-edit: `sheet_symbols` walks a screen in file order where `GetSymbols` walks `Items().OfType( SCH_SYMBOL_T )` (R-tree order), and `check_annotation` sorts with an unstable sort, so the order of tied references (and so which pair a duplicate names) can differ from KiCad.
+   - The app calls `erc::run` (`crates/app/src/shell/checks.rs`, app-wire). For the dialog behaviour it must call `erc::run_dialog`.
 
 ## Interface for later streams
 

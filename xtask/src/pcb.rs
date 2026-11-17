@@ -162,7 +162,7 @@ fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     if want.len() != got.len() {
         return false;
     }
-    let reordered = |block: &String| ["	(footprint ", "	(zone", "	(segment", "	(via", "	(arc"].iter().any(|kind| block.starts_with(kind));
+    let reordered = |block: &String| ["\t(footprint ", "\t(zone", "\t(segment", "\t(via", "\t(arc"].iter().any(|kind| block.starts_with(kind));
     for (a, b) in want.iter().zip(&got) {
         if a != b && !(reordered(a) && reordered(b)) {
             return false;

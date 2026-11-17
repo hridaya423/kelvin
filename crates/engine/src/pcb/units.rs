@@ -61,13 +61,17 @@ fn format_fixed_trimmed(value: f64, digits: usize) -> String {
     buf
 }
 
+/// `FormatInternalUnits`. A nanometre count has at most ten significant digits in millimetres, so KiCad's
+/// `{:.10g}` and `{:.10f}` of the correctly rounded quotient print its exact decimal, which integer arithmetic gives.
 pub fn format_internal_units(value: i32) -> String {
-    let eng_units = value as f64 / IU_PER_MM;
-    if eng_units != 0.0 && eng_units.abs() <= 0.0001 {
-        format_fixed_trimmed(eng_units, 10)
-    } else {
-        format_g(eng_units, 10)
+    let magnitude = value.unsigned_abs();
+    let (whole, fraction) = (magnitude / 1_000_000, magnitude % 1_000_000);
+    let sign = if value < 0 { "-" } else { "" };
+    if fraction == 0 {
+        return format!("{sign}{whole}");
     }
+    let digits = format!("{fraction:06}");
+    format!("{sign}{whole}.{}", digits.trim_end_matches('0'))
 }
 
 pub fn format_internal_units_xy(x: i32, y: i32) -> String {
@@ -104,5 +108,17 @@ mod tests {
         assert_eq!(format_double2str(0.00005), "0.00005");
         assert_eq!(format_double2str(0.1), "0.1");
         assert_eq!(ki_round(-2.5), -3);
+    }
+
+    #[test]
+    fn internal_units_match_the_float_formatting() {
+        let float = |value: i32| {
+            let eng_units = value as f64 / IU_PER_MM;
+            if eng_units != 0.0 && eng_units.abs() <= 0.0001 { format_fixed_trimmed(eng_units, 10) } else { format_g(eng_units, 10) }
+        };
+        let edges = [i32::MIN, i32::MIN + 1, i32::MAX, -1, 1, 99, 100, 101, 999_999, 1_000_001];
+        for value in edges.into_iter().chain((i32::MIN..i32::MAX).step_by(9_973_331)).chain(-200_000..200_000) {
+            assert_eq!(format_internal_units(value), float(value), "{value}");
+        }
     }
 }

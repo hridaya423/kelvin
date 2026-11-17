@@ -289,3 +289,77 @@ fn footprint_box_without_mandatory_fields() {
     assert!(crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner, 0).unwrap());
     assert!(!crate::pcb::item_hit::footprint_hit_point(&board, footprint, corner + V2::new(200_000, 0), 0).unwrap());
 }
+
+const SEGMENTS: [&str; 3] =
+    ["cccccccc-0000-4000-8000-000000000040", "cccccccc-0000-4000-8000-000000000041", "cccccccc-0000-4000-8000-000000000042"];
+
+/// The chain A-B-C-D of `qa/tests/pcbnew/test_issue24967.cpp`, with the middle segment in a group.
+fn chain() -> Engine {
+    let segments: Vec<String> = SEGMENTS
+        .iter()
+        .enumerate()
+        .map(|(i, id)| format!("(segment (start {i} 0) (end {} 0) (width 0.25) (layer \"F.Cu\") (uuid \"{id}\"))", i + 1))
+        .collect();
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{}\"))", SEGMENTS[1]);
+    board("chain", &format!("{}\n{group}", segments.join("\n")))
+}
+
+fn ids(result: &Value) -> Vec<String> {
+    result["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect()
+}
+
+/// `ExpansionStaysInsideEnteredGroup` (`qa/tests/pcbnew/test_issue24967.cpp`).
+#[test]
+fn expansion_stays_inside_entered_group() {
+    let engine = chain();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "entered_group": GROUP })).unwrap();
+    assert_eq!(ids(&result), [SEGMENTS[1]]);
+}
+
+/// `ExpansionFromOutsideLeavesGroupIntact`.
+#[test]
+fn expansion_from_outside_leaves_group_intact() {
+    let engine = chain();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]] })).unwrap();
+    assert_eq!(ids(&result), [SEGMENTS[0], SEGMENTS[2]]);
+}
+
+#[test]
+fn box_selection_promotes_and_filters() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let shape = format!("(gr_line (start 20 20) (end 22 20) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\"))");
+    let engine = board("box", &format!("{}\n{}\n{shape}\n{group}", footprint(&pad), track()));
+    let select = |args: Value| ids(&engine.query("board.select_box", &args).unwrap());
+    let around_footprint = json!([5_000_000, 5_000_000, 15_000_000, 15_000_000]);
+    assert_eq!(select(json!({ "box": around_footprint })), [FOOTPRINT]);
+    assert_eq!(select(json!({ "box": around_footprint, "filter": { "footprints": false, "text": false } })), [PAD]);
+    let on_pad = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
+    assert_eq!(select(json!({ "box": on_pad, "mode": "crossing" })), [FOOTPRINT]);
+    assert!(select(json!({ "box": on_pad })).is_empty());
+    let everything = json!([-1_000_000, -1_000_000, 30_000_000, 30_000_000]);
+    assert_eq!(select(json!({ "box": everything })), [TRACK, FOOTPRINT, GROUP]);
+    assert_eq!(select(json!({ "box": everything, "entered_group": GROUP })), [SHAPE]);
+    assert_eq!(select(json!({ "box": everything, "filter": { "tracks": false } })), [FOOTPRINT, GROUP]);
+}
+
+#[test]
+fn net_sheet_and_ratsnest_queries() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let path = "(path \"/aaaaaaaa-0000-4000-8000-000000000001/bbbbbbbb-0000-4000-8000-000000000001\")";
+    let placed = footprint(&format!("{path} {pad}"));
+    let engine = board("nets", &format!("{placed}\n{}", track()));
+    assert_eq!(ids(&engine.query("board.select_net", &json!({ "net": "N1" })).unwrap()), [TRACK]);
+    let sheet = engine.query("board.select_sheet", &json!({ "sheet": "/aaaaaaaa-0000-4000-8000-000000000001" })).unwrap();
+    assert_eq!(ids(&sheet), [FOOTPRINT, TRACK]);
+    let same = engine.query("board.select_sheet", &json!({ "footprint": FOOTPRINT })).unwrap();
+    assert_eq!(ids(&same), ids(&sheet));
+    let nets = engine.query("board.nets", &json!({})).unwrap();
+    let n1 = nets["nets"].as_array().unwrap().iter().find(|net| net["name"] == "N1").unwrap().clone();
+    assert_eq!((n1["pads"].clone(), n1["unconnected"].clone()), (json!(1), json!(1)));
+    let edges = engine.query("board.ratsnest", &json!({ "footprint": FOOTPRINT })).unwrap()["edges"].clone();
+    let ends: Vec<&str> = ["source", "target"].iter().map(|end| edges[0][end]["id"].as_str().unwrap()).collect();
+    assert!(ends.contains(&PAD) && ends.contains(&TRACK), "{edges}");
+    let items = engine.query("board.net_items", &json!({ "net": "N1" })).unwrap();
+    assert_eq!(items["items"].as_array().unwrap().len(), 2);
+}

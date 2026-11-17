@@ -344,8 +344,16 @@ impl<'a> Scope<'a> {
         self.top_level_group(start, Some(scope)).is_some_and(|nested| self.parents.get(&nested) == Some(&scope))
     }
 
-    pub fn in_entered_group(&self, candidate: Candidate) -> bool {
+    fn in_entered_group(&self, candidate: Candidate) -> bool {
         self.entered.is_none_or(|entered| self.within_scope(candidate.start(), entered))
+    }
+
+    /// `isWithinEnteredGroup`: without an entered group, only items outside every group.
+    pub fn within_entered_group(&self, candidate: Candidate) -> bool {
+        match self.entered {
+            Some(entered) => self.within_scope(candidate.start(), entered),
+            None => !self.parents.contains_key(&candidate.uuid()),
+        }
     }
 
     pub fn parent_generator(&self, id: Kiid) -> Option<Kiid> {

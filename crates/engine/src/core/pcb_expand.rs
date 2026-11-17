@@ -140,7 +140,7 @@ pub(super) fn select_all_connected_tracks(
     };
     let select_if_free = |selection: &mut Selection, item: ItemRef| {
         let candidate = scope.connected(item);
-        if !selection.is_selected(scope, candidate) && scope.in_entered_group(candidate) {
+        if !selection.is_selected(scope, candidate) && scope.within_entered_group(candidate) {
             selection.select(scope, candidate);
         }
     };
@@ -151,7 +151,7 @@ pub(super) fn select_all_connected_tracks(
         }
         if matches!(start, ItemRef::Track(_)) {
             let candidate = scope.connected(start);
-            if scope.passes(candidate, true) && scope.in_entered_group(candidate) {
+            if scope.passes(candidate, true) && scope.within_entered_group(candidate) {
                 selection.select(scope, candidate);
             }
         }
@@ -374,7 +374,7 @@ fn expandable_graphic(candidate: Candidate) -> bool {
     let Candidate::Item(BoardRef::Drawing(Drawing::Shape(shape))) = candidate else { return false };
     match shape.base.shape {
         ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier => !shape.layer.is_copper(),
-        ShapeType::Poly => !shape.layer.is_copper() && !shape.base.is_closed(),
+        ShapeType::Poly => !shape.layer.is_copper() && !shape.base.poly.first().and_then(|outline| outline.first()).is_some_and(|chain| chain.closed),
         _ => false,
     }
 }

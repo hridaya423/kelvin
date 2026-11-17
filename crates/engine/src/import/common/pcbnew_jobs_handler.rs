@@ -13,7 +13,7 @@ use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, 
 use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{eagle, kicad_legacy};
+use super::super::{eagle, kicad_legacy, pcad};
 
 /// A `PCB_IO` plugin that reads a foreign board.
 pub struct ImportPlugin {
@@ -41,6 +41,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
         load_board: |path, _| eagle::pcb_io_eagle::load_board(path),
+    },
+    ImportPlugin {
+        format: ImportFormat::Pcad,
+        name: "P-Cad",
+        can_read_board: pcad::can_read_board,
+        load_board: pcad::load_board_file,
     },
 ];
 

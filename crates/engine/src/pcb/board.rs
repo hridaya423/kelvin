@@ -119,6 +119,15 @@ impl Board {
         self.copper_layer_count = mask.copper_only().count() as i32;
     }
 
+    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`.
+    pub fn set_copper_layer_count(&mut self, count: i32) {
+        self.copper_layer_count = count;
+        self.enabled_layers = self.enabled_layers.without(Lset::all_cu());
+        if count > 0 {
+            self.enabled_layers = self.enabled_layers.or(Lset::all_cu_mask(count));
+        }
+    }
+
     pub fn layer_name(&self, layer: PcbLayerId) -> String {
         if self.is_layer_enabled(layer) {
             let descr = &self.layers[layer.0 as usize];

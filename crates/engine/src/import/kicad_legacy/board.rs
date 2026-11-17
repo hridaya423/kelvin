@@ -318,15 +318,6 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndBOARD'".into()))
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`.
-    fn set_copper_layer_count(&mut self, count: i32) {
-        let board = &mut self.board;
-        board.copper_layer_count = count;
-        board.enabled_layers = board.enabled_layers.without(Lset::all_cu());
-        if count > 0 {
-            board.enabled_layers = board.enabled_layers.or(Lset::all_cu_mask(count));
-        }
-    }
 
     fn load_general(&mut self) -> Result<(), IoError> {
         let mut saw_layer_count = false;
@@ -340,7 +331,7 @@ impl LegacyBoard {
                 }
             } else if line.testline("LayerCount") {
                 let count = line.int_parse(10).0;
-                self.set_copper_layer_count(count);
+                self.board.set_copper_layer_count(count);
                 self.cu_count = count;
                 saw_layer_count = true;
             } else if line.testline("EnabledLayers") {
@@ -351,14 +342,14 @@ impl LegacyBoard {
                 let mask = leg_mask2new(self.cu_count, enabled);
                 self.board.set_enabled_layers(mask);
                 let count = self.cu_count;
-                self.set_copper_layer_count(count);
+                self.board.set_copper_layer_count(count);
             } else if line.testline("VisibleLayers") {
             } else if line.testline("Ly") {
                 if !saw_layer_count {
                     let mask = line.hex_parse(2).0;
                     self.cu_count = (mask & ALL_CU_LAYERS).count_ones() as i32;
                     let count = self.cu_count;
-                    self.set_copper_layer_count(count);
+                    self.board.set_copper_layer_count(count);
                     saw_layer_count = true;
                 }
             } else if line.testline("BoardThickness") {

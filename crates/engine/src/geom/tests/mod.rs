@@ -3,6 +3,7 @@ mod test_arc_chord_params;
 mod test_circle;
 mod test_half_line;
 mod test_poly_triangulation;
+mod test_random_cross_checks;
 mod test_roundrect;
 mod test_segment;
 mod test_shape_arc;

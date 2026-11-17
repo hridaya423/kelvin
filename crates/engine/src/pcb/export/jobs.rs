@@ -5,13 +5,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbIpcd356, ExportPcbPos, Job, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
+    StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
 use super::gendrill_writer_base::ZerosFmt;
+use super::board_statistics_report::{board_statistics, BoardStatisticsOptions, Units};
 use super::export_d356::Ipc356dWriter;
 use super::place_file_exporter::PlaceFileExporter;
 use super::{BoardFile, Reporter, Severity};
@@ -33,6 +35,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbDrill(job) => job_export_drill(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
         Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
+        Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -150,6 +153,51 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create IPC-D-356 file\n", Severity::Error);
         ERR_INVALID_OUTPUT_CONFLICT
     }
+}
+
+/// The clearance of the `Default` net class in the project file next to the board, else `NETCLASS`'s default.
+fn default_netclass_clearance(board_file: &BoardFile) -> i32 {
+    let project = board_file.path.with_extension("kicad_pro");
+    let clearance = fs::read_to_string(project)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|json| {
+            json["net_settings"]["classes"]
+                .as_array()?
+                .iter()
+                .find(|class| class["name"] == "Default")
+                .and_then(|class| class["clearance"].as_f64())
+        })
+        .unwrap_or(0.2);
+    crate::pcb::units::mm_to_iu(clearance)
+}
+
+fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let options = BoardStatisticsOptions {
+        exclude_footprints_without_pads: job.exclude_footprints_without_pads,
+        subtract_holes_from_board_area: job.subtract_holes_from_board_area,
+        subtract_holes_from_copper_areas: job.subtract_holes_from_copper_areas,
+    };
+    let units = if job.units == StatsUnits::Mm { Units::Mm } else { Units::Inch };
+    let json = job.format == StatsFormat::Json;
+    let name = board_file.name();
+    let report = board_statistics(&board, &options, default_netclass_clearance(&board_file), units, json, &name, &name);
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() && base.working_output_path.is_empty() {
+        base.working_output_path = format!("{name}_statistics.{}", if json { "json" } else { "rpt" });
+    }
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if fs::write(&out_path, report).is_err() {
+        reporter.report(format!("Failed to create file '{}'.\n", native(&out_path)), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    reporter.report(format!("Wrote board statistics to '{}'.\n", native(&out_path)), Severity::Action);
+    OK
 }
 
 /// `wxFileName::GetFullPath` on Windows: native separators.

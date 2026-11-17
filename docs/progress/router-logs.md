@@ -19,7 +19,7 @@ Decision: the brief names `xtask/src/route_logs.rs`. The player already lives in
 
 `qa/data/pcbnew/pns_regressions/tests.lst` lists 4 logs. No other log exists in `qa/data` or `demos` (a search for `pns.log`, `*.dump` and lines that start with `event ` finds only these 4).
 
-## Gate (2026-11-17, head of slice 1)
+## Gate (2026-11-17 21:40, slice 1, merged head `889ad92`)
 
 Two checks per log:
 
@@ -35,7 +35,7 @@ Two checks per log:
 
 Totals: KiCad's check 2 of 4, strict check 0 of 4.
 
-Tests on the same head (`dev-next` at `1874304` merged): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p xtask` gives 720 library tests passed, then 12, 6, 3 (engine integration binaries) and 2 (xtask) passed, 0 failed, 0 warnings.
+Tests on the same head (`dev-next` merged at 21:05, with pcb-edit slice 1 and drc-rule-editor slice 1): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p xtask` gives 930 library tests passed, then 12, 6, 3 (engine integration binaries) and 2 (xtask) passed, 0 failed, 0 warnings. The gate numbers on this head equal those of the head before the merge.
 
 The logs come from KiCad builds of 2022-10-31 to 2022-11-18 (GitLab commits `ab350cbf`, `33594e92`, `cab5f656`). This stream fetched the router source of `ab350cbf` and `33594e92` from GitLab into `D:/kelvin/oracle/router-logs/kicad-ab350cbf/` and `kicad-33594e92/`, and compared it with 10.0.8. Three causes are proven, because they block a match before any geometry is compared:
 
@@ -77,8 +77,3 @@ The port equals 10.0.8 in every function named in this table. No difference was 
 
 See router-placers for `deduplicate` and the last-line read. New here: the net and hole round trip above.
 
-## Paused 2026-11-17 20:52 (orchestrator: machine at its commit limit)
-
-- Last: merged `dev-next` (`b842467`); the release build of that merged head stopped at the T3 restart, so the gate and the tests have not run on `b842467` (the numbers above are from the head before that merge).
-- Next: build the merged head, run the gate and `cargo test -j 4 --no-fail-fast -p kelvin-engine -p xtask`, update the numbers, commit, send the slice 1 report; then check whether router-board is on `dev-next` (Remaining 2).
-- First command: `CARGO_TARGET_DIR=C:/kelvin-build/target-router-logs TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp cargo build --release -j 4 -p xtask` (a rustc abort with 0xc0000409 means the commit limit again).

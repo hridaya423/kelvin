@@ -93,6 +93,13 @@ pub struct MemberTrack {
     pub solder_mask_margin: Option<i32>,
 }
 
+/// The schematic values of the effective net class of a connectable item (`GetEffectiveNetClass`), which only a caller that has run the connection graph knows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetStyle {
+    pub wire_width: i32,
+    pub schematic_color: super::value::Rgba,
+}
+
 /// Where an item sits, for the properties whose availability asks `GetBoard()` or `GetParentFootprint()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cx<'a> {
@@ -141,6 +148,8 @@ pub struct Cx<'a> {
     pub sheet_path: Option<&'a KiidPath>,
     /// The symbol, sheet, or label that owns a field.
     pub owner: Owner,
+    /// The net class values of the item, when the connection graph is clean (`IsConnectable() && !IsConnectivityDirty()`); none reads the last resolved values.
+    pub net_style: Option<NetStyle>,
     /// Where a setter sends its changes to other items.
     pub effects: Option<&'a super::effects::Sink>,
 }

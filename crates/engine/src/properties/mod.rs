@@ -26,7 +26,7 @@ pub mod via_validators;
 pub mod walk;
 
 pub use core::{Class, Listed, Property};
-pub use item::{Cx, ItemMut, ItemRef, Kind};
+pub use item::{Cx, ItemMut, ItemRef, Kind, NetStyle};
 pub use value::{Choices, CoordType, Display, PropError, Value, ValueKind};
 
 pub(crate) mod prelude {

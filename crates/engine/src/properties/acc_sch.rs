@@ -451,29 +451,39 @@ fn bus_entry_mut<'a>(item: &'a mut ItemMut) -> &'a mut BusEntry {
 
 const DEFAULT_WIRE_WIDTH_MILS: f64 = 6.0;
 
-const NET_CLASS: &str = "the wire or bus width and schematic colour of the net class, which SCH_BUS_ENTRY_BASE resolves through the connectivity graph";
-
 fn bus_entry(name: &str) -> Option<Accessor> {
     match name {
         "Wire Style" => read_write(|_, i| Ok(Value::Enum(wire_style(bus_entry_of(i).stroke.style))), |_, i, v| {
             bus_entry_mut(i).stroke.style = wire_style_from(int(v));
             Ok(())
         }),
-        "Line Width" => partial(
-            |_, i| {
+        "Line Width" => read_write(
+            |cx, i| {
                 let width = bus_entry_of(i).stroke.width;
-                Ok(Value::Int(if width > 0 { width } else { mils_to_iu(DEFAULT_WIRE_WIDTH_MILS) }))
+                Ok(Value::Int(match cx.net_style {
+                    _ if width > 0 => width,
+                    Some(style) => style.wire_width,
+                    None => mils_to_iu(DEFAULT_WIRE_WIDTH_MILS),
+                }))
             },
             |_, i, v| {
                 bus_entry_mut(i).stroke.width = int(v);
                 Ok(())
             },
-            NET_CLASS,
         ),
-        "Color" => partial(|_, i| Ok(rgba(bus_entry_of(i).stroke.color)), |_, i, v| {
-            bus_entry_mut(i).stroke.color = color(v);
-            Ok(())
-        }, NET_CLASS),
+        "Color" => read_write(
+            |cx, i| {
+                let stroke = bus_entry_of(i).stroke.color;
+                Ok(match cx.net_style {
+                    Some(style) if stroke == Color::UNSPECIFIED => Value::Color(style.schematic_color),
+                    _ => rgba(stroke),
+                })
+            },
+            |_, i, v| {
+                bus_entry_mut(i).stroke.color = color(v);
+                Ok(())
+            },
+        ),
         _ => None,
     }
 }

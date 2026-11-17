@@ -14,7 +14,7 @@ use super::symbol_view::{Owner, SymbolView};
 use crate::sch::screen::{SchItem, Screen};
 
 use super::effects::{self, Effect, Sink};
-use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
+use super::item::{Cx, GeneratorView, ItemMut, MemberTrack, NetStyle};
 
 pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     match drawing {
@@ -326,7 +326,12 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
 }
 
 /// Every item of a schematic screen and of its cached library symbols; what a setter changes in other items of the screen is applied after it returns.
-pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, mut visit: impl FnMut(ItemMut, &Cx)) {
+pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, visit: impl FnMut(ItemMut, &Cx)) {
+    walk_screen_styled(screen, sheet_path, &HashMap::new(), visit);
+}
+
+/// `walk_screen` for a caller that has run the connection graph: `styles` holds the net class values of the connectable items it resolved.
+pub fn walk_screen_styled(screen: &mut Screen, sheet_path: &KiidPath, styles: &HashMap<Kiid, NetStyle>, mut visit: impl FnMut(ItemMut, &Cx)) {
     let sink = Sink::default();
     let cx = Cx { has_board: false, sheet_path: Some(sheet_path), effects: Some(&sink), ..Cx::default() };
     for index in 0..screen.items.len() {
@@ -335,7 +340,11 @@ pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, mut visit: impl F
             SchItem::Symbol(symbol) => screen.lib_symbols.get(&symbol.sch_symbol_library_name()),
             _ => None,
         };
-        walk_sch_item(item, lib, &cx, &mut visit);
+        let item_cx = match item {
+            SchItem::BusEntry(entry) => Cx { net_style: styles.get(&entry.uuid).copied(), ..cx },
+            _ => cx,
+        };
+        walk_sch_item(item, lib, &item_cx, &mut visit);
         let changes = sink.take();
         effects::apply_to_screen(screen, &changes);
     }

@@ -66,3 +66,13 @@ pub fn initialize_repository(path: &Path) -> Result<InitResult, VcsError> {
     ensure_project_gitignore(path);
     Ok(InitResult::Success)
 }
+
+/// `LIBGIT_BACKEND::RemoveVCS`: deletes the `.git` directory of the project when `remove_git_directory` is set, and
+/// does nothing otherwise. The files of the project stay.
+pub fn remove_vcs(project: &Path, remove_git_directory: bool) -> Result<(), String> {
+    let git_directory = project.join(".git");
+    if remove_git_directory && git_directory.is_dir() {
+        std::fs::remove_dir_all(&git_directory).map_err(|error| format!("{}: {error}", git_directory.display()))?;
+    }
+    Ok(())
+}

@@ -543,3 +543,16 @@ fn only_paths_inside_the_project_directory_are_within_the_project() {
     assert!(!is_within_project_path("/r/project/a.txt", "/r/proj"));
     assert!(!is_within_project_path("/r/a.txt", ""));
 }
+
+#[test]
+fn removing_the_repository_deletes_only_the_git_directory_when_asked() {
+    let temp = Temp::new();
+    repository(temp.path(), &[("a.txt", "a
+")]);
+    remove_vcs(temp.path(), false).unwrap();
+    assert!(temp.path().join(".git").is_dir());
+    remove_vcs(temp.path(), true).unwrap();
+    assert!(!temp.path().join(".git").exists());
+    assert!(temp.path().join("a.txt").is_file());
+    assert!(!is_repository(temp.path()));
+}

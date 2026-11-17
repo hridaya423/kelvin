@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 pub use branch::SwitchError;
 pub use history::{CommitDetails, DifferentFiles, format_commit_date};
 pub use index::{CommitError, IndexChange, UserConfig};
-pub use init::{InitResult, initialize_repository, is_repository};
+pub use init::{InitResult, initialize_repository, is_repository, remove_vcs};
 pub use local_history::{LocalHistory, Snapshot, SnapshotResult};
 pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
@@ -105,7 +105,7 @@ impl Git {
         let mut stdin = child.stdin.take().expect("standard input is piped");
         let input = input.to_vec();
         let writer = std::thread::spawn(move || stdin.write_all(&input));
-        let mut reader = |pipe: Option<Box<dyn Read + Send>>| {
+        let reader = |pipe: Option<Box<dyn Read + Send>>| {
             std::thread::spawn(move || {
                 let mut bytes = Vec::new();
                 if let Some(mut pipe) = pipe {

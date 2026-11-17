@@ -110,6 +110,13 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         run: init,
     },
     VcsCommandDef {
+        name: "vcs.remove",
+        title: "Remove repository",
+        description: "Deletes the .git directory of the project, with all its history, and keeps the files. With                       delete_history false it changes nothing.",
+        args: &[ArgDef::new("delete_history", ArgKind::Json, "true to delete the .git directory.").default("false")],
+        run: remove,
+    },
+    VcsCommandDef {
         name: "vcs.add",
         title: "Add to index",
         description: "Stages files, ignored files too. A path that the index holds already is skipped, and a missing file or \
@@ -345,6 +352,12 @@ fn changes(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn init(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
     let result = vcs::initialize_repository(&project(engine)?.design().dir).map_err(refused)?;
     Ok(json!({ "result": result.name(), "success": result == InitResult::Success }))
+}
+
+fn remove(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let delete = flag(args, "delete_history")?;
+    vcs::remove_vcs(&project(engine)?.design().dir, delete).map_err(refused)?;
+    Ok(json!({ "deleted": delete }))
 }
 
 fn index_change(change: vcs::IndexChange) -> Value {

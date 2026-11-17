@@ -9,6 +9,8 @@ A brief is committed on `dev` before its stream starts, so the child's worktree 
 ## Rules for every stream
 
 - Add `CARGO_TARGET_DIR=D:/kelvin/target-<stream>` and `-j 4` to every cargo command. An engine stream builds only `-p kelvin-engine -p xtask` (add `-p kelvin-cli` only if the brief says so).
+- Set `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` on every cargo, `kicad-cli`, and test command. Drive C is full.
+- Do not end your turn while a build, a gate, or a monitor still runs. A turn that ends counts as your final report. Wait for the result inside the turn.
 - Run one cargo or `kicad-cli` process at a time. The machine is short of memory, and an agent process can die at any moment with exit code 3221226505. Commit your work before every build and at least every 20 minutes. Bring `docs/progress/<stream>.md` up to date in the same commits.
 - Write Rust source with the Edit and Write tools, not with Python or shell heredocs (they corrupt backslashes).
 - Every `kicad-cli` run works on a private copy under `D:/kelvin/oracle/<stream>/`, with a timeout. Never run it on a file inside `D:/kelvin/ref`.

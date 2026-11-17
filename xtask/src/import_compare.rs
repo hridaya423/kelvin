@@ -2,7 +2,9 @@
 //! kicad-cli and with Kelvin, and compares the results. A board goes through `pcb import`: the comparison covers the
 //! saved board, the JSON report, the console output, the exit code, and the design rules file that an import may write
 //! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
-//! console output, the exit code, and every footprint file of the new library.
+//! console output, the exit code, and every footprint file of the new library. A symbol library goes through
+//! `sym upgrade --output <file>.kicad_sym`: the comparison covers the console output, the exit code, and the new library
+//! file, byte for byte. Its results are kept under the library's path with `.sym` appended.
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of a board and of each footprint as multisets.
@@ -14,6 +16,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
+use kelvin_engine::import::common::eeschema_jobs_handler::SYMBOL_LIBRARY_PLUGINS;
 use kelvin_engine::import::common::pcbnew_jobs_handler::{LIBRARY_PLUGINS, PLUGINS};
 use kelvin_engine::sexpr::{self, Node};
 use serde_json::Value;
@@ -22,6 +25,7 @@ const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
 const BOARD: &str = "board.kicad_pcb";
 const REPORT: &str = "report.json";
 const LIBRARY: &str = "lib.pretty";
+const SYMBOL_LIBRARY: &str = "lib.kicad_sym";
 const RULES_FILE: &str = "rules.kicad_dru";
 const INPUT_TOKEN: &str = "<input>";
 const OUTPUT_TOKEN: &str = "<output>";
@@ -30,6 +34,7 @@ const OUTPUT_TOKEN: &str = "<output>";
 enum Kind {
     Board,
     Library,
+    SymbolLibrary,
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
@@ -42,25 +47,34 @@ pub fn compare(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let library = LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
+    let symbol_library = SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
     let cases: Vec<(PathBuf, Kind)> = corpus_files(&ref_root)
         .into_iter()
         .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
-        .filter_map(|path| {
+        .flat_map(|path| {
+            let mut kinds = Vec::new();
             if (plugin.can_read_board)(&path) {
-                Some((path, Kind::Board))
-            } else if library.is_some_and(|l| (l.can_read_library)(&path)) {
-                Some((path, Kind::Library))
-            } else {
-                None
+                kinds.push((path.clone(), Kind::Board));
             }
+            if library.is_some_and(|l| (l.can_read_library)(&path)) {
+                kinds.push((path.clone(), Kind::Library));
+            }
+            if symbol_library.is_some_and(|l| (l.can_read_library)(&path)) {
+                kinds.push((path, Kind::SymbolLibrary));
+            }
+            kinds
         })
         .collect();
     let (mut equal, mut failed) = (0, Vec::new());
     for (path, kind) in &cases {
-        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+        let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
+        if *kind == Kind::SymbolLibrary {
+            relative.push(".sym");
+        }
+        let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
         if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(format, *kind, path, &oracle, &root.join("work")) {
@@ -77,7 +91,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
     }
     let count = |k: Kind| cases.iter().filter(|(_, kind)| *kind == k).count();
-    println!("import-compare {format}: equal {equal} of {} ({} boards, {} libraries)", cases.len(), count(Kind::Board), count(Kind::Library));
+    println!(
+        "import-compare {format}: equal {equal} of {} ({} boards, {} footprint libraries, {} symbol libraries)",
+        cases.len(),
+        count(Kind::Board),
+        count(Kind::Library),
+        count(Kind::SymbolLibrary)
+    );
     for failure in &failed {
         println!("FAIL {failure}");
     }
@@ -111,7 +131,11 @@ fn stage_input(input: &Path, work: &Path) -> PathBuf {
 }
 
 fn output_path(kind: Kind, out: &Path) -> PathBuf {
-    out.join(if kind == Kind::Board { BOARD } else { LIBRARY })
+    out.join(match kind {
+        Kind::Board => BOARD,
+        Kind::Library => LIBRARY,
+        Kind::SymbolLibrary => SYMBOL_LIBRARY,
+    })
 }
 
 fn cli_args(format: &str, kind: Kind, input: &Path, out: &Path) -> Vec<String> {
@@ -123,6 +147,7 @@ fn cli_args(format: &str, kind: Kind, input: &Path, out: &Path) -> Vec<String> {
             .chain([path(&out.join(REPORT)), "-o".to_string()])
             .collect(),
         Kind::Library => vec!["fp".into(), "upgrade".into(), "--output".into()],
+        Kind::SymbolLibrary => vec!["sym".into(), "upgrade".into(), "--output".into()],
     };
     args.push(path(&output_path(kind, out)));
     args.push(path(input));
@@ -244,6 +269,15 @@ fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<S
                 if let Some(ours) = mine.get(name) {
                     compare_canonical(name, &canonical_children(text), &canonical_children(ours), &diff_dir.join(name), &mut found);
                 }
+            }
+        }
+        Kind::SymbolLibrary => {
+            let (theirs, mine) = (read_text(&oracle.join(SYMBOL_LIBRARY)).replace("\r\n", "\n"), read_text(&ours.join(SYMBOL_LIBRARY)));
+            if theirs != mine {
+                let _ = fs::create_dir_all(diff_dir);
+                let _ = fs::write(diff_dir.join("kicad.kicad_sym"), &theirs);
+                let _ = fs::write(diff_dir.join("kelvin.kicad_sym"), &mine);
+                found.push(format!("{SYMBOL_LIBRARY} differs; see {}", diff_dir.display()));
             }
         }
     }

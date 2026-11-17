@@ -24,19 +24,24 @@ fn kicad_cli() -> PathBuf {
     PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
 }
 
-fn stock_symbols() -> PathBuf {
-    let cli = kicad_cli();
-    cli.parent().and_then(Path::parent).expect("kicad-cli is in <install>/bin").join("share/kicad/symbols")
+fn stock_data() -> PathBuf {
+    kicad_cli().parent().and_then(Path::parent).expect("kicad-cli is in <install>/bin").join("share/kicad")
 }
 
-/// The files of a project that KiCad's new-project command makes: the stock project template, a root schematic with
-/// no items, and a project library table that names the stock libraries the script uses.
-fn write_empty_project(dir: &Path, name: &str, libraries: &[String]) -> Result<(), String> {
-    let template = kicad_cli()
-        .parent()
-        .and_then(Path::parent)
-        .expect("kicad-cli is in <install>/bin")
-        .join("share/kicad/template/kicad.kicad_pro");
+fn library_table(kind: &str, libraries: &[String], uri: impl Fn(&str) -> String) -> String {
+    let mut table = format!("({kind}_lib_table\n\t(version 7)\n");
+    for library in libraries {
+        table.push_str(&format!("\t(lib (name \"{library}\") (type \"KiCad\") (uri \"{}\") (options \"\") (descr \"\"))\n", uri(library)));
+    }
+    table.push_str(")\n");
+    table
+}
+
+/// The files of a project that KiCad's new-project command makes: the stock project template and a root schematic with
+/// no items. The project library tables name the stock libraries that the script uses, because this machine has no
+/// global tables.
+fn write_empty_project(dir: &Path, name: &str, symbols: &[String], footprints: &[String]) -> Result<(), String> {
+    let template = stock_data().join("template/kicad.kicad_pro");
     let project = fs::read_to_string(&template).map_err(|error| format!("{}: {error}", template.display()))?;
     let project = project.replace("\"kicad.kicad_pro\"", &format!("\"{name}.kicad_pro\""));
     fs::write(dir.join(format!("{name}.kicad_pro")), project).map_err(|error| error.to_string())?;
@@ -47,15 +52,18 @@ fn write_empty_project(dir: &Path, name: &str, libraries: &[String]) -> Result<(
         Kiid::random()
     );
     fs::write(dir.join(format!("{name}.kicad_sch")), root).map_err(|error| error.to_string())?;
-    let symbols = stock_symbols().to_string_lossy().replace('\\', "/");
-    let mut table = String::from("(sym_lib_table\n\t(version 7)\n");
-    for library in libraries {
-        table.push_str(&format!(
-            "\t(lib (name \"{library}\") (type \"KiCad\") (uri \"{symbols}/{library}.kicad_sym\") (options \"\") (descr \"\"))\n"
-        ));
-    }
-    table.push_str(")\n");
-    fs::write(dir.join("sym-lib-table"), table).map_err(|error| error.to_string())
+    let stock = stock_data().to_string_lossy().replace('\\', "/");
+    let symbol_table = library_table("sym", symbols, |library| format!("{stock}/symbols/{library}.kicad_sym"));
+    fs::write(dir.join("sym-lib-table"), symbol_table).map_err(|error| error.to_string())?;
+    let footprint_table = library_table("fp", footprints, |library| format!("{stock}/footprints/{library}.pretty"));
+    fs::write(dir.join("fp-lib-table"), footprint_table).map_err(|error| error.to_string())
+}
+
+/// The text that `kicad-cli sch upgrade` writes for a file that Kelvin wrote. The upgrade job saves a sheet that it
+/// loads again outside the schematic's top-level sheets, so it never writes the top-level `(embedded_fonts ...)`
+/// token that `SCH_IO_KICAD_SEXPR::Format` anchors to the first top-level sheet.
+fn upgrade_view(text: &str) -> String {
+    text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect()
 }
 
 fn run_kicad(dir: &Path, args: &[&str], log: &str) -> Result<String, String> {
@@ -139,14 +147,14 @@ pub fn build() -> ExitCode {
 
 fn run_build() -> Result<bool, String> {
     let script: Value = serde_json::from_str(BUILD_SCRIPT).map_err(|error| format!("sch-build.json: {error}"))?;
-    let libraries: Vec<String> = script["libraries"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let names = |key: &str| -> Vec<String> { script[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
     let calls: Vec<Call> = serde_json::from_value(script["calls"].clone()).map_err(|error| format!("sch-build.json calls: {error}"))?;
     let dir = work_root().join("build");
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    write_empty_project(&dir, "build", &libraries)?;
+    write_empty_project(&dir, "build", &names("symbol_libraries"), &names("footprint_libraries"))?;
 
     let mut engine = Engine::open(&dir.join("build.kicad_pro")).map_err(|error| error.to_string())?;
     let applied = engine.apply_batch(&calls).map_err(|error| error.to_string())?;
@@ -201,10 +209,10 @@ fn run_build() -> Result<bool, String> {
             }
         }
     }
-    let upgrade_root = upgrade.join("build.kicad_sch").to_string_lossy().into_owned();
-    run_kicad(&upgrade, &["sch", "upgrade", "--force", &upgrade_root], "upgrade.log")?;
     for file in &saved {
-        let ours = fs::read_to_string(dir.join(file)).map_err(|error| error.to_string())?;
+        let target = upgrade.join(file).to_string_lossy().into_owned();
+        run_kicad(&upgrade, &["sch", "upgrade", "--force", &target], "upgrade.log")?;
+        let ours = upgrade_view(&fs::read_to_string(dir.join(file)).map_err(|error| error.to_string())?);
         let theirs = fs::read_to_string(upgrade.join(file)).map_err(|error| error.to_string())?.replace("\r\n", "\n");
         match first_difference(&ours, &theirs) {
             None => println!("upgrade {}: equal", file.to_string_lossy()),

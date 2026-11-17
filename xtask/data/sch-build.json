@@ -1,5 +1,6 @@
 {
-  "libraries": ["Connector_Generic", "Device", "MCU_Microchip_ATtiny", "Regulator_Linear", "power"],
+  "symbol_libraries": ["Connector_Generic", "Device", "MCU_Microchip_ATtiny", "Regulator_Linear", "power"],
+  "footprint_libraries": ["Package_SO", "Package_TO_SOT_SMD"],
   "calls": [
     {"command": "sheet.add", "args": {"document": "build.kicad_sch", "name": "Power", "file": "power.kicad_sch",
       "at": [76200000, 63500000], "size": [25400000, 15240000], "id": "6a1d3c52-7f0e-4b8a-9c21-0d5e4f3a2b10"}},

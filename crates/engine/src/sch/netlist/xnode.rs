@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 common/xnode.cpp (XNODE::Format, FormatContents) and OUTPUTFORMATTER::Quotes from
-// common/richio.cpp.
+// Port of KiCad 10.0.8 common/xnode.cpp (XNODE::Format, FormatContents), OUTPUTFORMATTER::Quotes from
+// common/richio.cpp, and the wxXmlDocument::Save output that NETLIST_EXPORTER_XML::WriteNetlist uses.
 
 use crate::sexpr::{self, FormatMode};
 
@@ -72,6 +72,62 @@ impl XNode {
         let mut out = String::new();
         self.format(&mut out, false);
         sexpr::prettify(&out, FormatMode::Normal)
+    }
+
+    /// `wxXmlDocument::Save( stream, 2 )` with this node as the root.
+    pub fn to_xml(&self) -> String {
+        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        self.output_xml(&mut out, 0);
+        out.push('\n');
+        out
+    }
+
+    fn output_xml(&self, out: &mut String, indent: usize) {
+        out.push('<');
+        out.push_str(&self.name);
+        for (name, value) in &self.attributes {
+            out.push_str(&format!(" {name}=\""));
+            escape_xml(out, value, true);
+            out.push('"');
+        }
+        if self.children.is_empty() {
+            out.push_str("/>");
+            return;
+        }
+        out.push('>');
+        for child in &self.children {
+            match child {
+                Child::Text(text) => escape_xml(out, text, false),
+                Child::Node(node) => {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(indent + 2));
+                    node.output_xml(out, indent + 2);
+                }
+            }
+        }
+        if matches!(self.children.last(), Some(Child::Node(_))) {
+            out.push('\n');
+            out.push_str(&" ".repeat(indent));
+        }
+        out.push_str("</");
+        out.push_str(&self.name);
+        out.push('>');
+    }
+}
+
+/// `OutputEscapedString` of wxWidgets' XML writer.
+fn escape_xml(out: &mut String, text: &str, attribute: bool) {
+    for c in text.chars() {
+        match c {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            '\r' => out.push_str("&#xD;"),
+            '"' if attribute => out.push_str("&quot;"),
+            '\t' if attribute => out.push_str("&#x9;"),
+            '\n' if attribute => out.push_str("&#xA;"),
+            _ => out.push(c),
+        }
     }
 }
 

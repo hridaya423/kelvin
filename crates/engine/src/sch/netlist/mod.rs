@@ -64,6 +64,7 @@ impl<'a> Netlist<'a> {
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
         match format {
             SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()),
+            SchNetlistFormat::KicadXml => Ok(XmlExporter::new(self).make_root(GNL_ALL).to_xml()),
             other => Err(format!("the {other:?} netlist format is not ported yet")),
         }
     }

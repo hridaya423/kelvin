@@ -8,9 +8,10 @@ use serde_json::{json, Value};
 use crate::core::{Args, CommandError, Engine, QueryDef};
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
-use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::export::vrml::exporter_vrml::{BoardScene, ExporterPcbVrml, VrmlOptions};
+use crate::pcb::export::vrml::exporter_vrml::BoardScene;
+use crate::pcb::export::vrml::export_board_scene;
 use crate::pcb::export::{ExportError, Reporter};
+use crate::project::project_file::ProjectFile;
 
 /// The centre of `BOARD::ComputeBoundingBox( true, true )` in mm: the origin of a VRML export without a user origin.
 pub fn board_centre_mm(board: &Board) -> (f64, f64) {
@@ -20,11 +21,8 @@ pub fn board_centre_mm(board: &Board) -> (f64, f64) {
 
 /// The board in 3D as `pcb export vrml --units mm` builds it: one transform per layer under a top node, coordinates
 /// in mm, x to the right, y up (the board's y negated), z up, and the board-edge box centred on the origin.
-pub fn board_scene(board: &Board, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
-    let mut connected = board.clone();
-    let connectivity = ConnectivityData::build(&mut connected);
-    let (x_ref, y_ref) = board_centre_mm(board);
-    ExporterPcbVrml::new(board, &connectivity).export(&VrmlOptions { mm_to_wrml_unit: 1.0, x_ref, y_ref }, reporter)
+pub fn board_scene(board: &Board, project: Option<&ProjectFile>, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
+    export_board_scene(board, project, 1.0, None, reporter)
 }
 
 fn shape_json(scene: &sg::Scene, shape: usize) -> Value {
@@ -52,7 +50,8 @@ fn shape_json(scene: &sg::Scene, shape: usize) -> Value {
 fn board_model3d(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let Some((_, board)) = engine.design().board.as_ref() else { return Err(CommandError::Text("no board is loaded".into())) };
     let mut reporter = Reporter::default();
-    let board_scene = board_scene(board, &mut reporter).map_err(|error| CommandError::Text(error.message))?;
+    let project = engine.project.as_ref().map(|project| &project.file);
+    let board_scene = board_scene(board, project, &mut reporter).map_err(|error| CommandError::Text(error.message))?;
     let scene = &board_scene.scene;
     let layers: Vec<Value> = board_scene
         .layers

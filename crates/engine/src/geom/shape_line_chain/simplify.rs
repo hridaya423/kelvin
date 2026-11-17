@@ -49,62 +49,9 @@ impl ShapeLineChain {
     }
 
     pub fn simplify(&mut self, tolerance: i32) {
-        if self.point_count() < 3 {
-            return;
+        if self.point_count() >= 3 {
+            (self.points, self.shapes) = simplify_points(&self.points, &self.shapes, self.closed, tolerance);
         }
-        let n = self.points.len();
-        let mut new_points = Vec::with_capacity(n);
-        let mut new_shapes = Vec::with_capacity(n);
-        let mut start_idx = 0;
-        while start_idx < n {
-            new_points.push(self.points[start_idx]);
-            new_shapes.push(self.shapes[start_idx]);
-            if !self.closed && start_idx == n - 2 {
-                break;
-            }
-            let mut end_idx = (start_idx + 2) % n;
-            let mut can_simplify = true;
-            while can_simplify && end_idx != start_idx && (end_idx > start_idx || self.closed) {
-                let mut test_idx = (start_idx + 1) % n;
-                while test_idx != end_idx {
-                    if self.shapes[start_idx].0 != SHAPE_IS_PT
-                        || self.shapes[test_idx].0 != SHAPE_IS_PT
-                        || self.shapes[end_idx].0 != SHAPE_IS_PT
-                    {
-                        can_simplify = false;
-                        break;
-                    }
-                    if !test_segment_hit(self.points[test_idx], self.points[start_idx], self.points[end_idx], tolerance)
-                    {
-                        can_simplify = false;
-                        break;
-                    }
-                    test_idx = (test_idx + 1) % n;
-                }
-                if can_simplify {
-                    end_idx = (end_idx + 1) % n;
-                }
-            }
-            if end_idx == (start_idx + 2) % n {
-                start_idx += 1;
-            } else {
-                let new_start_idx = (end_idx + n - 1) % n;
-                if new_start_idx <= start_idx {
-                    break;
-                }
-                start_idx = new_start_idx;
-            }
-        }
-        if new_points.len() == 1 {
-            new_points.push(*self.points.last().unwrap());
-            new_shapes.push(*self.shapes.last().unwrap());
-        }
-        if !self.closed && self.points.last() != new_points.last() {
-            new_points.push(*self.points.last().unwrap());
-            new_shapes.push(*self.shapes.last().unwrap());
-        }
-        self.points = new_points;
-        self.shapes = new_shapes;
     }
 
     pub fn split3(&self, start: V2, end: V2) -> (ShapeLineChain, ShapeLineChain, ShapeLineChain) {
@@ -253,4 +200,56 @@ impl PointInsideTracker {
         self.process_vertex(self.last_point, self.first_point);
         self.state > 0
     }
+}
+
+/// `SHAPE_LINE_CHAIN::Simplify( int aTolerance )` on the points and shapes of a chain with at least three points.
+pub fn simplify_points(points: &[V2], shapes: &[(isize, isize)], closed: bool, tolerance: i32) -> (Vec<V2>, Vec<(isize, isize)>) {
+    let n = points.len();
+    let mut new_points = Vec::with_capacity(n);
+    let mut new_shapes = Vec::with_capacity(n);
+    let mut start_idx = 0;
+    while start_idx < n {
+        new_points.push(points[start_idx]);
+        new_shapes.push(shapes[start_idx]);
+        if !closed && start_idx == n - 2 {
+            break;
+        }
+        let mut end_idx = (start_idx + 2) % n;
+        let mut can_simplify = true;
+        while can_simplify && end_idx != start_idx && (end_idx > start_idx || closed) {
+            let mut test_idx = (start_idx + 1) % n;
+            while test_idx != end_idx {
+                if shapes[start_idx].0 != SHAPE_IS_PT || shapes[test_idx].0 != SHAPE_IS_PT || shapes[end_idx].0 != SHAPE_IS_PT {
+                    can_simplify = false;
+                    break;
+                }
+                if !test_segment_hit(points[test_idx], points[start_idx], points[end_idx], tolerance) {
+                    can_simplify = false;
+                    break;
+                }
+                test_idx = (test_idx + 1) % n;
+            }
+            if can_simplify {
+                end_idx = (end_idx + 1) % n;
+            }
+        }
+        if end_idx == (start_idx + 2) % n {
+            start_idx += 1;
+        } else {
+            let new_start_idx = (end_idx + n - 1) % n;
+            if new_start_idx <= start_idx {
+                break;
+            }
+            start_idx = new_start_idx;
+        }
+    }
+    if new_points.len() == 1 {
+        new_points.push(*points.last().unwrap());
+        new_shapes.push(*shapes.last().unwrap());
+    }
+    if !closed && points.last() != new_points.last() {
+        new_points.push(*points.last().unwrap());
+        new_shapes.push(*shapes.last().unwrap());
+    }
+    (new_points, new_shapes)
 }

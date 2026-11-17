@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_items.cpp, connectivity_items.h and connectivity_rtree.h.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -132,10 +132,11 @@ impl ZoneLayer {
 /// `CN_ITEM` (and `CN_ZONE_LAYER` when `zone` is set).
 pub struct CnItem {
     pub parent: ItemRef,
-    pub zone: Option<ZoneLayer>,
+    pub zone: Option<Box<ZoneLayer>>,
     pub geometry: ItemGeometry,
     pub kicad_type: i32,
     can_change_net: bool,
+    net: i32,
     valid: bool,
     dirty: bool,
     start_layer: i32,
@@ -151,13 +152,14 @@ fn z_layer(layer: PcbLayerId) -> i32 {
 }
 
 impl CnItem {
-    fn new(parent: ItemRef, kicad_type: i32, can_change_net: bool) -> CnItem {
+    fn new(board: &Board, parent: ItemRef, kicad_type: i32, can_change_net: bool) -> CnItem {
         CnItem {
             parent,
             zone: None,
             geometry: ItemGeometry::None,
             kicad_type,
             can_change_net,
+            net: board.item_net(parent),
             valid: true,
             dirty: true,
             start_layer: 0,
@@ -234,9 +236,14 @@ impl CnItem {
         &self.anchors
     }
 
-    /// `CN_ITEM::Net`.
-    pub fn net(&self, board: &Board) -> i32 {
-        if !self.valid { -1 } else { board.item_net(self.parent) }
+    /// `CN_ITEM::Net`, which reads the parent's net. The item keeps a copy: the parent's net changes only through
+    /// `ConnectivityAlgo`, which calls `set_net`, or through a remove and an add.
+    pub fn net(&self) -> i32 {
+        if !self.valid { -1 } else { self.net }
+    }
+
+    pub fn set_net(&mut self, net: i32) {
+        self.net = net;
     }
 
     /// `CN_ITEM::AnchorCount`.
@@ -414,7 +421,7 @@ impl CnList {
         if !pad.is_on_copper_layer() {
             return None;
         }
-        let mut item = CnItem::new(parent, PCB_PAD_T, false);
+        let mut item = CnItem::new(board, parent, PCB_PAD_T, false);
         let shapes = pad.build_effective_shapes(board.design.max_error);
         item.bbox = shapes.bbox;
         item.geometry = ItemGeometry::Pad(Box::new(shapes));
@@ -436,7 +443,7 @@ impl CnList {
     /// `CN_LIST::Add( PCB_TRACK* )` and `CN_LIST::Add( PCB_ARC* )`.
     pub fn add_track(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Track(track) = board.item(parent) else { unreachable!() };
-        let mut item = CnItem::new(parent, if track.is_arc() { PCB_ARC_T } else { PCB_TRACE_T }, true);
+        let mut item = CnItem::new(board, parent, if track.is_arc() { PCB_ARC_T } else { PCB_TRACE_T }, true);
         item.bbox = track.bounding_box(board);
         item.set_layers(track.layer, track.layer);
         let id = self.push_item(item);
@@ -449,7 +456,7 @@ impl CnList {
     /// `CN_LIST::Add( PCB_VIA* )`.
     pub fn add_via(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Via(via) = board.item(parent) else { unreachable!() };
-        let mut item = CnItem::new(parent, PCB_VIA_T, !via.is_free);
+        let mut item = CnItem::new(board, parent, PCB_VIA_T, !via.is_free);
         item.bbox = via.bounding_box();
         item.set_layers(via.top_layer(), via.bottom_layer());
         let id = self.push_item(item);
@@ -461,10 +468,10 @@ impl CnList {
     /// `CN_LIST::Add( CN_ZONE_LAYER* )`, with the anchors that `CN_LIST::Add( ZONE*, aLayer )` gives each outline.
     pub fn add_zone_layer(&mut self, board: &Board, parent: ItemRef, zone_layer: ZoneLayer) -> ItemId {
         let Item::Zone(zone) = board.item(parent) else { unreachable!() };
-        let mut item = CnItem::new(parent, PCB_ZONE_T, false);
+        let mut item = CnItem::new(board, parent, PCB_ZONE_T, false);
         item.bbox = zone_bbox(zone);
         item.set_layers(zone_layer.layer, zone_layer.layer);
-        item.zone = Some(zone_layer);
+        item.zone = Some(Box::new(zone_layer));
         let id = self.push_item(item);
         self.add_item_to_tree(id);
         id
@@ -481,7 +488,7 @@ impl CnList {
     pub fn add_shape(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Shape(shape) = board.item(parent) else { unreachable!() };
         let max_error = board.design.max_error;
-        let mut item = CnItem::new(parent, PCB_SHAPE_T, true);
+        let mut item = CnItem::new(board, parent, PCB_SHAPE_T, true);
         item.bbox = shape.base.bounding_box(max_error);
         item.geometry = ItemGeometry::Shape(shape.effective_shape(max_error));
         item.set_layers(shape.layer, shape.layer);
@@ -532,7 +539,7 @@ pub struct CnCluster {
     origin_net: i32,
     origin_pad: Option<ItemId>,
     items: Vec<ItemId>,
-    net_ranks: HashMap<i32, i32>,
+    net_ranks: Vec<(i32, i32)>,
 }
 
 impl CnCluster {
@@ -542,8 +549,8 @@ impl CnCluster {
             conflicting: false,
             origin_net: -1,
             origin_pad: None,
-            items: Vec::with_capacity(64),
-            net_ranks: HashMap::new(),
+            items: Vec::new(),
+            net_ranks: Vec::new(),
         }
     }
 
@@ -576,28 +583,41 @@ impl CnCluster {
         self.items.iter().any(|&i| items[i].valid && items[i].parent == parent)
     }
 
-    /// `CN_CLUSTER::Add`.
-    pub fn add(&mut self, id: ItemId, items: &[CnItem], board: &Board) {
+    fn rank(&mut self, net: i32) -> &mut i32 {
+        let at = match self.net_ranks.iter().position(|(n, _)| *n == net) {
+            Some(at) => at,
+            None => {
+                self.net_ranks.push((net, 0));
+                self.net_ranks.len() - 1
+            }
+        };
+        &mut self.net_ranks[at].1
+    }
+
+    /// `CN_CLUSTER::Add`; `net_code` is the item's net.
+    pub fn add(&mut self, id: ItemId, net_code: i32, items: &[CnItem], board: &Board) {
         self.items.push(id);
         let item = &items[id];
-        let net_code = item.net(board);
         if net_code <= 0 {
             return;
         }
         if self.origin_net <= 0 {
             self.origin_net = net_code;
-            self.net_ranks.insert(self.origin_net, 0);
+            *self.rank(net_code) = 0;
+        }
+        if item.kicad_type != PCB_PAD_T {
+            return;
         }
         if let Item::Pad(pad) = board.item(item.parent) {
             if pad.is_free_pad(board.net_name(net_code)) {
                 return;
             }
             let rank = {
-                let r = self.net_ranks.entry(net_code).or_insert(0);
+                let r = self.rank(net_code);
                 *r += 1;
                 *r
             };
-            let origin_rank = *self.net_ranks.entry(self.origin_net).or_insert(0);
+            let origin_rank = *self.rank(self.origin_net);
             if self.origin_pad.is_none() || rank > origin_rank {
                 self.origin_pad = Some(id);
                 self.origin_net = net_code;

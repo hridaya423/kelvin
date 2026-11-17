@@ -1,0 +1,85 @@
+use serde_json::{Value, json};
+
+use super::*;
+
+fn project(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join("vcs").join(format!("core-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    Engine::open(&dir.join("t.kicad_sch")).unwrap()
+}
+
+fn run(engine: &Engine, name: &str, args: Value) -> Value {
+    vcs_command(Some(engine), name, &args).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn paths(value: &Value) -> Vec<&str> {
+    value["files"].as_array().unwrap().iter().map(|file| file["path"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn the_commands_and_queries_drive_a_repository_of_the_project() {
+    let engine = project("flow");
+    assert_eq!(engine.query("vcs.repository", &json!({})).unwrap()["repository"], false);
+    assert!(matches!(engine.query("vcs.log", &json!({})), Err(CommandError::Refused(_))));
+    assert_eq!(run(&engine, "vcs.init", json!({}))["success"], true);
+    assert_eq!(run(&engine, "vcs.init", json!({}))["result"], "already_exists");
+    assert_eq!(engine.query("vcs.repository", &json!({})).unwrap()["repository"], true);
+
+    let changes = engine.query("vcs.changes", &json!({})).unwrap();
+    assert_eq!(paths(&changes), [".gitignore", "t.kicad_pro", "t.kicad_sch"]);
+    assert_eq!(run(&engine, "vcs.add", json!({ "paths": ["t.kicad_pro"] }))["done"], json!(["t.kicad_pro"]));
+    let committed = run(
+        &engine,
+        "vcs.commit",
+        json!({ "paths": [".gitignore", "t.kicad_sch"], "message": "First\n\nBody", "author_name": "Ada", "author_email": "ada@example.com" }),
+    );
+    let head = committed["head"].as_str().unwrap().to_string();
+    assert_eq!(committed["branch"], engine.query("vcs.repository", &json!({})).unwrap()["branch"]);
+
+    let log = engine.query("vcs.log", &json!({})).unwrap();
+    let commits = log["commits"].as_array().unwrap();
+    assert_eq!((commits.len(), commits[0]["first_line"].as_str(), commits[0]["author"].as_str()), (1, Some("First"), Some("Ada")));
+    assert!(commits[0]["hash"].as_str().unwrap().starts_with(&head));
+
+    let status = engine.query("vcs.status", &json!({})).unwrap();
+    assert!(status["files"].as_array().unwrap().iter().all(|file| file["status"] == "current"));
+    run(&engine, "vcs.branch", json!({ "name": "topic" }));
+    run(&engine, "vcs.switch", json!({ "name": "topic" }));
+    let branches = engine.query("vcs.branches", &json!({})).unwrap();
+    assert_eq!(branches["current"], "topic");
+    assert!(branches["branches"].as_array().unwrap().len() >= 1);
+    assert!(engine.query("vcs.diff", &json!({ "from": "HEAD", "to": "HEAD" })).unwrap()["files"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_repository_command_needs_arguments_and_an_open_project() {
+    let engine = project("refuse");
+    assert!(matches!(vcs_command(Some(&engine), "vcs.commit", &json!({})), Err(CommandError::Argument { .. })));
+    assert!(matches!(vcs_command(Some(&engine), "vcs.add", &json!({ "paths": ["t.kicad_sch"] })), Err(CommandError::Refused(_))));
+    assert!(matches!(vcs_command(None, "vcs.init", &json!({})), Err(CommandError::Refused(_))));
+    assert!(matches!(vcs_command(None, "vcs.nothing", &json!({})), Err(CommandError::UnknownCommand(_))));
+}
+
+#[test]
+fn the_local_history_commands_snapshot_and_restore_the_project() {
+    let engine = project("history");
+    let dir = engine.design().dir.clone();
+    assert_eq!(run(&engine, "vcs.history_snapshot", json!({ "title": "v1" }))["committed"], true);
+    let first = engine.query("vcs.history", &json!({})).unwrap()["snapshots"][0]["hash"].as_str().unwrap().to_string();
+    std::fs::write(dir.join("t.kicad_sch"), "(kicad_sch changed)\n").unwrap();
+    assert_eq!(run(&engine, "vcs.history_snapshot", json!({ "title": "v2" }))["committed"], true);
+    assert_eq!(run(&engine, "vcs.history_snapshot", json!({ "title": "v3" }))["committed"], false);
+    assert_eq!(engine.query("vcs.history", &json!({})).unwrap()["snapshots"].as_array().unwrap().len(), 2);
+    run(&engine, "vcs.history_restore", json!({ "hash": first }));
+    assert!(std::fs::read_to_string(dir.join("t.kicad_sch")).unwrap().starts_with("(kicad_sch (version"));
+    assert_eq!(run(&engine, "vcs.history_tag_save", json!({}))["tagged"], true);
+    assert!(matches!(vcs_command(Some(&engine), "vcs.history_restore", &json!({ "hash": "nope" })), Err(CommandError::Refused(_))));
+}

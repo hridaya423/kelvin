@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -201,18 +201,25 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let kicad: f64 = time.trim().parse().unwrap_or(0.0);
         ours_seconds += seconds;
         kicad_seconds += kicad;
-        let same_zones = ours.zones.len() == theirs.zones.len() && ours.zones.iter().zip(&theirs.zones).all(|(a, b)| a.uuid == b.uuid);
-        if !same_zones {
+        let kicad_zones: HashMap<_, &Zone> = theirs.zones.iter().map(|zone| (zone.uuid, zone)).collect();
+        let pairs: Vec<(usize, &Zone, &Zone)> =
+            ours.zones.iter().enumerate().filter_map(|(index, zone)| Some((index, zone, *kicad_zones.get(&zone.uuid)?))).collect();
+        if pairs.len() != ours.zones.len() || pairs.len() != theirs.zones.len() {
             boards_different += 1;
             zones_different += theirs.zones.len();
-            println!("{shown}: zone lists differ ({} zones, KiCad {})", ours.zones.len(), theirs.zones.len());
+            println!(
+                "{shown}: zone lists differ ({} zones, KiCad {}, {} with the same uuid)",
+                ours.zones.len(),
+                theirs.zones.len(),
+                pairs.len()
+            );
             continue;
         }
         let (mut equal, mut different, mut layers, mut islands) = (0, 0, 0, 0);
         let mut worst = LayerDiff::default();
         let mut xor_area = 0.0;
         let mut details = Vec::new();
-        for (index, (a, b)) in ours.zones.iter().zip(&theirs.zones).enumerate() {
+        for (index, a, b) in pairs {
             let mut same = a.is_filled == b.is_filled;
             let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
             for layer in fill_layers {

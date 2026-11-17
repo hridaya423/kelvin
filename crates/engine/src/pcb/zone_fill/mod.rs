@@ -6,6 +6,8 @@ mod copper;
 mod hatch;
 mod items;
 mod spokes;
+#[cfg(test)]
+mod tests;
 mod zone_geom;
 
 use std::cell::{Cell, OnceCell, RefCell};

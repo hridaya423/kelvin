@@ -148,9 +148,12 @@ impl ConnectionGraph<'_> {
             let item = &self.table.items[id];
             let is_bus = match item.ty {
                 ItemType::Wire | ItemType::Bus | ItemType::Notes => item.ty == ItemType::Bus,
-                ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) | ItemType::SheetPin => {
-                    let name = escape_net_name(&shown_text(self.design, &item.text, sheet));
-                    self.conns_is_bus_label(&name)
+                ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => {
+                    self.conns_is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, sheet)))
+                }
+                ItemType::SheetPin => {
+                    let child = self.design.child_sheet(sheet, (item.screen, item.index)).unwrap_or(sheet);
+                    self.conns_is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, child)))
                 }
                 _ => continue,
             };

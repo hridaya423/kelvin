@@ -4,7 +4,7 @@
 // eeschema/erc/erc_item.cpp, KIUI::EllipsizeMenuText of common/widgets/ui_common.cpp and
 // EDA_UNIT_UTILS::UI::MessageTextFromValue of common/eda_units.cpp for schematic units.
 
-use crate::font::strings::unescape_string;
+use crate::font::strings::{restore_escaped_markers, unescape_string};
 use crate::geom::V2;
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::ConnectionGraph;
@@ -115,9 +115,10 @@ fn pin_shape_text(shape: PinShape) -> &'static str {
     }
 }
 
-/// The text of an `EDA_TEXT` as `GetShownText` gives it on a sheet: unescaped, then resolved.
+/// The text of an `EDA_TEXT` as `GetShownText` gives it on a sheet: unescaped, resolved, with the escaped `${` and `@{`
+/// restored.
 pub fn shown_text(design: &Design, text: &str, sheet: usize) -> String {
-    design.field_shown_text(&unescape_string(text), sheet)
+    restore_escaped_markers(&design.field_shown_text(&unescape_string(text), sheet))
 }
 
 /// Writes item descriptions as the schematic's state changes under `ERC_ITEM::getItemDescription`: each screen holds the

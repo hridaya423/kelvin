@@ -11,6 +11,7 @@ const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub(crate) enum Outcome {
     Identical,
+    PointerOrder,
     Resaved,
     Rejected(String),
     Different(String),
@@ -22,6 +23,7 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
     let (mut identical, mut resaved, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut pointer_order = Vec::new();
     for path in super::corpus(&["kicad_pcb", "kicad_mod"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_path_buf();
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -30,6 +32,10 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
         }
         match check(&path, &relative, &oracle_root) {
             Outcome::Identical => identical += 1,
+            Outcome::PointerOrder => {
+                identical += 1;
+                pointer_order.push(shown);
+            }
             Outcome::Resaved => resaved.push(shown),
             Outcome::Rejected(reason) => rejected.push((shown, reason)),
             Outcome::Different(reason) => different.push((shown, reason)),
@@ -37,12 +43,16 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
         }
     }
     println!(
-        "identical: {identical}, identical to the kicad-cli re-save only: {}, rejected by both: {}, different: {}, error: {}",
+        "identical: {identical} (of which {} up to the order that KiCad takes from heap addresses), identical to the kicad-cli re-save only: {}, rejected by both: {}, different: {}, error: {}",
+        pointer_order.len(),
         resaved.len(),
         rejected.len(),
         different.len(),
         errors.len()
     );
+    for path in &pointer_order {
+        println!("POINTER-ORDER {path}");
+    }
     for path in &resaved {
         println!("RESAVED {path}");
     }
@@ -118,6 +128,9 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
             }
         }
     }
+    if is_board && same_but_pointer_order(&expected, &written) {
+        return Outcome::PointerOrder;
+    }
     if let Ok(dir) = env::var("KELVIN_PCB_DIFF_DIR") {
         let name = relative.to_string_lossy().replace(['\\', '/'], "__");
         let _ = fs::create_dir_all(&dir);
@@ -128,6 +141,36 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
     let line = want_lines.iter().zip(&got_lines).position(|(a, b)| a != b).unwrap_or(want_lines.len().min(got_lines.len()));
     let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{l:?}"));
     Outcome::Different(format!("line {}: want {} got {}", line + 1, shown(&want_lines), shown(&got_lines)))
+}
+
+/// The top-level items of a board text, each with its first line's indentation: `BOARD_ITEM::ptr_cmp` ends in a
+/// pointer compare for items with the same type, layers and uuid, and KiCad's order then follows heap addresses. The
+/// texts count as equal when they hold the same items and only footprints and zones stand in another order.
+fn same_but_pointer_order(expected: &str, written: &str) -> bool {
+    let blocks = |text: &str| -> Vec<String> {
+        let mut blocks: Vec<String> = Vec::new();
+        for line in text.split_inclusive('\n') {
+            if line.starts_with("\t(") || blocks.is_empty() {
+                blocks.push(String::new());
+            }
+            blocks.last_mut().expect("a block was pushed").push_str(line);
+        }
+        blocks
+    };
+    let (want, got) = (blocks(expected), blocks(written));
+    if want.len() != got.len() {
+        return false;
+    }
+    let reordered = |block: &String| block.starts_with("\t(footprint ") || block.starts_with("\t(zone");
+    for (a, b) in want.iter().zip(&got) {
+        if a != b && !(reordered(a) && reordered(b)) {
+            return false;
+        }
+    }
+    let (mut want, mut got) = (want, got);
+    want.sort();
+    got.sort();
+    want == got
 }
 
 fn uuids(text: &str) -> impl Iterator<Item = &str> {

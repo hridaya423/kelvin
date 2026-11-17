@@ -14,6 +14,7 @@ use crate::pcb::board_bbox::{footprint_bbox, text_bbox};
 use crate::pcb::connectivity::pad_flash_layer;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::footprint_courtyard::courtyard;
+use crate::pcb::footprint_hull::bounding_hull;
 use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::footprint_rotate::set_footprint_orientation;
 use crate::pcb::item::Drawing;
@@ -63,60 +64,6 @@ fn find_pad_by_number<'f>(footprint: &'f Footprint, number: &str) -> Option<&'f 
 }
 
 impl Ipc2581Writer<'_> {
-    /// `FOOTPRINT::GetBoundingHull`. Text boxes, dimensions, targets, tables and barcodes add nothing: their polygons
-    /// are not ported.
-    fn bounding_hull(&self, fp: &Footprint) -> ShapePolySet {
-        let board = self.board;
-        let mut raw = ShapePolySet::new();
-        for drawing in &fp.drawings {
-            if fp.private_layers.contains(drawing.layer()) {
-                continue;
-            }
-            match drawing {
-                Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(&mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside, false),
-                Drawing::Text(text) => text_to_polygon(board, Some(fp), text, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside),
-                _ => {}
-            }
-        }
-        for pad in &fp.pads {
-            for layer in pad.padstack.for_each_unique_layer() {
-                pad.transform_shape_to_polygon(&mut raw, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside, board.design.max_error);
-            }
-            let hole = pad.effective_hole_shape();
-            crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon(
-                &mut raw,
-                hole.get_seg().a,
-                hole.get_seg().b,
-                hole.width(),
-                ARC_LOW_DEF,
-                ErrorLoc::Outside,
-                0,
-            );
-        }
-        for zone in &fp.zones {
-            for layer in zone.layers.seq() {
-                let fill = zone.fill_poly_set(layer);
-                for index in 0..fill.outline_count() {
-                    raw.add_outline(fill.coutline(index));
-                }
-            }
-        }
-        if raw.outline_count() == 0 || raw.full_point_count() < 3 {
-            let half = mm_to_iu(1.0);
-            let index = raw.new_outline();
-            let pos = fp.pos;
-            for (x, y) in [(-half, -half), (half, -half), (half, half), (-half, half)] {
-                raw.append(V2::new(pos.x + x, pos.y + y), index, -1);
-            }
-        }
-        let points: Vec<V2> = (0..raw.outline_count()).flat_map(|i| raw.coutline(i).cpoints().to_vec()).collect();
-        let mut hull = Vec::new();
-        build_convex_hull(&mut hull, &points);
-        let mut result = ShapePolySet::new();
-        result.add_outline(&ShapeLineChain::from_points(&hull, true));
-        result
-    }
-
     /// `addPackage` for the board footprint with index `index`. `None` when an equal package exists.
     fn add_package(&mut self, component: NodeId, index: usize) -> Option<NodeId> {
         let board = self.board;
@@ -179,7 +126,7 @@ impl Ipc2581Writer<'_> {
             let width = courtyard_primary.coutline(0).width();
             self.add_outline_node(package, &courtyard_primary, width, LineStyle::Solid);
         } else {
-            let hull = self.bounding_hull(&fp);
+            let hull = bounding_hull(board, &fp);
             self.add_outline_node(package, &hull, 0, LineStyle::Solid);
         }
         if courtyard_other.outline_count() > 0 && self.version > 'B' {

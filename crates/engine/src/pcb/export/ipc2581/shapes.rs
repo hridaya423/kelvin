@@ -26,7 +26,7 @@ use super::Ipc2581Writer;
 
 /// `PCB_SHAPE::GetPolyShape` as the parser builds it with `NewOutline`, `NewHole` and `Append`: the first chain of each
 /// polygon is its outline, the others its holes, and a closing point equal to the first one stays.
-pub(super) fn shape_poly_set(poly: &PolySet) -> ShapePolySet {
+pub(crate) fn shape_poly_set(poly: &PolySet) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for polygon in poly {
         let outline = set.new_outline();

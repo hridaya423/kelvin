@@ -9,6 +9,8 @@ mod shapes;
 mod step;
 mod xml;
 
+pub(crate) use shapes::shape_poly_set;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::geom::V2;

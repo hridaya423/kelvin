@@ -12,6 +12,7 @@ pub mod embedded;
 pub mod export;
 pub mod footprint;
 pub mod footprint_courtyard;
+pub mod footprint_hull;
 pub mod footprint_flip;
 pub mod footprint_rotate;
 pub mod footprint_query;

@@ -4,14 +4,13 @@ use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
-use crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS;
 use crate::sch::netlist::with_loaded_netlist;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::ngspice::Ngspice;
 use super::{trace, type_to_name};
 
-const DEFAULT_OPTIONS: &str = "2544";
+pub(super) const DEFAULT_OPTIONS: &str = "2544";
 
 pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new(

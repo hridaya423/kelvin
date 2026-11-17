@@ -127,3 +127,8 @@ fn parse_commands() {
     assert_eq!((noise.pts.to_double(), noise.f_start.to_double(), noise.f_stop.to_double(), noise.save_all), (8.0, 1.0, 1.0e6, true));
     assert!(parse_noise_command(".noise i(5) V1 dec 10 1 1k").is_none());
 }
+
+#[test]
+fn query_default_options_are_the_simulator_flags() {
+    assert_eq!(super::queries::DEFAULT_OPTIONS.parse::<u32>(), Ok(crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS));
+}

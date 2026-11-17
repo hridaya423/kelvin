@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod hole_size;
 pub mod item_props;
 pub mod job;
+pub mod physical_clearance;
 pub mod provider;
 pub mod registry;
 pub mod report;

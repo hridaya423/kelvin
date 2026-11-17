@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, copper_clearance, disallow, footprint_checks, hole_size, text_dims, text_mirroring, track_angle, track_segment_length,
+    annular_width, connectivity, copper_clearance, disallow, footprint_checks, hole_size, physical_clearance, text_dims, text_mirroring, track_angle, track_segment_length,
     track_width, via_diameter,
 };
 
@@ -32,7 +32,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         run: Some(copper_clearance::run),
         codes: &[Clearance, HoleClearance, ShortingItems, TracksCrossing, ZonesIntersect],
     },
-    ProviderEntry { name: "physical_clearance", run: None, codes: &[Clearance, HoleClearance] },
+    ProviderEntry { name: "physical_clearance", run: Some(physical_clearance::run), codes: &[Clearance, HoleClearance] },
     ProviderEntry {
         name: "courtyard_clearance",
         run: None,

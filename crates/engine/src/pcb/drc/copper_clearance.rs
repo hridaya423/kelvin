@@ -11,7 +11,7 @@ use crate::properties::ItemRef;
 
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
-use super::super::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_REFERENCE_IMAGE_T, PCB_SHAPE_T, PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T};
+use super::super::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_PAD_T, PCB_REFERENCE_IMAGE_T, PCB_SHAPE_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::code::DrcCode;
@@ -19,7 +19,7 @@ use super::describe::item_position;
 use super::engine::Constraint;
 use super::eval::is_net_tie_exclusion;
 use super::geometry::{flash_layer, zone_bbox};
-use super::item_props::{is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
+use super::item_props::{self, is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
 use super::provider::DrcRun;
 use super::rtree::effective_parent_shape;
 
@@ -49,23 +49,14 @@ fn short_netname(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
-/// `BOARD_ITEM::HasHole`.
 fn has_hole(board: &ExprBoard, item: ItemId) -> bool {
-    match item.view(board.board) {
-        ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
-        ItemRef::Via(_) => true,
-        _ => false,
-    }
-}
-
-fn pad_attribute(board: &ExprBoard, item: ItemId) -> Option<PadAttrib> {
-    pad_of(board.board, item).map(|(_, pad)| pad.attribute)
+    item_props::has_hole(board.board, item)
 }
 
 /// `SEG::Center`.
 fn hole_centre(hole: &ShapeSegment) -> V2 {
     let seg = hole.get_seg();
-    seg.a + (seg.b - seg.a) / 2
+    seg.a + (seg.b - seg.a) / 2.0
 }
 
 fn is_track_type(ty: i32) -> bool {
@@ -624,6 +615,7 @@ impl Clearance<'_, '_> {
         let graphic_net = net_of(board, graphic).unwrap_or(0);
         let graphic_uuid = graphic.uuid(pcb);
         let graphic_shape = board.effective_shape(graphic, UNDEFINED_LAYER);
+        let max_clearance = self.run.caches.max_clearance;
         let mut filter = |other: ItemId| {
             let other_type = other.kicad_type(pcb);
             if graphic_type == PCB_SHAPE_T && other_type == PCB_SHAPE_T && graphic_footprint.is_some() && graphic_footprint == other.parent_footprint() {
@@ -642,7 +634,7 @@ impl Clearance<'_, '_> {
             self.test_single_layer_item_against_item(graphic, &graphic_shape, layer, other);
             true
         };
-        tree.query_colliding(board, graphic, layer, layer, Some(&mut filter), Some(&mut visitor), self.run.caches.max_clearance);
+        tree.query_colliding(board, graphic, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
     }
 
     fn test_graphic(&mut self, item: ItemId) {

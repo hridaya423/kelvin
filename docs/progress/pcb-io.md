@@ -8,7 +8,7 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 
 - The reader is a port of KiCad's token-stream parser (`PCB_IO_KICAD_SEXPR_PARSER`) on a port of `DSNLEXER`, not a walk over `sexpr::parse`. Reason: KiCad's lexer is line-based and byte-based (escapes, comment lines, `|` bars in embedded files), and the parser's behaviour depends on token kinds. A token stream also keeps the 84 MB board fast.
 - Footprint children hold absolute board coordinates, as in KiCad. The writer converts back with a port of `RotatePoint` (`out::fp_xy`). This matches KiCad's load-and-save rounding. Points are the exception: KiCad parses them with no parent, so their position is kept as written.
-- Each item family is one file that holds its model, its parser (`impl Parser`) and its writer (`impl Out`): `shape.rs`, `text.rs`, `pad.rs`, `padstack.rs`, `track.rs`, `point.rs`, `embedded.rs`, `footprint.rs`, `board.rs`, `setup.rs`, `page.rs`, `plot.rs`.
+- Each item family is one file that holds its model, its parser (`impl Parser`) and its writer (`impl Out`): `shape.rs`, `text.rs`, `pad.rs`, `padstack.rs`, `track.rs`, `zone.rs`, `group.rs`, `point.rs`, `embedded.rs`, `footprint.rs`, `board.rs`, `setup.rs`, `page.rs`, `plot.rs`.
 - The writer sorts items with ports of KiCad's comparators. The model keeps file order.
   - A comparator that ends in a pointer compare (`BOARD_ITEM::ptr_cmp`, `cmp_tracks`, `cmp_points`, `FOOTPRINT::cmp_drawings`) never finds two items equal, so it becomes `sort::stable_sort_by_less`; file order stands in for pointer order.
   - `BOARD::cmp_drawings` can return equal for two identical shapes, and the `std::set` then drops one. It becomes `sort::ordered_set_by_less`.
@@ -20,6 +20,11 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - Component classes of a library footprint are dropped on save, as KiCad does: only a board resolves them.
 - `zone_defaults` in the setup is read and dropped, as KiCad's writer drops it.
 - The render cache of outline-font text is written as it was read. Regenerating it needs a font engine.
+- Zones: a stroked legacy fill (before 20250210 with no `(filled_areas_thickness no)`) and a legacy segment fill are errors, because they need `InflateWithLinkedHoles` and polygon booleans, which are not ported. A zone with 0 vertices is dropped, as KiCad drops it.
+- Groups: `resolve_groups` runs per owner (board, or each footprint) with the owner's item uuids as scope. KiCad looks members up in one board-wide uuid cache and then checks that the member and the group have the same parent footprint; the two agree unless two items share a uuid. The writer sorts groups with `BOARD_ITEM::ptr_cmp` on the union of the members' layer sets.
+- A layer with no user name falls back to `LayerName` ("F.Adhesive", "User.Drawings"), as `BOARD::GetLayerName` does, so the writer prints that as the user name.
+- Known KiCad nondeterminism: a teardrop zone has no uuid, so KiCad gives it a random one on load and `ptr_cmp` then orders teardrop zones at random. Two kicad-cli saves of `complex_hierarchy.kicad_pcb` differ from each other (private copies in `D:/kelvin/oracle/upgrade/pcb-io/probe/teardrop/{a,b}`).
+- A board that embeds an outline font: KiCad resolves the font after load and regenerates the render cache of every text that uses it. The port keeps the cache as read (`RoyalBlue54L-Feather.kicad_pcb` differs for this reason).
 - The expected output for a file: the file itself when it is at version 20260206 with generator version 10.0; otherwise what `kicad-cli pcb upgrade --force` or `kicad-cli fp upgrade --force` writes. kicad-cli on Windows writes CRLF; the gate converts it to LF.
   - Every kicad-cli run works on a private copy under `D:/kelvin/oracle/upgrade/pcb-io/`, never on `D:/kelvin/ref` and never in another stream's tree.
   - Boards: the board plus its `.kicad_pro`, `.kicad_prl` and `.kicad_dru` are copied, then `pcb upgrade --force` saves the copy in place.
@@ -32,11 +37,12 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 - Lexer, units, layers, angles, polyline and arc, overbar notation, `Kiid` ports.
 - Footprint reader and writer: shapes, text and fields, pads and padstacks, 3D models, attributes, net ties, jumper groups, units, private layers, stackup mode, embedded files, points, component classes.
 - Board reader and writer: header, general, page, title block, layers (with v3 names), setup with stackup and plot params, properties, variants, legacy nets and net classes, footprints, drawings (shapes, text), points, segments, arcs, vias (padstack modes, backdrills, post machining, tenting, covering, plugging, filling, capping, zone layer connections, teardrops), embedded files and fonts flag, undefined-layer error.
+- Zones for boards and footprints (4c28969), with the layer-set cleanup after load.
+- Groups for boards and footprints (27e38f8).
 
 ## Remaining
 
-- Zones, for boards and footprints, with the zone layer-set cleanup after load. Next.
-- Dimensions, groups and generators (`resolveGroups`), text boxes, tables, images, barcodes, targets. A file with one of these is an error for now.
+- Dimensions (next: the jetson board stops at a footprint dimension), generators (`PCB_TUNING_PATTERN`), text boxes, tables, images, barcodes, targets. A file with one of these is an error for now.
 - `FootprintSave` resets the orientation and flips a back-side footprint. Not ported yet.
 - `ROUNDRECT` with a radius above 0, for a rect rotated by a non-cardinal angle.
 - The 3 files that the raw S-expression parser rejects.
@@ -46,3 +52,5 @@ Goal: typed board model plus a faithful reader and writer for `.kicad_pcb` and `
 ## Gate numbers
 
 - `demos/` at 8f2cea9: 291 identical, 0 rejected by both, 0 different, 23 errors. Every error is an unported family: zone, dimension, group (the boards also stopped at point and component classes, which da80a9b adds).
+- `demos/` at 4c28969: 296 identical, 2 different (complex_hierarchy: KiCad nondeterminism; RoyalBlue54L-Feather: render cache), 16 errors (dimension 9, group 7).
+- At 43bc7a5, filtered runs: `multichannel` 9/9 identical, `StickHub` 2/2, `SparkFun_ThingPlus` 1/1. `One-Air-Max` stops at `generated`, `tinytapeout-demo` and `jetson-agx-thor-baseboard` at `dimension`.

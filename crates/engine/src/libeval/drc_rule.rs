@@ -74,6 +74,7 @@ pub const DRC_DISALLOW_TEXTS: i32 = 1 << 7;
 pub const DRC_DISALLOW_GRAPHICS: i32 = 1 << 8;
 pub const DRC_DISALLOW_HOLES: i32 = 1 << 9;
 pub const DRC_DISALLOW_FOOTPRINTS: i32 = 1 << 10;
+pub const DRC_DISALLOW_VIAS: i32 = DRC_DISALLOW_THROUGH_VIAS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrcImplicitSource {

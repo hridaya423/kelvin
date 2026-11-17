@@ -25,7 +25,7 @@ Branch `t3/schematic-connectivity-netlists`. Build directory `D:/kelvin/target-s
   - `xml.rs`: `NETLIST_EXPORTER_XML` (KiCad S-expression, KiCad XML, and the python-bom XML with `GNL_OPT_BOM`), with component classes from symbol fields, rule areas and sheets in rule areas.
   - `orcadpcb2.rs`, `cadstar.rs`, `pads.rs`, `allegro.rs`: the PCB netlist exporters. Allegro writes the netlist only, not its `devices/*.txt` files.
   - `mod.rs`: `export_file` (the netlist job) and `export_python_bom` (`JobExportPythonBom`).
-- xtask: `cargo xtask netlist-compare [format] [filter]`, `netlist-oracle`, `netlist-write <format> <file>`.
+- xtask: `cargo xtask netlist-compare [format] [filter]`, `netlist-oracle`, `netlist-write <format> <file>`. The format `pythonbom` compares `kicad-cli sch export python-bom`.
 
 ## Gate numbers
 
@@ -39,6 +39,7 @@ Branch `t3/schematic-connectivity-netlists`. Build directory `D:/kelvin/target-s
 | cadstar | 238 | 1 | 2 | 0 | rule area commit |
 | pads | 238 | 1 | 2 | 0 | rule area commit |
 | allegro | 234 | 5 | 2 | 0 | rule area commit |
+| pythonbom (`sch export python-bom`) | 210 | 29 | 2 | 0 | python-bom commit |
 | spice, spicemodel | not ported | | | | |
 
 Before this commit (128ba62): kicadsexpr 197 equal, 42 different; Allegro 233 equal, 6 different. Every remaining difference is listed below with its cause.
@@ -47,9 +48,9 @@ Before this commit (128ba62): kicadsexpr 197 equal, 42 different; Allegro 233 eq
 
 ## Open differences, with their causes
 
-- 21 files (kicadsexpr, kicadxml): the order of the `tstamps` of a multi-unit symbol. `makeSymbols` visits `Items().OfType( SCH_SYMBOL_T )`, which iterates KiCad's R-tree (`EE_RTREE`, a 3-D `RTree<SCH_ITEM*, int, 3, double>` keyed by item type and bounding box); the extra units keep that visit order. Kelvin visits in file order. A port needs the R-tree, every item's bounding box as it was when the item was inserted (a symbol is inserted before its library symbol is linked), field text extents, and every later tree update during loading.
+- 21 files (kicadsexpr, kicadxml, pythonbom): the order of the `tstamps` of a multi-unit symbol. `makeSymbols` visits `Items().OfType( SCH_SYMBOL_T )`, which iterates KiCad's R-tree (`EE_RTREE`, a 3-D `RTree<SCH_ITEM*, int, 3, double>` keyed by item type and bounding box); the extra units keep that visit order. Kelvin visits in file order. A port needs the R-tree, every item's bounding box as it was when the item was inserted (a symbol is inserted before its library symbol is linked), field text extents, and every later tree update during loading.
 - 1 file (kicadsexpr, kicadxml): `nested_groups`, the order of the groups and of their members. The groups come from the same R-tree; the members come from a `std::unordered_set<EDA_ITEM*>`, ordered by pointer hash.
-- 8 files (kicadsexpr, kicadxml), 5 files (allegro), `legacy_sources` (orcadpcb2, cadstar, pads): legacy simulation fields (`Spice_Primitive`, `Spice_Model`, `Spice_Node_Sequence`, `Spice_Lib_File`, `Spice_Netlist_Enabled`). `SCH_SCREEN::MigrateSimModels` (sim_model.cpp `MigrateSimModel`) is not ported: it needs `SIM_LIB_MGR` to open the SPICE library and find the model, the model's pin names (`SIM_MODEL_NGSPICE` tables, subcircuit ports) for `Sim.Pins`, and `SIM_MODEL_SOURCE` with `SIM_VALUE` notation conversion for the source parameters. The SPICE exporters need the same subsystem.
+- 8 files (kicadsexpr, kicadxml, pythonbom), 5 files (allegro), `legacy_sources` (orcadpcb2, cadstar, pads): legacy simulation fields (`Spice_Primitive`, `Spice_Model`, `Spice_Node_Sequence`, `Spice_Lib_File`, `Spice_Netlist_Enabled`). `SCH_SCREEN::MigrateSimModels` (sim_model.cpp `MigrateSimModel`) is not ported: it needs `SIM_LIB_MGR` to open the SPICE library and find the model, the model's pin names (`SIM_MODEL_NGSPICE` tables, subcircuit ports) for `Sim.Pins`, and `SIM_MODEL_SOURCE` with `SIM_VALUE` notation conversion for the source parameters. The SPICE exporters need the same subsystem.
 
 ## Decisions
 

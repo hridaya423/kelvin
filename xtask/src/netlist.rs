@@ -7,16 +7,27 @@ use std::{env, fs};
 use kelvin_engine::jobs::SchNetlistFormat;
 use kelvin_engine::sch;
 
-const FORMATS: [(&str, SchNetlistFormat); 8] = [
-    ("kicadsexpr", SchNetlistFormat::KicadSexpr),
-    ("kicadxml", SchNetlistFormat::KicadXml),
-    ("orcadpcb2", SchNetlistFormat::OrcadPcb2),
-    ("cadstar", SchNetlistFormat::Cadstar),
-    ("pads", SchNetlistFormat::Pads),
-    ("allegro", SchNetlistFormat::Allegro),
-    ("spice", SchNetlistFormat::Spice),
-    ("spicemodel", SchNetlistFormat::SpiceModel),
+const PYTHON_BOM: &str = "pythonbom";
+
+const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
+    ("kicadsexpr", Some(SchNetlistFormat::KicadSexpr)),
+    ("kicadxml", Some(SchNetlistFormat::KicadXml)),
+    ("orcadpcb2", Some(SchNetlistFormat::OrcadPcb2)),
+    ("cadstar", Some(SchNetlistFormat::Cadstar)),
+    ("pads", Some(SchNetlistFormat::Pads)),
+    ("allegro", Some(SchNetlistFormat::Allegro)),
+    ("spice", Some(SchNetlistFormat::Spice)),
+    ("spicemodel", Some(SchNetlistFormat::SpiceModel)),
+    (PYTHON_BOM, None),
 ];
+
+/// Kelvin's text for a netlist format, or for `sch export python-bom` without one.
+fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
+    match format {
+        Some(format) => sch::netlist::export_file(root, format),
+        None => sch::netlist::export_python_bom(root),
+    }
+}
 
 const SKIPPED_EXTENSIONS: [&str; 22] = [
     "kicad_pcb", "kicad_pcb-bak", "kicad_mod", "step", "stp", "wrl", "gbr", "gbrjob", "drl", "png", "jpg", "jpeg", "pdf",
@@ -51,7 +62,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
                     continue;
                 }
             };
-            match sch::netlist::export_file(root, format) {
+            match export(root, format) {
                 Ok(written) => {
                     let written = normalize(&written, &ref_root());
                     let expected = normalize(&expected, &work_root());
@@ -112,7 +123,7 @@ pub fn write_one(format: &str, path: &Path) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    match sch::netlist::export_file(&path, *format) {
+    match export(&path, *format) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS
@@ -125,8 +136,8 @@ pub fn write_one(format: &str, path: &Path) -> ExitCode {
 }
 
 /// The arguments are an optional format name and an optional path filter, in either order.
-fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, SchNetlistFormat)>, Option<&'a str>) {
-    let mut formats: Vec<(&'static str, SchNetlistFormat)> = Vec::new();
+fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, Option<SchNetlistFormat>)>, Option<&'a str>) {
+    let mut formats: Vec<(&'static str, Option<SchNetlistFormat>)> = Vec::new();
     let mut filter = None;
     for arg in args {
         match FORMATS.iter().find(|(name, _)| name == arg) {
@@ -205,7 +216,12 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
         let _ = fs::remove_file(&produced);
         let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
         let mut command = Command::new(cli);
-        command.args(["sch", "export", "netlist", "--format", format, "--output"]).arg(&produced).arg(&work);
+        if format == PYTHON_BOM {
+            command.args(["sch", "export", "python-bom", "--output"]);
+        } else {
+            command.args(["sch", "export", "netlist", "--format", format, "--output"]);
+        }
+        command.arg(&produced).arg(&work);
         let report = run_captured(&mut command, &work.with_extension("log"), Duration::from_secs(180));
         fs::create_dir_all(out.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         match report {

@@ -1,32 +1,65 @@
 mod agent;
-mod board;
+mod attach;
 mod checks;
 mod chrome;
+mod hierarchy;
+mod history;
 mod hud;
 mod icons;
 mod inspector;
 mod keymap;
 mod layers_panel;
-mod mock;
 pub mod model;
+mod open;
 mod palette;
-mod sheet;
+mod pcb;
+mod probe;
+mod props;
+mod sheets;
+mod stage;
 mod toasts;
 
-use rune::{Cursor, Cx, El, HelpLook, Icon, KeyEvent, Shadow, TextEdit, Tx, col, el, icon, row, text};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
+
+use kelvin_app::canvas::{Canvas, FIT_MARGIN};
+use kelvin_engine::core::{Call, Diff, DocId, Engine};
+use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::settings::app_settings::default_grid_size_list;
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_render::Scene;
+use kelvin_render::pcb::{ViewOptions, Visibility};
+use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
+use serde_json::json;
 
 pub use model::LayerId;
+pub use stage::canvases;
 
-use board::{Board, Frame, Look};
 use keymap::{Action, Keymap, Preset};
-use model::{Document, Units};
+use model::{Document, Units, length};
+use open::{Look, Opened, Opening};
 use palette::Target;
+use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
+use sheets::Sheets;
 use toasts::Toast;
 
+use crate::theme::schematic::sheet_colors;
 use crate::theme::{LayerPalette, Theme, motion, radius, space, text as ty};
 
-const FIT_ZOOM: u32 = 14_000;
-const GRIDS: [i32; 5] = [50_000, 100_000, 250_000, 500_000, 1_000_000];
+pub const BOARD: usize = 0;
+pub const SHEET: usize = 1;
+const HEADLESS_OPEN_AT: f64 = 0.3;
+const SCHEMATIC_GRID: usize = 1;
+const BOARD_GRID: usize = 15;
+const POINTS_PER_INCH: f64 = 96.0;
+const DEFAULT_VIEWPORT: [f64; 2] = [1280.0, 772.0];
+const MARKER_REACH: i32 = 25_400;
+
+pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
@@ -39,105 +72,428 @@ pub enum List {
     Layers,
     Inspector,
     Checks,
+    Sheets,
     Palette,
 }
 
 pub struct Ui {
     pub view: View,
-    pub tool: Action,
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
     pub checks_open: bool,
+    pub hierarchy_open: bool,
     pub technical_open: bool,
     pub palette_open: bool,
     pub query: TextEdit,
     pub palette_index: usize,
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
-    pub zoom: u32,
-    pub high_contrast: bool,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
     pub next_toast: u64,
     pub now: f64,
+    pub marquee: Option<[f32; 4]>,
+    pub pointer: Option<[f32; 2]>,
+    pub grids: [Vec<i64>; 2],
+    pub grid: [usize; 2],
 }
 
 pub struct State {
     pub theme: Theme,
-    pub board: Board,
-    pub sheet: sheet::Drawing,
-    pub doc: Document,
     pub ui: Ui,
     pub keymap: Keymap,
+    pub doc: Document,
+    pub engine: Option<Engine>,
+    pub sheets: Option<Sheets>,
+    pub pcb: Option<Pcb>,
+    pub canvases: Vec<Canvas>,
+    pub opening: Opening,
+    pub selected: HashSet<Kiid>,
+    /// The highlighted net of the board.
+    pub net: Option<i32>,
+    /// The selection changed in one view, so the other view cross-probes it when it shows, as KiCad's other editor
+    /// does when the selection changes.
+    probe_other: bool,
+    pub cursor: LiveText,
+    pub zoom: LiveText,
+    pub agents: attach::Agents,
+    pub erc: Option<checks::ErcRun>,
+    pub checks_ran: bool,
+    connecting: Option<Receiver<Connected>>,
+    waker: Option<Waker>,
+    pending: Option<PathBuf>,
+    first_frame: bool,
+}
+
+fn grid_nm(size: &str) -> i64 {
+    let (value, unit) = size.trim().split_once(' ').unwrap_or((size, "mm"));
+    let value: f64 = value.parse().unwrap_or(0.0);
+    (value * if unit == "mil" { 25_400.0 } else { 1e6 }).round() as i64
+}
+
+fn grids(app: &str) -> Vec<i64> {
+    default_grid_size_list(app).iter().map(|g| grid_nm(&g.x)).collect()
+}
+
+fn empty_canvas() -> Canvas {
+    Canvas::new(Scene::new([0.0; 3]), [0.0; 2], 1e-5)
 }
 
 pub fn init() -> State {
-    let board = Board::load();
-    let doc = mock::document(&board);
-    State {
-        theme: Theme::cold(),
-        keymap: Keymap::new(Preset::Kelvin),
-        ui: Ui {
-            view: View::Board,
-            tool: Action::Select,
-            panels: true,
-            layers_open: true,
-            inspector_open: true,
-            checks_open: true,
-            technical_open: false,
-            palette_open: false,
-            query: TextEdit::new(""),
-            palette_index: 0,
-            hover: None,
-            layer_colors: LayerPalette::Kelvin,
-            zoom: FIT_ZOOM,
-            high_contrast: false,
-            selected_violation: None,
-            toasts: Vec::new(),
-            next_toast: 1,
-            now: 0.0,
-        },
-        doc,
-        board,
-        sheet: sheet::Drawing::load(),
+    let args = rune::tooling::Args::parse();
+    let path = rune::extra_args().first().map(PathBuf::from);
+    let mut s = State::blank();
+    if let (true, Some((width, height))) = (args.headless(), args.size) {
+        for canvas in &mut s.canvases {
+            canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
+        }
+    }
+    let Some(path) = path else { return s };
+    let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
+    let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
+    if at_once {
+        match open::open(&path, s.look(), None) {
+            Ok(opened) => s.install(opened),
+            Err(message) => s.opening = Opening::Failed { path, message },
+        }
+    } else {
+        s.pending = Some(path);
+    }
+    s
+}
+
+impl State {
+    fn blank() -> State {
+        State {
+            theme: Theme::cold(),
+            keymap: Keymap::new(Preset::Kelvin),
+            ui: Ui {
+                view: View::Board,
+                panels: true,
+                layers_open: true,
+                inspector_open: true,
+                checks_open: true,
+                hierarchy_open: true,
+                technical_open: false,
+                palette_open: false,
+                query: TextEdit::new(""),
+                palette_index: 0,
+                hover: None,
+                layer_colors: LayerPalette::Kelvin,
+                selected_violation: None,
+                toasts: Vec::new(),
+                next_toast: 1,
+                now: 0.0,
+                marquee: None,
+                pointer: None,
+                grids: [grids("pcbnew"), grids("eeschema")],
+                grid: [BOARD_GRID, SCHEMATIC_GRID],
+            },
+            doc: Document::default(),
+            engine: None,
+            sheets: None,
+            pcb: None,
+            canvases: vec![empty_canvas(), empty_canvas()],
+            opening: Opening::Empty,
+            selected: HashSet::new(),
+            net: None,
+            probe_other: false,
+            cursor: LiveText::new(""),
+            zoom: LiveText::new(""),
+            agents: attach::Agents::default(),
+            erc: None,
+            checks_ran: false,
+            connecting: None,
+            waker: None,
+            pending: None,
+            first_frame: false,
+        }
     }
 }
 
-const COPPER: [LayerId; 8] = [
-    LayerId::F_CU,
-    LayerId(4),
-    LayerId(6),
-    LayerId(8),
-    LayerId(10),
-    LayerId(12),
-    LayerId(14),
-    LayerId::B_CU,
-];
+pub fn setup(s: &mut State, waker: Waker) {
+    if !rune::is_headless() {
+        match attach::listen(attach::port(), waker.clone()) {
+            Ok(events) => s.agents.events = Some(events),
+            Err(error) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
+        }
+    }
+    if let Some(path) = s.pending.take() {
+        s.opening = open::spawn(path, s.look(), waker.clone());
+    }
+    s.waker = Some(waker);
+}
 
 impl State {
+    fn install(&mut self, opened: Opened) {
+        eprintln!(
+            "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
+            opened.doc.project, opened.parse_ms, opened.scene_ms, opened.board_ms
+        );
+        for message in opened.engine.load_errors() {
+            eprintln!("kelvin: {message}");
+        }
+        self.doc = opened.doc;
+        self.engine = Some(opened.engine);
+        self.sheets = opened.sheets;
+        if let Some(scene) = opened.sheet_scene {
+            self.canvases[SHEET].scene = scene;
+        }
+        if let Some((pcb, scene)) = opened.pcb {
+            self.canvases[BOARD].scene = scene;
+            self.pcb = Some(pcb);
+            self.read_layer_alphas();
+        }
+        self.connecting = opened.connecting;
+        self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
+        self.opening = Opening::Ready;
+        self.fit(View::Board, false);
+        self.fit(View::Schematic, false);
+    }
+
+    fn look(&self) -> Look {
+        let viewport = self.canvases[BOARD].viewport();
+        Look {
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            palette: self.ui.layer_colors.board(),
+            viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
+        }
+    }
+
+    /// Shows the layer rows on the board: visibility, the active layer, and the palette.
+    pub fn show_layers(&mut self) {
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let layers = visible_layers(&self.doc.layers);
+        pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board());
+        self.read_layer_alphas();
+    }
+
+    /// The layer rows show the alpha of each layer's colour, which the palette and the opacity keys set.
+    fn read_layer_alphas(&mut self) {
+        let Some(pcb) = &self.pcb else { return };
+        for row in &mut self.doc.layers {
+            row.opacity = (pcb.layer_color(i32::from(row.id.0)).a * 100.0).round() as u8;
+        }
+    }
+
+    pub fn layer_color(&self, id: LayerId) -> Color {
+        let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
+        Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+    }
+
+    /// Paints the board items whose level of detail changed with the zoom of the board view.
+    fn repaint_board_detail(&mut self) -> bool {
+        if self.ui.view != View::Board {
+            return false;
+        }
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let canvas = &mut self.canvases[BOARD];
+        pcb.set_zoom(&mut canvas.scene, board, canvas.points_per_nm)
+    }
+
+    pub fn board_drawn(&self) -> bool {
+        self.canvases[BOARD].scene.layer_count() > 0
+    }
+
+    fn take_opened(&mut self, now: f64) -> bool {
+        let Opening::Loading { result, path } = &self.opening else { return false };
+        let received = match (rune::is_headless(), now >= HEADLESS_OPEN_AT) {
+            (true, false) => return false,
+            (true, true) => result.recv().map_err(|_| TryRecvError::Disconnected),
+            (false, _) => result.try_recv(),
+        };
+        match received {
+            Ok(Ok(opened)) => self.install(opened),
+            Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
+            Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },
+            Err(TryRecvError::Empty) => return false,
+        }
+        true
+    }
+
+    /// Applies the board's connectivity once its thread has built it; a headless run waits for it.
+    fn take_connected(&mut self) -> bool {
+        let Some(result) = &self.connecting else { return false };
+        let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
+        let connected = match received {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => None,
+            Ok(connected) => Some(connected),
+        };
+        self.connecting = None;
+        let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
+        true
+    }
+
+    /// Starts the electrical rules check on the open schematic.
+    fn run_erc(&mut self) {
+        if self.erc.is_some() {
+            return;
+        }
+        let Some(loaded) = self.engine.as_ref().and_then(checks::erc_input) else {
+            self.toast("No schematic", "The electrical rules check needs a schematic.", false);
+            return;
+        };
+        self.ui.checks_open = true;
+        self.erc = Some(checks::spawn_erc(loaded, self.waker.clone()));
+    }
+
+    /// Shows the result of a finished check. A headless run waits for it, so that strips are reproducible.
+    fn take_erc(&mut self) -> bool {
+        let Some(run) = &self.erc else { return false };
+        let received = if rune::is_headless() { run.recv().map_err(|_| TryRecvError::Disconnected) } else { run.try_recv() };
+        let result = match received {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("The check stopped before it finished.".into()),
+        };
+        self.erc = None;
+        match result {
+            Ok(violations) => {
+                let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
+                self.toast("Electrical rules checked", format!("{errors} errors, {warnings} warnings."), false);
+                self.doc.violations = violations;
+                self.ui.selected_violation = None;
+                self.checks_ran = true;
+            }
+            Err(message) => self.toast("Not checked", message, false),
+        }
+        true
+    }
+
+    /// Selects the violation, shows its sheet, and frames its items, as `DIALOG_ERC` focuses a marker.
+    pub fn travel_to_violation(&mut self, id: u32) {
+        self.ui.selected_violation = Some(id);
+        self.ui.checks_open = true;
+        let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
+        let Some(sheet) = self.sheets.as_ref().and_then(|s| s.entries.iter().position(|e| e.path == v.sheet)) else { return };
+        self.set_view(View::Schematic);
+        self.go_to_sheet(sheet);
+        self.set_selection(v.ids.iter().copied().collect());
+        match self.selection_bounds() {
+            Some((lo, hi)) => self.probe_to(lo, hi, true),
+            None => {
+                let reach = V2::new(MARKER_REACH, MARKER_REACH);
+                self.probe_to(v.at - reach, v.at + reach, true);
+            }
+        }
+    }
+
+    /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
+    /// change touched it.
+    fn refresh(&mut self, board_changed: bool) {
+        if board_changed {
+            self.rebuild_board();
+        }
+        let Some(engine) = &self.engine else { return };
+        if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
+            let mut fresh = Sheets::new(schematic, engine.project.as_ref());
+            let path = &old.entries[old.current].path;
+            fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+            if fresh.entries == old.entries {
+                fresh.back = std::mem::take(&mut old.back);
+                fresh.forward = std::mem::take(&mut old.forward);
+            }
+            *old = fresh;
+        }
+        let paths = self.sheet_paths();
+        let mut doc = Document::from_engine(engine, &paths);
+        for layer in &mut doc.layers {
+            if let Some(old) = self.doc.layer(layer.id) {
+                layer.visible = old.visible;
+                layer.opacity = old.opacity;
+            }
+        }
+        doc.active_layer = self.doc.active_layer;
+        doc.cursor = self.doc.cursor;
+        doc.agent = std::mem::take(&mut self.doc.agent);
+        doc.violations = std::mem::take(&mut self.doc.violations);
+        self.doc = doc;
+        self.rebuild_sheet();
+        let ids = std::mem::take(&mut self.selected);
+        self.set_selection(ids);
+    }
+
+    /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.
+    fn rebuild_board(&mut self) {
+        let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let visibility = Visibility { layers: visible_layers(&self.doc.layers), ..Visibility::all() };
+        let view = ViewOptions { visibility, active_layer: i32::from(self.doc.active_layer.0), palette: self.ui.layer_colors.board(), ..ViewOptions::default() };
+        let canvas = &mut self.canvases[BOARD];
+        let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
+        canvas.scene = scene;
+        self.pcb = Some(pcb);
+        self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
+        self.read_layer_alphas();
+    }
+
+    /// Whether the engine change touched the board.
+    fn touches_board(&self, diff: &Diff) -> bool {
+        let Some(engine) = &self.engine else { return false };
+        let design = engine.design();
+        let Some(_) = &design.board else { return false };
+        let name = design.name(DocId::Board);
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name)
+    }
+
+    fn sheet_paths(&self) -> Vec<String> {
+        self.sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
+    }
+
+    fn rebuild_sheet(&mut self) {
+        if self.ghost() {
+            return;
+        }
+        let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
+        let Some(schematic) = engine.design().schematic.as_ref() else { return };
+        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c));
+        self.emphasize();
+    }
+
+    pub fn go_to_sheet(&mut self, index: usize) {
+        if self.sheets.as_mut().is_some_and(|s| s.go(index)) {
+            self.show_sheet();
+        }
+    }
+
+    fn show_sheet(&mut self) {
+        self.rebuild_sheet();
+        self.fit(self.ui.view, false);
+        self.doc.selection = None;
+        let ids = std::mem::take(&mut self.selected);
+        self.set_selection(ids);
+    }
+
+    fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        if self.sheets.as_mut().is_some_and(step) {
+            self.show_sheet();
+        }
+    }
+
     fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
-        self.ui.toasts.push(Toast { id, title: title.into(), detail: detail.into(), undo, born: self.ui.now });
+        let title = title.into();
+        self.ui.toasts.retain(|t| t.title != title);
+        self.ui.toasts.push(Toast { id, title, detail: detail.into(), undo, born: self.ui.now });
         if self.ui.toasts.len() > 3 {
             self.ui.toasts.remove(0);
         }
     }
 
-    fn step_layer(&mut self, delta: isize) {
-        let i = COPPER.iter().position(|&l| l == self.doc.active_layer).unwrap_or(0) as isize;
-        self.doc.active_layer = COPPER[(i + delta).rem_euclid(COPPER.len() as isize) as usize];
+    fn copper(&self) -> Vec<LayerId> {
+        self.doc.layers.iter().map(|l| l.id).filter(|id| id.is_copper()).collect()
     }
 
-    fn step_violation(&mut self, delta: isize) {
-        let n = self.doc.violations.len() as isize;
-        if n == 0 {
+    fn step_layer(&mut self, delta: isize) {
+        let copper = self.copper();
+        if copper.is_empty() {
             return;
         }
-        let i = self.ui.selected_violation.and_then(|id| self.doc.violations.iter().position(|v| v.id == id)).map_or(if delta > 0 { -1 } else { 0 }, |i| i as isize);
-        self.ui.selected_violation = Some(self.doc.violations[(i + delta).rem_euclid(n) as usize].id);
-        self.ui.checks_open = true;
+        let i = copper.iter().position(|&l| l == self.doc.active_layer).unwrap_or(0) as isize;
+        self.doc.active_layer = copper[(i + delta).rem_euclid(copper.len() as isize) as usize];
     }
 
     fn step_palette(&mut self, delta: isize) {
@@ -147,61 +503,154 @@ impl State {
         }
     }
 
-    fn activate_hit(&mut self) {
+    fn activate_hit(&mut self, tx: &mut Tx) {
         let Some(hit) = palette::hits(self).into_iter().nth(self.ui.palette_index) else { return };
         self.ui.palette_open = false;
         match hit.target {
             Target::Command(a) => self.run(a),
-            Target::Net(n) => self.toast("Net highlighted", n, false),
-            Target::Part(r) => self.toast(format!("{r} selected"), "Only U5 carries mock properties until the engine is wired.", false),
+            Target::Part(index) => self.travel_to_component(index, true),
             Target::Violation(id) => {
-                self.ui.selected_violation = Some(id);
-                self.ui.checks_open = true;
+                self.travel_to_violation(id);
+                tx.scroll_into_view(checks::row_key(id));
             }
+            Target::Net(code) => self.travel_to_net(code),
         }
     }
 
-    fn tool_in_view(&self, a: Action) -> bool {
-        let board = matches!(a, Action::Route | Action::RouteDiffPair | Action::PlaceFootprint | Action::Measure);
-        let sheet = matches!(a, Action::DrawWire | Action::PlaceSymbol | Action::PlaceLabel | Action::PlacePower | Action::PlaceNoConnect);
-        a == Action::Select || (board && self.ui.view == View::Board) || (sheet && self.ui.view == View::Schematic)
+    /// Selects the component and frames it: on its sheet in the schematic view.
+    fn travel_to_component(&mut self, index: usize, animate: bool) {
+        let Some(component) = self.doc.components.get(index) else { return };
+        let ids: HashSet<Kiid> = component.symbols.iter().map(|r| r.id).chain(component.footprint_id).collect();
+        let sheet = component.symbols.iter().map(|r| r.sheet).find(|&k| self.sheets.as_ref().is_some_and(|s| s.current == k)).or(component.symbols.first().map(|r| r.sheet));
+        if self.ui.view == View::Schematic && component.symbols.is_empty() && self.board_drawn() {
+            self.ui.view = View::Board;
+        }
+        if let (View::Schematic, Some(sheet)) = (self.ui.view, sheet) {
+            self.go_to_sheet(sheet);
+        }
+        self.set_selection(ids);
+        self.probe_other = true;
+        self.cross_probe(animate);
+    }
+
+    fn set_view(&mut self, view: View) {
+        if self.ui.view == view {
+            return;
+        }
+        self.ui.view = view;
+        self.ui.marquee = None;
+        self.doc.selection = None;
+        let probe = std::mem::take(&mut self.probe_other);
+        if probe && view == View::Schematic {
+            self.go_to_selected_sheet();
+        }
+        let ids = std::mem::take(&mut self.selected);
+        self.set_selection(ids);
+        if probe {
+            self.cross_probe(false);
+        }
+    }
+
+    /// Shows a sheet that holds a selected symbol, unless the current sheet holds one.
+    fn go_to_selected_sheet(&mut self) {
+        let Some(current) = self.sheets.as_ref().map(|s| s.current) else { return };
+        let sheets: Vec<usize> = self.doc.components.iter().flat_map(|c| &c.symbols).filter(|r| self.selected.contains(&r.id)).map(|r| r.sheet).collect();
+        if let Some(&sheet) = sheets.first()
+            && !sheets.contains(&current)
+        {
+            self.go_to_sheet(sheet);
+        }
+    }
+
+    fn engine_call(&mut self, call: Call) {
+        let Some(engine) = self.engine.as_mut() else { return };
+        match engine.apply_batch(&[call]) {
+            Ok(applied) if applied.diff.is_empty() => {}
+            Ok(applied) => {
+                let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
+                let board = self.touches_board(&applied.diff);
+                self.toast(applied.description, format!("{count} items changed."), true);
+                self.refresh(board);
+            }
+            Err(error) => self.toast("Not done", error.error.to_string(), false),
+        }
+    }
+
+    fn history(&mut self, redo: bool) {
+        let Some(engine) = self.engine.as_mut() else { return };
+        let applied = if redo { engine.redo() } else { engine.undo() };
+        match applied {
+            Some(applied) => {
+                let board = self.touches_board(&applied.diff);
+                self.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
+                self.refresh(board);
+            }
+            None => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
+        }
+    }
+
+    fn save(&mut self) {
+        let Some(engine) = self.engine.as_mut() else { return };
+        match engine.save() {
+            Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
+            Ok(files) => {
+                let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+                self.toast("Saved", names.join(", "), false);
+                self.doc.dirty = false;
+            }
+            Err(error) => self.toast("Not saved", error.to_string(), false),
+        }
     }
 
     pub fn run(&mut self, a: Action) {
+        let view = match self.ui.view {
+            View::Board => BOARD,
+            View::Schematic => SHEET,
+        };
         match a {
-            Action::Palette => {
-                self.ui.palette_open = !self.ui.palette_open;
-                self.ui.query = TextEdit::new("");
+            Action::Palette | Action::Find => {
+                self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
+                self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
             }
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
             Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
-            Action::ViewBoard | Action::ViewSchematic => {
-                self.ui.view = if a == Action::ViewBoard { View::Board } else { View::Schematic };
-                if !self.tool_in_view(self.ui.tool) {
-                    self.ui.tool = Action::Select;
+            Action::RunErc => self.run_erc(),
+            Action::HighlightNet => self.highlight_net_under_pointer(),
+            Action::ClearHighlight => self.set_net(None),
+            Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
+            Action::ViewBoard => self.set_view(View::Board),
+            Action::ViewSchematic => self.set_view(View::Schematic),
+            Action::ClearSelection => {
+                self.net = None;
+                self.set_selection(HashSet::new());
+            }
+            Action::SelectAll => {
+                let ids = match (self.ui.view, &self.sheets) {
+                    (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
+                    _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
+                };
+                self.set_selection(ids);
+            }
+            Action::Delete => {
+                let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
+                if !ids.is_empty() {
+                    self.selected.clear();
+                    self.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": ids }) });
                 }
             }
-            Action::Select
-            | Action::Route
-            | Action::RouteDiffPair
-            | Action::PlaceFootprint
-            | Action::Measure
-            | Action::DrawWire
-            | Action::PlaceSymbol
-            | Action::PlaceLabel
-            | Action::PlacePower
-            | Action::PlaceNoConnect => {
-                if self.tool_in_view(a) {
-                    self.ui.tool = a;
-                }
+            Action::Undo => self.history(false),
+            Action::Redo => self.history(true),
+            Action::Save => self.save(),
+            Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::ZoomSelection => self.zoom_to_selection(true),
+            Action::ZoomIn | Action::ZoomOut => {
+                let canvas = &mut self.canvases[view];
+                let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
+                canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
             }
-            Action::ZoomFit => self.ui.zoom = FIT_ZOOM,
-            Action::ZoomIn => self.ui.zoom = (self.ui.zoom * 5 / 4).min(FIT_ZOOM * 4),
-            Action::ZoomOut => self.ui.zoom = (self.ui.zoom * 4 / 5).max(FIT_ZOOM / 4),
-            Action::HighContrast => self.ui.high_contrast = !self.ui.high_contrast,
             Action::ToggleUnits => {
                 self.doc.cursor.units = match self.doc.cursor.units {
                     Units::Mm => Units::Mil,
@@ -209,69 +658,102 @@ impl State {
                 }
             }
             Action::GridNext | Action::GridPrev => {
-                let i = GRIDS.iter().position(|&g| g == self.doc.cursor.grid).unwrap_or(1) as isize;
-                let d = if a == Action::GridNext { 1 } else { -1 };
-                self.doc.cursor.grid = GRIDS[(i + d).rem_euclid(GRIDS.len() as isize) as usize];
+                let n = self.ui.grids[view].len();
+                let step = if a == Action::GridNext { 1 } else { n - 1 };
+                self.ui.grid[view] = (self.ui.grid[view] + step) % n;
             }
-            Action::LayerNext => self.step_layer(1),
-            Action::LayerPrev => self.step_layer(-1),
-            Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
-            Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-            Action::LayerToggle => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+            Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
+                match a {
+                    Action::LayerNext => self.step_layer(1),
+                    Action::LayerPrev => self.step_layer(-1),
+                    Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
+                    Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
+                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                }
+                self.show_layers();
+            }
             Action::OpacityUp | Action::OpacityDown => {
-                let active = self.doc.active_layer;
-                if let Some(l) = self.doc.layers.iter_mut().find(|l| l.id == active) {
-                    l.opacity = if a == Action::OpacityUp { (l.opacity + 10).min(100) } else { l.opacity.saturating_sub(10).max(10) };
+                let layer = i32::from(self.doc.active_layer.0);
+                let stepped = self.pcb.as_mut().is_some_and(|pcb| pcb.step_layer_alpha(&mut self.canvases[BOARD].scene, layer, a == Action::OpacityUp));
+                if stepped {
+                    self.read_layer_alphas();
                 }
             }
             Action::CycleLayerColors => {
                 let i = LayerPalette::ALL.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
                 self.ui.layer_colors = LayerPalette::ALL[(i + 1) % LayerPalette::ALL.len()];
+                self.rebuild_sheet();
+                self.show_layers();
                 let name = self.ui.layer_colors.name();
                 self.toast("Layer colours", format!("{name}. The interface colours stay the same."), false);
             }
-            Action::RunChecks => {
-                let (e, w) = (self.doc.errors(), self.doc.warnings());
-                self.toast("Checks finished", format!("{e} errors and {w} warnings on {} nets.", self.doc.nets.len()), false);
-                self.ui.checks_open = true;
-            }
-            Action::NextViolation => self.step_violation(1),
-            Action::PrevViolation => self.step_violation(-1),
-            Action::AcceptProposal => {
-                if let Some(p) = self.doc.agent.proposal.take() {
-                    self.doc.violations.retain(|v| v.id != 1 && v.id != 2);
-                    self.ui.selected_violation = None;
-                    self.toast("Proposal accepted", format!("{}. Errors {} \u{2192} {}.", p.title, p.errors_before, p.errors_after), true);
+            Action::EnterSheet => {
+                let target = match (&self.sheets, self.selected.iter().next()) {
+                    (Some(sheets), Some(&id)) if self.selected.len() == 1 => sheets.child(id),
+                    _ => None,
+                };
+                if let Some(index) = target {
+                    self.go_to_sheet(index);
                 }
             }
-            Action::RejectProposal => {
-                if let Some(p) = self.doc.agent.proposal.take() {
-                    self.toast("Proposal rejected", p.title, false);
+            Action::LeaveSheet | Action::SheetUp => {
+                if let Some(index) = self.sheets.as_ref().and_then(Sheets::parent) {
+                    self.go_to_sheet(index);
                 }
             }
+            Action::SheetBack => self.navigate(Sheets::back),
+            Action::SheetForward => self.navigate(Sheets::forward),
+            Action::SheetPrevious | Action::SheetNext => {
+                let step = if a == Action::SheetNext { 1 } else { -1 };
+                if let Some(index) = self.sheets.as_ref().and_then(|s| s.by_page(step)) {
+                    self.go_to_sheet(index);
+                }
+            }
+            Action::AcceptProposal => self.settle_proposal(true),
+            Action::RejectProposal => self.settle_proposal(false),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
-            Action::Save => {
-                self.doc.dirty = false;
-                self.toast("Saved", format!("{}.kicad_pcb", self.doc.project), false);
-            }
-            Action::Undo
-            | Action::Redo
-            | Action::Move
-            | Action::Rotate
-            | Action::RotateCw
-            | Action::Flip
-            | Action::Properties
-            | Action::Delete
-            | Action::ToggleLock
-            | Action::HighlightNet => {
-                let name = self.keymap.binding(a).name;
-                self.toast(name, "This command runs once the engine is wired to the shell.", false);
-            }
         }
+    }
+
+    /// Writes the cursor position and zoom into the status strip without a new view.
+    fn update_readouts(&mut self) {
+        let (index, unit_nm) = match self.ui.view {
+            View::Board => (BOARD, 1.0),
+            View::Schematic => (SHEET, 100.0),
+        };
+        let canvas = &self.canvases[index];
+        let units = self.doc.cursor.units;
+        let cursor = match (self.ui.pointer, &self.opening) {
+            (Some(p), Opening::Ready) => {
+                let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
+                let (x, unit) = length((w[0] * unit_nm).round() as i64, units);
+                format!("X {x}  Y {}  {unit}", length((w[1] * unit_nm).round() as i64, units).0)
+            }
+            _ => String::new(),
+        };
+        self.cursor.set(cursor);
+        let one_to_one = POINTS_PER_INCH / 25.4e6 * unit_nm;
+        self.zoom.set(format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0));
+    }
+
+    pub fn grid(&self) -> i64 {
+        let index = if self.ui.view == View::Board { BOARD } else { SHEET };
+        self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
+    }
+}
+
+/// Reports the time from process start to the first frame that draws the project.
+pub fn frame_drawn(s: &mut State) {
+    if s.first_frame || !matches!(s.opening, Opening::Ready) {
+        return;
+    }
+    s.first_frame = true;
+    if let Some(started) = STARTED.get() {
+        eprintln!("kelvin: first full frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
     }
 }
 
@@ -285,11 +767,27 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
+    let opened = s.take_opened(now);
+    if opened {
+        tx.animated();
+    }
+    let connected = s.take_connected();
+    let checked = s.take_erc();
+    let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
-    before != s.ui.toasts.len()
+    s.update_readouts();
+    let detailed = s.repaint_board_detail();
+    let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
+        (Some(session), Some(last)) => {
+            let elapsed = (now - last.2).max(0.0) as u32;
+            std::mem::replace(&mut session.elapsed_s, elapsed) != elapsed
+        }
+        _ => false,
+    };
+    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -319,7 +817,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help(s.keymap.binding(action).name)
+        .help(s.keymap.binding(action).name.clone())
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
         .child(
@@ -332,47 +830,30 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         )
 }
 
-fn canvas(s: &State) -> El {
-    let c = &s.theme.c;
-    let picture = match s.ui.view {
-        View::Board => {
-            let nets: Vec<u16> = s.doc.agent.proposal.iter().flat_map(|p| p.nets.iter()).filter_map(|n| s.board.net(n)).collect();
-            let look = Look {
-                palette: s.ui.layer_colors,
-                frame: Frame { zoom: s.ui.zoom },
-                hidden_nets: &nets,
-                ghost_nets: &nets,
-                selected: s.doc.selection.as_ref().map(|sel| sel.reference.as_str()),
-                selected_violation: s.ui.selected_violation,
-                high_contrast: s.ui.high_contrast,
-            };
-            board::view(&s.board, &s.doc, &look, c)
-        }
-        View::Schematic => sheet::view(&s.sheet, c),
-    };
-    let ground = if s.ui.view == View::Board { s.ui.layer_colors.background(c.ground) } else { c.ground };
-    el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(ground).center().clip_rounded(0.0).child(picture.transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT)))
+fn left(s: &State, room: f32) -> Option<El> {
+    if !matches!(s.opening, Opening::Ready) {
+        return None;
+    }
+    match (s.ui.view, &s.sheets) {
+        (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
+        (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
+        _ => None,
+    }
 }
 
-fn left(s: &State) -> Option<El> {
-    (s.ui.view == View::Board).then(|| if s.ui.layers_open { layers_panel::view(s) } else { layers_panel::collapsed(s) })
-}
-
-fn right(s: &State) -> El {
+fn right(s: &State, room: f32) -> El {
+    let mut room = room - toasts::LANE;
     let mut column = col().key("right").gap(8.0).items_end();
-    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view == View::Board) {
+    if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel)
+            inspector::view(s, sel, room - checks::floor(s) - 8.0)
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
+        room -= rune::memo::layout_size("inspector").map_or(space::CONTROL, |[_, h]| h) + 8.0;
     }
-    if s.ui.view == View::Board {
-        column = column.child(if s.ui.checks_open {
-            checks::view(s)
-        } else {
-            collapsed(s, "checks", &icons::CHECKS, format!("Checks \u{b7} {} errors", s.doc.errors()), Action::ToggleChecks)
-        });
+    if matches!(s.opening, Opening::Ready) {
+        column = column.child(if s.ui.checks_open { checks::view(s, room) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
 }
@@ -388,61 +869,74 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
-    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(canvas(s));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(stage::view(s));
     if s.ui.panels {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
-            .children(left(s).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s).pin(None, Some(below_top), Some(e), None))
-            .child(row().key("tools").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(hud::tool_strip(s)));
+            .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
+            .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
+            .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
-        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + space::CONTROL + 16.0)))
+        .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }
 
-fn with_proposal(s: &mut State) {
-    s.doc.agent.proposal = Some(mock::proposal());
+fn select_first_component(s: &mut State) {
+    let current = s.sheets.as_ref().map_or(0, |x| x.current);
+    let found = s.doc.components.iter().position(|c| c.symbols.iter().any(|r| r.sheet == current));
+    if let Some(index) = found {
+        s.travel_to_component(index, false);
+    }
+}
+
+/// An agent session that proposes to move the first symbol on the sheet 2.54 mm to the right, through the same path
+/// as an attached agent's call.
+fn propose_move(s: &mut State) {
+    let current = s.sheets.as_ref().map_or(0, |x| x.current);
+    let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
+    s.agents.sessions.push((1, "Agent".into(), 0.0));
+    let (reply, _) = std::sync::mpsc::channel();
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], reply);
+    s.agent_status("item move".into());
 }
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
     ("palette", |s| {
         s.ui.palette_open = true;
-        s.ui.query = TextEdit::new("usb");
+        s.ui.query = TextEdit::new("r1");
     }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
+        s.set_view(View::Schematic);
         s.ui.palette_open = true;
-        s.ui.query = TextEdit::new(">lay");
+        s.ui.query = TextEdit::new(">sheet");
         s.ui.palette_index = 1;
     }),
-    ("proposal", with_proposal),
-    ("violation", |s| s.ui.selected_violation = Some(1)),
+    ("selection", select_first_component),
+    ("proposal", propose_move),
     ("collapsed", |s| {
+        s.ui.hierarchy_open = false;
         s.ui.layers_open = false;
-        s.ui.checks_open = false;
     }),
+    ("kicad-colors", |s| s.run(Action::CycleLayerColors)),
+    ("kicad-classic", |s| {
+        s.run(Action::CycleLayerColors);
+        s.run(Action::CycleLayerColors);
+    }),
+    ("board", |s| s.ui.view = View::Board),
     ("technical", |s| {
+        s.ui.view = View::Board;
         s.ui.technical_open = true;
-        for l in s.doc.layers.iter_mut().filter(|l| l.id == LayerId::F_CRTYD || l.id == LayerId::F_FAB) {
-            l.visible = true;
-        }
     }),
-    ("kicad-colors", |s| s.ui.layer_colors = LayerPalette::KiCad),
-    ("kicad-classic", |s| s.ui.layer_colors = LayerPalette::KiCadClassic),
-    ("back-layer", |s| s.doc.active_layer = LayerId::B_CU),
-    ("schematic", |s| s.ui.view = View::Schematic),
+    ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">zoom");
-    }),
-    ("toast", |s| {
-        with_proposal(s);
-        s.run(Action::AcceptProposal);
     }),
 ];

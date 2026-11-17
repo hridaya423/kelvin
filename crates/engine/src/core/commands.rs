@@ -6,7 +6,10 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, item_properties, pcb_item, sch_item};
+use super::{
+    CommandError, item_properties, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item,
+    sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -23,8 +26,9 @@ pub static COMMANDS: &[CommandDef] = &[
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
                       from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
-                      list in the text. On a board, a net name that the board lacks is added. Every uuid must be new \
-                      to the document.",
+                      list in the text. A sheet gives each symbol below it an instance on its new sheet paths, as \
+                      KiCad's sheet dialog does for a file that the schematic already uses. On a board, a net name that \
+                      the board lacks is added. Every uuid must be new to the document.",
         args: &[
             ArgDef::new("document", ArgKind::Text, "The document, as summary names it.").required(),
             ArgDef::new("text", ArgKind::Text, "One or more items in KiCad file syntax, such as (wire (pts (xy 0 0) (xy 10 0)) (uuid \"…\")).")
@@ -37,8 +41,10 @@ pub static COMMANDS: &[CommandDef] = &[
         name: "item.delete",
         title: "Delete items",
         description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
-                      the group. Wires are not merged and junctions stay.",
-        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete.").required()],
+                      the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
+                      loses its text, and at each connection point of a deleted item a junction that is deleted or no \
+                      longer needed goes, and the wires that end there merge. Board tracks are not merged.",
+        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required()],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
     },
@@ -67,6 +73,36 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &[],
         run: item_replace,
     },
+    sch_create::SYMBOL_PLACE,
+    sch_create::WIRE_ADD,
+    sch_create::BUS_ADD,
+    sch_create::LINE_ADD,
+    sch_create::WIRE_CONNECT,
+    sch_create::LABEL_ADD,
+    sch_create::JUNCTION_ADD,
+    sch_create::NO_CONNECT_ADD,
+    sch_create::SHEET_ADD,
+    sch_create::SHEET_PIN_ADD,
+    sch_draw::BUS_ENTRY_ADD,
+    sch_draw::TEXT_ADD,
+    sch_draw::TEXT_BOX_ADD,
+    sch_draw::SHAPE_ADD,
+    sch_annotate::ANNOTATE,
+    sch_annotate::ANNOTATION_CLEAR,
+    sch_edit::ITEM_ROTATE,
+    sch_edit::ITEM_MIRROR,
+    sch_properties::ITEM_SET_ATTRIBUTE,
+    sch_properties::FIELD_SET,
+    sch_sheet::SHEET_SET_PAGE_NUMBER,
+    sch_sheet::SHEET_CLEANUP_PINS,
+    sch_label::LABEL_CONVERT,
+    sch_align::ITEM_ALIGN,
+    sch_swap::ITEM_SWAP,
+    sch_repeat::ITEM_REPEAT,
+    sch_symbol::SYMBOL_SET_UNIT,
+    sch_symbol::SYMBOL_SET_BODY_STYLE,
+    sch_fields::SYMBOL_SET_FIELDS,
+    sch_find::SCHEMATIC_REPLACE_ALL,
     CommandDef {
         name: "item.set",
         title: "Set property",
@@ -135,13 +171,21 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     stage(commit, doc, &parsed)?;
     for item in parsed.items {
+        let sheet = match &item {
+            Item::Sch(SchItem::Sheet(sheet)) => Some(sheet.uuid),
+            _ => None,
+        };
         commit.add(doc, item)?;
+        if let Some(sheet) = sheet {
+            sch_create::add_new_symbol_instances(commit, sheet)?;
+        }
     }
     Ok(())
 }
 
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+    let board_ids = sch_delete::delete_schematic_items(commit, args.ids("ids"))?;
+    for (doc, id) in commit.expand_groups(&board_ids)? {
         if commit.design().locate(doc, id).is_some() {
             commit.remove(doc, id)?;
         }

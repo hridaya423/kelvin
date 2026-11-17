@@ -56,9 +56,19 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
     with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
 }
 
+/// The netlist text of a schematic that `LoadSchematic` left in memory.
+pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
+    with_loaded(loaded, |netlist| netlist.write(format))
+}
+
 /// Loads a schematic file as `kicad-cli` does and hands its netlist with the connection graph to `use_netlist`.
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    with_loaded(&loaded, use_netlist)
+}
+
+/// Hands the netlist of a loaded schematic, with its connection graph, to `use_netlist`.
+pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
     let mut design = Design::new(&loaded.schematic, loaded.top_names.clone(), text_vars);
@@ -71,7 +81,7 @@ pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Re
             design.subpart_first_id = first;
         }
     }
-    use_netlist(&mut Netlist::new(&loaded, &design))
+    use_netlist(&mut Netlist::new(loaded, &design))
 }
 
 fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {

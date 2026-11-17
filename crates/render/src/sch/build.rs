@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_view.h (SCH_LAYER_ORDER), eeschema/sch_view.cpp (DisplaySheet) and the
 // ViewGetLayers functions of the schematic items: the scene of one sheet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -15,7 +15,7 @@ use super::context::SheetContext;
 use super::dangling::Dangling;
 use super::gal::Prim;
 use super::inputs::Connectivity;
-use super::painter::Painter;
+use super::painter::{Painter, is_background_layer};
 use super::settings::{SchRenderSettings, SchematicSettings};
 use super::shapes::shape_view_layers;
 use super::sheets::SHEET_LAYERS;
@@ -84,6 +84,8 @@ pub struct SheetScene {
     pub drawing_sheet: Vec<Handle>,
     /// The page size in schematic internal units.
     pub page_size: V2,
+    /// The item primitives on KiCad's background layers, which `getRenderColor` does not brighten for a selected item.
+    pub backgrounds: HashSet<Handle>,
 }
 
 pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
@@ -120,6 +122,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     }
     let mut items: Vec<ItemHandles> = sheet.items().iter().map(|item| ItemHandles { uuid: item.uuid(), handles: Vec::new() }).collect();
     let mut drawing_sheet = Vec::new();
+    let mut backgrounds = HashSet::new();
     for view_layer in draw_order() {
         let Some(indices) = by_layer.get(&view_layer) else { continue };
         for &k in indices {
@@ -134,11 +137,14 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
                 drawing_sheet.push(handle);
             } else {
                 items[prim.item].handles.push(handle);
+                if is_background_layer(view_layer) {
+                    backgrounds.insert(handle);
+                }
             }
         }
     }
     let page_size = sheet.page_size();
-    SheetScene { scene, items, drawing_sheet, page_size }
+    SheetScene { scene, items, drawing_sheet, page_size, backgrounds }
 }
 
 impl Painter<'_> {

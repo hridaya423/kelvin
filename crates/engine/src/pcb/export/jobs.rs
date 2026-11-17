@@ -44,7 +44,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 }
 
 /// `getBoard`.
-fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     let loaded = fs::read(file)
         .map_err(|error| error.to_string())

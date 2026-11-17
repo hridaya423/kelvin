@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 common/jobs/job_registry.* and the job classes under common/jobs/.
 
 pub mod jobset;
+pub mod layers;
 pub mod other;
 pub mod params;
 pub mod pcb;
+pub mod project_files;
+pub mod upgrade;
 
 use serde_json::{Map, Value};
 

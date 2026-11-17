@@ -878,3 +878,14 @@ fn move_exact_moves_then_turns_about_the_anchor() {
     engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(2)], "mode": "lock" }))]).unwrap();
     assert!(engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "dx": 5 }))]).is_err());
 }
+
+#[test]
+fn a_locked_group_saves_its_members_locked() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("group-lock", &lines);
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(1)], "mode": "lock" }))]).unwrap();
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 3);
+    engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [engine.design().pcb().groups[0].uuid.to_string()] }))]).unwrap();
+    assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 1);
+}

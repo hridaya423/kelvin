@@ -35,7 +35,7 @@ pub(super) const SET_PROPERTY: CommandDef = CommandDef {
         ArgDef::new("name", ArgKind::Text, "The property name as KiCad shows it, such as Width or Net.").required(),
         ArgDef::new("value", ArgKind::Any, "The new value, of the property's type.").required(),
     ],
-    kicad_actions: &["pcbnew.Control.properties"],
+    kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: item_set_property,
 };
 

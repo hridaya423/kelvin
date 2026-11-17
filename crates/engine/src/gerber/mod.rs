@@ -17,7 +17,7 @@ pub use excellon::ExcellonDefaults;
 pub use image::{Aperture, ApertureKind, DrawItem, GerberImage, HoleKind, LayerParams, Shape};
 pub use macros::{Macro, MacroPart, Part};
 pub use math::{IU_PER_MM, NM_PER_IU};
-pub use raster::{Bitmap, Bounds, Viewport};
+pub use raster::{BandIndex, Bitmap, Bounds, Scene, Viewport};
 pub use x2::{Attribute, FileFunction, NetAttributes};
 
 #[derive(Debug)]

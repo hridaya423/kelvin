@@ -1,17 +1,77 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
+
+use kelvin_engine::gerber;
+
+mod compare;
+mod mutate;
 
 pub fn run(command: &str, args: &[&str]) -> ExitCode {
     match (command, args) {
         ("fab-oracle", []) => oracle(),
+        ("fab-parse", [first, rest @ ..]) => parse(&[first].into_iter().chain(rest).map(PathBuf::from).collect::<Vec<_>>()),
+        ("fab-compare", _) => compare::run(args),
+        ("fab-mutate", _) => mutate::run(args),
         _ => {
-            eprintln!("usage: cargo xtask fab-oracle");
+            eprintln!("usage: cargo xtask fab-oracle | fab-parse <dir>... | fab-compare <dir-a> <dir-b> [options] | fab-mutate <src> <dst> pad|track|drill");
             ExitCode::FAILURE
         }
     }
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_under(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+fn parse(dirs: &[PathBuf]) -> ExitCode {
+    let mut files = Vec::new();
+    for dir in dirs {
+        files_under(dir, &mut files);
+    }
+    files.sort();
+    let (mut parsed, mut skipped, mut with_messages, mut panics, mut items) = (0, 0, 0, 0, 0usize);
+    let started = Instant::now();
+    for path in &files {
+        let Ok(bytes) = fs::read(path) else { continue };
+        if !gerber::is_excellon(&bytes) && !gerber::is_rs274(&bytes) {
+            skipped += 1;
+            continue;
+        }
+        let outcome = std::panic::catch_unwind(|| match gerber::detect(&bytes) {
+            gerber::FileKind::Excellon => gerber::read_excellon(&bytes, gerber::ExcellonDefaults::default()),
+            gerber::FileKind::Gerber => gerber::read_gerber(&bytes),
+        });
+        match outcome {
+            Ok(image) => {
+                parsed += 1;
+                items += image.items.len();
+                if !image.messages.is_empty() {
+                    with_messages += 1;
+                    println!("MESSAGES {} ({} items)", path.display(), image.items.len());
+                    for message in image.messages.iter().take(5) {
+                        println!("    {}", message.trim_end());
+                    }
+                }
+            }
+            Err(_) => {
+                panics += 1;
+                println!("PANIC {}", path.display());
+            }
+        }
+    }
+    println!("files parsed {parsed}, skipped (not Gerber or Excellon) {skipped}, with messages {with_messages}, panics {panics}, items {items}, {:.2} s", started.elapsed().as_secs_f64());
+    if panics == 0 && with_messages == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 const NON_COPPER_LAYERS: &str = "F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.CrtYd,B.CrtYd,F.Fab,B.Fab,Dwgs.User,Cmts.User,Eco1.User,Eco2.User,Margin";
@@ -22,7 +82,7 @@ fn oracle() -> ExitCode {
     let pending = Mutex::new(boards);
     let failures = Mutex::new(Vec::new());
     thread::scope(|scope| {
-        for worker in 0..4 {
+        for worker in 0..1 {
             let (pending, failures, out_root) = (&pending, &failures, &out_root);
             scope.spawn(move || {
                 loop {

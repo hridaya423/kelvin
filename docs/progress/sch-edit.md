@@ -2,6 +2,41 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`. Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`.
 
+## Slice 1 (2026-11-17)
+
+The user's plan from 17:05 on 2026-11-17 integrates the work in slices. Slice 1 is every schematic command that is committed and tested, on `dev` merged at 1ebb862. No command is half written: every command in `COMMANDS` is complete and in the fuzz.
+
+The engine has 34 commands that edit a schematic: 4 generic commands of engine-core and 30 of this stream. The command table below gives each with its KiCad actions. In the user's terms:
+
+- Select: selection is the app's state. `item.*` commands take the ids of the selection.
+- Move: `item.move`. Drag is not ported (see "Remaining for an interactive editor").
+- Delete: `item.delete`, with KiCad's junction deletion and wire merge.
+- Properties: `field.set`, `item.set_attribute`, `symbol.set_fields`, `symbol.set_unit`, `symbol.set_body_style`, `sheet.set_page_number`, `item.replace`.
+- Symbols and power symbols: `symbol.place` (a power symbol is a library symbol with the power flag; it is always annotated).
+- Wires and buses: `wire.add`, `bus.add`, `line.add`, `wire.connect`, `junction.add`, `no_connect.add`, `bus_entry.add`.
+- Labels: `label.add` (local, global, hierarchical, net class flag), `label.convert`.
+- Sheets: `sheet.add`, `sheet_pin.add`, `sheet.cleanup_pins`.
+- Graphics: `text.add`, `text_box.add`, `shape.add`.
+- Edit: `item.rotate`, `item.mirror`, `item.align`, `item.swap`, `item.repeat`, `item.add` (paste).
+- Annotation: `schematic.annotate`, `annotation.clear`, and the query `annotation.check`.
+- Find and replace: the query `schematic.find`, the command `schematic.replace_all`.
+- Other queries: `grid.snap` (the snap of every interactive tool), `symbol.fields` (the fields table).
+
+Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJunctionsIfNeeded`, `SCHEMATIC::CleanUp`) in the same undo entry.
+
+### Remaining for an interactive editor, in order of value
+
+1. Drag (`eeschema.InteractiveMove.drag`, `sch_move_tool.cpp` with `sch_drag_net_collision.cpp`): a symbol that moves keeps its wires. `item.move` moves only the named items. Break wire and align to grid wait for it.
+2. Duplicate and paste with KiCad's re-annotation (`duplicate`, `updatePastedSymbol`, `updatePastedSheet`). `item.add` keeps the pasted references now.
+3. The legacy-root save loss (see "Surprises"; open, owned by sch-io and engine-core): a save of an edited schematic from before 20221002 loses its page numbers and symbol instances.
+4. Fields as addressable items: field rotate, justification, and the manual field autoplace (`autoplaceFields`).
+5. The point editor (`sch_point_editor.cpp`): corner add and remove, shape and wire end edits.
+6. A query of the items of a connection, for `SelectNode` and `SelectConnection`.
+7. Symbol change and update from the library (`changeSymbols`, `updateSymbols`), `placeNextSymbolUnit`, `incrementAnnotations`.
+8. Sheet pin sync (`syncSheetPins`, `syncAllSheetsPins`, `autoplaceAllSheetPins`), and pin and label swaps.
+9. Tables, images, rule areas, text and text box conversions, net class assignment, footprint assignment.
+10. The oracle's 2,000 sequences: 749 ran (seed 2: 100; seed 3: 350; seed 4: 299), before the `dev` merge. Each difference has a cause in "Gate numbers": an R-tree tie or the netlist port (sch-connectivity), the instances of a pasted sheet (fixed in d2b0a92), or the legacy-root save loss (open). 4-299 to 4-349 and seeds 5 to 8 remain.
+
 ## Order of work
 
 1. Commit hook: the cleanup after a transaction, and the wire cleanup. Done.

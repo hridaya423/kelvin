@@ -183,11 +183,23 @@ fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
 
 /// The edges that only one side has, and the number of ties. Exact matches pair first, then ties.
 pub(crate) fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+    matched_differences(expected, ours, anchors, false)
+}
+
+/// `differences` where an edge may run either way: the edges that connectivity keeps between commits run in the
+/// order of its incremental updates, and KiCad's DRC loads the board afresh.
+pub(crate) fn differences_either_way(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+    matched_differences(expected, ours, anchors, true)
+}
+
+fn matched_differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors, either_way: bool) -> (Vec<String>, usize) {
     let mut used = vec![false; ours.len()];
     let mut unmatched: Vec<&(Theirs, Theirs)> = expected.iter().collect();
     let mut ties = 0;
     let edge_match = |t: &(Theirs, Theirs), o: &(Ours, Ours)| {
-        Some(end_match(&t.0, &o.0, anchors)?.max(end_match(&t.1, &o.1, anchors)?))
+        let forward = || Some(end_match(&t.0, &o.0, anchors)?.max(end_match(&t.1, &o.1, anchors)?));
+        let backward = || Some(end_match(&t.0, &o.1, anchors)?.max(end_match(&t.1, &o.0, anchors)?));
+        if either_way { forward().into_iter().chain(backward()).min() } else { forward() }
     };
     for wanted in [Match::Exact, Match::Tie] {
         unmatched.retain(|t| match (0..ours.len()).find(|&j| !used[j] && edge_match(t, &ours[j]) == Some(wanted)) {

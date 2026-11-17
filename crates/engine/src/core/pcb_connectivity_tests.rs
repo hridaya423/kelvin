@@ -30,11 +30,27 @@ fn corpus_board(relative: &str) -> Engine {
     Engine::open(&file).unwrap()
 }
 
+fn named_edges(board: &crate::pcb::board::Board, data: &ConnectivityData) -> Vec<String> {
+    let mut edges: Vec<String> = data
+        .unconnected_edges()
+        .into_iter()
+        .map(|e| {
+            let a = (board.item_uuid(e.source).to_string(), e.source_pos.x, e.source_pos.y);
+            let b = (board.item_uuid(e.target).to_string(), e.target_pos.x, e.target_pos.y);
+            format!("{} {:?} {:?}", e.net, a.clone().min(b.clone()), a.max(b))
+        })
+        .collect();
+    edges.sort();
+    edges
+}
+
 fn assert_kept_equals_fresh(engine: &Engine) {
     let kept = edges(engine.design().connectivity().unwrap());
     let mut board = engine.design().pcb().clone();
-    let fresh = edges(&ConnectivityData::build(&mut board));
+    let fresh_data = ConnectivityData::build(&mut board);
+    let fresh = edges(&fresh_data);
     assert_eq!(kept, fresh);
+    assert_eq!(named_edges(engine.design().pcb(), engine.design().connectivity().unwrap()), named_edges(&board, &fresh_data));
 }
 
 #[test]

@@ -406,12 +406,20 @@ fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     let mode = ["lock", "unlock", "toggle"][rng.below(3)];
     let edge = ["left", "right", "top", "bottom", "center_x", "center_y"][rng.below(6)];
     let (axis, spacing) = (["horizontal", "vertical"][rng.below(2)], ["gaps", "centers"][rng.below(2)]);
-    let (command, args) = match rng.below(6) {
+    let justify = ["left", "center", "right"][rng.below(3)];
+    let attribute = ["exclude_from_bom", "exclude_from_pos_files"][rng.below(2)];
+    let (angle, anchor) = ([0.0, 90.0, 180.0, 30.0][rng.below(4)], ["item", "selection_center", "aux_origin"][rng.below(3)]);
+    let (dx, dy) = ((rng.below(21) as i64 - 10) * 254_000, (rng.below(21) as i64 - 10) * 254_000);
+    let (command, args) = match rng.below(10) {
         0 => ("board_item.lock", json!({ "ids": picked, "mode": mode })),
         1 if !groups.is_empty() => ("board_item.ungroup", json!({ "ids": [groups[rng.below(groups.len())]] })),
         2 => ("board_item.align", json!({ "ids": picked, "edge": edge })),
         3 => ("board_item.distribute", json!({ "ids": picked, "axis": axis, "spacing": spacing })),
         4 => ("board_item.swap", json!({ "ids": picked })),
+        6 => ("board_item.justify_text", json!({ "ids": picked, "justify": justify })),
+        7 => ("board_item.change_track_width", json!({ "ids": picked })),
+        8 => ("board_item.toggle_footprint_attribute", json!({ "ids": picked, "attribute": attribute })),
+        9 => ("board_item.move_exact", json!({ "ids": picked, "dx": dx, "dy": dy, "angle": angle, "anchor": anchor })),
         _ => ("board_item.group", json!({ "ids": picked })),
     };
     Call { command: command.to_string(), args }

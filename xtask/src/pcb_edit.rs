@@ -8,11 +8,11 @@ use kelvin_engine::core::{Call, DocId, Engine};
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use serde_json::{Value, json};
 
-use crate::connectivity::{differences, edges_of, expected_edges, ignored};
+use crate::connectivity::{differences, differences_either_way, edges_of, expected_edges, ignored};
 use crate::core::{Rng, hash, random_calls};
 use crate::pcb::{Outcome, check, mask_new_uuids, run_with_timeout, uuids};
 
-/// The boards of `pcb-edit-oracle`: current-format corpus boards that pcb-roundtrip saves identical, from small test
+/// The boards of `pcb-edit-oracle`: corpus boards that pcb-roundtrip saves identical or as KiCad re-saves them, from small test
 /// boards with teardrops, zones, keepouts, backdrills and tuning patterns to the kitchen sink and two demos.
 const BOARDS: [&str; 30] = [
     "qa/data/pcbnew/teardrop_close_via.kicad_pcb",
@@ -44,7 +44,7 @@ const BOARDS: [&str; 30] = [
     "qa/data/pcbnew/creepage_slots/creepage_slots.kicad_pcb",
     "qa/data/pcbnew/api_kitchen_sink.kicad_pcb",
     "demos/pic_programmer/pic_programmer.kicad_pcb",
-    "demos/complex_hierarchy/complex_hierarchy.kicad_pcb",
+    "demos/microwave/microwave.kicad_pcb",
 ];
 
 #[derive(Default)]
@@ -141,7 +141,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         let design = engine.design();
         let expected = expected_edges(&oracle);
         let (ours, anchors) = edges_of(design.pcb(), design.connectivity().expect("a board has connectivity"));
-        let kept = differences(&expected, &ours, &anchors).0;
+        let kept = differences_either_way(&expected, &ours, &anchors).0;
         if kept.is_empty() {
             return Ok((kept, 0));
         }

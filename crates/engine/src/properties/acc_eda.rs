@@ -164,9 +164,9 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 }
                 Ok(())
             },
-            "font lookup (KIFONT::FONT::GetFont) and the italic and bold flags a stroke font changes",
+            "KIFONT::FONT::GetFont resolves a face name through the system fonts (fontconfig), which the engine does not have",
         ),
-        "Auto Thickness" => partial(
+        "Auto Thickness" => read_write(
             |_, i| {
                 Ok(Value::Bool(match text_ref(i) {
                     TextRef::Pcb(t) => t.stroke_width == 0,
@@ -183,14 +183,13 @@ fn eda_text(name: &str) -> Option<Accessor> {
                         }
                     }
                     TextMut::Sch(t) => {
-                        if (t.thickness == 0) != auto && auto {
-                            t.thickness = 0;
+                        if (t.thickness == 0) != auto {
+                            t.thickness = if auto { 0 } else { crate::sch::plot::eda_text::effective_text_pen_width(t, 0) };
                         }
                     }
                 }
                 Ok(())
             },
-            "the schematic pen width that turning auto thickness off takes (GetEffectiveTextPenWidth with the default line width)",
         ),
         "Thickness" => read_write(
             |_, i| {
@@ -292,7 +291,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                         t.size.x = crate::pcb::text::clamp_text_size(width);
                         t.render_cache = None;
                     }
-                    TextMut::Sch(t) => t.size.x = width,
+                    TextMut::Sch(t) => t.size.x = clamp_sch_text_size(width),
                 }
                 Ok(())
             },
@@ -309,7 +308,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                         t.size.y = crate::pcb::text::clamp_text_size(height);
                         t.render_cache = None;
                     }
-                    TextMut::Sch(t) => t.size.y = height,
+                    TextMut::Sch(t) => t.size.y = clamp_sch_text_size(height),
                 }
                 Ok(())
             },
@@ -356,33 +355,39 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Color" => partial(
-            |_, i| match text_ref(i) {
-                TextRef::Sch(t) => Ok(Value::Color(Rgba { r: t.color.r, g: t.color.g, b: t.color.b, a: t.color.a })),
-                TextRef::Pcb(_) => Ok(Value::Color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })),
+        "Color" => read_write(
+            |_, i| {
+                let color = match text_ref(i) {
+                    TextRef::Sch(t) => t.color,
+                    TextRef::Pcb(t) => t.color,
+                };
+                Ok(Value::Color(Rgba { r: color.r, g: color.g, b: color.b, a: color.a }))
             },
             |_, i, v| {
                 let Value::Color(c) = v else { wrong_item() };
-                if let TextMut::Sch(t) = text_mut(i) {
-                    t.color = crate::sch::common::Color { r: c.r, g: c.g, b: c.b, a: c.a };
+                let color = crate::sch::common::Color { r: c.r, g: c.g, b: c.b, a: c.a };
+                match text_mut(i) {
+                    TextMut::Sch(t) => t.color = color,
+                    TextMut::Pcb(t) => t.color = color,
                 }
                 Ok(())
             },
-            "board text colour: the board model keeps none",
         ),
-        "Hyperlink" => partial(
-            |_, i| Ok(Value::Str(match text_ref(i) {
-                TextRef::Sch(t) => t.hyperlink.clone(),
-                TextRef::Pcb(_) => String::new(),
-            })),
+        "Hyperlink" => read_write(
+            |_, i| {
+                Ok(Value::Str(match text_ref(i) {
+                    TextRef::Sch(t) => t.hyperlink.clone(),
+                    TextRef::Pcb(t) => t.hyperlink.clone(),
+                }))
+            },
             |_, i, v| {
                 let link = string(v);
-                if let TextMut::Sch(t) = text_mut(i) {
-                    t.hyperlink = link;
+                match text_mut(i) {
+                    TextMut::Sch(t) => t.hyperlink = link,
+                    TextMut::Pcb(t) => t.hyperlink = link,
                 }
                 Ok(())
             },
-            "board text hyperlink: the board model keeps none",
         ),
         _ => None,
     }

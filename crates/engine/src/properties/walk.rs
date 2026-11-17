@@ -7,7 +7,10 @@ use crate::pcb::generator::Generator;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::track::BoardTrack;
+use crate::sch::common::KiidPath;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
+
+use super::symbol_view::{Owner, SymbolView};
 use crate::sch::screen::{SchItem, Screen};
 
 use super::item::{Cx, GeneratorView, ItemMut, MemberTrack};
@@ -189,7 +192,9 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
 
 /// A cached or library symbol with its fields, drawing items, and pins, in the library editor's context.
 pub fn walk_lib_symbol(symbol: &mut LibSymbol, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
+    let view = SymbolView::of(symbol);
     let library_cx = Cx {
+        symbol: Some(&view),
         library_editor: true,
         in_symbol: true,
         parent_multi_unit: symbol.unit_count > 1,
@@ -219,13 +224,17 @@ pub fn walk_symbol_lib(lib: &mut SymbolLib, mut visit: impl FnMut(ItemMut, &Cx))
 }
 
 /// Every item of a schematic screen and of its cached library symbols.
-pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
-    let cx = Cx { has_board: false, ..Cx::default() };
+pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, mut visit: impl FnMut(ItemMut, &Cx)) {
+    let cx = Cx { has_board: false, sheet_path: Some(sheet_path), ..Cx::default() };
     for item in &mut screen.items {
         match item {
             SchItem::Symbol(symbol) => {
                 let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                let view = lib.map(SymbolView::of);
                 let cx = Cx {
+                    symbol: view.as_ref(),
+                    part: lib,
+                    owner: Owner { position: symbol.position, transform: symbol.transform },
                     has_lib_part: lib.is_some(),
                     parent_multi_unit: lib.is_some_and(|l| l.unit_count > 1),
                     parent_multi_body_style: lib.is_some_and(|l| l.is_multi_body_style()),
@@ -241,8 +250,9 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
             }
             SchItem::Bitmap(i) => visit(ItemMut::SchBitmap(i), &cx),
             SchItem::Sheet(sheet) => {
+                let field_cx = Cx { owner: Owner { position: sheet.position, ..Owner::default() }, ..cx };
                 for field in &mut sheet.fields {
-                    visit(ItemMut::SchField(field), &cx);
+                    visit(ItemMut::SchField(field), &field_cx);
                 }
                 for pin in &mut sheet.pins {
                     visit(ItemMut::SchSheetPin(pin), &cx);
@@ -257,8 +267,9 @@ pub fn walk_screen(screen: &mut Screen, mut visit: impl FnMut(ItemMut, &Cx)) {
             SchItem::RuleArea(i) => visit(ItemMut::SchRuleArea(i), &cx),
             SchItem::Text(i) => visit(ItemMut::SchText(i), &cx),
             SchItem::Label(label) => {
+                let field_cx = Cx { owner: Owner { position: label.text.pos, ..Owner::default() }, ..cx };
                 for field in &mut label.fields {
-                    visit(ItemMut::SchField(field), &cx);
+                    visit(ItemMut::SchField(field), &field_cx);
                 }
                 visit(ItemMut::SchLabel(label), &cx);
             }

@@ -86,6 +86,8 @@ pub struct Bitmap {
     /// The image file as stored; a save writes these bytes again.
     pub data: Vec<u8>,
     pub ppi: i32,
+    /// `REFERENCE_IMAGE::m_transformOriginOffset`: the editor keeps it; no file stores it.
+    pub transform_origin_offset: V2,
 }
 
 impl Bitmap {

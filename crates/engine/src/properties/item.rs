@@ -20,7 +20,10 @@ use crate::sch::shape::Shape as SchShape;
 use crate::sch::sheet::{Sheet, SheetPin};
 use crate::sch::symbol::{Symbol, SymbolPin};
 use crate::sch::text::{Text as SchText, TextBox as SchTextBox};
+use crate::sch::common::KiidPath;
 use crate::sch::field::Field as SchField;
+
+use super::symbol_view::{Owner, SymbolView};
 
 /// The concrete item kinds that carry a property table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -127,6 +130,14 @@ pub struct Cx<'a> {
     pub cell_row_height: i32,
     /// What a generator reads from its member items.
     pub generator: GeneratorView,
+    /// `GetParentSymbol()`: the symbol that owns the item.
+    pub symbol: Option<&'a SymbolView>,
+    /// `SCH_SYMBOL::GetLibSymbolRef()`: the cached library symbol of a placed symbol.
+    pub part: Option<&'a LibSymbol>,
+    /// `SCHEMATIC::CurrentSheet().Path()`.
+    pub sheet_path: Option<&'a KiidPath>,
+    /// The symbol, sheet, or label that owns a field.
+    pub owner: Owner,
 }
 
 macro_rules! items {

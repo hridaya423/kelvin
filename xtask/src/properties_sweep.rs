@@ -68,7 +68,8 @@ struct Sheet {
 
 impl Document for Sheet {
     fn walk(&mut self, visit: &mut dyn FnMut(ItemMut, &Cx)) {
-        walk::walk_screen(&mut self.schematic.screens[self.index].screen, |item, cx| visit(item, cx));
+        let path = self.schematic.hierarchy.iter().find(|p| p.screen == self.index).map(|p| p.path.clone()).unwrap_or_default();
+        walk::walk_screen(&mut self.schematic.screens[self.index].screen, &path, |item, cx| visit(item, cx));
     }
 
     fn text(&self) -> String {

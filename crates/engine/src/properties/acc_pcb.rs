@@ -488,8 +488,7 @@ fn dimension_base(name: &str) -> Option<Accessor> {
         "Override Text" | "Text" => partial(
             |_, i| Ok(Value::Str(dim_of(i).override_text.clone().unwrap_or_default())),
             |i, v| {
-                let text = string(v);
-                dim_mut(i).override_text = if text.is_empty() { None } else { Some(text) };
+                dim_mut(i).override_text = Some(string(v));
                 Ok(())
             },
             "PCB_DIMENSION_BASE::ChangeOverrideText updates the measured text after the change",

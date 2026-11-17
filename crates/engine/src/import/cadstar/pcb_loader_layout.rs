@@ -18,8 +18,10 @@ use crate::pcb::trigo::{EdaAngle, ANGLE_90};
 use crate::pcb::zone::{HatchStyle, IslandRemovalMode, Zone, ZoneConnection, ZoneFill, ZoneFillMode};
 
 use super::archive::{IoError, Result};
-use super::archive_parser::{parse_text_fields, ShapeType as CadstarShapeType, Units};
-use super::pcb_layout::{CopperFillType, Dimension, DimensionSubtype, DimensionType, LineStyleDim};
+use super::archive_parser::{ShapeType as CadstarShapeType, Units};
+use super::archive_text_fields::parse_text_fields;
+use super::pcb_dimension::{Dimension, DimensionSubtype, DimensionType, LineStyleDim};
+use super::pcb_layout::CopperFillType;
 use super::pcb_loader::{CadstarPcbArchiveLoader, DEFAULT_EDGE_WIDTH};
 use super::pcb_loader_draw::{model_poly_set, Transform};
 

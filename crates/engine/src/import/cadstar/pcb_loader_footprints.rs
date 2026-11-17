@@ -28,7 +28,8 @@ use super::archive_items::AttributeLocation;
 use super::archive_parser::{Alignment, ShapeType as CadstarShapeType, COMPONENT_NAME_2_ATTRID, COMPONENT_NAME_ATTRID, PART_NAME_ATTRID};
 use super::pcb_loader::CadstarPcbArchiveLoader;
 use super::pcb_loader_draw::{fix_text_position_no_alignment, model_poly_set, Transform};
-use super::pcb_parser::{ComponentPad, LayerType, PadShapeType, PadSide, SymdefPcb};
+use super::pcb_library::{ComponentPad, PadSide, SymdefPcb};
+use super::pcb_parser::{LayerType, PadShapeType};
 
 const RECT_CHAMFER_ALL: i32 = 15;
 

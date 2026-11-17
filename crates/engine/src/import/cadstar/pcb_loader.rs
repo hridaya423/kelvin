@@ -15,8 +15,10 @@ use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::mm_to_iu;
 
 use super::archive::{IoError, Result};
-use super::archive_items::{AttributeValue, Part};
+use super::archive_items::AttributeValue;
+use super::archive_parts::Part;
 use super::archive_parser::{HatchCode, LineCode, RouteCode, TextCode};
+use super::pcb_library::*;
 use super::pcb_parser::*;
 
 pub(super) const DEFAULT_TRACK_WIDTH: i32 = 200_000;

@@ -618,10 +618,12 @@ impl Painter<'_> {
         let item_text = {
             let mut t = text_item(&field.text, shown.clone());
             t.attributes.stroke_width = t.effective_pen_width(self.settings.default_pen_width);
+            if let Some(symbol) = symbol {
+                t.draw_pos = field_text_pos(symbol, field.text.pos);
+            }
             t
         };
-        let mut bbox = self.field_bounding_box(field, &item_text, owner);
-        if let FieldOwner::Label(label) = owner {
+        let mut bbox = self.field_bounding_box(field, &item_text, owner);        if let FieldOwner::Label(label) = owner {
             if label.kind == LabelKind::Global {
                 bbox.offset(self.schematic_text_offset(TextKind::Label(LabelKind::Global), &label.text, label.shape));
             }
@@ -662,7 +664,7 @@ impl Painter<'_> {
     fn field_bounding_box(&self, field: &Field, item: &TextItem, owner: FieldOwner) -> Box2I {
         let bbox = text_box(item);
         let origin = owner.position();
-        let pos = field.text.pos - origin;
+        let pos = item.draw_pos - origin;
         let angle = EdaAngle::degrees(field.text.angle);
         let mut begin = bbox.origin() - origin;
         let mut end = bbox.end() - origin;
@@ -676,6 +678,14 @@ impl Painter<'_> {
         out.normalize();
         out
     }
+}
+
+/// `SCH_FIELD::SetPosition`: the file holds the drawn position of a symbol field, and the field keeps it untransformed.
+fn field_text_pos(symbol: &kelvin_engine::sch::symbol::Symbol, position: V2) -> V2 {
+    let t = symbol.transform;
+    let det = t.x1 * t.y2 - t.y1 * t.x2;
+    let inverse = kelvin_engine::sch::symbol::Transform::new(t.y2 / det, -t.y1 / det, -t.x2 / det, t.x1 / det);
+    transform_coordinate(&inverse, position - symbol.position) + symbol.position
 }
 
 /// The item that owns a field.

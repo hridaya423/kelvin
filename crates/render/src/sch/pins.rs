@@ -396,7 +396,7 @@ impl Painter<'_> {
             gal.is_fill = false;
             gal.line_width = self.line_width(pen, state, shadows);
             gal.stroke_color = color.clone();
-            let mut tri = |gal: &mut Gal, a: V2D, b: V2D, c: V2D| {
+            let tri = |gal: &mut Gal, a: V2D, b: V2D, c: V2D| {
                 gal.draw_line(a, b);
                 gal.draw_line(b, c);
             };
@@ -554,7 +554,7 @@ impl Painter<'_> {
         gal.line_width = f64::from(attrs.stroke_width);
         gal.is_fill = false;
         gal.is_stroke = true;
-        let mut brace = |gal: &mut Gal, top: V2D, bottom: V2D, left: bool| {
+        let brace = |gal: &mut Gal, top: V2D, bottom: V2D, left: bool| {
             let mid = (top + bottom) / 2.0;
             let offset = f64::from(if left { -brace_width } else { brace_width });
             let (mut p2, mut p3, mut p4) = (top, mid, bottom);

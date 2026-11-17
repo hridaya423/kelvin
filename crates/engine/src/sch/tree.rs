@@ -64,6 +64,9 @@ impl ScreenTree {
         let pen = load_pen_width(item, ctx);
         bbox.inflate(pen, pen);
         let (min, max) = rect(item, &bbox);
+        if std::env::var_os("KELVIN_TREE_TRACE").is_some() {
+            eprintln!("TRACE insert #{index} {} {:?} {:?} pen {pen}", &item.uuid().to_string()[..8], min, max);
+        }
         self.tree.insert(min, max, index);
     }
 
@@ -90,6 +93,9 @@ impl ScreenTree {
     /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. The
     /// field bounding boxes are still the ones that the parser cached.
     fn update_local_lib_symbol_links(&mut self, screen: &Screen, ctx: &PlotContext) {
+        if std::env::var_os("KELVIN_TREE_TRACE").is_some() {
+            eprintln!("TRACE step update_local_lib_symbol_links order {:?}", self.tree.items());
+        }
         for index in self.of_type(SCH_SYMBOL_T) {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
             self.remove(index);
@@ -100,6 +106,9 @@ impl ScreenTree {
     /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while `current` is the current sheet:
     /// each symbol takes that sheet's reference and unit and is re-inserted, in iteration order.
     fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: &PlotContext) {
+        if std::env::var_os("KELVIN_TREE_TRACE").is_some() {
+            eprintln!("TRACE step update_all_screen_references sheet {} current {} order {:?}", sheet.sheet_index, current.sheet_index, self.tree.items());
+        }
         for index in self.tree.items() {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
             let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };

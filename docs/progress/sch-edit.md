@@ -1,6 +1,29 @@
 # Stream sch-edit: schematic edit commands
 
-Branch `t3/schematic-edit-commands`. Build directory `D:/kelvin/target-sch-edit`. Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`.
+Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
+
+## Slice 2 (2026-11-17, in progress)
+
+Slice 1 is on `dev` (`d4fd246`). Slice 2 follows the orchestrator's order of 20:12: drag, the rest of this stream's actions of `docs/parity/03-actions-sch.md`, the legacy-root save loss, bus tools, repeat, the symbol field table, change and update symbols, annotation variants, find and replace completeness.
+
+Done in slice 2:
+
+- `core/sch_drag.rs` with `sch_drag/motion.rs`: `item.drag` (`eeschema.InteractiveMove.drag`), the DRAG mode of `SCH_MOVE_TOOL::doMoveSelection` for one cursor motion by the whole offset. Ported: `initializeMoveOperation`, `setupItemsForDrag`, `getConnectedDragItems` (new wires from pins, junctions, labels, and sheet pins; labels on a dragged wire; bus entries with their far end; the split of a wire under a dragged label or bus entry), `getConnectedItems` (the line connection cache), `setupItemsForMove` (the internal points and the dangling state of the new wires), `recordRedundantJunctions`, `performItemMove` (the X part, then the Y part, over `GetItemsSortedByTypeAndXY`), `orthoLineDrag` (slide a connected line in the move direction, a new wire at a junction, the two-line bend with the bend counters, the merge of zero-length bend lines), `moveItem` and `MoveSchematicItem` (only the flagged ends of a line; a sheet pin through its stored position and `ConstrainOnEdge`), the special-case labels and sheet pins, `spreadMovingSheetPinGroups` with `sheetBorderArc` and `sheetBorderPos`, `migrateHiddenJunctions`, `finalizeMoveOperation` (junctions at the internal points, `TrimOverLappingWires` and `AddJunctionsIfNeeded` over the selection copy, `trimDanglingLines` after its local `CleanUp`, `CleanUp`), and the `CanConnect` of each item type.
+- `core/sch_drag/split.rs`: `wire.break` (`eeschema.InteractiveEdit.breakWire`) and `wire.slice` (`eeschema.InteractiveEdit.slice`), `preprocessBreakOrSliceSelection` with `BreakSegment`, then the BREAK or SLICE mode of the same motion: no orthogonal bends in either mode, no drag items and no dangling trim for a slice.
+- Tests: `core/sch_drag/tests.rs`, 6 cases derived from the source (a bend at a no-connect, a slide of a wire in the move direction, a new wire from a junction to a dragged label, a break with a moved corner, a break in place that merges again, a slice with a gap). All pass.
+- core-fuzz: `fuzz_calls` has `item.drag`, `wire.break`, and `wire.slice` (one roll of 22; a third of it breaks or slices).
+
+Decisions for the drag:
+
+- Item order replaces R-tree and pointer order (`EE_RTREE::Overlapping`, `std::set<SCH_LINE*>`, `std::map<SCH_SHEET_PIN*, …>`).
+- `AutoRotateItem` is a no-op: `auto_rotate_on_placement` is false by default and is not in the project file.
+- The default line mode is 90 degrees, so `orthoLineDrag` runs for a dragged line with one flagged end in DRAG mode only.
+- `foundPin` of `orthoLineDrag` is never true: the cache holds symbols and sheet pins, never `SCH_PIN_T` or `SCH_SHEET_T` items. The port has no `foundPin`.
+- A line that the command names moves with both ends, as a selected line does in KiCad.
+- A bus junction is a junction at the end of a bus line, because the model stores no junction layer.
+- The new segments of `orthoLineDrag` lose `IS_NEW` at the start of `finalizeMoveOperation` (`ClearEditFlags`), so `trimDanglingLines` removes only the new wires of `getConnectedDragItems`.
+- `AddJunctionsIfNeeded` skips a line of the selection copy that `TrimOverLappingWires` removed; KiCad still reads the removed line's points.
+- `wire.break` and `wire.slice` refuse an item that is not a line, where KiCad keeps the selection and moves it. `at` is used for one line only, as KiCad uses the cursor only for one line.
 
 ## Slice 1 (2026-11-17)
 
@@ -38,7 +61,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 
 ### Remaining for an interactive editor, in order of value
 
-1. Drag (`eeschema.InteractiveMove.drag`, `sch_move_tool.cpp` with `sch_drag_net_collision.cpp`): a symbol that moves keeps its wires. `item.move` moves only the named items. Break wire and align to grid wait for it.
+1. Drag: done in slice 2 (`item.drag`, `wire.break`, `wire.slice`). `sch_drag_net_collision.cpp` only draws net collision markers and sets the cursor during the drag; it edits no item. Align to grid can use the drag helpers now.
 2. Duplicate and paste with KiCad's re-annotation (`duplicate`, `updatePastedSymbol`, `updatePastedSheet`). `item.add` keeps the pasted references now.
 3. The legacy-root save loss (see "Surprises"; open, owned by sch-io and engine-core): a save of an edited schematic from before 20221002 loses its page numbers and symbol instances.
 4. Fields as addressable items: field rotate, justification, and the manual field autoplace (`autoplaceFields`).
@@ -99,7 +122,7 @@ Every batch ends with KiCad's commit cleanup (`TrimOverLappingWires`, `AddJuncti
 
 ## Command table
 
-Counts on 2026-11-17, after the `dev-next` merge: 35 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 30 of this stream). They bind 51 of the 226 actions of `docs/parity/03-actions-sch.md`: 29 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 22 of the 97 unassigned rows. 175 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
+Counts on 2026-11-17, in slice 2: 38 commands edit a schematic (4 generic commands of engine-core, `item.set` of properties-2, 33 of this stream). They bind 54 of the 226 actions of `docs/parity/03-actions-sch.md`: 30 of the 47 sch-edit rows (`item.set` binds `eeschema.InteractiveEdit.properties`) and 24 of the 97 unassigned rows. 172 actions have no command; the reasons follow the table. `schematic.replace_all` binds `common.Interactive.replaceAll`, a row of `docs/parity/04-actions-common.md`, so these counts do not include it.
 
 | Command | File | KiCad actions |
 | --- | --- | --- |
@@ -138,10 +161,13 @@ Counts on 2026-11-17, after the `dev-next` merge: 35 commands edit a schematic (
 | `label.convert` | core/sch_label.rs | `eeschema.InteractiveEdit.toLabel`, `toCLabel`, `toHLabel`, `toGLabel` (labels only; texts and text boxes are not converted) |
 | `symbol.set_fields` | core/sch_fields.rs | `eeschema.EditorControl.editSymbolFields` (cell edits of the table's rows by reference; column add, rename, and remove, variants, and the BOM export are not ported) |
 | `schematic.replace_all` | core/sch_find.rs | `common.Interactive.replaceAll` (a row of 04-actions-common.md; regular expressions, net names, and the selection scope are not ported) |
+| `item.drag` | core/sch_drag.rs | `eeschema.InteractiveMove.drag` (one cursor motion by the offset, in the 90-degree line mode) |
+| `wire.break` | core/sch_drag/split.rs | `eeschema.InteractiveEdit.breakWire` |
+| `wire.slice` | core/sch_drag/split.rs | `eeschema.InteractiveEdit.slice` |
 
 The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, and `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
-The 18 actions of the sch-edit rows without a command, with the reason:
+The 17 actions of the sch-edit rows without a command, with the reason:
 
 | Action | Reason |
 | --- | --- |
@@ -154,12 +180,10 @@ The 18 actions of the sch-edit rows without a command, with the reason:
 | `eeschema.EditorControl.lineModeFree`, `lineModeOrthonal`, `lineMode45`, `lineModeNext`, `angleSnapModeChanged` | Modes of the interactive wire loop (app-tools). `wire.connect` routes orthogonally; `wire.add` takes the points as given. |
 | `eeschema.EditorControl.annotateAutomatically` | A user preference. `symbol.place` takes `annotate` instead. |
 | `eeschema.InteractiveDrawingLineWireBus.undoLastSegment`, `switchPosture` | Steps of the interactive wire loop (app-tools). |
-| `eeschema.InteractiveMove.drag` | Not ported yet: drag with `sch_drag_net_collision.cpp`. |
 
-The 75 actions of the unassigned rows without a command, in groups:
+The 73 actions of the unassigned rows without a command, in groups:
 
-- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `slice`, `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, so it waits for the drag port); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
-- `breakWire` is a mode of `SCH_MOVE_TOOL::Main` (`sch_move_tool.cpp:550`): `BreakSegment` at the cursor, then a drag of the new corner. Without the drag, `CleanUp` merges the two halves again (by the code of `SCHEMATIC::CleanUp`: two parallel lines with no junction between them merge), so a break alone changes nothing. It waits for the drag port.
+- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `unfoldBus`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.

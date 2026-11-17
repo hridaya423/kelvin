@@ -94,12 +94,16 @@ impl Painter<'_> {
             }
             self.gal.draw_segment(track.start, track.end, f64::from(width));
         }
-        if is_clearance_layer(layer) && self.st.display.track_clearance == TrackClearanceMode::ShowWithViaAlways {
+        if is_clearance_layer(layer) && self.show_track_clearance() {
             let clearance = self.track_clearance(track, PcbLayerId(layer - LAYER_CLEARANCE_START));
             self.gal.line_width = gal_outline();
             self.set_fill(false, true);
             self.gal.draw_segment(track.start, track.end, f64::from(width + clearance * 2));
         }
+    }
+
+    fn show_track_clearance(&self) -> bool {
+        self.st.display.track_clearance == TrackClearanceMode::ShowWithViaAlways && !self.st.display.printing
     }
 
     fn track_clearance(&self, track: &Track, layer: PcbLayerId) -> i32 {
@@ -140,7 +144,7 @@ impl Painter<'_> {
             }
             self.gal.draw_arc_segment(center, radius, start, sweep, f64::from(width));
         }
-        if is_clearance_layer(layer) && self.st.display.track_clearance == TrackClearanceMode::ShowWithViaAlways {
+        if is_clearance_layer(layer) && self.show_track_clearance() {
             let active = self.st.active_layer;
             if is_copper_layer(active) && self.is_layer_visible(active) {
                 let clearance = self.track_clearance(track, PcbLayerId(active));
@@ -286,14 +290,14 @@ impl Painter<'_> {
             self.gal.fill = true;
             self.gal.draw_circle(center, radius);
             for d in [&via.padstack.secondary_drill, &via.padstack.tertiary_drill] {
-                if d.size.x > 0 {
+                if d.size.x > 0 && !self.st.display.printing {
                     self.draw_backdrill_indicator(center, d.size.x, d.start.0, d.end.0);
                 }
             }
         } else if layer == LAYER_VIA_HOLES {
             let radius = f64::from(drill) / 2.0;
             self.set_fill(true, false);
-            if blind_buried {
+            if blind_buried && !self.st.display.printing {
                 let keep = self.gal.paint;
                 self.gal.paint.layer = top.0;
                 self.gal.draw_arc(center, radius, std::f64::consts::PI, std::f64::consts::PI);
@@ -319,12 +323,17 @@ impl Painter<'_> {
             }
             if draw {
                 self.gal.draw_circle(center, radius);
+                if !self.st.display.printing {
+                    let ps = &via.padstack;
+                    let ko = super::pad::post_machining_knockout(board, &ps.front_post_machining, &ps.back_post_machining, current);
+                    self.draw_post_machining_indicator(center, ko, current.0);
+                }
             }
         } else if layer == LAYER_LOCKED_ITEM_SHADOW {
             self.gal.line_width = f64::from(self.locked_shadow_margin);
             self.gal.draw_circle(center, f64::from(via_width(via, current) + self.locked_shadow_margin) / 2.0);
         }
-        if is_clearance_layer(layer) && self.st.display.track_clearance == TrackClearanceMode::ShowWithViaAlways {
+        if is_clearance_layer(layer) && self.show_track_clearance() {
             let cu = PcbLayerId(layer - LAYER_CLEARANCE_START);
             let radius = if via_flash_layer(via, board, self.st.inputs, cu) {
                 f64::from(via_width(via, cu)) / 2.0

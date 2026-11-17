@@ -155,7 +155,7 @@ impl Painter<'_> {
         }
         let outline_only = zone.is_rule_area || mode == ZoneDisplayMode::ShowZoneOutline;
         let outline_drawn = if outline_only { fill_layer } else { !fill_layer };
-        if outline_drawn && outline.outline_count() > 0 {
+        if outline_drawn && !self.st.display.printing && outline.outline_count() > 0 {
             self.on(view_layer, layer.0, LOD_SHOW);
             self.gal.paint.opaque = true;
             self.set_fill(false, true);

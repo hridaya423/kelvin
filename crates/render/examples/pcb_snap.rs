@@ -6,11 +6,11 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, ZoneDisplayMode};
-use kelvin_render::{render_png, Camera};
+use kelvin_render::{render_png, Camera, LayerStyle};
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--margin PX]";
+[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -29,6 +29,8 @@ fn main() {
     let mut box_mm: Option<[f64; 4]> = None;
     let mut margin = 24.0;
     let mut plot = false;
+    let mut mono = false;
+    let mut holes = false;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -75,15 +77,27 @@ fn main() {
                 plot = true;
                 i -= 1;
             }
+            "--mono" => {
+                mono = true;
+                i -= 1;
+            }
+            "--holes" => {
+                holes = true;
+                i -= 1;
+            }
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
     }
     if plot {
         view.visibility.hidden_elements.extend(plot_hidden_elements());
+        if !holes {
+            view.visibility.hidden_elements.extend(HOLE_LAYERS);
+        }
         view.display.net_names = 0;
         view.display.pad_numbers = false;
         view.display.pad_clearance = false;
+        view.display.printing = true;
     }
     let size = (size.0 * scale, size.1 * scale);
     let t0 = Instant::now();
@@ -112,7 +126,16 @@ fn main() {
     };
     let camera = Camera::fit(lo, hi, size, margin * f64::from(scale));
     let t1 = Instant::now();
-    let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
+    let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
+    if mono {
+        let layers: Vec<_> = scene.layers().collect();
+        for (view_layer, _, id) in layers {
+            let style = scene.scene.layer_style(id);
+            let color = if HOLE_LAYERS.contains(&view_layer) { [0.0; 3] } else { [1.0; 3] };
+            scene.scene.set_layer_style(id, LayerStyle { color, opacity: 1.0, visible: style.visible });
+        }
+        scene.scene.background = [0.0; 3];
+    }
     let t_build = t1.elapsed();
     let t2 = Instant::now();
     let png = render_png(&scene.scene, &camera, size);
@@ -147,10 +170,9 @@ fn plot_hidden_elements() -> HashSet<i32> {
         LAYER_RATSNEST,
         LAYER_DRAWINGSHEET,
         LAYER_POINTS,
-        LAYER_PAD_PLATEDHOLES,
         LAYER_PAD_HOLEWALLS,
-        LAYER_NON_PLATEDHOLES,
-        LAYER_VIA_HOLES,
         LAYER_VIA_HOLEWALLS,
     ])
 }
+
+const HOLE_LAYERS: [i32; 3] = [LAYER_PAD_PLATEDHOLES, LAYER_NON_PLATEDHOLES, LAYER_VIA_HOLES];

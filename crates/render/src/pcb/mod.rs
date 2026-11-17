@@ -165,6 +165,11 @@ impl BoardScene {
         self.bounds
     }
 
+    /// Every scene layer with the view layer and paint it holds.
+    pub fn layers(&self) -> impl Iterator<Item = (i32, Paint, LayerId)> + '_ {
+        self.layers.iter().map(|(&(l, p), &id)| (l, p, id))
+    }
+
     pub fn handles(&self, item: ItemId) -> &[Handle] {
         self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
     }

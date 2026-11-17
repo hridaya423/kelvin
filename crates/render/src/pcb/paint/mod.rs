@@ -59,6 +59,7 @@ pub struct DisplayOptions {
     pub use_via_color_for_normal_th_padstacks: bool,
     pub zone_display: ZoneDisplayMode,
     pub show_page_limits: bool,
+    pub printing: bool,
 }
 
 impl Default for DisplayOptions {
@@ -76,6 +77,7 @@ impl Default for DisplayOptions {
             use_via_color_for_normal_th_padstacks: false,
             zone_display: ZoneDisplayMode::ShowFilled,
             show_page_limits: true,
+            printing: false,
         }
     }
 }

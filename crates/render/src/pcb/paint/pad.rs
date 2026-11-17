@@ -509,7 +509,7 @@ impl Painter<'_> {
             } else {
                 self.gal.draw_segment(a, b, f64::from(w) + 2.0 * line_width);
             }
-            if pad.padstack.drill.size.x > 0 {
+            if pad.padstack.drill.size.x > 0 && !self.st.display.printing {
                 for d in [&pad.padstack.secondary_drill, &pad.padstack.tertiary_drill] {
                     if d.size.x > 0 {
                         self.draw_backdrill_indicator(a, d.size.x, d.start.0, d.end.0);
@@ -542,12 +542,12 @@ impl Painter<'_> {
         } else if draw_shape {
             self.draw_pad_shape(pad, fp, layer, pcb_layer, outline_mode);
         }
-        if pcb_layer.is_copper() && pad.padstack.drill.size.x > 0 {
+        if !self.st.display.printing && pcb_layer.is_copper() && pad.padstack.drill.size.x > 0 {
             let hole = pad.pos + pad.padstack.copper_layer(pcb_layer).shape.offset;
             let ko = post_machining_knockout(board, &pad.padstack.front_post_machining, &pad.padstack.back_post_machining, pcb_layer);
             self.draw_post_machining_indicator(hole, ko, layer);
         }
-        if is_clearance_layer(layer) && self.st.display.pad_clearance {
+        if is_clearance_layer(layer) && self.st.display.pad_clearance && !self.st.display.printing {
             self.draw_pad_clearance(pad, fp, layer);
         }
     }

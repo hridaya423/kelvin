@@ -200,7 +200,8 @@ pub(super) fn parse_children(text: &str) -> Result<Footprint, CommandError> {
         "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box", "property", "zone", "group",
         "point", "dimension", "table", "barcode", "image",
     ];
-    let tree = crate::sexpr::parse(&format!("(items\n{text}\n)")).map_err(|error| CommandError::Text(error.to_string()))?;
+    let wrapped = format!("(items\n{text}\n)");
+    let tree = crate::sexpr::parse(&wrapped).map_err(|error| CommandError::Text(error.to_string()))?;
     let mut field_names: Vec<String> = Vec::new();
     for node in tree.args() {
         let Some(list) = node.as_list() else {
@@ -212,7 +213,7 @@ pub(super) fn parse_children(text: &str) -> Result<Footprint, CommandError> {
         if list.name() == "property"
             && let Some(name) = list.args().first().and_then(|arg| arg.as_atom())
         {
-            field_names.push(name.to_string());
+            field_names.push(name.text().into_owned());
         }
     }
     let mut parsed = crate::pcb::parse_footprint(&format!("(footprint \"items\"\n(layer \"F.Cu\")\n{text}\n)"))

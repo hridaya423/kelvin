@@ -191,7 +191,7 @@ fn net_ties(board: &ExprBoard, fp: &Footprint) -> Vec<(Vec<ItemId>, V2)> {
             }
         }
         outlines.simplify();
-        let mut by_outline: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+        let mut by_outline: std::collections::BTreeMap<i32, Vec<usize>> = std::collections::BTreeMap::new();
         for pad in 0..fp.pads.len() {
             let shape = board.effective_shape(ItemId::Pad { footprint: 0, pad: pad as u32 }, layer);
             for outline in 0..outlines.outline_count() {
@@ -206,7 +206,7 @@ fn net_ties(board: &ExprBoard, fp: &Footprint) -> Vec<(Vec<ItemId>, V2)> {
             let group = |pad: usize| groups.get(&fp.pads[pad].number).copied().unwrap_or(-1);
             for &this in rest {
                 if group(this) < 0 || group(this) != group(first) {
-                    let middle = (fp.pads[first].pos + fp.pads[this].pos) / 2;
+                    let middle = (fp.pads[first].pos + fp.pads[this].pos) / 2.0;
                     let position = outlines.coutline(outline as i32).nearest_point(middle, false);
                     let (a, b) = (ItemId::Pad { footprint: 0, pad: first as u32 }, ItemId::Pad { footprint: 0, pad: this as u32 });
                     let hit = |item: ItemId| match item {

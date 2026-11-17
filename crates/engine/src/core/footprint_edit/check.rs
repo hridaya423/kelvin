@@ -26,7 +26,7 @@ fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let doc = footprint_document(design, args.text("document"))?;
     let entry = design.library_footprint(doc);
     let original = entry.on_disk.as_ref().map(|(_, saved)| saved);
-    let severities = BoardDesignSettings::default();
+    let severities = BoardDesignSettings::load(None, &crate::pcb::board::Board::default());
     let markers: Vec<Value> = run_checks(design.footprint(doc), original, &design.footprint_editor.settings)
         .into_iter()
         .map(|marker| {

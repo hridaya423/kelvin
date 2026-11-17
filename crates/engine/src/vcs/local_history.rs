@@ -148,7 +148,8 @@ impl LocalHistory {
             return false;
         }
         if !super::is_repository(&self.history) {
-            if Git::new(&self.history).run(&["init", "--quiet"]).is_err() {
+            let git = Git::new(&self.history);
+            if git.run(&["init", "--quiet"]).is_err() || git.run(&["config", "core.autocrlf", "false"]).is_err() {
                 return false;
             }
             for (name, text) in [(".gitignore", GITIGNORE), ("README.txt", README)] {

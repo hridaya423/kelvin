@@ -226,9 +226,10 @@ fn the_first_push_of_a_branch_sets_its_upstream() {
     repo.create_branch("topic").unwrap();
     repo.switch_to_branch("topic").unwrap();
     commit_file(&work, "topic.txt", "t\n", "topic");
-    assert_eq!(repo.upstream_shorthand(), "");
+    let upstream = || repo.git().try_run(&["rev-parse", "--abbrev-ref", "@{upstream}"]).map(|name| name.trim().to_string());
+    assert_eq!(upstream(), None);
     assert_eq!(repo.push(false, LIMIT).0, PushResult::Success);
-    assert_eq!(repo.upstream_shorthand(), "origin/topic");
+    assert_eq!(upstream(), Some("origin/topic".to_string()));
     assert_eq!(head(&temp.path().join("remote.git")), head(&work));
 }
 
@@ -239,7 +240,7 @@ fn a_clone_copies_a_repository_into_a_new_directory() {
     let target = temp.path().join("deep").join("copy");
     clone_repository(temp.path().join("remote.git").to_str().unwrap(), &target, LIMIT).unwrap();
     assert_eq!(head(&target), head(&work));
-    assert_eq!(std::fs::read_to_string(target.join("shared.txt")).unwrap(), "s\n");
+    assert_eq!(std::fs::read_to_string(target.join("shared.txt")).unwrap().replace("\r\n", "\n"), "s\n");
     let error = clone_repository(temp.path().join("missing.git").to_str().unwrap(), &temp.path().join("never"), LIMIT).unwrap_err();
     assert!(error.starts_with("Could not clone repository '"), "{error}");
 }

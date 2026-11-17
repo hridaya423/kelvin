@@ -392,7 +392,7 @@ pub(super) fn tracked(temp: &Temp) -> (Repo, PathBuf, PathBuf) {
     git_in(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
     git_in(&work, &["push", "-q", "-u", "origin", "main"]);
     let other = temp.path().join("other");
-    git_in(temp.path(), &["clone", "-q", bare.to_str().unwrap(), other.to_str().unwrap()]);
+    git_in(temp.path(), &["clone", "-q", "-c", "core.autocrlf=false", bare.to_str().unwrap(), other.to_str().unwrap()]);
     git_in(&other, &["config", "user.name", "Other"]);
     git_in(&other, &["config", "user.email", "other@example.com"]);
     git_in(&other, &["config", "core.autocrlf", "false"]);

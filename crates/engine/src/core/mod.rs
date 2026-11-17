@@ -9,6 +9,8 @@ pub mod sch_item;
 mod vcs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vcs_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;

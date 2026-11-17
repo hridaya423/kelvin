@@ -244,7 +244,7 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
 
 /// Runs a command with its output in a log file. `None` when it ran out of time; else whether it succeeded, and what
 /// it printed.
-fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
+pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
     let file = fs::File::create(log).ok()?;
     let copy = file.try_clone().ok()?;
     command.stdin(Stdio::null()).stdout(file).stderr(copy);

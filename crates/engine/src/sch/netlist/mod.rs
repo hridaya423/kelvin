@@ -61,6 +61,11 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
     with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
 }
 
+/// The netlist text of a schematic that `LoadSchematic` left in memory.
+pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
+    with_loaded(loaded, |netlist| netlist.write(format))
+}
+
 /// Loads a schematic file as `kicad-cli` does and hands its netlist with the connection graph to `use_netlist`.
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;

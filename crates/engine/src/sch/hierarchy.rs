@@ -314,7 +314,7 @@ fn sort_by_page_numbers(list: &mut [SheetPath]) {
 }
 
 /// `wxString::ToLong` in base 10, with a 32-bit `long` as on Windows.
-fn to_long(text: &str) -> Option<i32> {
+pub fn to_long(text: &str) -> Option<i32> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {

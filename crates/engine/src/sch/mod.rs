@@ -4,6 +4,9 @@ use std::fmt;
 
 use crate::sexpr;
 
+pub mod annotate;
+pub mod autoplace_fields;
+pub mod bounding_box;
 pub mod common;
 pub mod connectivity;
 pub mod eeschema_helpers;
@@ -21,6 +24,7 @@ pub mod lib_symbol;
 pub mod plot;
 mod lib_write;
 pub mod netlist;
+pub mod refdes_tracker;
 mod read;
 mod sch_read;
 mod sch_read_items;
@@ -31,8 +35,10 @@ pub mod sheet;
 pub mod std_sort;
 pub mod symbol;
 pub mod text;
+pub mod transform;
 pub mod tree;
 pub mod variants;
+pub mod wires;
 mod write;
 
 pub use lib_read::parse_symbol_lib;

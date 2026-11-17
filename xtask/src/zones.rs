@@ -1,0 +1,285 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, fs};
+
+use kelvin_engine::geom::shape_poly_set::ShapePolySet;
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::zone::Zone;
+use kelvin_engine::pcb::zone_fill::fill_board_zones;
+
+const ORACLE_TIMEOUT: Duration = Duration::from_secs(3600);
+
+/// The vertices of one side that the distance measure takes at most, spread over all vertices that the other
+/// side lacks.
+const DISTANCE_SAMPLES: usize = 2000;
+
+fn ref_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad")
+}
+
+fn oracle_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("zones")
+}
+
+/// The corpus boards that hold a zone, smallest first, with their path relative to the reference root.
+fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
+    let root = ref_root();
+    let mut boards: Vec<(u64, PathBuf, String)> = Vec::new();
+    for path in super::corpus(&["kicad_pcb"]) {
+        let shown = path.strip_prefix(&root).expect("corpus files are under the reference root").to_string_lossy().replace('\\', "/");
+        if filter.is_some_and(|f| !shown.contains(f)) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else { continue };
+        if bytes.windows(5).any(|w| w == b"(zone") {
+            boards.push((bytes.len() as u64, path, shown));
+        }
+    }
+    boards.sort();
+    boards.into_iter().map(|(_, path, shown)| (path, shown)).collect()
+}
+
+/// The private copy of a corpus board under the oracle root.
+fn oracle_copy(shown: &str) -> PathBuf {
+    oracle_root().join(shown)
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// `kicad-cli pcb drc --refill-zones --save-board` on a private copy of each board. The saved copy is the oracle
+/// board, `.json` its DRC report, `.time` the wall time of the run; `.fail` records a failure.
+pub fn oracle(rest: &[&str]) -> ExitCode {
+    let (mut done, mut cached, mut failed) = (0, 0, 0);
+    for (path, shown) in zone_boards(rest.first().copied()) {
+        let copy = oracle_copy(&shown);
+        if with_suffix(&copy, ".time").exists() || with_suffix(&copy, ".fail").exists() {
+            cached += 1;
+            continue;
+        }
+        match refill_with_kicad(&path, &copy) {
+            Ok(seconds) => {
+                done += 1;
+                println!("{shown}: {seconds:.1} s");
+            }
+            Err(failure) => {
+                failed += 1;
+                println!("{shown}: FAILED {failure}");
+            }
+        }
+    }
+    println!("zones oracle: refilled {done}, cached {cached}, failed {failed}");
+    ExitCode::SUCCESS
+}
+
+/// The exit code of `command`, or `None` when it does not start or runs past `limit` and is killed.
+fn exit_code_with_timeout(command: &mut Command, limit: Duration) -> Option<i32> {
+    let mut child = command.spawn().ok()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(200)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+fn refill_with_kicad(board: &Path, copy: &Path) -> Result<f64, String> {
+    let dir = copy.parent().expect("a board has a directory");
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let companions: Vec<PathBuf> = ["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| board.with_extension(e)).into_iter().filter(|p| p.exists()).collect();
+    fs::copy(board, copy).map_err(|e| e.to_string())?;
+    for file in &companions {
+        fs::copy(file, copy.with_extension(file.extension().expect("an extension"))).map_err(|e| e.to_string())?;
+    }
+    let tmp = PathBuf::from("D:/kelvin/tmp");
+    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    command
+        .args(["pcb", "drc", "--refill-zones", "--save-board", "--format", "json", "--severity-all", "--output"])
+        .arg(with_suffix(copy, ".json"))
+        .arg(copy)
+        .env("TMP", &tmp)
+        .env("TEMP", &tmp)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let started = Instant::now();
+    let status = exit_code_with_timeout(&mut command, ORACLE_TIMEOUT);
+    let seconds = started.elapsed().as_secs_f64();
+    for file in &companions {
+        let _ = fs::remove_file(copy.with_extension(file.extension().expect("an extension")));
+    }
+    match status {
+        Some(0) => {
+            fs::write(with_suffix(copy, ".time"), format!("{seconds:.1}\n")).map_err(|e| e.to_string())?;
+            Ok(seconds)
+        }
+        other => {
+            let failure = match other {
+                Some(code) => format!("exit code {code}"),
+                None => "timed out or failed to start".to_string(),
+            };
+            let _ = fs::remove_file(copy);
+            let _ = fs::write(with_suffix(copy, ".fail"), &failure);
+            Err(failure)
+        }
+    }
+}
+
+fn read_board(path: &Path) -> Result<Board, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    kelvin_engine::pcb::parse_board(&text).map_err(|e| format!("line {}: {}", e.line, e.message))
+}
+
+/// How one fill layer of a zone differs from KiCad's: the area of the symmetric difference in square nanometres
+/// and the largest distance, in nanometres, from a vertex that one side lacks to the other side's outlines.
+#[derive(Default)]
+struct LayerDiff {
+    xor_area: f64,
+    max_distance: f64,
+}
+
+fn fill_points(zone: &Zone, layer: PcbLayerId) -> Vec<&[V2]> {
+    zone.fills.get(&layer).map(|fill| fill.outlines.iter().map(|o| o.points.as_slice()).collect()).unwrap_or_default()
+}
+
+/// The largest distance from a vertex of `from` that `to` lacks to the outlines of `to`, over a spread sample.
+fn max_vertex_distance(from: &ShapePolySet, to: &ShapePolySet) -> f64 {
+    let theirs: HashSet<V2> = to.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).collect();
+    let lacking: Vec<V2> =
+        from.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).filter(|p| !theirs.contains(p)).collect();
+    if lacking.is_empty() || to.outline_count() == 0 {
+        return 0.0;
+    }
+    let step = lacking.len().div_ceil(DISTANCE_SAMPLES);
+    lacking.iter().step_by(step).map(|&p| (to.squared_distance(p, true) as f64).sqrt()).fold(0.0, f64::max)
+}
+
+fn compare_layer(ours: &Zone, theirs: &Zone, layer: PcbLayerId) -> Option<LayerDiff> {
+    if fill_points(ours, layer) == fill_points(theirs, layer) {
+        return None;
+    }
+    let (a, b) = (ours.fill_poly_set(layer), theirs.fill_poly_set(layer));
+    let mut xor = ShapePolySet::new();
+    xor.boolean_xor_from(&a, &b);
+    Some(LayerDiff { xor_area: xor.area(), max_distance: max_vertex_distance(&a, &b).max(max_vertex_distance(&b, &a)) })
+}
+
+/// Fills each corpus board that has an oracle with the port and compares every zone's fill with KiCad's.
+pub fn compare(rest: &[&str]) -> ExitCode {
+    let (mut boards_equal, mut boards_different, mut without_oracle) = (0, 0, 0);
+    let (mut zones_equal, mut zones_different) = (0, 0);
+    let (mut ours_seconds, mut kicad_seconds) = (0.0, 0.0);
+    for (path, shown) in zone_boards(rest.first().copied()) {
+        let copy = oracle_copy(&shown);
+        let Ok(time) = fs::read_to_string(with_suffix(&copy, ".time")) else {
+            without_oracle += 1;
+            continue;
+        };
+        let (mut ours, theirs) = match (read_board(&path), read_board(&copy)) {
+            (Ok(ours), Ok(theirs)) => (ours, theirs),
+            (Err(e), _) | (_, Err(e)) => {
+                boards_different += 1;
+                println!("{shown}: does not load: {e}");
+                continue;
+            }
+        };
+        let started = Instant::now();
+        let report = fill_board_zones(&mut ours, &path);
+        let seconds = started.elapsed().as_secs_f64();
+        let kicad: f64 = time.trim().parse().unwrap_or(0.0);
+        ours_seconds += seconds;
+        kicad_seconds += kicad;
+        let kicad_zones: HashMap<_, &Zone> = theirs.zones.iter().map(|zone| (zone.uuid, zone)).collect();
+        let pairs: Vec<(usize, &Zone, &Zone)> =
+            ours.zones.iter().enumerate().filter_map(|(index, zone)| Some((index, zone, *kicad_zones.get(&zone.uuid)?))).collect();
+        if pairs.len() != ours.zones.len() || pairs.len() != theirs.zones.len() {
+            boards_different += 1;
+            zones_different += theirs.zones.len();
+            println!(
+                "{shown}: zone lists differ ({} zones, KiCad {}, {} with the same uuid)",
+                ours.zones.len(),
+                theirs.zones.len(),
+                pairs.len()
+            );
+            continue;
+        }
+        let (mut equal, mut different, mut layers, mut islands) = (0, 0, 0, 0);
+        let mut worst = LayerDiff::default();
+        let mut xor_area = 0.0;
+        let mut details = Vec::new();
+        for (index, a, b) in pairs {
+            let mut same = a.is_filled == b.is_filled;
+            let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
+            for layer in fill_layers {
+                let island_list = |zone: &Zone| -> Vec<usize> {
+                    let outlines = zone.fills.get(&layer).map_or(0, |f| f.outlines.len());
+                    (0..outlines).filter(|&i| zone.is_island(layer, i)).collect()
+                };
+                let place = format!("  zone {index} '{}' net {} {}", a.name, a.net, layer.name());
+                if let Some(diff) = compare_layer(a, b, layer) {
+                    same = false;
+                    layers += 1;
+                    xor_area += diff.xor_area;
+                    worst.max_distance = worst.max_distance.max(diff.max_distance);
+                    let outlines = |zone: &Zone| zone.fills.get(&layer).map_or(0, |f| f.outlines.len());
+                    details.push(format!(
+                        "{place}: xor {:.6} mm2, max vertex distance {:.0} nm, outlines {} KiCad {}",
+                        diff.xor_area / 1e12,
+                        diff.max_distance,
+                        outlines(a),
+                        outlines(b)
+                    ));
+                } else if island_list(a) != island_list(b) {
+                    same = false;
+                    islands += 1;
+                    details.push(format!("{place}: islands {:?} KiCad {:?}", island_list(a), island_list(b)));
+                }
+            }
+            if a.is_filled != b.is_filled {
+                details.push(format!("  zone {index} '{}': is_filled {} KiCad {}", a.name, a.is_filled, b.is_filled));
+            }
+            if same {
+                equal += 1;
+            } else {
+                different += 1;
+            }
+        }
+        zones_equal += equal;
+        zones_different += different;
+        let notes = match (report.refill_converged, report.unported_knockouts) {
+            (true, 0) => String::new(),
+            (converged, unported) => format!(" [refill converged {converged}, unported knockouts {unported}]"),
+        };
+        if different == 0 {
+            boards_equal += 1;
+            println!("{shown}: equal, {equal} zones; {seconds:.1} s, KiCad {kicad:.1} s{notes}");
+        } else {
+            boards_different += 1;
+            println!(
+                "{shown}: {different} of {} zones differ: {layers} fill layers (xor {:.6} mm2, max vertex distance {:.0} nm), {islands} island lists; {seconds:.1} s, KiCad {kicad:.1} s{notes}",
+                equal + different,
+                xor_area / 1e12,
+                worst.max_distance
+            );
+            if rest.first().is_some() {
+                details.iter().for_each(|line| println!("{line}"));
+            }
+        }
+    }
+    println!(
+        "zones compare: boards {boards_equal} equal, {boards_different} different, {without_oracle} without oracle; zones {zones_equal} equal, {zones_different} different; fill {ours_seconds:.1} s, KiCad {kicad_seconds:.1} s"
+    );
+    if boards_different == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

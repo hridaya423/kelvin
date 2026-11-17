@@ -72,7 +72,7 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
         .gap(2.0)
         .radius(radius::ROW)
         .fill(c.well)
-        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted).truncate()));
+        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted)));
     surface(c)
         .key("proposal")
         .w(CARD_W)

@@ -148,12 +148,6 @@ pub struct CursorStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
-pub struct SheetEntry {
-    pub name: String,
-    pub file: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Document {
     pub project: String,
     pub layers: Vec<LayerRow>,
@@ -162,7 +156,6 @@ pub struct Document {
     pub violations: Vec<Violation>,
     pub nets: Vec<NetEntry>,
     pub components: Vec<ComponentEntry>,
-    pub sheets: Vec<SheetEntry>,
     pub agent: AgentStatus,
     pub cursor: CursorStatus,
     pub dirty: bool,

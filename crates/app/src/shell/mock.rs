@@ -207,10 +207,6 @@ pub fn document(board: &Board) -> Document {
         violations: violations(),
         nets,
         components: components(),
-        sheets: ["Debugger", "nPM1300", "nRF54L15", "Connectors"]
-            .into_iter()
-            .map(|s| SheetEntry { name: s.into(), file: format!("sch/{s}.kicad_sch") })
-            .collect(),
         agent: agent(),
         cursor: CursorStatus { pos: V2 { x: 136_525_000, y: 104_980_000 }, grid: 100_000, units: Units::Mm },
         dirty: true,

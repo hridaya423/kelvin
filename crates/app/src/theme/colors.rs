@@ -21,6 +21,8 @@ pub struct Colors {
     pub accent_wash: Color,
     pub error: Color,
     pub warning: Color,
+    pub wire: Color,
+    pub bus: Color,
     pub shadow: Color,
     pub scrim: Color,
 }
@@ -46,6 +48,8 @@ impl Colors {
             accent_wash: oklcha(0.82, 0.085, 232.0, 0.14),
             error: oklch(0.7, 0.16, 22.0),
             warning: oklch(0.82, 0.13, 82.0),
+            wire: oklch(0.78, 0.1, 160.0),
+            bus: oklch(0.72, 0.11, 262.0),
             shadow: oklcha(0.08, 0.02, HUE, 0.42),
             scrim: oklcha(0.1, 0.015, HUE, 0.5),
         }

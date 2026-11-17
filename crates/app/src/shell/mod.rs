@@ -66,6 +66,7 @@ pub struct Ui {
 pub struct State {
     pub theme: Theme,
     pub board: Board,
+    pub sheet: sheet::Drawing,
     pub doc: Document,
     pub ui: Ui,
     pub keymap: Keymap,
@@ -99,6 +100,7 @@ pub fn init() -> State {
         },
         doc,
         board,
+        sheet: sheet::Drawing::load(),
     }
 }
 
@@ -239,12 +241,12 @@ impl State {
                 if let Some(p) = self.doc.agent.proposal.take() {
                     self.doc.violations.retain(|v| v.id != 1 && v.id != 2);
                     self.ui.selected_violation = None;
-                    self.toast("Proposal accepted", format!("{}. {}", p.title, p.summary), true);
+                    self.toast("Proposal accepted", format!("{}. Errors {} \u{2192} {}.", p.title, p.errors_before, p.errors_after), true);
                 }
             }
             Action::RejectProposal => {
                 if let Some(p) = self.doc.agent.proposal.take() {
-                    self.toast("Proposal rejected", format!("{} told: {}", p.author, p.title), false);
+                    self.toast("Proposal rejected", p.title, false);
                 }
             }
             Action::SwitchKeymap => {
@@ -346,7 +348,7 @@ fn canvas(s: &State) -> El {
             };
             board::view(&s.board, &s.doc, &look, c)
         }
-        View::Schematic => sheet::view(&s.doc, c),
+        View::Schematic => sheet::view(&s.sheet, c),
     };
     let ground = if s.ui.view == View::Board { s.ui.layer_colors.background(c.ground) } else { c.ground };
     el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(ground).center().clip_rounded(0.0).child(picture.transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT)))

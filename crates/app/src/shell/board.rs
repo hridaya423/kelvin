@@ -1,7 +1,7 @@
 use rune::{Color, El, LineCap, Shape, canvas, el, memo};
 
 use super::model::{Document, LayerId, Severity};
-use crate::theme::{Colors, LayerPalette};
+use crate::theme::{Colors, LayerPalette, motion};
 
 const DATA: &str = include_str!("placeholder/board.txt");
 const SIZE: [i32; 2] = [58_420, 22_860];
@@ -150,7 +150,7 @@ impl Frame {
     }
 }
 
-fn circle(center: [f32; 2], r: f32, steps: usize) -> Vec<[f32; 2]> {
+pub fn circle(center: [f32; 2], r: f32, steps: usize) -> Vec<[f32; 2]> {
     (0..steps)
         .map(|i| {
             let a = i as f32 / steps as f32 * std::f32::consts::TAU;
@@ -356,13 +356,13 @@ fn marker(at: [f32; 2], severity: Severity, selected: bool, c: &Colors) -> El {
         Severity::Error => c.error,
         Severity::Warning => c.warning,
     };
-    let d = if selected { 20.0 } else { 14.0 };
-    el().absolute(at[0] - d / 2.0, at[1] - d / 2.0)
-        .size(d, d)
-        .radius(d / 2.0)
-        .fill(c.ground.alpha(0.88))
-        .border(1.5, tone)
-        .shadow(0.0, 6.0, c.ground.alpha(0.6))
+    let d = 14.0;
+    let ring = if selected { d + 10.0 } else { d };
+    el().absolute(at[0] - ring / 2.0, at[1] - ring / 2.0)
+        .size(ring, ring)
+        .radius(ring / 2.0)
+        .border(1.5, if selected { c.accent } else { Color::TRANSPARENT })
+        .motion(motion::FAST)
         .center()
-        .child(el().size(4.0, 4.0).radius(2.0).fill(tone))
+        .child(el().size(d, d).radius(d / 2.0).fill(c.ground.alpha(0.88)).border(1.5, tone).shadow(0.0, 6.0, c.ground.alpha(0.6)).center().child(el().size(4.0, 4.0).radius(2.0).fill(tone)))
 }

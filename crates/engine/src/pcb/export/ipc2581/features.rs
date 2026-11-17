@@ -9,11 +9,14 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType};
 use crate::pcb::text::Text;
+use crate::pcb::textbox::TextBox;
+use crate::pcb::textbox_geom::textbox_shown_text;
 use crate::pcb::text_polygons::{draw_rotation, shown_text};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::ki_round;
 use crate::pcb::zone::TeardropType;
 
+use super::super::hash_eda::{textbox_key, HASH_POS, REL_COORD};
 use super::package::is_opposite_side_silk;
 use super::step::circle_shape;
 use super::xml::NodeId;
@@ -248,11 +251,13 @@ impl Ipc2581Writer<'_> {
                 Feature::Drawing(index) => match &board.drawings[index] {
                     Drawing::Shape(shape) => self.add_board_shape(layer_node, special, shape),
                     Drawing::Text(text) => self.add_feature_text(layer_node, None, text),
+                    Drawing::TextBox(textbox) => self.add_feature_textbox(layer_node, None, textbox),
                     _ => {}
                 },
                 Feature::FootprintDrawing(fi, index) => match &board.footprints[fi].drawings[index] {
                     Drawing::Shape(shape) => self.add_footprint_shape(layer_node, fi, shape),
                     Drawing::Text(text) => self.add_feature_text(layer_node, Some(fi), text),
+                    Drawing::TextBox(textbox) => self.add_feature_textbox(layer_node, Some(fi), textbox),
                     _ => {}
                 },
                 Feature::Field(fi, index) => self.add_feature_text(layer_node, Some(fi), &board.footprints[fi].fields[index].text),
@@ -331,6 +336,44 @@ impl Ipc2581Writer<'_> {
         } else {
             let rotation = draw_rotation(&text.base, fp.is_some());
             self.add_text(glyphs, &text.base, &shown, rotation);
+        }
+    }
+
+    /// The `add_text` lambda of `generateLayerFeatures` for a `PCB_TEXTBOX`.
+    fn add_feature_textbox(&mut self, layer_node: NodeId, fi: Option<usize>, textbox: &TextBox) {
+        let board = self.board;
+        let fp = fi.map(|i| &board.footprints[i]);
+        let shown = textbox_shown_text(board, fp, textbox, 0);
+        if !textbox.text.visible || shown.is_empty() {
+            return;
+        }
+        let is_whitespace = shown.trim().is_empty();
+        let has_border = textbox.border_enabled;
+        if is_whitespace && !has_border {
+            return;
+        }
+        let set = self.append_node(layer_node, "Set");
+        if self.version > 'B' {
+            self.add_attribute(set, "geometryUsage", "TEXT");
+        }
+        let link = fp.is_some_and(|fp| !(self.version == 'B' && is_opposite_side_silk(fp, textbox.layer)));
+        if let (true, Some(fi)) = (link, fi) {
+            let name = self.component_name(fi);
+            self.add_attribute(set, "componentRef", &name);
+        }
+        let attribute = self.append_node(set, "NonstandardAttribute");
+        self.add_attribute(attribute, "name", "TEXT");
+        self.add_attribute(attribute, "value", &shown);
+        self.add_attribute(attribute, "type", "STRING");
+        if !is_whitespace {
+            let glyphs = self.append_node(set, "Features");
+            self.add_location_node(glyphs, 0.0, 0.0);
+            self.add_text(glyphs, &textbox.text, &shown, textbox.text.angle);
+        }
+        if has_border {
+            let border = self.append_node(set, "Features");
+            self.add_eda_shape_location_node(border, &textbox.shape);
+            self.add_eda_shape(border, &textbox.shape, textbox_key(textbox, fp, HASH_POS | REL_COORD), false);
         }
     }
 

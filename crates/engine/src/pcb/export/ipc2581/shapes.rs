@@ -14,7 +14,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, RECT_CHAMFER_BOTTOM_LEFT, RECT_CHAMFER_BOTTOM_RIGHT, RECT_CHAMFER_TOP_LEFT, RECT_CHAMFER_TOP_RIGHT};
 use crate::pcb::padstack::{DrillShape, PadShape};
-use crate::pcb::shape::{FillType, LineStyle, PolySet, Shape, ShapeType, ARC_HIGH_DEF};
+use crate::pcb::shape::{EdaShape, FillType, LineStyle, PolySet, Shape, ShapeType, ARC_HIGH_DEF};
 use crate::pcb::text::{EdaText, Text};
 use crate::pcb::text_polygons::{attributes, text_to_poly_set};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_90};
@@ -337,8 +337,12 @@ impl Ipc2581Writer<'_> {
 
     /// `addShape( aContentNode, const PCB_SHAPE&, aInline )`.
     pub(super) fn add_shape(&mut self, node: NodeId, shape: &Shape, footprint: Option<&Footprint>, inline: bool) {
-        let base = &shape.base;
-        let mut key = shape_key(shape, footprint, HASH_POS | REL_COORD);
+        self.add_eda_shape(node, &shape.base, shape_key(shape, footprint, HASH_POS | REL_COORD), inline);
+    }
+
+    /// The body of `addShape`, for a `PCB_SHAPE` or a `PCB_TEXTBOX`; `key` is the item's `hash_fp_item`.
+    pub(super) fn add_eda_shape(&mut self, node: NodeId, base: &EdaShape, key: String, inline: bool) {
+        let mut key = key;
         if base.shape == ShapeType::Rectangle {
             key.push_str(&format!(" radius {}", base.corner_radius));
         }
@@ -545,7 +549,10 @@ impl Ipc2581Writer<'_> {
 
     /// `addLocationNode( aNode, const PCB_SHAPE& )`.
     pub(super) fn add_shape_location_node(&mut self, node: NodeId, shape: &Shape) {
-        let base = &shape.base;
+        self.add_eda_shape_location_node(node, &shape.base);
+    }
+
+    pub(super) fn add_eda_shape_location_node(&mut self, node: NodeId, base: &EdaShape) {
         let (x, y) = match base.shape {
             ShapeType::Rectangle => {
                 let width = (base.end.x - base.start.x) as f64;

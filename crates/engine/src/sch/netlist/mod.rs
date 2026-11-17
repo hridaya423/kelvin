@@ -6,6 +6,7 @@ pub mod base;
 mod cadstar;
 mod orcadpcb2;
 mod pads;
+pub mod spice;
 pub mod xml;
 pub mod xnode;
 
@@ -21,8 +22,9 @@ use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
-use crate::sch::plot::job::screen_load_orders;
+use crate::sch::plot::job::screen_load_trees;
 use crate::sch::symbol::Variant;
+use crate::geom::rtree::RTree;
 
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 
@@ -42,8 +44,6 @@ pub struct Netlist<'a> {
     net_classes: NetClasses,
     /// The rule areas of each screen, as `SCH_RULE_AREA::UpdateRuleAreasInScreens` leaves them.
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
-    /// The item indices of each screen in the order of `SCH_SCREEN::Items()` after loading.
-    pub item_orders: Vec<Vec<usize>>,
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
@@ -56,7 +56,8 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
     with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
 }
 
-fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, String>) -> Result<String, String> {
+/// Loads a schematic file as `kicad-cli` does and hands its netlist with the connection graph to `use_netlist`.
+pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
@@ -70,21 +71,38 @@ fn with_netlist(file: &Path, write: impl FnOnce(&Netlist) -> Result<String, Stri
             design.subpart_first_id = first;
         }
     }
-    write(&Netlist::new(&loaded, &design))
+    use_netlist(&mut Netlist::new(&loaded, &design))
+}
+
+fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
+    let schematic = &loaded.schematic;
+    let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
+    screen_load_trees(root_file, schematic, loaded.top_names.clone())
 }
 
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
+        let schematic = &loaded.schematic;
+        let item_orders = load_trees(loaded)
+            .iter()
+            .zip(&schematic.screens)
+            .map(|(tree, screen)| {
+                let order = tree.items();
+                if order.is_empty() { (0..screen.screen.items.len()).collect() } else { order }
+            })
+            .collect();
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
-        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded));
+        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), item_orders);
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
-        let schematic = &loaded.schematic;
-        let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
-        let item_orders = screen_load_orders(root_file, schematic, loaded.top_names.clone());
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
+    }
+
+    /// The R-tree of each screen as `LoadSchematic` leaves it; `SCH_SCREEN::Items()` iterates it.
+    pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
+        load_trees(self.loaded)
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
@@ -95,7 +113,12 @@ impl<'a> Netlist<'a> {
             SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
             SchNetlistFormat::Pads => Ok(self.write_pads()),
             SchNetlistFormat::Allegro => Ok(self.write_allegro()),
-            other => Err(format!("the {other:?} netlist format is not ported yet")),
+            SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => {
+                let mut exporter = spice::SpiceExporter::new(self, format == SchNetlistFormat::SpiceModel);
+                let options = if format == SchNetlistFormat::Spice { spice::OPTION_SIM_COMMAND } else { 0 };
+                let text = exporter.write_netlist(options);
+                if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
+            }
         }
     }
 

@@ -1,0 +1,434 @@
+// Port of KiCad 10.0.8 qa/tests/eeschema/erc/test_erc_*.cpp.
+
+use std::path::PathBuf;
+
+use crate::geom::V2;
+use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use crate::sch::field::FieldId;
+use crate::sch::lib_symbol::{LibItem, PinType};
+use crate::sch::legacy_lib::LegacyLibCache;
+use crate::sch::netlist::{Netlist, with_netlist};
+use crate::sch::parse_symbol_lib;
+use crate::sch::screen::SchItem;
+
+use super::item::{ErcCode, Marker, Part, RPT_SEVERITY_IGNORE};
+use super::settings::ErcSettings;
+use super::{Erc, mismatch, report};
+
+const SHOWN: i32 = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING;
+
+fn path(file: &str) -> PathBuf {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+    [reference.as_str(), "kicad/qa/data/eeschema", &format!("{file}.kicad_sch")].iter().collect()
+}
+
+/// `KI_TEST::LoadSchematic`, the severities that every fixture sets, `configure`, then `tests` on an `ERC_TESTER`;
+/// `inspect` sees the markers that the tests left.
+fn erc<T>(
+    file: &str,
+    configure: impl FnOnce(&mut ErcSettings),
+    tests: impl FnOnce(&mut Erc),
+    inspect: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T,
+) -> T {
+    with_netlist(&path(file), |netlist| {
+        let mut settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        settings.set_severity(ErcCode::LibSymbolIssues, RPT_SEVERITY_IGNORE);
+        settings.set_severity(ErcCode::LibSymbolMismatch, RPT_SEVERITY_IGNORE);
+        configure(&mut settings);
+        let mut tester = Erc::new(netlist, &settings);
+        tests(&mut tester);
+        let markers = tester.screens.into_markers();
+        Ok(inspect(netlist, &settings, &markers))
+    })
+    .unwrap_or_else(|error| panic!("{file} loads: {error}"))
+}
+
+/// The codes of the markers that `SHEETLIST_ERC_ITEMS_PROVIDER` shows with `RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING`.
+fn shown(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]) -> Vec<ErcCode> {
+    report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| markers[m].item.code).collect()
+}
+
+fn codes(file: &str, configure: impl FnOnce(&mut ErcSettings), tests: impl FnOnce(&mut Erc)) -> Vec<ErcCode> {
+    erc(file, configure, tests, shown)
+}
+
+fn count_of(codes: &[ErcCode], code: ErcCode) -> usize {
+    codes.iter().filter(|&&c| c == code).count()
+}
+
+/// `RunERC` and the five tests that most of KiCad's ERC tests run.
+fn standard(tester: &mut Erc) {
+    tester.run_graph_erc();
+    tester.test_mult_unit_pin_conflicts();
+    tester.test_multiunit_footprints();
+    tester.test_no_connect_pins();
+    tester.test_pin_to_pin();
+    tester.test_similar_labels();
+}
+
+fn standard_with_text_vars(tester: &mut Erc) {
+    standard(tester);
+    tester.test_text_vars();
+}
+
+fn assert_counts(cases: &[(&str, usize)], configure: impl Fn(&mut ErcSettings), tests: impl Fn(&mut Erc)) {
+    for &(file, expected) in cases {
+        let found = codes(file, &configure, &tests);
+        assert_eq!(found.len(), expected, "{file}: {found:?}");
+    }
+}
+
+#[test]
+fn erc_four_way_junctions() {
+    assert_counts(&[("issue17870", 6)], |s| s.set_severity(ErcCode::FourWayJunction, RPT_SEVERITY_ERROR), |t| t.test_four_way_junction());
+}
+
+#[test]
+fn erc_global_labels() {
+    assert_counts(&[("issue9367", 13)], |s| s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_IGNORE), standard);
+}
+
+#[test]
+fn erc_single_global_labels() {
+    let configure = |s: &mut ErcSettings| {
+        s.set_severity(ErcCode::LabelSinglePin, RPT_SEVERITY_IGNORE);
+        s.set_severity(ErcCode::SingleGlobalLabel, RPT_SEVERITY_ERROR);
+        s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_IGNORE);
+    };
+    assert_counts(&[("issue13212", 3), ("erc_label_test", 7)], configure, standard);
+}
+
+#[test]
+fn erc_label_capitalization() {
+    let configure = |s: &mut ErcSettings| {
+        for code in [ErcCode::SimilarLabels, ErcCode::SimilarPower, ErcCode::SimilarLabelAndPower] {
+            s.set_severity(code, RPT_SEVERITY_ERROR);
+        }
+    };
+    assert_counts(&[("issue16897", 3)], configure, |t| {
+        t.run_graph_erc();
+        t.test_similar_labels();
+    });
+}
+
+#[test]
+fn erc_same_local_global_label() {
+    assert_counts(&[("same_local_global_label", 1)], |s| s.set_severity(ErcCode::SameLocalGlobalLabel, RPT_SEVERITY_ERROR), |t| {
+        t.run_graph_erc();
+        t.test_same_local_global_label();
+    });
+}
+
+#[test]
+fn erc_same_local_global_power() {
+    let found = codes(
+        "same_local_global_power",
+        |s| {
+            s.set_severity(ErcCode::SameLocalGlobalLabel, RPT_SEVERITY_IGNORE);
+            s.set_severity(ErcCode::SameLocalGlobalPower, RPT_SEVERITY_ERROR);
+        },
+        |t| {
+            t.run_graph_erc();
+            t.test_same_local_global_label();
+        },
+    );
+    assert_eq!(count_of(&found, ErcCode::SameLocalGlobalPower), 2, "{found:?}");
+    assert_eq!(count_of(&found, ErcCode::SameLocalGlobalLabel), 0, "{found:?}");
+}
+
+#[test]
+fn erc_hierarchical_schematics() {
+    let cases = [("issue10926_1", 3), ("issue12814", 0), ("ERC_dynamic_power_symbol_test", 2)];
+    assert_counts(&cases, |_| {}, standard_with_text_vars);
+}
+
+#[test]
+fn erc_bus_member_label_local_pins() {
+    let found = codes("issue19646/issue19646", |_| {}, standard_with_text_vars);
+    assert_eq!(count_of(&found, ErcCode::LabelNotConnected), 5, "{found:?}");
+}
+
+#[test]
+fn erc_label_not_connected() {
+    let cases = [
+        ("erc_pin_not_connected_basic", 2),
+        ("issue7203", 4),
+        ("issue11926", 2),
+        ("issue10430", 8),
+        ("erc_directive_label_not_connected", 1),
+        ("issue23346/issue23346", 1),
+    ];
+    assert_counts(&cases, |_| {}, standard_with_text_vars);
+}
+
+#[test]
+fn erc_multiple_pin_to_pin() {
+    assert_counts(&[("erc_multiple_pin_to_pin", 2)], |_| {}, standard);
+}
+
+#[test]
+fn erc_no_connect() {
+    let cases = [
+        ("NoConnectOnPin", 0),
+        ("NoConnectOnLine", 0),
+        ("NoConnectOnLineWithLabel", 1),
+        ("NoConnectOnLineWithGlobalLabel", 1),
+        ("NoConnectOnLineWithHierarchicalLabel", 3),
+        ("NoConnectPinsConnectedByLine", 1),
+        ("NoConnectPinsConnectedByLabel", 1),
+        ("issue24201/issue24201", 0),
+        ("issue24201_label/issue24201", 1),
+    ];
+    assert_counts(&cases, |_| {}, standard);
+}
+
+#[test]
+fn erc_label_multiple_wires() {
+    assert_counts(&[("issue18346", 1)], |s| s.set_severity(ErcCode::LabelMultipleWires, RPT_SEVERITY_ERROR), |t| {
+        t.test_label_multiple_wires()
+    });
+}
+
+#[test]
+fn erc_stacking_pins() {
+    assert_counts(&[("issue6588", 3)], |_| {}, standard);
+}
+
+#[test]
+fn erc_unconnected_wire_endpoints() {
+    let configure = |s: &mut ErcSettings| {
+        s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_ERROR);
+        s.set_severity(ErcCode::WireDangling, RPT_SEVERITY_IGNORE);
+    };
+    assert_counts(&[("erc_wire_endpoints", 4)], configure, |t| t.run_graph_erc());
+}
+
+#[test]
+fn erc_wire_bus_entry() {
+    let configure = |s: &mut ErcSettings| {
+        for code in [ErcCode::UnconnectedWireEndpoint, ErcCode::WireDangling, ErcCode::EndpointOffGrid] {
+            s.set_severity(code, RPT_SEVERITY_ERROR);
+        }
+    };
+    assert_counts(&[("unconnected_bus_entry_qa", 8)], configure, |t| {
+        t.run_graph_erc();
+        t.test_off_grid_endpoints();
+    });
+}
+
+#[test]
+fn erc_marker_counts_exclusion() {
+    erc("issue10430", |_| {}, standard_with_text_vars, |netlist, settings, markers| {
+        let all = SHOWN | RPT_SEVERITY_EXCLUSION;
+        let (listed, before) = report::provider(netlist, settings, markers, all);
+        assert!(!listed.is_empty());
+        let chosen = listed.into_iter().find(|&m| !markers[m].excluded).expect("a marker that is not excluded");
+        let severity = settings.severity(markers[chosen].item.code);
+        assert!(severity == RPT_SEVERITY_ERROR || severity == RPT_SEVERITY_WARNING);
+        let mut changed = markers.to_vec();
+        changed[chosen].excluded = true;
+        let (_, after) = report::provider(netlist, settings, &changed, all);
+        assert_eq!(after[2], before[2] + 1);
+        if severity == RPT_SEVERITY_ERROR {
+            assert_eq!((after[0], after[1]), (before[0] - 1, before[1]));
+        } else {
+            assert_eq!((after[0], after[1]), (before[0], before[1] - 1));
+        }
+        changed[chosen].excluded = false;
+        assert_eq!(report::provider(netlist, settings, &changed, all).1, before);
+    });
+}
+
+#[test]
+fn erc_footprint_filters_uses_correct_error_code() {
+    let configure = |s: &mut ErcSettings| {
+        s.set_severity(ErcCode::FootprintFilters, RPT_SEVERITY_WARNING);
+        s.set_severity(ErcCode::FootprintLinkIssues, RPT_SEVERITY_WARNING);
+    };
+    let found = codes("issue24037/issue24037", configure, |t| t.test_footprint_filters());
+    assert_eq!(found, [ErcCode::FootprintFilters]);
+    let configure = |s: &mut ErcSettings| {
+        configure(s);
+        s.set_severity(ErcCode::FootprintFilters, RPT_SEVERITY_IGNORE);
+    };
+    erc("issue24037/issue24037", configure, |t| t.test_footprint_filters(), |netlist, settings, markers| {
+        assert_eq!(report::provider(netlist, settings, markers, SHOWN).0.len(), 0);
+        assert_eq!(report::provider(netlist, settings, markers, RPT_SEVERITY_IGNORE).0.len(), 1);
+    });
+}
+
+const GROUND_PIN_CASES: [(&str, usize); 5] = [
+    ("ground_pin_test_error", 1),
+    ("ground_pin_test_ok", 0),
+    ("ground_pin_test_mixed", 1),
+    ("ground_pin_test_no_ground_net", 0),
+    ("ground_pin_test_earth", 0),
+];
+
+fn ground_pin_errors(file: &str, severity: i32, tests: impl FnOnce(&mut Erc)) -> usize {
+    let found = codes(file, |s| s.set_severity(ErcCode::GroundPinNotGround, severity), tests);
+    count_of(&found, ErcCode::GroundPinNotGround)
+}
+
+fn ground_pins_only(tester: &mut Erc) {
+    tester.run_graph_erc();
+    tester.test_ground_pins();
+}
+
+#[test]
+fn erc_ground_pins() {
+    for (file, expected) in GROUND_PIN_CASES {
+        assert_eq!(ground_pin_errors(file, RPT_SEVERITY_ERROR, ground_pins_only), expected, "{file}");
+    }
+    let found = codes("ground_pin_test_error", |s| s.set_severity(ErcCode::GroundPinNotGround, RPT_SEVERITY_ERROR), ground_pins_only);
+    assert_eq!(found, [ErcCode::GroundPinNotGround]);
+}
+
+#[test]
+fn erc_ground_pin_toggle() {
+    assert_eq!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_IGNORE, ground_pins_only), 0);
+    assert!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_ERROR, ground_pins_only) >= 1);
+}
+
+#[test]
+fn erc_ground_pin_error_message() {
+    let configure = |s: &mut ErcSettings| s.set_severity(ErcCode::GroundPinNotGround, RPT_SEVERITY_ERROR);
+    erc("ground_pin_test_error", configure, ground_pins_only, |_, _, markers| {
+        let marker = markers.iter().find(|m| m.item.code == ErcCode::GroundPinNotGround).expect("a ground pin error");
+        let message = marker.item.message.as_deref().unwrap_or_default();
+        assert!(message.contains("Pin"), "{message}");
+        assert!(message.contains("GND"), "{message}");
+        assert!(message.contains("not connected to ground net"), "{message}");
+        assert!(marker.item.main.is_some());
+    });
+}
+
+#[test]
+fn erc_ground_pin_comprehensive() {
+    for (file, expected) in GROUND_PIN_CASES {
+        let found = ground_pin_errors(file, RPT_SEVERITY_ERROR, |t| {
+            t.run_graph_erc();
+            t.test_mult_unit_pin_conflicts();
+            t.test_multiunit_footprints();
+            t.test_missing_units();
+            t.test_no_connect_pins();
+            t.test_pin_to_pin();
+            t.test_ground_pins();
+            t.test_similar_labels();
+        });
+        assert_eq!(found, expected, "{file}");
+    }
+}
+
+#[test]
+fn issue1768_shared_pin_different_nets() {
+    let found = codes("issue1768/issue1768", |_| {}, |t| {
+        t.run_graph_erc();
+        t.test_mult_unit_pin_conflicts();
+    });
+    assert!(found.contains(&ErcCode::DifferentUnitNet), "{found:?}");
+}
+
+#[test]
+fn erc_marker_deduplication_multinetclasses() {
+    let mm = |value: f64| (value * 10_000.0).round() as i32;
+    erc("netlists/multinetclasses/multinetclasses", |_| {}, standard, |netlist, settings, markers| {
+        let listed: Vec<&Marker> = report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| &markers[m]).collect();
+        let of = |code| listed.iter().filter(move |m| m.item.code == code);
+        assert_eq!(of(ErcCode::PinNotConnected).count(), 12);
+        assert!(of(ErcCode::LabelSinglePin).count() >= 1);
+        assert!(of(ErcCode::PinNotConnected).any(|m| m.position == V2::new(mm(77.47), mm(121.92))));
+        assert!(of(ErcCode::LabelSinglePin).any(|m| m.position == V2::new(mm(121.92), mm(77.47))));
+    });
+}
+
+#[test]
+fn erc_power_pin_not_driven_marker_on_power_input_pin() {
+    let configure = |s: &mut ErcSettings| {
+        s.set_severity(ErcCode::Unannotated, RPT_SEVERITY_IGNORE);
+        s.set_severity(ErcCode::PowerpinNotDriven, RPT_SEVERITY_ERROR);
+    };
+    erc("issue24328/issue24328", configure, |t| {
+        t.run_graph_erc();
+        t.test_pin_to_pin();
+    }, |netlist, settings, markers| {
+        let design = netlist.design;
+        let listed = report::provider(netlist, settings, markers, SHOWN).0;
+        let power = listed.iter().map(|&m| &markers[m]).filter(|m| m.item.code == ErcCode::PowerpinNotDriven);
+        let mut errors = 0;
+        for marker in power {
+            errors += 1;
+            let main = marker.item.main.expect("the marker has a main item");
+            let (SchItem::Symbol(symbol), Part::Pin(pin)) = (&design.screen(main.screen).items[main.index], main.part) else {
+                panic!("the main item is not a pin");
+            };
+            let lib = design.lib_symbol(main.screen, symbol).expect("the symbol has a library symbol");
+            let Some(LibItem::Pin(lib_pin)) = symbol.pins[pin].lib_pin.and_then(|i| lib.items.get(i)) else {
+                panic!("the pin has a library pin");
+            };
+            assert_eq!(lib_pin.kind, PinType::PowerIn, "pin {}", symbol.pins[pin].number);
+        }
+        assert!(errors >= 1);
+    });
+}
+
+#[test]
+fn erc_rule_area_runs_twice() {
+    with_netlist(&path("issue22854/test"), |netlist| {
+        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let first = super::run(netlist, &settings);
+        let second = super::run(netlist, &settings);
+        assert_eq!(first.len(), second.len());
+        Ok(())
+    })
+    .expect("issue22854/test loads");
+}
+
+#[test]
+fn erc_text_var_issue24442() {
+    let configure = |s: &mut ErcSettings| {
+        for &code in ErcCode::ALL {
+            s.set_severity(code, RPT_SEVERITY_IGNORE);
+        }
+        s.set_severity(ErcCode::GenericError, RPT_SEVERITY_ERROR);
+        s.set_severity(ErcCode::GenericWarning, RPT_SEVERITY_WARNING);
+        s.set_severity(ErcCode::UnresolvedVariable, RPT_SEVERITY_ERROR);
+    };
+    let found = codes("issue24442", configure, |t| t.test_text_vars());
+    assert_eq!(count_of(&found, ErcCode::GenericError), 2, "{found:?}");
+    assert_eq!(count_of(&found, ErcCode::GenericWarning), 2, "{found:?}");
+    assert_eq!(count_of(&found, ErcCode::UnresolvedVariable), 1, "{found:?}");
+}
+
+#[test]
+fn issue24657_field_position_ignored_for_erc() {
+    let source = r#"(kicad_symbol_lib (version 20241209) (generator "kelvin")
+  (symbol "R" (property "Reference" "R" (at 0 0 0)) (property "Value" "R" (at 0 0 0))))"#;
+    let lib = parse_symbol_lib(source).expect("the library parses");
+    let original = lib.symbol("R").expect("the symbol exists").clone();
+    let mut moved = original.clone();
+    moved.field_mut(FieldId::Value).expect("the value field").text.pos = V2::new(0, 254000);
+    assert!(mismatch::matches(&original, &moved));
+}
+
+#[test]
+fn issue22371_legacy_library() {
+    let library = path("issue22371/lib.sch/74xx").with_extension("lib");
+    let cache = LegacyLibCache::load(&library).expect("the legacy library loads");
+    let lib = cache.symbol_lib();
+    let lib_symbol = lib.symbol("74LS00").expect("74LS00 is in the legacy library");
+    let flattened = mismatch::flatten(&lib, lib_symbol);
+    with_netlist(&path("issue22371/issue22371"), |netlist| {
+        let design = netlist.design;
+        let in_schematic = (0..design.schematic.screens.len())
+            .flat_map(|screen| design.screen(screen).items.iter().map(move |item| (screen, item)))
+            .find_map(|(screen, item)| match item {
+                SchItem::Symbol(symbol) if symbol.lib_id.item_name == "74LS00" => design.lib_symbol(screen, symbol),
+                _ => None,
+            })
+            .expect("a 74LS00 symbol is in the schematic");
+        assert!(mismatch::matches(&flattened, in_schematic));
+        Ok(())
+    })
+    .expect("issue22371 loads");
+}

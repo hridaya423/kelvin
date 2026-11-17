@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::V2;
 use crate::sch::erc::describe::shown_text;
 use crate::sch::erc::item::{ErcCode, ErcItem, ItemRef, Marker, Part};
+use crate::sch::erc::screens::{SCH_DIRECTIVE_LABEL_T, SCH_GLOBAL_LABEL_T, SCH_HIER_LABEL_T, SCH_SHEET_T, Screens};
 use crate::sch::erc::settings::ErcSettings;
 use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::PinType;
@@ -19,7 +20,7 @@ use super::items::{ItemId, ItemType};
 struct Run<'s> {
     settings: &'s ErcSettings,
     dangling: &'s Dangling,
-    markers: Vec<Marker>,
+    screens: &'s mut Screens,
 }
 
 impl Run<'_> {
@@ -28,14 +29,14 @@ impl Run<'_> {
     }
 
     fn add(&mut self, item: ErcItem, position: V2, screen: usize) {
-        self.markers.push(Marker { item, position, screen, excluded: false, comment: String::new() });
+        self.screens.add(Marker { item, position, screen, excluded: false, comment: String::new() });
     }
 }
 
 impl ConnectionGraph<'_> {
-    /// `CONNECTION_GRAPH::RunERC`: the markers that the connectivity checks place.
-    pub fn run_erc(&mut self, settings: &ErcSettings, dangling: &Dangling) -> Vec<Marker> {
-        let mut run = Run { settings, dangling, markers: Vec::new() };
+    /// `CONNECTION_GRAPH::RunERC`: the connectivity checks append their markers to the screens.
+    pub fn run_erc(&mut self, settings: &ErcSettings, dangling: &Dangling, screens: &mut Screens) {
+        let mut run = Run { settings, dangling, screens };
         let mut seen_drivers = BTreeSet::new();
         for sg in 0..self.subgraphs.len() {
             if self.subgraphs[sg].absorbed {
@@ -80,7 +81,6 @@ impl ConnectionGraph<'_> {
         if run.enabled(ErcCode::SingleGlobalLabel) {
             self.erc_check_single_global_label(&mut run);
         }
-        run.markers
     }
 
     /// The schematic item of a graph item.
@@ -523,7 +523,9 @@ impl ConnectionGraph<'_> {
     fn erc_check_single_global_label(&self, run: &mut Run) {
         let mut label_data: BTreeMap<String, (usize, Option<ItemId>, usize)> = BTreeMap::new();
         for sheet in 0..self.design.sheets.len() {
-            for id in self.screen_label_ids(self.sheet_screen_index(sheet), LabelKind::Global) {
+            let screen = self.sheet_screen_index(sheet);
+            for index in run.screens.items_of_type(screen, SCH_GLOBAL_LABEL_T) {
+                let id = self.label_id(screen, index);
                 let name = escape_net_name(&shown_text(self.design, &self.table.items[id].text, sheet));
                 label_data
                     .entry(name)
@@ -541,22 +543,21 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// The graph items of the labels of one kind on a screen, in `Items().OfType()` order.
-    fn screen_label_ids(&self, screen: usize, kind: LabelKind) -> Vec<ItemId> {
-        let items = &self.design.screen(screen).items;
-        let mut order: Vec<usize> = (0..items.len()).filter(|&i| matches!(&items[i], SchItem::Label(l) if l.kind == kind)).collect();
-        order.sort_by_key(|&i| items[i].type_rank());
-        order.into_iter().filter_map(|i| self.table.first[screen][i]).collect()
+    fn label_id(&self, screen: usize, index: usize) -> ItemId {
+        self.table.first[screen][index].expect("a label is a graph item")
     }
 
     fn erc_check_directive_labels(&self, run: &mut Run) {
         for sheet in 0..self.design.sheets.len() {
             let screen = self.sheet_screen_index(sheet);
-            for id in self.screen_label_ids(screen, LabelKind::Directive) {
+            let mut cursor = run.screens.of_type(screen, SCH_DIRECTIVE_LABEL_T);
+            while let Some(index) = run.screens.current(screen, &cursor) {
+                let id = self.label_id(screen, index.expect("OfType gives no marker"));
                 if run.dangling.start[id] {
                     let erc = ErcItem::new(ErcCode::LabelNotConnected).sheet_specific(sheet).item(self.item_ref(id));
                     run.add(erc, self.table.items[id].start, screen);
                 }
+                run.screens.advance(screen, &mut cursor);
             }
         }
     }
@@ -566,73 +567,83 @@ impl ConnectionGraph<'_> {
         for sheet in 0..design.sheets.len() {
             let screen = self.sheet_screen_index(sheet);
             if design.sheets[sheet].path.0.len() == 1 {
-                for id in self.screen_label_ids(screen, LabelKind::Hierarchical) {
+                let mut cursor = run.screens.of_type(screen, SCH_HIER_LABEL_T);
+                while let Some(index) = run.screens.current(screen, &cursor) {
+                    let id = self.label_id(screen, index.expect("OfType gives no marker"));
                     let message = format!(
                         "Hierarchical label '{}' in root sheet cannot be connected to non-existent parent sheet",
                         shown_text(design, &self.table.items[id].text, sheet)
                     );
                     let erc = ErcItem::new(ErcCode::PinNotConnected).item(self.item_ref(id)).message(message);
                     run.add(erc, self.table.items[id].start, screen);
+                    run.screens.advance(screen, &mut cursor);
                 }
             }
-            let items = &design.screen(screen).items;
-            let mut sheet_items: Vec<usize> = (0..items.len()).filter(|&i| matches!(items[i], SchItem::Sheet(_))).collect();
-            sheet_items.sort_by_key(|&i| items[i].type_rank());
-            for index in sheet_items {
-                let SchItem::Sheet(sheet_item) = &items[index] else { continue };
-                let child = design.child_sheet(sheet, (screen, index));
-                let text_sheet = child.unwrap_or(sheet);
-                let mut pins: BTreeMap<String, ItemId> = BTreeMap::new();
-                let first = self.table.first[screen][index];
-                for (sub, pin) in sheet_item.pins.iter().enumerate() {
-                    let id = first.expect("a sheet with pins has items") + sub;
-                    if run.enabled(ErcCode::HierachicalLabel) {
-                        pins.insert(shown_text(design, &pin.text.text, text_sheet), id);
-                    }
-                    if run.dangling.start[id] && run.enabled(ErcCode::PinNotConnected) {
-                        let erc = ErcItem::new(ErcCode::PinNotConnected).item(self.item_ref(id)).sheet_specific(sheet).sheets(sheet, None);
-                        run.add(erc, self.table.items[id].start, screen);
-                    }
-                }
-                if !run.enabled(ErcCode::HierachicalLabel) {
-                    continue;
-                }
-                let mut labels: BTreeMap<String, ItemId> = BTreeMap::new();
-                let mut matched = BTreeSet::new();
-                let child_screen = self.design.schematic.sheet_screens[screen]
-                    .get(items[..index].iter().filter(|i| matches!(i, SchItem::Sheet(_))).count())
-                    .copied();
-                if let Some(child_screen) = child_screen {
-                    for id in self.screen_label_ids(child_screen, LabelKind::Hierarchical) {
-                        let text = shown_text(design, &self.table.items[id].text, text_sheet);
-                        if pins.contains_key(&text) {
-                            matched.insert(text);
-                        } else {
-                            labels.insert(text, id);
-                        }
-                    }
-                }
-                for name in &matched {
-                    pins.remove(name);
-                }
-                for (name, pin) in pins {
-                    let message = format!(
-                        "Sheet pin {} has no matching hierarchical label inside the sheet",
-                        crate::sch::common::unescape_string(&name)
-                    );
-                    let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(pin)).message(message).sheet_specific(sheet).sheets(sheet, None);
-                    run.add(erc, self.table.items[pin].start, screen);
-                }
-                let (Some(child), Some(child_screen)) = (child, child_screen) else { continue };
-                for (name, label) in labels {
-                    let message = format!(
-                        "Hierarchical label {} has no matching sheet pin in the parent sheet",
-                        crate::sch::common::unescape_string(&name)
-                    );
-                    let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(label)).message(message).sheet_specific(child).sheets(child, None);
-                    run.add(erc, self.table.items[label].start, child_screen);
+            let mut cursor = run.screens.of_type(screen, SCH_SHEET_T);
+            while let Some(index) = run.screens.current(screen, &cursor) {
+                let index = index.expect("OfType gives no marker");
+                self.erc_check_sheet_pins(sheet, screen, index, run);
+                run.screens.advance(screen, &mut cursor);
+            }
+        }
+    }
+
+    fn erc_check_sheet_pins(&self, sheet: usize, screen: usize, index: usize, run: &mut Run) {
+        let design = self.design;
+        let items = &design.screen(screen).items;
+        let SchItem::Sheet(sheet_item) = &items[index] else { return };
+        let child = design.child_sheet(sheet, (screen, index));
+        let text_sheet = child.unwrap_or(sheet);
+        let mut pins: BTreeMap<String, ItemId> = BTreeMap::new();
+        let first = self.table.first[screen][index];
+        for (sub, pin) in sheet_item.pins.iter().enumerate() {
+            let id = first.expect("a sheet with pins has items") + sub;
+            if run.enabled(ErcCode::HierachicalLabel) {
+                pins.insert(shown_text(design, &pin.text.text, text_sheet), id);
+            }
+            if run.dangling.start[id] && run.enabled(ErcCode::PinNotConnected) {
+                let erc = ErcItem::new(ErcCode::PinNotConnected).item(self.item_ref(id)).sheet_specific(sheet).sheets(sheet, None);
+                run.add(erc, self.table.items[id].start, screen);
+            }
+        }
+        if !run.enabled(ErcCode::HierachicalLabel) {
+            return;
+        }
+        let mut labels: BTreeMap<String, ItemId> = BTreeMap::new();
+        let mut matched = BTreeSet::new();
+        let child_screen = self.design.schematic.sheet_screens[screen]
+            .get(items[..index].iter().filter(|i| matches!(i, SchItem::Sheet(_))).count())
+            .copied();
+        if let Some(child_screen) = child_screen {
+            for index in run.screens.items_of_type(child_screen, SCH_HIER_LABEL_T) {
+                let id = self.label_id(child_screen, index);
+                let text = shown_text(design, &self.table.items[id].text, text_sheet);
+                if pins.contains_key(&text) {
+                    matched.insert(text);
+                } else {
+                    labels.insert(text, id);
                 }
             }
+        }
+        for name in &matched {
+            pins.remove(name);
+        }
+        for (name, pin) in pins {
+            let message = format!(
+                "Sheet pin {} has no matching hierarchical label inside the sheet",
+                crate::sch::common::unescape_string(&name)
+            );
+            let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(pin)).message(message).sheet_specific(sheet).sheets(sheet, None);
+            run.add(erc, self.table.items[pin].start, screen);
+        }
+        let (Some(child), Some(child_screen)) = (child, child_screen) else { return };
+        for (name, label) in labels {
+            let message = format!(
+                "Hierarchical label {} has no matching sheet pin in the parent sheet",
+                crate::sch::common::unescape_string(&name)
+            );
+            let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(label)).message(message).sheet_specific(child).sheets(child, None);
+            run.add(erc, self.table.items[label].start, child_screen);
         }
     }
 }

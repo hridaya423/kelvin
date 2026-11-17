@@ -9,6 +9,7 @@ use crate::project::env_vars::Environment;
 use crate::project::library_table::{LibraryTable, LibraryTableType};
 use crate::sch::common::{LibId, unescape_string};
 use crate::sch::field::FieldId;
+use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::screen::SchItem;
 use crate::sch::{SymbolLib, parse_symbol_lib};
 
@@ -49,9 +50,14 @@ impl Libraries {
         if expanded.is_absolute() { expanded } else { self.project_dir.join(expanded) }
     }
 
-    fn symbol_lib(&mut self, nickname: &str, uri: &str) -> Option<&SymbolLib> {
+    /// The library of a table row, read by the plugin of its type.
+    fn symbol_lib(&mut self, nickname: &str, library_type: &str, uri: &str) -> Option<&SymbolLib> {
         if !self.symbol_libs.contains_key(nickname) {
-            let lib = fs::read_to_string(self.path(uri)).ok().and_then(|text| parse_symbol_lib(&text).ok());
+            let path = self.path(uri);
+            let lib = match library_type {
+                "Legacy" => LegacyLibCache::load(&path).ok().map(|cache| cache.symbol_lib()),
+                _ => fs::read_to_string(path).ok().and_then(|text| parse_symbol_lib(&text).ok()),
+            };
             self.symbol_libs.insert(nickname.to_string(), lib);
         }
         self.symbol_libs[nickname].as_ref()
@@ -91,8 +97,8 @@ impl Erc<'_, '_> {
         let check_mismatch = self.enabled(ErcCode::LibSymbolMismatch);
         for screen in 0..design.schematic.screens.len() {
             let mut markers = Vec::new();
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let SchItem::Symbol(symbol) = item else { continue };
+            for index in self.screen_symbols(screen) {
+                let SchItem::Symbol(symbol) = &design.screen(screen).items[index] else { continue };
                 let Some(in_schematic) = design.lib_symbol(screen, symbol) else { continue };
                 let lib_name = &symbol.lib_id.lib_nickname;
                 let symbol_name = &symbol.lib_id.item_name;
@@ -104,7 +110,7 @@ impl Erc<'_, '_> {
                     }
                     Some(row) => {
                         let uri = libraries.full_uri(&row.uri);
-                        match libraries.symbol_lib(lib_name, &row.uri) {
+                        match libraries.symbol_lib(lib_name, &row.library_type, &row.uri) {
                             None => issue(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
                             Some(lib) => match lib.symbol(symbol_name) {
                                 None => issue(format!(
@@ -148,8 +154,8 @@ impl Erc<'_, '_> {
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
             let mut markers = Vec::new();
-            for (index, item) in design.screen(screen).items.iter().enumerate() {
-                let SchItem::Symbol(symbol) = item else { continue };
+            for index in self.screen_symbols(screen) {
+                let SchItem::Symbol(symbol) = &design.screen(screen).items[index] else { continue };
                 let Some(field) = symbol.fields.iter().find(|f| f.id == FieldId::Footprint) else { continue };
                 let footprint = design.symbol_field_text(screen, symbol, field, sheet);
                 if footprint.is_empty() {

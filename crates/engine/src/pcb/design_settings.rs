@@ -1,0 +1,285 @@
+// Port of KiCad 10.0.8 pcbnew/board_design_settings.cpp (the values that design rules read: rule minimums, DRC
+// severities, exclusions, and the project parameters that override the board file).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+use crate::libeval::drc_rule::Severity;
+use crate::project::project_file::ProjectFile;
+
+use super::board::Board;
+use super::drc::code::DrcCode;
+use super::shape::ARC_HIGH_DEF;
+use super::units::{ki_round, mm_to_iu, IU_PER_MM};
+
+const BDS_SCHEMA_VERSION: i64 = 2;
+
+pub const DEFAULT_SILK_TEXT_SIZE: f64 = 1.0;
+pub const DEFAULT_SILK_TEXT_WIDTH: f64 = 0.1;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardDesignSettings {
+    pub use_height_for_length_calcs: bool,
+    pub min_clearance: i32,
+    pub min_conn: i32,
+    pub track_min_width: i32,
+    pub vias_min_annular_width: i32,
+    pub vias_min_size: i32,
+    pub min_through_drill: i32,
+    pub micro_vias_min_size: i32,
+    pub micro_vias_min_drill: i32,
+    pub copper_edge_clearance: i32,
+    pub hole_clearance: i32,
+    pub hole_to_hole_min: i32,
+    pub silk_clearance: i32,
+    pub min_resolved_spokes: i32,
+    pub min_silk_text_height: i32,
+    pub min_silk_text_thickness: i32,
+    pub min_groove_width: i32,
+    pub max_error: i32,
+    pub solder_mask_to_copper_clearance: i32,
+    pub zone_keep_external_fillets: bool,
+    pub solder_mask_expansion: i32,
+    pub solder_mask_min_width: i32,
+    pub solder_paste_margin: i32,
+    pub solder_paste_margin_ratio: f64,
+    drc_severities: BTreeMap<DrcCode, Severity>,
+    pub drc_exclusions: BTreeSet<String>,
+    pub drc_exclusion_comments: BTreeMap<String, String>,
+}
+
+impl BoardDesignSettings {
+    /// The constructor, then the board-file values that `PCB_IO_KICAD_SEXPR_PARSER::parseSetup` writes into it.
+    fn from_board(board: &Board) -> BoardDesignSettings {
+        let mut drc_severities: BTreeMap<DrcCode, Severity> = DrcCode::ALL.into_iter().map(|c| (c, Severity::Error)).collect();
+        use DrcCode::*;
+        for (code, severity) in [
+            (DrilledHolesColocated, Severity::Warning),
+            (DrilledHolesTooClose, Severity::Warning),
+            (MissingCourtyard, Severity::Ignore),
+            (PthInCourtyard, Severity::Error),
+            (NpthInCourtyard, Severity::Error),
+            (DanglingTrack, Severity::Warning),
+            (DanglingVia, Severity::Warning),
+            (CopperSliver, Severity::Warning),
+            (IsolatedCopper, Severity::Warning),
+            (Padstack, Severity::Warning),
+            (MissingFootprint, Severity::Warning),
+            (DuplicateFootprint, Severity::Warning),
+            (ExtraFootprint, Severity::Warning),
+            (NetConflict, Severity::Warning),
+            (SchematicParity, Severity::Warning),
+            (FootprintFilters, Severity::Ignore),
+            (SchematicFieldsParity, Severity::Warning),
+            (SilkClearance, Severity::Warning),
+            (SilkMaskClearance, Severity::Warning),
+            (SilkEdgeClearance, Severity::Warning),
+            (TextHeight, Severity::Warning),
+            (TextThickness, Severity::Warning),
+            (FootprintTypeMismatch, Severity::Ignore),
+            (LibFootprintIssues, Severity::Warning),
+            (LibFootprintMismatch, Severity::Warning),
+            (ConnectionWidth, Severity::Warning),
+            (MirroredTextOnFrontLayer, Severity::Warning),
+            (NonmirroredTextOnBackLayer, Severity::Warning),
+            (MissingTuningProfile, Severity::Warning),
+            (TuningProfileImplicitRules, Severity::Ignore),
+            (TrackNotCenteredOnVia, Severity::Ignore),
+        ] {
+            drc_severities.insert(code, severity);
+        }
+        let design = &board.design;
+        BoardDesignSettings {
+            use_height_for_length_calcs: true,
+            min_clearance: 0,
+            min_conn: 0,
+            track_min_width: mm_to_iu(0.2),
+            vias_min_annular_width: mm_to_iu(0.5 - 0.3) / 2,
+            vias_min_size: mm_to_iu(0.5),
+            min_through_drill: mm_to_iu(0.3),
+            micro_vias_min_size: mm_to_iu(0.2),
+            micro_vias_min_drill: mm_to_iu(0.1),
+            copper_edge_clearance: mm_to_iu(0.5),
+            hole_clearance: mm_to_iu(0.25),
+            hole_to_hole_min: mm_to_iu(0.25),
+            silk_clearance: 0,
+            min_resolved_spokes: 2,
+            min_silk_text_height: mm_to_iu(DEFAULT_SILK_TEXT_SIZE * 0.8),
+            min_silk_text_thickness: mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8),
+            min_groove_width: 0,
+            max_error: design.max_error,
+            solder_mask_to_copper_clearance: 0,
+            zone_keep_external_fillets: false,
+            solder_mask_expansion: design.solder_mask_expansion,
+            solder_mask_min_width: design.solder_mask_min_width,
+            solder_paste_margin: design.solder_paste_margin,
+            solder_paste_margin_ratio: design.solder_paste_margin_ratio,
+            drc_severities,
+            drc_exclusions: BTreeSet::new(),
+            drc_exclusion_comments: BTreeMap::new(),
+        }
+    }
+
+    /// The design settings of `board` after `BOARD::SetProject`: a board file of KiCad 5 or older keeps its own rule
+    /// values, any other board loads them from the project; `m_resetParamsIfMissing` is false, so a missing one keeps its
+    /// constructor value.
+    pub fn load(project: Option<&ProjectFile>, board: &Board) -> BoardDesignSettings {
+        let mut bds = BoardDesignSettings::from_board(board);
+        let legacy = &board.legacy;
+        if legacy.design_settings_loaded {
+            for (target, value) in [
+                (&mut bds.min_clearance, legacy.min_clearance),
+                (&mut bds.track_min_width, legacy.track_min_width),
+                (&mut bds.vias_min_annular_width, legacy.vias_min_annular_width),
+                (&mut bds.vias_min_size, legacy.vias_min_size),
+                (&mut bds.min_through_drill, legacy.min_through_drill),
+                (&mut bds.hole_to_hole_min, legacy.hole_to_hole_min),
+                (&mut bds.micro_vias_min_size, legacy.micro_vias_min_size),
+                (&mut bds.micro_vias_min_drill, legacy.micro_vias_min_drill),
+                (&mut bds.copper_edge_clearance, legacy.copper_edge_clearance),
+            ] {
+                if let Some(value) = value {
+                    *target = value;
+                }
+            }
+            return bds;
+        }
+        let mut json = match project.and_then(|p| p.get("board.design_settings")) {
+            Some(Value::Object(json)) => json.clone(),
+            _ => Map::new(),
+        };
+        let found = project.and_then(|p| p.get("board.design_settings")).is_some();
+        if found {
+            let version = json.get("meta").and_then(|meta| meta.get("version")).and_then(Value::as_i64);
+            if let Some(version) = version.filter(|&v| v >= 0 && v < BDS_SCHEMA_VERSION) {
+                if version < 2 {
+                    bds.migrate_schema_1_to_2(&json);
+                }
+            }
+        }
+        migrate_legacy_severities(&mut json);
+        bds.read(&json);
+        if json.contains_key("legacy") {
+            bds.zone_keep_external_fillets = true;
+        }
+        bds
+    }
+
+    fn migrate_schema_1_to_2(&mut self, json: &Map<String, Value>) {
+        let rule = |key: &str| json.get("rules").and_then(|rules| rules.get(key)).and_then(Value::as_f64);
+        if let Some(value) = rule("solder_mask_clearance") {
+            self.solder_mask_expansion = (value * IU_PER_MM) as i32;
+        }
+        if let Some(value) = rule("solder_mask_min_width") {
+            self.solder_mask_min_width = (value * IU_PER_MM) as i32;
+        }
+        if let Some(value) = rule("solder_paste_clearance") {
+            self.solder_paste_margin = (value * IU_PER_MM) as i32;
+        }
+        if let Some(value) = rule("solder_paste_margin_ratio") {
+            self.solder_paste_margin_ratio = value;
+        }
+    }
+
+    fn read(&mut self, json: &Map<String, Value>) {
+        let rules = json.get("rules");
+        let rule = |key: &str| rules.and_then(|rules| rules.get(key)).and_then(Value::as_f64);
+        let scaled = |key: &str, current: i32, default: i32, min_mm: f64, max_mm: f64| -> i32 {
+            let Some(value) = rule(key) else { return current };
+            let value = ki_round(value * IU_PER_MM);
+            if value > mm_to_iu(max_mm) || value < mm_to_iu(min_mm) { default } else { value }
+        };
+        if let Some(value) = rules.and_then(|r| r.get("use_height_for_length_calcs")).and_then(Value::as_bool) {
+            self.use_height_for_length_calcs = value;
+        }
+        self.min_clearance = scaled("min_clearance", self.min_clearance, 0, 0.0, 25.0);
+        self.min_conn = scaled("min_connection", self.min_conn, 0, 0.0, 100.0);
+        self.track_min_width = scaled("min_track_width", self.track_min_width, mm_to_iu(0.2), 0.0, 25.0);
+        self.vias_min_annular_width = scaled("min_via_annular_width", self.vias_min_annular_width, mm_to_iu(0.5), 0.0, 25.0);
+        self.vias_min_size = scaled("min_via_diameter", self.vias_min_size, mm_to_iu(0.5), 0.0, 25.0);
+        self.min_through_drill = scaled("min_through_hole_diameter", self.min_through_drill, mm_to_iu(0.3), 0.0, 25.0);
+        self.micro_vias_min_size = scaled("min_microvia_diameter", self.micro_vias_min_size, mm_to_iu(0.2), 0.0, 10.0);
+        self.micro_vias_min_drill = scaled("min_microvia_drill", self.micro_vias_min_drill, mm_to_iu(0.1), 0.0, 10.0);
+        self.hole_to_hole_min = scaled("min_hole_to_hole", self.hole_to_hole_min, mm_to_iu(0.25), 0.0, 10.0);
+        self.hole_clearance = scaled("min_hole_clearance", self.hole_clearance, mm_to_iu(0.25), 0.0, 100.0);
+        self.silk_clearance = scaled("min_silk_clearance", self.silk_clearance, 0, -10.0, 100.0);
+        self.min_groove_width = scaled("min_groove_width", self.min_groove_width, 0, 0.0, 25.0);
+        if let Some(value) = rule("min_resolved_spokes").map(|value| value as i32) {
+            self.min_resolved_spokes = if (0..=99).contains(&value) { value } else { 2 };
+        }
+        self.min_silk_text_height = scaled("min_text_height", self.min_silk_text_height, mm_to_iu(DEFAULT_SILK_TEXT_SIZE * 0.8), 0.0, 100.0);
+        self.min_silk_text_thickness = scaled("min_text_thickness", self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
+        self.copper_edge_clearance = scaled("min_copper_edge_clearance", self.copper_edge_clearance, mm_to_iu(0.5), -0.01, 25.0);
+        self.max_error = scaled("max_error", self.max_error, ARC_HIGH_DEF, 0.0001, 1.0);
+        self.solder_mask_to_copper_clearance = scaled("solder_mask_to_copper_clearance", self.solder_mask_to_copper_clearance, 0, 0.0, 25.0);
+        if let Some(value) = json.get("zones_allow_external_fillets").and_then(Value::as_bool) {
+            self.zone_keep_external_fillets = value;
+        }
+        if let Some(Value::Object(severities)) = json.get("rule_severities") {
+            if let Some(value) = severities.get("hole_near_hole") {
+                self.drc_severities.insert(DrcCode::DrilledHolesTooClose, severity_from_string(value));
+            }
+            for code in DrcCode::WITH_SEVERITIES {
+                if let Some(value) = severities.get(code.settings_key()) {
+                    self.drc_severities.insert(code, severity_from_string(value));
+                }
+            }
+        }
+        self.drc_exclusions.clear();
+        if let Some(Value::Array(entries)) = json.get("drc_exclusions") {
+            for entry in entries {
+                match entry {
+                    Value::Array(pair) => {
+                        let serialized = pair.first().and_then(Value::as_str).unwrap_or_default().to_string();
+                        let comment = pair.get(1).and_then(Value::as_str).unwrap_or_default().to_string();
+                        self.drc_exclusions.insert(serialized.clone());
+                        self.drc_exclusion_comments.insert(serialized, comment);
+                    }
+                    Value::String(serialized) => {
+                        self.drc_exclusions.insert(serialized.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// `BOARD_DESIGN_SETTINGS::GetSeverity`.
+    pub fn severity(&self, code: DrcCode) -> Severity {
+        self.drc_severities.get(&code).copied().unwrap_or(Severity::Error)
+    }
+
+    /// `BOARD_DESIGN_SETTINGS::Ignore`.
+    pub fn ignore(&self, code: DrcCode) -> bool {
+        self.severity(code) == Severity::Ignore
+    }
+
+    /// `m_DRCSeverities[ aCode ] = aSeverity`.
+    pub fn set_severity(&mut self, code: DrcCode, severity: Severity) {
+        self.drc_severities.insert(code, severity);
+    }
+}
+
+/// `SeverityFromString`.
+fn severity_from_string(value: &Value) -> Severity {
+    match value.as_str() {
+        Some("warning") => Severity::Warning,
+        Some("ignore") => Severity::Ignore,
+        _ => Severity::Error,
+    }
+}
+
+/// The step of `BOARD_DESIGN_SETTINGS::LoadFromFile` that turns the two boolean severities of KiCad 5 projects into
+/// severity names.
+fn migrate_legacy_severities(json: &mut Map<String, Value>) {
+    let Some(Value::Object(severities)) = json.get_mut("rule_severities") else { return };
+    for (legacy, code) in
+        [("legacy_no_courtyard_defined", DrcCode::MissingCourtyard), ("legacy_courtyards_overlap", DrcCode::OverlappingFootprints)]
+    {
+        if let Some(value) = severities.remove(legacy) {
+            let severity = if value.as_bool().unwrap_or(false) { "error" } else { "ignore" };
+            severities.insert(code.settings_key().to_string(), Value::String(severity.to_string()));
+        }
+    }
+}

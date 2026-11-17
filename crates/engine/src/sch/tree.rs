@@ -160,6 +160,11 @@ impl ScreenTree {
         self.tree.items()
     }
 
+    /// The R-tree itself, whose data are the item indices.
+    pub fn into_rtree(self) -> RTree<usize, i32, 3> {
+        self.tree
+    }
+
     /// `EE_RTREE::Overlapping( SCH_SYMBOL_T, aRect )`.
     pub fn overlapping_symbols(&self, bbox: &Box2I) -> Vec<usize> {
         let mut out = Vec::new();

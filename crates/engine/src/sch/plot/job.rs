@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::drawing_sheet::{self as ds, Clock, PageSizeType, ProjectVars, SheetContext, build_draw_items};
 use crate::geom::V2;
+use crate::geom::rtree::RTree;
 use crate::geom::vector2d::V2D;
 use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat};
 use crate::plot::drawing_sheet::plot_drawing_sheet;
@@ -113,9 +114,10 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     Ok(session_for(job, root_file, project, schematic, loaded.top_names))
 }
 
-/// The item order of each screen when `LoadSchematic` returns, by screen index of `schematic`: the iteration order of
-/// `SCH_SCREEN::Items()`, which the netlist exporters follow. `file` is the root schematic file, for the project.
-pub fn screen_load_orders(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<Vec<usize>> {
+/// The R-tree of each screen when `LoadSchematic` returns, by screen index of `schematic`; `SCH_SCREEN::Items()`
+/// iterates it, and the data are item indices. A screen that no sheet shows gets an empty tree. `file` is the root
+/// schematic file, for the project.
+pub fn screen_load_trees(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<RTree<usize, i32, 3>> {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = file.to_string_lossy().into_owned();
     let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -124,10 +126,9 @@ pub fn screen_load_orders(file: &Path, schematic: &Schematic, top_level_names: V
     let session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
     (0..schematic.screens.len())
         .map(|screen| {
-            session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(
-                || (0..schematic.screens[screen].screen.items.len()).collect(),
-                |sheet| crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).items(),
-            )
+            session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {
+                crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).into_rtree()
+            })
         })
         .collect()
 }

@@ -33,7 +33,7 @@ impl Erc<'_, '_> {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
         let mut markers = Vec::new();
-        for (_, subgraphs) in &graph.net_map {
+        for (_, subgraphs) in graph.net_map.iter() {
             let mut pins: Vec<PinContext> = Vec::new();
             let mut has_noconnect = false;
             for &sg in subgraphs {

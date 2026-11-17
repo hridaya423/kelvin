@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 include/properties/property.h (PROPERTY_DISPLAY, ENUM_MAP, validators) and include/properties/property_validators.h.
 
 
-
+use super::item::{Cx, ItemRef};
 /// `PROPERTY_DISPLAY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Display {
@@ -171,11 +171,16 @@ pub enum Validator {
     RangeInt(i32, i32),
     PositiveInt,
     PositiveRatio,
+    /// A lambda that the registration passes to `SetValidator` and that reads the item.
+    Item(fn(&Cx, &ItemRef, &Value) -> Result<(), PropError>),
 }
 
 impl Validator {
     /// A null optional is always valid; a `None` value passes.
-    pub fn check(self, value: &Value) -> Result<(), PropError> {
+    pub fn check(self, cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
+        if let Validator::Item(check) = self {
+            return check(cx, item, value);
+        }
         let int = match value {
             Value::Int(v) | Value::Enum(v) => Some(*v),
             Value::OptInt(Some(v)) => Some(*v),

@@ -2,6 +2,7 @@
 
 use crate::properties::prelude::*;
 use crate::properties::pred::pcb_track::*;
+use crate::properties::via_validators;
 
 pub static PCB_ARC: Class = Class {
     name: "PCB_ARC",
@@ -37,10 +38,10 @@ pub static PCB_VIA: Class = Class {
     bases: &["BOARD_CONNECTED_ITEM"],
     props: &[
         Property { name: "Automatically Update Net", kind: K::Bool, ..D },
-        Property { name: "Diameter", group: "Via Properties", kind: K::Int, display: Display::Size, ..D },
-        Property { name: "Hole", group: "Via Properties", kind: K::Int, display: Display::Size, ..D },
-        Property { name: "Layer Top", group: "Via Properties", kind: K::Enum(Choices::AllLayers), ..D },
-        Property { name: "Layer Bottom", group: "Via Properties", kind: K::Enum(Choices::AllLayers), ..D },
+        Property { name: "Diameter", group: "Via Properties", kind: K::Int, display: Display::Size, validator: Some(Validator::Item(via_validators::diameter)), ..D },
+        Property { name: "Hole", group: "Via Properties", kind: K::Int, display: Display::Size, validator: Some(Validator::Item(via_validators::drill)), ..D },
+        Property { name: "Layer Top", group: "Via Properties", kind: K::Enum(Choices::AllLayers), validator: Some(Validator::Item(via_validators::start_layer)), ..D },
+        Property { name: "Layer Bottom", group: "Via Properties", kind: K::Enum(Choices::AllLayers), validator: Some(Validator::Item(via_validators::end_layer)), ..D },
         Property { name: "Via Type", group: "Via Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::VIATYPE)), ..D },
         Property { name: "Front tenting", group: "Via Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::TENTING_MODE)), ..D },
         Property { name: "Back tenting", group: "Via Properties", kind: K::Enum(Choices::Fixed(crate::properties::enums::TENTING_MODE)), ..D },

@@ -15,6 +15,7 @@ pub mod hierarchy;
 pub mod items;
 pub mod bbox;
 pub mod label;
+pub mod legacy_lib;
 mod lib_read;
 pub mod lib_symbol;
 pub mod plot;

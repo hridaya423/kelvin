@@ -11,11 +11,26 @@ Task: Phase 0, Task 0.3 of `docs/plans/2026-11-16-agent-native-eda.md`, plus the
 - Polygon edge bug found by eye and fixed. Two unit tests pin it (`crates/render/src/encode.rs`).
 - `crates/app/src/canvas/`: `Canvas` state (scene, camera, inertia), `slot()` element with live-only wheel, drag, and pinch handlers, `CanvasCompositor` with GPU timestamps.
 - `crates/app/src/bin/canvas_spike.rs`: 1,000,000 segments plus arcs, vias, pads, zones, and silkscreen over 10 layers, with one floating panel. Modes: window, Rune headless (`--snap`, `--script`), `--png PATH [WxH]` through `render_png`, and `KELVIN_BENCH_SECONDS=N` for a windowed autopilot benchmark.
-- Benchmark script: `crates/app/src/canvas/scripts/pan_zoom.json` (drag pan with inertia, wheel zoom in, drag, pinch, wheel zoom out, drag; 7.4 s).
+- Benchmark script: `crates/app/src/canvas/scripts/pan_zoom.json` (drag pan with inertia, wheel zoom in, drag, pinch, wheel zoom out, drag; 7.4 s). `scripts/zoom_detail.json` zooms 55x for close-up snapshots.
+- Gate results: measurements per GPU, window and headless comparison, and eye gate, all below.
+
+## Gate verdict
+
+- RTX 4070 Ti, the GPU Rune picks for a window here: 120 fps met with margin. Headless at full clock, scale 1: scene GPU p95 1.90 ms plus UI and composite 0.05 ms, frame CPU p95 3.4 ms, against 8.33 ms. Scale 2: 3.85 + 0.26 ms GPU, frame CPU p95 5.6 ms.
+- UHD 770: 120 fps not met. Scene GPU p50 16.6 ms at scale 1, 33.8 ms at scale 2. The window on it runs at about 34 fps.
+- Effect slot: kept. Rune's UI pass with the composite inside costs 0.04 ms (scale 1) and 0.16 ms (scale 2) on the RTX 4070 Ti. Drawing before `Frame::draw_ui` would still need the same full-window composite pass, so the fallback cannot save more than the pass split, and it was not built.
+- Window and headless draw the same picture (1 LSB, see the eye gate).
 
 ## Remaining
 
-- Measurements per GPU with `--profile perf` (build started 2026-11-17). Plan: Rune headless `--script scripts/pan_zoom.json --fps 120 --frames 888` on the Intel UHD 770 (Rune's offscreen default) and on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`), at scale 1 and 2; then the windowed autopilot (`KELVIN_BENCH_SECONDS=10`) on each GPU; then `KELVIN_SPIKE_DENSITY=0` for the cost of ten empty layers.
+- GPU culling for the UHD 770. Its vertex stage costs about 12 ms for 1.26 M instances whether or not they are on screen (measured with the board panned off screen). An early reject in the vertex shader did not change that, and a non-instanced draw (6 vertices per quad, pulled by `vertex_index`) made it worse: 20.8 to 22.3 ms against 16.5 ms in the same dev build. The fix that remains is a compute pass per layer that appends the indices of on-screen primitives and an indirect draw over them; `Max` blending is order-independent, so the append order does not matter. Not done because each build-and-measure cycle on this machine takes 25 to 50 minutes (the dev rebuild of `kelvin-app` took 52 min), and the RTX 4070 Ti already meets the gate.
+- Whole-board view on the UHD 770 is fill-bound: about 17 ms of fragment work at fit, so culling alone cannot reach 120 fps there. That needs level of detail, for example a cached raster of the static board while the camera moves at small zoom. It is a design decision for later.
+- No layer reorder API. Layers draw in creation order.
+- With wgpu's default limits, one layer holds at most 2,796,202 primitives: the 128 MiB storage binding limit over 48 bytes per primitive. Nothing checks this yet.
+- Rotated rectangles far from the camera use f32 for the centre offset (error about size × 6e-8 px); axis-aligned ones are exact.
+- The coverage fade of discs and rects smaller than a pixel is approximate.
+- The window cannot show 120 fps on this 60 Hz display, and Rune's present mode is hard-coded to `AutoVsync`, so the window numbers measure the GPU at its lowest clock (see the window table).
+- `D:/kelvin/target-canvas/debug/canvas_spike.exe` is from the reverted non-instanced experiment. The perf binary matches commit ff553bd and later.
 
 ## Public API of `kelvin-render`
 

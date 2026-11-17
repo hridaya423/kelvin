@@ -261,7 +261,12 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     };
     let some: Vec<String> = (0..1 + below(3)).map(|_| ids[below(ids.len())].to_string()).collect();
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let calls = match below(10) {
+    let calls = match below(11) {
+        10 => {
+            let attribute = ["dnp", "exclude_from_bom", "exclude_from_board", "exclude_from_sim", "exclude_from_pos_files"][below(5)];
+            let value = [json!(true), json!(false), Value::Null][below(3)].clone();
+            vec![call("item.set_attribute", json!({ "ids": some, "attribute": attribute, "value": value }))]
+        }
         0 | 1 => vec![call("item.rotate", json!({ "ids": some, "clockwise": below(2) == 0 }))],
         2 | 3 => {
             let flip = ["left_right", "top_bottom"][below(2)];
@@ -471,7 +476,8 @@ fn copy_project(project: &OracleProject, dir: &Path) -> Result<PathBuf, String> 
 }
 
 /// Copies the project to `dir`, applies `length` random batches, saves, and compares with `kicad-cli`: once at the
-/// end, or after each batch when `stepwise` is set.
+/// end, or after each batch when `stepwise` is set. With no batch, every sheet file is written first, so that a project
+/// whose files KiCad's own save would change in a way the netlist shows is not accepted.
 fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usize, stepwise: bool) -> Result<Sequence, String> {
     let pro = copy_project(project, dir)?;
     let mut engine = Engine::open(&pro).map_err(|error| error.to_string())?;
@@ -499,10 +505,34 @@ fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usiz
             }
         }
     }
+    if length == 0 {
+        let design = engine.design();
+        for doc in design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))) {
+            fs::write(design.file(doc), design.render(doc)).map_err(|error| error.to_string())?;
+        }
+    }
     if !stepwise {
         sequence.difference = compare_with_kicad(&mut engine, dir, &top_names)?;
     }
     Ok(sequence)
+}
+
+/// The schematic with each screen's items in the order of its saved file, which is the order that a load gives them.
+/// The port's connectivity visits items in that order where KiCad visits its R-tree, so an edit that appends an item
+/// can break a tie otherwise than a load of the saved file does, in KiCad's editor as well as in the port.
+fn in_file_order(mut schematic: sch::Schematic) -> sch::Schematic {
+    for (index, loaded) in schematic.screens.iter_mut().enumerate() {
+        let before: Vec<Kiid> = loaded.screen.sheets().map(|sheet| sheet.uuid).collect();
+        loaded.screen.items.sort_by_key(|item| (item.type_rank(), item.uuid()));
+        let screens = &schematic.sheet_screens[index];
+        let after: Vec<usize> = loaded
+            .screen
+            .sheets()
+            .map(|sheet| screens[before.iter().position(|&uuid| uuid == sheet.uuid).expect("sorting keeps every sheet")])
+            .collect();
+        schematic.sheet_screens[index] = after;
+    }
+    schematic
 }
 
 /// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file.
@@ -511,7 +541,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
     let schematic = engine.design().schematic();
     let root = schematic.screens[schematic.top_levels[0].screen].file.to_string_lossy().into_owned();
     let project = engine.project.as_ref().map(|project| project.file.clone());
-    let loaded = loaded_from(schematic.clone(), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
+    let loaded = loaded_from(in_file_order(schematic.clone()), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
     let port = export_loaded(&loaded, SchNetlistFormat::KicadSexpr)?;
     if let Err(error) = run_kicad(dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "kicad.net", &root], "netlist.log") {
         return Ok(Some(error));

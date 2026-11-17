@@ -472,6 +472,8 @@ pub fn view(s: &State, form: &Form) -> El {
 
 #[cfg(test)]
 mod tests {
+    use kelvin_engine::core::ArgKind;
+    use kelvin_engine::core::args::Args;
     use serde_json::json;
 
     use super::*;
@@ -499,5 +501,60 @@ mod tests {
         assert_eq!(convert(&json!({ "type": "integer" }), "2", true, Units::Mm), json!(2_000_000));
         assert_eq!(convert(&json!({}), "{\"r\": 1}", false, Units::Mm), json!({ "r": 1 }));
         assert_eq!(convert(&json!({}), "Hello", false, Units::Mm), json!("Hello"));
+    }
+
+    static EVERY_KIND: [ArgDef; 14] = [
+        ArgDef::new("id", ArgKind::Id, "An item."),
+        ArgDef::new("ids", ArgKind::Ids, "Items."),
+        ArgDef::new("text", ArgKind::Text, "A name."),
+        ArgDef { values: &["front", "back"], ..ArgDef::new("side", ArgKind::Text, "A side.") },
+        ArgDef::new("count", ArgKind::Integer, "A count."),
+        ArgDef::new("width", ArgKind::Integer, "A width in nanometres."),
+        ArgDef::new("area", ArgKind::Box, "A box."),
+        ArgDef::new("json", ArgKind::Json, "Anything."),
+        ArgDef::new("flag", ArgKind::Bool, "A switch."),
+        ArgDef::new("at", ArgKind::Point, "A point."),
+        ArgDef::new("path", ArgKind::Points, "Points."),
+        ArgDef::new("anchors", ArgKind::Anchors, "Anchors."),
+        ArgDef::new("angle", ArgKind::Angle, "An angle."),
+        ArgDef::new("edits", ArgKind::FieldEdits, "Field edits."),
+    ];
+
+    #[test]
+    fn every_argument_kind_takes_text_that_the_engine_parses() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let texts = [
+            id.to_owned(),
+            format!("{id}, 00000000-0000-0000-0000-000000000002"),
+            "Hello".into(),
+            String::new(),
+            "7".into(),
+            "0.25".into(),
+            "0 0 10 5".into(),
+            "{\"a\": 1}".into(),
+            String::new(),
+            "1, 2".into(),
+            "0 0; 1 1".into(),
+            "U1:3; 1, 1".into(),
+            String::new(),
+            "[{\"reference\": \"R1\", \"field\": \"Value\", \"value\": \"10k\"}]".into(),
+        ];
+        let properties = schema(&EVERY_KIND)["properties"].clone();
+        let mut args = Map::new();
+        for (def, raw) in EVERY_KIND.iter().zip(texts) {
+            let mut field = Field { def, schema: properties[def.name].clone(), input: Input::Text(TextEdit::new(&raw)), error: None };
+            match def.kind {
+                ArgKind::Bool => field.input = Input::Toggle(Some(true)),
+                ArgKind::Angle | ArgKind::Text if !field.choices().is_empty() => field.input = Input::Choice(Some(1)),
+                _ => assert!(field.kind() != Some("boolean") && field.choices().is_empty(), "{} needs a text field", def.name),
+            }
+            args.insert(def.name.to_owned(), field.value(Units::Mm).expect(def.name));
+        }
+        let parsed = Args::parse(&EVERY_KIND, &Value::Object(args));
+        let parsed = parsed.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.int("width"), 250_000);
+        assert_eq!(parsed.point("at"), [1_000_000, 2_000_000]);
+        assert_eq!(parsed.int("angle"), 90);
+        assert_eq!(parsed.text("side"), "back");
     }
 }

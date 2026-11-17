@@ -1444,6 +1444,7 @@ dependencies = [
  "kelvin-render",
  "rune",
  "rune-kit",
+ "serde_json",
  "wgpu",
 ]
 

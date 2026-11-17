@@ -330,14 +330,53 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
             shown,
         };
         plot_label_body(plotter, &body, false, ctx);
+        let body_bbox = super::bbox::label_body_bbox(label, ctx);
+        let hierarchical = label.kind == LabelKind::Hierarchical;
+        let mut link_plotted = false;
+        let len = ctx.sheet().path.0.len();
+        if ctx.opts.pdf_hierarchical_links
+            && hierarchical
+            && len >= 2
+            && let Some(parent) = ctx.prefix_entry(len - 1)
+        {
+            plotter.hyperlink_box(body_bbox, &format!("#{}", parent.page_number));
+            link_plotted = true;
+        }
+        if ctx.opts.pdf_property_popups && !link_plotted {
+            let properties: Vec<String> = label
+                .fields
+                .iter()
+                .map(|field| {
+                    let text = ctx.field_shown_text(field, FieldOwner::Label(label), false, 0);
+                    format!("!{} = {}", label_field_name(&field.name), text)
+                })
+                .collect();
+            if !properties.is_empty() {
+                plotter.hyperlink_menu(body_bbox, &properties);
+            }
+        }
+        if hierarchical {
+            plotter.bookmark(body_bbox, &body.shown, "Hierarchical Labels");
+        }
     }
     for field in &label.fields {
         plot_field(plotter, field, FieldOwner::Label(label), background, &Transform::IDENTITY, V2::ZERO, false, ctx);
     }
 }
 
-/// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape.
-pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: bool, dimmed: bool, ctx: &PlotContext) {
+/// `SCH_LABEL_BASE::GetDefaultFieldName( name, true )`.
+fn label_field_name(name: &str) -> &str {
+    match name {
+        "Intersheetrefs" => "Sheet References",
+        "Netclass" => "Net Class",
+        "" => "Field",
+        other => other,
+    }
+}
+
+/// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape. `child_page` is the page
+/// number of the pin's sheet.
+pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
     if background {
         return;
     }
@@ -363,4 +402,7 @@ pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: boo
         shown,
     };
     plot_label_body(plotter, &body, dimmed, ctx);
+    if ctx.opts.pdf_hierarchical_links {
+        plotter.hyperlink_box(super::bbox::hier_body_bbox(&pin.text, &body.shown, ctx), &format!("#{child_page}"));
+    }
 }

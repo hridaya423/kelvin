@@ -108,6 +108,17 @@ impl PlotContext<'_> {
         self.schematic.hierarchy.iter().find(|entry| entry.path.0 == path)
     }
 
+    /// The page number of the current path extended by the sheet `uuid`.
+    pub(super) fn child_page_number(&self, uuid: crate::kiid::Kiid) -> String {
+        let path = &self.sheet().path.0;
+        self.schematic
+            .hierarchy
+            .iter()
+            .find(|entry| entry.path.0.len() == path.len() + 1 && entry.path.0.starts_with(path) && entry.path.0[path.len()] == uuid)
+            .map(|entry| entry.page_number.clone())
+            .unwrap_or_default()
+    }
+
     /// The `SCH_SHEET` that is the last entry of the prefix; `None` for a top-level sheet.
     pub(super) fn prefix_sheet(&self, len: usize) -> Option<&Sheet> {
         if len < 2 {

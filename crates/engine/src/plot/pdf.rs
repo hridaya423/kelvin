@@ -327,12 +327,12 @@ impl PdfPlotter {
             let box_y = rotated(V2::new(0, full_box.y), orient);
             let mut start = pos;
             match h_justify {
-                HAlign::Center => start = start - box_x / 2,
+                HAlign::Center => start = start - box_x / 2.0,
                 HAlign::Right => start = start - box_x,
                 HAlign::Left => {}
             }
             match v_justify {
-                VAlign::Center => start = start + box_y / 2,
+                VAlign::Center => start = start + box_y / 2.0,
                 VAlign::Top => start = start + box_y,
                 VAlign::Bottom => {}
             }

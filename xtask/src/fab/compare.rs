@@ -116,8 +116,9 @@ pub fn load(dir: &Path) -> Result<BTreeMap<String, Entry>, String> {
 }
 
 fn key_of(name: &str, image: &GerberImage) -> String {
-    if let Some(function) = image.file_function.as_ref().or(image.drill_comment_function.as_ref()) {
-        return format!("function:{}", function.identity());
+    if let Some(function) = image.drill_comment_function.as_ref().or(image.file_function.as_ref()) {
+        let identity = function.identity();
+        return format!("function:{}", identity.strip_suffix(",Drill").unwrap_or(&identity));
     }
     let tail = name_tail(name);
     format!("name:{}", tail.to_ascii_lowercase())

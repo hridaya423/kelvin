@@ -1,14 +1,42 @@
 # barcode stream
 
 Branch `t3/implement-barcode-export`. Owns `crates/engine/src/zint/`, `crates/engine/src/pcb/barcode.rs` and `barcode_geom.rs`, the barcode arms in the painter and the statistics exporter, `xtask/src/barcode.rs`, this file.
-Build: `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARGET_DIR=D:/kelvin/target-barcode cargo build -p kelvin-engine -p xtask -j 4` (add `-p kelvin-render` for the painter).
+Build: `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARGET_DIR=C:/kelvin-build/target-barcode cargo build -p kelvin-engine -p xtask -j 4` (add `-p kelvin-render` for the painter).
 Gate: `cargo xtask barcode-compare [name filter]` (boards, KiCad output, and per-case `port.txt` / `kicad.txt` under `D:/kelvin/oracle/barcode/cases/`).
 
-## Status: in progress
+## Status: slice 1 done (encoders and geometry)
 
-- zint 2.15.0.9 port: written, compiles. Verified only through `barcode-compare` (see numbers).
-- `PCB_BARCODE` geometry (`barcode_geom.rs`): written, compiles.
-- Painter arm, statistics arm, plot function, `test_barcode_load_save.cpp` port: see "Remaining".
+Done:
+- zint 2.15.0.9 port (`crates/engine/src/zint/`): Code 39, Code 128, Data Matrix, QR, Micro QR.
+- `PCB_BARCODE` port: stored fields, parser, formatter (`barcode.rs`), geometry (`barcode_geom.rs`).
+- Port of `test_barcode_load_save.cpp` (7 tests) and 5 oracle vectors in `crates/engine/tests/barcode_load_save.rs`, data in `crates/engine/tests/data/barcode/`.
+- Painter arm and statistics arm are written and compile. Their gates are not yet run (see "Remaining").
+
+Gate `barcode-compare` (generated matrix: 5 kinds, every ECC, 20 strings, knockout, text, plus back-layer, rotated and copper variants; oracle = `kicad-cli pcb export gerbers`, exact in nm):
+| Kind | Equal | Of which empty (KiCad rejects the text) | Different | Upgrade changed | kicad-cli failed |
+| --- | --- | --- | --- | --- | --- |
+| code128 | 83 | 6 | 0 | 0 | 0 |
+| code39 | 83 | 14 | 0 | 0 | 0 |
+| datamatrix | 77 | 3 | 0 | 0 | 0 |
+| microqr | 243 | 54 | 0 | 0 | 0 |
+| qr | 299 | 18 | 0 | 0 | 0 |
+
+Total: 785 cases, 0 different, 0 harness failures, measured on the merged head. Plot function: `Barcode::plot_polygons`.
+
+`cargo test -p kelvin-engine -p xtask -j 4` on the merged head (after `git merge dev-next`): engine unit 720 passed, `barcode_load_save` 12 passed, font tests 21 passed, xtask 2 passed, 0 failed.
+
+## Remaining
+
+- `cargo xtask pcb-scene-compare api_kitchen_sink` and `issue24525` (F.Cu, F.SilkS, Edge.Cuts): not run. Needs the release `pcb_snap` example.
+- `cargo xtask fab-export-compare` statistics for `api_kitchen_sink`: not run.
+- `cargo xtask pcb-roundtrip`: not run since the merge.
+- `cargo test -p kelvin-render`: not run.
+- Painter output has no visual check yet.
+
+## Findings for other streams
+
+- The accessors in `properties/acc_pcb.rs` write fields directly. They skip `KeepSquare`, the Margin >= 1 mm clamp, the H to Q change on a kind change and the `Rotate` semantics. `properties::incomplete()` lists no barcode entry.
+- KiCad's `Fracture()` in `BRDITEMS_PLOTTER::PlotShape` runs again on the barcode polygon. A plotter must fracture `plot_polygons` output a second time to match the Gerber start vertices.
 
 ## What the zint port contains
 

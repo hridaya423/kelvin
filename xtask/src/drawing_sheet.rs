@@ -5,7 +5,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 use kelvin_engine::drawing_sheet::{build_draw_items, Clock, DrawItem, PageInfo, PageSizeType, ProjectVars, SheetContext, TitleBlock};
-use kelvin_engine::project::drawing_sheet::{DrawingSheet, DEFAULT_DRAWING_SHEET};
+use kelvin_engine::project::drawing_sheet::{CornerAnchor, DrawingSheet, DsBitmap, DsItem, DsItemKind, PointCoord, Xy, DEFAULT_DRAWING_SHEET};
 use kelvin_engine::project::env_vars::stock_data_dir;
 
 const SCHEMATIC_DEFAULT_PEN_WIDTH: i32 = 1524;
@@ -81,18 +81,80 @@ fn schematic_text(spec: &PageSpec, block: &TitleBlock, uuid: &str, sheets: &[(St
 
 struct SheetSource {
     label: String,
-    path: Option<PathBuf>,
+    text: Option<String>,
+}
+
+/// Features that no corpus file uses: bounding boxes, rotation, italic, multi-line text, label steps,
+/// markup, every anchor and an item that runs off the page.
+/// Outline fonts: the SVG holds filled glyph polygons, so only their extents are compared.
+const OUTLINE_SHEET: &str = r#"(kicad_wks (version 20231118) (generator "pl_editor") (generator_version "10.0")
+(setup (textsize 1.5 1.5)(linewidth 0.15)(textlinewidth 0.2)
+(left_margin 12)(right_margin 8)(top_margin 10)(bottom_margin 14))
+(tbtext "Arial Regular 0123" (name "") (pos 20 20 ltcorner) (font (face "Arial") (size 5 5)))
+(tbtext "Arial Bold" (name "") (pos 20 40 ltcorner) (font (face "Arial") (size 4 4) bold))
+(tbtext "Times Italic" (name "") (pos 20 60 ltcorner) (font (face "Times New Roman") (size 4 6) italic))
+(tbtext "Centered Verdana" (name "") (pos 100 80 ltcorner) (font (face "Verdana") (size 3 3)) (justify center))
+(tbtext "Right Bottom Segoe" (name "") (pos 200 100 ltcorner) (font (face "Segoe UI") (size 3.5 3.5)) (justify right bottom))
+(tbtext "Rotated Arial" (name "") (pos 150 120 ltcorner) (font (face "Arial") (size 3 3)) (rotate 90))
+(tbtext "Bounded outline text for the box" (name "") (pos 20 140 ltcorner) (font (face "Arial") (size 4 4)) (maxlen 40))
+)
+"#;
+
+const FEATURES_SHEET: &str = r#"(kicad_wks (version 20231118) (generator "pl_editor") (generator_version "10.0")
+(setup (textsize 1.5 1.5)(linewidth 0.15)(textlinewidth 0.2)
+(left_margin 12)(right_margin 8)(top_margin 10)(bottom_margin 14))
+(rect (name "") (start 0 0 ltcorner) (end 0 0 rbcorner) (linewidth 0.4))
+(rect (name "") (start 5 5 rtcorner) (end 20 15 rtcorner))
+(rect (name "") (start 5 5 lbcorner) (end 20 15 lbcorner) (linewidth 0.5))
+(line (name "") (start 30 20 ltcorner) (end 60 40 rtcorner) (repeat 6) (incrx 11) (incry 7))
+(line (name "") (start 3 3) (end 3 30) (repeat 12) (incrx 40) (linewidth 0.05))
+(tbtext "Bounded text that is far too long for its box" (name "") (pos 20 20 ltcorner) (font (size 3 3)) (maxlen 30))
+(tbtext "Tall bounded" (name "") (pos 20 30 ltcorner) (font (size 6 6)) (maxlen 40) (maxheight 3))
+(tbtext "Line one\nLine two\nLine three" (name "") (pos 60 60 ltcorner) (justify center))
+(tbtext "Bold italic rotated" (name "") (pos 100 70 ltcorner) (font (size 3 3) bold italic) (rotate 30) (justify right bottom))
+(tbtext "Up" (name "") (pos 150 100 ltcorner) (rotate 90) (justify left top))
+(tbtext "Down" (name "") (pos 160 100 ltcorner) (rotate 180) (font (size 2 4)))
+(tbtext "Left" (name "") (pos 170 100 ltcorner) (rotate 270) (font (size 4 2) (linewidth 0.6)))
+(tbtext "A9" (name "") (pos 20 90 ltcorner) (repeat 7) (incrx 25) (incrlabel 3))
+(tbtext "Zz" (name "") (pos 20 100 ltcorner) (repeat 4) (incrx 25) (incrlabel 1))
+(tbtext "R${#}-${##} ${SHEETPATH} ${FILENAME} ${PAPER} ${TITLE} ${REVISION} ${COMMENT7} ${COMMENT8} ${COMMENT9} ${DS_TEST} ${NOPE}" (name "") (pos 20 110 ltcorner))
+(tbtext "~{over} x^{sup} y_{sub} \n done" (name "") (pos 20 120 ltcorner) (font (size 2.5 2.5) italic))
+(tbtext "First page only ${#}" (name "") (pos 20 130 ltcorner) (option page1only))
+(tbtext "Not on page 1 ${#}" (name "") (pos 20 135 ltcorner) (option notonpage1))
+(tbtext "Corner text" (name "") (pos 5 5 rbcorner) (justify right bottom))
+(tbtext "Margin edge" (name "") (pos 0 0 lbcorner) (justify left bottom) (font (size 1 1) bold))
+(polygon (name "") (pos 40 150 ltcorner) (rotate 45) (linewidth 0.3) (repeat 5) (incrx 20) (incry 5)
+  (pts (xy 0 0) (xy 10 0) (xy 10 5.5) (xy 5 5.5) (xy 5 10.25) (xy 0 10.25) (xy 0 0))
+  (pts (xy 2 2) (xy 3 2) (xy 3 3)))
+)
+"#;
+
+/// A drawing sheet with three bitmaps of a PNG from the KiCad sources, written by our own writer.
+fn bitmap_sheet() -> Option<String> {
+    let png = fs::read(PathBuf::from(env::var("KELVIN_REF").ok()?).join("kicad/resources/bitmaps_png/png/about_32.png")).ok()?;
+    let mut sheet = DrawingSheet::default();
+    for (x, y, scale, repeat) in [(60.0, 60.0, 1.0, 1), (100.0, 60.0, 2.5, 1), (150.0, 100.0, 0.7, 3)] {
+        let mut item = DsItem::new(DsItemKind::Bitmap(DsBitmap { scale, image: png.clone() }));
+        item.pos = PointCoord { pos: Xy { x, y }, anchor: CornerAnchor::LtCorner };
+        item.repeat_count = repeat;
+        item.increment = Xy { x: 30.0, y: 12.0 };
+        sheet.items.push(item);
+    }
+    Some(sheet.write())
 }
 
 fn sheet_sources() -> Vec<SheetSource> {
-    let mut sources = vec![SheetSource { label: "built-in default".into(), path: None }];
+    let mut sources = vec![SheetSource { label: "built-in default".into(), text: None }];
     let mut paths = crate::corpus(&["kicad_wks"]);
     if let Some(stock) = stock_data_dir() {
         let templates = stock.join("template");
         paths.extend(fs::read_dir(&templates).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "kicad_wks")));
     }
     paths.sort();
-    sources.extend(paths.into_iter().map(|path| SheetSource { label: format!("{}/{}", path.parent().and_then(Path::file_name).map_or_else(String::new, |d| d.to_string_lossy().into_owned()), path.file_name().expect("a file has a name").to_string_lossy()), path: Some(path) }));
+    sources.extend(paths.into_iter().map(|path| SheetSource { label: format!("{}/{}", path.parent().and_then(Path::file_name).map_or_else(String::new, |d| d.to_string_lossy().into_owned()), path.file_name().expect("a file has a name").to_string_lossy()), text: Some(fs::read_to_string(&path).expect("read drawing sheet")) }));
+    sources.push(SheetSource { label: "synthetic features".into(), text: Some(FEATURES_SHEET.into()) });
+    sources.push(SheetSource { label: "synthetic outline fonts".into(), text: Some(OUTLINE_SHEET.into()) });
+    sources.extend(bitmap_sheet().map(|text| SheetSource { label: "synthetic bitmaps".into(), text: Some(text) }));
     sources
 }
 
@@ -106,7 +168,13 @@ struct SvgPoly {
 struct SvgContent {
     polys: Vec<SvgPoly>,
     texts: Vec<String>,
-    images: usize,
+    images: Vec<[i64; 4]>,
+    outline_groups: Vec<Vec<(i64, i64)>>,
+}
+
+fn attribute<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let rest = text.split(&format!("{name}=\"")).nth(1)?;
+    rest.split('"').next()
 }
 
 fn unescape_xml(text: &str) -> String {
@@ -125,7 +193,10 @@ fn parse_svg(svg: &str, svg_units_to_iu: f64) -> SvgContent {
     };
     let (mut content, mut width, mut current, mut in_text) = (SvgContent::default(), 0_i64, None::<Vec<(i64, i64)>>, false);
     let mut polygon: Option<Vec<(i64, i64)>> = None;
+    let mut outline_style = false;
+    let mut pending_image: Option<(i64, i64)> = None;
     for line in svg.lines() {
+        outline_style |= line.contains("stroke:none");
         if let Some(rest) = line.split("stroke-width:").nth(1) {
             width = scaled(rest.split(';').next().expect("a width"));
         }
@@ -140,7 +211,12 @@ fn parse_svg(svg: &str, svg_units_to_iu: f64) -> SvgContent {
                 points.push(comma_point(body));
             }
             if ends {
-                content.polys.push(SvgPoly { points: polygon.take().expect("inside a polygon"), width });
+                let points = polygon.take().expect("inside a polygon");
+                if std::mem::take(&mut outline_style) {
+                    content.outline_groups.last_mut().expect("outline text follows a group start").extend(points);
+                } else {
+                    content.polys.push(SvgPoly { points, width });
+                }
             }
             continue;
         }
@@ -155,6 +231,7 @@ fn parse_svg(svg: &str, svg_units_to_iu: f64) -> SvgContent {
         }
         if line.contains("<g class=\"stroked-text\">") {
             in_text = true;
+            content.outline_groups.push(Vec::new());
         }
         if in_text {
             if let Some(desc) = line.split("<desc>").nth(1).and_then(|rest| rest.split("</desc>").next()) {
@@ -164,22 +241,29 @@ fn parse_svg(svg: &str, svg_units_to_iu: f64) -> SvgContent {
         if line.contains("</g>") {
             in_text = false;
         }
-        if line.starts_with("<image") {
-            content.images += 1;
+        if let Some(origin) = pending_image.filter(|_| line.contains("width=\"")) {
+            let (w, h) = (attribute(line, "width").expect("image width"), attribute(line, "height").expect("image height"));
+            content.images.push([origin.0, origin.1, scaled(w), scaled(h)]);
+            pending_image = None;
+        }
+        if let Some(rest) = line.split("<image ").nth(1) {
+            pending_image = Some((scaled(attribute(rest, "x").expect("image x")), scaled(attribute(rest, "y").expect("image y"))));
         }
     }
+    content.outline_groups.retain(|group| !group.is_empty());
     content
 }
 
 struct Expected {
     polys: Vec<SvgPoly>,
     texts: Vec<String>,
-    bitmaps: usize,
+    bitmaps: Vec<[i64; 4]>,
+    outline_groups: Vec<Vec<(i64, i64)>>,
 }
 
 fn expected(items: &[DrawItem], default_pen_width: i32) -> Expected {
     let point = |p: kelvin_engine::geom::V2| (i64::from(p.x), i64::from(p.y));
-    let mut out = Expected { polys: Vec::new(), texts: Vec::new(), bitmaps: 0 };
+    let mut out = Expected { polys: Vec::new(), texts: Vec::new(), bitmaps: Vec::new(), outline_groups: Vec::new() };
     for item in items {
         match item {
             DrawItem::Line(line) => out.polys.push(SvgPoly { points: vec![point(line.start), point(line.end)], width: i64::from(line.pen_width.max(default_pen_width)) }),
@@ -202,13 +286,27 @@ fn expected(items: &[DrawItem], default_pen_width: i32) -> Expected {
                 } else if !shown.is_empty() {
                     out.texts.push(shown);
                 }
-                for glyph in text.plot_glyphs(default_pen_width) {
+                let glyphs = text.plot_glyphs(default_pen_width);
+                let outline: Vec<(i64, i64)> = glyphs
+                    .iter()
+                    .filter_map(|glyph| if let kelvin_engine::font::Glyph::Outline(outline) = glyph { Some(outline) } else { None })
+                    .flat_map(|outline| outline.polygons.iter().flat_map(|polygon| polygon.outline.iter().chain(polygon.holes.iter().flatten())))
+                    .map(|p| point(*p))
+                    .collect();
+                if !outline.is_empty() {
+                    out.outline_groups.push(outline);
+                }
+                for glyph in glyphs {
                     for segment in glyph.stroke_segments() {
                         out.polys.push(SvgPoly { points: vec![point(segment.start), point(segment.end)], width });
                     }
                 }
             }
-            DrawItem::Bitmap(_) => out.bitmaps += 1,
+            DrawItem::Bitmap(bitmap) => {
+                let (width, height) = (bitmap.scaling_factor * f64::from(bitmap.pixel_width), bitmap.scaling_factor * f64::from(bitmap.pixel_height));
+                let origin = (f64::from(bitmap.position.x) - width / 2.0, f64::from(bitmap.position.y) - height / 2.0);
+                out.bitmaps.push([origin.0 as i64, origin.1 as i64, width.round() as i64, height.round() as i64]);
+            }
         }
     }
     out
@@ -222,13 +320,33 @@ struct Tally {
     max_coordinate_difference: i64,
     max_width_difference: i64,
     texts: usize,
+    bitmaps: usize,
+    outline_groups: usize,
+    max_outline_extent_difference: i64,
     failures: Vec<String>,
+}
+
+const OUTLINE_EXTENT_TOLERANCE: i64 = 300;
+
+fn extent(points: &[(i64, i64)]) -> [i64; 4] {
+    let xs = points.iter().map(|p| p.0);
+    let ys = points.iter().map(|p| p.1);
+    [xs.clone().min().unwrap_or(0), ys.clone().min().unwrap_or(0), xs.max().unwrap_or(0), ys.max().unwrap_or(0)]
 }
 
 fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: bool, tolerance: i64, tally: &mut Tally) {
     tally.pages += 1;
-    if ours.bitmaps != theirs.images {
-        tally.failures.push(format!("{label}: {} bitmaps, KiCad {} images", ours.bitmaps, theirs.images));
+    if ours.bitmaps.len() != theirs.images.len() {
+        tally.failures.push(format!("{label}: {} bitmaps, KiCad {} images", ours.bitmaps.len(), theirs.images.len()));
+    } else {
+        for (index, (a, b)) in ours.bitmaps.iter().zip(&theirs.images).enumerate() {
+            let difference = a.iter().zip(b).map(|(p, q)| (p - q).abs()).max().unwrap_or(0);
+            tally.bitmaps += 1;
+            tally.max_coordinate_difference = tally.max_coordinate_difference.max(difference);
+            if difference > tolerance {
+                tally.failures.push(format!("{label}: bitmap {index}: ours {a:?}, KiCad {b:?}"));
+            }
+        }
     }
     let theirs_texts = if prefix_only { &theirs.texts[..theirs.texts.len().min(ours.texts.len())] } else { &theirs.texts[..] };
     if ours.texts != theirs_texts {
@@ -236,6 +354,18 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
         tally.failures.push(format!("{label}: text strings differ at {first}: ours {:?}, KiCad {:?} ({} against {})", ours.texts.get(first), theirs_texts.get(first), ours.texts.len(), theirs_texts.len()));
     }
     tally.texts += ours.texts.len();
+    if ours.outline_groups.len() != theirs.outline_groups.len() {
+        tally.failures.push(format!("{label}: {} outline texts, KiCad {}", ours.outline_groups.len(), theirs.outline_groups.len()));
+    } else {
+        for (index, (a, b)) in ours.outline_groups.iter().zip(&theirs.outline_groups).enumerate() {
+            tally.outline_groups += 1;
+            let difference = extent(a).iter().zip(extent(b)).map(|(p, q)| (p - q).abs()).max().unwrap_or(0);
+            tally.max_outline_extent_difference = tally.max_outline_extent_difference.max(difference);
+            if difference > OUTLINE_EXTENT_TOLERANCE {
+                tally.failures.push(format!("{label}: outline text {index}: extent difference {difference}: ours {:?}, KiCad {:?}", extent(a), extent(b)));
+            }
+        }
+    }
     let count = if prefix_only { ours.polys.len().min(theirs.polys.len()) } else { ours.polys.len() };
     if ours.polys.len() != theirs.polys.len() && !(prefix_only && ours.polys.len() <= theirs.polys.len()) {
         let at = ours.polys.iter().zip(&theirs.polys).position(|(a, b)| a.points != b.points).unwrap_or(0);
@@ -289,9 +419,9 @@ fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> b
     }
     let mut command = Command::new(kicad_cli());
     command.args(["sch", "export", "svg", "--no-background-color", "-D", &format!("{}={}", TEST_VARIABLE.0, TEST_VARIABLE.1)]);
-    if let Some(path) = &source.path {
+    if let Some(text) = &source.text {
         let local = work.join("sheet.kicad_wks");
-        fs::copy(path, &local).expect("copy drawing sheet");
+        fs::write(&local, text).expect("write drawing sheet");
         command.arg("--drawing-sheet").arg(&local);
     }
     command.arg("--output").arg(&svg_dir).arg(work.join("root.kicad_sch"));
@@ -334,9 +464,9 @@ pub fn compare() -> ExitCode {
             failed = true;
             continue;
         }
-        let sheet = match &source.path {
+        let sheet = match &source.text {
             None => DrawingSheet::default_sheet(),
-            Some(path) => match DrawingSheet::parse(&fs::read_to_string(path).expect("read drawing sheet")) {
+            Some(text) => match DrawingSheet::parse(text) {
                 Ok(sheet) => sheet,
                 Err(error) => {
                     println!("{:<70} cannot parse: {error:?}", source.label);
@@ -371,6 +501,12 @@ pub fn compare() -> ExitCode {
             compare_page(&label, &expected(&items, SCHEMATIC_DEFAULT_PEN_WIDTH), &theirs, index == 0, 0, &mut tally);
         }
         println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", source.label, tally.pages, tally.items, tally.polylines, tally.max_coordinate_difference, tally.texts);
+        if tally.bitmaps > 0 {
+            println!("  bitmaps compared by position and size: {}", tally.bitmaps);
+        }
+        if tally.outline_groups > 0 {
+            println!("  outline texts compared by extent: {}, largest extent difference {} (x100 nm)", tally.outline_groups, tally.max_outline_extent_difference);
+        }
         for failure in tally.failures.iter().take(8) {
             println!("  FAIL {failure}");
         }

@@ -24,6 +24,8 @@ pub mod generator;
 pub mod group;
 pub mod image;
 pub mod item;
+pub mod item_bbox;
+pub mod item_hit;
 pub mod item_polygons;
 pub mod layer;
 pub mod legacy_settings;

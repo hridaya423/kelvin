@@ -668,7 +668,7 @@ impl Out<'_> {
             let name = quote(self.net_name(zone.net));
             self.print(&format!("(net {name})"));
         }
-        if zone.locked {
+        if zone.locked || self.group_locked.contains(&zone.uuid) {
             self.format_bool("locked", true);
         }
         let layers = board_layers.map_or(zone.layers, |enabled| zone.layers.and(enabled));

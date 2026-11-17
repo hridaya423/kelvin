@@ -188,8 +188,19 @@ impl<'a> Painter<'a> {
     /// Selects the view layer, the colour (`GetColor( item, aLayer )`), and the item's LOD for the following calls.
     pub fn on(&mut self, layer: i32, color_layer: i32, lod: f64) {
         self.gal.layer = layer;
-        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false };
+        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false, faint: false };
         self.gal.lod = lod;
+        self.gal.fade = 0.0;
+    }
+
+    /// Marks the following text of glyph height `height` as faint when it is shorter on screen than the Kelvin palette
+    /// reads, and records the zoom at which that flips.
+    pub fn fade_text(&mut self, height: i32) {
+        let height = f64::from(height.abs());
+        if height > 0.0 {
+            self.gal.paint.faint = height * self.st.pixels_per_nm < super::kelvin::READABLE_TEXT_POINTS;
+            self.gal.fade = view_scale(super::kelvin::READABLE_TEXT_POINTS / height);
+        }
     }
 
     pub fn set_fill(&mut self, fill: bool, stroke: bool) {

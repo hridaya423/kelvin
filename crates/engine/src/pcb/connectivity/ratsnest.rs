@@ -227,15 +227,15 @@ impl RnNet {
     }
 
     /// The `optimizeZoneAnchor` lambda of `RN_NET::OptimizeRNEdges`: the outline vertex of a zone that `anchor` meets nearest `pos`.
-    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList, board: &Board) -> Option<NodeRef> {
+    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList) -> Option<NodeRef> {
         let a = self.anchor(anchor, list);
         let item = a.item?;
         let mut closest_dist_sq = V2L::from(a.pos - pos).squared_euclidean_norm();
         let mut closest: Option<(V2, ItemId)> = None;
-        let net = list.items[item].net(board);
+        let net = list.items[item].net();
         for &c in list.items[item].connected_items() {
             let connected = &list.items[c];
-            if net != connected.net(board) {
+            if net != connected.net() {
                 continue;
             }
             let Some(zone) = &connected.zone else { continue };
@@ -307,12 +307,12 @@ impl RnNet {
             };
             if self.connected_items_count(source, list, board) == 0 {
                 let (pos, layers) = (self.anchor(source, list).pos, parent_layers(self, source));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list, board) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list) {
                     self.rn_edges[i].target = Some(optimized);
                 }
             } else if self.connected_items_count(target, list, board) == 0 {
                 let (pos, layers) = (self.anchor(target, list).pos, parent_layers(self, target));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list, board) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list) {
                     self.rn_edges[i].source = Some(optimized);
                 }
             } else if let Some((a, b)) = self.optimize_zone_to_zone_anchors(source, target, list) {
@@ -341,15 +341,14 @@ impl RnNet {
     }
 
     /// `RN_NET::GetEdges`: the missing connections, stably sorted by source position, weight, and visibility.
-    pub fn edges(&mut self, list: &CnList) -> &[CnEdge] {
-        let key = |net: &RnNet, e: &CnEdge| {
-            let p = net.anchor(e.source.expect("a ratsnest edge has a source"), list).pos;
+    pub fn edges(&self, list: &CnList) -> Vec<CnEdge> {
+        let key = |e: &CnEdge| {
+            let p = self.anchor(e.source.expect("a ratsnest edge has a source"), list).pos;
             (p.x, p.y, e.weight, !e.visible)
         };
-        let mut edges = std::mem::take(&mut self.rn_edges);
-        edges.sort_by(|a, b| key(self, a).cmp(&key(self, b)));
-        self.rn_edges = edges;
-        &self.rn_edges
+        let mut edges = self.rn_edges.clone();
+        edges.sort_by(|a, b| key(a).cmp(&key(b)));
+        edges
     }
 
     /// `RN_NET::NearestBicoloredPair`. `list` holds this net's anchors and `other_list` those of `other`.

@@ -108,18 +108,24 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if all_equal { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn ignored(oracle: &Value) -> bool {
+pub(crate) fn ignored(oracle: &Value) -> bool {
     oracle["ignored_checks"].as_array().is_some_and(|checks| checks.iter().any(|c| c["key"] == "unconnected_items"))
 }
 
 /// Our unconnected edges, and the anchor positions of every item in connectivity by uuid.
 fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
-    let mut data = ConnectivityData::build(board);
-    let anchors = anchors(board, &data);
+    let data = ConnectivityData::build(board);
+    let (edges, anchors) = edges_of(board, &data);
     if ignored(oracle) {
         return (Vec::new(), anchors);
     }
+    (edges, anchors)
+}
+
+/// The unconnected edges of `data` as DRC reports them, and the anchor positions of every item by uuid.
+pub(crate) fn edges_of(board: &Board, data: &ConnectivityData) -> (Vec<(Ours, Ours)>, Anchors) {
+    let anchors = anchors(board, data);
     let end = |board: &Board, item: ItemRef, anchor: V2| {
         let pos = board.item_position(item);
         Ours { pos: (pos.x as i64, pos.y as i64), uuid: board.item_uuid(item).to_string(), anchor: (anchor.x as i64, anchor.y as i64) }
@@ -146,7 +152,7 @@ pub(super) fn anchors(board: &Board, data: &ConnectivityData) -> Anchors {
     anchors
 }
 
-fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
+pub(crate) fn expected_edges(oracle: &Value) -> Vec<(Theirs, Theirs)> {
     let end = |item: &Value| {
         let nm = |v: &Value| (v.as_f64().expect("a coordinate") * 1e6).round() as i64;
         Theirs { pos: (nm(&item["pos"]["x"]), nm(&item["pos"]["y"])), uuid: item["uuid"].as_str().unwrap_or_default().to_string() }
@@ -182,12 +188,24 @@ pub(super) fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Opti
 }
 
 /// The edges that only one side has, and the number of ties. Exact matches pair first, then ties.
-fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+pub(crate) fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+    matched_differences(expected, ours, anchors, false)
+}
+
+/// `differences` where an edge may run either way: the edges that connectivity keeps between commits run in the
+/// order of its incremental updates, and KiCad's DRC loads the board afresh.
+pub(crate) fn differences_either_way(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
+    matched_differences(expected, ours, anchors, true)
+}
+
+fn matched_differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors, either_way: bool) -> (Vec<String>, usize) {
     let mut used = vec![false; ours.len()];
     let mut unmatched: Vec<&(Theirs, Theirs)> = expected.iter().collect();
     let mut ties = 0;
     let edge_match = |t: &(Theirs, Theirs), o: &(Ours, Ours)| {
-        Some(end_match(&t.0, &o.0, anchors)?.max(end_match(&t.1, &o.1, anchors)?))
+        let forward = || Some(end_match(&t.0, &o.0, anchors)?.max(end_match(&t.1, &o.1, anchors)?));
+        let backward = || Some(end_match(&t.0, &o.1, anchors)?.max(end_match(&t.1, &o.0, anchors)?));
+        if either_way { forward().into_iter().chain(backward()).min() } else { forward() }
     };
     for wanted in [Match::Exact, Match::Tie] {
         unmatched.retain(|t| match (0..ours.len()).find(|&j| !used[j] && edge_match(t, &ours[j]) == Some(wanted)) {

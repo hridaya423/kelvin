@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/oval.cpp and include/geometry/oval.h.
 
-use super::eda_angle::ANGLE_90;
+use super::eda_angle::{ANGLE_90, ANGLE_180};
 use super::point_types::{PT_CENTER, PT_END, PT_MID, PT_QUADRANT, TypedPoint2I};
+use super::shape_arc::ShapeArc;
+use super::shape_line_chain::ShapeLineChain;
 use super::shape_segment::ShapeSegment;
-use super::trigo::rotate_point;
+use super::trigo::{get_rotated, rotate_point};
 use super::vector2d::V2;
 
 pub const OVAL_CENTER: u32 = 1 << 0;
@@ -13,6 +15,19 @@ pub const OVAL_SIDE_MIDPOINTS: u32 = 1 << 3;
 pub const OVAL_SIDE_ENDS: u32 = 1 << 4;
 pub const OVAL_CARDINAL_EXTREMES: u32 = 1 << 5;
 pub const OVAL_ALL_KEY_POINTS: u32 = 0xFF;
+
+/// `KIGEOM::ConvertToChain( const SHAPE_SEGMENT& )`: the outline of the oval, two sides and two half circles.
+pub fn convert_to_chain(oval: &ShapeSegment) -> ShapeLineChain {
+    let seg = oval.get_seg();
+    let perp = get_rotated(seg.b - seg.a, ANGLE_90).resize(oval.width() / 2);
+    let mut chain = ShapeLineChain::new();
+    chain.append(seg.a - perp, false);
+    chain.append_arc(&ShapeArc::from_center(seg.a, seg.a - perp, ANGLE_180, 0));
+    chain.append(seg.b + perp, false);
+    chain.append_arc(&ShapeArc::from_center(seg.b, seg.b + perp, ANGLE_180, 0));
+    chain.set_closed(true);
+    chain
+}
 
 pub fn get_oval_key_points(oval: &ShapeSegment, flags: u32) -> Vec<TypedPoint2I> {
     let half_width = oval.width() / 2;

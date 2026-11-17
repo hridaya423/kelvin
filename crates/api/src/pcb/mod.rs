@@ -20,6 +20,7 @@ use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, run, status, unhandled, ApiResult};
 
+pub use commit::type_name_from_any;
 pub use items::{drawing_type, resolve_item, ItemRef};
 
 /// The requests that KiCad's board handler registers and that this port does not answer yet.

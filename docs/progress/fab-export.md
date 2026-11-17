@@ -47,7 +47,11 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 
 ## Gate numbers
 
-(filled in below as each command runs; see "Gate log")
+| Command | Cases × boards | Equal | Different | KiCad failed | Cause of differences |
+| --- | --- | --- | --- | --- | --- |
+| drill | 7 × 44 | 308 | 0 | 0 | |
+| pos | 6 × 44 | 176 | 88 | 0 | all 88 are the Gerber X3 format (`pos-gerber-*`): not ported, Kelvin exits 70 |
+| ipcd356 | 1 × 44 | 44 | 0 | 0 | |
 
 ## Remaining
 

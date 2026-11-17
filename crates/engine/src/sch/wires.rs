@@ -481,3 +481,6 @@ pub fn bus_at(items: &[SchItem], position: V2) -> bool {
         _ => false,
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -423,3 +423,6 @@ pub fn finish_segments(commit: &mut Commit, doc: DocId, lines: Vec<Line>) -> Res
     }
     Ok(ids)
 }
+
+#[cfg(test)]
+mod tests;

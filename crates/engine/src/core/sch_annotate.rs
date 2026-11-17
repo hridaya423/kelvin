@@ -42,7 +42,7 @@ const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selection: symbols, gr
 const RECURSIVE: ArgDef = ArgDef::new("recursive", ArgKind::Bool, "Include the sheets below the sheet or the selected sheets.").default("true");
 
 pub(super) const ANNOTATE: CommandDef = CommandDef {
-    name: "annotate",
+    name: "schematic.annotate",
     title: "Annotate",
     description: "Gives reference designators to the symbols in a scope, as KiCad's Annotate Schematic dialog does. \
                   Symbols keep an existing reference unless reset is true. The order, the numbering method and the first \

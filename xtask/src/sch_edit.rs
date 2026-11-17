@@ -294,7 +294,7 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             vec![call(command, json!({ "document": document, "at": point(below) }))]
         }
         8 => vec![call("wire.connect", json!({ "document": document, "from": point(below), "to": point(below) }))],
-        _ if below(2) == 0 => vec![call("annotate", json!({ "scope": "sheet", "document": document, "reset": below(2) == 0 }))],
+        _ if below(2) == 0 => vec![call("schematic.annotate", json!({ "scope": "sheet", "document": document, "reset": below(2) == 0 }))],
         _ => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
     };
     Some(calls)

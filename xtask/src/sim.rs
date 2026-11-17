@@ -11,12 +11,12 @@ use kelvin_engine::sch::netlist::spice::{
     OPTION_SAVE_ALL_VOLTAGES, OPTION_SIM_COMMAND, SpiceExporter,
 };
 use kelvin_engine::project::json;
-use kelvin_engine::sch::netlist::with_netlist;
-use kelvin_engine::sim::simulator::frame::{project_compatibility_mode, simulate};
-use kelvin_engine::sim::simulator::measure::RunExtras;
+use kelvin_engine::sch::netlist::{Netlist, with_netlist};
+use kelvin_engine::sim::simulator::frame::project_compatibility_mode;
 use kelvin_engine::sim::simulator::ngspice::{Ngspice, Session, SimResults};
 use kelvin_engine::sim::simulator::raw::Data;
-use kelvin_engine::sim::simulator::workbook::Workbook;
+use kelvin_engine::sim::simulator::type_to_name;
+use kelvin_engine::sim::simulator::workbook::{Workbook, init_workbook};
 
 const MAX_DEFAULT_REL_ERROR: f64 = 2e-2;
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -324,6 +324,37 @@ fn export_checks() -> Vec<(String, Result<(), String>)> {
 }
 
 /// The project roots of the simulation corpus: every QA SPICE netlist schematic and every simulation demo.
+/// The simulator as it opens on the project (`InitWorkbook`), with every tab run: one line per tab with its
+/// analysis, its traces with data, and its measurements.
+fn run_workbook(netlist: &Netlist, ngspice: &Ngspice) -> Result<Vec<String>, String> {
+    let (mut workbook, message) = init_workbook(netlist);
+    if workbook.tabs.is_empty() {
+        return Err(message.unwrap_or_else(|| "The schematic has no simulation command and the project has no workbook.".to_string()));
+    }
+    let mut lines = Vec::new();
+    for index in 0..workbook.tabs.len() {
+        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
+        let kept = workbook.tabs[index].plot.as_ref().map_or(0, |plot| plot.traces.len());
+        let measurements: Vec<String> = workbook.tabs[index]
+            .plot
+            .iter()
+            .flat_map(|plot| plot.measurements.iter())
+            .zip(&run.measurements)
+            .map(|((expression, format), value)| format!("{expression} [{format}] = {value}"))
+            .collect();
+        lines.push(format!(
+            "tab {} {}: {} signals, {kept} traces, {} with data{}{}",
+            index + 1,
+            type_to_name(run.simulation.sim_type, true),
+            run.simulation.signals.len(),
+            run.traces.len(),
+            if measurements.is_empty() { "" } else { "; " },
+            measurements.join("; ")
+        ));
+    }
+    Ok(lines)
+}
+
 fn workbook_files(dir: &Path, found: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     entries.sort();
@@ -338,12 +369,33 @@ fn workbook_files(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// What KiCad 10.0.8 writes after it loads an older workbook: version 7 and the `custom_cursors` count
 /// (`SaveWorkbook`); each command trimmed at its end (`loadJsonWorkbook`); the margins of a transient or DC tab
-/// with traces set by `SIM_PLOT_TAB::updateAxes`, wider for a third y axis; and the signal of a gain or phase trace
-/// written with its suffix (`TRACE::SetName`).
+/// with traces set by `SIM_PLOT_TAB::updateAxes`, wider for a third y axis; the signal of a gain or phase trace
+/// written with its suffix (`TRACE::SetName`); and the cursor formats, which load reads into the slot before
+/// cursors 1 and 2 and save writes from the slot of their number (`loadJsonWorkbook`, `SaveCursorToWorkbook`).
 fn kicad10_workbook(mut value: serde_json::Value) -> Result<serde_json::Value, String> {
     let object = value.as_object_mut().ok_or("the workbook is not an object")?;
     object.insert("version".to_string(), 7.into());
     object.entry("custom_cursors").or_insert(2.into());
+    let mut slots: Vec<serde_json::Value> = vec![serde_json::json!({ "x_format": "3~s", "y_format": "3~V" }); 3];
+    for tab in object.get("tabs").and_then(|tabs| tabs.as_array()).into_iter().flatten() {
+        for trace_js in tab.get("traces").and_then(|t| t.as_array()).into_iter().flatten() {
+            for (key, slot) in [("cursorD", 2), ("cursor1", 0), ("cursor2", 1)] {
+                if let Some(cursor) = trace_js.get(key) {
+                    slots[slot] = serde_json::json!({ "x_format": cursor["x_format"], "y_format": cursor["y_format"] });
+                }
+            }
+        }
+    }
+    for tab in object.get_mut("tabs").and_then(|tabs| tabs.as_array_mut()).into_iter().flatten() {
+        for trace_js in tab.get_mut("traces").and_then(|t| t.as_array_mut()).into_iter().flatten() {
+            for (key, slot) in [("cursor1", 1), ("cursor2", 2)] {
+                if let Some(cursor) = trace_js.get_mut(key) {
+                    cursor["x_format"] = slots[slot]["x_format"].clone();
+                    cursor["y_format"] = slots[slot]["y_format"].clone();
+                }
+            }
+        }
+    }
     for tab in object.get_mut("tabs").and_then(|tabs| tabs.as_array_mut()).into_iter().flatten() {
         for command in tab.get_mut("commands").and_then(|c| c.as_array_mut()).into_iter().flatten() {
             if let Some(text) = command.as_str() {
@@ -563,8 +615,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             let compatibility = project_compatibility_mode(netlist).setting_commands();
             let mut exporter = SpiceExporter::new(netlist, false);
             let text = exporter.write_netlist(OPTION_SIM_COMMAND);
-            let full = simulate(netlist, &ngspice, "", OPTION_DEFAULT_FLAGS, &RunExtras::default(), Some(TIMEOUT)).map(|sim| sim.signals.len());
-            Ok((text, compatibility, full))
+            Ok((text, compatibility, run_workbook(netlist, &ngspice)))
         });
         let Ok((kelvin_netlist, compatibility, full)) = kelvin else {
             different_runs += 1;
@@ -572,8 +623,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
             continue;
         };
         match full {
-            Ok(_) => simulated += 1,
-            Err(error) => frame_failed.push(format!("{name}: {}", error.0.lines().next().unwrap_or_default())),
+            Ok(lines) => {
+                simulated += 1;
+                for line in lines {
+                    println!("RUN {name}: {line}");
+                }
+            }
+            Err(error) => frame_failed.push(format!("{name}: {}", error.lines().next().unwrap_or_default())),
         }
         let expected = run_project_netlist(&ngspice, root, &kicad_netlist, compatibility.clone());
         let actual = run_project_netlist(&ngspice, root, &kelvin_netlist, compatibility);
@@ -602,8 +658,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     println!(
         "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances), \
-         {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); full simulation \
-         with default options: {simulated} ran, {} failed",
+         {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); simulator on \
+         the project's workbook: {simulated} ran every tab, {} failed",
         tally.identical,
         tally.close,
         tally.converged,

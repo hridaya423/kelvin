@@ -3,6 +3,7 @@
 // eeschema/sim/legacy_workbook.cpp.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -494,6 +495,37 @@ impl Workbook {
     }
 }
 
+/// `SIMULATOR_FRAME_UI::InitWorkbook`: the workbook that the project names (`schematic.ngspice.workbook_filename`,
+/// looked up in the project directory), else one tab with the schematic's simulation command. The message is the
+/// warning KiCad shows when the named file is missing or does not load.
+pub fn init_workbook(netlist: &Netlist) -> (Workbook, Option<String>) {
+    let mut workbook = Workbook::default();
+    let file_name = netlist
+        .loaded
+        .project
+        .as_ref()
+        .and_then(|project| project.get("schematic.ngspice.workbook_filename"))
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let mut message = None;
+    if !file_name.is_empty() {
+        let name = Path::new(&file_name).file_name().map(|name| name.to_os_string()).unwrap_or_default();
+        let path = netlist.loaded.project_dir.join(name);
+        match std::fs::read_to_string(&path) {
+            Ok(contents) => match workbook.load(&contents) {
+                Ok(()) => return (workbook, None),
+                Err(error) => return (workbook, Some(error.0)),
+            },
+            Err(_) => message = Some(format!("Workbook file '{}' not found. Loading simulation settings from schematic.", path.display())),
+        }
+    }
+    let sch_command = sch_text_sim_command(&mut SpiceExporter::new(netlist, false));
+    if !sch_command.is_empty() {
+        workbook.new_sim_tab(&sch_command).sim_options = OPTION_DEFAULT_FLAGS;
+    }
+    (workbook, message)
+}
+
 /// One tab after a run: the simulation, the data of each trace by trace id, and each measurement row as text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabRun {
@@ -513,6 +545,7 @@ impl Workbook {
         ngspice: &Ngspice,
         tab_index: usize,
         tuners: &[(String, f64)],
+        fourier: &[(String, String)],
         timeout: Option<Duration>,
     ) -> Result<TabRun, SimError> {
         let sch_command = sch_text_sim_command(&mut SpiceExporter::new(netlist, false));
@@ -522,7 +555,7 @@ impl Workbook {
             tab.last_sch_text_sim_command = sch_command;
         }
         let measurements = tab.plot.iter().flat_map(|plot| plot.measurements.iter().map(|(text, _)| text.clone())).collect();
-        let extras = RunExtras { user_defined_signals: self.user_defined_signals.clone(), measurements, tuners: tuners.to_vec(), fourier: Vec::new() };
+        let extras = RunExtras { user_defined_signals: self.user_defined_signals.clone(), measurements, tuners: tuners.to_vec(), fourier: fourier.to_vec() };
         let simulation = simulate(netlist, ngspice, &tab.sim_command, tab.sim_options, &extras, timeout)?;
         let sim_type = tab.sim_type();
         let mut traces = BTreeMap::new();

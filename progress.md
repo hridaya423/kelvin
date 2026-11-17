@@ -34,10 +34,10 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 05:20 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State at 05:21 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
 
-- Alive: plot, sch-scene, engine-core, connectivity, pcb-scene, fab-export, router-placers.
-- Dead from memory exhaustion, to resume: sch-connectivity (`netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2; work is in its worktree, part of it uncommitted).
+- Alive: plot, engine-core, connectivity, pcb-scene, fab-export, router-placers.
+- Dead from memory exhaustion, to resume: sch-connectivity (`netlist-compare kicadsexpr`: equal 191, different 48, KiCad failed 2; work is in its worktree, part of it uncommitted), sch-scene (died at 05:20; head `fe48c35`, four files uncommitted in its worktree).
 - Cancelled to make room, to resume: properties, router-tuning.
 
 ## Known gaps

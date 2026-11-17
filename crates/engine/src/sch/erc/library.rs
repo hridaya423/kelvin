@@ -107,8 +107,7 @@ impl Erc<'_, '_> {
                                     unescape_string(lib_name)
                                 )),
                                 Some(lib_symbol) if check_mismatch => {
-                                    let mut flattened = mismatch::flatten(lib, lib_symbol);
-                                    flattened.lib_id.lib_nickname = row.nickname.clone();
+                                    let flattened = mismatch::flatten(lib, lib_symbol);
                                     let duplicates = !in_schematic.duplicate_pin_numbers_are_jumpers
                                         && mismatch::has_duplicate_pins(in_schematic);
                                     (!duplicates && !mismatch::matches(&flattened, in_schematic)).then(|| {

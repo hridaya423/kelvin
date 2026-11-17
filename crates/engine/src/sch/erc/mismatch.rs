@@ -119,9 +119,6 @@ fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option<&'s Field>
 
 /// `aFlattened.Compare( aSchematic, EQUALITY | ERC ) == 0`.
 pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
-    if flattened.name != schematic.name || flattened.lib_id != schematic.lib_id || schematic.is_derived {
-        return false;
-    }
     if flattened.power != schematic.power || flattened.unit_count != schematic.unit_count {
         return false;
     }

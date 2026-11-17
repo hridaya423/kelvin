@@ -118,6 +118,15 @@ pub const SETTINGS_SET: CommandDef = CommandDef {
     run: settings_set,
 };
 
+pub const APPEND: CommandDef = CommandDef {
+    name: "ds_sheet.append",
+    title: "Append drawing sheet file",
+    description: "Appends the items of a drawing sheet file to the open drawing sheet. The setup entries that the file names \n                  replace the ones of the open sheet.",
+    args: &[ArgDef::new("file", ArgKind::Text, "The path of the .kicad_wks file.").required()],
+    kicad_actions: &["plEditor.InteractiveEdit.appendWorksheet"],
+    run: append,
+};
+
 pub const SETTINGS_RESET: CommandDef = CommandDef {
     name: "ds_settings.reset",
     title: "Set drawing sheet defaults",
@@ -318,6 +327,14 @@ fn point_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn settings_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     require_open(commit)?;
     commit.edit_drawing_sheet(|state| properties::set_setting(&mut state.sheet, args.text("property"), args.json("value")))
+}
+
+fn append(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    require_open(commit)?;
+    let file = args.text("file");
+    let bytes = std::fs::read(file).map_err(|error| CommandError::argument("file", format!("{file}: {error}")))?;
+    let text = String::from_utf8_lossy(&bytes);
+    commit.edit_drawing_sheet(|state| state.sheet.append(&text).map_err(|error| CommandError::argument("file", format!("{file}: {error}"))))
 }
 
 fn settings_reset(commit: &mut Commit, _: &Args) -> Result<(), CommandError> {

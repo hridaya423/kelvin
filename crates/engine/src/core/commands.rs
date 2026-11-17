@@ -129,6 +129,7 @@ pub static COMMANDS: &[CommandDef] = &[
     drawing_sheet::SETTINGS_SET,
     drawing_sheet::SETTINGS_RESET,
     drawing_sheet::PREVIEW_SET,
+    drawing_sheet::APPEND,
     pcb_edit::ITEM_ROTATE,
     pcb_edit::ITEM_FLIP,
     pcb_edit::ITEM_MIRROR,

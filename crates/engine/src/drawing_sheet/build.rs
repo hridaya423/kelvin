@@ -36,6 +36,8 @@ pub struct SheetContext {
     pub clock: Clock,
     /// The value of `GetBaseVersion()`. `${KICAD_VERSION}` stays unresolved when this is `None`.
     pub kicad_version: Option<String>,
+    /// `DS_DATA_MODEL::m_EditMode`: texts show as written, with their tokens unexpanded.
+    pub edit_mode: bool,
     pub flags: ExpandFlags,
 }
 
@@ -58,6 +60,7 @@ impl SheetContext {
             clock: Clock::default(),
             kicad_version: None,
             flags: ExpandFlags::default(),
+            edit_mode: false,
         }
     }
 
@@ -379,7 +382,8 @@ impl Builder<'_> {
     fn text(&self, item_index: usize, item: &DsItem, text: &DsText, out: &mut Vec<DrawItem>) {
         let line_width = if item.line_width != 0.0 { item.line_width } else { self.sheet.default_text_thickness };
         let mut pen_width = self.units(line_width);
-        let (mut full_text, multilines) = replace_anti_slash_sequence(&self.text.build_full_text(&text.text_base));
+        let (mut full_text, multilines) =
+            if self.context.edit_mode { (text.text_base.clone(), false) } else { replace_anti_slash_sequence(&self.text.build_full_text(&text.text_base)) };
         if pen_width == 0 {
             pen_width = self.context.default_pen_width;
         }

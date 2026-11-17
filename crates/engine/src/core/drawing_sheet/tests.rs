@@ -201,3 +201,35 @@ fn every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back
         }
     }
 }
+
+#[test]
+fn appending_a_file_adds_its_items_and_undo_removes_them() {
+    let mut engine = engine("append");
+    let before = rendered(&engine);
+    let count = engine.design().drawing_sheet().state.sheet.items.len();
+    let source = scratch("append-source", DEFAULT_DRAWING_SHEET);
+    apply(&mut engine, "ds_sheet.append", json!({ "file": source.to_string_lossy() }));
+    assert_eq!(engine.design().drawing_sheet().state.sheet.items.len(), count * 2);
+    engine.undo().unwrap();
+    assert_eq!(rendered(&engine), before);
+    assert!(matches!(error_of(&mut engine, "ds_sheet.append", json!({ "file": "D:/kelvin/tmp/no-such-sheet.kicad_wks" })), CommandError::Argument { .. }));
+}
+
+#[test]
+fn the_edit_mode_keeps_the_tokens_of_a_text() {
+    use crate::drawing_sheet::{DrawItem, SheetContext, build_draw_items};
+    let state = crate::core::design::DsState::new(DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap());
+    let mut context = SheetContext::schematic();
+    let texts = |context: &SheetContext| -> Vec<String> {
+        build_draw_items(&state.sheet, &state.page, &state.title_block, context)
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Text(text) => Some(text.text_item().shown_text),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(!texts(&context).iter().any(|text| text.contains("${TITLE}")));
+    context.edit_mode = true;
+    assert!(texts(&context).iter().any(|text| text.contains("${TITLE}")));
+}

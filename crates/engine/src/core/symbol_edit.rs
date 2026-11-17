@@ -7,7 +7,7 @@ mod draw;
 mod edit;
 mod items;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 

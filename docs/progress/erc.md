@@ -51,6 +51,11 @@ Branch `t3/erc-export-compare-gate`. Build directory `D:/kelvin/target-erc`. Eve
 
 ## Gate numbers
 
+- Gate 6 (drawing sheet, sheet-pin bus check, escaped variables; before the environment fix of field variables): equal 336, different 86, kelvin failed 0, oracle unreadable 0, no oracle 2. Per type, only these differ in count (kicad / kelvin): `lib_symbol_issues` 13432 / 13506, `lib_symbol_mismatch` 140 / 66 (both: the legacy `.lib`), `net_not_bus_member` 1355 / 1354 (pointer order), `pin_not_connected` 1536 / 1585 (R-tree skip), `unresolved_variable` 14 / 15 (`generic_opamp_bip`, fixed after the run: `erc-compare generic_models` equal 1). The other 86 files differ only in which of several items a report names; see Remaining.
+- Byte comparison of `kelvin sch erc` and `kicad-cli sch erc` (`--severity-all`, both formats), with the date and version lines removed: 12 of 12 files equal (`pic_programmer`, `ecc83-pp`, `interf_u`, `issue24220`, `generic_opamp_bip`, `complex_hierarchy`, each as JSON and as report). The console messages and the exit codes are equal too, including exit 5 with `--exit-code-violations`, the default report format, and exit 3 with `Failed to load schematic` on `issue24543`. `KICAD_CLI` must be set for Kelvin, as for the gate: Kelvin finds the stock library folders through it.
+- ERC tests (`cargo test -p kelvin-engine --lib sch::erc`, `KELVIN_REF=D:/kelvin/ref`): 27 passed.
+- Gate 5: equal 332, different 90.
+
 - Gate 4 (library-copy comparison before the ERC-flag fix, lexicographic point maps, label text): equal 325, different 97, kelvin failed 0, oracle unreadable 0, no oracle 2. Release run 7 minutes.
 - Gate 3: equal 276, different 146.
 

@@ -4,6 +4,7 @@
 use crate::geom::V2;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_180, ANGLE_270};
 use crate::geom::util::ki_round;
+use crate::kiid::Kiid;
 use crate::plot::{FillT, Plotter};
 use crate::sch::common::EdaText;
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
@@ -386,14 +387,15 @@ fn label_field_name(name: &str) -> &str {
 
 /// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape. `child_page` is the page
 /// number of the pin's sheet.
-pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
+pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, sheet: Kiid, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
     set_label_pen_width(plotter, &pin.text, ctx);
     if background {
         return;
     }
     let mut shown = crate::font::strings::unescape_string(&pin.text.text);
     if shown.contains("${") || shown.contains("@{") {
-        let resolver = |token: &mut String| -> bool { ctx.resolve_sheet_token(token, 1) };
+        let sheet_ctx = ctx.child_sheet_index(sheet).map(|index| ctx.with_sheet(index));
+        let resolver = |token: &mut String| -> bool { sheet_ctx.as_ref().unwrap_or(ctx).resolve_sheet_token(token, 1) };
         shown = ctx.resolve_text(&shown, &resolver, 0);
     }
     let shown = crate::font::strings::restore_escaped_markers(&shown);

@@ -1,14 +1,16 @@
-use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, col, text};
+mod shell;
+mod theme;
 
-#[derive(Default)]
-struct State;
-
-fn view(_: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    col().w_full().h_full().center().fill(t.bg).child(text("Kelvin").font(type_::TITLE).color(t.text))
-}
+use rune::AppSpec;
 
 fn main() {
-    rune::run(AppSpec::<State>::new("Kelvin", (1280.0, 800.0), State::default, view));
+    rune::run(AppSpec {
+        min_size: Some((960.0, 640.0)),
+        scenes: shell::SCENES,
+        fonts: theme::text::FONTS,
+        families: theme::text::FAMILIES,
+        poll: Some(shell::poll),
+        on_key: Some(shell::on_key),
+        ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
+    });
 }

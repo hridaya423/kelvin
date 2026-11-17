@@ -2,8 +2,12 @@
 
 use crate::geom::V2;
 
-use super::pns_item::ItemRef;
+use super::pns_item::{ItemId, ItemRef, ANY_T};
+use super::pns_itemset::ItemSet;
+use super::pns_line::Line;
 use super::pns_meander::{MeanderSettings, MeanderShape, MeanderType, MeanderedLine};
+use super::pns_node::{Constraint, ConstraintType, NodeId, World};
+use super::pns_solid::Solid;
 
 const LENGTH_TARGET_TOLERANCE: i32 = 20;
 
@@ -24,11 +28,109 @@ pub trait MeanderPlacerBase {
     fn check_fit(&self, _result: &MeanderedLine, _shape: &MeanderShape) -> bool {
         false
     }
+}
 
-    fn amplitude_step(&mut self, sign: i32) {
-        let mut settings = self.meander_settings().clone();
-        settings.max_amplitude = (settings.max_amplitude + sign * settings.step).max(settings.min_amplitude);
-        self.update_settings(&settings);
+pub fn amplitude_step(settings: &mut MeanderSettings, sign: i32) {
+    let a = settings.max_amplitude + sign * settings.step;
+    settings.max_amplitude = a.max(settings.min_amplitude);
+}
+
+pub fn spacing_step(settings: &mut MeanderSettings, current_width: i32, clearance: i32, sign: i32) {
+    let s = settings.spacing + sign * settings.step;
+    settings.spacing = s.max(current_width + clearance);
+}
+
+pub fn clearance(world: &World<'_>, item_to_check: ItemRef<'_>, current_layer: i32, current_width: i32) -> i32 {
+    let mut constraint = Constraint::default();
+    let resolver = world.get_rule_resolver().expect("meander placer needs a rule resolver");
+    resolver.query_constraint(ConstraintType::Clearance, Some(item_to_check), None, current_layer, &mut constraint);
+
+    if !constraint.value.has_min() {
+        return current_width;
+    }
+    constraint.value.min()
+}
+
+fn solid(world: &World<'_>, pad: Option<ItemId>) -> Option<&Solid> {
+    pad.and_then(|id| world.item(id).as_solid())
+}
+
+pub fn line_length(world: &World<'_>, line: &ItemSet, start_pad: Option<ItemId>, end_pad: Option<ItemId>, net_class: Option<&str>) -> i64 {
+    if line.empty() {
+        return 0;
+    }
+    let iface = world.iface().expect("meander placer needs a router interface");
+    iface.calculate_routed_path_length(world, line, solid(world, start_pad), solid(world, end_pad), net_class)
+}
+
+pub fn line_delay(world: &World<'_>, line: &ItemSet, start_pad: Option<ItemId>, end_pad: Option<ItemId>, net_class: Option<&str>) -> i64 {
+    if line.empty() {
+        return 0;
+    }
+    let iface = world.iface().expect("meander placer needs a router interface");
+    iface.calculate_routed_path_delay(world, line, solid(world, start_pad), solid(world, end_pad), net_class)
+}
+
+pub fn pad_to_die(world: &World<'_>, pads: [Option<ItemId>; 2]) -> (i32, i64) {
+    let mut length = 0;
+    let mut delay = 0;
+    for pad in pads.into_iter().flatten() {
+        let solid = world.item(pad).as_solid().expect("a terminal pad is a solid");
+        length += solid.pad_to_die;
+        delay += solid.pad_to_die_delay as i64;
+    }
+    (length, delay)
+}
+
+pub enum FitLines<'a> {
+    Single(&'a Line),
+    Pair(&'a Line, &'a Line),
+}
+
+pub struct MeanderFit<'a, 'r> {
+    pub world: &'a World<'r>,
+    pub node: NodeId,
+    pub settings: &'a mut MeanderSettings,
+    pub clearance: i32,
+    pub lines: FitLines<'a>,
+}
+
+impl MeanderPlacerBase for MeanderFit<'_, '_> {
+    fn meander_settings(&self) -> &MeanderSettings {
+        self.settings
+    }
+
+    fn update_settings(&mut self, settings: &MeanderSettings) {
+        *self.settings = settings.clone();
+    }
+
+    fn clearance(&self) -> i32 {
+        self.clearance
+    }
+
+    fn check_fit(&self, result: &MeanderedLine, shape: &MeanderShape) -> bool {
+        let w = shape.width();
+        let clearance = match self.lines {
+            FitLines::Single(origin) => {
+                let l = Line::from_base(origin, shape.cline(0).clone());
+                if self.world.check_colliding(self.node, ItemRef::from(&l), ANY_T).is_some() {
+                    return false;
+                }
+                w + self.settings.spacing
+            }
+            FitLines::Pair(origin_p, origin_n) => {
+                let l1 = Line::from_base(origin_p, shape.cline(0).clone());
+                let l2 = Line::from_base(origin_n, shape.cline(1).clone());
+                if self.world.check_colliding(self.node, ItemRef::from(&l1), ANY_T).is_some() {
+                    return false;
+                }
+                if self.world.check_colliding(self.node, ItemRef::from(&l2), ANY_T).is_some() {
+                    return false;
+                }
+                w + w * 3
+            }
+        };
+        result.check_self_intersections(shape, clearance)
     }
 }
 

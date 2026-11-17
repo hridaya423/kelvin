@@ -10,6 +10,7 @@ use std::{env, fs, thread};
 use kelvin_engine::sexpr::{self, FormatMode};
 
 mod cli;
+mod drawing_sheet;
 mod project;
 mod fab;
 mod sch;
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["settings"] => settings::corpus(),
+        ["drawing-sheet-compare"] => drawing_sheet::compare(),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

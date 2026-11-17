@@ -1,0 +1,269 @@
+use std::ops::Range;
+
+use bytemuck::{Pod, Zeroable};
+use kelvin_engine::geom::V2;
+
+use crate::encode::{self, GpuPrim, GpuTri};
+
+pub type Rgb = [f32; 3];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerStyle {
+    pub color: Rgb,
+    pub opacity: f32,
+    pub visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LayerId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Handle(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Emphasis {
+    #[default]
+    Normal,
+    Highlight,
+    Dim,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Corners(pub u8);
+
+impl Corners {
+    pub const TOP_LEFT: Corners = Corners(1);
+    pub const TOP_RIGHT: Corners = Corners(2);
+    pub const BOTTOM_LEFT: Corners = Corners(4);
+    pub const BOTTOM_RIGHT: Corners = Corners(8);
+    pub const ALL: Corners = Corners(15);
+}
+
+impl std::ops::BitOr for Corners {
+    type Output = Corners;
+    fn bitor(self, other: Corners) -> Corners {
+        Corners(self.0 | other.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Segment { a: V2, b: V2, width: i32 },
+    Arc { center: V2, radius: i32, start: V2, end: V2, width: i32 },
+    Circle { center: V2, radius: i32 },
+    Ring { center: V2, radius: i32, width: i32 },
+    Rect { center: V2, size: V2, rotation: f64 },
+    RoundRect { center: V2, size: V2, radius: i32, rotation: f64 },
+    Oval { center: V2, size: V2, rotation: f64 },
+    ChamferRect { center: V2, size: V2, chamfer: i32, corners: Corners, radius: i32, rotation: f64 },
+    Polygon { outline: Vec<V2>, holes: Vec<Vec<V2>> },
+    Polyline { points: Vec<V2>, width: i32 },
+}
+
+pub struct Scene {
+    pub background: Rgb,
+    pub dim_normal: bool,
+    pub(crate) layers: Vec<Layer>,
+    slots: Vec<Slot>,
+    free_slots: Vec<u32>,
+    pub(crate) emphasis: Pool<u32>,
+    scratch_prims: Vec<GpuPrim>,
+    scratch_tris: Vec<GpuTri>,
+}
+
+pub(crate) struct Layer {
+    pub(crate) style: LayerStyle,
+    pub(crate) prims: Pool<GpuPrim>,
+    pub(crate) tris: Pool<GpuTri>,
+}
+
+#[derive(Clone)]
+struct Slot {
+    layer: u32,
+    prims: Range<u32>,
+    tris: Range<u32>,
+}
+
+impl Scene {
+    pub fn new(background: Rgb) -> Scene {
+        Scene {
+            background,
+            dim_normal: false,
+            layers: Vec::new(),
+            slots: Vec::new(),
+            free_slots: Vec::new(),
+            emphasis: Pool::default(),
+            scratch_prims: Vec::new(),
+            scratch_tris: Vec::new(),
+        }
+    }
+
+    pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default() });
+        LayerId(self.layers.len() as u32 - 1)
+    }
+
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
+    pub fn layer_style(&self, layer: LayerId) -> LayerStyle {
+        self.layers[layer.0 as usize].style
+    }
+
+    pub fn set_layer_style(&mut self, layer: LayerId, style: LayerStyle) {
+        self.layers[layer.0 as usize].style = style;
+    }
+
+    pub fn primitive_count(&self) -> usize {
+        self.layers.iter().map(|l| l.prims.live + l.tris.live).sum()
+    }
+
+    pub fn insert(&mut self, layer: LayerId, shape: &Shape) -> Handle {
+        let id = match self.free_slots.pop() {
+            Some(id) => id,
+            None => {
+                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0 });
+                let id = self.slots.len() as u32 - 1;
+                if id % 4 == 0 {
+                    self.emphasis.alloc(&[0]);
+                }
+                id
+            }
+        };
+        self.encode(shape, id);
+        let target = &mut self.layers[layer.0 as usize];
+        let prims = target.prims.alloc(&self.scratch_prims);
+        let tris = target.tris.alloc(&self.scratch_tris);
+        self.slots[id as usize] = Slot { layer: layer.0, prims, tris };
+        self.write_emphasis(id, Emphasis::Normal);
+        Handle(id)
+    }
+
+    pub fn replace(&mut self, handle: Handle, shape: &Shape) {
+        self.encode(shape, handle.0);
+        let slot = self.slots[handle.0 as usize].clone();
+        let target = &mut self.layers[slot.layer as usize];
+        let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
+        let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
+        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris };
+    }
+
+    pub fn remove(&mut self, handle: Handle) {
+        let slot = self.slots[handle.0 as usize].clone();
+        let target = &mut self.layers[slot.layer as usize];
+        target.prims.release(slot.prims);
+        target.tris.release(slot.tris);
+        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
+        self.write_emphasis(handle.0, Emphasis::Normal);
+        self.free_slots.push(handle.0);
+    }
+
+    pub fn set_emphasis(&mut self, handle: Handle, emphasis: Emphasis) {
+        self.write_emphasis(handle.0, emphasis);
+    }
+
+    fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
+        let code = match emphasis {
+            Emphasis::Normal => 0,
+            Emphasis::Highlight => 1,
+            Emphasis::Dim => 2,
+        };
+        let word = id / 4;
+        let shift = (id % 4) * 8;
+        let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
+        self.emphasis.write(word, value);
+    }
+
+    fn encode(&mut self, shape: &Shape, id: u32) {
+        self.scratch_prims.clear();
+        self.scratch_tris.clear();
+        encode::encode(shape, id, &mut self.scratch_prims, &mut self.scratch_tris);
+    }
+}
+
+pub(crate) struct Pool<T> {
+    pub(crate) items: Vec<T>,
+    pub(crate) dirty: Vec<Range<u32>>,
+    pub(crate) live: usize,
+    free: Vec<Range<u32>>,
+}
+
+impl<T> Default for Pool<T> {
+    fn default() -> Pool<T> {
+        Pool { items: Vec::new(), dirty: Vec::new(), live: 0, free: Vec::new() }
+    }
+}
+
+impl<T: Pod + Zeroable> Pool<T> {
+    fn alloc(&mut self, items: &[T]) -> Range<u32> {
+        if items.is_empty() {
+            return 0..0;
+        }
+        let n = items.len() as u32;
+        let start = match self.free.iter().position(|r| r.end - r.start >= n) {
+            Some(i) => {
+                let r = self.free.swap_remove(i);
+                if r.end - r.start > n {
+                    self.free.push(r.start + n..r.end);
+                }
+                r.start
+            }
+            None => {
+                let start = self.items.len() as u32;
+                self.items.resize(self.items.len() + items.len(), T::zeroed());
+                start
+            }
+        };
+        let range = start..start + n;
+        self.items[range.start as usize..range.end as usize].copy_from_slice(items);
+        self.mark(range.clone());
+        self.live += items.len();
+        range
+    }
+
+    fn release(&mut self, range: Range<u32>) {
+        if range.is_empty() {
+            return;
+        }
+        self.live -= (range.end - range.start) as usize;
+        self.items[range.start as usize..range.end as usize].fill(T::zeroed());
+        self.mark(range.clone());
+        self.free.push(range);
+    }
+
+    fn rewrite(&mut self, range: Range<u32>, items: &[T]) -> Range<u32> {
+        if (range.end - range.start) as usize == items.len() {
+            self.items[range.start as usize..range.end as usize].copy_from_slice(items);
+            self.mark(range.clone());
+            return range;
+        }
+        self.release(range);
+        self.alloc(items)
+    }
+
+    fn write(&mut self, index: u32, item: T) {
+        self.items[index as usize] = item;
+        self.mark(index..index + 1);
+    }
+
+    fn mark(&mut self, range: Range<u32>) {
+        match self.dirty.last_mut() {
+            Some(last) if last.end == range.start => last.end = range.end,
+            _ => self.dirty.push(range),
+        }
+    }
+
+    pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
+        let mut dirty = std::mem::take(&mut self.dirty);
+        dirty.sort_by_key(|r| r.start);
+        let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
+        for r in dirty {
+            match merged.last_mut() {
+                Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
+                _ => merged.push(r),
+            }
+        }
+        merged
+    }
+}

@@ -1,0 +1,236 @@
+use std::collections::HashSet;
+
+use bytemuck::{Pod, Zeroable};
+use kelvin_engine::geom::V2;
+
+use crate::scene::{Corners, Shape};
+
+pub(crate) const KIND_SEGMENT: u32 = 1;
+pub(crate) const KIND_EDGE: u32 = 2;
+pub(crate) const KIND_ARC: u32 = 3;
+pub(crate) const KIND_DISC: u32 = 4;
+pub(crate) const KIND_RECT: u32 = 5;
+pub(crate) const CORNERS_SHIFT: u32 = 8;
+pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
+pub(crate) const ARC_WIDE: u32 = 1 << 13;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub(crate) struct GpuPrim {
+    pub p0: [i32; 2],
+    pub p1: [i32; 2],
+    pub p2: [i32; 2],
+    pub i0: i32,
+    pub i1: i32,
+    pub f0: f32,
+    pub f1: f32,
+    pub kind: u32,
+    pub shape: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub(crate) struct GpuTri {
+    pub v: [[i32; 2]; 3],
+    pub edges: u32,
+    pub shape: u32,
+}
+
+pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mut Vec<GpuTri>) {
+    match *shape {
+        Shape::Segment { a, b, width } => prims.push(segment(a, b, width, id)),
+        Shape::Arc { center, radius, start, end, width } => {
+            let s = (i64::from(start.x - center.x), i64::from(start.y - center.y));
+            let e = (i64::from(end.x - center.x), i64::from(end.y - center.y));
+            let cross = s.0 * e.1 - s.1 * e.0;
+            let dot = s.0 * e.0 + s.1 * e.1;
+            let wide = cross < 0 || (cross == 0 && dot > 0);
+            prims.push(GpuPrim {
+                p0: [start.x, start.y],
+                p1: [end.x, end.y],
+                p2: [center.x, center.y],
+                i0: width,
+                i1: radius,
+                kind: KIND_ARC | if wide { ARC_WIDE } else { 0 },
+                shape: id,
+                ..GpuPrim::default()
+            });
+        }
+        Shape::Circle { center, radius } => prims.push(disc(center, radius, 0, id)),
+        Shape::Ring { center, radius, width } => {
+            prims.push(disc(center, radius + width / 2, (radius - width / 2).max(0), id))
+        }
+        Shape::Rect { center, size, rotation } => prims.push(rect(center, size, 0, 0, Corners(0), rotation, id)),
+        Shape::RoundRect { center, size, radius, rotation } => {
+            prims.push(rect(center, size, radius, 0, Corners(0), rotation, id))
+        }
+        Shape::Oval { center, size, rotation } => {
+            prims.push(rect(center, size, size.x.min(size.y) / 2, 0, Corners(0), rotation, id))
+        }
+        Shape::ChamferRect { center, size, chamfer, corners, radius, rotation } => {
+            prims.push(rect(center, size, radius, chamfer, corners, rotation, id))
+        }
+        Shape::Polygon { ref outline, ref holes } => polygon(outline, holes, id, prims, tris),
+        Shape::Polyline { ref points, width } => {
+            prims.extend(points.windows(2).map(|p| segment(p[0], p[1], width, id)));
+        }
+    }
+}
+
+fn segment(a: V2, b: V2, width: i32, id: u32) -> GpuPrim {
+    GpuPrim { p0: [a.x, a.y], p1: [b.x, b.y], i0: width, kind: KIND_SEGMENT, shape: id, ..GpuPrim::default() }
+}
+
+fn disc(center: V2, outer: i32, inner: i32, id: u32) -> GpuPrim {
+    GpuPrim { p0: [center.x, center.y], i0: outer, i1: inner, kind: KIND_DISC, shape: id, ..GpuPrim::default() }
+}
+
+fn rect(center: V2, size: V2, radius: i32, chamfer: i32, corners: Corners, rotation: f64, id: u32) -> GpuPrim {
+    let half = [size.x / 2, size.y / 2];
+    let quarter = rotation / std::f64::consts::FRAC_PI_2;
+    let (cos, sin, aligned) = if (quarter - quarter.round()).abs() < 1e-12 {
+        let (c, s) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][quarter.round().rem_euclid(4.0) as usize];
+        (c, s, AXIS_ALIGNED)
+    } else {
+        (rotation.cos() as f32, rotation.sin() as f32, 0)
+    };
+    GpuPrim {
+        p0: [center.x, center.y],
+        p1: half,
+        i0: radius.clamp(0, half[0].min(half[1])),
+        i1: chamfer.clamp(0, half[0].min(half[1])),
+        f0: cos,
+        f1: sin,
+        kind: KIND_RECT | aligned | (u32::from(corners.0 & 15) << CORNERS_SHIFT),
+        shape: id,
+        ..GpuPrim::default()
+    }
+}
+
+fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>, tris: &mut Vec<GpuTri>) {
+    let mut rings: Vec<Vec<V2>> = Vec::with_capacity(1 + holes.len());
+    for (i, ring) in std::iter::once(outline).chain(holes.iter().map(Vec::as_slice)).enumerate() {
+        let mut ring = simplify(ring);
+        if ring.len() < 3 {
+            if i == 0 {
+                return;
+            }
+            continue;
+        }
+        if (signed_area(&ring) > 0) != (i == 0) {
+            ring.reverse();
+        }
+        rings.push(ring);
+    }
+    let directed: HashSet<(V2, V2)> = rings.iter().flat_map(|r| ring_edges(r)).collect();
+    let slit = |a: V2, b: V2| directed.contains(&(a, b)) && directed.contains(&(b, a));
+
+    let mut points: Vec<[f64; 2]> = Vec::new();
+    let mut starts: Vec<u32> = Vec::new();
+    let mut ring_of: Vec<(u32, u32)> = Vec::new();
+    for ring in &rings {
+        let start = points.len() as u32;
+        if start > 0 {
+            starts.push(start);
+        }
+        points.extend(ring.iter().map(|p| [f64::from(p.x), f64::from(p.y)]));
+        ring_of.extend(std::iter::repeat_n((start, ring.len() as u32), ring.len()));
+        for (a, b) in ring_edges(ring) {
+            if !slit(a, b) {
+                prims.push(GpuPrim { p0: [a.x, a.y], p1: [b.x, b.y], kind: KIND_EDGE, shape: id, ..GpuPrim::default() });
+            }
+        }
+    }
+    let flat: Vec<V2> = rings.concat();
+    let mut indices: Vec<u32> = Vec::new();
+    earcut::Earcut::new().earcut(points, &starts, &mut indices);
+    let on_ring = |i: u32, j: u32| {
+        let (start, len) = ring_of[i as usize];
+        let next = |k: u32| start + (k - start + 1) % len;
+        ring_of[j as usize].0 == start && (next(i) == j || next(j) == i)
+    };
+    for t in indices.chunks_exact(3) {
+        let mut edges = 0;
+        for k in 0..3 {
+            let (i, j) = (t[k], t[(k + 1) % 3]);
+            let (a, b) = (flat[i as usize], flat[j as usize]);
+            if on_ring(i, j) && !slit(a, b) {
+                edges |= 1 << k;
+            }
+        }
+        let v = |k: usize| [flat[t[k] as usize].x, flat[t[k] as usize].y];
+        tris.push(GpuTri { v: [v(0), v(1), v(2)], edges, shape: id });
+    }
+}
+
+fn ring_edges(ring: &[V2]) -> impl Iterator<Item = (V2, V2)> + '_ {
+    ring.iter().copied().zip(ring.iter().copied().cycle().skip(1))
+}
+
+fn simplify(ring: &[V2]) -> Vec<V2> {
+    let mut out: Vec<V2> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if out.last() != Some(&p) {
+            out.push(p);
+        }
+    }
+    while out.len() > 1 && out.first() == out.last() {
+        out.pop();
+    }
+    let mut changed = true;
+    while changed && out.len() >= 3 {
+        changed = false;
+        let mut i = 0;
+        while i < out.len() && out.len() >= 3 {
+            let n = out.len();
+            let (a, b, c) = (out[(i + n - 1) % n], out[i], out[(i + 1) % n]);
+            if collinear_between(a, b, c) {
+                out.remove(i);
+                changed = true;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn collinear_between(a: V2, b: V2, c: V2) -> bool {
+    let (ab, bc) = (b - a, c - b);
+    let cross = i64::from(ab.x) * i64::from(bc.y) - i64::from(ab.y) * i64::from(bc.x);
+    let dot = i64::from(ab.x) * i64::from(bc.x) + i64::from(ab.y) * i64::from(bc.y);
+    cross == 0 && dot > 0
+}
+
+fn signed_area(ring: &[V2]) -> i128 {
+    ring_edges(ring).map(|(a, b)| i128::from(a.x) * i128::from(b.y) - i128::from(b.x) * i128::from(a.y)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded(outline: Vec<V2>) -> (Vec<GpuPrim>, Vec<GpuTri>) {
+        let (mut prims, mut tris) = (Vec::new(), Vec::new());
+        encode(&Shape::Polygon { outline, holes: vec![] }, 0, &mut prims, &mut tris);
+        (prims, tris)
+    }
+
+    #[test]
+    fn outline_edges_of_a_square_are_boundary_edges() {
+        let (prims, tris) = encoded(vec![V2::new(0, 0), V2::new(10, 0), V2::new(10, 10), V2::new(0, 10)]);
+        assert_eq!(prims.len(), 4);
+        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 4);
+    }
+
+    #[test]
+    fn a_fractured_slit_is_neither_band_nor_boundary() {
+        let outline = vec![
+            V2::new(0, 0), V2::new(30, 0), V2::new(30, 30), V2::new(0, 30), V2::new(0, 15), V2::new(10, 15),
+            V2::new(10, 20), V2::new(20, 20), V2::new(20, 10), V2::new(10, 10), V2::new(10, 15), V2::new(0, 15),
+        ];
+        let (prims, tris) = encoded(outline);
+        assert_eq!(prims.len(), 10);
+        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 10);
+    }
+}

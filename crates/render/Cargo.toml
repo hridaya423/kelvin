@@ -8,3 +8,6 @@ license.workspace = true
 kelvin-engine.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
+earcut = "0.4"
+png = "0.18"
+pollster = "1"

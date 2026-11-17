@@ -62,7 +62,7 @@ fn title_case(kind: &str) -> String {
 }
 
 impl State {
-    fn select_at(&mut self, point: [f32; 2], additive: bool, clicks: u32) {
+    pub(super) fn select_at(&mut self, point: [f32; 2], additive: bool, clicks: u32) {
         let Some(engine) = &self.engine else { return };
         if self.agents.pending.is_some() {
             return;
@@ -291,6 +291,7 @@ fn slot(index: usize) -> El {
             }
             tx.live_only();
         })
+        .on_secondary_press(|s: &mut State, p, _| super::palette::menu::open(s, [p.x, p.y]))
 }
 
 fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {

@@ -704,6 +704,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::Hotkeys => palette::hotkeys::open(self),
         }
     }
 
@@ -870,6 +871,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
 }
 
 fn select_first_component(s: &mut State) {
@@ -934,4 +936,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("palette-form-error", palette::scenes::form_error),
     ("palette-form-missing", palette::scenes::form_missing),
     ("palette-form-failed", palette::scenes::form_failed),
+    ("hotkeys", palette::hotkeys::scene),
+    ("hotkeys-conflict", palette::hotkeys::scene_conflict),
+    ("hotkeys-capture", palette::hotkeys::scene_capture),
+    ("hotkeys-changed", palette::hotkeys::scene_changed),
+    ("context-menu", palette::scenes::context_menu),
+    ("context-grid", palette::scenes::context_grid),
 ];

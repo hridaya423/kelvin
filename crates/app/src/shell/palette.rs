@@ -1,5 +1,7 @@
 mod enable;
 pub mod form;
+pub mod hotkeys;
+pub mod menu;
 
 use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
 use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
@@ -52,6 +54,8 @@ pub struct Session {
     pub form: Option<form::Form>,
     pub recent: Vec<Target>,
     pub spare: TextEdit,
+    pub hotkeys: Option<super::keymap::editor::Editor>,
+    pub menu: Option<menu::Menu>,
 }
 
 impl Session {
@@ -322,6 +326,9 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
     }
     if let Target::Engine(name) = hit.target {
         open_form(s, name);
+        if let Some(key) = s.palette.form.as_ref().and_then(form::Form::first_focus) {
+            tx.focus_when_shown(key, false);
+        }
         return;
     }
     s.ui.palette_open = false;
@@ -453,14 +460,16 @@ fn list(s: &State) -> El {
 
 pub fn view(s: &State, window_h: f32) -> El {
     let c = &s.theme.c;
-    let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
-    let (body, label) = match &s.palette.form {
-        Some(form) => (form::view(s, form), form.command.title),
-        None => (list(s), "Command palette"),
+    let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
+    let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
+        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
+        (None, Some(form)) => (form::view(s, form), form.command.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
     };
     let sheet = col()
         .key("palette")
-        .w(WIDTH)
+        .w(width)
+        .max_w(window_w - 2.0 * space::EDGE)
         .padding(radius::SHEET_INSET)
         .fill(c.raised)
         .radius(radius::SHEET)
@@ -474,7 +483,7 @@ pub fn view(s: &State, window_h: f32) -> El {
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
             tx.instant();
-            if s.palette.form.take().is_none() {
+            if s.palette.hotkeys.take().is_some() || s.palette.form.take().is_none() {
                 s.ui.palette_open = false;
             }
         })
@@ -538,6 +547,18 @@ pub mod scenes {
 
     pub fn form_missing(s: &mut State) {
         form_for(s, "item.set", false);
+    }
+
+    pub fn context_menu(s: &mut State) {
+        select_first_component(s);
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn context_grid(s: &mut State) {
+        context_menu(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { .. }));
+        }
     }
 
     pub fn form_failed(s: &mut State) {

@@ -53,6 +53,7 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    Hotkeys,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,6 +80,8 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
+    /// The KiCad action name, or the `kelvin.` name.
+    pub id: &'static str,
     /// The engine command that the action runs, if any.
     pub command: Option<&'static str>,
     pub name: String,
@@ -135,6 +138,7 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::Hotkeys, "common.SuiteControl.listHotKeys", "", "General", Scope::Everywhere, "mod+f1"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -248,7 +252,7 @@ impl Keymap {
                     let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
                     keys = Keybind::new(&spec);
                 }
-                Binding { action, command: command_of(id), name, group, scope, keys }
+                Binding { action, id, command: command_of(id), name, group, scope, keys }
             })
             .collect();
         Keymap { preset, binds }

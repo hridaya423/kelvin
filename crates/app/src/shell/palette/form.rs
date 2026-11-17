@@ -200,6 +200,13 @@ impl Form {
         Call { command: self.command.name.to_owned(), args: Value::Object(args) }
     }
 
+    /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
+    pub fn first_focus(&self) -> Option<String> {
+        let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
+        let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());
+        empty.or_else(|| texts().next()).map(|f| format!("arg-{}", f.def.name))
+    }
+
     fn missing(&self) -> Vec<&'static str> {
         self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.def.name).collect()
     }

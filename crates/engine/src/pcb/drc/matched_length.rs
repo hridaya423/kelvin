@@ -1,0 +1,239 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_matched_length.cpp.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::geom::util::ki_round;
+use crate::libeval::drc_rule::{ConstraintOption, DrcConstraintType, Severity};
+use crate::router::pns_kicad_iface::{length_calculation_item, tuning_board_items};
+
+use super::super::expr::item::ItemId;
+use super::super::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
+use super::super::layer::Lset;
+use super::super::length_delay::length_delay_calculation::{LengthDelayDomainOpt, LengthDelayLayerOpt, PathOptimisations};
+use super::super::length_delay::length_delay_calculation_item::ItemType;
+use super::code::DrcCode;
+use super::describe::item_position;
+use super::dp_suffix::match_dp_suffix;
+use super::engine::Constraint;
+use super::provider::{cn_item, DrcRun};
+
+/// `DRC_LENGTH_REPORT::ENTRY`: the items of one net that a rule matches, with the net's lengths.
+#[derive(Clone)]
+struct Connection {
+    netcode: i32,
+    netname: String,
+    items: Vec<ItemId>,
+    via_count: i32,
+    total: f64,
+}
+
+/// The order of `std::set<BOARD_CONNECTED_ITEM*>`: KiCad allocates the items as it reads the file, footprints and
+/// their pads before tracks, so heap addresses follow the file.
+fn file_order(item: &ItemId) -> (u8, u32, u32) {
+    match *item {
+        ItemId::Pad { footprint, pad } => (0, footprint, pad),
+        ItemId::Track(index) => (1, index, 0),
+        _ => (2, 0, 0),
+    }
+}
+
+/// `DRC_RULE::FindConstraint` as a `DRC_CONSTRAINT` whose parent is the rule.
+fn find_constraint(run: &DrcRun, rule: usize, ty: DrcConstraintType) -> Option<Constraint> {
+    let source = run.engine.rules[rule].find_constraint(ty)?;
+    Some(Constraint {
+        ty: source.ty,
+        value: source.value,
+        disallow_flags: source.disallow_flags,
+        zone_connection: source.zone_connection,
+        implicit_min: source.implicit_min,
+        parent_rule: Some(rule),
+        name: source.name().to_string(),
+        options: source.options(),
+    })
+}
+
+fn is_time_domain(constraint: &Constraint) -> bool {
+    constraint.options >> ConstraintOption::TimeDomain as u8 & 1 == 1
+}
+
+fn report(run: &mut DrcRun, code: DrcCode, constraint: &Constraint, ent: &Connection, items: &[ItemId], detail: Result<String, String>) {
+    let first = ent.items[0];
+    let mut violation = run.item(code, items, item_position(run.board, first), first.layer(run.board.board));
+    match detail {
+        Ok(detail) => violation.set_error_detail(&detail),
+        Err(message) => violation.message = message,
+    }
+    violation.rule = run.violating_rule(constraint);
+    run.report_violation(violation);
+}
+
+/// `checkLengths`.
+fn check_lengths(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
+    let value = constraint.value;
+    let name = constraint.name(run.engine);
+    for ent in connections {
+        let detail = if value.has_min() && ent.total < value.min() as f64 {
+            run.format_msg("(%s min length %s; actual %s)", &name, value.min() as f64, ent.total)
+        } else if value.has_max() && ent.total > value.max() as f64 {
+            run.format_msg("(%s max length %s; actual %s)", &name, value.max() as f64, ent.total)
+        } else {
+            continue;
+        };
+        report(run, DrcCode::LengthOutOfRange, constraint, ent, &ent.items, Ok(detail));
+    }
+}
+
+/// `checkSkewsImpl`.
+fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
+    let value = constraint.value;
+    let mut reference: Option<usize> = None;
+    let mut max_length = 0.0;
+    for (index, ent) in connections.iter().enumerate() {
+        if reference.is_none() || ent.total > max_length {
+            max_length = ent.total;
+            reference = Some(index);
+        }
+    }
+    let Some(reference) = reference else { return };
+    let max_netname = connections[reference].netname.clone();
+    let name = constraint.name(run.engine);
+    for (index, ent) in connections.iter().enumerate() {
+        let skew = ki_round(ent.total - max_length);
+        let (kind, limit) = if value.has_max() && skew.abs() > value.max() {
+            ("max", value.max())
+        } else if value.has_min() && index != reference && skew.abs() < value.min() {
+            ("min", value.min())
+        } else {
+            continue;
+        };
+        let detail = format!(
+            "({name} {kind} skew {}; actual {}; target net length {} (from {max_netname}); actual {})",
+            run.message_text(limit as f64),
+            run.message_text(skew as f64),
+            run.message_text(max_length),
+            run.message_text(ent.total)
+        );
+        let last = *ent.items.last().expect("a connection has items");
+        report(run, DrcCode::SkewOutOfRange, constraint, ent, &[last], Ok(detail));
+    }
+}
+
+/// `checkSkews`.
+fn check_skews(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
+    if constraint.options >> ConstraintOption::SkewWithinDiffPairs as u8 & 1 == 0 {
+        check_skews_impl(run, constraint, connections);
+        return;
+    }
+    let pcb = run.board.board;
+    let mut netcode_map: BTreeMap<i32, Connection> = BTreeMap::new();
+    for ent in connections {
+        netcode_map.insert(ent.netcode, ent.clone());
+    }
+    let mut erased = BTreeSet::new();
+    let mut matched_diff_pairs = Vec::new();
+    for (&netcode, connection) in &netcode_map {
+        if erased.contains(&netcode) {
+            continue;
+        }
+        let (polarity, coupled_name, _) = match_dp_suffix(pcb.net_name(netcode));
+        if polarity == 0 {
+            continue;
+        }
+        let Some(matched) = pcb.nets.iter().position(|name| *name == coupled_name) else { continue };
+        let matched = matched as i32;
+        if let Some(other) = netcode_map.get(&matched).filter(|_| !erased.contains(&matched)) {
+            matched_diff_pairs.push(vec![connection.clone(), other.clone()]);
+            erased.insert(matched);
+        }
+    }
+    for pair in matched_diff_pairs {
+        check_skews_impl(run, constraint, &pair);
+    }
+}
+
+/// `checkViaCounts`.
+fn check_via_counts(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
+    let value = constraint.value;
+    let name = constraint.name(run.engine);
+    for ent in connections {
+        let message = if value.has_max() && ent.via_count > value.max() {
+            format!("Too many vias on a connection ({name} max count {}; actual {})", value.max(), ent.via_count)
+        } else if value.has_min() && ent.via_count < value.min() {
+            format!("Too few vias on a connection ({name} min count {}; actual {})", value.min(), ent.via_count)
+        } else {
+            continue;
+        };
+        let last = *ent.items.last().expect("a connection has items");
+        report(run, DrcCode::ViaCountOutOfRange, constraint, ent, &[last], Err(message));
+    }
+}
+
+/// `DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal` without the delay report mode. Time-domain constraints are not
+/// ported.
+pub fn run(run: &mut DrcRun) -> bool {
+    let pcb = run.board.board;
+    let copper = Lset::all_cu_mask(pcb.copper_layer_count);
+    let mut item_sets: BTreeMap<usize, BTreeSet<ItemId>> = BTreeMap::new();
+    let mut items = Vec::new();
+    run.for_each_geometry_item(&[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T], copper, |item| {
+        items.push(item);
+        true
+    });
+    for item in items {
+        for ty in [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount] {
+            let constraint = run.engine.eval_rules(run.board, ty, Some(item), None, item.layer(pcb));
+            if constraint.is_null() {
+                continue;
+            }
+            if let Some(rule) = constraint.parent_rule {
+                item_sets.entry(rule).or_default().insert(item);
+            }
+        }
+    }
+    let tuning_items = tuning_board_items(pcb, Some(run.board.connectivity), run.board.design.max_error);
+    let calc = &run.state.length_calculation;
+    let optimisations = PathOptimisations { optimise_vias: true, merge_tracks: true, optimise_traces_in_pads: true, infer_via_in_pad: false };
+    let mut matches: BTreeMap<usize, Vec<Connection>> = BTreeMap::new();
+    for (&rule, rule_items) in &item_sets {
+        let mut net_map: BTreeMap<i32, Vec<ItemId>> = BTreeMap::new();
+        for &item in rule_items {
+            net_map.entry(item.net(pcb).unwrap_or(0)).or_default().push(item);
+        }
+        for (netcode, mut net_items) in net_map {
+            net_items.sort_by_key(file_order);
+            let mut length_items: Vec<_> = net_items
+                .iter()
+                .filter_map(|&item| cn_item(item))
+                .map(|item| length_calculation_item(pcb, &tuning_items, run.board.connectivity, item, None))
+                .filter(|item| item.type_() != ItemType::Unknown)
+                .collect();
+            let details = calc.calculate_length_details(
+                &mut length_items,
+                optimisations,
+                None,
+                None,
+                LengthDelayLayerOpt::NoLayerDetail,
+                LengthDelayDomainOpt::WithDelayDetail,
+            );
+            let total = details.track_length as f64 + details.via_length as f64 + details.pad_to_die_length as f64;
+            let ent = Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total };
+            matches.entry(rule).or_default().push(ent);
+        }
+    }
+    for (rule, mut connections) in matches {
+        connections.sort_by(|a, b| a.netname.cmp(&b.netname));
+        let checks: [(DrcConstraintType, fn(&mut DrcRun, &Constraint, &[Connection])); 3] = [
+            (DrcConstraintType::Length, check_lengths),
+            (DrcConstraintType::Skew, check_skews),
+            (DrcConstraintType::ViaCount, check_via_counts),
+        ];
+        for (ty, check) in checks {
+            if let Some(constraint) = find_constraint(run, rule, ty) {
+                if constraint.severity(run.engine) != Severity::Ignore && !is_time_domain(&constraint) {
+                    check(run, &constraint, &connections);
+                }
+            }
+        }
+    }
+    true
+}

@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connection_width, connectivity, disallow, footprint_checks, hole_size, library_parity, misc, schematic_parity, sliver_checker, text_dims, text_mirroring, track_angle,
+    annular_width, connection_width, connectivity, diff_pair_coupling, disallow, footprint_checks, hole_size, library_parity, matched_length, misc, schematic_parity, sliver_checker, text_dims, text_mirroring, track_angle,
     track_segment_length, track_width, via_diameter,
 };
 
@@ -65,10 +65,10 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "via_diameter", run: Some(via_diameter::run), codes: &[ViaDiameter] },
     ProviderEntry { name: "solder_mask", run: None, codes: &[SilkMaskClearance, SoldermaskBridge] },
     ProviderEntry { name: "silk_clearance", run: None, codes: &[SilkClearance, SilkMaskClearance] },
-    ProviderEntry { name: "matched_length", run: None, codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange] },
+    ProviderEntry { name: "matched_length", run: Some(matched_length::run), codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange] },
     ProviderEntry {
         name: "diff_pair_coupling",
-        run: None,
+        run: Some(diff_pair_coupling::run),
         codes: &[DiffPairGapOutOfRange, DiffPairUncoupledLengthTooLong, ViaCountOutOfRange],
     },
     ProviderEntry { name: "sliver_checker", run: Some(sliver_checker::run), codes: &[CopperSliver] },

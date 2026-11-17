@@ -33,14 +33,14 @@ Brief: `docs/briefs/drc.md`, part 3.
 
 | Provider | State |
 | --- | --- |
-| schematic_parity | written (`drc/schematic_parity.rs`, `pcb/netlist_reader.rs`); gate not run yet |
-| library_parity | not started |
-| connection_width | not started |
-| misc | not started |
-| creepage | not started |
-| matched_length | not started |
-| diff_pair_coupling | not started |
-| sliver_checker | not started |
+| schematic_parity | written (`drc/schematic_parity.rs`, `pcb/netlist_reader.rs`); gate pending |
+| library_parity | written (`drc/library_parity.rs`); `FootprintNeedsUpdate` not ported (the oracle has no `lib_footprint_mismatch`: its private copies hold no library folders); gate pending |
+| connection_width | written (`drc/connection_width.rs`); gate pending |
+| misc | written (`drc/misc.rs`, `drc/misc_outline.rs`, outline error reports in `pcb/board_outline.rs`); drawing-sheet text variables not ported; gate pending |
+| creepage | not started (`drc_creepage_utils.cpp` is 3,039 lines) |
+| matched_length | written (`drc/matched_length.rs`); time-domain constraints and the `DRC_LENGTH_REPORT` / `FROM_TO_CACHE` names are not ported (no marker reads them); gate pending |
+| diff_pair_coupling | written (`drc/diff_pair_coupling.rs`); gate pending |
+| sliver_checker | written (`drc/sliver_checker.rs`); textbox, table, dimension and barcode copper is not ported; gate pending |
 
 ## Public API
 
@@ -53,6 +53,11 @@ Brief: `docs/briefs/drc.md`, part 3.
 
 - The netlist reader walks the `XNode` tree instead of formatting it and lexing the text again. The exporter quotes every value, so no value becomes a keyword token; the result is the same.
 - Footprint filters match with `WildCompareString` (`libeval::units::wild_compare_string`), which gives the same result as `wxString::Matches` for `*` and `?`.
+- `xtask drc-compare` runs our engine on a private copy of the project directory's files, as `xtask oracle` ran kicad-cli. Library and sub-sheet folders stay behind, so every project footprint library fails to load and the oracle reports each footprint as "not enabled". The copy is reused while consecutive boards share a directory (the 144 boards of `qa/data/pcbnew` share 71 MB).
+- KiCad orders some item sets by heap address (`std::set<BOARD_ITEM*>`). The board parser allocates items in file order, footprints and their pads before tracks, so the port orders those sets by file order: matched length and diff-pair coupling (the oracle's length markers name the first pad in the file as the main item).
+- `connection_width` takes its contributing items from `DRC_RTREE::GetObjectsAt`, an `unordered_set` of pointers. The port sorts them by item id, and the gate compares the items of `connection_width` markers as a set (`HASH_ORDERED_ITEMS` in `xtask/src/drc.rs`).
+- The invalid-outline marker on the board item uses the board's uuid, which `BoardState.board_uuid` holds for the run; KiCad positions it at the board bounding box centre, the port at `board_physical_bbox`'s centre.
+- `LENGTH_DELAY_CALCULATION::GetLengthCalculationItem` is the router's port (`router::pns_kicad_iface::length_calculation_item`), now a free function that the router method and `matched_length` both call. `BoardState.length_calculation` is `BOARD::GetLengthCalculation`.
 
 ## Kept KiCad behaviour
 

@@ -20,6 +20,7 @@ use super::super::item::{
     PCB_TARGET_T, PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
 use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use super::super::length_delay::length_delay_calculation::LengthDelayCalculation;
 use super::super::netlist_reader::Netlist;
 use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
@@ -58,6 +59,8 @@ pub struct BoardState {
     pub tuning_profile_names: BTreeSet<String>,
     /// The board's `m_Uuid`, which KiCad gives a board at each load.
     pub board_uuid: Kiid,
+    /// `BOARD::GetLengthCalculation`.
+    pub length_calculation: LengthDelayCalculation,
 }
 
 /// One run of the providers: the engine, the board, the caches, and the markers reported so far.

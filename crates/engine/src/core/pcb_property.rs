@@ -375,7 +375,7 @@ fn item_properties(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 }
 
 /// The lock of `id`, read through the registry; an item kind without a lock reads as unlocked.
-fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool, CommandError> {
+pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool, CommandError> {
     let mut owner = top_item(design, owner(design, id)?)?;
     let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(design.pcb(), in_footprint);

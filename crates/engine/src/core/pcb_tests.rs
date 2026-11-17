@@ -721,3 +721,20 @@ fn lock_follows_modify_lock_selected() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn group_takes_items_from_their_groups_and_ungroup_frees_them() {
+    let mut engine = chain();
+    let before = engine.design().render(DocId::Board);
+    let parent = |engine: &Engine, id: &str| engine.design().parent_group(DocId::Board, Kiid::parse(id).unwrap());
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [SEGMENTS[0], SEGMENTS[1]] }))]).unwrap();
+    let group = parent(&engine, SEGMENTS[0]).unwrap();
+    assert_eq!(parent(&engine, SEGMENTS[1]), Some(group));
+    assert_ne!(group.to_string(), GROUP);
+    assert!(engine.apply_batch(&[call("board_item.group", json!({ "ids": [SEGMENTS[2]] }))]).is_err());
+    engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [group.to_string(), SEGMENTS[2]] }))]).unwrap();
+    assert_eq!((parent(&engine, SEGMENTS[0]), parent(&engine, SEGMENTS[1])), (None, None));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

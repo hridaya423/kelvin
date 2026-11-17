@@ -4,6 +4,7 @@ pub mod commit;
 pub mod design;
 mod pcb_commit;
 mod pcb_edit;
+mod pcb_group;
 mod pcb_property;
 mod pcb_select;
 mod pcb_expand;

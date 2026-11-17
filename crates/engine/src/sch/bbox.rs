@@ -453,12 +453,18 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     }
 }
 
-/// `SCH_SHEET::GetBoundingBox`.
-pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
+/// `SCH_SHEET::GetBodyBoundingBox`.
+pub(super) fn sheet_body_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
     let half = crate::sch::plot::sheet::sheet_pen_width(sheet, ctx) / 2;
     bbox.inflate(half, half);
+    bbox
+}
+
+/// `SCH_SHEET::GetBoundingBox`.
+pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
+    let mut bbox = sheet_body_bbox(sheet, ctx);
     for field in &sheet.fields {
         let shown = ctx.field_shown_text(field, FieldOwner::Sheet(sheet), true, 0);
         bbox.merge(&field_bounding_box(field, &shown, FieldOwner::Sheet(sheet), ctx));

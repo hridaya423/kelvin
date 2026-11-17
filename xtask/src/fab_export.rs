@@ -368,6 +368,10 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         text = text.replace(&forward, "<PATH>").replace(&backward, "<PATH>");
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    text = text
+        .split_inclusive('\n')
+        .map(|line| if line.starts_with("- Date: ") { "- Date: <DATE>\n" } else { line })
+        .collect();
     mask_dates(&text)
 }
 

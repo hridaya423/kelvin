@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::kiid::Kiid;
+use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
@@ -32,7 +33,7 @@ impl Picker {
         }
     }
 
-    fn target(&self) -> Option<(DocId, Kiid)> {
+    pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
@@ -72,16 +73,22 @@ impl Picker {
 /// `COMMIT` does for changes staged with `CHT_DONE`.
 pub struct Commit<'a> {
     design: &'a mut Design,
+    project: Option<&'a Project>,
     pickers: Vec<Picker>,
 }
 
 impl<'a> Commit<'a> {
-    pub(super) fn new(design: &'a mut Design) -> Commit<'a> {
-        Commit { design, pickers: Vec::new() }
+    pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
+        Commit { design, project, pickers: Vec::new() }
     }
 
     pub fn design(&self) -> &Design {
         self.design
+    }
+
+    /// The project that the design was opened with, for its settings.
+    pub fn project(&self) -> Option<&'a Project> {
+        self.project
     }
 
     /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
@@ -294,7 +301,8 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
-    pub(super) fn finish(self) -> Vec<Picker> {
+    pub(super) fn finish(mut self) -> Vec<Picker> {
+        super::pcb_commit::recalculate(self.design, &mut self.pickers);
         self.pickers
     }
 
@@ -316,6 +324,9 @@ pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picke
     let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
+    }
+    if inverted.iter().any(|picker| picker.doc() == DocId::Board) {
+        design.refresh_board();
     }
     inverted
 }

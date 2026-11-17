@@ -318,6 +318,240 @@ pub(crate) fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
+/// A line, rectangle, circle, arc, Bezier curve or polygon on a random layer, one in four with its own width, or a
+/// dimension.
+fn drawing_call(rng: &mut Rng) -> Call {
+    let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
+    let mut point = || json!([rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000]);
+    let (a, b, c, d) = (point(), point(), point(), point());
+    let (command, mut args) = match rng.below(7) {
+        0 => ("board.add_line", json!({ "layer": layer, "start": a, "end": b })),
+        1 => ("board.add_rectangle", json!({ "layer": layer, "start": a, "end": b })),
+        2 => ("board.add_circle", json!({ "layer": layer, "center": a, "point": b })),
+        3 => ("board.add_arc", json!({ "layer": layer, "center": a, "start": b, "end": c, "clockwise": rng.below(2) == 0 })),
+        4 => ("board.add_bezier", json!({ "layer": layer, "start": a, "c1": b, "c2": c, "end": d })),
+        5 => ("board.add_polygon", json!({ "layer": layer, "points": [a, b, c, d] })),
+        _ => return dimension_call(layer, a, b, rng),
+    };
+    if rng.below(4) == 0 {
+        args["width"] = json!(50_000 + rng.below(10) as i64 * 50_000);
+    }
+    Call { command: command.to_string(), args }
+}
+
+/// An aligned, orthogonal, center or radial dimension from `a` to `b`.
+fn dimension_call(layer: &str, a: Value, b: Value, rng: &mut Rng) -> Call {
+    let height = (rng.below(21) as i64 - 10) * 500_000;
+    let (command, args) = match rng.below(4) {
+        0 => ("board.add_dimension_aligned", json!({ "layer": layer, "start": a, "end": b, "height": height })),
+        1 => (
+            "board.add_dimension_orthogonal",
+            json!({ "layer": layer, "start": a, "end": b, "height": height, "vertical": rng.below(2) == 0 }),
+        ),
+        2 => ("board.add_dimension_center", json!({ "layer": layer, "center": a, "end": b })),
+        _ => ("board.add_dimension_radial", json!({ "layer": layer, "center": a, "end": b })),
+    };
+    Call { command: command.to_string(), args }
+}
+
+/// A rectangular zone with a random net or none, or a rule area, on a copper or silkscreen layer.
+fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
+    let layer = ["F.Cu", "B.Cu", "F.SilkS"][rng.below(3)];
+    let (x, y) = (rng.below(150) as i64 * 1_000_000, rng.below(150) as i64 * 1_000_000);
+    let (w, h) = (1 + rng.below(30) as i64, 1 + rng.below(30) as i64);
+    let points = json!([[x, y], [x + w * 1_000_000, y], [x + w * 1_000_000, y + h * 1_000_000], [x, y + h * 1_000_000]]);
+    let mut args = json!({ "layer": layer, "points": points });
+    if rng.below(3) == 0 {
+        args["name"] = json!("kelvin");
+    }
+    if rng.below(4) == 0 {
+        return Call { command: "board.add_rule_area".to_string(), args };
+    }
+    let nets = engine.design().nets();
+    if layer != "F.SilkS" && !nets.is_empty() && rng.below(2) == 0 {
+        args["net"] = json!(nets[rng.below(nets.len())]);
+    }
+    Call { command: "board.add_zone".to_string(), args }
+}
+
+/// A lock, unlock or toggle, a group, an ungroup, an align, a distribution or a swap of the picked items.
+fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
+    let groups: Vec<String> = engine.design().pcb().groups.iter().map(|group| group.uuid.to_string()).collect();
+    let mode = ["lock", "unlock", "toggle"][rng.below(3)];
+    let edge = ["left", "right", "top", "bottom", "center_x", "center_y"][rng.below(6)];
+    let (axis, spacing) = (["horizontal", "vertical"][rng.below(2)], ["gaps", "centers"][rng.below(2)]);
+    let justify = ["left", "center", "right"][rng.below(3)];
+    let attribute = ["exclude_from_bom", "exclude_from_pos_files"][rng.below(2)];
+    let (angle, anchor) = ([0.0, 90.0, 180.0, 30.0][rng.below(4)], ["item", "selection_center", "aux_origin"][rng.below(3)]);
+    let (dx, dy) = ((rng.below(21) as i64 - 10) * 254_000, (rng.below(21) as i64 - 10) * 254_000);
+    let (command, args) = match rng.below(10) {
+        0 => ("board_item.lock", json!({ "ids": picked, "mode": mode })),
+        1 if !groups.is_empty() => ("board_item.ungroup", json!({ "ids": [groups[rng.below(groups.len())]] })),
+        2 => ("board_item.align", json!({ "ids": picked, "edge": edge })),
+        3 => ("board_item.distribute", json!({ "ids": picked, "axis": axis, "spacing": spacing })),
+        4 => ("board_item.swap", json!({ "ids": picked })),
+        6 => ("board_item.justify_text", json!({ "ids": picked, "justify": justify })),
+        7 => ("board_item.change_track_width", json!({ "ids": picked })),
+        8 => ("board_item.toggle_footprint_attribute", json!({ "ids": picked, "attribute": attribute })),
+        9 => ("board_item.move_exact", json!({ "ids": picked, "dx": dx, "dy": dy, "angle": angle, "anchor": anchor })),
+        _ => ("board_item.group", json!({ "ids": picked })),
+    };
+    Call { command: command.to_string(), args }
+}
+
+/// A shape edit of a board graphic and up to three graphics with an end within 3 mm of its ends.
+fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let shapes: Vec<&pcb::shape::Shape> = engine
+        .design()
+        .pcb()
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            pcb::item::Drawing::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    if shapes.is_empty() {
+        return None;
+    }
+    let first = shapes[rng.below(shapes.len())];
+    let ends = [first.base.start, first.base.end];
+    let near = |shape: &pcb::shape::Shape| {
+        [shape.base.start, shape.base.end].iter().any(|&point| ends.iter().any(|&end| (point - end).euclidean_norm() <= 3_000_000))
+    };
+    let mut ids = vec![first.uuid.to_string()];
+    ids.extend(shapes.iter().filter(|shape| shape.uuid != first.uuid && near(shape)).take(3).map(|shape| shape.uuid.to_string()));
+    let size = [500_000, 1_000_000, 2_000_000][rng.below(3)];
+    let (command, args) = match rng.below(10) {
+        0 => ("board_item.heal_shapes", json!({ "ids": ids })),
+        1 => ("board_item.fillet_lines", json!({ "ids": ids, "radius": size })),
+        2 => ("board_item.chamfer_lines", json!({ "ids": ids, "setback": size })),
+        3 => ("board_item.dogbone_corners", json!({ "ids": ids, "radius": size, "add_slots": rng.below(2) == 0 })),
+        4 => ("board_item.extend_lines", json!({ "ids": ids[..ids.len().min(2)] })),
+        5 => ("board_item.merge_polygons", json!({ "ids": ids })),
+        6 => ("board_item.subtract_polygons", json!({ "ids": ids })),
+        7 => ("board_item.intersect_polygons", json!({ "ids": ids })),
+        8 => ("board_item.simplify_polygons", json!({ "ids": ids, "tolerance": size / 10 })),
+        _ => ("board_item.outset", json!({ "ids": ids, "outset": size, "round_corners": rng.below(2) == 0 })),
+    };
+    Some(Call { command: command.to_string(), args })
+}
+
+/// Fillet Tracks on a random straight track and the straight tracks that share one of its ends.
+fn fillet_tracks_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let tracks: Vec<&pcb::track::Track> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            pcb::track::BoardTrack::Track(track) if track.mid.is_none() => Some(track),
+            _ => None,
+        })
+        .collect();
+    if tracks.is_empty() {
+        return None;
+    }
+    let first = tracks[rng.below(tracks.len())];
+    let shares = |track: &pcb::track::Track| [track.start, track.end].iter().any(|point| *point == first.start || *point == first.end);
+    let mut ids = vec![first.uuid.to_string()];
+    ids.extend(tracks.iter().filter(|track| track.uuid != first.uuid && shares(track)).take(3).map(|track| track.uuid.to_string()));
+    let radius = [250_000, 500_000, 1_000_000][rng.below(3)];
+    Some(Call { command: "board_item.fillet_tracks".to_string(), args: json!({ "ids": ids, "radius": radius }) })
+}
+
+fn array_call(ids: Vec<String>, rng: &mut Rng) -> Call {
+    let args = if rng.below(2) == 0 {
+        json!({
+            "ids": ids,
+            "kind": "grid",
+            "nx": 1 + rng.below(3),
+            "ny": 1 + rng.below(2),
+            "dx": 2_540_000,
+            "dy": (1 + rng.below(2)) as i64 * 1_270_000,
+            "stagger": 1 + rng.below(2),
+            "arrange": rng.below(3) == 0,
+        })
+    } else {
+        let centre = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+        let angle = [90.0, 45.0, 30.5][rng.below(3)];
+        json!({
+            "ids": ids,
+            "kind": "circular",
+            "centre": centre,
+            "count": 2 + rng.below(3),
+            "angle": angle,
+            "rotate_items": rng.below(2) == 0,
+        })
+    };
+    Call { command: "board_item.create_array".to_string(), args }
+}
+
+fn pack_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let footprints = &engine.design().pcb().footprints;
+    if footprints.is_empty() {
+        return None;
+    }
+    let ids: Vec<String> = (0..1 + rng.below(4)).map(|_| footprints[rng.below(footprints.len())].uuid.to_string()).collect();
+    let at = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+    Some(Call { command: "board_item.pack_footprints".to_string(), args: json!({ "ids": ids, "dx": at[0], "dy": at[1] }) })
+}
+
+/// A point at the middle of a straight track, at a pad, or at random.
+fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
+    let board = engine.design().pcb();
+    let pads: Vec<[i64; 2]> =
+        board.footprints.iter().flat_map(|footprint| &footprint.pads).map(|pad| [pad.pos.x.into(), pad.pos.y.into()]).collect();
+    let middles: Vec<[i64; 2]> = board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            pcb::track::BoardTrack::Track(track) if track.mid.is_none() => Some([
+                (i64::from(track.start.x) + i64::from(track.end.x)) / 2,
+                (i64::from(track.start.y) + i64::from(track.end.y)) / 2,
+            ]),
+            _ => None,
+        })
+        .collect();
+    match rng.below(3) {
+        0 if !middles.is_empty() => middles[rng.below(middles.len())],
+        1 if !pads.is_empty() => pads[rng.below(pads.len())],
+        _ => [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000],
+    }
+}
+
+/// A via at an anchor point; one in four with a custom size.
+fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
+    let at = anchor_point(engine, rng);
+    if rng.below(4) == 0 { json!({ "at": at, "diameter": 800_000, "drill": 400_000 }) } else { json!({ "at": at }) }
+}
+
+/// A track segment or arc from an anchor point to a point up to 5 mm away; one in four with a width.
+fn track_call(engine: &Engine, rng: &mut Rng) -> Call {
+    let start = anchor_point(engine, rng);
+    let offsets: Vec<i64> = (0..4).map(|_| (rng.below(101) as i64 - 50) * 100_000).collect();
+    let end = [start[0] + offsets[0], start[1] + offsets[1]];
+    let layer = ["F.Cu", "B.Cu"][rng.below(2)];
+    let (command, mut args) = if rng.below(4) == 0 {
+        let mid = [(start[0] + end[0]) / 2 + offsets[2], (start[1] + end[1]) / 2 + offsets[3]];
+        ("board.add_track_arc", json!({ "layer": layer, "start": start, "mid": mid, "end": end }))
+    } else {
+        ("board.add_track", json!({ "layer": layer, "start": start, "end": end }))
+    };
+    if rng.below(4) == 0 {
+        args["width"] = json!(100_000 + rng.below(10) as i64 * 50_000);
+    }
+    Call { command: command.to_string(), args }
+}
+
+/// A text on a random layer, with quotes, a second line or a cross-reference now and then.
+fn text_call(rng: &mut Rng) -> Call {
+    let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
+    let text = ["KELVIN", "say \"hi\"", "two\nlines", "${R1:VALUE}", "${REFERENCE}", "a\\b"][rng.below(6)];
+    let at = [rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000];
+    Call { command: "board.add_text".to_string(), args: json!({ "layer": layer, "at": at, "text": text }) }
+}
+
 pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
     let ids = unique_ids(engine, doc);
     if ids.is_empty() {
@@ -326,6 +560,39 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
     let pick = |rng: &mut Rng| ids[rng.below(ids.len())];
     let some = |rng: &mut Rng| -> Vec<String> { (0..1 + rng.below(3)).map(|_| pick(rng).to_string()).collect() };
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
+    if doc == DocId::Board && rng.below(4) == 0 {
+        let (ids, center) = if rng.below(2) == 0 { (vec![pick(rng).to_string()], Value::Null) } else { (some(rng), json!([rng.below(200_000_000), rng.below(200_000_000)])) };
+        let direction = ["left_right", "top_bottom"][rng.below(2)];
+        let angle = [90.0, -90.0, 180.0, 45.0, 30.5][rng.below(5)];
+        let footprints = [
+            "Resistor_SMD:R_0603_1608Metric",
+            "Capacitor_SMD:C_0805_2012Metric",
+            "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+            "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+        ];
+        let calls = match rng.below(16) {
+            0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
+            1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
+            2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
+            3 => vec![call("board_item.duplicate", json!({ "ids": ids, "dx": 1_270_000, "dy": rng.below(3) as i64 * 635_000 }))],
+            4 => {
+                let at = [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000];
+                vec![call("board.place_footprint", json!({ "footprint": footprints[rng.below(footprints.len())], "at": at }))]
+            }
+            5 => vec![call("board.add_via", via_args(engine, rng))],
+            6 => vec![drawing_call(rng)],
+            7 => vec![text_call(rng)],
+            8 => vec![track_call(engine, rng)],
+            9 => vec![zone_call(engine, rng)],
+            10 => vec![arrange_call(engine, some(rng), rng)],
+            11 => vec![shape_call(engine, rng)?],
+            12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
+            13 => vec![fillet_tracks_call(engine, rng)?],
+            14 => vec![array_call(some(rng), rng)],
+            _ => vec![pack_call(engine, rng)?],
+        };
+        return Some(calls);
+    }
     let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 36 } else { 24 });
     if roll >= 24 {
         return super::sch_edit::fuzz_calls(engine, doc, &ids, &mut |n| rng.below(n));
@@ -431,7 +698,7 @@ fn shift_first_point(text: &str) -> Option<String> {
     Some(format!("{}{}{}", &text[..start], value + 2.54, &text[end..]))
 }
 
-fn hash(text: &str) -> u64 {
+pub(crate) fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 

@@ -13,6 +13,7 @@ mod cli;
 mod core;
 mod drawing_sheet;
 mod erc;
+mod import_compare;
 mod legacy_lib;
 mod project;
 mod fab;
@@ -29,7 +30,10 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod pcb_edit;
 mod pns;
+mod rule_editor;
+mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -69,7 +73,14 @@ fn main() -> ExitCode {
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
+        ["pcb-edit-bench", board] => pcb_edit::bench(board),
+        ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
+        ["pcb-edit-parity"] => pcb_edit::parity(),
         ["pns-regressions"] => pns::regressions(),
+        ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["rule-editor"] => rule_editor::gate(),
+        ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
+        ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

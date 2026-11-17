@@ -5,6 +5,7 @@ pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
 pub mod gerber;
+pub mod import;
 pub mod jobs;
 pub mod kiid;
 pub mod libeval;

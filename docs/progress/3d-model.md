@@ -6,11 +6,11 @@ Brief: `docs/briefs/wave5.md`, section `3d-model`. Branch `t3/board-3d-model-vrm
 
 State: done for boards without footprint 3D models (models are slice 3).
 
-Gate, on the merged head `aa02518` (dev-next merged at `6f4fc69`):
+Gate, on the merged head `b5b1e21` (dev-next merged at `462f470`):
 
 - `cargo xtask model3d-compare vrml`: 10 boards, 10 equal in geometry, 10 byte-identical, 0 failed.
-- `cargo xtask model3d-compare vrml-inline` (`--models-dir`): GATE_INLINE.
-- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 972 passed, 0 failed.
+- `cargo xtask model3d-compare vrml-inline` (`--models-dir`): ecc83-pp_v2 equal and byte-identical apart from the title line; the other 9 boards not run yet (the run was stopped for the slice report).
+- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1033 passed, 0 failed.
 
 Run: `CARGO_TARGET_DIR=C:/kelvin-build/target-3d-model TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo xtask model3d-compare vrml|vrml-inline [board filter]`. kicad-cli runs once per board and format; its output stays in `D:/kelvin/oracle/3d-model/<board>/kicad.wrl` and `kicad-inline.wrl`. Delete a file to run kicad-cli again. kicad-cli needs 7 to 125 s per board; Kelvin (debug build) 1 to 24 s.
 

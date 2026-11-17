@@ -124,9 +124,10 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         let Some(indices) = by_layer.get(&view_layer) else { continue };
         for &k in indices {
             let prim = &prims[k];
-            let key = (view_layer, prim.color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
+            let color = plotted_color(settings, prim.color);
+            let key = (view_layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
             let layer = *layer_of.entry(key).or_insert_with(|| {
-                scene.add_layer(LayerStyle { color: [prim.color[0], prim.color[1], prim.color[2]], opacity: prim.color[3], visible: true })
+                scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true })
             });
             let handle = scene.insert(layer, &prim.shape);
             if prim.item == DRAWING_SHEET_ITEM {
@@ -193,4 +194,9 @@ impl Painter<'_> {
             _ => {}
         }
     }
+}
+
+/// `PSLIKE_PLOTTER::SetColor` in black and white: every colour other than opaque white plots opaque black.
+fn plotted_color(settings: &SchRenderSettings, color: [f32; 4]) -> [f32; 4] {
+    if settings.plotter_black_and_white && color != [1.0; 4] { [0.0, 0.0, 0.0, 1.0] } else { color }
 }

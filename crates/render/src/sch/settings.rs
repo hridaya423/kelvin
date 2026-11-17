@@ -135,6 +135,8 @@ pub struct SchRenderSettings {
     pub gap_length_ratio: f64,
     pub is_printing: bool,
     pub print_black_and_white: bool,
+    /// `PSLIKE_PLOTTER::SetColor` in black and white, which the scene builder applies to every colour.
+    pub plotter_black_and_white: bool,
     pub show_unit: i32,
     pub show_body_style: i32,
     pub show_pins_electrical_type: bool,
@@ -172,6 +174,7 @@ impl SchRenderSettings {
             gap_length_ratio: schematic.gap_length_ratio,
             is_printing: false,
             print_black_and_white: false,
+            plotter_black_and_white: false,
             show_unit: 0,
             show_body_style: 0,
             show_pins_electrical_type: false,
@@ -204,6 +207,7 @@ impl SchRenderSettings {
         settings.layer_colors.insert(LAYER_SCHEMATIC_BACKGROUND, Color4d::WHITE);
         settings.is_printing = true;
         settings.print_black_and_white = true;
+        settings.plotter_black_and_white = true;
         settings.show_page_limits = false;
         settings.mark_sim_exclusions = false;
         settings

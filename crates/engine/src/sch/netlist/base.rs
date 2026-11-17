@@ -31,7 +31,7 @@ impl<'a> Netlist<'a> {
         let d = self.design;
         let screen = d.sheets[sheet].screen;
         let items = &d.screen(screen).items;
-        self.item_orders[screen]
+        self.graph.item_orders[screen]
             .iter()
             .filter_map(|&index| match &items[index] {
                 SchItem::Symbol(symbol) => Some((screen, index, symbol)),

@@ -448,3 +448,63 @@ fn classify<E: RTreeElem, D, const N: usize>(index: usize, group: usize, par_var
     par_vars.area[group] = calc_rect_volume(&par_vars.cover[group]);
     par_vars.count[group] += 1;
 }
+
+/// A position of `RTree::Iterator`: the stack of nodes and branch indices. The tree may change between steps, as it
+/// may under KiCad's iterator, which holds node pointers; a split node keeps its index.
+pub struct Cursor<E, const N: usize> {
+    rect: Rect<E, N>,
+    stack: Vec<(usize, usize)>,
+}
+
+impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    /// `RTree::begin( aRect )`.
+    pub fn cursor(&self, min: [E; N], max: [E; N]) -> Cursor<E, N> {
+        let mut cursor = Cursor { rect: Rect { min, max }, stack: Vec::new() };
+        let root = &self.nodes[self.root];
+        if root.branch.is_empty() {
+            return cursor;
+        }
+        cursor.stack.push((self.root, 0));
+        if !(root.level == 0 && overlap(&cursor.rect, &root.branch[0].rect)) {
+            self.find_next_data(&mut cursor);
+        }
+        cursor
+    }
+
+    /// `Iterator::operator*`, or `None` at the end.
+    pub fn current(&self, cursor: &Cursor<E, N>) -> Option<D> {
+        let &(node, index) = cursor.stack.last()?;
+        match self.nodes[node].branch[index].link {
+            Link::Data(data) => Some(data),
+            Link::Child(_) => unreachable!("an RTree cursor stops on a leaf"),
+        }
+    }
+
+    /// `Iterator::operator++`.
+    pub fn advance(&self, cursor: &mut Cursor<E, N>) {
+        self.find_next_data(cursor);
+    }
+
+    fn find_next_data(&self, cursor: &mut Cursor<E, N>) {
+        while let Some((node, branch_index)) = cursor.stack.pop() {
+            let branches = &self.nodes[node].branch;
+            let overlapping = (branch_index + 1..branches.len()).find(|&i| overlap(&cursor.rect, &branches[i].rect));
+            if self.nodes[node].level == 0 {
+                if let Some(i) = overlapping {
+                    cursor.stack.push((node, i));
+                    return;
+                }
+                continue;
+            }
+            if let Some(i) = overlapping {
+                cursor.stack.push((node, i));
+            }
+            let Some(Link::Child(child)) = branches.get(branch_index).map(|b| b.link) else { continue };
+            cursor.stack.push((child, 0));
+            let child_node = &self.nodes[child];
+            if child_node.level == 0 && overlap(&cursor.rect, &child_node.branch[0].rect) {
+                return;
+            }
+        }
+    }
+}

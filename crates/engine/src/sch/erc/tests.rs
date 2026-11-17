@@ -36,7 +36,7 @@ fn erc<T>(
         configure(&mut settings);
         let mut tester = Erc::new(netlist, &settings);
         tests(&mut tester);
-        let markers = tester.markers;
+        let markers = tester.screens.into_markers();
         Ok(inspect(netlist, &settings, &markers))
     })
     .unwrap_or_else(|error| panic!("{file} loads: {error}"))

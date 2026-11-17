@@ -123,7 +123,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
     /// `SCH_SCREEN::Items()` with each item's index.
     fn screen_items(&self, screen: usize) -> Vec<(usize, &'a SchItem)> {
         let items = &self.n.design.screen(screen).items;
-        self.n.item_orders[screen].iter().map(|&index| (index, &items[index])).collect()
+        self.n.graph.item_orders[screen].iter().map(|&index| (index, &items[index])).collect()
     }
 
     /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`.

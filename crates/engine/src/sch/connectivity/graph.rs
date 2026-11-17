@@ -111,11 +111,18 @@ pub struct ConnectionGraph<'a> {
     last_net_code: i32,
     pub(super) last_bus_code: i32,
     last_subgraph_code: i64,
+    /// The item indices of each screen in the order of `SCH_SCREEN::Items()`.
+    pub item_orders: Vec<Vec<usize>>,
 }
 
 impl<'a> ConnectionGraph<'a> {
     /// `CONNECTION_GRAPH::Recalculate( aSheetList, true )` over the design's sheets in their order.
-    pub fn recalculate(design: &'a Design<'a>, table: ItemTable, aliases: HashMap<String, Vec<String>>) -> ConnectionGraph<'a> {
+    pub fn recalculate(
+        design: &'a Design<'a>,
+        table: ItemTable,
+        aliases: HashMap<String, Vec<String>>,
+        item_orders: Vec<Vec<usize>>,
+    ) -> ConnectionGraph<'a> {
         let item_count = table.items.len();
         let sheet_paths = (0..design.sheets.len()).map(|s| design.path_human_readable(s, false, true)).collect();
         let mut graph = ConnectionGraph {
@@ -141,6 +148,7 @@ impl<'a> ConnectionGraph<'a> {
             last_net_code: 1,
             last_bus_code: 1,
             last_subgraph_code: 1,
+            item_orders,
         };
         graph.mark_bus_junctions();
         for sheet in 0..design.sheets.len() {
@@ -172,13 +180,12 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// The items of a sheet's screen in `Items()` order: by type, then file order.
+    /// The items of a sheet's screen in `Items()` order.
     fn sheet_items(&self, sheet: usize) -> Vec<usize> {
         let screen = self.design.sheet_screen(sheet);
-        let mut order: Vec<usize> = (0..screen.items.len()).collect();
-        order.sort_by_key(|&i| screen.items[i].type_rank());
-        order
-            .into_iter()
+        self.item_orders[self.design.sheets[sheet].screen]
+            .iter()
+            .copied()
             .filter(|&i| match &screen.items[i] {
                 SchItem::Line(_) => {
                     let id = self.table.first[self.design.sheets[sheet].screen][i];
@@ -360,8 +367,7 @@ impl<'a> ConnectionGraph<'a> {
     fn test_dangling_ends(&mut self, sheet: usize) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
-        let mut order: Vec<usize> = (0..screen.items.len()).collect();
-        order.sort_by_key(|&i| screen.items[i].type_rank());
+        let order = self.item_orders[screen_index].clone();
         let mut ends: Vec<(EndType, Option<ItemId>, V2)> = Vec::new();
         let mut labels: Vec<ItemId> = Vec::new();
         for index in order {

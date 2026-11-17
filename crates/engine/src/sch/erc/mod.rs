@@ -10,6 +10,7 @@ mod library;
 mod mismatch;
 mod pins;
 pub mod report;
+pub mod screens;
 pub mod settings;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ use crate::sch::screen::SchItem;
 
 use describe::Units;
 use item::{ErcCode, ErcItem, Marker};
+use screens::Screens;
 use library::Libraries;
 use settings::ErcSettings;
 
@@ -33,7 +35,7 @@ pub struct Erc<'n, 'a> {
     pub netlist: &'n mut Netlist<'a>,
     pub settings: &'n ErcSettings,
     pub dangling: Dangling,
-    pub markers: Vec<Marker>,
+    pub screens: Screens,
 }
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
@@ -62,7 +64,7 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Re
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
     let mut erc = Erc::new(netlist, settings);
     erc.run_tests();
-    let mut markers = erc.markers;
+    let mut markers = erc.screens.into_markers();
     report::resolve_exclusions(netlist, &mut markers, settings);
     markers
 }
@@ -81,13 +83,14 @@ impl<'n, 'a> Erc<'n, 'a> {
                 }
             }
         }
-        Erc { netlist, settings, dangling, markers: Vec::new() }
+        let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
+        let screens = Screens::new(std::mem::take(&mut netlist.screen_trees), item_counts);
+        Erc { netlist, settings, dangling, screens }
     }
 
     /// `CONNECTION_GRAPH::RunERC`.
     fn run_graph_erc(&mut self) {
-        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
-        self.markers.extend(graph_markers);
+        self.netlist.graph.run_erc(self.settings, &self.dangling, &mut self.screens);
     }
 }
 
@@ -98,7 +101,7 @@ impl Erc<'_, '_> {
 
     /// `SCH_SCREEN::Append( new SCH_MARKER( aItem, aPosition ) )` on a screen.
     pub fn add_marker(&mut self, item: ErcItem, position: V2, screen: usize) {
-        self.markers.push(Marker { item, position, screen, excluded: false, comment: String::new() });
+        self.screens.add(Marker { item, position, screen, excluded: false, comment: String::new() });
     }
 
     /// The screen of a sheet path.

@@ -474,7 +474,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             let screen = d.screen(screen_index);
             let prefix = d.path_as_string(sheet);
             let visits = d.sheets.iter().filter(|s| s.screen == screen_index).count();
-            for &index in &self.n.item_orders[screen_index] {
+            for &index in &self.n.graph.item_orders[screen_index] {
                 let SchItem::Group(group) = &screen.items[index] else { continue };
                 let name =
                     if visits > 1 { format!("{} ({})", group.name, d.path_human_readable(sheet, false, false)) } else { group.name.clone() };

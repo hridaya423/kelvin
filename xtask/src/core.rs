@@ -448,14 +448,42 @@ fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let mut ids = vec![first.uuid.to_string()];
     ids.extend(shapes.iter().filter(|shape| shape.uuid != first.uuid && near(shape)).take(3).map(|shape| shape.uuid.to_string()));
     let size = [500_000, 1_000_000, 2_000_000][rng.below(3)];
-    let (command, args) = match rng.below(5) {
+    let (command, args) = match rng.below(10) {
         0 => ("board_item.heal_shapes", json!({ "ids": ids })),
         1 => ("board_item.fillet_lines", json!({ "ids": ids, "radius": size })),
         2 => ("board_item.chamfer_lines", json!({ "ids": ids, "setback": size })),
         3 => ("board_item.dogbone_corners", json!({ "ids": ids, "radius": size, "add_slots": rng.below(2) == 0 })),
-        _ => ("board_item.extend_lines", json!({ "ids": ids[..ids.len().min(2)] })),
+        4 => ("board_item.extend_lines", json!({ "ids": ids[..ids.len().min(2)] })),
+        5 => ("board_item.merge_polygons", json!({ "ids": ids })),
+        6 => ("board_item.subtract_polygons", json!({ "ids": ids })),
+        7 => ("board_item.intersect_polygons", json!({ "ids": ids })),
+        8 => ("board_item.simplify_polygons", json!({ "ids": ids, "tolerance": size / 10 })),
+        _ => ("board_item.outset", json!({ "ids": ids, "outset": size, "round_corners": rng.below(2) == 0 })),
     };
     Some(Call { command: command.to_string(), args })
+}
+
+/// Fillet Tracks on a random straight track and the straight tracks that share one of its ends.
+fn fillet_tracks_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let tracks: Vec<&pcb::track::Track> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            pcb::track::BoardTrack::Track(track) if track.mid.is_none() => Some(track),
+            _ => None,
+        })
+        .collect();
+    if tracks.is_empty() {
+        return None;
+    }
+    let first = tracks[rng.below(tracks.len())];
+    let shares = |track: &pcb::track::Track| [track.start, track.end].iter().any(|point| *point == first.start || *point == first.end);
+    let mut ids = vec![first.uuid.to_string()];
+    ids.extend(tracks.iter().filter(|track| track.uuid != first.uuid && shares(track)).take(3).map(|track| track.uuid.to_string()));
+    let radius = [250_000, 500_000, 1_000_000][rng.below(3)];
+    Some(Call { command: "board_item.fillet_tracks".to_string(), args: json!({ "ids": ids, "radius": radius }) })
 }
 
 /// A point at the middle of a straight track, at a pad, or at random.
@@ -531,7 +559,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(13) {
+        let calls = match rng.below(15) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -547,6 +575,8 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             9 => vec![zone_call(engine, rng)],
             10 => vec![arrange_call(engine, some(rng), rng)],
             11 => vec![shape_call(engine, rng)?],
+            12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
+            13 => vec![fillet_tracks_call(engine, rng)?],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

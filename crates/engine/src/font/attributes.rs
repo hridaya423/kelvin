@@ -40,14 +40,14 @@ impl TextStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HAlign {
     Left,
     Center,
     Right,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VAlign {
     Top,
     Center,
@@ -111,6 +111,26 @@ impl Default for TextAttributes {
             size: V2::ZERO,
             keep_upright: false,
         }
+    }
+}
+
+impl TextAttributes {
+    pub fn compare(&self, other: &TextAttributes) -> std::cmp::Ordering {
+        self.font_name
+            .cmp(&other.font_name)
+            .then(self.size.x.cmp(&other.size.x))
+            .then(self.size.y.cmp(&other.size.y))
+            .then(self.stroke_width.cmp(&other.stroke_width))
+            .then(self.angle.degrees.total_cmp(&other.angle.degrees))
+            .then(self.line_spacing.total_cmp(&other.line_spacing))
+            .then(self.halign.cmp(&other.halign))
+            .then(self.valign.cmp(&other.valign))
+            .then(self.italic.cmp(&other.italic))
+            .then(self.bold.cmp(&other.bold))
+            .then(self.underlined.cmp(&other.underlined))
+            .then(self.mirrored.cmp(&other.mirrored))
+            .then(self.multiline.cmp(&other.multiline))
+            .then(self.keep_upright.cmp(&other.keep_upright))
     }
 }
 

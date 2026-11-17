@@ -46,6 +46,15 @@ impl Glyph {
 }
 
 impl TextItem {
+    pub fn compare(&self, other: &TextItem) -> std::cmp::Ordering {
+        self.attributes
+            .compare(&other.attributes)
+            .then(self.draw_pos.x.cmp(&other.draw_pos.x))
+            .then(self.draw_pos.y.cmp(&other.draw_pos.y))
+            .then(self.attributes.font_name.cmp(&other.attributes.font_name))
+            .then(self.shown_text.cmp(&other.shown_text))
+    }
+
     pub fn effective_pen_width(&self, default_pen_width: i32) -> i32 {
         let attributes = &self.attributes;
         let mut pen_width = attributes.stroke_width;

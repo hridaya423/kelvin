@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
+mod commit;
 mod items;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use kelvin_engine::core::Engine;
@@ -10,6 +11,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 
 use crate::board::BoardCtx;
+use crate::editor::{reject_if_multiple_editors, Commits};
 use crate::enums::{kicad_t_from_proto, KicadT};
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
@@ -71,17 +73,13 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.SetVariantDescription",
     "kiapi.common.commands.SetCurrentVariant",
     "kiapi.common.commands.GetCurrentVariant",
-    "kiapi.common.commands.BeginCommit",
-    "kiapi.common.commands.EndCommit",
-    "kiapi.common.commands.CreateItems",
-    "kiapi.common.commands.UpdateItems",
-    "kiapi.common.commands.DeleteItems",
     "kiapi.common.commands.HitTest",
 ];
 
 /// `API_HANDLER_PCB`. The board's identifier is made when the handler is, as `BOARD`'s is when KiCad loads a board.
 pub struct PcbHandler {
     pub board_uuid: Kiid,
+    commits: Commits,
 }
 
 fn board(engine: &Engine) -> (&Path, &Board) {
@@ -95,7 +93,7 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random() }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default() }
     }
 
     /// `API_HANDLER::Handle` over the board handlers. `None` for a request type that it does not register.
@@ -104,6 +102,11 @@ impl PcbHandler {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
+            "kiapi.common.commands.BeginCommit" => run(request, |client, request| self.handle_begin_commit(engine, client, &request)),
+            "kiapi.common.commands.EndCommit" => run(request, |client, request| self.handle_end_commit(engine, client, &request)),
+            "kiapi.common.commands.CreateItems" => run(request, |client, request| self.handle_create_items(engine, client, &request)),
+            "kiapi.common.commands.UpdateItems" => run(request, |client, request| self.handle_update_items(engine, client, &request)),
+            "kiapi.common.commands.DeleteItems" => run(request, |client, request| self.handle_delete_items(engine, client, &request)),
             name if NOT_PORTED.contains(&name) => Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not answer {name} yet"))),
             _ => return None,
         })
@@ -123,6 +126,72 @@ impl PcbHandler {
             return Err(bad_request(format!("the requested document {name} is not open")));
         }
         Ok(header.container.map(|container| Kiid::parse(&container.value).unwrap_or_else(Kiid::random)))
+    }
+
+    /// `API_HANDLER_EDITOR::handleBeginCommit`.
+    fn handle_begin_commit(&mut self, engine: &Engine, client: &str, request: &cmd::BeginCommit) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {
+        if request.header.is_none()
+            && let Some(error) = reject_if_multiple_editors(engine, "BeginCommit")
+        {
+            return Err(error);
+        }
+        if let Some(header) = &request.header {
+            Self::validate_item_header_document(engine, Some(header))?;
+        }
+        self.commits.begin(client)
+    }
+
+    /// `API_HANDLER_EDITOR::handleEndCommit`.
+    fn handle_end_commit(&mut self, engine: &mut Engine, client: &str, request: &cmd::EndCommit) -> Result<cmd::EndCommitResponse, ApiResponseStatus> {
+        if request.header.is_none()
+            && let Some(error) = reject_if_multiple_editors(engine, "EndCommit")
+        {
+            return Err(error);
+        }
+        if let Some(header) = &request.header {
+            Self::validate_item_header_document(engine, Some(header))?;
+        }
+        self.commits.end(engine, client, request)
+    }
+
+    /// `API_HANDLER_EDITOR::handleCreateItems`.
+    fn handle_create_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::CreateItems) -> Result<cmd::CreateItemsResponse, ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref())?;
+        let results = self.handle_create_update_items_internal(true, client, engine, request.header.as_ref(), &request.items)?;
+        let created_items =
+            results.into_iter().map(|(status, item)| cmd::ItemCreationResult { status: Some(status), item: Some(item) }).collect();
+        Ok(cmd::CreateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, created_items })
+    }
+
+    /// `API_HANDLER_EDITOR::handleUpdateItems`.
+    fn handle_update_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::UpdateItems) -> Result<cmd::UpdateItemsResponse, ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref())?;
+        let results = self.handle_create_update_items_internal(false, client, engine, request.header.as_ref(), &request.items)?;
+        let updated_items =
+            results.into_iter().map(|(status, item)| cmd::ItemUpdateResult { status: Some(status), item: Some(item) }).collect();
+        Ok(cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items })
+    }
+
+    /// `API_HANDLER_EDITOR::handleDeleteItems`. The results come in the order of the identifiers.
+    fn handle_delete_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::DeleteItems) -> Result<cmd::DeleteItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
+        }
+        let mut items_to_delete: BTreeMap<Kiid, cmd::ItemDeletionStatus> = request
+            .item_ids
+            .iter()
+            .filter(|id| !id.value.is_empty())
+            .map(|id| (Kiid::parse(&id.value).unwrap_or_else(Kiid::random), cmd::ItemDeletionStatus::IdsNonexistent))
+            .collect();
+        if items_to_delete.is_empty() {
+            return Err(bad_request("no valid items to delete were given"));
+        }
+        self.delete_items_internal(engine, client, &mut items_to_delete)?;
+        let deleted_items = items_to_delete
+            .into_iter()
+            .map(|(id, status)| cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: status as i32 })
+            .collect();
+        Ok(cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items })
     }
 
     fn handle_get_items(&self, engine: &Engine, request: &cmd::GetItems) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {

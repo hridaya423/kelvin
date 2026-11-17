@@ -11,6 +11,7 @@ pub mod pns_link_holder;
 pub mod pns_linked_item;
 pub mod pns_logger;
 pub mod pns_node;
+pub mod pns_optimizer;
 pub mod pns_router;
 pub mod pns_routing_settings;
 pub mod pns_segment;

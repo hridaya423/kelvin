@@ -5,13 +5,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbPos, Job, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbIpcd356, ExportPcbPos, Job, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
 use super::gendrill_writer_base::ZerosFmt;
+use super::export_d356::Ipc356dWriter;
 use super::place_file_exporter::PlaceFileExporter;
 use super::{BoardFile, Reporter, Severity};
 
@@ -31,6 +32,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let code = match job {
         Job::ExportPcbDrill(job) => job_export_drill(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
+        Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
@@ -125,6 +127,31 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
     OK
 }
 
+/// The default output path of a single-file job: the board's name with `ext`, relative to the working directory.
+fn output_file_path(base: &JobBase, board_file: &BoardFile, ext: &str) -> PathBuf {
+    let mut base = base.clone();
+    if base.output_path.is_empty() {
+        base.working_output_path = format!("{}.{ext}", board_file.name());
+    }
+    full_output_path(&base)
+}
+
+fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let out_path = output_file_path(&job.base, &board_file, "d356");
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if Ipc356dWriter::new(&board, board_file).write(&out_path) {
+        reporter.report("Successfully created IPC-D-356 file\n", Severity::Info);
+        OK
+    } else {
+        reporter.report("Failed to create IPC-D-356 file\n", Severity::Error);
+        ERR_INVALID_OUTPUT_CONFLICT
+    }
+}
+
 /// `wxFileName::GetFullPath` on Windows: native separators.
 fn native(path: &Path) -> String {
     let text = path.to_string_lossy();
@@ -141,16 +168,12 @@ fn with_name(path: &Path, name: &str) -> PathBuf {
 
 fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let mut base = job.base.clone();
-    if base.output_path.is_empty() {
-        let ext = match job.format {
-            PosFormat::Ascii => "pos",
-            PosFormat::Csv => "csv",
-            PosFormat::Gerber => "gbr",
-        };
-        base.working_output_path = format!("{}.{ext}", board_file.name());
-    }
-    let out_path = full_output_path(&base);
+    let ext = match job.format {
+        PosFormat::Ascii => "pos",
+        PosFormat::Csv => "csv",
+        PosFormat::Gerber => "gbr",
+    };
+    let out_path = output_file_path(&job.base, &board_file, ext);
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;

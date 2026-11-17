@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/build_version.cpp (GetBuildVersion) and common/string_utils.cpp (GetISO8601CurrentDateTime).
 
+pub mod export_d356;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;

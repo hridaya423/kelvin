@@ -7,6 +7,7 @@ pub mod listing;
 pub mod pcb_item;
 pub mod queries;
 pub mod sch_item;
+pub mod setup;
 #[cfg(test)]
 mod tests;
 
@@ -199,6 +200,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     load_errors: Vec<String>,
+    project_modified: bool,
 }
 
 impl Engine {
@@ -255,6 +257,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             load_errors,
+            project_modified: false,
         })
     }
 
@@ -296,7 +299,7 @@ impl Engine {
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }
-        let diff = diff(&self.design, &pickers);
+        let diff = self.diff(&pickers);
         self.record(&pickers);
         self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
@@ -311,9 +314,9 @@ impl Engine {
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
         let pickers = self.run(calls)?;
-        let diff = diff(&self.design, &pickers);
+        let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
-        put_data_in_previous_state(&mut self.design, pickers);
+        put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
         Ok((diff, seen))
     }
 
@@ -338,7 +341,17 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if let (true, Some(project)) = (self.project_modified, &self.project) {
+            write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
+            self.project_modified = false;
+            written.push(project.path.clone());
+        }
         Ok(written)
+    }
+
+    /// Whether a change touched the project file since the last save.
+    pub fn project_modified(&self) -> bool {
+        self.project_modified
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
@@ -347,7 +360,7 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
-        let mut commit = Commit::new(&mut self.design);
+        let mut commit = Commit::new(&mut self.design, self.project.as_mut().map(|p| &mut p.file));
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
                 Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
@@ -362,8 +375,8 @@ impl Engine {
     }
 
     fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
-        let pickers = put_data_in_previous_state(&mut self.design, entry.pickers);
-        let diff = diff(&self.design, &pickers);
+        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), entry.pickers);
+        let diff = self.diff(&pickers);
         self.record(&pickers);
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers };
@@ -373,7 +386,13 @@ impl Engine {
 
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
-        self.modified.extend(pickers.iter().map(Picker::doc));
+        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        self.project_modified |= pickers.iter().any(|picker| picker.doc().is_none());
+    }
+
+    fn diff(&self, pickers: &[Picker]) -> Diff {
+        let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
+        diff(&self.design, project, pickers)
     }
 }
 

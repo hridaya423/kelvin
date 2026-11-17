@@ -1,0 +1,144 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::super::{Call, Engine};
+
+fn corpus(project: &str) -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let dir = root.join("demos").join(project);
+    dir.is_dir().then_some(dir)
+}
+
+/// A private copy of the files of a corpus project directory, opened by its project file.
+fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
+    let source = corpus(project)?;
+    let dir = std::env::temp_dir().join(format!("kelvin-setup-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut pro = None;
+    for entry in std::fs::read_dir(&source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let target = dir.join(path.file_name().unwrap());
+            std::fs::copy(&path, &target).unwrap();
+            if path.extension().is_some_and(|e| e == "kicad_pro") {
+                pro = Some(target);
+            }
+        }
+    }
+    let pro = pro.unwrap();
+    let text = std::fs::read_to_string(&pro).unwrap();
+    Some((Engine::open(&pro).unwrap(), pro, text))
+}
+
+fn apply(engine: &mut Engine, command: &str, args: Value) {
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
+fn saved(engine: &mut Engine, pro: &Path) -> String {
+    let written = engine.save().unwrap();
+    assert!(written.iter().any(|path| path == pro), "{written:?}");
+    std::fs::read_to_string(pro).unwrap()
+}
+
+/// Replaces the first `old` after `anchor`.
+fn replace_after(text: &str, anchor: &str, old: &str, new: &str) -> String {
+    let start = text.find(anchor).unwrap_or_else(|| panic!("{anchor} is in the file"));
+    let at = start + text[start..].find(old).unwrap_or_else(|| panic!("{old} follows {anchor}"));
+    format!("{}{new}{}", &text[..at], &text[at + old.len()..])
+}
+
+#[test]
+fn constraints_write_the_rule_as_kicad_stores_it() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "constraints") else { return };
+    apply(&mut engine, "board.constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
+    let expected = replace_after(&before, "\"rules\": {", "\"max_error\": 0.01,", "\"max_error\": 0.001,");
+    let expected = replace_after(&expected, "\"rules\": {", "\"min_clearance\": 0.0,", "\"min_clearance\": 0.2,");
+    assert_eq!(saved(&mut engine, &pro), expected);
+}
+
+#[test]
+fn constraints_refuse_kicad_ranges_with_kicad_messages() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "ranges") else { return };
+    let call = |args| Call { command: "board.constraints.set".to_string(), args };
+    let error = engine.apply_batch(&[call(json!({ "min_through_hole_diameter": 10_000 }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Minimum drill size must be at least 0.0508 mm.");
+    let error = engine.apply_batch(&[call(json!({ "min_clearance": 300_000_000 }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Minimum clearance must be less than 254 mm.");
+}
+
+#[test]
+fn text_variables_replace_the_map() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "textvars") else { return };
+    apply(&mut engine, "project.text_variables.set", json!({ "variables": { "REV": "B", "AUTHOR": "Kelvin" } }));
+    let expected = before.replace("\"text_variables\": {}", "\"text_variables\": {\n    \"AUTHOR\": \"Kelvin\",\n    \"REV\": \"B\"\n  }");
+    assert_eq!(saved(&mut engine, &pro), expected);
+    let error = engine.apply_batch(&[Call { command: "project.text_variables.set".into(), args: json!({ "variables": { "": "x" } }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Variable name cannot be empty.");
+}
+
+#[test]
+fn predefined_sizes_sort_and_lead_with_the_net_class_entry() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "sizes") else { return };
+    let page = engine.query("setup", &json!({ "page": "predefined_sizes" })).unwrap();
+    assert_eq!(page["track_widths"], json!([400_000, 500_000]));
+    apply(&mut engine, "board.predefined_sizes.set", json!({ "track_widths": [500_000, 300_000, 400_000], "via_dimensions": page["via_dimensions"] }));
+    let expected = before.replace("      \"track_widths\": [\n        0.5,\n        0.4,\n        0.5\n      ],", "      \"track_widths\": [\n        0.0,\n        0.3,\n        0.4,\n        0.5\n      ],");
+    let text = saved(&mut engine, &pro);
+    let via = text.find("\"via_dimensions\"").unwrap();
+    assert_eq!(text[..via], expected[..via]);
+    let call = |args| Call { command: "board.predefined_sizes.set".to_string(), args };
+    let error = engine.apply_batch(&[call(json!({ "via_dimensions": [{ "diameter": 600_000, "drill": 600_000 }] }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `via_dimensions[0]`: Via hole size must be smaller than via diameter");
+    let error = engine.apply_batch(&[call(json!({ "diff_pair_dimensions": [{ "width": 200_000 }] }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `diff_pair_dimensions[0]`: No differential pair gap defined.");
+}
+
+#[test]
+fn net_classes_round_trip_and_a_new_class_loses_what_the_grid_lacks() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "netclasses") else { return };
+    let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    assert_eq!(page["classes"][0]["name"], "POWER");
+    assert_eq!(page["classes"][1]["name"], "Default");
+    assert_eq!(page["classes"][0]["wire_width"], 6 * 25_400);
+    page["classes"][0]["clearance"] = json!(300_000);
+    apply(&mut engine, "project.net_classes.set", page.clone());
+    let power = before.find("\"name\": \"POWER\"").unwrap();
+    let start = before[..power].rfind('{').unwrap();
+    let class = &before[start..];
+    let class = &class[..class.find('}').unwrap()];
+    let edited = class.replace("\"clearance\": 0.28,", "\"clearance\": 0.3,").replace("        \"diff_pair_via_gap\": 0.25,\n", "");
+    let expected = before.replacen(class, &edited, 1);
+    assert_eq!(saved(&mut engine, &pro), expected);
+
+    page["classes"][0]["name"] = json!("default");
+    let error = engine.apply_batch(&[Call { command: "project.net_classes.set".into(), args: page }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `classes[1].name`: Netclass name already in use.");
+}
+
+#[test]
+fn net_class_patterns_expand_buses() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "buses") else { return };
+    let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    page["patterns"] = json!([{ "pattern": "D[0..2]", "netclass": "POWER" }, { "pattern": "D1", "netclass": "POWER" }]);
+    apply(&mut engine, "project.net_classes.set", page);
+    let read = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    let patterns: Vec<&str> = read["patterns"].as_array().unwrap().iter().map(|p| p["pattern"].as_str().unwrap()).collect();
+    assert_eq!(patterns, ["D0", "D1", "D2"]);
+}
+
+#[test]
+fn severities_write_every_rule_and_undo_restores_the_file() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "severities") else { return };
+    apply(&mut engine, "board.severities.set", json!({ "severities": { "lib_footprint_issues": "ignore" } }));
+    apply(&mut engine, "schematic.severities.set", json!({ "severities": { "pin_to_pin": "ignore" } }));
+    let rows = engine.query("setup", &json!({ "page": "schematic_severities" })).unwrap();
+    assert_eq!(rows["rules"].as_array().unwrap().last().unwrap()["severity"], "ignore");
+    let text = saved(&mut engine, &pro);
+    let expected = before.replace("\"lib_footprint_issues\": \"warning\"", "\"lib_footprint_issues\": \"ignore\"").replace("\"pin_to_pin\": \"error\"", "\"pin_to_pin\": \"ignore\"");
+    assert_eq!(text, expected);
+    engine.undo().unwrap();
+    let undone = engine.undo().unwrap();
+    assert_eq!(undone.diff.modified.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["board.design_settings.rule_severities"]);
+    assert_eq!(saved(&mut engine, &pro), before);
+}

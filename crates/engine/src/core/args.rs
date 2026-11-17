@@ -122,9 +122,22 @@ impl Args {
         }
     }
 
-    pub fn json(&self, name: &str) -> &Value {
+    pub fn opt_int(&self, name: &str) -> Option<i64> {
         match self.get(name) {
-            Some(ArgValue::Json(value)) => value,
+            Some(ArgValue::Integer(value)) => Some(*value),
+            None => None,
+            other => panic!("argument `{name}` is {other:?}, not an integer"),
+        }
+    }
+
+    pub fn json(&self, name: &str) -> &Value {
+        self.opt_json(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_json(&self, name: &str) -> Option<&Value> {
+        match self.get(name) {
+            Some(ArgValue::Json(value)) => Some(value),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not a JSON value"),
         }
     }

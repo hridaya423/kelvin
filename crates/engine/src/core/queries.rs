@@ -131,6 +131,7 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    super::setup::SETUP_QUERY,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

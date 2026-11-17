@@ -10,12 +10,17 @@ use kelvin_engine::sch;
 
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 /// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
-/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid; `SetSchTextSize` makes a non-square text size square.
+/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid; `SetSchTextSize` makes a non-square text size square; `ChangeOverrideText` enables the override; `SetTargetLength`, `SetTargetLengthDelay`, `SetTargetSkew`, and `SetTargetSkewDelay` recompute the minimum and maximum from the default tolerance.
 const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("EDA_TEXT", "Thickness"),
     ("EDA_SHAPE", "Fill"),
     ("LIB_SYMBOL", "Define as Power Symbol"),
     ("SCH_LINE", "Line Style"),
+    ("PCB_DIMENSION_BASE", "Override Text"),
+    ("PCB_TUNING_PATTERN", "Target Length"),
+    ("PCB_TUNING_PATTERN", "Target Delay"),
+    ("PCB_TUNING_PATTERN", "Target Skew"),
+    ("PCB_TUNING_PATTERN", "Target Skew Delay"),
     ("SCH_TEXT", "Text Size"),
     ("SCH_FIELD", "Text Size"),
     ("EDA_SHAPE", "Line Style"),
@@ -27,6 +32,18 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
 ];
 
 /// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.
+/// The setters of `EDA_TEXT` call `ClearRenderCache`, so a saved render cache goes.
+const KNOWN_WITH_RENDER_CACHE: &[(&str, &str)] = &[
+    ("EDA_TEXT", "Bold"),
+    ("EDA_TEXT", "Height"),
+    ("EDA_TEXT", "Horizontal Justification"),
+    ("EDA_TEXT", "Italic"),
+    ("EDA_TEXT", "Mirrored"),
+    ("EDA_TEXT", "Orientation"),
+    ("EDA_TEXT", "Vertical Justification"),
+    ("EDA_TEXT", "Width"),
+];
+
 const KNOWN_WITHOUT_INSTANCES: &[(&str, &str)] = &[("SCH_SYMBOL", "Reference"), ("SCH_SYMBOL", "Unit")];
 
 #[derive(Default)]
@@ -187,7 +204,9 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
             }
         });
         let written = single.text();
-        let known = KNOWN_CHANGES.contains(&(class.as_str(), name.as_str()))
+        let key = (class.as_str(), name.as_str());
+        let known = KNOWN_CHANGES.contains(&key)
+            || (reference.contains("(render_cache") && KNOWN_WITH_RENDER_CACHE.contains(&key))
             || (adds_instance(&reference, &written) && KNOWN_WITHOUT_INSTANCES.contains(&(class.as_str(), name.as_str())));
         if written != reference && known {
             tally.known_changes += 1;

@@ -287,6 +287,7 @@ fn net_of(item: &ItemRef) -> Option<i32> {
         ItemRef::Via(v) => v.net,
         ItemRef::Pad(p) => p.net,
         ItemRef::Zone(z) => z.net,
+        ItemRef::PcbTextBox(t) => t.net,
         _ => return None,
     })
 }
@@ -299,6 +300,7 @@ fn is_on_copper(item: &ItemMut) -> bool {
         ItemMut::Via(_) => true,
         ItemMut::Pad(p) => p.is_on_copper_layer(),
         ItemMut::Zone(z) => z.layers.and(Lset::all_cu()).any(),
+        ItemMut::PcbTextBox(t) => t.layer.is_copper(),
         _ => wrong_item(),
     }
 }
@@ -349,6 +351,7 @@ fn board_connected_item(name: &str) -> Option<Accessor> {
                     ItemMut::Via(x) => x.net = code,
                     ItemMut::Pad(p) => p.net = code,
                     ItemMut::Zone(z) => z.net = code,
+                    ItemMut::PcbTextBox(t) => t.net = code,
                     _ => wrong_item(),
                 }
                 Ok(())

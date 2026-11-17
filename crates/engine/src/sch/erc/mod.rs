@@ -4,6 +4,7 @@ mod connections;
 pub mod describe;
 mod geometry;
 pub mod item;
+mod label_text;
 mod labels;
 mod library;
 mod mismatch;

@@ -10,7 +10,8 @@ use crate::kiid::Kiid;
 use crate::sch::netlist::Netlist;
 use crate::sch::screen::SchItem;
 
-use super::describe::{Describer, Units};
+use super::describe::{Describer, Units, current_sheet};
+use super::label_text::LabelText;
 use super::item::{ErcCode, ItemRef, Marker, Part, RPT_SEVERITY_IGNORE, severity_name};
 use super::settings::ErcSettings;
 
@@ -202,7 +203,8 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let design = netlist.design;
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
-    let mut describer = Describer::new(&netlist.graph);
+    let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
+    let mut describer = Describer::new(&netlist.graph, labels);
     let mut sheets = Vec::new();
     for &sheet in &hierarchy {
         let mut violations = Vec::new();

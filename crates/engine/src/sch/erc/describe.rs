@@ -15,6 +15,7 @@ use crate::sch::lib_symbol::{LibItem, PinShape, PinType};
 use crate::sch::screen::SchItem;
 
 use super::item::{ItemRef, Part};
+use super::label_text::LabelText;
 
 pub const IU_PER_MM: f64 = 10000.0;
 pub const IU_PER_MILS: f64 = 254.0;
@@ -123,20 +124,25 @@ pub fn shown_text(design: &Design, text: &str, sheet: usize) -> String {
 /// references of one sheet path (`UpdateAllScreenReferences`), and the current sheet is the first top-level sheet.
 pub struct Describer<'g, 'a> {
     pub graph: &'g ConnectionGraph<'a>,
+    labels: LabelText<'g, 'a>,
     references: Vec<usize>,
     current: usize,
 }
 
+/// `SCHEMATIC::CurrentSheet()` after `LoadSchematic`: the first top-level sheet.
+pub fn current_sheet(design: &Design) -> usize {
+    (0..design.sheets.len()).find(|&s| design.sheets[s].path.0.len() == 1 && design.sheets[s].top == 0).unwrap_or(0)
+}
+
 impl<'g, 'a> Describer<'g, 'a> {
     /// The state after `LoadSchematic`, whose last loop updates the references of every sheet in load order.
-    pub fn new(graph: &'g ConnectionGraph<'a>) -> Describer<'g, 'a> {
+    pub fn new(graph: &'g ConnectionGraph<'a>, labels: LabelText<'g, 'a>) -> Describer<'g, 'a> {
         let design = graph.design;
         let mut references = vec![0; design.schematic.screens.len()];
         for (sheet, info) in design.sheets.iter().enumerate() {
             references[info.screen] = sheet;
         }
-        let current = (0..design.sheets.len()).find(|&s| design.sheets[s].path.0.len() == 1 && design.sheets[s].top == 0).unwrap_or(0);
-        Describer { graph, references, current }
+        Describer { graph, labels, references, current: current_sheet(design) }
     }
 
     fn design(&self) -> &'g Design<'a> {
@@ -208,10 +214,11 @@ impl<'g, 'a> Describer<'g, 'a> {
             }
             (SchItem::Label(label), Part::Field(field)) => {
                 let field = &label.fields[field];
-                field_description(design, field, &label_field_name(field), sheet)
+                let content = self.labels.shown_text(item.screen, item.index, &field.text.text, sheet, 0);
+                described_field(&content, &label_field_name(field))
             }
             (SchItem::Label(label), _) => {
-                let text = shown_text(design, &label.text.text, sheet);
+                let text = self.labels.shown_text(item.screen, item.index, &label.text.text, sheet, 0);
                 match label.kind {
                     LabelKind::Local => format!("Label '{text}'"),
                     LabelKind::Global => format!("Global Label '{text}'"),
@@ -219,7 +226,7 @@ impl<'g, 'a> Describer<'g, 'a> {
                     LabelKind::Directive => match label.fields.first() {
                         None => "Directive Label".to_string(),
                         Some(field) => {
-                            let content = shown_text(design, &field.text.text, sheet);
+                            let content = self.labels.shown_text(item.screen, item.index, &field.text.text, sheet, 0);
                             if content.is_empty() {
                                 format!("Directive Label [{} (empty)]", unescape_string(&label_field_name(field)))
                             } else {
@@ -284,7 +291,10 @@ pub fn item_position(graph: &ConnectionGraph, item: ItemRef) -> V2 {
 
 /// `SCH_FIELD::GetItemDescription`.
 fn field_description(design: &Design, field: &Field, name: &str, sheet: usize) -> String {
-    let content = shown_text(design, &field.text.text, sheet);
+    described_field(&shown_text(design, &field.text.text, sheet), name)
+}
+
+fn described_field(content: &str, name: &str) -> String {
     if content.is_empty() {
         format!("Field {} (empty)", unescape_string(name))
     } else {
@@ -293,7 +303,7 @@ fn field_description(design: &Design, field: &Field, name: &str, sheet: usize) -
 }
 
 /// `SCH_FIELD::GetName` for a field of a label: `SCH_LABEL_BASE::GetDefaultFieldName`.
-fn label_field_name(field: &Field) -> String {
+pub(super) fn label_field_name(field: &Field) -> String {
     match field.name.as_str() {
         "Intersheetrefs" => "Sheet References".to_string(),
         "Netclass" => "Net Class".to_string(),

@@ -10,10 +10,9 @@ use crate::sch::lib_symbol::PinType;
 use super::Erc;
 use super::item::{ErcCode, ErcItem};
 
-/// A `std::map<VECTOR2I, std::vector<SCH_ITEM*>>`. `VECTOR2::operator<` compares squared lengths, so two points at the
-/// same distance from the origin share one entry, under the point that created it.
+/// A `std::map<VECTOR2I, std::vector<SCH_ITEM*>>`, which `std::less<VECTOR2I>` orders by x, then y.
 struct PointMap {
-    entries: BTreeMap<i64, (V2, Vec<ItemId>)>,
+    entries: BTreeMap<(i32, i32), Vec<ItemId>>,
 }
 
 impl PointMap {
@@ -21,20 +20,16 @@ impl PointMap {
         PointMap { entries: BTreeMap::new() }
     }
 
-    fn key(point: V2) -> i64 {
-        i64::from(point.x) * i64::from(point.x) + i64::from(point.y) * i64::from(point.y)
-    }
-
     fn entry(&mut self, point: V2) -> &mut Vec<ItemId> {
-        &mut self.entries.entry(Self::key(point)).or_insert_with(|| (point, Vec::new())).1
+        self.entries.entry((point.x, point.y)).or_default()
     }
 
     fn get_mut(&mut self, point: V2) -> Option<&mut Vec<ItemId>> {
-        self.entries.get_mut(&Self::key(point)).map(|(_, items)| items)
+        self.entries.get_mut(&(point.x, point.y))
     }
 
     fn iter(&self) -> impl Iterator<Item = (V2, &Vec<ItemId>)> {
-        self.entries.values().map(|(point, items)| (*point, items))
+        self.entries.iter().map(|(&(x, y), items)| (V2::new(x, y), items))
     }
 }
 

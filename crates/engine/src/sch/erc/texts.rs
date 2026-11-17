@@ -1,11 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestTextVars for the schematic items, TestFieldNameWhitespace).
 
+use std::collections::HashMap;
+
 use crate::geom::V2;
 use crate::sch::field::{Field, FieldId, strip_whitespace};
 use crate::sch::screen::SchItem;
 
 use super::Erc;
-use super::describe::{item_position, shown_text};
+use super::describe::{current_sheet, item_position, shown_text};
+use super::label_text::LabelText;
 use super::item::{ErcCode, ErcItem, ItemRef, Part};
 
 /// The next match of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`: the end of the whole match and the message.
@@ -64,7 +67,22 @@ impl Erc<'_, '_> {
     /// symbols are not checked yet.
     pub(super) fn test_text_vars(&mut self) {
         let design = self.netlist.design;
-        for &sheet in &self.netlist.loaded.hierarchy.clone() {
+        let hierarchy = self.netlist.loaded.hierarchy.clone();
+        let mut label_fields: HashMap<(usize, usize, usize), String> = HashMap::new();
+        {
+            let labels = LabelText::new(&self.netlist.graph, &hierarchy, self.netlist.loaded.project.as_ref(), current_sheet(design));
+            for &sheet in &hierarchy {
+                let screen = design.sheets[sheet].screen;
+                for (index, item) in design.screen(screen).items.iter().enumerate() {
+                    if let SchItem::Label(label) = item {
+                        for (i, field) in label.fields.iter().enumerate() {
+                            label_fields.insert((sheet, index, i), labels.shown_text(screen, index, &field.text.text, sheet, 0));
+                        }
+                    }
+                }
+            }
+        }
+        for &sheet in &hierarchy {
             let screen = design.sheets[sheet].screen;
             for (index, item) in design.screen(screen).items.iter().enumerate() {
                 let whole = ItemRef::whole(screen, index);
@@ -77,7 +95,8 @@ impl Erc<'_, '_> {
                     }
                     SchItem::Label(label) => {
                         for (i, field) in label.fields.iter().enumerate() {
-                            self.test_field_vars(screen, index, i, field, shown_text(design, &field.text.text, sheet), sheet);
+                            let shown = label_fields.remove(&(sheet, index, i)).expect("every label field was resolved");
+                            self.test_field_vars(screen, index, i, field, shown, sheet);
                         }
                     }
                     SchItem::Sheet(sheet_item) => {

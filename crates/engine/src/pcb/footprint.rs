@@ -525,7 +525,7 @@ impl Parser<'_> {
         }
 
         let scope: HashSet<Kiid> = fp.child_items().map(|(uuid, _)| uuid).collect();
-        resolve_groups(&mut fp.groups, &scope);
+        resolve_groups(&mut fp.groups, &mut [], &scope);
 
         if let Some(board) = self.board.as_ref() {
             if fp.stackup_mode == StackupMode::ExpandInnerLayers {
@@ -971,7 +971,7 @@ impl Out<'_> {
         for zone in zones {
             self.format_zone(zone);
         }
-        self.format_groups(&fp.groups, fp.child_items());
+        self.format_groups(&fp.groups, &fp.child_items().collect());
         self.format_bool("embedded_fonts", fp.embedded_fonts);
         let for_board = self.ctl & CTL_FOR_BOARD != 0;
         let library_drops_fonts = !for_board && !fp.embedded_fonts;

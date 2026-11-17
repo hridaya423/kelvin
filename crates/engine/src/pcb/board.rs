@@ -6,6 +6,7 @@ use crate::kiid::Kiid;
 
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
+use super::generator::Generator;
 use super::group::{resolve_groups, Group};
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
@@ -48,6 +49,7 @@ pub struct Board {
     pub points: Vec<Point>,
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
+    pub generators: Vec<Generator>,
 }
 
 impl Default for Board {
@@ -89,6 +91,7 @@ impl Default for Board {
             points: Vec::new(),
             zones: Vec::new(),
             groups: Vec::new(),
+            generators: Vec::new(),
         }
     }
 }
@@ -364,7 +367,12 @@ impl Parser<'_> {
                     let group = self.parse_group()?;
                     self.board_mut().groups.push(group);
                 }
-                "image" | "barcode" | "gr_text_box" | "table" | "generated" | "target" => {
+                "generated" => {
+                    if let Some(generator) = self.parse_generator()? {
+                        self.board_mut().generators.push(generator);
+                    }
+                }
+                "image" | "barcode" | "gr_text_box" | "table" | "target" => {
                     return Err(self.lx.error(format!("not yet supported on a board: '{key}'")));
                 }
                 _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
@@ -386,7 +394,13 @@ impl Parser<'_> {
             }
         }
         let scope: HashSet<Kiid> = board.child_items().map(|(uuid, _)| uuid).collect();
-        resolve_groups(&mut board.groups, &scope);
+        resolve_groups(&mut board.groups, &mut board.generators, &scope);
+        let track_layers: HashMap<Kiid, PcbLayerId> = board.tracks.iter().map(|t| (t.uuid(), t.layer())).collect();
+        for generator in &mut board.generators {
+            if let Some(layer) = generator.members.iter().find_map(|member| track_layers.get(member)) {
+                generator.layer = *layer;
+            }
+        }
         board.fixup_embedded_data();
         Ok(board)
     }
@@ -665,7 +679,11 @@ impl Out<'_> {
         for zone in zones {
             self.format_zone(zone);
         }
-        self.format_groups(&board.groups, board.child_items());
+        let mut items: HashMap<Kiid, Lset> = board.child_items().collect();
+        let generator_sets: Vec<(Kiid, Lset)> = board.generators.iter().map(|g| (g.uuid, g.layer_set(&items))).collect();
+        items.extend(generator_sets);
+        self.format_groups(&board.groups, &items);
+        self.format_generators(&board.generators, &items);
         let mut files_to_write: BTreeMap<&str, &EmbeddedFile> = BTreeMap::new();
         let board_files = board.embedded_files.values().filter(|file| board.embedded_fonts || file.file_type != EmbeddedFileType::Font);
         for file in board_files.chain(footprints.iter().flat_map(|fp| fp.embedded_files.values())) {

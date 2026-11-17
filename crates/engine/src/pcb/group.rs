@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::kiid::Kiid;
 
 use super::footprint::LibId;
+use super::generator::Generator;
 use super::layer::Lset;
 use super::lexer::{Result, Tok};
 use super::out::{quote, Out};
@@ -36,19 +37,24 @@ impl Group {
     }
 }
 
-/// `resolveGroups` for the groups of one owner. `scope` holds the uuids of the owner's other items.
-/// An item joins one group: a later group takes it from an earlier one, as `EDA_GROUP::AddItem` does.
-pub fn resolve_groups(groups: &mut [Group], scope: &HashSet<Kiid>) {
+/// `resolveGroups` for the groups and generators of one owner, groups first. `scope` holds the uuids of the owner's
+/// other items. An item joins one group: a later group takes it from an earlier one, as `EDA_GROUP::AddItem` does.
+pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope: &HashSet<Kiid>) {
+    let mut entries: Vec<(Kiid, &mut Vec<Kiid>)> = groups
+        .iter_mut()
+        .map(|group| (group.uuid, &mut group.members))
+        .chain(generators.iter_mut().map(|generator| (generator.uuid, &mut generator.members)))
+        .collect();
     let mut group_index: HashMap<Kiid, usize> = HashMap::new();
-    for (index, group) in groups.iter().enumerate() {
-        group_index.entry(group.uuid).or_insert(index);
+    for (index, (uuid, _)) in entries.iter().enumerate() {
+        group_index.entry(*uuid).or_insert(index);
     }
-    let listed: Vec<Vec<Kiid>> = groups.iter_mut().map(|group| std::mem::take(&mut group.members)).collect();
-    let mut joined: Vec<BTreeSet<Kiid>> = vec![BTreeSet::new(); groups.len()];
+    let listed: Vec<Vec<Kiid>> = entries.iter_mut().map(|(_, members)| std::mem::take(*members)).collect();
+    let mut joined: Vec<BTreeSet<Kiid>> = vec![BTreeSet::new(); entries.len()];
     let mut owner: HashMap<Kiid, usize> = HashMap::new();
     for (index, members) in listed.iter().enumerate() {
-        let target = group_index[&groups[index].uuid];
-        let target_uuid = groups[target].uuid;
+        let target = group_index[&entries[index].0];
+        let target_uuid = entries[target].0;
         for member in members {
             let member_group = group_index.get(member).copied();
             if member_group.is_none() && !scope.contains(member) {
@@ -63,8 +69,8 @@ pub fn resolve_groups(groups: &mut [Group], scope: &HashSet<Kiid>) {
             joined[target].insert(*member);
         }
     }
-    for (group, members) in groups.iter_mut().zip(joined) {
-        group.members = members.into_iter().collect();
+    for ((_, slot), members) in entries.iter_mut().zip(joined) {
+        **slot = members.into_iter().collect();
     }
 }
 
@@ -132,14 +138,10 @@ fn ptr_cmp_groups(a: &(&Group, Lset), b: &(&Group, Lset)) -> bool {
 }
 
 impl Out<'_> {
-    /// Writes an owner's groups in `ptr_cmp` order. `items` gives the owner's other items, for the layer sets.
-    pub fn format_groups(&mut self, groups: &[Group], items: impl Iterator<Item = (Kiid, Lset)>) {
-        if groups.is_empty() {
-            return;
-        }
-        let items: HashMap<Kiid, Lset> = items.collect();
+    /// Writes an owner's groups in `ptr_cmp` order. `items` gives the layer sets of the owner's other items.
+    pub fn format_groups(&mut self, groups: &[Group], items: &HashMap<Kiid, Lset>) {
         let by_uuid: HashMap<Kiid, &Group> = groups.iter().map(|group| (group.uuid, group)).collect();
-        let mut sorted: Vec<(&Group, Lset)> = groups.iter().map(|group| (group, group.layer_set(&items, &by_uuid, 0))).collect();
+        let mut sorted: Vec<(&Group, Lset)> = groups.iter().map(|group| (group, group.layer_set(items, &by_uuid, 0))).collect();
         stable_sort_by_less(&mut sorted, &ptr_cmp_groups);
         for (group, _) in sorted {
             self.format_group(group);

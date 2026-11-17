@@ -4,6 +4,7 @@ pub mod board;
 pub mod dimension;
 pub mod embedded;
 pub mod footprint;
+pub mod generator;
 pub mod group;
 pub mod item;
 pub mod layer;

@@ -66,7 +66,7 @@ impl BoardTrack {
         }
     }
 
-    fn layer(&self) -> PcbLayerId {
+    pub fn layer(&self) -> PcbLayerId {
         match self {
             BoardTrack::Track(track) => track.layer,
             BoardTrack::Via(via) => via.padstack.drill.start,

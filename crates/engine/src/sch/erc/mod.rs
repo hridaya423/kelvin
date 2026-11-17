@@ -2,6 +2,7 @@
 
 pub mod describe;
 pub mod item;
+mod library;
 pub mod report;
 pub mod settings;
 
@@ -13,6 +14,7 @@ use crate::sch::netlist::{Netlist, with_netlist};
 
 use describe::Units;
 use item::{ErcCode, ErcItem, Marker};
+use library::Libraries;
 use settings::ErcSettings;
 
 /// The state of one ERC run: the schematic with its connection graph, the settings, and the markers placed so far.
@@ -59,6 +61,14 @@ impl Erc<'_, '_> {
     }
 
     fn run_tests(&mut self) {
-        let _ = self.enabled(ErcCode::DuplicateSheetName);
+        let graph_markers = self.netlist.graph.run_erc(self.settings, &self.dangling);
+        self.markers.extend(graph_markers);
+        let mut libraries = Libraries::new(&self.netlist.loaded.project_dir);
+        if self.enabled(ErcCode::LibSymbolIssues) || self.enabled(ErcCode::LibSymbolMismatch) {
+            self.test_lib_symbol_issues(&mut libraries);
+        }
+        if self.enabled(ErcCode::FootprintLinkIssues) {
+            self.test_footprint_link_issues(&mut libraries);
+        }
     }
 }

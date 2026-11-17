@@ -4,6 +4,7 @@ pub mod connection;
 pub mod dangling;
 pub mod design;
 mod drivers;
+mod erc_checks;
 pub mod graph;
 pub mod items;
 pub mod netclass;

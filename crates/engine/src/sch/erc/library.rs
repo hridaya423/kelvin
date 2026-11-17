@@ -1,0 +1,175 @@
+// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestLibSymbolIssues, TestFootprintLinkIssues) with CV::testFootprintLink
+// of cvpcb/cvpcb.cpp, for the project library tables that `kicad-cli` reads.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::project::env_vars::Environment;
+use crate::project::library_table::{LibraryTable, LibraryTableType};
+use crate::sch::common::{LibId, unescape_string};
+use crate::sch::field::FieldId;
+use crate::sch::screen::SchItem;
+use crate::sch::{SymbolLib, parse_symbol_lib};
+
+use super::Erc;
+use super::item::{ErcCode, ErcItem, ItemRef};
+
+/// The project's library tables, with each library loaded once.
+pub struct Libraries {
+    environment: Environment,
+    project_dir: PathBuf,
+    symbols: Option<LibraryTable>,
+    footprints: Option<LibraryTable>,
+    symbol_libs: HashMap<String, Option<SymbolLib>>,
+    footprint_libs: HashMap<String, Option<PathBuf>>,
+}
+
+impl Libraries {
+    pub fn new(project_dir: &Path) -> Libraries {
+        let mut environment = Environment::from_process();
+        let display = project_dir.to_string_lossy();
+        let display = if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() };
+        environment.set("KIPRJMOD", &display);
+        Libraries {
+            environment,
+            project_dir: project_dir.to_path_buf(),
+            symbols: LibraryTable::read(&project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok(),
+            footprints: LibraryTable::read(&project_dir.join("fp-lib-table"), LibraryTableType::Footprint).ok(),
+            symbol_libs: HashMap::new(),
+            footprint_libs: HashMap::new(),
+        }
+    }
+
+    /// `LIBRARY_MANAGER::GetFullURI( aType, aNickname, true )`.
+    fn full_uri(&self, uri: &str) -> String {
+        self.environment.expand(uri, true)
+    }
+
+    fn path(&self, uri: &str) -> PathBuf {
+        let expanded = PathBuf::from(self.full_uri(uri));
+        if expanded.is_absolute() { expanded } else { self.project_dir.join(expanded) }
+    }
+
+    fn symbol_lib(&mut self, nickname: &str, uri: &str) -> Option<&SymbolLib> {
+        if !self.symbol_libs.contains_key(nickname) {
+            let lib = fs::read_to_string(self.path(uri)).ok().and_then(|text| parse_symbol_lib(&text).ok());
+            self.symbol_libs.insert(nickname.to_string(), lib);
+        }
+        self.symbol_libs[nickname].as_ref()
+    }
+
+    /// The folder of a footprint library that loads.
+    fn footprint_lib(&mut self, nickname: &str, uri: &str) -> Option<&Path> {
+        if !self.footprint_libs.contains_key(nickname) {
+            let dir = Some(self.path(uri)).filter(|dir| dir.is_dir());
+            self.footprint_libs.insert(nickname.to_string(), dir);
+        }
+        self.footprint_libs[nickname].as_deref()
+    }
+}
+
+enum FootprintLink {
+    Found,
+    NoLibrary,
+    LibraryNotEnabled,
+    NoFootprint,
+}
+
+impl Erc<'_, '_> {
+    /// `ERC_TESTER::TestLibSymbolIssues`, without the comparison with the library copy.
+    pub(super) fn test_lib_symbol_issues(&mut self, libraries: &mut Libraries) {
+        let design = self.netlist.design;
+        for screen in 0..design.schematic.screens.len() {
+            let mut markers = Vec::new();
+            for (index, item) in design.screen(screen).items.iter().enumerate() {
+                let SchItem::Symbol(symbol) = item else { continue };
+                if design.lib_symbol(screen, symbol).is_none() {
+                    continue;
+                }
+                let lib_name = &symbol.lib_id.lib_nickname;
+                let row = libraries.symbols.as_ref().and_then(|table| table.row(lib_name)).filter(|row| !row.disabled).cloned();
+                let message = match row {
+                    None => Some(format!("The current configuration does not include the symbol library '{}'", unescape_string(lib_name))),
+                    Some(row) => {
+                        let uri = libraries.full_uri(&row.uri);
+                        match libraries.symbol_lib(lib_name, &row.uri) {
+                            None => Some(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
+                            Some(lib) if lib.symbol(&symbol.lib_id.item_name).is_none() => Some(format!(
+                                "Symbol '{}' not found in symbol library '{}'",
+                                unescape_string(&symbol.lib_id.item_name),
+                                unescape_string(lib_name)
+                            )),
+                            Some(_) => None,
+                        }
+                    }
+                };
+                if let Some(message) = message
+                    && self.enabled(ErcCode::LibSymbolIssues)
+                {
+                    markers.push((ErcItem::new(ErcCode::LibSymbolIssues).item(ItemRef::whole(screen, index)).message(message), symbol.position));
+                }
+            }
+            for (item, position) in markers {
+                self.add_marker(item, position, screen);
+            }
+        }
+    }
+
+    /// `ERC_TESTER::TestFootprintLinkIssues`.
+    pub(super) fn test_footprint_link_issues(&mut self, libraries: &mut Libraries) {
+        let design = self.netlist.design;
+        for &sheet in &self.netlist.loaded.hierarchy {
+            let screen = design.sheets[sheet].screen;
+            let mut markers = Vec::new();
+            for (index, item) in design.screen(screen).items.iter().enumerate() {
+                let SchItem::Symbol(symbol) = item else { continue };
+                let Some(field) = symbol.fields.iter().find(|f| f.id == FieldId::Footprint) else { continue };
+                let footprint = design.symbol_field_text(screen, symbol, field, sheet);
+                if footprint.is_empty() {
+                    continue;
+                }
+                let id = parse_fixed(&footprint);
+                let message = match libraries.test_footprint_link(&id) {
+                    FootprintLink::Found => None,
+                    FootprintLink::NoLibrary => {
+                        Some(format!("The current configuration does not include the footprint library '{}'", id.lib_nickname))
+                    }
+                    FootprintLink::LibraryNotEnabled => {
+                        Some(format!("The footprint library '{}' is not enabled in the current configuration", id.lib_nickname))
+                    }
+                    FootprintLink::NoFootprint => Some(format!("Footprint '{}' not found in library '{}'", id.item_name, id.lib_nickname)),
+                };
+                if let Some(message) = message {
+                    markers.push((ErcItem::new(ErcCode::FootprintLinkIssues).message(message).item(ItemRef::whole(screen, index)), symbol.position));
+                }
+            }
+            for (item, position) in markers {
+                self.add_marker(item, position, screen);
+            }
+        }
+    }
+}
+
+impl Libraries {
+    /// `CV::testFootprintLink`.
+    fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {
+        let Some(row) = self.footprints.as_ref().and_then(|table| table.row(&id.lib_nickname)).cloned() else {
+            return FootprintLink::NoLibrary;
+        };
+        let Some(dir) = self.footprint_lib(&id.lib_nickname, &row.uri) else { return FootprintLink::NoLibrary };
+        if row.disabled {
+            return FootprintLink::LibraryNotEnabled;
+        }
+        if dir.join(format!("{}.kicad_mod", id.item_name)).is_file() { FootprintLink::Found } else { FootprintLink::NoFootprint }
+    }
+}
+
+/// `LIB_ID::Parse( aId, true )`, which cannot fail: the nickname ends at the first colon, and the illegal characters
+/// of the item name become underscores.
+fn parse_fixed(text: &str) -> LibId {
+    let (nickname, item) = text.split_once(':').unwrap_or(("", text));
+    let legal = |c: char| !matches!(c, ':' | '\t' | '\n' | '\r' | '\\' | '<' | '>' | '"');
+    let item_name = item.chars().map(|c| if legal(c) { c } else { '_' }).collect();
+    LibId { lib_nickname: nickname.to_string(), item_name }
+}

@@ -156,6 +156,11 @@ impl<'a> ConnectionGraph<'a> {
         &self.table.items[id]
     }
 
+    /// `m_global_label_cache.count( aName ) || m_local_label_cache.count( { aSheet, aLocalName } )`.
+    pub(super) fn label_cache_has(&self, name: &str, sheet: usize, local_name: &str) -> bool {
+        self.global_label_cache.contains_key(name) || self.local_label_cache.contains_key(&(sheet, local_name.to_string()))
+    }
+
     /// A junction on a bus takes the bus junction layer in the first connectivity pass of a load, before the pass
     /// whose result is used.
     fn mark_bus_junctions(&mut self) {

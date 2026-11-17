@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, copper_clearance, disallow, footprint_checks, hole_size, physical_clearance, text_dims, text_mirroring, track_angle, track_segment_length,
+    annular_width, connectivity, copper_clearance, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, physical_clearance, text_dims, text_mirroring, track_angle, track_segment_length,
     track_width, via_diameter,
 };
 
@@ -38,13 +38,13 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         run: None,
         codes: &[MalformedCourtyard, MissingCourtyard, NpthInCourtyard, OverlappingFootprints, PthInCourtyard],
     },
-    ProviderEntry { name: "edge_clearance", run: None, codes: &[EdgeClearance, SilkEdgeClearance] },
+    ProviderEntry { name: "edge_clearance", run: Some(edge_clearance::run), codes: &[EdgeClearance, SilkEdgeClearance] },
     ProviderEntry {
         name: "footprint_checks",
         run: Some(footprint_checks::run),
         codes: &[FootprintTypeMismatch, PadThWithNoHole, Padstack, PadstackInvalid, ShortingItems, Footprint],
     },
-    ProviderEntry { name: "hole_to_hole", run: None, codes: &[DrilledHolesColocated, DrilledHolesTooClose] },
+    ProviderEntry { name: "hole_to_hole", run: Some(hole_to_hole::run), codes: &[DrilledHolesColocated, DrilledHolesTooClose] },
     ProviderEntry { name: "hole_size", run: Some(hole_size::run), codes: &[DrillOutOfRange, MicroviaDrillOutOfRange] },
     ProviderEntry { name: "library_parity", run: None, codes: &[LibFootprintIssues, LibFootprintMismatch] },
     ProviderEntry {

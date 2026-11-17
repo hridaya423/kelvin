@@ -1,0 +1,478 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_edge_clearance.cpp.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::geom::box2::Box2I;
+use crate::geom::rtree::RTree;
+use crate::geom::shape::{Shape, ShapeRef};
+use crate::geom::shape_compound::ShapeCompound;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::vector2d::V2;
+use crate::kiid::Kiid;
+use crate::libeval::drc_rule::{DrcConstraintType, Severity};
+use crate::properties::ItemRef;
+
+use super::super::board_outline::board_polygon_outlines;
+use super::super::expr::item::ItemId;
+use super::super::item::{
+    PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TARGET_T,
+    PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
+};
+use super::super::layer::{Lset, PcbLayerId, B_SILKS, EDGE_CUTS, F_SILKS, MARGIN, UNDEFINED_LAYER};
+use super::super::pad::{PadAttrib, PadProp};
+use super::super::shape::{EdaShape, ShapeType};
+use super::super::trigo::calc_arc_center;
+use super::code::DrcCode;
+use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
+use super::provider::DrcRun;
+
+/// `s_allBasicItems` as `forEachGeometryItem` reads it: every item type but footprints and groups.
+const ALL_BASIC_ITEMS: [i32; 14] = [
+    PCB_TRACE_T,
+    PCB_VIA_T,
+    PCB_ARC_T,
+    PCB_SHAPE_T,
+    PCB_TEXT_T,
+    PCB_TEXTBOX_T,
+    PCB_TABLE_T,
+    PCB_TABLECELL_T,
+    PCB_TARGET_T,
+    PCB_BARCODE_T,
+    PCB_DIMENSION_T,
+    PCB_ZONE_T,
+    PCB_FIELD_T,
+    PCB_PAD_T,
+];
+
+const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SilkDisposition {
+    Unknown,
+    OnBoard,
+    OffBoard,
+    CrossesEdge,
+}
+
+/// An entry of the edge tree: a copy of an edge or margin shape with its own geometry, or an NPTH pad with an oval
+/// hole. A copy keeps the item it came from, as `PCB_SHAPE::Clone` keeps the uuid and the parent.
+struct Edge {
+    source: ItemId,
+    shape: Shape,
+}
+
+/// `m_edgesTree`: an R-tree per layer over the subshapes of the edges.
+struct EdgeTree {
+    edges: Vec<Edge>,
+    entries: Vec<(usize, Shape)>,
+    trees: HashMap<PcbLayerId, RTree<u32, i32>>,
+}
+
+fn subshapes(shape: &Shape) -> Vec<Shape> {
+    match shape {
+        Shape::Compound(compound) => compound.shapes().to_vec(),
+        Shape::Null => Vec::new(),
+        whole => vec![whole.clone()],
+    }
+}
+
+impl EdgeTree {
+    fn insert(&mut self, edge: usize, shape: Shape, layer: PcbLayerId, clearance: i32) {
+        let mut bbox = shape.as_ref().bbox(0);
+        bbox.inflate_by(clearance);
+        self.entries.push((edge, shape));
+        let index = (self.entries.len() - 1) as u32;
+        self.trees.entry(layer).or_insert_with(RTree::new).insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], index);
+    }
+
+    /// `QueryColliding( aRefItem, aRefLayer, aTargetLayer, nullptr, aVisitor, aClearance )`.
+    fn query_colliding(&self, bbox: &Box2I, ref_shape: ShapeRef, layer: PcbLayerId, clearance: i32, mut visitor: impl FnMut(usize) -> bool) {
+        let Some(tree) = self.trees.get(&layer) else { return };
+        let mut bbox = *bbox;
+        bbox.inflate_by(clearance);
+        let mut colliding: HashSet<usize> = HashSet::new();
+        tree.search([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], |index| {
+            let (edge, shape) = &self.entries[index as usize];
+            if colliding.contains(edge) {
+                return true;
+            }
+            if ref_shape.collide(&shape.as_ref(), clearance, None, None) {
+                colliding.insert(*edge);
+                return visitor(*edge);
+            }
+            true
+        });
+    }
+
+    /// `GetObjectsAt( aPt, aLayer, aClearance )`, in tree order.
+    fn objects_at(&self, point: V2, layer: PcbLayerId, clearance: i32) -> Vec<usize> {
+        let mut found = Vec::new();
+        if let Some(tree) = self.trees.get(&layer) {
+            tree.search([point.x - clearance, point.y - clearance], [point.x + clearance, point.y + clearance], |index| {
+                let edge = self.entries[index as usize].0;
+                if !found.contains(&edge) {
+                    found.push(edge);
+                }
+                true
+            });
+        }
+        found
+    }
+}
+
+/// `EDA_SHAPE::getCenter`.
+fn shape_get_center(shape: &EdaShape, bbox: &Box2I) -> V2 {
+    match shape.shape {
+        ShapeType::Arc => shape.arc_center,
+        ShapeType::Circle => shape.start,
+        ShapeType::Segment => (shape.start + shape.end) / 2.0,
+        _ => bbox.centre(),
+    }
+}
+
+struct EdgeClearance<'r, 'a> {
+    run: &'r mut DrcRun<'a>,
+    tree: EdgeTree,
+    castellated_pads: Vec<ItemId>,
+    largest_edge_clearance: i32,
+    epsilon: i32,
+    silk_disposition: HashMap<ItemId, SilkDisposition>,
+    emitted_edge_reports: HashSet<(Kiid, Kiid, V2)>,
+}
+
+impl EdgeClearance<'_, '_> {
+    fn edge_shape(&self, edge: usize) -> Shape {
+        let source = self.tree.edges[edge].source;
+        if source.kicad_type(self.run.board.board) == PCB_PAD_T {
+            return self.run.board.effective_hole_shape(source).map_or(Shape::Null, Shape::Segment);
+        }
+        self.tree.edges[edge].shape.clone()
+    }
+
+    /// `BOARD_ITEM::GetCenter`.
+    fn item_center(&self, item: ItemId) -> V2 {
+        let board = self.run.board;
+        match item.view(board.board) {
+            ItemRef::Pad(pad) => pad.pos,
+            ItemRef::PcbShape(shape) => shape_get_center(&shape.base, &board.bounding_box(item)),
+            ItemRef::Track(track) if track.mid.is_some() => calc_arc_center(track.start, track.mid.expect("an arc"), track.end),
+            ItemRef::Barcode(barcode) => barcode.pos,
+            _ => board.bounding_box(item).centre(),
+        }
+    }
+
+    fn test_against_edge(
+        &mut self,
+        item: ItemId,
+        item_shape: &Shape,
+        shape_layer: PcbLayerId,
+        edge: usize,
+        ty: DrcConstraintType,
+        code: DrcCode,
+    ) -> bool {
+        let board = self.run.board;
+        let pcb = board.board;
+        let source = self.tree.edges[edge].source;
+        let shape = self.edge_shape(edge);
+        let constraint = self.run.engine.eval_rules(board, ty, Some(source), Some(item), UNDEFINED_LAYER);
+        let min_clearance = constraint.value.min();
+        let is_track = matches!(item.kicad_type(pcb), PCB_TRACE_T | PCB_ARC_T);
+        if constraint.severity(self.run.engine) != Severity::Ignore && min_clearance >= 0 {
+            let mut actual = 0;
+            let mut pos = V2::ZERO;
+            if item_shape.as_ref().collide(&shape.as_ref(), (min_clearance - self.epsilon).max(0), Some(&mut actual), Some(&mut pos)) {
+                if is_track {
+                    for &pad in &self.castellated_pads {
+                        if let Some(hole) = board.effective_hole_shape(pad) {
+                            if ShapeRef::Segment(&hole).collide_point(pos, 0, None, None) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                let report_all = self.run.options.report_all_track_errors;
+                if !self.emitted_edge_reports.insert((item.uuid(pcb), source.uuid(pcb), pos)) {
+                    return is_track && report_all;
+                }
+                let mut violation = self.run.item(code, &[source, item], pos, shape_layer);
+                if min_clearance > 0 {
+                    let detail =
+                        self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), min_clearance as f64, actual as f64);
+                    violation.set_error_detail(&detail);
+                }
+                violation.rule = self.run.violating_rule(&constraint);
+                self.run.report_violation(violation);
+                if code == DrcCode::SilkEdgeClearance {
+                    self.silk_disposition.insert(item, SilkDisposition::CrossesEdge);
+                }
+                return is_track && report_all;
+            }
+        }
+        true
+    }
+
+    fn resolve_silk_disposition(&mut self, item: ItemId, item_shape: &Shape, outline: &ShapePolySet) {
+        let mut disposition = SilkDisposition::Unknown;
+        let contains = |p: V2| outline.contains(p, -1, 0, false);
+        match item_shape {
+            Shape::Compound(compound) => {
+                for elem in compound.shapes() {
+                    let elem_disposition =
+                        if contains(elem.as_ref().centre()) { SilkDisposition::OnBoard } else { SilkDisposition::OffBoard };
+                    if disposition == SilkDisposition::Unknown {
+                        disposition = elem_disposition;
+                    } else if disposition != elem_disposition {
+                        disposition = SilkDisposition::CrossesEdge;
+                        break;
+                    }
+                }
+            }
+            shape => {
+                disposition = if contains(shape.as_ref().centre()) { SilkDisposition::OnBoard } else { SilkDisposition::OffBoard };
+            }
+        }
+        self.silk_disposition.insert(item, disposition);
+        if disposition != SilkDisposition::CrossesEdge {
+            return;
+        }
+        let item_pos = self.item_center(item);
+        let squared = |p: V2| {
+            let d = p - item_pos;
+            d.x as i64 * d.x as i64 + d.y as i64 * d.y as i64
+        };
+        let mut nearest_edge_pt = outline.coutline(0).nearest_point(item_pos, false);
+        for outline_idx in 1..outline.outline_count() {
+            let other_edge_pt = outline.coutline(outline_idx).nearest_point(item_pos, false);
+            if squared(other_edge_pt) < squared(nearest_edge_pt) {
+                nearest_edge_pt = other_edge_pt;
+            }
+        }
+        let epsilon = self.epsilon;
+        let nearest_edge = self
+            .tree
+            .objects_at(nearest_edge_pt, EDGE_CUTS, epsilon)
+            .into_iter()
+            .find(|&edge| self.edge_hit_test(edge, nearest_edge_pt, epsilon));
+        let Some(edge) = nearest_edge else { return };
+        let board = self.run.board;
+        let source = self.tree.edges[edge].source;
+        let constraint = self.run.engine.eval_rules(board, DrcConstraintType::SilkClearance, Some(source), Some(item), UNDEFINED_LAYER);
+        let min_clearance = constraint.value.min();
+        if constraint.severity(self.run.engine) != Severity::Ignore && min_clearance >= 0 {
+            let layer = item.layer(board.board);
+            let mut violation = self.run.item(DrcCode::SilkEdgeClearance, &[source, item], nearest_edge_pt, layer);
+            if min_clearance > 0 {
+                let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), min_clearance as f64, 0.0);
+                violation.set_error_detail(&detail);
+            }
+            violation.rule = self.run.violating_rule(&constraint);
+            self.run.report_violation(violation);
+        }
+    }
+
+    /// `HitTest( aPosition, aAccuracy )` of an edge copy or a pad: the point lies within the accuracy of its outline.
+    fn edge_hit_test(&self, edge: usize, point: V2, accuracy: i32) -> bool {
+        let source = self.tree.edges[edge].source;
+        let shape = if source.kicad_type(self.run.board.board) == PCB_PAD_T {
+            self.run.board.effective_shape(source, UNDEFINED_LAYER)
+        } else {
+            self.tree.edges[edge].shape.clone()
+        };
+        shape.as_ref().collide_point(point, accuracy, None, None)
+    }
+}
+
+/// The copies of an edge or margin shape that the tree indexes.
+fn edge_copies(shape: &EdaShape, on_edge_cuts: bool, max_error: i32) -> Vec<EdaShape> {
+    let mut stroke = shape.stroke.clone();
+    if on_edge_cuts {
+        stroke.width = 0;
+    }
+    let solid = shape.is_solid_fill();
+    let copy = |kind: ShapeType| {
+        let mut copy = shape.clone();
+        copy.shape = kind;
+        copy.stroke = stroke.clone();
+        copy
+    };
+    let mut copies = Vec::new();
+    if shape.shape == ShapeType::Rectangle && !solid {
+        if shape.corner_radius > 0 {
+            for subshape in shape.make_effective_shapes(true, false, max_error) {
+                match subshape {
+                    Shape::Segment(segment) => {
+                        let mut edge = copy(ShapeType::Segment);
+                        edge.start = segment.get_start();
+                        edge.end = segment.get_end();
+                        copies.push(edge);
+                    }
+                    Shape::Arc(arc) => {
+                        let mut edge = copy(ShapeType::Arc);
+                        edge.set_arc_geometry(arc.p0(), arc.arc_mid(), arc.p1());
+                        copies.push(edge);
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            let mut edge = copy(ShapeType::Segment);
+            edge.end.x = shape.start.x;
+            copies.push(edge);
+            let mut edge = copy(ShapeType::Segment);
+            edge.end.y = shape.start.y;
+            copies.push(edge);
+            let mut edge = copy(ShapeType::Segment);
+            edge.start.x = shape.end.x;
+            copies.push(edge);
+            let mut edge = copy(ShapeType::Segment);
+            edge.start.y = shape.end.y;
+            copies.push(edge);
+        }
+    } else if shape.shape == ShapeType::Poly && !solid {
+        if let Some(polygon) = shape.poly.first().and_then(|polygon| polygon.first()) {
+            let chain = super::super::shape_geom::geom_chain(polygon);
+            for ii in 0..chain.segment_count() {
+                let seg = chain.csegment(ii);
+                let mut edge = copy(ShapeType::Segment);
+                edge.start = seg.a;
+                edge.end = seg.b;
+                copies.push(edge);
+            }
+        }
+    } else {
+        let mut edge = shape.clone();
+        edge.stroke = stroke;
+        copies.push(edge);
+    }
+    copies
+}
+
+pub fn run(run: &mut DrcRun) -> bool {
+    if run.is_error_limit_exceeded(DrcCode::EdgeClearance) && run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance) {
+        return true;
+    }
+    let board = run.board;
+    let pcb = board.board;
+    let max_error = board.design.max_error;
+    let largest_edge_clearance =
+        run.engine.query_worst_constraint(DrcConstraintType::EdgeClearance, false).map_or(0, |worst| worst.value.min());
+    let mut tree = EdgeTree { edges: Vec::new(), entries: Vec::new(), trees: HashMap::new() };
+    let mut sources = Vec::new();
+    run.for_each_geometry_item(&[PCB_SHAPE_T], Lset::of(&[EDGE_CUTS, MARGIN]), |item| {
+        sources.push(item);
+        true
+    });
+    for item in sources {
+        let ItemRef::PcbShape(shape) = item.view(pcb) else { continue };
+        for copy in edge_copies(&shape.base, item.is_on_layer(pcb, EDGE_CUTS), max_error) {
+            let effective = Shape::Compound(ShapeCompound::from_shapes(copy.make_effective_shapes(false, false, max_error)));
+            tree.edges.push(Edge { source: item, shape: effective });
+        }
+    }
+    for edge in 0..tree.edges.len() {
+        let source = tree.edges[edge].source;
+        for layer in [EDGE_CUTS, MARGIN] {
+            if source.is_on_layer(pcb, layer) {
+                for subshape in subshapes(&tree.edges[edge].shape) {
+                    tree.insert(edge, subshape, layer, largest_edge_clearance);
+                }
+            }
+        }
+    }
+    let mut castellated_pads = Vec::new();
+    for (f, fp) in pcb.footprints.iter().enumerate() {
+        for (p, pad) in fp.pads.iter().enumerate() {
+            let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
+            if pad.attribute == PadAttrib::Npth && has_hole(pcb, item) && pad.padstack.drill.size.x != pad.padstack.drill.size.y {
+                tree.edges.push(Edge { source: item, shape: Shape::Null });
+                let edge = tree.edges.len() - 1;
+                for subshape in subshapes(&board.effective_shape(item, EDGE_CUTS)) {
+                    tree.insert(edge, subshape, EDGE_CUTS, largest_edge_clearance);
+                }
+                if let Some(hole) = board.effective_hole_shape(item) {
+                    tree.insert(edge, Shape::Segment(hole), EDGE_CUTS, largest_edge_clearance);
+                }
+            }
+            if pad.property == PadProp::Castellated {
+                castellated_pads.push(item);
+            }
+        }
+    }
+    let (has_outline, mut outline) = board_polygon_outlines(pcb, false);
+    if has_outline {
+        outline.fracture(false);
+    }
+    let epsilon = board.drc_epsilon();
+    let mut test = EdgeClearance {
+        run,
+        tree,
+        castellated_pads,
+        largest_edge_clearance,
+        epsilon,
+        silk_disposition: HashMap::new(),
+        emitted_edge_reports: HashSet::new(),
+    };
+    let mut items = Vec::new();
+    test.run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {
+        items.push(item);
+        true
+    });
+    for item in items {
+        let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);
+        let test_silk = !test.run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance);
+        if !test_copper && !test_silk {
+            break;
+        }
+        if test.run.is_invisible_text(item) {
+            continue;
+        }
+        if zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area) {
+            continue;
+        }
+        if let Some((_, pad)) = pad_of(pcb, item) {
+            if pad.property == PadProp::Castellated || pad.attribute == PadAttrib::Conn {
+                continue;
+            }
+        }
+        let layers_to_test: Vec<PcbLayerId> = match item.view(pcb) {
+            ItemRef::Pad(pad) => pad.padstack.unique_layers(),
+            ItemRef::Via(via) => via.padstack.unique_layers(),
+            ItemRef::Zone(zone) => zone.layers.seq(),
+            _ => vec![UNDEFINED_LAYER],
+        };
+        let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);
+        let on_copper = is_on_copper_layer(pcb, item);
+        let item_bbox = board.bounding_box(item);
+        for shape_layer in layers_to_test {
+            let item_shape = board.effective_shape(item, shape_layer);
+            let clearance = test.largest_edge_clearance;
+            for test_layer in [EDGE_CUTS, MARGIN] {
+                for (wanted, ty, code) in [
+                    (test_copper && on_copper, DrcConstraintType::EdgeClearance, DrcCode::EdgeClearance),
+                    (test_silk && on_silk, DrcConstraintType::SilkClearance, DrcCode::SilkEdgeClearance),
+                ] {
+                    if !wanted {
+                        continue;
+                    }
+                    let mut hits = Vec::new();
+                    test.tree.query_colliding(&item_bbox, item_shape.as_ref(), test_layer, clearance, |edge| {
+                        hits.push(edge);
+                        true
+                    });
+                    for edge in hits {
+                        if !test.test_against_edge(item, &item_shape, shape_layer, edge, ty, code) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if test_silk && on_silk {
+                let unknown = test.silk_disposition.get(&item).is_none_or(|&d| d == SilkDisposition::Unknown);
+                if unknown && !outline.is_empty() {
+                    test.resolve_silk_disposition(item, &item_shape, &outline);
+                }
+            }
+        }
+    }
+    true
+}

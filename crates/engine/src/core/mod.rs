@@ -11,6 +11,7 @@ mod pcb_edit_attributes;
 mod pcb_group;
 mod pcb_property;
 mod pcb_select;
+mod pcb_select_point;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;

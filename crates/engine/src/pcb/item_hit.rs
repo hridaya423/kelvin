@@ -302,21 +302,29 @@ pub fn track_hit_area(track: &BoardTrack, area: Area, accuracy: i32) -> bool {
     }
 }
 
+/// `ZONE::HitTestForCorner`: a corner of the outline or a hole within `accuracy`.
+pub fn zone_hit_for_corner(zone: &Zone, position: V2, accuracy: i32) -> bool {
+    let corner = Seg::square(accuracy);
+    zone.outline.iter().flat_map(|chain| &chain.points).any(|&point| {
+        let delta = V2D::from(point - position);
+        delta.squared_euclidean_norm() as i64 <= corner
+    })
+}
+
+/// `ZONE::HitTestForEdge`: a side of the outline or a hole within `accuracy`.
+pub fn zone_hit_for_edge(zone: &Zone, position: V2, accuracy: i32) -> bool {
+    let edge = Seg::square(accuracy);
+    zone.outline.iter().any(|chain| {
+        let count = chain.points.len();
+        (0..count).any(|i| Seg::new(chain.points[i], chain.points[(i + 1) % count]).squared_distance(position) <= edge)
+    })
+}
+
 /// `ZONE::HitTest( const VECTOR2I&, int )`: a corner within twice the accuracy or an edge within it, with an
 /// accuracy of at least 0.1 mm.
 pub fn zone_hit_point(zone: &Zone, position: V2, accuracy: i32) -> bool {
     let accuracy = accuracy.max(mm_to_iu(0.1));
-    let corner = Seg::square(accuracy * 2);
-    let edge = Seg::square(accuracy);
-    let near_corner = zone.outline.iter().flat_map(|chain| &chain.points).any(|&point| {
-        let delta = V2D::from(point - position);
-        delta.squared_euclidean_norm() as i64 <= corner
-    });
-    near_corner
-        || zone.outline.iter().any(|chain| {
-            let count = chain.points.len();
-            (0..count).any(|i| Seg::new(chain.points[i], chain.points[(i + 1) % count]).squared_distance(position) <= edge)
-        })
+    zone_hit_for_corner(zone, position, accuracy * 2) || zone_hit_for_edge(zone, position, accuracy)
 }
 
 /// `ZONE::HitTest( const BOX2I&, bool, int )`. KiCad walks every vertex of every outline and hole as one ring.

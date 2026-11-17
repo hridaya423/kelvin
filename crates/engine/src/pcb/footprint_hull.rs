@@ -8,12 +8,13 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
 use super::board::Board;
+use super::dimension_geom::dimension_to_polygon;
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::text_polygons::text_to_polygon;
 use super::units::mm_to_iu;
 
-/// `FOOTPRINT::GetBoundingHull`. Text boxes, dimensions, targets, tables and barcodes add nothing: their polygons are
+/// `FOOTPRINT::GetBoundingHull`. Text boxes, targets, tables and barcodes add nothing: their polygons are
 /// not ported.
 pub fn bounding_hull(board: &Board, fp: &Footprint) -> ShapePolySet {
     let mut raw = ShapePolySet::new();
@@ -24,6 +25,7 @@ pub fn bounding_hull(board: &Board, fp: &Footprint) -> ShapePolySet {
         match drawing {
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(&mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside, false),
             Drawing::Text(text) => text_to_polygon(board, Some(fp), text, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside),
+            Drawing::Dimension(dim) => dimension_to_polygon(board, Some(fp), dim, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside),
             _ => {}
         }
     }

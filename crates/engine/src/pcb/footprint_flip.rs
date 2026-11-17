@@ -17,8 +17,7 @@ use super::shape::{EdaShape, ShapeType};
 use super::text::Text;
 use super::textbox::TextBox;
 use super::zone::Zone;
-use super::polyline::LineChain;
-use crate::geom::shape::FlipDirection;
+use super::polyline::{LineChain, ShapeArc};
 use super::trigo::{ANGLE_0, ANGLE_180};
 
 const RECT_CHAMFER_TOP_LEFT: i32 = 1;
@@ -169,7 +168,8 @@ fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
             *point = mirror_y(*point, centre.y);
         }
         for arc in &mut chain.arcs {
-            arc.mirror(centre, FlipDirection::TopBottom);
+            let (start, mid, end) = (mirror_y(arc.start, centre.y), mirror_y(arc.mid, centre.y), mirror_y(arc.end, centre.y));
+            *arc = ShapeArc::new(start, mid, end);
         }
     };
     zone.outline.iter_mut().for_each(mirror_chain);

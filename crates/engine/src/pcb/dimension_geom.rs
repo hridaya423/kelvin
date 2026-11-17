@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_dimension.cpp (updateGeometry of each dimension, drawAnArrow, segPolyIntersection,
-// segCircleIntersection, CollectKnockedOutSegments and GetBoundingBox).
+// segCircleIntersection, CollectKnockedOutSegments, GetBoundingBox and TransformShapeToPolygon).
 
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::circle::Circle;
+use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
+use crate::geom::shape::ErrorLoc;
 use crate::geom::seg::Seg;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_segment::ShapeSegment;
@@ -253,4 +255,26 @@ pub fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimens
     bbox.set_height((ymax - ymin + 1) as i64);
     bbox.normalize();
     bbox
+}
+
+/// `PCB_DIMENSION_BASE::TransformShapeToPolygon`: the lines and circles, without the text.
+pub fn dimension_to_polygon(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    dim: &Dimension,
+    buffer: &mut ShapePolySet,
+    clearance: i32,
+    error: i32,
+    error_loc: ErrorLoc,
+) {
+    for shape in dimension_shapes(board, footprint, dim) {
+        match shape {
+            DimShape::Circle(center, radius) => {
+                transform_circle_to_polygon(buffer, center, radius + dim.line_thickness / 2 + clearance, error, error_loc)
+            }
+            DimShape::Segment(seg) => {
+                transform_oval_to_polygon(buffer, seg.a, seg.b, dim.line_thickness + 2 * clearance, error, error_loc, 0)
+            }
+        }
+    }
 }

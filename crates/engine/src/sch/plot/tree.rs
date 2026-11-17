@@ -1,10 +1,15 @@
 // Port of KiCad 10.0.8 eeschema/sch_rtree.h (EE_RTREE insert, remove, iteration and Overlapping) and the steps of
-// eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp (ParseSchematic) and eeschema/eeschema_helpers.cpp
-// (LoadSchematic) that insert or re-insert screen items.
+// eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp (ParseSchematic), eeschema/eeschema_helpers.cpp
+// (LoadSchematic), eeschema/sch_sheet_path.cpp (UpdateAllScreenReferences) and eeschema/sch_plotter.cpp that insert or
+// re-insert screen items.
+
+use std::collections::HashMap;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
+use crate::sch::field::FieldId;
 use crate::sch::screen::{SchItem, Screen};
+use crate::sch::symbol::Symbol;
 
 use super::PlotContext;
 use super::bbox::{item_bbox, kicad_type, load_pen_width};
@@ -13,14 +18,43 @@ const SCH_SYMBOL_T: i32 = 80;
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 
+/// The unit and reference field text that `UpdateAllScreenReferences` last gave a symbol.
+#[derive(Clone)]
+struct SymbolState {
+    unit: i32,
+    reference: String,
+}
+
 /// The items of a screen, by index, in the R-tree that `SCH_SCREEN::Items()` iterates.
 pub struct ScreenTree {
     tree: RTree<usize, i32, 3>,
+    symbols: HashMap<usize, SymbolState>,
 }
 
 fn rect(item: &SchItem, bbox: &Box2I) -> ([i32; 3], [i32; 3]) {
     let kind = kicad_type(item);
     ([kind, bbox.x(), bbox.y()], [kind, bbox.right(), bbox.bottom()])
+}
+
+/// A symbol with the unit and reference text of `state`. Without `instances`, its reference resolves to that text,
+/// as it does for a sheet path that no instance names.
+fn with_state(symbol: &Symbol, state: &SymbolState, instances: bool) -> Symbol {
+    let mut symbol = symbol.clone();
+    symbol.unit = state.unit;
+    if let Some(field) = symbol.fields.iter_mut().find(|field| field.id == FieldId::Reference) {
+        field.text.text = state.reference.clone();
+    }
+    if !instances {
+        symbol.instances.clear();
+    }
+    symbol
+}
+
+/// The symbol as `SCH_SCREEN::Plot` sees it on the plotted sheet: the unit of that sheet's instance.
+pub fn plotted_symbol(symbol: &Symbol, ctx: &PlotContext) -> Symbol {
+    let mut symbol = symbol.clone();
+    symbol.unit = ctx.symbol_unit(&symbol);
+    symbol
 }
 
 impl ScreenTree {
@@ -31,6 +65,11 @@ impl ScreenTree {
         bbox.inflate(pen, pen);
         let (min, max) = rect(item, &bbox);
         self.tree.insert(min, max, index);
+    }
+
+    fn insert_symbol(&mut self, index: usize, symbol: &Symbol, linked: bool, instances: bool, ctx: &PlotContext) {
+        let state = self.symbols[&index].clone();
+        self.insert(index, &SchItem::Symbol(with_state(symbol, &state, instances)), linked, ctx);
     }
 
     /// `EE_RTREE::remove`. The removal follows the one path to the item's leaf, so searching the whole tree gives the
@@ -48,23 +87,62 @@ impl ScreenTree {
         out
     }
 
-    /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol.
+    /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. The
+    /// field bounding boxes are still the ones that the parser cached.
     fn update_local_lib_symbol_links(&mut self, screen: &Screen, ctx: &PlotContext) {
         for index in self.of_type(SCH_SYMBOL_T) {
+            let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
             self.remove(index);
-            self.insert(index, &screen.items[index], true, ctx);
+            self.insert_symbol(index, symbol, true, false, ctx);
         }
     }
 
-    /// The tree after the parser appends the items in file order and links the library symbols, and after
-    /// `LoadSchematic` links them again.
-    pub fn after_load(screen: &Screen, ctx: &PlotContext) -> ScreenTree {
-        let mut tree = ScreenTree { tree: RTree::new() };
+    /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while `current` is the current sheet:
+    /// each symbol takes that sheet's reference and unit and is re-inserted, in iteration order.
+    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: &PlotContext) {
+        for index in self.tree.items() {
+            let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
+            let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };
+            self.symbols.insert(index, state);
+            self.remove(index);
+            self.insert_symbol(index, symbol, true, true, current);
+        }
+    }
+
+    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the parser appends the items in
+    /// file order and links the library symbols; `LoadSchematic` links them again and updates the references of every
+    /// sheet; the plotter updates the references of each sheet it plots, up to this one.
+    pub fn at_plot(ctx: &PlotContext) -> ScreenTree {
+        let screen = ctx.screen();
+        let screen_index = ctx.sheet().screen;
+        let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
         for (index, item) in screen.items.iter().enumerate() {
-            tree.insert(index, item, false, ctx);
+            match item {
+                SchItem::Symbol(symbol) => {
+                    let reference = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone());
+                    tree.symbols.insert(index, SymbolState { unit: symbol.unit, reference: reference.unwrap_or_default() });
+                    tree.insert_symbol(index, symbol, false, false, ctx);
+                }
+                _ => tree.insert(index, item, false, ctx),
+            }
         }
         tree.update_local_lib_symbol_links(screen, ctx);
         tree.update_local_lib_symbol_links(screen, ctx);
+        let root = ctx.with_sheet(0);
+        for sheet in 0..ctx.schematic.hierarchy.len() {
+            if ctx.schematic.hierarchy[sheet].screen == screen_index {
+                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), &root);
+            }
+        }
+        for sheet in ctx.plot_sheets() {
+            if ctx.schematic.hierarchy[sheet].screen == screen_index {
+                let sheet_ctx = ctx.with_sheet(sheet);
+                tree.update_all_screen_references(screen, &sheet_ctx, &sheet_ctx);
+            }
+            if sheet == ctx.sheet_index {
+                break;
+            }
+        }
         tree
     }
 

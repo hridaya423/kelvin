@@ -30,7 +30,7 @@ fn sheet_dnp(sheet: &Sheet, ctx: &PlotContext) -> bool {
         .map_or(sheet.dnp, |variant| variant.dnp)
 }
 
-/// `SCH_SHEET::Plot`, without the DNP cross.
+/// `SCH_SHEET::Plot`.
 pub fn plot_sheet(plotter: &mut dyn Plotter, sheet: &Sheet, background: bool, ctx: &PlotContext) {
     if background && !plotter.color_mode() {
         return;

@@ -102,7 +102,11 @@ pub fn plot_field_text(
     dimmed: bool,
     ctx: &PlotContext,
 ) {
-    if !field.text.visible || text.is_empty() || background {
+    let visible = match owner {
+        FieldOwner::Label(_) if field.id == FieldId::IntersheetRefs => ctx.settings.intersheet_refs_show,
+        _ => field.text.visible,
+    };
+    if !visible || text.is_empty() || background {
         return;
     }
     let color_mode = plotter.color_mode();

@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 eeschema/sch_plotter.cpp (createSVGFiles, plotOneSheetSVG, createPlotFileName) and
-// eeschema/eeschema_jobs_handler.cpp (JobExportPlot, InitRenderSettings).
+// Port of KiCad 10.0.8 eeschema/sch_plotter.cpp (createSVGFiles, plotOneSheetSVG, createPSFiles, plotOneSheetPS,
+// createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
+// InitRenderSettings).
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -10,6 +11,8 @@ use crate::geom::V2;
 use crate::geom::vector2d::V2D;
 use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat};
 use crate::plot::drawing_sheet::plot_drawing_sheet;
+use crate::plot::dxf::{DxfPlotter, DxfUnits};
+use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
@@ -240,13 +243,8 @@ impl SchPlotSession {
         }
     }
 
-    /// The sheet list of `createSVGFiles`: every page, or the pages that `--pages` names.
     pub fn plot_sheets(&self) -> Vec<usize> {
-        let all = 0..self.schematic.hierarchy.len();
-        if self.opts.plot_pages.is_empty() {
-            return all.collect();
-        }
-        all.filter(|&index| self.opts.plot_pages.contains(&self.schematic.hierarchy[index].page_number)).collect()
+        self.context(0).plot_sheets()
     }
 
     /// `SCHEMATIC::GetUniqueFilenameForCurrentSheet`, with the separators replaced as `createSVGFiles` does.
@@ -293,38 +291,95 @@ impl SchPlotSession {
         plot_drawing_sheet(plotter, &self.drawing_sheet, &items, &color);
     }
 
-    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
-    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
-        let ctx = self.context(sheet_index);
-        let actual_page = screen_page(ctx.screen());
+    /// The page that `m_pageSizeSelect` selects for a schematic page, and the scale from one to the other.
+    fn plot_page(&self, actual_page: &ds::PageInfo) -> (ds::PageInfo, f64) {
         let plot_page = match self.opts.page_size_select {
-            PageSizeSelect::Auto => actual_page,
+            PageSizeSelect::Auto => *actual_page,
             PageSizeSelect::A4 => ds::PageInfo::standard(PageSizeType::A4, actual_page.portrait),
             PageSizeSelect::A => ds::PageInfo::standard(PageSizeType::A, actual_page.portrait),
         };
-        let mut plotter = SvgPlotter::new();
-        plotter.set_render_settings(self.render.base.clone());
-        plotter.set_page_settings(page_settings(&plot_page));
-        plotter.set_color_mode(!self.opts.black_and_white);
         let scale = (plot_page.width_mils / actual_page.width_mils).min(plot_page.height_mils / actual_page.height_mils);
-        plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
-        plotter.base.creator = "Eeschema-SVG".to_string();
-        plotter.base.filename = file.to_string_lossy().into_owned();
-        let clock = Clock::utc_now();
-        plotter.date = format!("{}T{}", clock.date, clock.time_locale);
-        plotter.start_plot(&ctx.sheet().page_number);
+        (plot_page, scale)
+    }
+
+    /// The part of `plotOneSheetSVG` and `plotOneSheetPS` after `StartPlot`: background, drawing sheet, screen.
+    fn plot_sheet_content(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
         if self.opts.use_background_color && plotter.color_mode() {
             plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
             let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
             plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
         }
         if self.opts.plot_drawing_sheet {
-            self.plot_sheet_frame(&mut plotter, &ctx, &actual_page);
+            self.plot_sheet_frame(plotter, ctx, actual_page);
+        }
+        plot_screen(plotter, ctx);
+        plotter.end_plot();
+    }
+
+    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
+    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
+        let ctx = self.context(sheet_index);
+        let actual_page = screen_page(ctx.screen());
+        let (plot_page, scale) = self.plot_page(&actual_page);
+        let mut plotter = SvgPlotter::new();
+        plotter.set_render_settings(self.render.base.clone());
+        plotter.set_page_settings(page_settings(&plot_page));
+        plotter.set_color_mode(!self.opts.black_and_white);
+        plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
+        plotter.base.creator = "Eeschema-SVG".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        let clock = Clock::utc_now();
+        plotter.date = format!("{}T{}", clock.date, clock.time_locale);
+        plotter.start_plot(&ctx.sheet().page_number);
+        self.plot_sheet_content(&mut plotter, &ctx, &actual_page);
+        std::mem::take(&mut plotter.base.out)
+    }
+
+    /// `SCH_PLOTTER::plotOneSheetPS`, returning the file contents. The plotter gets the schematic's page; the
+    /// selected page only sets the scale.
+    pub fn plot_one_sheet_ps(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
+        let ctx = self.context(sheet_index);
+        let actual_page = screen_page(ctx.screen());
+        let (_, scale) = self.plot_page(&actual_page);
+        let mut plotter = PsPlotter::new();
+        plotter.set_render_settings(self.render.base.clone());
+        plotter.set_page_settings(page_settings(&actual_page));
+        plotter.set_color_mode(!self.opts.black_and_white);
+        plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
+        plotter.base.creator = "Eeschema-PS".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        plotter.creation_date = ctime(unix_seconds());
+        plotter.start_plot(&ctx.sheet().page_number);
+        self.plot_sheet_content(&mut plotter, &ctx, &actual_page);
+        std::mem::take(&mut plotter.base.out)
+    }
+}
+
+impl SchPlotSession {
+    /// `SCH_PLOTTER::plotOneSheetDXF`, returning the file contents. The caller has set the default pen width to 0.
+    pub fn plot_one_sheet_dxf(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
+        let ctx = self.context(sheet_index);
+        let page = screen_page(ctx.screen());
+        let mut plotter = DxfPlotter::new();
+        plotter.set_units(DxfUnits::Mm);
+        plotter.set_render_settings(self.render.base.clone());
+        plotter.set_page_settings(page_settings(&page));
+        plotter.set_color_mode(!self.opts.black_and_white);
+        plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, 1.0, false);
+        plotter.base.creator = "Eeschema-DXF".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        plotter.start_plot(&ctx.sheet().page_number);
+        if self.opts.plot_drawing_sheet {
+            self.plot_sheet_frame(&mut plotter, &ctx, &page);
         }
         plot_screen(&mut plotter, &ctx);
         plotter.end_plot();
         std::mem::take(&mut plotter.base.out)
     }
+}
+
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
 /// KiCad opens text plot files with mode `"wt"`, so on Windows every line feed is written as CR LF.
@@ -344,7 +399,7 @@ fn text_mode(data: Vec<u8>) -> Vec<u8> {
 
 /// `SCH_PLOTTER::Plot` for a job: writes the files and returns their paths, with the session's error messages.
 pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), SchPlotError> {
-    let session = open_session(job)?;
+    let mut session = open_session(job)?;
     let output = if job.base.output_path.is_empty() { String::new() } else { job.base.output_path.clone() };
     let output_dir = if output.is_empty() {
         session.project.root_file.parent().map(Path::to_path_buf).unwrap_or_default()
@@ -352,18 +407,22 @@ pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), Sc
         std::path::absolute(&output).unwrap_or_else(|_| PathBuf::from(&output))
     };
     let mut written = Vec::new();
-    match job.plot.plot_format {
-        SchPlotFormat::Svg => {
-            std::fs::create_dir_all(&output_dir).map_err(|error| SchPlotError::Write { file: output_dir.clone(), error })?;
-            for index in session.plot_sheets() {
-                let name = session.unique_file_name(index);
-                let file = output_dir.join(format!("{}.svg", if name.is_empty() { "Schematic" } else { &name }));
-                let data = text_mode(session.plot_one_sheet_svg(index, &file));
-                std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
-                written.push(file);
-            }
+    let (extension, plot_one): (&str, fn(&SchPlotSession, usize, &Path) -> Vec<u8>) = match job.plot.plot_format {
+        SchPlotFormat::Svg => ("svg", SchPlotSession::plot_one_sheet_svg),
+        SchPlotFormat::Post => ("ps", SchPlotSession::plot_one_sheet_ps),
+        SchPlotFormat::Dxf => {
+            session.render.base.default_pen_width = 0;
+            ("dxf", SchPlotSession::plot_one_sheet_dxf)
         }
         _ => return Err(SchPlotError::Project(format!("{:?} plotting is not ported yet", job.plot.plot_format))),
+    };
+    std::fs::create_dir_all(&output_dir).map_err(|error| SchPlotError::Write { file: output_dir.clone(), error })?;
+    for index in session.plot_sheets() {
+        let name = session.unique_file_name(index);
+        let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
+        let data = text_mode(plot_one(&session, index, &file));
+        std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+        written.push(file);
     }
     Ok((written, session.errors))
 }

@@ -170,10 +170,12 @@ fn global_shape(label: &Label, shown: &str, ctx: &PlotContext) -> Vec<V2> {
         _ => {}
     }
     let spin = spin_style(text);
-    points.into_iter().map(|mut point| {
+    let mut points: Vec<V2> = points.into_iter().map(|mut point| {
         point.x += x_offset;
         rotate_for_spin(point, spin) + text.pos
-    }).collect()
+    }).collect();
+    points.push(points[0]);
+    points
 }
 
 /// `SCH_DIRECTIVE_LABEL::CreateGraphicShape`.

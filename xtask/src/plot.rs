@@ -23,6 +23,7 @@ fn normalise(text: &str, format: &str) -> String {
     text.lines()
         .filter(|line| match format {
             "svg" => !line.starts_with("<title>SVG Image created as "),
+            "ps" => !line.starts_with("%%CreationDate: "),
             _ => true,
         })
         .collect::<Vec<_>>()
@@ -47,6 +48,43 @@ fn svg_elements(text: &str) -> Vec<String> {
     }
     elements.sort();
     elements
+}
+
+/// The drawing lines of a PostScript file without the colour and width lines, which follow the item order.
+fn ps_elements(text: &str) -> Vec<String> {
+    let mut elements: Vec<String> =
+        text.lines().filter(|line| !line.ends_with(" setrgbcolor") && !line.ends_with(" setlinewidth")).map(str::to_string).collect();
+    elements.sort();
+    elements
+}
+
+/// The entities of a DXF file without their handle and owner groups, which follow the item order.
+fn dxf_elements(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut elements = Vec::new();
+    let mut current = String::new();
+    for pair in lines.chunks(2) {
+        let (code, value) = (pair[0].trim(), pair.get(1).copied().unwrap_or(""));
+        if code == "0" && !current.is_empty() {
+            elements.push(std::mem::take(&mut current));
+        }
+        if code != "5" && code != "330" {
+            current.push_str(&format!("{code}={value};"));
+        }
+    }
+    elements.push(current);
+    elements.sort();
+    elements
+}
+
+/// The drawing elements of a plot file, sorted, for the formats whose order the gate can ignore.
+fn elements(text: &str, format: &str) -> Option<Vec<String>> {
+    match format {
+        "svg" => Some(svg_elements(text)),
+        "ps" => Some(ps_elements(text)),
+        "dxf" => Some(dxf_elements(text)),
+        _ => None,
+    }
 }
 
 /// The elements of two sorted lists that the other list lacks, counting repeats.
@@ -91,15 +129,14 @@ fn first_difference(ours: &str, theirs: &str) -> String {
 }
 
 fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
-    let (Ok(a), Ok(b)) = (fs::read_to_string(ours), fs::read_to_string(theirs)) else {
+    let (Ok(a), Ok(b)) = (fs::read(ours), fs::read(theirs)) else {
         return (Class::Different, "unreadable".into());
     };
-    let (a, b) = (normalise(&a, format), normalise(&b, format));
+    let (a, b) = (normalise(&String::from_utf8_lossy(&a), format), normalise(&String::from_utf8_lossy(&b), format));
     if a == b {
         return (Class::Equal, String::new());
     }
-    if format == "svg" {
-        let (ea, eb) = (svg_elements(&a), svg_elements(&b));
+    if let (Some(ea), Some(eb)) = (elements(&a, format), elements(&b, format)) {
         if ea == eb {
             return (Class::Order, first_difference(&a, &b));
         }

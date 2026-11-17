@@ -1,10 +1,13 @@
 // Port of KiCad 10.0.8 include/plotters/plotter.h (shared plot types) and common/plotters/common_plot_functions.cpp.
 
 pub mod drawing_sheet;
+pub mod dxf;
+pub mod dxf_colors;
 pub mod fmt;
 pub mod gerber_metadata;
 pub mod plotter;
 pub mod png;
+pub mod ps;
 pub mod ps_font_widths;
 pub mod pslike;
 pub mod render_settings;

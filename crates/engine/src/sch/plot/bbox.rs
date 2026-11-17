@@ -196,7 +196,18 @@ fn lib_item_selected(unit: i32, body_style: i32, item_unit: i32, item_body_style
 }
 
 /// `LIB_SYMBOL::GetBodyBoundingBox( aUnit, aBodyStyle, true, false )`.
-pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ctx: &PlotContext) -> Box2I {
+/// `SCH_PIN::GetPinRoot` of a library pin.
+fn pin_root(pin: &Pin) -> V2 {
+    match pin.orientation {
+        PinOrientation::Right => pin.position + V2::new(pin.length, 0),
+        PinOrientation::Left => pin.position + V2::new(-pin.length, 0),
+        PinOrientation::Up => pin.position + V2::new(0, -pin.length),
+        PinOrientation::Down => pin.position + V2::new(0, pin.length),
+    }
+}
+
+/// `LIB_SYMBOL::GetBodyBoundingBox` without private items.
+pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::default();
     let metrics = crate::font::Metrics::DEFAULT;
     for item in &lib.items {
@@ -215,7 +226,11 @@ pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ctx: &PlotCont
                 bbox.merge(&text_box_bbox(text_box));
             }
             LibItem::Pin(pin) if pin.visible => {
-                bbox.merge(&pin_bbox(pin));
+                if include_pins {
+                    bbox.merge(&pin_bbox(pin));
+                } else {
+                    bbox.merge_point(pin_root(pin));
+                }
             }
             _ => {}
         }
@@ -235,10 +250,11 @@ fn dummy_body_bbox(ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_SYMBOL::GetBoundingBox`. `lib` is `m_part`: `None` before the screen links library symbols.
-pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &PlotContext) -> Box2I {
+/// `SCH_SYMBOL::doGetBoundingBox( aIncludePins, false )`. `lib` is `m_part`: `None` before the screen links library
+/// symbols.
+pub fn symbol_body_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let body = match lib {
-        Some(lib) => lib_body_bbox(lib, unit, symbol.body_style, ctx),
+        Some(lib) => lib_body_bbox(lib, unit, symbol.body_style, include_pins, ctx),
         None => dummy_body_bbox(ctx),
     };
     let mut bbox = Box2I::default();
@@ -246,6 +262,12 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
     bbox.set_end(transform_coordinate(&symbol.transform, body.end()));
     bbox.normalize();
     bbox.offset(symbol.position);
+    bbox
+}
+
+/// `SCH_SYMBOL::GetBoundingBox`.
+pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &PlotContext) -> Box2I {
+    let mut bbox = symbol_body_bbox(symbol, lib, unit, true, ctx);
     for field in &symbol.fields {
         if field.text.visible {
             let shown = ctx.field_shown_text(field, FieldOwner::Symbol(symbol), true, 0);

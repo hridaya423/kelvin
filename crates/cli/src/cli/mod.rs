@@ -126,7 +126,12 @@ pub fn command_path(job: &Job) -> &'static str {
 
 pub fn run(job: &Job) -> Result<(), CliError> {
     match job {
-        Job::ExportSchPlot(plot) if plot.plot.plot_format == kelvin_engine::jobs::SchPlotFormat::Svg => {
+        Job::ExportSchPlot(plot)
+            if matches!(
+                plot.plot.plot_format,
+                kelvin_engine::jobs::SchPlotFormat::Svg | kelvin_engine::jobs::SchPlotFormat::Post | kelvin_engine::jobs::SchPlotFormat::Dxf
+            ) =>
+        {
             use kelvin_engine::sch::plot::job::{SchPlotError, run_export};
             match run_export(plot) {
                 Ok((_, errors)) if errors.is_empty() => Ok(()),

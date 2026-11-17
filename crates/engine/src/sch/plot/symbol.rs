@@ -1,17 +1,19 @@
 // Port of KiCad 10.0.8 eeschema/sch_symbol.cpp (Plot, PlotPins, PlotDNP) and eeschema/lib_symbol.cpp (Plot, PlotFields).
 
 use crate::geom::V2;
+use crate::geom::util::ki_round;
 use crate::plot::Plotter;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin};
 use crate::sch::symbol::{Symbol, Transform};
 use crate::settings::layer_ids::*;
 
+use super::bbox::symbol_body_bbox;
 use super::field::plot_field;
 use super::pin::{PlotPin, plot_pin};
 use super::resolve::FieldOwner;
 use super::shape::{Frame, dim, plot_shape};
 use super::text::{plot_lib_text, plot_lib_text_box};
-use super::PlotContext;
+use super::{DEFAULT_LINE_WIDTH_MILS, MILS, PlotContext};
 
 /// What `SCH_SYMBOL::Plot` copies from the symbol into its temporary library symbol.
 pub struct LibPlot<'a> {
@@ -104,6 +106,9 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
             plot_field(plotter, field, FieldOwner::Symbol(symbol), local_background, &symbol.transform, symbol.position, dnp, ctx);
         }
     }
+    if dnp {
+        plot_dnp(plotter, symbol, lib, ctx);
+    }
     plotter.end_block(None);
 }
 
@@ -123,5 +128,25 @@ pub fn plot_overlapping_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, ctx: 
             plot_pin(plotter, &plot_pin_for(pin, Some(symbol)), lib, &symbol.transform, symbol.position, dnp, ctx);
         }
     }
+    if dnp {
+        plot_dnp(plotter, symbol, lib, ctx);
+    }
+}
+
+/// `SCH_SYMBOL::PlotDNP`: a cross over the body, widened toward the pin ends.
+fn plot_dnp(plotter: &mut dyn Plotter, symbol: &Symbol, lib: &LibSymbol, ctx: &PlotContext) {
+    let unit = ctx.symbol_unit(symbol);
+    let mut bbox = symbol_body_bbox(symbol, Some(lib), unit, false, ctx);
+    let pins = symbol_body_bbox(symbol, Some(lib), unit, true, ctx);
+    let mut margin_x = (bbox.x() - pins.x()).max(pins.end().x - bbox.end().x) as f64;
+    let mut margin_y = (bbox.y() - pins.y()).max(pins.end().y - bbox.end().y) as f64;
+    let stroke_width = (3.0 * (DEFAULT_LINE_WIDTH_MILS * MILS) as f64) as i32;
+    margin_x = (margin_x * 0.6).max(margin_y * 0.3);
+    margin_y = (margin_y * 0.6).max(margin_x * 0.3);
+    bbox.inflate(ki_round(margin_x), ki_round(margin_y));
+    plotter.set_color(&ctx.render.layer_color(LAYER_DNP_MARKER));
+    plotter.thick_segment(bbox.origin(), bbox.end(), stroke_width, None);
+    let (width, height) = (bbox.width() as i32, bbox.height() as i32);
+    plotter.thick_segment(bbox.origin() + V2::new(width, 0), bbox.origin() + V2::new(0, height), stroke_width, None);
 }
 

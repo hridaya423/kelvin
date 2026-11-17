@@ -35,7 +35,7 @@ use super::symbol::Transform;
 pub use resolve::ProjectInfo;
 
 const MILS: i32 = 254;
-const DEFAULT_LINE_WIDTH_MILS: i32 = 6;
+pub(super) const DEFAULT_LINE_WIDTH_MILS: i32 = 6;
 const DEFAULT_TEXT_SIZE: i32 = 50;
 const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
 const DEFAULT_LABEL_SIZE_RATIO: f64 = 0.375;
@@ -320,6 +320,20 @@ impl PlotContext<'_> {
     pub fn net_class(&self, item: Kiid) -> &NetClassStyle {
         self.connectivity.net_class(self.sheet_index, item)
     }
+
+    /// The same context with another current sheet.
+    pub fn with_sheet(&self, sheet_index: usize) -> Self {
+        PlotContext { sheet_index, ..*self }
+    }
+
+    /// The sheet list of `createSVGFiles`: every page, or the pages that `--pages` names.
+    pub fn plot_sheets(&self) -> Vec<usize> {
+        let all = 0..self.schematic.hierarchy.len();
+        if self.opts.plot_pages.is_empty() {
+            return all.collect();
+        }
+        all.filter(|&index| self.opts.plot_pages.contains(&self.schematic.hierarchy[index].page_number)).collect()
+    }
 }
 
 pub fn color4d(color: Color) -> Color4d {
@@ -418,7 +432,7 @@ fn plot_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &
 /// `SCH_SCREEN::Plot`.
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
     let screen = ctx.screen();
-    let tree = tree::ScreenTree::after_load(screen, ctx);
+    let tree = tree::ScreenTree::at_plot(ctx);
     let mut junctions = Vec::new();
     let mut bitmaps = Vec::new();
     let mut other: Vec<&SchItem> = Vec::new();
@@ -431,7 +445,7 @@ pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
             _ => other.push(item),
         }
         if let SchItem::Symbol(symbol) = item {
-            let bbox = bbox::item_bbox(item, true, ctx);
+            let bbox = bbox::item_bbox(&SchItem::Symbol(tree::plotted_symbol(symbol, ctx)), true, ctx);
             if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
                 overlapping.push(symbol);
             }

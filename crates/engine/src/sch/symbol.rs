@@ -17,8 +17,8 @@ pub const SYM_ORIENT_270: i32 = 6;
 pub const SYM_MIRROR_X: i32 = 0x100;
 pub const SYM_MIRROR_Y: i32 = 0x200;
 const SYM_NORMAL: i32 = 0;
-const SYM_ROTATE_CLOCKWISE: i32 = 1;
-const SYM_ROTATE_COUNTERCLOCKWISE: i32 = 2;
+pub const SYM_ROTATE_CLOCKWISE: i32 = 1;
+pub const SYM_ROTATE_COUNTERCLOCKWISE: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transform {
@@ -208,6 +208,17 @@ impl Symbol {
     }
 
     /// `GetSchSymbolLibraryName`.
+    /// `SCH_SYMBOL::Move`: the symbol and its fields.
+    pub fn move_by(&mut self, delta: V2) {
+        if delta == V2::ZERO {
+            return;
+        }
+        self.position += delta;
+        for field in &mut self.fields {
+            field.text.pos += delta;
+        }
+    }
+
     pub fn sch_symbol_library_name(&self) -> String {
         if self.lib_name.is_empty() { self.lib_id.format() } else { self.lib_name.clone() }
     }

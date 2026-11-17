@@ -8,6 +8,8 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, 
 use crate::sch::plot::{inverse_transform, transform_coordinate};
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance, SymbolPin};
 
+use crate::geom::V2;
+
 use super::access::*;
 use super::core::Accessor;
 use super::effects::Effect;
@@ -16,7 +18,6 @@ use super::value::{PropError, Value};
 
 const ALL_UNITS: &str = "All units";
 const ALL_BODY_STYLES: &str = "All body styles";
-const MOVE: &str = "the move of the symbol's fields (SCH_SYMBOL::SetPosition is SCH_SYMBOL::Move)";
 
 fn item_unit(item: &ItemRef) -> i32 {
     match item {
@@ -279,14 +280,16 @@ pub fn sch_symbol(name: &str) -> Option<Accessor> {
         };
     }
     match name {
-        "Position X" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.x)), |_, i, v| {
-            symbol_mut(i).position.x = int(v);
+        "Position X" => read_write(|_, i| Ok(Value::Int(symbol_of(i).position.x)), |_, i, v| {
+            let symbol = symbol_mut(i);
+            symbol.move_by(V2::new(int(v) - symbol.position.x, 0));
             Ok(())
-        }, MOVE),
-        "Position Y" => partial(|_, i| Ok(Value::Int(symbol_of(i).position.y)), |_, i, v| {
-            symbol_mut(i).position.y = int(v);
+        }),
+        "Position Y" => read_write(|_, i| Ok(Value::Int(symbol_of(i).position.y)), |_, i, v| {
+            let symbol = symbol_mut(i);
+            symbol.move_by(V2::new(0, int(v) - symbol.position.y));
             Ok(())
-        }, MOVE),
+        }),
         "Orientation" => read_write(|_, i| Ok(Value::Enum(orientation_prop(symbol_of(i)))), |_, i, v| {
             let symbol = symbol_mut(i);
             let angle = match int(v) {

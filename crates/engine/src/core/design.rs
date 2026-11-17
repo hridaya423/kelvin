@@ -4,9 +4,12 @@ use std::path::{Path, PathBuf};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::sch::annotate::AnnotationSettings;
+use crate::sch::bounding_box::DrawingSettings;
+use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
-use crate::sch::{LibSymbol, Schematic};
+use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, sch_item};
@@ -121,6 +124,18 @@ pub struct Design {
     sheet_links: BTreeMap<SheetLink, usize>,
     /// The net classes and their assignments from the project file, when the design has a project.
     pub net_settings: Option<crate::project::project_file::NetSettings>,
+    /// The symbol libraries of the project's tables by nickname, the project table first.
+    pub symbol_libraries: Vec<(String, PathBuf)>,
+    /// Libraries read so far. They are not part of the design: undo leaves them.
+    symbol_lib_cache: BTreeMap<PathBuf, SymbolLib>,
+    /// The project's annotation settings.
+    pub annotation: AnnotationSettings,
+    /// The designators that annotation handed out. KiCad does not undo it, so it is not part of the design either.
+    pub refdes_tracker: RefDesTracker,
+    /// The project's `schematic.drawing` settings that geometry and field placement read.
+    pub drawing: DrawingSettings,
+    /// The project's text variables, which shown texts resolve.
+    pub text_vars: BTreeMap<String, String>,
 }
 
 impl Design {
@@ -133,7 +148,35 @@ impl Design {
                 }
             }
         }
-        Design { dir, schematic, board, sheet_links, net_settings: None }
+        Design {
+            dir,
+            schematic,
+            board,
+            sheet_links,
+            symbol_libraries: Vec::new(),
+            symbol_lib_cache: BTreeMap::new(),
+            annotation: AnnotationSettings::default(),
+            refdes_tracker: RefDesTracker::default(),
+            drawing: DrawingSettings::default(),
+            text_vars: BTreeMap::new(),
+            net_settings: None,
+        }
+    }
+
+    /// The symbol library of a nickname, read on first use.
+    pub(super) fn symbol_library(&mut self, nickname: &str) -> Result<&SymbolLib, CommandError> {
+        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
+            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
+        };
+        let path = path.clone();
+        if !self.symbol_lib_cache.contains_key(&path) {
+            let source = std::fs::read_to_string(&path)
+                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
+            let library = crate::sch::parse_symbol_lib(&source)
+                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
+            self.symbol_lib_cache.insert(path.clone(), library);
+        }
+        Ok(&self.symbol_lib_cache[&path])
     }
 
     pub fn documents(&self) -> Vec<DocId> {
@@ -423,6 +466,19 @@ impl Design {
             (Some(settings), Some((_, board))) => crate::properties::net_class_names(&board.nets, settings),
             _ => Vec::new(),
         }
+    }
+
+    /// Appends a screen without a file name, which keeps it out of `documents`.
+    pub(super) fn push_screen(&mut self, screen: Screen) -> usize {
+        let schematic = self.schematic.as_mut().expect("a new screen belongs to a loaded schematic");
+        schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen });
+        schematic.sheet_screens.push(Vec::new());
+        schematic.screens.len() - 1
+    }
+
+    pub(super) fn swap_screen_file(&mut self, index: usize, file: PathBuf) -> PathBuf {
+        let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
+        std::mem::replace(&mut schematic.screens[index].file, file)
     }
 
     pub fn nets(&self) -> &[String] {

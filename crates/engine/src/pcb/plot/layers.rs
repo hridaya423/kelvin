@@ -26,10 +26,13 @@ use crate::geom::shape::ErrorLoc;
 use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
-/// What `PlotBoardLayers` reads from the board beyond the items: the connectivity that `FlashLayer` asks, the
-/// current variant, and the fab line width of the board design settings.
+/// What a board plot reads beyond the items: the file and project, the drawing sheet, the connectivity that
+/// `FlashLayer` asks, the current variant, and the fab line width of the board design settings.
 pub struct PlotBoard<'a> {
     pub board: &'a Board,
+    pub board_path: &'a std::path::Path,
+    pub project: Option<&'a crate::project::project_file::ProjectFile>,
+    pub drawing_sheet: &'a crate::project::drawing_sheet::DrawingSheet,
     pub connectivity: &'a ConnectivityData,
     pub variant: &'a str,
     pub fab_line_width: i32,

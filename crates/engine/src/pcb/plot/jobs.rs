@@ -13,6 +13,7 @@ use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
 use crate::plot::PlotFormat;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::project_file::ProjectFile;
 
 use super::gerber_jobfile::GerberJobfileWriter;
@@ -20,7 +21,7 @@ use super::gerber_placefile::{place_file_name, PlacefileGerberWriter};
 use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
 use super::params::{PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
-use super::start::start_plot_board;
+use super::start::{start_plot_board, PlotPage};
 
 /// Runs a board plot job. `None` for a job that another module handles.
 pub fn run(job: &Job) -> Option<JobOutcome> {
@@ -33,13 +34,46 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A loaded board with its project and the connectivity that `LoadBoard` builds.
+/// A loaded board with its project, its drawing sheet, and the connectivity that `LoadBoard` builds.
 pub struct LoadedBoard {
     pub board: Board,
     pub file: BoardFile,
     pub project: Option<ProjectFile>,
+    pub drawing_sheet: DrawingSheet,
     pub connectivity: ConnectivityData,
     pub fab_line_width: i32,
+}
+
+impl LoadedBoard {
+    pub fn plot_board<'a>(&'a self, variant: &'a str) -> PlotBoard<'a> {
+        PlotBoard {
+            board: &self.board,
+            board_path: &self.file.path,
+            project: self.project.as_ref(),
+            drawing_sheet: &self.drawing_sheet,
+            connectivity: &self.connectivity,
+            variant,
+            fab_line_width: self.fab_line_width,
+        }
+    }
+
+    /// `loadOverrideDrawingSheet`.
+    pub fn load_override_drawing_sheet(&mut self, sheet_path: &str, reporter: &mut Reporter) {
+        if sheet_path.is_empty() {
+            return;
+        }
+        match load_drawing_sheet(&self.file.path, sheet_path) {
+            Some(sheet) => self.drawing_sheet = sheet,
+            None => reporter.report(format!("Error loading drawing sheet '{sheet_path}'.\n"), Severity::Error),
+        }
+    }
+}
+
+/// A drawing sheet file named in a project: absolute, or relative to the board's directory.
+fn load_drawing_sheet(board_path: &Path, name: &str) -> Option<DrawingSheet> {
+    let path = Path::new(name);
+    let path = if path.is_absolute() { path.to_path_buf() } else { board_path.parent().unwrap_or(Path::new("")).join(path) };
+    fs::read_to_string(path).ok().and_then(|text| DrawingSheet::parse(&text).ok())
 }
 
 /// `getBoard` with `LoadBoard`'s project load and `BuildConnectivity`.
@@ -57,7 +91,10 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
                 .ok()
                 .and_then(|text| ProjectFile::parse(&text).ok());
             let fab_line_width = project_fab_line_width(project.as_ref());
-            Some(LoadedBoard { board, file: board_file, project, connectivity, fab_line_width })
+            let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
+            let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &sheet_name) };
+            let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
+            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, connectivity, fab_line_width })
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
@@ -199,7 +236,8 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
 
 /// `JobExportGerbers`.
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
     let board = &loaded.board;
     let out_path = full_output_path(&job.base);
     if !ensure_path_exists(&out_path, false) {
@@ -234,7 +272,10 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     }
     let layers_to_plot = Lset::of(&plot_layer_sequence).and(board.enabled_layers);
     let date = DateTime::now();
-    let ctx = PlotBoard { board, connectivity: &loaded.connectivity, variant: &job.plot.variant, fab_line_width: loaded.fab_line_width };
+    let ctx = loaded.plot_board(&job.plot.variant);
+    let sheet_name = job.base.var_overrides.get("SHEETNAME").map(String::as_str).unwrap_or("");
+    let sheet_path = job.base.var_overrides.get("SHEETPATH").map(String::as_str).unwrap_or("");
+    let page = PlotPage { sheet_name, sheet_path, page_name: "1", page_number: "", page_count: 1 };
     let mut exit_code = OK;
     for layer in ui_order(layers_to_plot) {
         let mut plot_sequence = vec![layer];
@@ -266,7 +307,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         if let Some(value) = job.base.var_overrides.get("LAYER") {
             layer_name = value.clone();
         }
-        let plotted = start_plot_board(&ctx, &loaded.file.path, &plot_opts, layer, &layer_name, "1", &date).and_then(|mut plotter| {
+        let plotted = start_plot_board(&ctx, &plot_opts, layer, &layer_name, &page, &date).and_then(|mut plotter| {
             reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
             plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
             plotter.p().end_plot();

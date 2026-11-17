@@ -476,3 +476,48 @@ fn add_via_takes_nets_and_splits_tracks() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+fn last_shape(engine: &Engine) -> crate::pcb::shape::Shape {
+    match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Shape(shape) => shape.clone(),
+        other => panic!("not a shape: {other:?}"),
+    }
+}
+
+#[test]
+fn drawing_commands_follow_the_drawing_tool() {
+    let file = std::env::temp_dir().join(format!("kelvin-pcb-draw-{}", std::process::id())).join("b.kicad_pcb");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let draw = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    draw(&mut engine, "board.add_line", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(10), 0] })).unwrap();
+    let line = last_shape(&engine);
+    assert_eq!((line.base.start, line.base.end, line.base.stroke.width), (V2::new(0, 0), V2::new(10_000_000, 0), 100_000));
+    assert!(draw(&mut engine, "board.add_line", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [0, 0] })).is_err());
+    assert!(draw(&mut engine, "board.add_line", json!({ "layer": "In5.Cu", "start": [0, 0], "end": [mm(1), 0] })).is_err());
+    let rect = json!({ "layer": "F.Cu", "start": [mm(10), mm(10)], "end": [0, 0], "width": 250_000 });
+    draw(&mut engine, "board.add_rectangle", rect).unwrap();
+    let rect = last_shape(&engine);
+    assert_eq!((rect.base.start, rect.base.end, rect.base.stroke.width), (V2::new(0, 0), V2::new(10_000_000, 10_000_000), 250_000));
+    draw(&mut engine, "board.add_circle", json!({ "layer": "Edge.Cuts", "center": [0, 0], "point": [mm(5), 0] })).unwrap();
+    let circle = last_shape(&engine);
+    assert_eq!((circle.base.start, circle.base.end, circle.base.stroke.width), (V2::new(0, 0), V2::new(5_000_000, 0), 50_000));
+    let arc = |clockwise: bool| json!({ "layer": "F.Fab", "center": [0, 0], "start": [mm(10), 0], "end": [0, mm(10)], "clockwise": clockwise });
+    draw(&mut engine, "board.add_arc", arc(true)).unwrap();
+    let quarter = last_shape(&engine);
+    assert_eq!((quarter.base.start, quarter.base.end), (V2::new(10_000_000, 0), V2::new(0, 10_000_000)));
+    assert_eq!(quarter.base.arc_mid(), V2::new(7_071_068, 7_071_068));
+    draw(&mut engine, "board.add_arc", arc(false)).unwrap();
+    let three_quarters = last_shape(&engine);
+    assert_eq!((three_quarters.base.start, three_quarters.base.end), (V2::new(0, 10_000_000), V2::new(10_000_000, 0)));
+    assert_eq!(three_quarters.base.arc_mid(), V2::new(-7_071_068, -7_071_068));
+    let on_start_ray = json!({ "layer": "F.Fab", "center": [0, 0], "start": [mm(10), 0], "end": [mm(3), 0], "clockwise": true });
+    assert!(draw(&mut engine, "board.add_arc", on_start_ray).is_err());
+    for _ in 0..5 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

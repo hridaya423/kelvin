@@ -10,6 +10,7 @@ mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_via;
+mod pcb_draw;
 pub mod pcb_item;
 pub mod pcb_transform;
 pub mod queries;

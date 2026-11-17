@@ -167,7 +167,7 @@ fn listed(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     properties::available(cx, item).into_iter().find(|listed| listed.prop.name.eq_ignore_ascii_case(name))
 }
 
-fn layer_by_name(board: &Board, name: &str) -> Option<PcbLayerId> {
+pub(super) fn layer_by_name(board: &Board, name: &str) -> Option<PcbLayerId> {
     (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).find(|&layer| board.layer_name(layer) == name).or_else(|| PcbLayerId::name_to_layer(name))
 }
 

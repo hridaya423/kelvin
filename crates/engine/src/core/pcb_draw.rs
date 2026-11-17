@@ -1,0 +1,265 @@
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawLine, DrawRectangle, DrawCircle, DrawArc, drawShape,
+// drawArc, updateSegmentFromGeometryMgr, updateArcFromConstructionMgr, getClampedDifferenceEnd,
+// getClampedRadiusEnd), common/preview_items/arc_geom_manager.cpp and pcbnew/board_design_settings.cpp
+// (GetLayerClass, GetLineThickness and the `defaults` line widths).
+
+use crate::geom::V2;
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, PcbLayerId};
+use crate::pcb::shape::{Shape, ShapeType};
+use crate::pcb::trigo::{ANGLE_0, ANGLE_360, EdaAngle, rotate_point};
+use crate::pcb::units::mm_to_iu;
+use crate::project::Project;
+use crate::settings::params::{ParamScaled, Spec};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_item::BoardItem;
+use super::pcb_property::layer_by_name;
+use super::pcb_transform::normalize_item;
+use super::CommandError;
+
+const LAYER_DOC: &str = "The layer to draw on, KiCad's active layer: a layer name of the board, such as F.SilkS.";
+const WIDTH_DOC: &str = "The line width in nanometres; without it, the default line width of the layer's class \
+                         in the board setup.";
+
+pub(super) const ADD_LINE: CommandDef = CommandDef {
+    name: "board.add_line",
+    title: "Draw a line",
+    description: "Draws one graphic line, as one segment of KiCad's Draw Line tool: not filled, solid by default, \
+                  with the default line width of the layer. A line of length 0 is refused, as KiCad drops it.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("start", ArgKind::Point, "The first end, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The second end, [x, y] in nanometres.").required(),
+        ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.line"],
+    run: add_line,
+};
+
+pub(super) const ADD_RECTANGLE: CommandDef = CommandDef {
+    name: "board.add_rectangle",
+    title: "Draw a rectangle",
+    description: "Draws a graphic rectangle from two opposite corners, as KiCad's Draw Rectangle tool: not filled, \
+                  normalized so that start is the top left corner. Two equal corners are refused.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("start", ArgKind::Point, "One corner, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The opposite corner, [x, y] in nanometres.").required(),
+        ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.rectangle"],
+    run: add_rectangle,
+};
+
+pub(super) const ADD_CIRCLE: CommandDef = CommandDef {
+    name: "board.add_circle",
+    title: "Draw a circle",
+    description: "Draws a graphic circle from its centre and a point on it, as KiCad's Draw Circle tool: not filled. \
+                  A radius of 0 is refused.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("center", ArgKind::Point, "The centre, [x, y] in nanometres.").required(),
+        ArgDef::new("point", ArgKind::Point, "A point on the circle, [x, y] in nanometres.").required(),
+        ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.circle"],
+    run: add_circle,
+};
+
+pub(super) const ADD_ARC: CommandDef = CommandDef {
+    name: "board.add_arc",
+    title: "Draw an arc",
+    description: "Draws a graphic arc as KiCad's Draw Arc tool does from its three clicks: the centre, the start \
+                  point (which sets the radius), and a point on the ray of the end. The end of the arc lies on that \
+                  ray at the radius. clockwise sets the arc posture. A start at the centre, or an end ray through the \
+                  start, is refused.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("center", ArgKind::Point, "The centre, [x, y] in nanometres.").required(),
+        ArgDef::new("start", ArgKind::Point, "The start point, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "A point on the ray from the centre to the end, [x, y] in nanometres.")
+            .required(),
+        ArgDef::new(
+            "clockwise",
+            ArgKind::Bool,
+            "True for an arc that runs clockwise on the screen (y pointing down) from the start to the end.",
+        )
+        .required(),
+        ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.arc"],
+    run: add_arc,
+};
+
+const COORDS_PADDING: i64 = 20_000_000;
+
+/// The cursor that `GetClampedCoords( ..., COORDS_PADDING )` leaves alone: a point outside it is refused.
+fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+    let limit = i64::from(i32::MAX) - COORDS_PADDING;
+    let [x, y] = args.point(name);
+    if x.abs() > limit || y.abs() > limit {
+        return Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board's coordinate range")));
+    }
+    Ok(V2::new(x as i32, y as i32))
+}
+
+/// `getClampedDifferenceEnd`.
+fn clamped_difference_end(origin: V2, end: V2) -> V2 {
+    let max_diff = i64::from(i32::MAX) - 1;
+    let x_diff = (i64::from(end.x) - i64::from(origin.x)).clamp(-max_diff, max_diff);
+    let y_diff = (i64::from(end.y) - i64::from(origin.y)).clamp(-max_diff, max_diff);
+    origin + V2::new(x_diff as i32, y_diff as i32)
+}
+
+/// `getClampedRadiusEnd`.
+fn clamped_radius_end(origin: V2, end: V2) -> V2 {
+    let (mut x_diff, mut y_diff) = (i64::from(end.x) - i64::from(origin.x), i64::from(end.y) - i64::from(origin.y));
+    let max_radius = f64::from(i32::MAX / 2 - 10);
+    let radius = (x_diff as f64).hypot(y_diff as f64);
+    if radius > max_radius {
+        let scale_factor = max_radius / radius;
+        x_diff = i64::from(ki_round(x_diff as f64 * scale_factor));
+        y_diff = i64::from(ki_round(y_diff as f64 * scale_factor));
+    }
+    origin + V2::new(x_diff as i32, y_diff as i32)
+}
+
+fn ki_round(value: f64) -> i32 {
+    if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
+}
+
+/// `BOARD_DESIGN_SETTINGS::GetLineThickness`: the `defaults` line width of the layer's class in the project, read as
+/// `PARAM_SCALED` reads it, or KiCad's default.
+pub(super) fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
+    let (key, default_mm) = if layer == F_SILKS || layer == B_SILKS {
+        ("silk_line_width", 0.1)
+    } else if layer.is_copper() {
+        ("copper_line_width", 0.2)
+    } else if layer == EDGE_CUTS {
+        ("board_outline_line_width", 0.05)
+    } else if layer == F_CRTYD || layer == B_CRTYD {
+        ("courtyard_line_width", 0.05)
+    } else if layer == F_FAB || layer == B_FAB {
+        ("fab_line_width", 0.1)
+    } else {
+        ("other_line_width", 0.1)
+    };
+    let param = ParamScaled::new(format!("defaults.{key}"), mm_to_iu(default_mm), 1e-6).limits(1, mm_to_iu(100.0));
+    let mut value = param.default_value();
+    if let Some(settings) = project.and_then(|project| project.file.get("board.design_settings")) {
+        param.load(&mut value, settings, true);
+    }
+    value
+}
+
+/// The active layer: a layer of the board that is enabled.
+pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, CommandError> {
+    let board = commit.design().pcb();
+    let name = args.text("layer");
+    layer_by_name(board, name)
+        .filter(|&layer| board.enabled_layers.contains(layer))
+        .ok_or_else(|| CommandError::argument("layer", format!("{name:?} is not an enabled layer of the board")))
+}
+
+/// A new graphic of `drawShape` or `drawArc`: not filled, the stroke of the layer, on the layer.
+fn new_shape(commit: &Commit, args: &Args, shape: ShapeType) -> Result<Shape, CommandError> {
+    let layer = drawing_layer(commit, args)?;
+    let width = match args.opt_int("width") {
+        Some(width) => i32::try_from(width)
+            .ok()
+            .filter(|&width| width >= 0)
+            .ok_or_else(|| CommandError::argument("width", format!("{width} is not a line width")))?,
+        None => line_thickness(commit.project(), layer),
+    };
+    let mut graphic = Shape::new(shape);
+    graphic.set_layer(layer);
+    graphic.base.stroke.width = width;
+    Ok(graphic)
+}
+
+fn add_graphic(commit: &mut Commit, shape: Shape) -> Result<(), CommandError> {
+    let mut item = BoardItem::Drawing(Drawing::Shape(shape));
+    normalize_item(&mut item);
+    commit.add(DocId::Board, Item::Board(item))
+}
+
+fn add_line(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let start = point(args, "start")?;
+    let end = clamped_difference_end(start, point(args, "end")?);
+    if start == end {
+        return Err(CommandError::argument("end", "a line of length 0 is not drawn".to_string()));
+    }
+    let mut line = new_shape(commit, args, ShapeType::Segment)?;
+    (line.base.start, line.base.end) = (start, end);
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(line))))
+}
+
+fn add_rectangle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let start = point(args, "start")?;
+    let end = clamped_difference_end(start, point(args, "end")?);
+    if start == end {
+        return Err(CommandError::argument("end", "a rectangle with equal corners is not drawn".to_string()));
+    }
+    let mut rect = new_shape(commit, args, ShapeType::Rectangle)?;
+    (rect.base.start, rect.base.end) = (start, end);
+    add_graphic(commit, rect)
+}
+
+fn add_circle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let center = point(args, "center")?;
+    let end = clamped_radius_end(center, point(args, "point")?);
+    if center == end {
+        return Err(CommandError::argument("point", "a circle of radius 0 is not drawn".to_string()));
+    }
+    let mut circle = new_shape(commit, args, ShapeType::Circle)?;
+    (circle.base.start, circle.base.end) = (center, end);
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(circle))))
+}
+
+/// `ARC_GEOM_MANAGER::setStart` and `setEnd` normalise an angle to 0 to 360 degrees.
+fn positive(mut angle: EdaAngle) -> EdaAngle {
+    while angle < ANGLE_0 {
+        angle = angle + ANGLE_360;
+    }
+    angle
+}
+
+/// The arc of `ARC_GEOM_MANAGER` after its three points, with the posture set (`SetClockwise`, which locks the
+/// direction) and without angle snapping, as `updateArcFromConstructionMgr` writes it: start, end, centre.
+fn arc_geometry(origin: V2, start: V2, end: V2, manager_clockwise: bool) -> Result<(V2, V2), CommandError> {
+    let rad_vec = start - origin;
+    let radius = f64::from(rad_vec.euclidean_norm());
+    if radius == 0.0 {
+        return Err(CommandError::argument("start", "the start is the centre".to_string()));
+    }
+    let start_angle = positive(EdaAngle::from_vector(f64::from(rad_vec.x), f64::from(rad_vec.y)));
+    let end_vec = end - origin;
+    let end_angle = positive(EdaAngle::from_vector(f64::from(end_vec.x), f64::from(end_vec.y)));
+    if end_angle == start_angle {
+        return Err(CommandError::argument("end", "the end ray passes through the start".to_string()));
+    }
+    let mut angle = end_angle - start_angle;
+    if end_angle <= start_angle {
+        angle = angle + ANGLE_360;
+    }
+    if manager_clockwise {
+        angle = angle - ANGLE_360;
+    }
+    let subtended = -angle;
+    let radius_end = |angle: EdaAngle| origin + rotate_point(V2::new(radius as i32, 0), -angle);
+    let (start_radius_end, end_radius_end) = (radius_end(start_angle), radius_end(end_angle));
+    Ok(if subtended < ANGLE_0 { (start_radius_end, end_radius_end) } else { (end_radius_end, start_radius_end) })
+}
+
+fn add_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let center = point(args, "center")?;
+    let (start, end) = (point(args, "start")?, point(args, "end")?);
+    let (arc_start, arc_end) = arc_geometry(center, start, end, !args.bool("clockwise"))?;
+    let mut arc = new_shape(commit, args, ShapeType::Arc)?;
+    (arc.base.arc_center, arc.base.start, arc.base.end) = (center, arc_start, arc_end);
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(arc))))
+}

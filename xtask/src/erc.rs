@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -56,8 +56,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
                 continue;
             }
         };
-        let expected = sheets(&expected, &masks);
-        let written = sheets(&written, &masks);
+        let stored = stored_uuids(&work);
+        let expected = sheets(&expected, &masks, &stored);
+        let written = sheets(&written, &masks, &stored);
         for (side, counts) in [(&expected, &mut tally.expected_types), (&written, &mut tally.written_types)] {
             for violation in side.values().flatten() {
                 *counts.entry(violation.0.clone()).or_default() += 1;
@@ -158,8 +159,30 @@ impl Masks {
     }
 }
 
+/// The uuids that the schematic files of the copy store. A file in an older format stores none for some items, and
+/// KiCad gives each of those a random uuid at load.
+fn stored_uuids(work: &Path) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for entry in fs::read_dir(work).expect("read work directory").flatten() {
+        if entry.path().extension().is_some_and(|e| e == "kicad_sch")
+            && let Ok(text) = fs::read_to_string(entry.path())
+        {
+            out.extend(text.split(|c: char| !(c.is_ascii_hexdigit() || c == '-')).filter(|t| is_uuid(t)).map(str::to_lowercase));
+        }
+    }
+    out
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36 && text.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+fn mask_random(uuid: &str, stored: &HashSet<String>) -> String {
+    if is_uuid(uuid) && !stored.contains(uuid) { "<RANDOM>".to_string() } else { uuid.to_string() }
+}
+
 /// The violations of each sheet, keyed by its uuid path, sorted so that two multisets compare equal.
-fn sheets(report: &Value, masks: &Masks) -> BTreeMap<String, Vec<Key>> {
+fn sheets(report: &Value, masks: &Masks, stored: &HashSet<String>) -> BTreeMap<String, Vec<Key>> {
     let mut out = BTreeMap::new();
     for sheet in report["sheets"].as_array().into_iter().flatten() {
         let mut violations: Vec<Key> = sheet["violations"]
@@ -174,7 +197,11 @@ fn sheets(report: &Value, masks: &Masks) -> BTreeMap<String, Vec<Key>> {
                     .flatten()
                     .map(|item| {
                         let description = text(&item["description"]);
-                        let uuid = if description.starts_with("Field ") { "<FIELD>".to_string() } else { text(&item["uuid"]) };
+                        let uuid = if description.starts_with("Field ") {
+                            "<FIELD>".to_string()
+                        } else {
+                            mask_random(&text(&item["uuid"]), stored)
+                        };
                         (description, uuid, item["pos"]["x"].to_string(), item["pos"]["y"].to_string())
                     })
                     .collect();
@@ -182,7 +209,8 @@ fn sheets(report: &Value, masks: &Masks) -> BTreeMap<String, Vec<Key>> {
             })
             .collect();
         violations.sort();
-        out.insert(sheet["uuid_path"].as_str().unwrap_or("").to_string(), violations);
+        let path = sheet["uuid_path"].as_str().unwrap_or("").split('/').map(|part| mask_random(part, stored)).collect::<Vec<_>>().join("/");
+        out.entry(path).or_insert_with(Vec::new).extend(violations);
     }
     out
 }

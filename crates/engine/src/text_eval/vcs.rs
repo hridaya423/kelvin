@@ -33,10 +33,51 @@ fn open_repo(context: &Path, path: &str) -> Option<PathBuf> {
     })
 }
 
+/// The `.git` directory of the repository that holds `dir`, and the common directory of its refs.
+fn git_dirs(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dir = std::fs::canonicalize(dir).ok()?;
+    for ancestor in dir.ancestors() {
+        let dot_git = ancestor.join(".git");
+        let git_dir = if dot_git.is_dir() {
+            dot_git
+        } else if let Ok(link) = std::fs::read_to_string(&dot_git) {
+            ancestor.join(link.strip_prefix("gitdir:")?.trim())
+        } else {
+            continue;
+        };
+        let common = match std::fs::read_to_string(git_dir.join("commondir")) {
+            Ok(common) => git_dir.join(common.trim()),
+            Err(_) => git_dir.clone(),
+        };
+        return Some((git_dir, common));
+    }
+    None
+}
+
+/// The commit id that HEAD names, from the files of the `.git` directory: `git_reference_name_to_id( "HEAD" )`.
+fn head_oid(dir: &Path) -> Option<String> {
+    let (git_dir, common) = git_dirs(dir)?;
+    let mut target = std::fs::read_to_string(git_dir.join("HEAD")).ok()?.trim().to_string();
+    for _ in 0..5 {
+        let Some(name) = target.strip_prefix("ref:").map(str::trim) else {
+            return (target.len() == 40 && target.chars().all(|c| c.is_ascii_hexdigit())).then_some(target);
+        };
+        let loose = [&git_dir, &common].iter().find_map(|base| std::fs::read_to_string(base.join(name)).ok());
+        target = match loose {
+            Some(value) => value.trim().to_string(),
+            None => {
+                let packed = std::fs::read_to_string(common.join("packed-refs")).ok()?;
+                packed.lines().find_map(|line| line.strip_suffix(name).and_then(|oid| oid.strip_suffix(' ')).map(str::to_string))?
+            }
+        };
+    }
+    None
+}
+
 /// `GetFileCommit`: HEAD for the repository, else the oldest commit of the newest run in which `path` holds the
 /// blob it holds first, on the commit-time walk from HEAD.
 fn file_commit(repo: &Path, path: &str) -> Option<String> {
-    let head = git(repo, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    let head = head_oid(repo)?;
     if path.is_empty() || path == "." {
         return Some(head);
     }

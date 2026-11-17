@@ -52,8 +52,20 @@ fn matches_date(text: &str, separator: u8, year_first: bool) -> bool {
 }
 
 #[test]
-fn vcs_identifier_formatting() {
-    let fixture = Fixture::new("identifier");
+fn text_eval_parser_vcs() {
+    let fixture = Fixture::new("suite");
+    vcs_identifier_formatting(&fixture);
+    vcs_branch_and_author_info(&fixture);
+    vcs_dirty_status(&fixture);
+    vcs_dirty_suffix(&fixture);
+    vcs_labels_and_distance(&fixture);
+    vcs_commit_date(&fixture);
+    vcs_performance(&fixture);
+    vcs_mixed_expressions(&fixture);
+    vcs_context_path_override(&fixture);
+}
+
+fn vcs_identifier_formatting(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     let cases = [
         ("@{vcsidentifier()}", 40),
@@ -73,9 +85,7 @@ fn vcs_identifier_formatting() {
     }
 }
 
-#[test]
-fn vcs_branch_and_author_info() {
-    let fixture = Fixture::new("author");
+fn vcs_branch_and_author_info(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     let cases = [
         ("@{vcsauthoremail()}", TEST_AUTHOR_EMAIL),
@@ -93,9 +103,7 @@ fn vcs_branch_and_author_info() {
     }
 }
 
-#[test]
-fn vcs_dirty_status() {
-    let fixture = Fixture::new("dirty");
+fn vcs_dirty_status(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     for expression in ["@{vcsdirty()}", "@{vcsdirty(0)}", "@{vcsdirty(1)}"] {
         let result = evaluator.evaluate(expression);
@@ -104,9 +112,7 @@ fn vcs_dirty_status() {
     }
 }
 
-#[test]
-fn vcs_dirty_suffix() {
-    let fixture = Fixture::new("suffix");
+fn vcs_dirty_suffix(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     for expression in ["@{vcsdirtysuffix()}", "@{vcsdirtysuffix(\"-modified\")}", "@{vcsdirtysuffix(\"+\", 1)}"] {
         evaluator.evaluate(expression);
@@ -114,9 +120,7 @@ fn vcs_dirty_suffix() {
     }
 }
 
-#[test]
-fn vcs_labels_and_distance() {
-    let fixture = Fixture::new("labels");
+fn vcs_labels_and_distance(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     for expression in [
         "@{vcsnearestlabel()}",
@@ -136,9 +140,7 @@ fn vcs_labels_and_distance() {
     }
 }
 
-#[test]
-fn vcs_commit_date() {
-    let fixture = Fixture::new("date");
+fn vcs_commit_date(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     let cases = [
         ("@{vcscommitdate()}", b'-', true),
@@ -154,9 +156,7 @@ fn vcs_commit_date() {
     }
 }
 
-#[test]
-fn vcs_performance() {
-    let fixture = Fixture::new("performance");
+fn vcs_performance(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     let start = std::time::Instant::now();
     for _ in 0..100 {
@@ -166,9 +166,7 @@ fn vcs_performance() {
     assert!(start.elapsed().as_millis() < 2000, "{:?}", start.elapsed());
 }
 
-#[test]
-fn vcs_mixed_expressions() {
-    let fixture = Fixture::new("mixed");
+fn vcs_mixed_expressions(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     evaluator.set_variable("PROJECT", "MyProject");
     for expression in [
@@ -185,9 +183,7 @@ fn vcs_mixed_expressions() {
     }
 }
 
-#[test]
-fn vcs_context_path_override() {
-    let fixture = Fixture::new("context");
+fn vcs_context_path_override(fixture: &Fixture) {
     let scratch = std::env::temp_dir().join(format!("kelvin_vcs_cli_{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     let mut evaluator = ExpressionEvaluator::new();

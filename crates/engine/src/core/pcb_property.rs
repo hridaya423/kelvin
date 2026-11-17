@@ -20,8 +20,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::{self, BoardItem};
 use super::pcb_transform::{self, FlipContext};
-use super::queries::QueryDef;
-use super::{CommandError, Engine};
+use super::CommandError;
 
 pub(super) const LOCK: CommandDef = CommandDef {
     name: "board_item.lock",

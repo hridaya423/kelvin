@@ -47,8 +47,13 @@ pub struct Netlist<'a> {
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
-pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, String> {
-    with_netlist(file, |netlist| netlist.write(format))
+/// `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
+pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
+        loaded.schematic.variants.set_current_variant(variant);
+    }
+    with_loaded(&loaded, |netlist| netlist.write(format))
 }
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.

@@ -24,7 +24,7 @@ const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
 /// Kelvin's text for a netlist format, or for `sch export python-bom` without one.
 fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
     match format {
-        Some(format) => sch::netlist::export_file(root, format),
+        Some(format) => sch::netlist::export_file(root, format, &[]),
         None => sch::netlist::export_python_bom(root),
     }
 }
@@ -299,7 +299,7 @@ fn mirror_corpus() -> Result<(), String> {
 }
 
 /// Replaces the run-specific parts of a netlist: the directory of the exported copy, the date and the tool version.
-fn normalize(text: &str, root: &Path) -> String {
+pub(crate) fn normalize(text: &str, root: &Path) -> String {
     let root = root.to_string_lossy().to_string();
     let forms = [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")];
     let mut out = String::with_capacity(text.len());
@@ -354,7 +354,7 @@ fn mask_timestamps(line: &str) -> String {
     out
 }
 
-fn first_difference(written: &str, expected: &str) -> Option<String> {
+pub(crate) fn first_difference(written: &str, expected: &str) -> Option<String> {
     if written == expected {
         return None;
     }

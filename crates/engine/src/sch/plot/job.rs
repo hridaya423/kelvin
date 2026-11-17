@@ -157,7 +157,11 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
     };
 
     let variant = if !plot.variant.is_empty() { plot.variant.clone() } else { plot.variant_names.first().cloned().unwrap_or_default() };
-    let variant = if variant == "all" { String::new() } else { variant };
+    let mut schematic = schematic;
+    if variant != "all" {
+        schematic.variants.set_current_variant(&variant);
+    }
+    let variant = schematic.variants.get_current_variant().to_string();
 
     let mut manager = SettingsManager::new(settings_dir.clone().unwrap_or_default());
     manager.stock_colors_path = crate::project::env_vars::stock_data_dir().map(|dir| dir.join("colors"));

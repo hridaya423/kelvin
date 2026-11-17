@@ -1,0 +1,309 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, fs};
+
+use crate::netlist::{first_difference, normalize};
+use crate::plot::{Class, compare_file};
+
+const ORACLE: &str = "D:/kelvin/oracle/variants";
+
+const SCHEMATICS: [&str; 5] = [
+    "qa/data/eeschema/variants/variants.kicad_sch",
+    "qa/data/eeschema/issue24217/issue24217.kicad_sch",
+    "qa/data/eeschema/issue22938/issue22938.kicad_sch",
+    "qa/data/cli/variants/variants.kicad_sch",
+    "qa/data/pcbnew/variant_test/variant_test.kicad_sch",
+];
+
+const BOARDS: [&str; 2] = ["qa/data/eeschema/variants/variants.kicad_pcb", "qa/data/pcbnew/variant_test/variant_test.kicad_pcb"];
+
+const NETLIST_FORMATS: [(&str, &str); 6] =
+    [("kicadsexpr", "net"), ("kicadxml", "xml"), ("orcadpcb2", "net"), ("cadstar", "frp"), ("pads", "asc"), ("allegro", "txt")];
+
+const UNKNOWN_VARIANT: &str = "NoSuchVariant";
+
+/// How the output of one command is compared.
+#[derive(Clone, Copy)]
+enum Output {
+    /// A text file; the date and tool lines are masked.
+    Text,
+    /// A directory of files of this extension, compared as `plot-compare` does.
+    Dir(&'static str),
+}
+
+struct Case {
+    name: String,
+    /// The `kicad-cli` arguments after the program name; `{out}` is the output path and `{in}` the input file.
+    args: Vec<String>,
+    output: Output,
+    /// The stream whose merge brings Kelvin's half of this command; such a case is counted apart.
+    pending: Option<&'static str>,
+}
+
+fn reference() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
+}
+
+fn slug(variant: &str) -> String {
+    if variant.is_empty() { "default".to_string() } else { variant.replace(|c: char| !c.is_ascii_alphanumeric(), "_") }
+}
+
+/// Copies the project directory once into the private work tree, where both programs read it.
+fn work_copy(relative: &str) -> Result<PathBuf, String> {
+    let source_dir = reference().join(relative).parent().expect("a corpus file has a directory").to_path_buf();
+    let dir_name = Path::new(relative).parent().expect("a corpus file has a directory");
+    let work_dir = Path::new(ORACLE).join("work").join(dir_name);
+    if !work_dir.join(".copied").exists() {
+        fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(&source_dir).map_err(|e| e.to_string())?.flatten() {
+            if entry.path().is_file() {
+                let copy = work_dir.join(entry.file_name());
+                fs::copy(entry.path(), &copy).map_err(|e| e.to_string())?;
+                let mut permissions = fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                permissions.set_readonly(false);
+                fs::set_permissions(&copy, permissions).map_err(|e| e.to_string())?;
+            }
+        }
+        fs::write(work_dir.join(".copied"), "").map_err(|e| e.to_string())?;
+    }
+    Ok(work_dir.join(Path::new(relative).file_name().expect("a corpus path names a file")))
+}
+
+fn variant_args(variants: &[&str]) -> Vec<String> {
+    variants.iter().filter(|v| !v.is_empty()).flat_map(|v| ["--variant".to_string(), v.to_string()]).collect()
+}
+
+fn schematic_cases(variants: &[String]) -> Vec<Case> {
+    let mut cases = Vec::new();
+    for variant in variants {
+        let selected = variant_args(&[variant]);
+        for (format, extension) in NETLIST_FORMATS {
+            let mut args = vec!["sch", "export", "netlist", "--format", format].into_iter().map(String::from).collect::<Vec<_>>();
+            args.extend(selected.clone());
+            args.extend(["-o".to_string(), format!("{{out}}/netlist.{extension}"), "{in}".to_string()]);
+            cases.push(Case { name: format!("{}/netlist-{format}", slug(variant)), args, output: Output::Text, pending: None });
+        }
+        let mut args: Vec<String> = ["sch", "export", "svg"].into_iter().map(String::from).collect();
+        args.extend(selected.clone());
+        args.extend(["-o".to_string(), "{out}".to_string(), "{in}".to_string()]);
+        cases.push(Case { name: format!("{}/svg", slug(variant)), args, output: Output::Dir("svg"), pending: None });
+        let mut args: Vec<String> = ["sch", "export", "bom"].into_iter().map(String::from).collect();
+        args.extend(selected);
+        args.extend(["-o".to_string(), "{out}/bom.csv".to_string(), "{in}".to_string()]);
+        cases.push(Case { name: format!("{}/bom", slug(variant)), args, output: Output::Text, pending: Some("cli-jobs") });
+    }
+    if let [first, second, ..] = variants.iter().filter(|v| !v.is_empty() && *v != UNKNOWN_VARIANT).collect::<Vec<_>>().as_slice() {
+        let mut args: Vec<String> = ["sch", "export", "netlist"].into_iter().map(String::from).collect();
+        args.extend(variant_args(&[first, second]));
+        args.extend(["-o".to_string(), "{out}/netlist.net".to_string(), "{in}".to_string()]);
+        cases.push(Case { name: "two-variants/netlist-without-placeholder".to_string(), args, output: Output::Text, pending: None });
+        let mut args: Vec<String> = ["sch", "export", "netlist"].into_iter().map(String::from).collect();
+        args.extend(variant_args(&[first, second]));
+        args.extend(["-o".to_string(), "{out}/netlist-${VARIANT}.net".to_string(), "{in}".to_string()]);
+        cases.push(Case { name: "two-variants/netlist-placeholder".to_string(), args, output: Output::Dir("net"), pending: None });
+    }
+    cases
+}
+
+fn board_cases(variants: &[String]) -> Vec<Case> {
+    let mut cases = Vec::new();
+    for variant in variants {
+        let selected = variant_args(&[variant]);
+        for (name, extra) in [("pos-ascii", vec!["--format", "ascii"]), ("pos-csv-exclude-dnp", vec!["--format", "csv", "--exclude-dnp"])] {
+            let mut args: Vec<String> = ["pcb", "export", "pos", "--side", "both", "--units", "mm"].into_iter().map(String::from).collect();
+            args.extend(extra.into_iter().map(String::from));
+            args.extend(selected.clone());
+            args.extend(["-o".to_string(), "{out}/board.pos".to_string(), "{in}".to_string()]);
+            cases.push(Case { name: format!("{}/{name}", slug(variant)), args, output: Output::Text, pending: None });
+        }
+        let mut args: Vec<String> = ["pcb", "export", "svg", "--layers", "F.Fab,F.SilkS", "--mode-single"].into_iter().map(String::from).collect();
+        args.extend(selected);
+        args.extend(["-o".to_string(), "{out}".to_string(), "{in}".to_string()]);
+        cases.push(Case { name: format!("{}/svg-fab", slug(variant)), args, output: Output::Dir("svg"), pending: Some("board-plot") });
+    }
+    cases
+}
+
+fn expand(args: &[String], input: &Path, out: &Path) -> Vec<String> {
+    let (input, out) = (input.to_string_lossy().replace('\\', "/"), out.to_string_lossy().replace('\\', "/"));
+    args.iter().map(|arg| arg.replace("{in}", &input).replace("{out}", &out)).collect()
+}
+
+/// Runs `kicad-cli` for a case once and keeps its exit code; `None` when it ran out of time.
+fn oracle(case: &Case, input: &Path, dir: &Path) -> Result<Option<i32>, String> {
+    let status_file = dir.join(".status");
+    if let Ok(status) = fs::read_to_string(&status_file) {
+        return Ok(status.trim().parse().ok());
+    }
+    let _ = fs::remove_dir_all(dir);
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
+    let log = dir.parent().expect("a case directory has a parent").join(format!("{}.log", dir.file_name().unwrap().to_string_lossy()));
+    let file = fs::File::create(&log).map_err(|e| e.to_string())?;
+    let copy = file.try_clone().map_err(|e| e.to_string())?;
+    let mut child = Command::new(cli)
+        .args(expand(&case.args, input, dir))
+        .stdin(Stdio::null())
+        .stdout(file)
+        .stderr(copy)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    let code = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break Some(status.code().unwrap_or(-1));
+        }
+        if started.elapsed() > Duration::from_secs(600) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    fs::write(&status_file, code.map_or("timeout".to_string(), |c| c.to_string())).map_err(|e| e.to_string())?;
+    Ok(code)
+}
+
+/// Every file below `dir`, by its path relative to `dir`, without the status file.
+fn outputs(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(at) = pending.pop() {
+        for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if entry.file_name() != ".status" {
+                found.push(path.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn compare_outputs(case: &Case, ours: &Path, theirs: &Path) -> Result<(), String> {
+    let (our_files, their_files) = (outputs(ours), outputs(theirs));
+    if our_files != their_files {
+        return Err(format!("files: kicad {their_files:?}, kelvin {our_files:?}"));
+    }
+    for name in &their_files {
+        let result = match case.output {
+            Output::Text => {
+                let read = |dir: &Path| fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
+                first_difference(&normalize(&read(ours), ours), &normalize(&read(theirs), theirs))
+            }
+            Output::Dir(extension) if name.ends_with(&format!(".{extension}")) && extension == "svg" => {
+                match compare_file(&ours.join(name), &theirs.join(name), extension) {
+                    (Class::Equal, _) => None,
+                    (class, detail) => Some(format!("{class:?} {detail}")),
+                }
+            }
+            Output::Dir(_) => {
+                let read = |dir: &Path| fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
+                first_difference(&normalize(&read(ours), ours), &normalize(&read(theirs), theirs))
+            }
+        };
+        if let Some(reason) = result {
+            return Err(format!("{name}: {reason}"));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Tally {
+    equal: usize,
+    different: Vec<String>,
+    kicad_failed: Vec<String>,
+    pending: BTreeMap<&'static str, (usize, usize)>,
+}
+
+/// The variant names of a schematic or a board, with the default variant and a name that the design lacks.
+fn schematic_variants(input: &Path) -> Vec<String> {
+    let mut names = vec![String::new()];
+    if let Ok(loaded) = kelvin_engine::sch::eeschema_helpers::load_schematic(input) {
+        names.extend(loaded.schematic.variants.names.iter().cloned());
+    }
+    names.push(UNKNOWN_VARIANT.to_string());
+    names
+}
+
+fn board_variants(input: &Path) -> Vec<String> {
+    let mut names = vec![String::new()];
+    if let Some(board) = fs::read_to_string(input).ok().and_then(|text| kelvin_engine::pcb::parse_board(&text).ok()) {
+        names.extend(board.variants.iter().map(|variant| variant.name.clone()));
+    }
+    names.push(UNKNOWN_VARIANT.to_string());
+    names
+}
+
+/// `cargo xtask variants [filter]`: each `kicad-cli` command that takes `--variant`, on the corpus projects that hold
+/// design variants, against `kelvin` with the same arguments on the same private copy.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let filter = args.first().copied();
+    let mut tally = Tally::default();
+    let projects: Vec<(&str, Vec<Case>)> = SCHEMATICS
+        .iter()
+        .map(|relative| (*relative, true))
+        .chain(BOARDS.iter().map(|relative| (*relative, false)))
+        .filter(|(relative, _)| filter.is_none_or(|f| relative.contains(f)))
+        .filter_map(|(relative, schematic)| {
+            let input = work_copy(relative).map_err(|error| println!("COPY {relative}: {error}")).ok()?;
+            let cases = if schematic { schematic_cases(&schematic_variants(&input)) } else { board_cases(&board_variants(&input)) };
+            Some((relative, cases))
+        })
+        .collect();
+    for (relative, cases) in &projects {
+        let input = work_copy(relative).expect("the copy was made above");
+        let stem = Path::new(relative).with_extension("").to_string_lossy().replace('\\', "/");
+        let kind = Path::new(relative).extension().unwrap().to_string_lossy().into_owned();
+        println!("{relative}: {} cases", cases.len());
+        for case in cases {
+            let label = format!("{relative} {}", case.name);
+            let theirs = Path::new(ORACLE).join("kicad").join(&stem).join(&kind).join(&case.name);
+            let ours = Path::new(ORACLE).join("kelvin").join(&stem).join(&kind).join(&case.name);
+            let code = match oracle(case, &input, &theirs) {
+                Ok(Some(code)) => code,
+                Ok(None) => {
+                    tally.kicad_failed.push(format!("{label}: timed out"));
+                    continue;
+                }
+                Err(error) => {
+                    tally.kicad_failed.push(format!("{label}: {error}"));
+                    continue;
+                }
+            };
+            let _ = fs::remove_dir_all(&ours);
+            fs::create_dir_all(&ours).expect("the output directory can be made");
+            let mut argv = vec!["kelvin".to_string()];
+            argv.extend(expand(&case.args, &input, &ours));
+            let outcome = kelvin_cli::cli::execute(&argv);
+            let result = if outcome.code != code {
+                Err(format!("exit code: kicad {code}, kelvin {} {}", outcome.code, outcome.stderr.trim()))
+            } else {
+                compare_outputs(case, &ours, &theirs)
+            };
+            match (case.pending, result) {
+                (Some(stream), Ok(())) => tally.pending.entry(stream).or_default().0 += 1,
+                (Some(stream), Err(_)) => tally.pending.entry(stream).or_default().1 += 1,
+                (None, Ok(())) => tally.equal += 1,
+                (None, Err(reason)) => tally.different.push(format!("{label}: {reason}")),
+            }
+        }
+    }
+    for line in &tally.different {
+        println!("  DIFF {line}");
+    }
+    for line in &tally.kicad_failed {
+        println!("  KICAD {line}");
+    }
+    println!("variants: equal {}, different {}, kicad failed {}", tally.equal, tally.different.len(), tally.kicad_failed.len());
+    for (stream, (equal, different)) in &tally.pending {
+        println!("  waiting for {stream}: equal {equal}, different {different}");
+    }
+    if tally.different.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

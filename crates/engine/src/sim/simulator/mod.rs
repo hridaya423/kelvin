@@ -3,6 +3,8 @@
 pub mod circuit_model;
 pub mod frame;
 pub mod ngspice;
+pub mod plot_tab;
+pub mod queries;
 pub mod raw;
 #[cfg(test)]
 mod tests;

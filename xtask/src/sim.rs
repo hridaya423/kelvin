@@ -359,10 +359,15 @@ fn run_project_netlist(ngspice: &Ngspice, root: &Path, netlist: &str, compatibil
 struct VectorTally {
     identical: usize,
     close: usize,
+    converged: usize,
     different: Vec<String>,
 }
 
-/// Every vector of the current plot of two runs, compared by name: bit-identical, within 1e-9 relative, or different.
+const NGSPICE_RELTOL: f64 = 1e-3;
+const NGSPICE_ABSTOL: f64 = 1e-12;
+
+/// Every vector of the current plot of two runs, compared by name: bit-identical, within 1e-9 relative, within the
+/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different.
 fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTally) -> bool {
     let (Some(expected), Some(actual)) = (kicad.plot(&kicad.current_plot), kelvin.plot(&kelvin.current_plot)) else {
         tally.different.push("no current plot".to_string());
@@ -393,6 +398,8 @@ fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTa
             tally.identical += 1;
         } else if a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()) + 1e-30) {
             tally.close += 1;
+        } else if a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= NGSPICE_RELTOL * x.abs().max(y.abs()) + NGSPICE_ABSTOL) {
+            tally.converged += 1;
         } else {
             let worst = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
             tally.different.push(format!("{}: largest difference {worst:e}", vector.name));
@@ -501,10 +508,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("SIM-FAIL {line}");
     }
     println!(
-        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9), {different_runs} different, \
-         {} without a plot from either netlist, {} without a KiCad netlist ({}); full simulation with default options: {simulated} ran, {} failed",
+        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances), \
+         {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); full simulation \
+         with default options: {simulated} ran, {} failed",
         tally.identical,
         tally.close,
+        tally.converged,
         both_failed.len(),
         no_oracle.len(),
         no_oracle.join(", "),

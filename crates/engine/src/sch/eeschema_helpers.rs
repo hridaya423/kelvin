@@ -31,6 +31,14 @@ pub struct LoadedSchematic {
 
 /// `EESCHEMA_HELPERS::LoadSchematic` as `kicad-cli` calls it.
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
+    load_schematic_with(file, load_top_level_sheets)
+}
+
+/// `LoadSchematic` with the files of the top-level sheets read by `read`: an editor passes the schematic it holds.
+pub fn load_schematic_with(
+    file: &Path,
+    read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>,
+) -> Result<LoadedSchematic, LoadError> {
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
     let project_text = std::fs::read_to_string(&pro).ok();
@@ -47,10 +55,10 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| project_dir.join(&info.file_name).exists()).collect();
         let files: Vec<(PathBuf, Kiid)> = present.iter().map(|info| (project_dir.join(&info.file_name), info.uuid)).collect();
         let names = present.iter().map(|info| info.name.clone()).collect();
-        (load_top_level_sheets(&files, &project_name)?, names)
+        (read(&files, &project_name)?, names)
     } else {
         let name = named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
-        (load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
+        (read(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
     };
     let root = schematic.top_levels[0].screen;
     let version = schematic.screens[root].screen.version;

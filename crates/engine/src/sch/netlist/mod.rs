@@ -59,6 +59,11 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
 /// Loads a schematic file as `kicad-cli` does and hands its netlist with the connection graph to `use_netlist`.
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    with_loaded_netlist(&loaded, use_netlist)
+}
+
+/// Hands the netlist of a loaded schematic with its connection graph to `use_netlist`.
+pub fn with_loaded_netlist<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
     let mut design = Design::new(&loaded.schematic, loaded.top_names.clone(), text_vars);

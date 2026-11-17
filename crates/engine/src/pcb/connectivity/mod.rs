@@ -2,6 +2,7 @@
 
 pub mod algo;
 pub mod delaunator;
+pub mod from_to_cache;
 pub mod items;
 pub mod ratsnest;
 

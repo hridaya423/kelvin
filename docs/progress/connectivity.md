@@ -8,12 +8,21 @@ Gate: `cargo xtask connectivity-compare [path-filter]` (`xtask/src/connectivity.
 
 ## State
 
-First full run (commit after `xtask: count co-located anchor ties`):
+Gate at 3c98dfc:
 
-- Boards without zone fills: equal 177, different 4 (1426 expected edges, 208 co-located ties). Different: `issue24758`, `issue8883`, `VCU118`, `vme-wren`.
-- Boards with zone fills: equal 112, different 7 (505 expected edges, 6 ties). Different: `issue16182`, `issue21184`, `issue22010`, `issue25580`, `issue2568`, `issue5830`, `issue6039`.
+- Boards without zone fills: equal 181, different 0 (1426 expected edges, 352 co-located ties).
+- Boards with zone fills: equal 119, different 0 (505 expected edges, 19 co-located ties).
 - No oracle: 6. Errors: 1 (`ZoneFill-4.0.7`, rejected by the pcb parser: KiCad 5 dimension format).
 - The DRC oracle did not refill zones (`pcb drc` without `--refill-zones`), so stored fills are what KiCad checked.
+- History: the first run had 11 different boards. 10 were ties at a shared anchor whose two items have different `GetPosition` (the first tie test compared item positions; it now compares anchor positions). `issue5830` was a real bug: a via with `(zone_layer_connections)` is force-no-zone-connection on every copper layer it does not list (fixed in the via model, 3c98dfc).
+- Tried and rejected: descending creation order as the stand-in for KiCad's pointer order. It gave 523 ties and 3 different boards.
+
+pcb gate at 55e1512 (`pcb-roundtrip` runs `build_connectivity` after the parse, as kicad-cli's `LoadBoard` does):
+
+- `demos`: 309 identical, 1 identical to the re-save only (`video`), 0 rejected, 4 different, 0 errors. Equal to the baseline; the 4 are `complex_hierarchy` (teardrop order) and three render caches.
+- `qa/data/pcbnew`: 241 identical, 41 identical to the re-save only, 1 rejected (`fakeboard`), 3 different (`issue25580` teardrop order, `issue14549` and `issue22475` render caches), 0 errors. Against the baseline (239, 40, 1, 6): `VCU118` is now identical and `issue25670` is now equal to the re-save. `teardrop_spike` is identical in this run, but not because of connectivity: its two F.Cu teardrop zones have no uuid, and both KiCad and the port order them by a random uuid, so its class flips from run to run.
+- The run used the filter `qa/data`, which also covers `qa/data/eeschema`, `fuzz`, `libraries` and `cli` boards outside the baseline: 29 different on the layer-table order of old-format boards (pcb-io stream), 2 rejected by both, 1 error (`ZoneFill-4.0.7`, KiCad 5 dimension format). Connectivity does not touch the layer table.
+- Output: `D:/kelvin/pcb-gate-demos.txt`, `D:/kelvin/pcb-gate-qa.txt`.
 
 ## Done
 

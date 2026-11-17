@@ -201,6 +201,10 @@ impl Footprint {
         self.fields.iter().position(|f| f.id == id).expect("mandatory fields exist")
     }
 
+    pub fn reference(&self) -> &str {
+        &self.fields[self.field_index(FieldId::Reference)].text.base.text
+    }
+
     pub fn field_by_name(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name() == name)
     }

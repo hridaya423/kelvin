@@ -1,6 +1,9 @@
 mod fixtures;
 mod test_arc_chord_params;
+mod test_chamfer;
 mod test_circle;
+mod test_dogbone;
+mod test_fillet;
 mod test_half_line;
 mod test_poly_triangulation;
 mod test_random_cross_checks;
@@ -19,3 +22,4 @@ mod test_shape_poly_set_collision;
 mod test_shape_poly_set_split_outlines;
 mod test_shape_poly_set_iterator;
 mod test_shape_poly_set_distance;
+mod test_vector_utils;

@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 qa/tests/libs/kimath/geometry/fixtures_geometry.h
-// and qa/qa_utils/geometry/{line_chain,poly_set,seg}_construction.cpp.
+// and qa/qa_utils/geometry/{line_chain,poly_set,seg}_construction.cpp and geom_test_utils.h.
 
 #![allow(dead_code)]
 
@@ -277,4 +277,8 @@ pub fn check_unordered_matches<E: std::fmt::Debug, F: std::fmt::Debug>(
 
 pub fn build_h_seg(start: V2, length: i32) -> Seg {
     Seg::new(start, V2::new(start.x + length, start.y))
+}
+
+pub fn segments_have_same_end_points(seg1: &Seg, seg2: &Seg) -> bool {
+    (seg1.a == seg2.a && seg1.b == seg2.b) || (seg1.a == seg2.b && seg1.b == seg2.a)
 }

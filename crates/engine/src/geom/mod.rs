@@ -4,6 +4,7 @@ pub mod box2_minmax;
 pub mod circle;
 pub mod clipper;
 pub mod convert_basic_shapes_to_polygon;
+pub mod corner_operations;
 pub mod corner_strategy;
 pub mod direction45;
 pub mod eda_angle;
@@ -33,6 +34,7 @@ pub mod stl_sort;
 pub mod trigo;
 pub mod util;
 pub mod vector2d;
+pub mod vector_utils;
 pub mod vertex_set;
 
 pub use vector2d::{V2, V2D, V2L};

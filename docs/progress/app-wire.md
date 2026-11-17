@@ -137,6 +137,33 @@ Judged on jetson, pic_programmer and vme-wren, whole board and close-up (`board.
 - Text dust: the painter's text LOD is KiCad's (no size threshold). In the Kelvin palette, text shorter on screen than 5 points now draws at 0.35 of its layer alpha. The painter marks such text `faint` and records the zoom where that flips in the primitive's LOD range, so a zoom across it repaints only that text. KiCad's palettes ignore the mark, and nothing is hidden.
 - After (commit `ac40a04`): on all three boards the copper and the silkscreen read first at whole-board zoom. The jetson field under F.Cu is now the dark teal of the In1.Cu ground plane, and the fab text no longer covers the board in grey. In the close-ups the large fab text stays legible and quiet.
 
+## Design-slop audit of the 1x scenes
+
+Audit mode of `design-slop` on every `feather-*-1x.png` and on the strips, judged against the accepted shell snapshots in `D:/kelvin/snaps/shell/`. Each finding names the scene, the element and the rule.
+
+Quality defects, all fixed:
+
+| Scene | Finding | Fix |
+| --- | --- | --- |
+| `checks` | The "Electrical rules checked" toast covered the lower rows of a checks list that ran the full height of the window. | The list shows at most 12 rows and scrolls, as the shell design shows (`69ad61f`). |
+| `checks` | Every row showed the same truncated message ("Symbol … has a footprint …"), so no two rows could be told apart. | A row shows the rule title and the component reference; the detail under the list shows the message and the items (`69ad61f`). |
+| `checks` | The 5 errors sat below 199 warnings, out of view. | Errors come first, as in KiCad's ERC dialog (`392b40e`). |
+| `default`, `selection` | Fit and cross-probe framed the board under the Layers and Checks panels. | Framing uses the part of the canvas that the open panels leave free (`cbe3a84`). |
+| `strip-net_highlight` | A highlighted GND net turned the copper pour into a pale grey slab that hid the tracks on it. | The zones of a highlighted net keep their colour (`1bcb167`). |
+| `palette-commands` | After the switch to open on the board, `>sheet` found nothing, and the hint said "Type … > for commands" to a user who had typed `>`. | The scene shows the schematic view; a command query that finds nothing names the view it searched (`392b40e`). |
+| `proposal` | A proposal on a symbol showed no ghost while the board view was up. | The view switches to the schematic, where the ghost draws (`cbe3a84`). |
+| `strip-view_switch` | U3 selected on the board showed selected on the schematic, but the schematic stayed at fit, where U3 is a few pixels wide. | The view that shows next cross-probes the selection (`392b40e`). |
+| `strip-open` | The board was there in the first frame, so the fade-in never showed. | A headless run takes the open at 0.3 s exactly (`392b40e`). |
+| board views | The orchestrator's palette faults: fab text louder than copper, a brown field, text dust at fit. | See "Kelvin palette review" (`ac40a04`). |
+
+Reflex checks with no finding: no gradient washes, glows, blobs, glass or decorative shadows; panels are flat surfaces with one hairline. One filled action per view (Accept on the proposal card). Monospace only where the text is literal syntax: the palette's prefix hint and the proposal's call. The agent pill carries live state (who, what, elapsed time), not decoration. One outline icon set.
+
+Accepted, with the reason:
+
+- `collapsed`: the board stays where the open Layers panel framed it, so the canvas left of the board is empty. A panel toggle does not move the view; KiCad keeps the view when a panel hides too.
+- `technical`: the last layer row is cut at the panel's lower edge. The cut shows that the list scrolls.
+- The overlapping text above and below the feather board ("Conn_01x04…", "Conn_01x05_MountingPin") is the board's own fab and silkscreen text.
+
 ## Parity rows
 
 The 30 rows of `docs/parity/14-unassigned.md` with nearest stream `app-wire`:
@@ -166,4 +193,13 @@ The rows with nearest or assigned stream `shell` (52 in `14-unassigned.md`, 23 i
 
 ## Remains
 
-See the plan table. Also: the three QA root-page checks; strips; the attach end-to-end check; `render` over attach; board work after pcb-scene (board canvas, layers on the scene, net hover, ratsnest, nets search, board cross-probe, board `render`); gates; parity rows.
+Gate work still to run, in this order: release build of `392b40e`+; re-run the strips `view_switch`, `open`, `erc` and the scenes `palette-commands` and `checks` at 1x and 2x; the frame-time bench at scale 1 (`D:/kelvin/app-wire/bench.log`); the comparison with `kicad-cli pcb export svg` on ten boards (`svgcompare.py`); the ratsnest on `multichannel_mixer-unrouted`; `--tree` of the default scene; `cargo test -p kelvin-app -j 4`.
+
+Open items, each with its reason:
+
+- A proposal that changes only board items shows the card but no ghost: the ghost draws on the sheet canvas only (`Engine::preview_batch_with` gives the proposed design; the board needs a second `BoardScene` built from it, which costs seconds on a large board).
+- No net hover: `Scene::hit_test` is linear over all primitives; net highlight on a key replaces it (Decisions). A hover needs a spatial index in `kelvin-render`.
+- DRC is not on `dev`, so the checks panel runs the ERC only.
+- Connectivity takes 6.0 s on jetson and 23.9 s on vme-wren in `ConnectivityData::build` (engine, `connectivity` stream; the zone fills cost most of it).
+- A window opened with a named scene other than `default` opens the project in `init`, so connectivity has no waker there and applies on the next event.
+- The live link of `kelvin mcp --attach` to a running window is not checked here: this session cannot open a window. Both halves are checked (Decisions).

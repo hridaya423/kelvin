@@ -495,6 +495,19 @@ impl<'a> ItemRef<'a> {
         let head = Probe { item: head, key: ItemKey::Head };
         collide_simple(this, head, world, node, layer, &mut None)
     }
+
+    pub fn collide_ctx(
+        &self,
+        head: ItemRef<'_>,
+        world: &World<'_>,
+        node: NodeId,
+        layer: i32,
+        ctx: &mut CollisionSearchContext<'_, '_>,
+    ) -> bool {
+        let this = Probe { item: *self, key: ItemKey::Head };
+        let head = Probe { item: head, key: ItemKey::Head };
+        collide_simple(this, head, world, node, layer, &mut Some(ctx))
+    }
 }
 
 impl<'a> PadVia<'a> {

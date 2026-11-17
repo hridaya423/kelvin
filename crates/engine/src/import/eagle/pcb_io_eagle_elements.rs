@@ -26,29 +26,36 @@ impl PcbIoEagle {
         let lib_key = lib_name.map(|name| {
             if library_urn.is_valid() { format!("{name}_{}", library_urn.asset_id) } else { name.to_string() }
         });
+        self.xpath.push("packages", "");
         for package in &packages.children {
+            self.xpath.push("package", "name");
             let pack_ref = replace_illegal_file_name_chars(package.attr("name"), '_');
+            self.xpath.value(&pack_ref);
             let key = match &lib_key {
                 Some(lib_key) => make_key(lib_key, &pack_ref),
                 None => pack_ref.clone(),
             };
             let footprint = self.make_footprint(package, &pack_ref)?;
             if self.templates.contains_key(&key) {
-                return Err(EagleError(format!(
+                return Err(EagleError::Io(format!(
                     "<package> '{pack_ref}' duplicated in <library> '{}'",
                     lib_name.unwrap_or_default()
                 )));
             }
             self.templates.insert(key, footprint);
+            self.xpath.pop();
         }
+        self.xpath.pop();
         Ok(())
     }
 
     /// `loadElements`.
     pub(super) fn load_elements(&mut self, elements: Option<&XmlNode>) -> Result<()> {
         let Some(elements) = elements else { return Ok(()) };
+        self.xpath.push("elements.element", "name");
         for element in elements.children.iter().filter(|e| e.name == "element") {
             let e = Eelement::parse(element)?;
+            self.xpath.value(&e.name);
             let mut name_attr: Option<Eattr> = None;
             let mut value_attr: Option<Eattr> = None;
             let mut lib_key = e.library.clone();
@@ -56,7 +63,7 @@ impl PcbIoEagle {
                 lib_key = format!("{lib_key}_{}", urn.asset_id);
             }
             let Some(template) = self.templates.get(&make_key(&lib_key, &e.package)) else {
-                return Err(EagleError(format!("No '{}' package in library '{}'.", e.package, e.library)));
+                return Err(EagleError::Io(format!("No '{}' package in library '{}'.", e.package, e.library)));
             };
             let mut footprint = duplicate_footprint(template);
             for pad in &mut footprint.pads {
@@ -100,6 +107,7 @@ impl PcbIoEagle {
                 Some(true) => {
                     field_mut(&mut footprint, FieldId::Value).text.base.visible = false;
                     field_mut(&mut footprint, FieldId::Reference).text.base.visible = false;
+                    self.xpath.push("attribute", "name");
                     for attribute in element.children.iter().filter(|a| a.name == "attribute") {
                         let a = Eattr::parse(attribute)?;
                         if a.name == "NAME" {
@@ -155,12 +163,14 @@ impl PcbIoEagle {
                             value_attr = Some(value_attr_store.clone());
                         }
                     }
+                    self.xpath.pop();
                 }
             }
             self.orient_footprint_and_text(&mut footprint, &e, name_attr.as_ref(), value_attr.as_ref());
             self.adjust_footprint_for_design_rules(&mut footprint);
             self.board.footprints.push(footprint);
         }
+        self.xpath.pop();
         Ok(())
     }
 

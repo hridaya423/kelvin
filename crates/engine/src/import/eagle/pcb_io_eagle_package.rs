@@ -70,7 +70,7 @@ impl PcbIoEagle {
             }
             Some(curve) => {
                 let mut shape = Shape::new(ShapeType::Arc);
-                shape.base.arc_center = convert_arc_center(start, end, curve).map_err(EagleError)?;
+                shape.base.arc_center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
                 shape.base.start = start;
                 shape.base.set_arc_angle_and_end(-EdaAngle(curve), true);
                 shape
@@ -233,7 +233,7 @@ impl PcbIoEagle {
             if let Some(curve) = v1.curve {
                 let v2 = &vertices[i + 1];
                 let end = Self::point(v2.x, v2.y);
-                let center = convert_arc_center(start, end, curve).map_err(EagleError)?;
+                let center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
                 let angle = curve.to_radians();
                 let end_angle = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
                 let mut radius = (((center.x - start.x) as f64).powi(2) + ((center.y - start.y) as f64).powi(2)).sqrt();

@@ -11,13 +11,19 @@ use crate::pcb::overbar::convert_to_new_overbar_notation;
 use super::super::common::string_utils::{remove_html_tags, replace_illegal_file_name_chars};
 use super::xml::XmlNode;
 
-/// `XML_PARSER_ERROR`.
+/// `XML_PARSER_ERROR`, or an `IO_ERROR` that a loader throws.
 #[derive(Debug, Clone, PartialEq)]
-pub struct EagleError(pub String);
+pub enum EagleError {
+    Parser(String),
+    Io(String),
+}
 
 impl fmt::Display for EagleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "XML parser failed - {}", self.0)
+        match self {
+            EagleError::Parser(message) => write!(f, "XML parser failed - {message}"),
+            EagleError::Io(message) => f.write_str(message),
+        }
     }
 }
 
@@ -174,7 +180,7 @@ impl Ecoord {
     pub fn parse(text: &str, unit: EagleUnit) -> Result<Ecoord> {
         const DIVIDERS: [i64; 9] = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000];
         let negative = text.starts_with('-');
-        let Some((integer, used)) = scan_int(text) else { return Err(EagleError("Invalid coordinate".into())) };
+        let Some((integer, used)) = scan_int(text) else { return Err(EagleError::Parser("Invalid coordinate".into())) };
         let mut value = convert_to_nm(integer as i32, unit);
         let rest = &text[used..];
         if let Some(after_dot) = rest.strip_prefix('.') {
@@ -249,26 +255,26 @@ fn convert_rot(rot: &str) -> Erot {
 
 fn convert_int(value: &str) -> Result<i32> {
     if value.is_empty() {
-        return Err(EagleError("Conversion to int failed. Original value is empty.".into()));
+        return Err(EagleError::Parser("Conversion to int failed. Original value is empty.".into()));
     }
     Ok(atoi(value))
 }
 
 fn convert_double(value: &str) -> Result<f64> {
-    to_c_double(value).ok_or_else(|| EagleError(format!("Conversion to double failed. Original value: '{value}'.")))
+    to_c_double(value).ok_or_else(|| EagleError::Parser(format!("Conversion to double failed. Original value: '{value}'.")))
 }
 
 fn convert_bool(value: &str) -> Result<bool> {
     match value {
         "yes" => Ok(true),
         "no" => Ok(false),
-        _ => Err(EagleError(format!("Conversion to bool failed. Original value, '{value}', is neither 'yes' nor 'no'."))),
+        _ => Err(EagleError::Parser(format!("Conversion to bool failed. Original value, '{value}', is neither 'yes' nor 'no'."))),
     }
 }
 
 fn required<'a>(node: &'a XmlNode, name: &str) -> Result<&'a str> {
     node.attribute(name)
-        .ok_or_else(|| EagleError(format!("The required attribute {name} is missing at line {}.", node.line)))
+        .ok_or_else(|| EagleError::Parser(format!("The required attribute {name} is missing at line {}.", node.line)))
 }
 
 fn optional<'a>(node: &'a XmlNode, name: &str) -> Option<&'a str> {

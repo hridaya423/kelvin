@@ -5,3 +5,4 @@ mod pcb_io_eagle_package;
 #[cfg(test)]
 mod tests;
 pub mod xml;
+mod xpath;

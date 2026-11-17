@@ -23,6 +23,10 @@ pub struct ImportPlugin {
     pub load_board: fn(&Path) -> Result<Board, String>,
 }
 
+/// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
+/// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
+const FILE_TYPE_NONE: i32 = 18;
+
 pub const PLUGINS: &[ImportPlugin] = &[ImportPlugin {
     format: ImportFormat::Eagle,
     name: "Eagle",
@@ -56,14 +60,14 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     } else {
         PLUGINS.iter().find(|p| p.format == job.format)
     };
-    let Some(plugin) = plugin else {
-        reporter.report(format!("Unable to determine file format for '{}'\n", job.input_file), Severity::Error);
-        return ERR_INVALID_INPUT_FILE;
-    };
     if !Path::new(&job.input_file).is_file() {
         reporter.report(format!("Input file not found: '{}'\n", job.input_file), Severity::Error);
         return ERR_INVALID_INPUT_FILE;
     }
+    let Some(plugin) = plugin else {
+        reporter.report(format!("No plugin found for file type 'UNKNOWN ({FILE_TYPE_NONE})'\n"), Severity::Error);
+        return ERR_UNKNOWN;
+    };
     let output_path = if job.base.output_path.is_empty() {
         native(&Path::new(&job.input_file).with_extension("kicad_pcb").to_string_lossy())
     } else {

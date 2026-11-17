@@ -28,6 +28,7 @@ use crate::properties::units::string_from_value;
 use super::parser::*;
 use super::pcb_io_eagle_elements::*;
 use super::xml::{parse_document, XmlNode};
+use super::xpath::Xpath;
 
 pub(super) const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
 const ZONE_THICKNESS_MIN_VALUE_MM: f64 = 0.025;
@@ -95,13 +96,13 @@ impl Default for Erules {
 }
 
 /// `parseEagle`: millimetres, or mils with a `mil` suffix.
-fn parse_eagle(distance: &str) -> i32 {
+fn parse_eagle(distance: &str) -> Result<i32> {
     let unit = if distance.contains("mil") { EagleUnit::Mil } else { EagleUnit::Mm };
-    Ecoord::parse(distance, unit).map_or(0, Ecoord::to_pcb_units)
+    Ok(Ecoord::parse(distance, unit)?.to_pcb_units())
 }
 
 impl Erules {
-    fn parse(&mut self, rules: &XmlNode) {
+    fn parse(&mut self, rules: &XmlNode) -> Result<()> {
         let double = |value: &str, target: &mut f64| {
             if let Some(v) = to_c_double(value) {
                 *target = v;
@@ -114,30 +115,31 @@ impl Erules {
                 "psElongationOffset" => self.ps_elongation_offset = atoi(value),
                 "mvStopFrame" => double(value, &mut self.mv_stop_frame),
                 "mvCreamFrame" => double(value, &mut self.mv_cream_frame),
-                "mlMinStopFrame" => self.ml_min_stop_frame = parse_eagle(value),
-                "mlMaxStopFrame" => self.ml_max_stop_frame = parse_eagle(value),
-                "mlMinCreamFrame" => self.ml_min_cream_frame = parse_eagle(value),
-                "mlMaxCreamFrame" => self.ml_max_cream_frame = parse_eagle(value),
+                "mlMinStopFrame" => self.ml_min_stop_frame = parse_eagle(value)?,
+                "mlMaxStopFrame" => self.ml_max_stop_frame = parse_eagle(value)?,
+                "mlMinCreamFrame" => self.ml_min_cream_frame = parse_eagle(value)?,
+                "mlMaxCreamFrame" => self.ml_max_cream_frame = parse_eagle(value)?,
                 "srRoundness" => double(value, &mut self.sr_roundness),
-                "srMinRoundness" => self.sr_min_roundness = parse_eagle(value),
-                "srMaxRoundness" => self.sr_max_roundness = parse_eagle(value),
+                "srMinRoundness" => self.sr_min_roundness = parse_eagle(value)?,
+                "srMaxRoundness" => self.sr_max_roundness = parse_eagle(value)?,
                 "psTop" => self.ps_top = atoi(value),
                 "psBottom" => self.ps_bottom = atoi(value),
                 "psFirst" => self.ps_first = atoi(value),
                 "rvPadTop" => double(value, &mut self.rv_pad_top),
-                "rlMinPadTop" => self.rl_min_pad_top = parse_eagle(value) as f64,
-                "rlMaxPadTop" => self.rl_max_pad_top = parse_eagle(value) as f64,
-                "rlMinPadInner" => self.rl_min_pad_inner = parse_eagle(value) as f64,
-                "rlMaxPadInner" => self.rl_max_pad_inner = parse_eagle(value) as f64,
-                "rlMinPadBottom" => self.rl_min_pad_bottom = parse_eagle(value) as f64,
-                "rlMaxPadBottom" => self.rl_max_pad_bottom = parse_eagle(value) as f64,
+                "rlMinPadTop" => self.rl_min_pad_top = parse_eagle(value)? as f64,
+                "rlMaxPadTop" => self.rl_max_pad_top = parse_eagle(value)? as f64,
+                "rlMinPadInner" => self.rl_min_pad_inner = parse_eagle(value)? as f64,
+                "rlMaxPadInner" => self.rl_max_pad_inner = parse_eagle(value)? as f64,
+                "rlMinPadBottom" => self.rl_min_pad_bottom = parse_eagle(value)? as f64,
+                "rlMaxPadBottom" => self.rl_max_pad_bottom = parse_eagle(value)? as f64,
                 "rvViaOuter" => double(value, &mut self.rv_via_outer),
-                "rlMinViaOuter" => self.rl_min_via_outer = parse_eagle(value) as f64,
-                "rlMaxViaOuter" => self.rl_max_via_outer = parse_eagle(value) as f64,
-                "mdWireWire" => self.md_wire_wire = parse_eagle(value) as f64,
+                "rlMinViaOuter" => self.rl_min_via_outer = parse_eagle(value)? as f64,
+                "rlMaxViaOuter" => self.rl_max_via_outer = parse_eagle(value)? as f64,
+                "mdWireWire" => self.md_wire_wire = parse_eagle(value)? as f64,
                 _ => {}
             }
         }
+        Ok(())
     }
 }
 
@@ -165,6 +167,7 @@ pub struct PcbIoEagle {
     pub(super) pads_to_nets: BTreeMap<String, i32>,
     pub(super) templates: BTreeMap<String, Footprint>,
     pub(super) board: Board,
+    pub(super) xpath: Xpath,
 }
 
 impl PcbIoEagle {
@@ -181,6 +184,7 @@ impl PcbIoEagle {
             pads_to_nets: BTreeMap::new(),
             templates: BTreeMap::new(),
             board: Board::default(),
+            xpath: Xpath::default(),
         }
     }
 
@@ -330,21 +334,39 @@ impl PcbIoEagle {
         let drawing = doc.mapped_child("drawing");
         let board = drawing.and_then(|d| d.mapped_child("board"));
         let board_child = |name: &str| board.and_then(|b| b.mapped_child(name));
+        self.xpath.push("eagle.drawing", "");
+        self.xpath.push("board", "");
         if let Some(rules) = board_child("designrules") {
-            self.rules.parse(rules);
+            self.xpath.push("designrules", "");
+            self.rules.parse(rules)?;
+            self.xpath.pop();
         }
+        self.xpath.pop();
+        self.xpath.push("layers", "");
         self.load_layer_defs(drawing.and_then(|d| d.mapped_child("layers")))?;
         self.map_eagle_layers_to_kicad(false);
+        self.xpath.pop();
+        self.xpath.push("board", "");
         self.load_plain(board_child("plain"))?;
         self.load_classes(board_child("classes"))?;
         self.load_signals(board_child("signals"))?;
-        if let Some(libraries) = board_child("libraries") {
-            for library in &libraries.children {
-                let name = library.attr("name").to_string();
-                self.load_library(library, Some(&name))?;
-            }
-        }
+        self.load_libraries(board_child("libraries"))?;
         self.load_elements(board_child("elements"))?;
+        self.xpath.pop();
+        self.xpath.pop();
+        Ok(())
+    }
+
+    /// `loadLibraries`.
+    fn load_libraries(&mut self, libraries: Option<&XmlNode>) -> Result<()> {
+        let Some(libraries) = libraries else { return Ok(()) };
+        self.xpath.push("libraries.library", "name");
+        for library in &libraries.children {
+            let name = library.attr("name").to_string();
+            self.xpath.value(&name);
+            self.load_library(library, Some(&name))?;
+        }
+        self.xpath.pop();
         Ok(())
     }
 
@@ -352,7 +374,12 @@ impl PcbIoEagle {
     fn load_plain(&mut self, plain: Option<&XmlNode>) -> Result<()> {
         use super::parser::layer::{BRESTRICT, TRESTRICT, VRESTRICT};
         let Some(plain) = plain else { return Ok(()) };
+        self.xpath.push("plain", "");
         for gr in &plain.children {
+            let segment = xpath_segment(&gr.name, &["wire", "text", "circle", "rectangle", "hole", "polygon"]);
+            if let Some(segment) = segment {
+                self.xpath.push(segment, "");
+            }
             match gr.name.as_str() {
                 "wire" => {
                     let w = Ewire::parse(gr)?;
@@ -372,7 +399,7 @@ impl PcbIoEagle {
                             }
                             Some(curve) => {
                                 shape.base.shape = ShapeType::Arc;
-                                shape.base.arc_center = convert_arc_center(start, end, curve).map_err(EagleError)?;
+                                shape.base.arc_center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
                                 shape.base.start = start;
                                 shape.base.set_arc_angle_and_end(-EdaAngle(curve), true);
                             }
@@ -468,7 +495,11 @@ impl PcbIoEagle {
                 }
                 _ => {}
             }
+            if segment.is_some() {
+                self.xpath.pop();
+            }
         }
+        self.xpath.pop();
         Ok(())
     }
 
@@ -565,7 +596,7 @@ impl PcbIoEagle {
             if let Some(curve) = v1.curve {
                 let v2 = &vertices[i + 1];
                 let end = Self::point(v2.x, v2.y);
-                let center = convert_arc_center(V2 { x: x1, y: y1 }, end, curve).map_err(EagleError)?;
+                let center = convert_arc_center(V2 { x: x1, y: y1 }, end, curve).map_err(EagleError::Io)?;
                 let angle = curve.to_radians();
                 let end_angle = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
                 let radius = (((center.x - x1) as f64).powi(2) + ((center.y - y1) as f64).powi(2)).sqrt();
@@ -613,6 +644,7 @@ impl PcbIoEagle {
     /// `loadClasses`.
     fn load_classes(&mut self, classes: Option<&XmlNode>) -> Result<()> {
         let Some(classes) = classes else { return Ok(()) };
+        self.xpath.push("classes.class", "number");
         let mut eclasses = Vec::new();
         for node in &classes.children {
             let eclass = Eclass::parse(node)?;
@@ -641,19 +673,26 @@ impl PcbIoEagle {
                 }
             }
         }
+        self.xpath.pop();
         Ok(())
     }
 
     /// `loadSignals`.
     fn load_signals(&mut self, signals: Option<&XmlNode>) -> Result<()> {
         let Some(signals) = signals else { return Ok(()) };
+        self.xpath.push("signals.signal", "name");
         let mut net_code = 1;
         for net in &signals.children {
             let mut saw_pad = false;
             let mut zones = Vec::new();
             let net_name = escape_name(net.attr("name"));
+            self.xpath.value(&net_name);
             self.board.nets.push(net_name);
             for item in &net.children {
+                let segment = xpath_segment(&item.name, &["wire", "via", "contactref", "polygon"]);
+                if let Some(segment) = segment {
+                    self.xpath.push(segment, "");
+                }
                 match item.name.as_str() {
                     "wire" => {
                         let w = Ewire::parse(item)?;
@@ -664,7 +703,7 @@ impl PcbIoEagle {
                             let width = w.width.to_pcb_units();
                             let mid = match w.curve {
                                 Some(curve) => {
-                                    let center = convert_arc_center(start, end, curve).map_err(EagleError)?;
+                                    let center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
                                     let radius = (((center.x - start.x) as f64).powi(2) + ((center.y - start.y) as f64).powi(2)).sqrt();
                                     let mut mid = calc_arc_mid(start, end, center, true);
                                     let mut other = calc_arc_mid(start, end, center, false);
@@ -717,6 +756,9 @@ impl PcbIoEagle {
                     }
                     _ => {}
                 }
+                if segment.is_some() {
+                    self.xpath.pop();
+                }
             }
             if !zones.is_empty() && !saw_pad {
                 for index in zones {
@@ -725,6 +767,7 @@ impl PcbIoEagle {
             }
             net_code += 1;
         }
+        self.xpath.pop();
         Ok(())
     }
 
@@ -761,6 +804,11 @@ impl PcbIoEagle {
         via.net = net_code;
         via
     }
+}
+
+/// The name of a child element that a loader pushes onto the path.
+fn xpath_segment(name: &str, pushed: &[&'static str]) -> Option<&'static str> {
+    pushed.iter().copied().find(|segment| *segment == name)
 }
 
 /// `BoardLayerFromLegacyId` for an inner copper layer.
@@ -908,7 +956,10 @@ pub fn load_board(path: &Path) -> std::result::Result<Board, String> {
     let text = fs::read(path).map_err(|_| unreadable())?;
     let doc = parse_document(&String::from_utf8_lossy(&text)).map_err(|_| unreadable())?;
     let mut io = PcbIoEagle::new();
-    io.load_all_sections(&doc).map_err(|error| error.to_string())?;
+    io.load_all_sections(&doc).map_err(|error| match error {
+        EagleError::Parser(_) => format!("{error}\n@ {}", io.xpath.contents()),
+        EagleError::Io(message) => message,
+    })?;
     if io.custom_rules.contains("(rule ") {
         let _ = fs::write(path.with_extension("kicad_dru"), &io.custom_rules);
     }

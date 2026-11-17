@@ -202,6 +202,19 @@ pub fn build_polyset(outlines: &[ShapeLineChain]) -> ShapePolySet {
     polyset
 }
 
+pub fn check_unordered_matches<E: std::fmt::Debug, F: std::fmt::Debug>(
+    expected: &[E],
+    found: &[F],
+    matches: impl Fn(&E, &F) -> bool,
+) {
+    for e in expected {
+        assert!(found.iter().any(|f| matches(e, f)), "expected {e:?} not found in {found:?}");
+    }
+    for f in found {
+        assert!(expected.iter().any(|e| matches(e, f)), "found {f:?} not expected in {expected:?}");
+    }
+}
+
 pub fn build_h_seg(start: V2, length: i32) -> Seg {
     Seg::new(start, V2::new(start.x + length, start.y))
 }

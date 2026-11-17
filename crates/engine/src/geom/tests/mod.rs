@@ -4,6 +4,7 @@ mod test_chamfer;
 mod test_circle;
 mod test_distribute;
 mod test_dogbone;
+mod test_ellipse_to_bezier;
 mod test_fillet;
 mod test_half_line;
 mod test_oval;

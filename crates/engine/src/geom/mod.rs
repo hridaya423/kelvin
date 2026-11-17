@@ -1,4 +1,5 @@
 pub mod arc_chord_params;
+pub mod bezier_curves;
 pub mod box2;
 pub mod box2_minmax;
 pub mod circle;
@@ -9,6 +10,7 @@ pub mod corner_strategy;
 pub mod direction45;
 pub mod distribute;
 pub mod eda_angle;
+pub mod ellipse;
 pub mod geometry_utils;
 pub mod half_line;
 pub mod line;

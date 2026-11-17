@@ -6,7 +6,6 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::project::project_file::ProjectFile;
-use crate::font::strings::unescape_string;
 use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::label::{Label, LabelKind};
 use crate::sch::screen::SchItem;

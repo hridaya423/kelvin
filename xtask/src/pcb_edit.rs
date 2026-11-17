@@ -362,3 +362,52 @@ pub fn bench(path: &str) -> ExitCode {
         ExitCode::FAILURE
     }
 }
+
+/// The queries that answer a KiCad action: selection is a query that returns ids.
+const QUERY_ACTIONS: &[(&str, &str)] = &[
+    ("board.expand_connection", "pcbnew.InteractiveSelection.SelectConnection"),
+    ("board.select_net", "pcbnew.InteractiveSelection.SelectNet"),
+    ("board.select_sheet", "pcbnew.InteractiveSelection.SelectOnSheet"),
+    ("board.select_sheet", "pcbnew.InteractiveSelection.SelectSameSheet"),
+];
+
+/// `cargo xtask pcb-edit-parity`: the board editor's KiCad actions per tool, and which engine command or query
+/// does each, as Markdown for `docs/progress/pcb-edit.md`.
+pub fn parity() -> ExitCode {
+    use kelvin_engine::action::table::ACTIONS;
+    use kelvin_engine::action::tool_action::ActionSource;
+    use std::collections::BTreeMap;
+
+    let mut done: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for def in kelvin_engine::core::COMMANDS {
+        for &action in def.kicad_actions {
+            done.entry(action).or_default().push(def.name);
+        }
+    }
+    for &(query, action) in QUERY_ACTIONS {
+        done.entry(action).or_default().push(query);
+    }
+    let board = |name: &str| name.starts_with("pcbnew.") || done.contains_key(name);
+    let mut tools: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut rows = Vec::new();
+    for action in ACTIONS.iter().filter(|action| action.source == ActionSource::Pcbnew && board(action.name) || done.contains_key(action.name)) {
+        let tool = action.name.rsplit_once('.').map_or(action.name, |(tool, _)| tool).to_string();
+        let entry = tools.entry(tool).or_default();
+        entry.0 += 1;
+        if let Some(names) = done.get(action.name) {
+            entry.1 += 1;
+            rows.push(format!("| `{}` | {} | {} |", action.name, action.get_friendly_name(), names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    let (all, with): (usize, usize) = tools.values().fold((0, 0), |(a, w), (t, c)| (a + t, w + c));
+    println!("Board actions: {all}; with a command or query: {with}; without: {}.\n", all - with);
+    println!("| Tool | Actions | With a command |\n| --- | --- | --- |");
+    for (tool, (total, covered)) in &tools {
+        println!("| `{tool}` | {total} | {covered} |");
+    }
+    println!("\n| KiCad action | Name | Engine |\n| --- | --- | --- |");
+    for row in rows {
+        println!("{row}");
+    }
+    ExitCode::SUCCESS
+}

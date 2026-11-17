@@ -1453,6 +1453,7 @@ name = "kelvin-cli"
 version = "0.0.0"
 dependencies = [
  "kelvin-engine",
+ "kelvin-render",
  "serde",
  "serde_json",
 ]

@@ -123,46 +123,9 @@ fn empty_canvas() -> Canvas {
 }
 
 pub fn init() -> State {
-    let theme = Theme::cold();
     let args = rune::tooling::Args::parse();
     let path = rune::extra_args().first().map(PathBuf::from);
-    let mut s = State {
-        theme,
-        keymap: Keymap::new(Preset::Kelvin),
-        ui: Ui {
-            view: View::Schematic,
-            panels: true,
-            layers_open: true,
-            inspector_open: true,
-            checks_open: true,
-            hierarchy_open: true,
-            technical_open: false,
-            palette_open: false,
-            query: TextEdit::new(""),
-            palette_index: 0,
-            hover: None,
-            layer_colors: LayerPalette::Kelvin,
-            selected_violation: None,
-            toasts: Vec::new(),
-            next_toast: 1,
-            now: 0.0,
-            marquee: None,
-            pointer: None,
-            grids: [grids("pcbnew"), grids("eeschema")],
-            grid: [BOARD_GRID, SCHEMATIC_GRID],
-        },
-        doc: Document::default(),
-        engine: None,
-        sheets: None,
-        canvases: vec![empty_canvas(), empty_canvas()],
-        opening: Opening::Empty,
-        selected: HashSet::new(),
-        cursor: LiveText::new(""),
-        zoom: LiveText::new(""),
-        agents: attach::Agents::default(),
-        pending: None,
-        first_frame: false,
-    };
+    let mut s = State::blank();
     let Some(path) = path else { return s };
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
@@ -176,6 +139,48 @@ pub fn init() -> State {
         s.pending = Some(path);
     }
     s
+}
+
+impl State {
+    fn blank() -> State {
+        State {
+            theme: Theme::cold(),
+            keymap: Keymap::new(Preset::Kelvin),
+            ui: Ui {
+                view: View::Schematic,
+                panels: true,
+                layers_open: true,
+                inspector_open: true,
+                checks_open: true,
+                hierarchy_open: true,
+                technical_open: false,
+                palette_open: false,
+                query: TextEdit::new(""),
+                palette_index: 0,
+                hover: None,
+                layer_colors: LayerPalette::Kelvin,
+                selected_violation: None,
+                toasts: Vec::new(),
+                next_toast: 1,
+                now: 0.0,
+                marquee: None,
+                pointer: None,
+                grids: [grids("pcbnew"), grids("eeschema")],
+                grid: [BOARD_GRID, SCHEMATIC_GRID],
+            },
+            doc: Document::default(),
+            engine: None,
+            sheets: None,
+            canvases: vec![empty_canvas(), empty_canvas()],
+            opening: Opening::Empty,
+            selected: HashSet::new(),
+            cursor: LiveText::new(""),
+            zoom: LiveText::new(""),
+            agents: attach::Agents::default(),
+            pending: None,
+            first_frame: false,
+        }
+    }
 }
 
 pub fn setup(s: &mut State, waker: Waker) {

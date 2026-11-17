@@ -260,3 +260,78 @@ impl State {
         self.refresh();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::shell::open;
+
+    const FEATHER: &str = "D:/kelvin/ref/kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pro";
+
+    #[test]
+    fn a_connection_sends_hello_then_one_line_per_call() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let (send, events) = channel();
+        let waker: Waker = Arc::new(|| {});
+        let thread = std::thread::spawn(move || serve(7, server, &send, &waker));
+        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
+        writeln!(client, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
+        let Event::Connected { session: 7, name } = events.recv().unwrap() else { panic!("expected a connection") };
+        assert_eq!(name, "Probe");
+        let Event::Call { session: 7, tool, reply, .. } = events.recv().unwrap() else { panic!("expected a call") };
+        assert_eq!(tool, "summary");
+        reply.send(Ok(json!({ "sheets": 5 }))).unwrap();
+        let mut line = String::new();
+        BufReader::new(client.try_clone().unwrap()).read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({ "ok": { "sheets": 5 } }));
+        drop(client);
+        thread.join().unwrap();
+        assert!(matches!(events.recv().unwrap(), Event::Disconnected { session: 7 }));
+    }
+
+    fn opened() -> (State, Kiid) {
+        let mut s = State::blank();
+        s.install(open::open(Path::new(FEATHER), sheet_colors(s.ui.layer_colors, &s.theme.c)).unwrap());
+        let current = s.sheets.as_ref().unwrap().current;
+        let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        (s, symbol)
+    }
+
+    fn move_call(s: &mut State, symbol: Kiid) -> Receiver<Result<Value, String>> {
+        let (reply, answer) = channel();
+        s.agent_call(1, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply);
+        answer
+    }
+
+    #[test]
+    fn an_agent_edit_waits_for_the_user_and_applies_as_the_agent() {
+        let (mut s, symbol) = opened();
+        let answer = move_call(&mut s, symbol);
+        assert!(s.agents.pending.as_ref().is_some_and(|p| p.changed.contains(&symbol)));
+        assert!(s.doc.agent.proposal.is_some());
+        assert!(answer.try_recv().is_err());
+        let (second, refused) = channel();
+        s.agent_call(1, "item_delete", &json!({ "ids": [symbol.to_string()] }), second);
+        assert_eq!(refused.recv().unwrap(), Err("another proposal waits for review".to_string()));
+        s.settle_proposal(true);
+        assert_eq!(answer.recv().unwrap().unwrap()["revision"], 1);
+        assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
+        let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
+        assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
+    }
+
+    #[test]
+    fn a_rejected_edit_changes_nothing() {
+        let (mut s, symbol) = opened();
+        let answer = move_call(&mut s, symbol);
+        s.settle_proposal(false);
+        assert_eq!(answer.recv().unwrap(), Err("the user rejected the proposal".to_string()));
+        assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 0);
+    }
+}

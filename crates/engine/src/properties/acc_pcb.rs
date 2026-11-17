@@ -2,7 +2,7 @@
 
 use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
 use crate::pcb::layer::F_CU;
-use crate::pcb::dimension::{ArrowDirection, DimUnits, Dimension, DimensionKind};
+use crate::pcb::dimension::{ArrowDirection, Dimension, DimensionKind};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::geom::V2;
 use crate::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};

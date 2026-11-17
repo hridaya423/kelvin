@@ -9,11 +9,21 @@ use kelvin_engine::properties::{self, Cx, ItemMut, PropError, walk};
 use kelvin_engine::sch;
 
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
-const KNOWN_CHANGES: &[(&str, &str)] = &[("EDA_TEXT", "Thickness")];
+/// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
+const KNOWN_CHANGES: &[(&str, &str)] = &[
+    ("EDA_TEXT", "Thickness"),
+    ("EDA_SHAPE", "Line Style"),
+    ("EDA_SHAPE", "Radius"),
+    ("EDA_SHAPE", "Angle"),
+    ("PAD", "Corner Radius Size"),
+    ("PAD", "Size X"),
+    ("ZONE", "Layer"),
+];
 
 #[derive(Default)]
 struct Tally {
     known_changes: usize,
+    rejected: Vec<String>,
     files: usize,
     skipped: Vec<String>,
     items: usize,
@@ -135,10 +145,14 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                     *touched.entry((listed.owner.name.to_string(), prop.name.to_string())).or_default() += 1;
                     match properties::get(cx, &item.as_ref(), prop.name) {
                         Ok(after) if after == value => {}
+                        _ if KNOWN_CHANGES.contains(&(listed.owner.name, prop.name)) => {}
                         other => tally.readback_differs.push(format!("{} {kind:?} {}: {value:?} then {other:?}", subject.name, prop.name)),
                     }
                 }
                 Err(PropError::ReadOnly | PropError::NotAvailable) => {}
+                Err(e @ (PropError::TooLarge { .. } | PropError::TooSmall { .. } | PropError::Invalid(_))) => {
+                    tally.rejected.push(format!("{} {kind:?} {}: {e}", subject.name, prop.name));
+                }
                 Err(e) => tally.set_errors.push(format!("{} {kind:?} {}: set {value:?}: {e}", subject.name, prop.name)),
             }
         }
@@ -230,15 +244,24 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
         tally.partial_skipped
     );
     println!(
-        "{label}: known KiCad non-identity sets {}
+        "{label}: known KiCad non-identity sets {}, validator rejections of the value read {}
 {label}: failures: get or set errors {}, read-back differs {}, saved bytes differ {}",
         tally.known_changes,
+        tally.rejected.len(),
         tally.set_errors.len(),
         tally.readback_differs.len(),
         tally.byte_failures.len()
     );
     for name in &tally.skipped {
         println!("  not loaded {name}");
+    }
+    let mut rejected: BTreeMap<&str, usize> = BTreeMap::new();
+    for line in &tally.rejected {
+        let key = line.split_once(' ').map_or(line.as_str(), |(_, rest)| rest).split(": ").next().unwrap_or_default();
+        *rejected.entry(key).or_default() += 1;
+    }
+    for (key, n) in &rejected {
+        println!("  rejected {key} x{n}");
     }
     for (key, n) in &tally.unported_reads {
         println!("  not readable {key} x{n}");

@@ -218,7 +218,9 @@ fn diff_pair_tuning_stops_at_track_width_changes() {
         assert_eq!(line.width(), 85000);
         assert!(!line.links.is_empty());
         for link in &line.links {
-            assert_eq!(world.item(*link).as_segment().unwrap().width(), line.width());
+            let item = world.item(*link);
+            let width = item.as_segment().map(|s| s.width()).or_else(|| item.as_arc().map(|a| a.width())).expect("a linked item");
+            assert_eq!(width, line.width());
         }
     }
 }

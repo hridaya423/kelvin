@@ -195,10 +195,18 @@ impl BrdItemsPlotter<'_> {
     /// `PlotText` for a `PCB_TEXT` (a board text, a footprint text or field, or a dimension text).
     pub fn plot_text(&mut self, text: &Text, keeps_cache: bool, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
         let board = self.board;
+        let shown = shown_text(board, footprint.map(|i| &board.footprints[i]), text, 0);
+        let rotation = draw_rotation(&text.base, footprint.is_some());
+        self.plot_shown_text(text, &shown, rotation, keeps_cache, layer, is_knockout, strikeout);
+    }
+
+    /// `PlotText` after `GetShownText` and `GetDrawRotation`, which differ between a `PCB_TEXT` and a `PCB_TEXTBOX`.
+    pub fn plot_shown_text(&mut self, text: &Text, shown: &str, rotation: EdaAngle, keeps_cache: bool, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
+        let board = self.board;
         let max_error = board.design.max_error;
         let eda = &text.base;
         let font = draw_font(eda);
-        let shown = shown_text(board, footprint.map(|i| &board.footprints[i]), text, 0);
+        let shown = shown.to_string();
         if shown.is_empty() || !self.layer_mask.contains(layer) {
             return;
         }
@@ -209,7 +217,6 @@ impl BrdItemsPlotter<'_> {
         let color = self.get_color(layer.0);
         self.out.p().set_color(&color);
         let pos = eda.pos;
-        let rotation = draw_rotation(eda, footprint.is_some());
         let mut attrs: TextAttributes = attributes(eda, rotation);
         attrs.stroke_width = eda.effective_pen_width();
         attrs.multiline = false;

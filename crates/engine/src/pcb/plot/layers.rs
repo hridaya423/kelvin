@@ -23,16 +23,22 @@ use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::{LAYER_DNP_MARKER, LAYER_VIAS};
 use crate::geom::shape::ErrorLoc;
 
-use super::brditems::{light_gray, metadata, AnyPlotter, BoardPlotter, BrdItemsPlotter};
+use crate::pcb::footprint_bbox::footprint_bbox;
+use crate::pcb::text::FieldId;
+use crate::pcb::text_polygons::shown_text;
+
+use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
-/// What a board plot reads beyond the items: the file and project, the drawing sheet, the connectivity that
+/// What a board plot reads beyond the items: the file and project, the drawing sheet, the layer visibility of the local
+/// settings, the connectivity that
 /// `FlashLayer` asks, the current variant, and the fab line width of the board design settings.
 pub struct PlotBoard<'a> {
     pub board: &'a Board,
     pub board_path: &'a std::path::Path,
     pub project: Option<&'a crate::project::project_file::ProjectFile>,
     pub drawing_sheet: &'a crate::project::drawing_sheet::DrawingSheet,
+    pub visibility: &'a crate::pcb::footprint_bbox::BoardVisibility,
     pub connectivity: &'a ConnectivityData,
     pub variant: &'a str,
     pub fab_line_width: i32,
@@ -611,8 +617,22 @@ pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt:
         if !out.plotted_footprints.contains(&index) {
             continue;
         }
-        if let AnyPlotter::Pdf(_) = out.plotter {
-            todo!("PlotInteractiveLayer needs the footprint bounding boxes for the PDF menus and bookmarks")
+        let field = |id| fp.fields.iter().find(|f| f.id == id).map(|f| shown_text(board, Some(fp), &f.text, 0)).unwrap_or_default();
+        let mut properties = vec![
+            format!("!Reference designator = {}", field(FieldId::Reference)),
+            format!("!Value = {}", field(FieldId::Value)),
+            format!("!Footprint = {}", fp.fpid.item),
+        ];
+        for field in fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && !f.text.base.text.is_empty()) {
+            properties.push(format!("!{} = {}", field.name(), field.text.base.text));
         }
+        let offset = V2::default() - out.p().base().plot_offset;
+        let mut bbox = footprint_bbox(board, ctx.visibility, fp, false);
+        bbox.move_by(offset);
+        out.p().hyperlink_menu(bbox, &properties);
+        let mut bbox = footprint_bbox(board, ctx.visibility, fp, true);
+        bbox.move_by(offset);
+        bbox.inflate((bbox.width() / 2) as i32, (bbox.height() / 2) as i32);
+        out.p().bookmark(bbox, &fp.reference(), "Footprints");
     }
 }

@@ -127,7 +127,7 @@ fn board_track_bbox(track: &BoardTrack) -> Box2I {
 }
 
 /// `ZONE::GetBoundingBox`: the box of the outlines.
-fn zone_bbox(zone: &Zone) -> Box2I {
+pub fn zone_bbox(zone: &Zone) -> Box2I {
     let mut bbox = Box2I::default();
     for chain in &zone.outline {
         for &p in &chain.points {

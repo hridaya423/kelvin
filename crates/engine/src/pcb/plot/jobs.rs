@@ -15,7 +15,9 @@ use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, n
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
+use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
 use super::gerber_jobfile::GerberJobfileWriter;
@@ -47,6 +49,7 @@ pub struct LoadedBoard {
     pub file: BoardFile,
     pub project: Option<ProjectFile>,
     pub drawing_sheet: DrawingSheet,
+    pub visibility: BoardVisibility,
     pub connectivity: ConnectivityData,
     pub fab_line_width: i32,
 }
@@ -58,6 +61,7 @@ impl LoadedBoard {
             board_path: &self.file.path,
             project: self.project.as_ref(),
             drawing_sheet: &self.drawing_sheet,
+            visibility: &self.visibility,
             connectivity: &self.connectivity,
             variant,
             fab_line_width: self.fab_line_width,
@@ -101,7 +105,11 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
             let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
             let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &sheet_name) };
             let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
-            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, connectivity, fab_line_width })
+            let visibility = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
+                .ok()
+                .and_then(|text| LocalSettings::parse(&text).ok())
+                .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
+            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width })
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);

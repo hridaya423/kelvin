@@ -83,6 +83,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_edit::ITEM_ROTATE,
     sch_edit::ITEM_MIRROR,
     sch_properties::ITEM_SET_ATTRIBUTE,
+    sch_properties::FIELD_SET,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

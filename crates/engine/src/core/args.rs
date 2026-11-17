@@ -11,6 +11,7 @@ pub enum ArgKind {
     Text,
     Integer,
     Box,
+    Json,
 }
 
 /// One argument of a command or a query. `default` is JSON text.
@@ -49,6 +50,7 @@ enum ArgValue {
     Text(String),
     Integer(i64),
     Box([i64; 4]),
+    Json(Value),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -71,7 +73,7 @@ impl Args {
         }
         let mut values = Vec::with_capacity(defs.len());
         for def in defs {
-            let given = object.get(def.name).filter(|value| !value.is_null());
+            let given = object.get(def.name).filter(|value| def.kind == ArgKind::Json || !value.is_null());
             let default = def.default.map(|text| serde_json::from_str(text).expect("a default is valid JSON"));
             let value = match given.or(default.as_ref()) {
                 Some(value) => Some(parse_value(def, value).map_err(|reason| CommandError::argument(def.name, reason))?),
@@ -120,6 +122,13 @@ impl Args {
         }
     }
 
+    pub fn json(&self, name: &str) -> &Value {
+        match self.get(name) {
+            Some(ArgValue::Json(value)) => value,
+            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
+
     pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
         match self.get(name) {
             Some(ArgValue::Box(value)) => Some(*value),
@@ -156,6 +165,7 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
             Ok(ArgValue::Text(text.to_string()))
         }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
+        ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
             let list = value.as_array().filter(|list| list.len() == 4).ok_or_else(|| format!("expected [x1, y1, x2, y2], found {value}"))?;
             let numbers: Vec<i64> = list.iter().map(parse_integer).collect::<Result<_, _>>()?;
@@ -173,6 +183,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Ids => json!({ "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 }),
             ArgKind::Text => json!({ "type": "string" }),
             ArgKind::Integer => json!({ "type": "integer" }),
+            ArgKind::Json => json!({}),
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),
         };
         property["description"] = json!(def.description);

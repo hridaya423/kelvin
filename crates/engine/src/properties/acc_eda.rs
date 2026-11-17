@@ -1,19 +1,17 @@
 // Getters and setters of EDA_ITEM, EDA_TEXT and EDA_SHAPE (common/eda_item.cpp, common/eda_text.cpp, common/eda_shape.cpp).
 
-use crate::geom::V2;
-use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, StrokeColor};
 use crate::pcb::trigo::EdaAngle;
 
 use super::access::*;
 use super::core::Accessor;
-use super::item::{ItemMut, ItemRef};
+use super::item::ItemRef;
 use super::value::{Rgba, Value};
 
 pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     match class {
         "EDA_ITEM" => eda_item(name),
         "EDA_TEXT" => eda_text(name),
-        "EDA_SHAPE" => eda_shape(name),
+        "EDA_SHAPE" => super::acc_shape::accessor(name),
         _ => None,
     }
 }
@@ -119,7 +117,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.angle,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let degrees = double(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => t.set_text_angle(EdaAngle(degrees)),
@@ -135,7 +133,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.text.clone(),
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let text = string(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -158,7 +156,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.font.clone(),
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let font = string(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => t.font_name = if font == "KiCad Font" { String::new() } else { font },
@@ -166,16 +164,16 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 }
                 Ok(())
             },
-            "font lookup (KIFONT::FONT::GetFont) and the italic and bold flags a stroke font changes",
+            "KIFONT::FONT::GetFont resolves a face name through the system fonts (fontconfig), which the engine does not have",
         ),
-        "Auto Thickness" => partial(
+        "Auto Thickness" => read_write(
             |_, i| {
                 Ok(Value::Bool(match text_ref(i) {
                     TextRef::Pcb(t) => t.stroke_width == 0,
                     TextRef::Sch(t) => t.thickness == 0,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let auto = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -185,14 +183,13 @@ fn eda_text(name: &str) -> Option<Accessor> {
                         }
                     }
                     TextMut::Sch(t) => {
-                        if (t.thickness == 0) != auto && auto {
-                            t.thickness = 0;
+                        if (t.thickness == 0) != auto {
+                            t.thickness = if auto { 0 } else { crate::sch::plot::eda_text::effective_text_pen_width(t, 0) };
                         }
                     }
                 }
                 Ok(())
             },
-            "the schematic pen width that turning auto thickness off takes (GetEffectiveTextPenWidth with the default line width)",
         ),
         "Thickness" => read_write(
             |_, i| {
@@ -202,7 +199,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     TextRef::Sch(t) => t.thickness,
                 }))
             },
-            |i, v| {
+            |_, i, v| {
                 let width = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -219,7 +216,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.italic,
                 TextRef::Sch(t) => t.italic,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -236,7 +233,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.bold,
                 TextRef::Sch(t) => t.bold,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -253,7 +250,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.mirrored,
                 TextRef::Sch(t) => t.mirrored,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -270,7 +267,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.visible,
                 TextRef::Sch(t) => t.visible,
             })),
-            |i, v| {
+            |_, i, v| {
                 let flag = boolean(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -287,14 +284,14 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.size.x,
                 TextRef::Sch(t) => t.size.x,
             })),
-            |i, v| {
+            |_, i, v| {
                 let width = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
                         t.size.x = crate::pcb::text::clamp_text_size(width);
                         t.render_cache = None;
                     }
-                    TextMut::Sch(t) => t.size.x = width,
+                    TextMut::Sch(t) => t.size.x = clamp_sch_text_size(width),
                 }
                 Ok(())
             },
@@ -304,14 +301,14 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 TextRef::Pcb(t) => t.size.y,
                 TextRef::Sch(t) => t.size.y,
             })),
-            |i, v| {
+            |_, i, v| {
                 let height = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
                         t.size.y = crate::pcb::text::clamp_text_size(height);
                         t.render_cache = None;
                     }
-                    TextMut::Sch(t) => t.size.y = height,
+                    TextMut::Sch(t) => t.size.y = clamp_sch_text_size(height),
                 }
                 Ok(())
             },
@@ -325,7 +322,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     crate::sch::common::HAlign::Right => 1,
                 },
             })),
-            |i, v| {
+            |_, i, v| {
                 let value = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -346,7 +343,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                     crate::sch::common::VAlign::Bottom => 1,
                 },
             })),
-            |i, v| {
+            |_, i, v| {
                 let value = int(v);
                 match text_mut(i) {
                     TextMut::Pcb(t) => {
@@ -358,167 +355,40 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Color" => partial(
-            |_, i| match text_ref(i) {
-                TextRef::Sch(t) => Ok(Value::Color(Rgba { r: t.color.r, g: t.color.g, b: t.color.b, a: t.color.a })),
-                TextRef::Pcb(_) => Ok(Value::Color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })),
+        "Color" => read_write(
+            |_, i| {
+                let color = match text_ref(i) {
+                    TextRef::Sch(t) => t.color,
+                    TextRef::Pcb(t) => t.color,
+                };
+                Ok(Value::Color(Rgba { r: color.r, g: color.g, b: color.b, a: color.a }))
             },
-            |i, v| {
+            |_, i, v| {
                 let Value::Color(c) = v else { wrong_item() };
-                if let TextMut::Sch(t) = text_mut(i) {
-                    t.color = crate::sch::common::Color { r: c.r, g: c.g, b: c.b, a: c.a };
+                let color = crate::sch::common::Color { r: c.r, g: c.g, b: c.b, a: c.a };
+                match text_mut(i) {
+                    TextMut::Sch(t) => t.color = color,
+                    TextMut::Pcb(t) => t.color = color,
                 }
                 Ok(())
             },
-            "board text colour: the board model keeps none",
         ),
-        "Hyperlink" => partial(
-            |_, i| Ok(Value::Str(match text_ref(i) {
-                TextRef::Sch(t) => t.hyperlink.clone(),
-                TextRef::Pcb(_) => String::new(),
-            })),
-            |i, v| {
+        "Hyperlink" => read_write(
+            |_, i| {
+                Ok(Value::Str(match text_ref(i) {
+                    TextRef::Sch(t) => t.hyperlink.clone(),
+                    TextRef::Pcb(t) => t.hyperlink.clone(),
+                }))
+            },
+            |_, i, v| {
                 let link = string(v);
-                if let TextMut::Sch(t) = text_mut(i) {
-                    t.hyperlink = link;
+                match text_mut(i) {
+                    TextMut::Sch(t) => t.hyperlink = link,
+                    TextMut::Pcb(t) => t.hyperlink = link,
                 }
                 Ok(())
             },
-            "board text hyperlink: the board model keeps none",
         ),
         _ => None,
     }
-}
-
-fn pcb_shape<'a>(item: &'a ItemRef) -> Option<&'a EdaShape> {
-    match item {
-        ItemRef::PcbShape(s) => Some(&s.base),
-        ItemRef::PcbTextBox(t) => Some(&t.shape),
-        ItemRef::PcbTableCell(c) => Some(&c.textbox.shape),
-        _ => None,
-    }
-}
-
-fn pcb_shape_mut<'a>(item: &'a mut ItemMut) -> Option<&'a mut EdaShape> {
-    match item {
-        ItemMut::PcbShape(s) => Some(&mut s.base),
-        ItemMut::PcbTextBox(t) => Some(&mut t.shape),
-        ItemMut::PcbTableCell(c) => Some(&mut c.textbox.shape),
-        _ => None,
-    }
-}
-
-const SCH_SHAPES: &str = "schematic shapes: the schematic model has its own shape type";
-
-fn stroke_color(color: StrokeColor) -> Rgba {
-    if color.is_unspecified() {
-        Rgba { r: -1.0, g: -1.0, b: -1.0, a: -1.0 }
-    } else {
-        Rgba { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a }
-    }
-}
-
-fn to_stroke_color(color: Rgba) -> StrokeColor {
-    if color.r < 0.0 {
-        StrokeColor::default()
-    } else {
-        StrokeColor { r: (color.r * 255.0).round() as i32, g: (color.g * 255.0).round() as i32, b: (color.b * 255.0).round() as i32, a: color.a }
-    }
-}
-
-fn line_style_value(style: LineStyle) -> i32 {
-    if style == LineStyle::Default { LineStyle::Solid as i32 } else { style as i32 }
-}
-
-fn line_style_from(value: i32) -> LineStyle {
-    match value {
-        1 => LineStyle::Dash,
-        2 => LineStyle::Dot,
-        3 => LineStyle::DashDot,
-        4 => LineStyle::DashDotDot,
-        _ => LineStyle::Solid,
-    }
-}
-
-/// `GetFillModeProp`: the UI offers none, solid, hatch, reverse hatch and cross-hatch.
-fn fill_mode_prop(fill: FillType) -> i32 {
-    match fill {
-        FillType::NoFill => 0,
-        FillType::Hatch => 2,
-        FillType::ReverseHatch => 3,
-        FillType::CrossHatch => 4,
-        _ => 1,
-    }
-}
-
-fn eda_shape(name: &str) -> Option<Accessor> {
-    macro_rules! get {
-        ($shape:ident => $e:expr) => {
-            |_, i| match pcb_shape(i) {
-                Some($shape) => Ok($e),
-                None => unported(SCH_SHAPES),
-            }
-        };
-    }
-    macro_rules! set {
-        ($shape:ident, $v:ident => $e:expr) => {
-            |i, $v| {
-                if let Some($shape) = pcb_shape_mut(i) {
-                    $e
-                }
-                Ok(())
-            }
-        };
-    }
-    match name {
-        "Shape" => partial_read_only(get!(s => Value::Enum(s.shape as i32)), SCH_SHAPES),
-        "Start X" => partial(get!(s => Value::Int(s.start.x)), set!(s, v => s.start.x = int(v)), SCH_SHAPES),
-        "Start Y" => partial(get!(s => Value::Int(s.start.y)), set!(s, v => s.start.y = int(v)), SCH_SHAPES),
-        "End X" => partial(get!(s => Value::Int(s.end.x)), set!(s, v => s.end.x = int(v)), SCH_SHAPES),
-        "End Y" => partial(get!(s => Value::Int(s.end.y)), set!(s, v => s.end.y = int(v)), SCH_SHAPES),
-        "Center X" => partial(get!(s => Value::Int(s.start.x)), set!(s, v => s.start.x = int(v)), SCH_SHAPES),
-        "Center Y" => partial(get!(s => Value::Int(s.start.y)), set!(s, v => s.start.y = int(v)), SCH_SHAPES),
-        "Radius" => partial(
-            get!(s => Value::Int(shape_radius(s))),
-            set!(s, v => s.end = V2 { x: s.start.x + int(v), y: s.start.y }),
-            SCH_SHAPES,
-        ),
-        "Width" => partial(get!(s => Value::Int(s.end.x - s.start.x)), set!(s, v => s.end.x = s.start.x + int(v)), SCH_SHAPES),
-        "Height" => partial(get!(s => Value::Int(s.end.y - s.start.y)), set!(s, v => s.end.y = s.start.y + int(v)), SCH_SHAPES),
-        "Corner Radius" => partial(get!(s => Value::Int(s.corner_radius)), set!(s, v => s.set_corner_radius(int(v))), SCH_SHAPES),
-        "Line Width" => partial(get!(s => Value::Int(s.stroke.width)), set!(s, v => s.stroke.width = int(v)), SCH_SHAPES),
-        "Line Style" => partial(
-            get!(s => Value::Enum(line_style_value(s.stroke.style))),
-            set!(s, v => s.stroke.style = line_style_from(int(v))),
-            SCH_SHAPES,
-        ),
-        "Line Color" => partial(
-            get!(s => Value::Color(stroke_color(s.stroke.color))),
-            set!(s, v => if let Value::Color(c) = v { s.stroke.color = to_stroke_color(c) }),
-            SCH_SHAPES,
-        ),
-        "Angle" => partial(get!(s => Value::Angle(s.arc_angle().degrees())), |_, _| Ok(()), "EDA_SHAPE::SetArcAngle and the schematic shapes"),
-        "Fill" => partial(
-            get!(s => Value::Enum(fill_mode_prop(s.fill))),
-            set!(s, v => s.fill = match int(v) {
-                0 => FillType::NoFill,
-                2 => FillType::Hatch,
-                3 => FillType::ReverseHatch,
-                4 => FillType::CrossHatch,
-                _ => FillType::FilledShape,
-            }),
-            SCH_SHAPES,
-        ),
-        "Fill Color" => partial_read_only(get!(_s => Value::Color(Rgba { r: -1.0, g: -1.0, b: -1.0, a: -1.0 })), "board shapes keep no fill colour"),
-        _ => None,
-    }
-}
-
-fn shape_radius(shape: &EdaShape) -> i32 {
-    let (dx, dy) = match shape.shape {
-        ShapeType::Arc => (f64::from(shape.start.x - shape.arc_center.x), f64::from(shape.start.y - shape.arc_center.y)),
-        _ => (f64::from(shape.end.x - shape.start.x), f64::from(shape.end.y - shape.start.y)),
-    };
-    let radius = dx.hypot(dy).min(f64::from(i32::MAX) / 2.0);
-    (radius + 0.5).floor().max(1.0) as i32
 }

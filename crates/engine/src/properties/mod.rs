@@ -26,10 +26,6 @@ pub(crate) mod prelude {
     pub use super::value::{Choices, CoordType, Display, Validator, ValueKind as K};
 
     pub const D: Property = Property::DEFAULT;
-
-    pub fn pending() -> bool {
-        true
-    }
 }
 
 /// Every registered class, as `REGISTER_TYPE` creates it.

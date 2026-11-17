@@ -1,0 +1,163 @@
+// Port of KiCad 10.0.8 eeschema/sch_view.h (SCH_LAYER_ORDER), eeschema/sch_view.cpp (DisplaySheet) and the
+// ViewGetLayers functions of the schematic items: the scene of one sheet.
+
+use std::collections::HashMap;
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::format::mils_to_iu;
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::settings::layer_ids::*;
+
+use crate::scene::{Handle, LayerId, LayerStyle, Scene};
+
+use super::context::SheetContext;
+use super::dangling::Dangling;
+use super::gal::Prim;
+use super::inputs::Connectivity;
+use super::painter::Painter;
+use super::settings::{SchRenderSettings, SchematicSettings};
+
+/// `SCH_LAYER_ORDER`: the first layer draws on top.
+pub const SCH_LAYER_ORDER: [i32; 39] = [
+    LAYER_GP_OVERLAY,
+    LAYER_SELECT_OVERLAY,
+    LAYER_ERC_ERR,
+    LAYER_ERC_WARN,
+    LAYER_ERC_EXCLUSION,
+    LAYER_DANGLING,
+    LAYER_OP_VOLTAGES,
+    LAYER_OP_CURRENTS,
+    LAYER_REFERENCEPART,
+    LAYER_VALUEPART,
+    LAYER_FIELDS,
+    LAYER_PINNUM,
+    LAYER_PINNAM,
+    LAYER_INTERSHEET_REFS,
+    LAYER_NETCLASS_REFS,
+    LAYER_RULE_AREAS,
+    LAYER_BUS_JUNCTION,
+    LAYER_JUNCTION,
+    LAYER_NOCONNECT,
+    LAYER_HIERLABEL,
+    LAYER_GLOBLABEL,
+    LAYER_LOCLABEL,
+    LAYER_SHEETFILENAME,
+    LAYER_SHEETNAME,
+    LAYER_SHEETLABEL,
+    LAYER_SHEETFIELDS,
+    LAYER_NOTES,
+    LAYER_PRIVATE_NOTES,
+    LAYER_WIRE,
+    LAYER_BUS,
+    LAYER_DEVICE,
+    LAYER_SHEET,
+    LAYER_SELECTION_SHADOWS,
+    LAYER_DRAW_BITMAPS,
+    LAYER_SHAPES_BACKGROUND,
+    LAYER_DEVICE_BACKGROUND,
+    LAYER_SHEET_BACKGROUND,
+    LAYER_NOTES_BACKGROUND,
+    LAYER_DRAWINGSHEET,
+];
+
+/// `SCH_DRAW_PANEL::setDefaultLayerDeps`: these layers render to the overlay target, which composites above the
+/// cached and non-cached targets whatever their order.
+const OVERLAY_LAYERS: [i32; 5] = [LAYER_GP_OVERLAY, LAYER_SELECT_OVERLAY, LAYER_OP_VOLTAGES, LAYER_OP_CURRENTS, LAYER_SELECTION_SHADOWS];
+
+/// The scene handles of one schematic item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemHandles {
+    pub uuid: Kiid,
+    pub handles: Vec<Handle>,
+}
+
+pub struct SheetScene {
+    pub scene: Scene,
+    /// One entry per screen item, in screen order.
+    pub items: Vec<ItemHandles>,
+    pub drawing_sheet: Vec<Handle>,
+    /// The page size in schematic internal units.
+    pub page_size: V2,
+}
+
+pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
+
+/// The order in which scene layers are created: bottom first, overlay layers last.
+fn draw_order() -> Vec<i32> {
+    let mut cached: Vec<i32> = SCH_LAYER_ORDER.iter().rev().copied().filter(|l| !OVERLAY_LAYERS.contains(l)).collect();
+    cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| OVERLAY_LAYERS.contains(l)));
+    cached
+}
+
+/// The scene of the sheet that `sheet` names, with the drawing sheet.
+pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, schematic: &SchematicSettings, conn: &Connectivity) -> SheetScene {
+    let dangling = Dangling::compute(sheet);
+    let painter = Painter { settings, schematic, conn, sheet, dangling: &dangling };
+    let mut prims: Vec<Prim> = Vec::new();
+    for (index, item) in sheet.items().iter().enumerate() {
+        for layer in painter.view_layers(item) {
+            painter.draw_item(&mut prims, index, item, layer);
+        }
+    }
+    painter.draw_drawing_sheet(&mut prims);
+
+    let background = settings.background();
+    let mut scene = Scene::new([background.r as f32, background.g as f32, background.b as f32]);
+    let mut layer_of: HashMap<(i32, [u32; 4]), LayerId> = HashMap::new();
+    let mut by_layer: HashMap<i32, Vec<usize>> = HashMap::new();
+    for (k, prim) in prims.iter().enumerate() {
+        by_layer.entry(prim.layer).or_default().push(k);
+    }
+    let mut items: Vec<ItemHandles> = sheet.items().iter().map(|item| ItemHandles { uuid: item.uuid(), handles: Vec::new() }).collect();
+    let mut drawing_sheet = Vec::new();
+    for view_layer in draw_order() {
+        let Some(indices) = by_layer.get(&view_layer) else { continue };
+        for &k in indices {
+            let prim = &prims[k];
+            let key = (view_layer, prim.color.map(f32::to_bits));
+            let layer = *layer_of.entry(key).or_insert_with(|| {
+                scene.add_layer(LayerStyle { color: [prim.color[0], prim.color[1], prim.color[2]], opacity: prim.color[3], visible: true })
+            });
+            let handle = scene.insert(layer, &prim.shape);
+            if prim.item == DRAWING_SHEET_ITEM {
+                drawing_sheet.push(handle);
+            } else {
+                items[prim.item].handles.push(handle);
+            }
+        }
+    }
+    let page = &sheet.screen.page;
+    let page_size = V2::new(mils_to_iu(page.width_mils), mils_to_iu(page.height_mils));
+    SheetScene { scene, items, drawing_sheet, page_size }
+}
+
+impl Painter<'_> {
+    /// `ViewGetLayers` of each item type.
+    pub fn view_layers(&self, item: &SchItem) -> Vec<i32> {
+        match item {
+            SchItem::Line(line) => {
+                let layer = super::lines::line_layer(line.layer);
+                if layer == LAYER_NOTES {
+                    vec![LAYER_DANGLING, layer, LAYER_SELECTION_SHADOWS, LAYER_OP_VOLTAGES]
+                } else {
+                    vec![LAYER_DANGLING, layer, LAYER_SELECTION_SHADOWS, LAYER_NET_COLOR_HIGHLIGHT, LAYER_OP_VOLTAGES]
+                }
+            }
+            SchItem::BusEntry(_) => vec![LAYER_WIRE, LAYER_NET_COLOR_HIGHLIGHT, LAYER_SELECTION_SHADOWS],
+            SchItem::Junction(junction) => vec![self.junction_layer(junction), LAYER_SELECTION_SHADOWS],
+            SchItem::NoConnect(_) => vec![LAYER_NOCONNECT, LAYER_SELECTION_SHADOWS],
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn draw_item(&self, out: &mut Vec<Prim>, index: usize, item: &SchItem, layer: i32) {
+        match item {
+            SchItem::Line(line) => self.draw_line(out, index, line, layer),
+            SchItem::BusEntry(entry) => self.draw_bus_entry(out, index, entry, layer),
+            SchItem::Junction(junction) => self.draw_junction(out, index, junction, layer),
+            SchItem::NoConnect(no_connect) => self.draw_no_connect(out, index, no_connect, layer),
+            _ => {}
+        }
+    }
+}

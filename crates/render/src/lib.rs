@@ -3,6 +3,7 @@ mod encode;
 mod headless;
 mod renderer;
 mod scene;
+pub mod sch;
 
 pub use camera::Camera;
 pub use headless::{render_png, render_rgba};

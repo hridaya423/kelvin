@@ -30,7 +30,7 @@ pub struct ItemState {
 pub struct Connectivity {
     pub default_net: NetStyle,
     pub nets: HashMap<Kiid, NetStyle>,
-    pub bus_texts: HashSet<Kiid>,
+    pub on_bus: HashSet<Kiid>,
     pub intersheet_refs: HashMap<Kiid, String>,
     pub states: HashMap<Kiid, ItemState>,
 }
@@ -45,7 +45,7 @@ impl Connectivity {
                 line_style: LineStyle::Solid,
             },
             nets: HashMap::new(),
-            bus_texts: HashSet::new(),
+            on_bus: HashSet::new(),
             intersheet_refs: HashMap::new(),
             states: HashMap::new(),
         }

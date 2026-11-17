@@ -197,22 +197,17 @@ impl<'a> Gal<'a> {
         self.draw_polygon(&output);
     }
 
+    /// `DrawGlyph` strokes a stroke glyph and fills an outline glyph whatever the stroke and fill flags are.
     pub fn draw_glyphs(&mut self, glyphs: &[Glyph]) {
         for glyph in glyphs {
             match glyph {
                 Glyph::Stroke(stroke) => {
-                    if !self.is_stroke {
-                        continue;
-                    }
                     for line in &stroke.strokes {
                         let points: Vec<V2D> = line.iter().map(|p| V2D::new(p.x, p.y)).collect();
                         self.draw_polyline(&points);
                     }
                 }
                 Glyph::Outline(outline) => {
-                    if !self.is_fill {
-                        continue;
-                    }
                     for polygon in &outline.polygons {
                         if polygon.outline.len() >= 3 {
                             self.fill(Shape::Polygon { outline: polygon.outline.clone(), holes: polygon.holes.clone() });

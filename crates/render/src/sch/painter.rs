@@ -39,6 +39,7 @@ pub struct Painter<'a> {
     pub schematic: &'a SchematicSettings,
     pub conn: &'a Connectivity,
     pub sheet: &'a SheetContext<'a>,
+    pub dangling: &'a super::dangling::Dangling,
 }
 
 impl<'a> Painter<'a> {
@@ -168,7 +169,7 @@ impl<'a> Painter<'a> {
     /// `getFont`: the item's font, else the default font.
     pub fn font(&self, text: &EdaText) -> Font {
         let name = if text.font.is_empty() { self.settings.default_font.as_str() } else { text.font.as_str() };
-        font::get_font(name, text.bold, text.italic, &self.sheet.embedded_font_files)
+        font::get_font(name, text.bold, text.italic, &[])
     }
 
     pub fn default_font(&self) -> Font {

@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use kelvin_engine::drawing_sheet::{Clock, ProjectVars, TitleBlock};
 use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
+use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::hierarchy::{Schematic, SheetPath};
 use kelvin_engine::sch::screen::{SchItem, Screen};
@@ -22,7 +23,7 @@ pub struct SheetContext<'a> {
     pub sheet_names: Vec<String>,
     pub project: ProjectVars,
     pub clock: Clock,
-    pub embedded_font_files: Vec<std::path::PathBuf>,
+    pub drawing_sheet: DrawingSheet,
 }
 
 const MAX_DEPTH: i32 = 10;
@@ -56,7 +57,7 @@ impl<'a> SheetContext<'a> {
             sheet_names,
             project,
             clock: Clock::utc_now(),
-            embedded_font_files: Vec::new(),
+            drawing_sheet: DrawingSheet::default_sheet(),
         }
     }
 

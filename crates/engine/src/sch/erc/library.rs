@@ -29,12 +29,8 @@ impl Libraries {
     /// The tables of the project directory. `kicad-cli` reads them only when the schematic has a project file.
     pub fn new(project_dir: &Path, has_project: bool) -> Libraries {
         let table = |name: &str, kind| if has_project { LibraryTable::read(&project_dir.join(name), kind).ok() } else { None };
-        let mut environment = Environment::from_process();
-        let display = project_dir.to_string_lossy();
-        let display = if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() };
-        environment.set("KIPRJMOD", &display);
         Libraries {
-            environment,
+            environment: project_environment(project_dir),
             project_dir: project_dir.to_path_buf(),
             symbols: table("sym-lib-table", LibraryTableType::Symbol),
             footprints: table("fp-lib-table", LibraryTableType::Footprint),
@@ -69,6 +65,16 @@ impl Libraries {
         }
         self.footprint_libs[nickname].as_deref()
     }
+}
+
+/// The variables that `ExpandEnvVarSubstitutions( aString, &Project() )` sees: the process, the predefined
+/// directories, and `KIPRJMOD`.
+pub fn project_environment(project_dir: &Path) -> Environment {
+    let mut environment = Environment::from_process();
+    let display = project_dir.to_string_lossy();
+    let display = if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() };
+    environment.set("KIPRJMOD", &display);
+    environment
 }
 
 enum FootprintLink {

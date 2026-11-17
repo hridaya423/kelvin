@@ -7,12 +7,14 @@ use crate::drawing_sheet::{
 };
 use crate::geom::V2;
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::env_vars::Environment;
 use crate::sch::field::{Field, FieldId, strip_whitespace};
 use crate::sch::screen::SchItem;
 
 use super::Erc;
 use super::describe::{current_sheet, item_position, shown_text};
 use super::label_text::LabelText;
+use super::library::project_environment;
 use super::item::{ErcCode, ErcItem, ItemRef, Part};
 
 /// The next match of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`: the end of the whole match and the message.
@@ -63,9 +65,9 @@ impl Erc<'_, '_> {
 
     /// The field loop of `TestTextVars` for a symbol, a label or a sheet: the marker of an unresolved variable goes on
     /// the parent.
-    fn test_field_vars(&mut self, screen: usize, index: usize, field_index: usize, field: &Field, shown: String, sheet: usize) {
+    fn test_field_vars(&mut self, screen: usize, index: usize, field_index: usize, field: &Field, shown: String, sheet: usize, environment: &Environment) {
         let field_ref = ItemRef { screen, index, part: Part::Field(field_index) };
-        if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&shown) {
+        if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&environment.expand(&shown, true)) {
             self.unresolved_marker(ItemRef::whole(screen, index), sheet, field.text.pos);
         }
     }
@@ -112,6 +114,7 @@ impl Erc<'_, '_> {
         let design = self.netlist.design;
         let hierarchy = self.netlist.loaded.hierarchy.clone();
         let drawing_sheet = self.drawing_sheet_texts();
+        let environment = project_environment(&self.netlist.loaded.project_dir);
         let mut label_fields: HashMap<(usize, usize, usize), String> = HashMap::new();
         {
             let labels = LabelText::new(&self.netlist.graph, &hierarchy, self.netlist.loaded.project.as_ref(), current_sheet(design));
@@ -134,18 +137,18 @@ impl Erc<'_, '_> {
                     SchItem::Symbol(symbol) => {
                         for (i, field) in symbol.fields.iter().enumerate() {
                             let shown = design.symbol_field_text(screen, symbol, field, sheet);
-                            self.test_field_vars(screen, index, i, field, shown, sheet);
+                            self.test_field_vars(screen, index, i, field, shown, sheet, &environment);
                         }
                     }
                     SchItem::Label(label) => {
                         for (i, field) in label.fields.iter().enumerate() {
                             let shown = label_fields.remove(&(sheet, index, i)).expect("every label field was resolved");
-                            self.test_field_vars(screen, index, i, field, shown, sheet);
+                            self.test_field_vars(screen, index, i, field, shown, sheet, &environment);
                         }
                     }
                     SchItem::Sheet(sheet_item) => {
                         for (i, field) in sheet_item.fields.iter().enumerate() {
-                            self.test_field_vars(screen, index, i, field, shown_text(design, &field.text.text, sheet), sheet);
+                            self.test_field_vars(screen, index, i, field, shown_text(design, &field.text.text, sheet), sheet, &environment);
                         }
                         let child = design.child_sheet(sheet, (screen, index)).unwrap_or(sheet);
                         for (pin, sheet_pin) in sheet_item.pins.iter().enumerate() {

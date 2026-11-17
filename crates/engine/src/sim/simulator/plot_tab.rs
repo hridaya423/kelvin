@@ -1,12 +1,226 @@
-// Port of KiCad 10.0.8 eeschema/sim/sim_plot_tab.cpp and sim_plot_tab.h (TRACE, getTraceId, the data part of
-// SetTraceData and of updateAxes) and eeschema/tools/simulator_control.cpp (ExportPlotAsCSV), without the window.
+// Port of KiCad 10.0.8 eeschema/sim/sim_plot_tab.cpp and sim_plot_tab.h (TRACE, getTraceId, GetOrAddTrace,
+// updateAxes, prepareDCAxes, EnsureThirdYAxisExists, UpdateTraceStyle, the data part of SetTraceData), sim_tab.cpp,
+// sim_plot_colors.cpp (GenerateColor) and eeschema/tools/simulator_control.cpp (ExportPlotAsCSV), without the window.
 
 use std::collections::BTreeMap;
 
+use crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS;
+use crate::settings::color4d::WxColour;
 use crate::sim::value::format_g;
 
+use super::circuit_model::command_to_sim_type;
 use super::frame::Trace;
-use super::{SimType, magnitude_to_db, trace};
+use super::{SimType, is_plottable, magnitude_to_db, trace};
+
+/// The trace colours of `SIM_PLOT_COLORS::FillDefaultColorList`, from `COLOR_SET::TRACE` on.
+const TRACE_COLORS: [(u8, u8, u8); 16] = [
+    (0xE4, 0x1A, 0x1C),
+    (0x37, 0x7E, 0xB8),
+    (0x4D, 0xAF, 0x4A),
+    (0x98, 0x4E, 0xA3),
+    (0xFF, 0x7F, 0x00),
+    (0xFF, 0xFF, 0x33),
+    (0xA6, 0x56, 0x28),
+    (0xF7, 0x81, 0xBF),
+    (0x66, 0xC2, 0xA5),
+    (0xFC, 0x8D, 0x62),
+    (0x8D, 0xA0, 0xCB),
+    (0xE7, 0x8A, 0xC3),
+    (0xA6, 0xD8, 0x54),
+    (0xFF, 0xD9, 0x2F),
+    (0xE5, 0xC4, 0x94),
+    (0xB3, 0xB3, 0xB3),
+];
+
+fn trace_color(index: usize) -> WxColour {
+    let (red, green, blue) = TRACE_COLORS[index];
+    WxColour { red, green, blue, alpha: 255 }
+}
+
+/// `SIM_PLOT_COLORS::GenerateColor`: the first trace colour that no trace uses, else the next one in turn.
+pub fn generate_color(trace_colors: &BTreeMap<String, WxColour>) -> WxColour {
+    (0..TRACE_COLORS.len())
+        .map(trace_color)
+        .find(|candidate| !trace_colors.values().any(|used| used == candidate))
+        .unwrap_or_else(|| trace_color(trace_colors.len() % TRACE_COLORS.len()))
+}
+
+/// `mpWindow::SetMargins( top, right, bottom, left )`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Margins {
+    pub top: i64,
+    pub right: i64,
+    pub bottom: i64,
+    pub left: i64,
+}
+
+const DEFAULT_MARGINS: Margins = Margins { top: 30, right: 70, bottom: 45, left: 70 };
+const THIRD_AXIS_MARGINS: Margins = Margins { top: 30, right: 160, bottom: 45, left: 70 };
+
+/// A `TRACE` as a plot tab keeps it: its vector, type, colour, and cursors by id with their x positions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TabTrace {
+    pub name: String,
+    pub trace_type: u32,
+    pub color: WxColour,
+    pub cursors: BTreeMap<i64, f64>,
+}
+
+impl TabTrace {
+    /// `TRACE::SetName`: the display name of a gain or phase trace carries a suffix.
+    pub fn display_name(&self) -> String {
+        if self.trace_type & trace::AC_GAIN != 0 {
+            format!("{} (gain)", self.name)
+        } else if self.trace_type & trace::AC_PHASE != 0 {
+            format!("{} (phase)", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
+/// The state of a `SIM_PLOT_TAB` that a workbook stores. The y axes are y1, y2 and y3; a locked axis has a scale.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlotTab {
+    pub traces: BTreeMap<String, TabTrace>,
+    pub session_trace_colors: BTreeMap<String, WxColour>,
+    pub measurements: Vec<(String, String)>,
+    pub dotted_secondary: bool,
+    pub grid_shown: bool,
+    pub x_axis: bool,
+    pub y_axes: [bool; 3],
+    pub y_scales: [Option<(f64, f64)>; 3],
+    pub legend_shown: bool,
+    pub legend_position: (i32, i32),
+    pub margins: Margins,
+}
+
+/// A `SIM_TAB`: the command and netlist options of one analysis, with a plot for a plottable analysis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimTab {
+    pub sim_command: String,
+    pub sim_options: u32,
+    pub last_sch_text_sim_command: String,
+    pub plot: Option<PlotTab>,
+}
+
+impl SimTab {
+    /// `SIMULATOR_FRAME_UI::NewSimTab`: a plot tab for a plottable analysis, else a tab without a plot.
+    pub fn new(sim_command: &str) -> SimTab {
+        let mut tab = SimTab { sim_command: sim_command.to_string(), sim_options: OPTION_DEFAULT_FLAGS, last_sch_text_sim_command: String::new(), plot: None };
+        if is_plottable(tab.sim_type()) {
+            let mut plot = PlotTab {
+                traces: BTreeMap::new(),
+                session_trace_colors: BTreeMap::new(),
+                measurements: Vec::new(),
+                dotted_secondary: false,
+                grid_shown: true,
+                x_axis: false,
+                y_axes: [false; 3],
+                y_scales: [None; 3],
+                legend_shown: false,
+                legend_position: (0, 0),
+                margins: DEFAULT_MARGINS,
+            };
+            plot.update_axes(tab.sim_type(), sim_command, trace::UNKNOWN);
+            tab.plot = Some(plot);
+        }
+        tab
+    }
+
+    pub fn sim_type(&self) -> SimType {
+        command_to_sim_type(&self.sim_command)
+    }
+}
+
+impl PlotTab {
+    /// `SIM_PLOT_TAB::updateAxes` and `prepareDCAxes`: the axes that exist and the margins they need.
+    pub fn update_axes(&mut self, sim_type: SimType, sim_command: &str, new_trace_type: u32) {
+        match sim_type {
+            SimType::Ac | SimType::Sp => {
+                if !self.x_axis {
+                    self.x_axis = true;
+                    self.y_axes[0] = true;
+                    self.y_axes[1] = true;
+                }
+            }
+            SimType::Dc => {
+                if sim_command.to_lowercase().starts_with(".dc") {
+                    self.x_axis = true;
+                    self.y_axes[0] = true;
+                    self.y_axes[1] = true;
+                    if new_trace_type & trace::POWER != 0 {
+                        self.ensure_third_y_axis_exists();
+                    }
+                }
+            }
+            SimType::Noise => {
+                if !self.x_axis {
+                    self.x_axis = true;
+                    let axis = if new_trace_type & trace::CURRENT == 0 { 0 } else { 1 };
+                    self.y_axes[axis] = true;
+                }
+            }
+            SimType::Fft => {
+                if !self.x_axis {
+                    self.x_axis = true;
+                    self.y_axes[0] = true;
+                }
+            }
+            SimType::Tran => {
+                if !self.x_axis {
+                    self.x_axis = true;
+                    self.y_axes[0] = true;
+                    self.y_axes[1] = true;
+                }
+                if new_trace_type & trace::POWER != 0 {
+                    self.ensure_third_y_axis_exists();
+                }
+            }
+            _ => {}
+        }
+        if matches!(sim_type, SimType::Tran | SimType::Dc) {
+            self.margins = if self.y_axes[2] { THIRD_AXIS_MARGINS } else { DEFAULT_MARGINS };
+        }
+    }
+
+    /// `SIM_PLOT_TAB::EnsureThirdYAxisExists`.
+    pub fn ensure_third_y_axis_exists(&mut self) {
+        if !self.y_axes[2] {
+            self.margins = THIRD_AXIS_MARGINS;
+            self.y_axes[2] = true;
+        }
+    }
+
+    /// `SIM_PLOT_TAB::SetY1Scale`, `SetY2Scale` and `SetY3Scale`: an axis that does not exist keeps no scale.
+    pub fn set_y_scale(&mut self, axis: usize, scale: (f64, f64)) {
+        if self.y_axes[axis] {
+            self.y_scales[axis] = Some(scale);
+        }
+    }
+
+    /// `SIM_PLOT_TAB::GetOrAddTrace`: a new trace takes its session colour, else a free one.
+    pub fn get_or_add_trace(&mut self, sim_type: SimType, sim_command: &str, vector_name: &str, trace_type: u32) -> &mut TabTrace {
+        let id = trace_id(vector_name, trace_type);
+        if !self.traces.contains_key(&id) {
+            self.update_axes(sim_type, sim_command, trace_type);
+            let color = match self.session_trace_colors.get(vector_name) {
+                Some(color) => *color,
+                None => generate_color(&self.session_trace_colors),
+            };
+            self.session_trace_colors.insert(vector_name.to_string(), color);
+            self.traces.insert(id.clone(), TabTrace { name: vector_name.to_string(), trace_type, color, cursors: BTreeMap::new() });
+        }
+        self.traces.get_mut(&id).expect("the trace was inserted")
+    }
+
+    /// `TRACE::SetTraceColour` followed by `SIM_PLOT_TAB::UpdateTraceStyle`.
+    pub fn set_trace_color(&mut self, id: &str, color: WxColour) {
+        let trace = self.traces.get_mut(id).expect("a trace of this tab");
+        trace.color = color;
+        self.session_trace_colors.insert(trace.name.clone(), color);
+    }
+}
 
 /// A `TRACE` with the values the plot shows.
 #[derive(Debug, Clone, PartialEq)]

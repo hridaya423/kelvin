@@ -14,13 +14,13 @@ Slice 2 (the orchestrator's messages of 19:10 and 19:43): DRC in the checks pane
 
 | Item | State |
 | --- | --- |
-| DRC in the checks panel | built (`0426197`): "Design Rules Checker" (`pcbnew.DRCTool.runDRC`) runs `kicad-cli pcb drc`'s steps on the board in memory (`DrcBoard::new`, a split of `DrcBoard::load` in `engine/pcb/drc/job.rs`), with its options (no parity, no "report all track errors"); the rows come from the engine's JSON report: violations, then unconnected items, errors first; a row travels to the board and frames its items |
-| Markers on the board | built (`0426197`): `PCB_PAINTER::draw( PCB_MARKER* )`: `MarkerShapeCorners` filled on `LAYER_DRC_ERROR` or `LAYER_DRC_WARNING`, stroked on `LAYER_MARKER_SHADOWS`, scale `SCALING_FACTOR / sqrt( zoom )`, drawn again at each repaint zoom step (`shell/pcb.rs`); unconnected items have no marker, as in KiCad |
+| DRC in the checks panel | built (`0426197`): "Design Rules Checker" (`pcbnew.DRCTool.runDRC`) runs `kicad-cli pcb drc`'s steps on the board in memory (`DrcBoard::new`, a split of `DrcBoard::load` in `engine/pcb/drc/job.rs`), with its options (no parity, no "report all track errors"); the rows come from the engine's JSON report: violations, then unconnected items, errors first; a row travels to the board and frames its items. Checked by eye (`s2-feather-drc-1x.png`, `s2-drc-1x.png`): the feather gives 185 errors, which are KiCad's 183 `drill_out_of_range` and 2 `annular_width` (the oracle `D:/kelvin/oracle/drc/demos/royalblue54L_feather`); `pic_programmer` gives none, where KiCad gives 46 `lib_footprint_issues` warnings. The rest of KiCad's report comes from providers that `engine/pcb/drc/registry.rs` lists with `run: None` on this branch (copper and physical clearance, courtyards, edge clearance, hole to hole, library parity): `drc-engine` stream |
+| Markers on the board | built (`0426197`): `PCB_PAINTER::draw( PCB_MARKER* )`: `MarkerShapeCorners` filled on `LAYER_DRC_ERROR` or `LAYER_DRC_WARNING`, stroked on `LAYER_MARKER_SHADOWS`, scale `SCALING_FACTOR / sqrt( zoom )`, drawn again at each repaint zoom step (`shell/pcb.rs`); unconnected items have no marker, as in KiCad. Checked by eye on the feather (`s2-feather-drc-crop.png`, 5x): the tip is on the via and the body goes right and down, as `MARKER_BASE::ShapeToPolygon` places it |
 | Schematic contrast at fit | fixed (`c099bb0`, `crates/render`): see Decisions, "Lines thinner than a pixel" |
 | Hidden footprint fields | not a fault: see Decisions, "F.Fab text at fit" |
-| Toast over the violation detail | fixed by flex layout (`d8ce678`): see Decisions, "The right column" |
+| Toast over the violation detail | fixed by flex layout (`d8ce678`): see Decisions, "The right column". Checked by eye: `strip-s2-erc.png` (the last frame has the list, the U1 detail, and the toast below it, with a gap), `s2-feather-selection-1x.png` (the whole inspector above the checks panel) |
 | Inspector cuts its last row | `ui-inspector` owns it |
-| Attach end to end | not started |
+| Attach end to end | `53082d6`: a headless run listens when `KELVIN_ATTACH_PORT` is set; the check is `D:/kelvin/app-wire/attach_live.py` (the app headless with a key script, `kelvin mcp --attach` on the port, `item_move` on R1 that the scripted mod+Enter accepts); the run is next |
 | Frame time | not started |
 | Open times | not started |
 

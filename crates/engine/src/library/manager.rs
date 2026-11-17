@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::pcb::footprint::Footprint;
 use crate::project::Project;
@@ -18,8 +19,11 @@ use super::{FileStamp, LibraryError, LibraryKind, split_lib_id};
 #[derive(Debug)]
 struct Cached<T> {
     stamp: Option<FileStamp>,
+    checked: Instant,
     result: Result<Arc<T>, LibraryError>,
 }
+
+pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
 type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
 
@@ -102,12 +106,12 @@ impl LibraryManager {
 
     pub fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, LibraryError> {
         let row = self.enabled_row(LibraryKind::Symbol, nickname)?;
-        cached(&self.symbols, row, FileStamp::of(&row.path), SymbolLibrary::load)
+        cached(&self.symbols, row, || FileStamp::of(&row.path), SymbolLibrary::load)
     }
 
     pub fn footprint_library(&self, nickname: &str) -> Result<Arc<FootprintLibrary>, LibraryError> {
         let row = self.enabled_row(LibraryKind::Footprint, nickname)?;
-        cached(&self.footprints, row, directory_stamp(&row.path), FootprintLibrary::load)
+        cached(&self.footprints, row, || directory_stamp(&row.path), FootprintLibrary::load)
     }
 
     /// A symbol by `Nickname:Name`, flattened (`LIB_SYMBOL::Flatten`).
@@ -130,15 +134,25 @@ impl LibraryManager {
 fn cached<T>(
     cache: &Cache<T>,
     row: &LibraryRow,
-    stamp: Option<FileStamp>,
+    stamp_of: impl FnOnce() -> Option<FileStamp>,
     load: impl FnOnce(&LibraryRow) -> Result<T, LibraryError>,
 ) -> Result<Arc<T>, LibraryError> {
-    if let Some(entry) = cache.lock().expect("a library load does not panic").get(&row.nickname)
-        && entry.stamp == stamp
-    {
-        return entry.result.clone();
-    }
+    let stamp = {
+        let mut cache = cache.lock().expect("a library load does not panic");
+        match cache.get_mut(&row.nickname) {
+            Some(entry) if entry.checked.elapsed() < RECHECK_AFTER => return entry.result.clone(),
+            Some(entry) => {
+                let stamp = stamp_of();
+                if entry.stamp == stamp {
+                    entry.checked = Instant::now();
+                    return entry.result.clone();
+                }
+                stamp
+            }
+            None => stamp_of(),
+        }
+    };
     let result = load(row).map(Arc::new);
-    cache.lock().expect("a library load does not panic").insert(row.nickname.clone(), Cached { stamp, result: result.clone() });
+    cache.lock().expect("a library load does not panic").insert(row.nickname.clone(), Cached { stamp, checked: Instant::now(), result: result.clone() });
     result
 }

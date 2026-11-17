@@ -27,6 +27,8 @@ Run 1 (b7f9072, before the tie rule): boards equal 250, different 50, no oracle 
 - `BOARD_DESIGN_SETTINGS` sets `m_resetParamsIfMissing = false`: a key that the project lacks keeps its constructor value. The port reset it to the parameter default, so boards without a project got a minimum annular width of 0.5 mm instead of 0.1 mm. Fixed in 8659723.
 - Unconnected-items ends at co-located anchors (tie rule above, f3f29a9).
 
+Run 2 (f3f29a9): boards equal 299, different 1, no oracle 6, errors 1; 371 unconnected-items ties (connectivity-compare reports 352 + 19 = 371). Every type count equal on both sides. The difference: `qa/data/pcbnew/issue25580`, a teardrop zone without a stored uuid, which KiCad and the port each give a random uuid at load. The gate now leaves out a uuid that the board file does not store, as it did for the board itself (bbc325a).
+
 The error is `qa/data/cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb`: the board parser rejects the KiCad 5 dimension format (pcb-io stream). connectivity-compare lists the same error.
 
 ## Merges

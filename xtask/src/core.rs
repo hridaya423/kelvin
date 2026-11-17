@@ -361,8 +361,8 @@ fn drawing_call(rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A via at the middle of a straight track, at a pad, or at a random point; one in four with a custom size.
-fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
+/// A point at the middle of a straight track, at a pad, or at random.
+fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
     let board = engine.design().pcb();
     let pads: Vec<[i64; 2]> =
         board.footprints.iter().flat_map(|footprint| &footprint.pads).map(|pad| [pad.pos.x.into(), pad.pos.y.into()]).collect();
@@ -377,12 +377,43 @@ fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
             _ => None,
         })
         .collect();
-    let at = match rng.below(3) {
+    match rng.below(3) {
         0 if !middles.is_empty() => middles[rng.below(middles.len())],
         1 if !pads.is_empty() => pads[rng.below(pads.len())],
         _ => [rng.below(200) as i64 * 1_000_000, rng.below(200) as i64 * 1_000_000],
-    };
+    }
+}
+
+/// A via at an anchor point; one in four with a custom size.
+fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
+    let at = anchor_point(engine, rng);
     if rng.below(4) == 0 { json!({ "at": at, "diameter": 800_000, "drill": 400_000 }) } else { json!({ "at": at }) }
+}
+
+/// A track segment or arc from an anchor point to a point up to 5 mm away; one in four with a width.
+fn track_call(engine: &Engine, rng: &mut Rng) -> Call {
+    let start = anchor_point(engine, rng);
+    let offsets: Vec<i64> = (0..4).map(|_| (rng.below(101) as i64 - 50) * 100_000).collect();
+    let end = [start[0] + offsets[0], start[1] + offsets[1]];
+    let layer = ["F.Cu", "B.Cu"][rng.below(2)];
+    let (command, mut args) = if rng.below(4) == 0 {
+        let mid = [(start[0] + end[0]) / 2 + offsets[2], (start[1] + end[1]) / 2 + offsets[3]];
+        ("board.add_track_arc", json!({ "layer": layer, "start": start, "mid": mid, "end": end }))
+    } else {
+        ("board.add_track", json!({ "layer": layer, "start": start, "end": end }))
+    };
+    if rng.below(4) == 0 {
+        args["width"] = json!(100_000 + rng.below(10) as i64 * 50_000);
+    }
+    Call { command: command.to_string(), args }
+}
+
+/// A text on a random layer, with quotes, a second line or a cross-reference now and then.
+fn text_call(rng: &mut Rng) -> Call {
+    let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
+    let text = ["KELVIN", "say \"hi\"", "two\nlines", "${R1:VALUE}", "${REFERENCE}", "a\b"][rng.below(6)];
+    let at = [rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000];
+    Call { command: "board.add_text".to_string(), args: json!({ "layer": layer, "at": at, "text": text }) }
 }
 
 pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
@@ -403,7 +434,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(8) {
+        let calls = match rng.below(10) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -414,6 +445,8 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             }
             5 => vec![call("board.add_via", via_args(engine, rng))],
             6 => vec![drawing_call(rng)],
+            7 => vec![text_call(rng)],
+            8 => vec![track_call(engine, rng)],
             _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);

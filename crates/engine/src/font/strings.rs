@@ -234,6 +234,9 @@ pub fn resolve_text_vars(source: &str, resolver: Option<Resolver>, depth: &mut i
         *depth <= MAX_RESOLVE_DEPTH
     } {
         text = expand_text_vars(&text, resolver, ExpandFlags::default(), 0);
+        if text.contains("@{") {
+            text = crate::text_eval::evaluate(&text);
+        }
     }
     text
 }

@@ -17,6 +17,7 @@ mod test_random_cross_checks;
 mod test_roundrect;
 mod test_segment;
 mod test_shape_arc;
+mod test_shape_index;
 mod test_shape_compound_collision;
 mod test_shape_line_chain;
 mod test_shape_line_chain_collision;

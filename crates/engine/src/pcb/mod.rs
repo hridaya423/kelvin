@@ -3,8 +3,10 @@
 pub mod barcode;
 pub mod board;
 pub mod board_bbox;
+pub mod board_connected_item;
 pub mod board_outline;
 pub mod board_stackup;
+pub mod connectivity;
 pub mod dimension;
 pub mod embedded;
 pub mod export;
@@ -22,6 +24,7 @@ pub mod lexer;
 pub mod out;
 pub mod overbar;
 pub mod pad;
+pub mod pad_geom;
 pub mod padstack;
 pub mod page;
 pub mod parser;
@@ -31,6 +34,7 @@ pub mod polyline;
 pub mod roundrect;
 pub mod setup;
 pub mod shape;
+pub mod shape_geom;
 pub mod sort;
 pub mod table;
 pub mod target;
@@ -38,6 +42,7 @@ pub mod text;
 pub mod text_polygons;
 pub mod textbox;
 pub mod track;
+pub mod track_geom;
 pub mod trigo;
 pub mod units;
 pub mod zone;
@@ -71,6 +76,25 @@ pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
 }
 
 pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
+    parse_board_from(source, board::Board::default())
+}
+
+/// Board items from file text, read as the reader reads them after the header of `board` and with its nets, so that
+/// a known net name keeps its code and a new one is appended. Error lines count from the first line of `text`.
+pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Board, PcbError> {
+    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.format_board_header(board);
+    out.print(")");
+    let written = out.w.finish(FormatMode::Normal);
+    let header = written.trim_end().strip_suffix(')').expect("the header ends with its closing parenthesis");
+    let header_lines = header.matches('\n').count();
+    let seed = board::Board { nets: board.nets.clone(), ..board::Board::default() };
+    parse_board_from(&format!("{header}{text}\n)"), seed)
+        .map_err(|error| PcbError { line: error.line.saturating_sub(header_lines), ..error })
+}
+
+fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, PcbError> {
     let mut parser = Parser::new(source);
     parser.lx.read_comment_lines()?;
     match parser.lx.cur_tok() {
@@ -82,7 +106,7 @@ pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
     if !parser.is("kicad_pcb") {
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }
-    parser.parse_board_file()
+    parser.parse_board_file(board)
 }
 
 /// `PCB_IO_KICAD_SEXPR::SaveBoard`.

@@ -135,6 +135,8 @@ pub struct SymbolPin {
     pub uuid: Kiid,
     /// `GetBaseName`: the name of the library pin this pin is linked to, empty when unlinked.
     pub base_name: String,
+    /// `GetLibPin`: the index of the linked pin in the library symbol's draw items.
+    pub lib_pin: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -244,12 +246,13 @@ impl Symbol {
     pub fn update_pins(&mut self, lib_symbol: Option<&LibSymbol>) {
         for pin in &mut self.pins {
             pin.base_name.clear();
+            pin.lib_pin = None;
         }
         let Some(lib_symbol) = lib_symbol else { return };
         let mut unassigned_sch: Vec<bool> = vec![true; self.pins.len()];
         let mut taken: Vec<bool> = vec![false; self.pins.len()];
         let mut unassigned_lib = Vec::new();
-        for item in &lib_symbol.items {
+        for (item_index, item) in lib_symbol.items.iter().enumerate() {
             let LibItem::Pin(lib_pin) = item else { continue };
             if lib_pin.body_style != 0 && self.body_style != 0 && self.body_style != lib_pin.body_style {
                 continue;
@@ -259,18 +262,20 @@ impl Symbol {
                     taken[i] = true;
                     unassigned_sch[i] = false;
                     self.pins[i].base_name = lib_pin.name.clone();
+                    self.pins[i].lib_pin = Some(item_index);
                 }
-                None => unassigned_lib.push(lib_pin),
+                None => unassigned_lib.push((item_index, lib_pin)),
             }
         }
         let mut reuse = (0..self.pins.len()).filter(|&i| unassigned_sch[i]).collect::<Vec<_>>().into_iter();
-        for lib_pin in unassigned_lib {
+        for (item_index, lib_pin) in unassigned_lib {
             match reuse.next() {
                 Some(i) => {
                     unassigned_sch[i] = false;
                     let pin = &mut self.pins[i];
                     pin.number = lib_pin.number.clone();
                     pin.base_name = lib_pin.name.clone();
+                    pin.lib_pin = Some(item_index);
                 }
                 None => {
                     self.pins.push(SymbolPin {
@@ -278,6 +283,7 @@ impl Symbol {
                         alt: String::new(),
                         uuid: Kiid::random(),
                         base_name: lib_pin.name.clone(),
+                        lib_pin: Some(item_index),
                     });
                     unassigned_sch.push(false);
                 }

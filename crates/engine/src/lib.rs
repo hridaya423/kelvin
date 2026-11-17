@@ -1,5 +1,6 @@
 pub mod action;
 pub mod calc;
+pub mod core;
 pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
@@ -9,7 +10,9 @@ pub mod kiid;
 pub mod libeval;
 pub mod pcb;
 pub mod project;
+pub mod router;
 pub mod sch;
 pub mod settings;
 pub mod sexpr;
 pub mod specctra;
+pub mod text_eval;

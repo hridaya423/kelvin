@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert and Search, 2 dimensions, 8 and 4 nodes).
+// Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert, Remove, RemoveAll and Search, 2 dimensions, 8 and 4 nodes).
 
 use std::num::Wrapping;
 use std::ops::{Add, Neg, Sub};
@@ -96,6 +96,7 @@ struct PartitionVars<E: RTreeElem, D> {
 pub struct RTree<D, E: RTreeElem> {
     nodes: Vec<Node<E, D>>,
     root: usize,
+    free: Vec<usize>,
 }
 
 fn combine_rect<E: RTreeElem>(a: &Rect<E>, b: &Rect<E>) -> Rect<E> {
@@ -118,25 +119,100 @@ fn overlap<E: RTreeElem>(a: &Rect<E>, b: &Rect<E>) -> bool {
     (0..2).all(|index| !(a.min[index] > b.max[index] || b.min[index] > a.max[index]))
 }
 
-impl<D: Copy, E: RTreeElem> Default for RTree<D, E> {
+impl<D: Copy + PartialEq, E: RTreeElem> Default for RTree<D, E> {
     fn default() -> RTree<D, E> {
         RTree::new()
     }
 }
 
-impl<D: Copy, E: RTreeElem> RTree<D, E> {
+impl<D: Copy + PartialEq, E: RTreeElem> RTree<D, E> {
     pub fn new() -> RTree<D, E> {
-        RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES) }], root: 0 }
+        RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES) }], root: 0, free: Vec::new() }
     }
 
     fn alloc_node(&mut self) -> usize {
-        self.nodes.push(Node { level: -1, branch: Vec::with_capacity(MAXNODES) });
-        self.nodes.len() - 1
+        let node = Node { level: -1, branch: Vec::with_capacity(MAXNODES) };
+        match self.free.pop() {
+            Some(index) => {
+                self.nodes[index] = node;
+                index
+            }
+            None => {
+                self.nodes.push(node);
+                self.nodes.len() - 1
+            }
+        }
+    }
+
+    fn free_node(&mut self, node: usize) {
+        self.nodes[node].branch.clear();
+        self.free.push(node);
     }
 
     pub fn insert(&mut self, min: [E; 2], max: [E; 2], data_id: D) {
         let rect = Rect { min, max };
-        self.insert_rect(&rect, data_id, 0);
+        self.insert_rect(&rect, Link::Data(data_id), 0);
+    }
+
+    pub fn remove(&mut self, min: [E; 2], max: [E; 2], data_id: D) -> bool {
+        let rect = Rect { min, max };
+        self.remove_rect(&rect, data_id)
+    }
+
+    pub fn remove_all(&mut self) {
+        *self = RTree::new();
+    }
+
+    fn remove_rect(&mut self, rect: &Rect<E>, id: D) -> bool {
+        let mut re_insert_list = Vec::new();
+        let root = self.root;
+        if self.remove_rect_rec(rect, id, root, &mut re_insert_list) {
+            return true;
+        }
+        while let Some(temp_node) = re_insert_list.pop() {
+            let level = self.nodes[temp_node].level;
+            for index in 0..self.nodes[temp_node].branch.len() {
+                let b = self.nodes[temp_node].branch[index];
+                self.insert_rect(&b.rect, b.link, level);
+            }
+            self.free_node(temp_node);
+        }
+        let root = self.root;
+        if self.nodes[root].branch.len() == 1 && self.nodes[root].level > 0 {
+            let Link::Child(temp_node) = self.nodes[root].branch[0].link else { unreachable!() };
+            self.free_node(root);
+            self.root = temp_node;
+        }
+        false
+    }
+
+    fn remove_rect_rec(&mut self, rect: &Rect<E>, id: D, node: usize, list: &mut Vec<usize>) -> bool {
+        if self.nodes[node].level > 0 {
+            for index in 0..self.nodes[node].branch.len() {
+                if !overlap(rect, &self.nodes[node].branch[index].rect) {
+                    continue;
+                }
+                let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
+                if !self.remove_rect_rec(rect, id, child, list) {
+                    if self.nodes[child].branch.len() >= MINNODES {
+                        self.nodes[node].branch[index].rect = self.node_cover(child);
+                    } else {
+                        list.push(child);
+                        self.nodes[node].branch.swap_remove(index);
+                    }
+                    return false;
+                }
+            }
+            true
+        } else {
+            for index in 0..self.nodes[node].branch.len() {
+                if matches!(self.nodes[node].branch[index].link, Link::Data(d) if d == id) {
+                    self.nodes[node].branch.swap_remove(index);
+                    return false;
+                }
+            }
+            true
+        }
     }
 
     pub fn search(&self, min: [E; 2], max: [E; 2], mut visitor: impl FnMut(D) -> bool) -> i32 {
@@ -146,7 +222,7 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
         found_count
     }
 
-    fn insert_rect_rec(&mut self, rect: &Rect<E>, id: D, node: usize, level: i32) -> Option<usize> {
+    fn insert_rect_rec(&mut self, rect: &Rect<E>, id: Link<D>, node: usize, level: i32) -> Option<usize> {
         if self.nodes[node].level > level {
             let index = self.pick_branch(rect, node);
             let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
@@ -163,14 +239,14 @@ impl<D: Copy, E: RTreeElem> RTree<D, E> {
                 }
             }
         } else if self.nodes[node].level == level {
-            let branch = Branch { rect: *rect, link: Link::Data(id) };
+            let branch = Branch { rect: *rect, link: id };
             self.add_branch(&branch, node)
         } else {
             unreachable!("RTree insertion below the leaf level")
         }
     }
 
-    fn insert_rect(&mut self, rect: &Rect<E>, id: D, level: i32) -> bool {
+    fn insert_rect(&mut self, rect: &Rect<E>, id: Link<D>, level: i32) -> bool {
         let root = self.root;
         match self.insert_rect_rec(rect, id, root, level) {
             Some(new_node) => {

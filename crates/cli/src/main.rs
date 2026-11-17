@@ -1,9 +1,13 @@
 mod mcp;
+mod session;
 
 use std::io::Write;
 
 fn main() {
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    if argv.get(1).is_some_and(|command| command == "mcp") {
+        std::process::exit(session::serve(argv.get(2).map(String::as_str)));
+    }
     let outcome = kelvin_cli::cli::execute(&argv);
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());

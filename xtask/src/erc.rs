@@ -311,11 +311,11 @@ pub fn proof(args: &[&str]) -> ExitCode {
     let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
-    let Some(design) = super::corpus(&["kicad_sch"]).into_iter().find(|d| d.to_string_lossy().replace('\', "/").contains(filter)) else {
+    let Some(design) = super::corpus(&["kicad_sch"]).into_iter().find(|d| d.to_string_lossy().replace('\\', "/").contains(filter)) else {
         eprintln!("no corpus schematic matches {filter}");
         return ExitCode::FAILURE;
     };
-    let name = design.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_string_lossy().replace('\', "/");
+    let name = design.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_string_lossy().replace('\\', "/");
     let work = oracle_root.join("erc-work").join("proof");
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     fs::create_dir_all(&keep).expect("create the proof directory");

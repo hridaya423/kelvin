@@ -370,7 +370,7 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
 
 /// The library symbol as a schematic caches it: flattened, keyed by `LIB_ID::Format()`, and read back from the text
 /// a save writes, so that it equals an entry read from a file.
-fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
+pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
     let library = commit.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
         .symbol(&lib_id.item_name)

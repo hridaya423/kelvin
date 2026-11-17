@@ -10,6 +10,7 @@ pub mod sch_delete;
 pub mod sch_edit;
 pub mod sch_item;
 pub mod sch_properties;
+pub mod sch_symbol;
 pub mod sch_wire;
 #[cfg(test)]
 mod tests;

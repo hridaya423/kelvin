@@ -10,6 +10,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 use kelvin_engine::sch::eeschema_helpers::{load_schematic, loaded_from};
 use kelvin_engine::sch::netlist::export_loaded;
+use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
 
@@ -261,7 +262,26 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     };
     let some: Vec<String> = (0..1 + below(3)).map(|_| ids[below(ids.len())].to_string()).collect();
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
-    let calls = match below(11) {
+    let symbols: Vec<String> =
+        screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
+    let calls = match below(13) {
+        11 | 12 if symbols.is_empty() => return None,
+        11 => {
+            let id = &symbols[below(symbols.len())];
+            let (field, text) = [("Reference", format!("FZ{}", below(4))), ("Value", format!("FUZZ{}", below(4))), ("Footprint", String::new())]
+                [below(3)]
+            .clone();
+            let at = if below(2) == 0 { point(below) } else { Value::Null };
+            vec![call("field.set", json!({ "id": id, "field": field, "text": text, "at": at, "visible": [json!(true), json!(false), Value::Null][below(3)] }))]
+        }
+        12 => {
+            let id = &symbols[below(symbols.len())];
+            if below(2) == 0 {
+                vec![call("symbol.set_unit", json!({ "id": id, "unit": 1 + below(4), "swap": below(2) == 0 }))]
+            } else {
+                vec![call("symbol.set_body_style", json!({ "id": id, "body_style": [json!(1), json!(2), Value::Null][below(3)] }))]
+            }
+        }
         10 => {
             let attribute = ["dnp", "exclude_from_bom", "exclude_from_board", "exclude_from_sim", "exclude_from_pos_files"][below(5)];
             let value = [json!(true), json!(false), Value::Null][below(3)].clone();

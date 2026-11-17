@@ -368,11 +368,11 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let loose = (0..board.tracks.len()).map(Painted::Track).chain((0..board.drawings.len()).map(Painted::Drawing)).chain((0..board.zones.len()).map(Painted::Zone)).chain((0..board.points.len()).map(Painted::Point));
     for painted in loose {
         let Some(item) = engine_item(painted) else { continue };
-        let taken = match painted {
+        let held = match painted {
             Painted::Zone(z) => shown(painted).is_some_and(|b| zone_taken(area, &board.zones[z].outline, b)),
             _ => shown(painted).is_some_and(|b| area.takes(b)),
         };
-        if taken && filter.board_passes(BOARD, board, item, true) {
+        if held && filter.board_passes(BOARD, board, item, true) {
             taken.push(item.uuid(board));
         }
     }

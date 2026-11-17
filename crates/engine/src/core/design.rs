@@ -6,9 +6,12 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
+use crate::sch::annotate::AnnotationSettings;
+use crate::sch::bounding_box::DrawingSettings;
+use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
-use crate::sch::{LibSymbol, Schematic};
+use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
@@ -124,6 +127,18 @@ pub struct Design {
     connectivity: Option<ConnectivityData>,
     /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
     pub footprint_libraries: Vec<(String, String, PathBuf)>,
+    /// The symbol libraries of the project's tables by nickname, the project table first.
+    pub symbol_libraries: Vec<(String, PathBuf)>,
+    /// Libraries read so far. They are not part of the design: undo leaves them.
+    symbol_lib_cache: BTreeMap<PathBuf, SymbolLib>,
+    /// The project's annotation settings.
+    pub annotation: AnnotationSettings,
+    /// The designators that annotation handed out. KiCad does not undo it, so it is not part of the design either.
+    pub refdes_tracker: RefDesTracker,
+    /// The project's `schematic.drawing` settings that geometry and field placement read.
+    pub drawing: DrawingSettings,
+    /// The project's text variables, which shown texts resolve.
+    pub text_vars: BTreeMap<String, String>,
 }
 
 impl Design {
@@ -143,7 +158,36 @@ impl Design {
             data.algo.net_changes.clear();
             data
         });
-        Design { dir, schematic, board, sheet_links, connectivity, footprint_libraries: Vec::new() }
+        Design {
+            dir,
+            schematic,
+            board,
+            sheet_links,
+            connectivity,
+            footprint_libraries: Vec::new(),
+            symbol_libraries: Vec::new(),
+            symbol_lib_cache: BTreeMap::new(),
+            annotation: AnnotationSettings::default(),
+            refdes_tracker: RefDesTracker::default(),
+            drawing: DrawingSettings::default(),
+            text_vars: BTreeMap::new(),
+        }
+    }
+
+    /// The symbol library of a nickname, read on first use.
+    pub(super) fn symbol_library(&mut self, nickname: &str) -> Result<&SymbolLib, CommandError> {
+        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
+            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
+        };
+        let path = path.clone();
+        if !self.symbol_lib_cache.contains_key(&path) {
+            let source = std::fs::read_to_string(&path)
+                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
+            let library = crate::sch::parse_symbol_lib(&source)
+                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
+            self.symbol_lib_cache.insert(path.clone(), library);
+        }
+        Ok(&self.symbol_lib_cache[&path])
     }
 
     pub fn documents(&self) -> Vec<DocId> {
@@ -477,6 +521,19 @@ impl Design {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
             DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
         }
+    }
+
+    /// Appends a screen without a file name, which keeps it out of `documents`.
+    pub(super) fn push_screen(&mut self, screen: Screen) -> usize {
+        let schematic = self.schematic.as_mut().expect("a new screen belongs to a loaded schematic");
+        schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen });
+        schematic.sheet_screens.push(Vec::new());
+        schematic.screens.len() - 1
+    }
+
+    pub(super) fn swap_screen_file(&mut self, index: usize, file: PathBuf) -> PathBuf {
+        let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
+        std::mem::replace(&mut schematic.screens[index].file, file)
     }
 
     pub fn nets(&self) -> &[String] {

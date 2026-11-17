@@ -308,7 +308,7 @@ fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'s
 }
 
 /// The items of the document whose identifier names only them.
-fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
+pub(crate) fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
     for other in engine.design().documents() {
         for (_, id, _) in engine.design().entries(other) {
@@ -593,7 +593,10 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
         };
         return Some(calls);
     }
-    let roll = rng.below(24);
+    let roll = rng.below(if matches!(doc, DocId::Screen(_)) { 36 } else { 24 });
+    if roll >= 24 {
+        return super::sch_edit::fuzz_calls(engine, doc, &ids, &mut |n| rng.below(n));
+    }
     let roll = if ids.len() < 6 && (roll < 4 || roll == 23) { 11 } else { roll };
     let calls = match roll {
         0..4 => vec![call("item.delete", json!({ "ids": some(rng) }))],

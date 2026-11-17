@@ -366,9 +366,18 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         text = replace_path(&text, &path.to_string_lossy());
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    let gencad = text.starts_with("$HEADER\nGENCAD");
     text = text
         .split_inclusive('\n')
-        .map(|line| if line.starts_with("- Date: ") { "- Date: <DATE>\n" } else { line })
+        .map(|line| {
+            if line.starts_with("- Date: ") {
+                "- Date: <DATE>\n"
+            } else if gencad && line.starts_with("PART \"") {
+                "PART <VALUE OF ONE FOOTPRINT, CHOSEN BY HEAP ADDRESS IN KICAD>\n"
+            } else {
+                line
+            }
+        })
         .collect();
     mask_dates(&text)
 }

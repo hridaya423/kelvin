@@ -234,7 +234,7 @@ impl EdaShape {
         }
     }
 
-    fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
+    pub fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
         let start = EdaAngle::from_vector((self.start.x - c.x) as f64, (self.start.y - c.y) as f64);
         let mut end = EdaAngle::from_vector((self.end.x - c.x) as f64, (self.end.y - c.y) as f64);

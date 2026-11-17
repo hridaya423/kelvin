@@ -15,6 +15,7 @@ use crate::geom::vector2d::lexicographical_compare;
 use crate::geom::V2;
 
 use super::board::Board;
+use super::board_bbox::{board_edges_bbox, board_physical_bbox};
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::item_polygons::{bezier_points, pad_effective_polygon, poly_outlines, rect_corners, shape_center, shape_radius, shape_width};
@@ -385,8 +386,27 @@ fn edge_shapes(drawings: &[Drawing]) -> Vec<&EdaShape> {
         .collect()
 }
 
-/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons and no inferred outline.
-pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet) -> bool {
+/// The rectangle `BuildBoardPolygonOutlines` infers when the board has no valid outline. `None` where it needs the
+/// bounding box of a footprint, which is not ported.
+fn inferred_outline(board: &Board) -> Option<ShapePolySet> {
+    let mut bbox = board_edges_bbox(board);
+    if bbox.width() == 0 || bbox.height() == 0 {
+        bbox = board_physical_bbox(board)?;
+    }
+    if bbox.width() == 0 || bbox.height() == 0 {
+        bbox.inflate_by(mm_to_iu(1.0));
+    }
+    let mut outline = ShapePolySet::new();
+    let index = outline.new_outline();
+    let (origin, end) = (bbox.origin(), bbox.end());
+    for corner in [origin, V2::new(origin.x, end.y), end, V2::new(end.x, origin.y)] {
+        outline.append(corner, index, -1);
+    }
+    Some(outline)
+}
+
+/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons.
+pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet, infer_outline_if_necessary: bool) -> bool {
     let error_max = board.design.max_error;
     let chaining_epsilon = mm_to_iu(DEFAULT_CHAINING_EPSILON_MM);
     let mut fp_holes = ShapePolySet::new();
@@ -412,15 +432,20 @@ pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet) 
     if !seg_list.is_empty() {
         success = convert_outline_to_polygon(&seg_list, outlines, error_max, error_max, chaining_epsilon);
     }
+    if (!success || outlines.outline_count() == 0) && infer_outline_if_necessary {
+        if let Some(inferred) = inferred_outline(board) {
+            *outlines = inferred;
+        }
+    }
     fp_holes.simplify();
     outlines.boolean_subtract(&fp_holes);
     success
 }
 
-/// `BOARD::GetBoardPolygonOutlines( aOutlines, false )`.
-pub fn board_polygon_outlines(board: &Board) -> (bool, ShapePolySet) {
+/// `BOARD::GetBoardPolygonOutlines`.
+pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -> (bool, ShapePolySet) {
     let mut outlines = ShapePolySet::new();
-    let success = build_board_polygon_outlines(board, &mut outlines);
+    let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary);
     outlines.simplify();
     (success, outlines)
 }

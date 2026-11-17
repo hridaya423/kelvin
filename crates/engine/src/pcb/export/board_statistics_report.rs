@@ -378,7 +378,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
         .filter(|drill| drill.shape == DrillShape::Circle)
         .map(|drill| drill.x_size)
         .fold(i32::MAX, i32::min);
-    let (has_outline, poly_set) = board_polygon_outlines(board);
+    let (has_outline, poly_set) = board_polygon_outlines(board, false);
     data.has_outline = has_outline;
     if has_outline {
         data.board_area = 0.0;

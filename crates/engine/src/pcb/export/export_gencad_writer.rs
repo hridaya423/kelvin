@@ -332,7 +332,7 @@ impl GencadExporter<'_> {
 
     fn create_board_section(&mut self) {
         self.out += "$BOARD\n";
-        let (_, outline) = board_polygon_outlines(self.board);
+        let (_, outline) = board_polygon_outlines(self.board, true);
         for polygon in outline.cpolygons() {
             for chain in polygon {
                 for i in 0..chain.segment_count() {

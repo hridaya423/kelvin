@@ -2,6 +2,7 @@
 
 pub mod barcode;
 pub mod board;
+pub mod board_bbox;
 pub mod board_outline;
 pub mod board_stackup;
 pub mod dimension;

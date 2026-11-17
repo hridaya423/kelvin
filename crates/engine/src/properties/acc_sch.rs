@@ -488,11 +488,14 @@ fn sch_group_name() -> Option<Accessor> {
     read_write(
         |_, i| match i {
             ItemRef::SchGroup(g) => Ok(Value::Str(g.name.clone())),
+            ItemRef::PcbGroup(g) => Ok(Value::Str(g.name.clone())),
             _ => wrong_item(),
         },
         |i, v| {
-            if let ItemMut::SchGroup(g) = i {
-                g.name = string(v);
+            match i {
+                ItemMut::SchGroup(g) => g.name = string(v),
+                ItemMut::PcbGroup(g) => g.name = string(v),
+                _ => {}
             }
             Ok(())
         },

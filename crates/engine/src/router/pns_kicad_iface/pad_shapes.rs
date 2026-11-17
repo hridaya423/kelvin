@@ -1,6 +1,9 @@
-// Port of KiCad 10.0.8 pcbnew/pad.cpp (ShapePos, buildEffectiveShape, BuildEffectiveShapes for the hole, TransformShapeToPolygon and FlashLayer, for the pads that the router adapter accepts).
+// Port of KiCad 10.0.8 pcbnew/pad.cpp (ShapePos, buildEffectiveShape, BuildEffectiveShapes for the hole, TransformShapeToPolygon with no clearance, and FlashLayer, for the pads that the router adapter accepts).
 
-use crate::geom::convert_basic_shapes_to_polygon::transform_round_chamfered_rect_to_polygon;
+use crate::geom::convert_basic_shapes_to_polygon::{
+    transform_circle_to_polygon_min_segs, transform_oval_to_polygon, transform_round_chamfered_rect_to_polygon,
+    transform_trapezoid_to_polygon,
+};
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_circle::ShapeCircle;
@@ -113,24 +116,69 @@ pub fn effective_shapes(pad: &Pad, layer: PcbLayerId) -> Vec<Shape> {
     shapes
 }
 
-pub fn effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32) -> ShapePolySet {
+pub fn effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+    const PAD_MIN_SEG_PER_CIRCLE_COUNT: i32 = 16;
+
     let mut outline = ShapePolySet::new();
     let props = &pad.padstack.copper_layer(layer).shape;
+    let dx = props.size.x / 2;
+    let dy = props.size.y / 2;
+    let pad_shape_pos = shape_pos(pad, layer);
 
     match props.shape {
-        PadShape::RoundRect => transform_round_chamfered_rect_to_polygon(
-            &mut outline,
-            shape_pos(pad, layer),
-            props.size,
-            orientation(pad),
-            round_rect_corner_radius(pad, layer),
-            0.0,
-            0,
-            0,
-            max_error,
-            ErrorLoc::Outside,
-        ),
-        shape => unreachable!("only round-rectangle pads have a compound effective shape here, not {shape:?}"),
+        PadShape::Circle | PadShape::Oval => {
+            if dx == dy || props.shape == PadShape::Circle {
+                transform_circle_to_polygon_min_segs(&mut outline, pad_shape_pos, dx, max_error, error_loc, PAD_MIN_SEG_PER_CIRCLE_COUNT);
+            } else {
+                let half_width = dx.min(dy);
+                let mut delta = V2::new(dx - half_width, dy - half_width);
+                rotate_point(&mut delta, orientation(pad));
+                transform_oval_to_polygon(
+                    &mut outline,
+                    pad_shape_pos - delta,
+                    pad_shape_pos + delta,
+                    half_width * 2,
+                    max_error,
+                    error_loc,
+                    PAD_MIN_SEG_PER_CIRCLE_COUNT,
+                );
+            }
+        }
+        PadShape::Trapezoid | PadShape::Rectangle => {
+            let trapezoid = props.shape == PadShape::Trapezoid;
+            let ddx = if trapezoid { props.trapezoid_delta_size.x / 2 } else { 0 };
+            let ddy = if trapezoid { props.trapezoid_delta_size.y / 2 } else { 0 };
+            let mut trapezoid_outline = ShapePolySet::new();
+            transform_trapezoid_to_polygon(
+                &mut trapezoid_outline,
+                pad_shape_pos,
+                props.size,
+                orientation(pad),
+                ddx,
+                ddy,
+                0,
+                max_error,
+                error_loc,
+            );
+            outline.append_set(&trapezoid_outline);
+        }
+        PadShape::RoundRect => {
+            let mut rect_outline = ShapePolySet::new();
+            transform_round_chamfered_rect_to_polygon(
+                &mut rect_outline,
+                pad_shape_pos,
+                props.size,
+                orientation(pad),
+                round_rect_corner_radius(pad, layer),
+                0.0,
+                0,
+                0,
+                max_error,
+                error_loc,
+            );
+            outline.append_set(&rect_outline);
+        }
+        PadShape::ChamferedRect | PadShape::Custom => unreachable!("the adapter rejects {:?} pads at load", props.shape),
     }
 
     outline

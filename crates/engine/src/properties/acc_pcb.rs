@@ -189,16 +189,16 @@ fn pad(name: &str) -> Option<Accessor> {
             },
         ),
         "Thermal Relief Spoke Width" => read_write(
-            |_, i| Ok(Value::Int(pad_of(i).padstack.copper_layer(F_CU).thermal_spoke_width.unwrap_or(0))),
+            |_, i| Ok(Value::OptInt(pad_of(i).padstack.copper_layer(F_CU).thermal_spoke_width)),
             |i, v| {
-                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_spoke_width = Some(int(v));
+                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_spoke_width = opt_int(v);
                 Ok(())
             },
         ),
         "Thermal Relief Gap" => read_write(
-            |_, i| Ok(Value::Int(pad_of(i).padstack.copper_layer(F_CU).thermal_gap.unwrap_or(0))),
+            |_, i| Ok(Value::OptInt(pad_of(i).padstack.copper_layer(F_CU).thermal_gap)),
             |i, v| {
-                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_gap = Some(int(v));
+                pad_mut(i).padstack.copper_layer_mut(F_CU).thermal_gap = opt_int(v);
                 Ok(())
             },
         ),
@@ -488,8 +488,7 @@ fn dimension_base(name: &str) -> Option<Accessor> {
         "Override Text" | "Text" => partial(
             |_, i| Ok(Value::Str(dim_of(i).override_text.clone().unwrap_or_default())),
             |i, v| {
-                let text = string(v);
-                dim_mut(i).override_text = if text.is_empty() { None } else { Some(text) };
+                dim_mut(i).override_text = Some(string(v));
                 Ok(())
             },
             "PCB_DIMENSION_BASE::ChangeOverrideText updates the measured text after the change",

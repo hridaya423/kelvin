@@ -15,6 +15,7 @@ mod drawing_sheet;
 mod project;
 mod fab;
 mod fab_export;
+mod plot;
 mod netlist;
 mod sch;
 mod sch_scene;
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
         ["properties-dump"] => properties::dump(),
         ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
+        ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),

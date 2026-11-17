@@ -46,15 +46,30 @@ let value = properties::get(&cx, &item, "NetClass")?;
 ## Done
 
 - Core types, `CLASS_DESC::rebuild`, `IsAvailableFor`, `IsWriteableFor`, the xtask scanner (`properties-check`, `properties-dump`).
-- A table for every class that the scanner finds, with names, groups, kinds, display types, hidden flags, validators and availability and writability predicates.
-- Accessors for the EDA item classes, board items, tracks, vias, footprints, pads, shapes, text, dimensions, zones, schematic symbols, fields, labels, lines.
-- `properties-sweep`: reads every property of every item of a seeded sample of corpus files, writes each complete writable property back with the value read, and compares the saved bytes. The sweep catches panics of a getter or setter and reports them as errors.
+- A table for every registered class, with names, groups, kinds, display types, hidden flags, validators, availability and writability predicates. No predicate is a placeholder any more.
+- Accessors for the EDA item classes, board items, tracks, vias, footprints, pads, shapes, text, dimensions, zones, schematic symbols, fields, labels, lines, sheets, pins, groups, library symbols.
+- `Cx` carries what the schematic predicates ask: `in_symbol`, `has_lib_part`, `parent_multi_unit`, `parent_multi_body_style` (set by `walk_screen`).
+- A name that occurs twice in a class (the dimension "Text" and the text "Text") resolves to the property that is available for the item; `find(kind, name)` still returns the first.
+- `properties-sweep`: see Gate numbers.
 
 ## Remaining
 
-- 20 predicates still call `pending()` in `tables/`: `lib_symbol` (2), `pcb_tuning_pattern` (4), `sch_field` (2), `sch_item` (2), `sch_label` (1), `sch_line` (2), `sch_pin` (1), `sch_shape` (4), `sch_symbol` (2). `incomplete()` lists the accessors that are not finished.
-- Gate numbers below are not yet measured. The sweep run of 07:48 was cut off when the machine ran out of memory, and the next run failed with a corrupt build artifact (`memchr` rlib).
+- `properties::incomplete()` lists 216 getters or setters that are not finished (getter not ported, or a KiCad setter that needs code outside this stream, for example the move of every child item of a footprint or group). The sweep reports them as "not readable" (60,176 reads) and "partial setters skipped" (148,434). `get` returns `PropError::SetterIncomplete` for a missing getter.
+- The schematic sweep covers only 4 files (11 items). `sch_subjects` walks the whole corpus and keeps a file only if `sch::load_schematic` loads it and `write_screen` of its first screen equals the source; only 4 files pass. The cause (load failures, or sheets whose first screen does not write back alone) is not investigated. Schematic properties are therefore little exercised by the sweep.
+- `has_lib_part` and the multi-unit predicates need the cached library symbol; callers outside `walk_screen` must fill the four `Cx` fields themselves.
+- Renamed public items: none.
 
 ## Gate numbers
 
-None yet. The gate is `cargo xtask properties-sweep` (exit 0, no error lines) plus `cargo xtask properties-check` (every KiCad registration found in the source has a table entry) plus `cargo test -p kelvin-engine properties`.
+Run on `t3/kicad-property-registry` after `git merge dev` (merge commit `9d1dc3f`), 2026-11-17:
+
+- `cargo xtask properties-check`: exit 0. KiCad 375 registrations, Kelvin 375; missing 0, extra 0; Mask/Override/Replace/Inherits differences 0; unresolved names 0; incomplete getters or setters 216.
+- `cargo xtask properties-sweep`: exit 0.
+  - pcb: 26 files, 16,274 items, 341,796 properties read, 149,800 properties set; get or set errors 0, read-back differs 0, saved bytes differ 0.
+  - pcb: 13 sets change bytes because KiCad's own accessors do not round-trip: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0) and `SetTextThickness` stores it. The sweep lists `EDA_TEXT.Thickness` as a known change.
+  - sch: 4 files, 11 items, 121 read, 60 set; errors 0, differs 0, bytes differ 0.
+  - The sweep compares each run with a reference written from the same parse, because KiCad sorts zones by pointer and the engine by a random uuid when a zone has none (`teardrop_spike.kicad_pcb`).
+  - Set `KELVIN_SWEEP_ONLY=<substring of the path>` to run one file.
+- `cargo test -p kelvin-engine -p xtask`: 591 + 12 + 6 + 3 + 2 tests pass, 0 fail (22 of them in `properties::tests`).
+
+Fixes made on the way, outside `properties/`: `pcb/shape.rs` `set_arc_geometry` uses wrapping subtraction like C++ `int`; the arc-angle fix of `dev` replaced the same lines in the merge.

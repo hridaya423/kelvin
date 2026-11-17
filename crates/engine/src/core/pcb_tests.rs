@@ -43,6 +43,15 @@ fn net_pads(engine: &Engine, net: &str) -> usize {
 }
 
 #[test]
+fn command_names_are_unique() {
+    let mut names: Vec<&str> = commands::COMMANDS.iter().map(|def| def.name).collect();
+    names.sort_unstable();
+    let count = names.len();
+    names.dedup();
+    assert_eq!(names.len(), count, "two commands share a name");
+}
+
+#[test]
 fn removed_footprint_child_leaves_connectivity() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("child", &footprint(&pad));

@@ -90,6 +90,7 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item,
     },
+    super::pcb_property::PROPERTIES,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

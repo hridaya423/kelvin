@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_edit, pcb_item, sch_item};
+use super::{CommandError, pcb_edit, pcb_item, pcb_property, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -70,6 +70,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit::ITEM_ROTATE,
     pcb_edit::ITEM_FLIP,
     pcb_edit::ITEM_MIRROR,
+    pcb_edit::ITEM_DUPLICATE,
+    pcb_property::SET_PROPERTY,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

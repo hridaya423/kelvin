@@ -16,6 +16,8 @@ pub enum ArgKind {
     Point,
     /// A decimal number, such as an angle in degrees.
     Number,
+    /// Any JSON value, which the command reads by a type that another argument selects.
+    Any,
 }
 
 /// One argument of a command or a query. `default` is JSON text.
@@ -57,6 +59,7 @@ enum ArgValue {
     Bool(bool),
     Point([i64; 2]),
     Number(f64),
+    Any(Value),
 }
 
 /// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
@@ -166,6 +169,13 @@ impl Args {
             other => panic!("argument `{name}` is {other:?}, not a number"),
         }
     }
+
+    pub fn any(&self, name: &str) -> &Value {
+        match self.get(name) {
+            Some(ArgValue::Any(value)) => value,
+            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
+        }
+    }
 }
 
 fn parse_point(value: &Value) -> Result<[i64; 2], String> {
@@ -210,6 +220,7 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
         ArgKind::Number => {
             value.as_f64().filter(|number| number.is_finite()).map(ArgValue::Number).ok_or_else(|| format!("expected a number, found {value}"))
         }
+        ArgKind::Any => Ok(ArgValue::Any(value.clone())),
     }
 }
 
@@ -226,6 +237,7 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Bool => json!({ "type": "boolean" }),
             ArgKind::Point => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }),
             ArgKind::Number => json!({ "type": "number" }),
+            ArgKind::Any => json!({}),
         };
         property["description"] = json!(def.description);
         if let Some(default) = def.default {

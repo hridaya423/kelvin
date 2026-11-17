@@ -315,6 +315,35 @@ fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
+/// A `board_item.set_property` call on one writable property of the item, with a new value of the property's type.
+fn property_call(engine: &Engine, id: Kiid, rng: &mut Rng) -> Option<Call> {
+    let listed = engine.query("board_item.properties", &json!({ "id": id.to_string() })).ok()?;
+    let writable: Vec<&Value> = listed["properties"].as_array()?.iter().filter(|property| property["writable"] == true).collect();
+    let property = writable.get(rng.below(writable.len().max(1)))?;
+    let current = &property["value"];
+    let kind = property["type"].as_str()?;
+    let layers = ["F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "F.Fab", "Edge.Cuts", "User.1"];
+    let nets = engine.design().nets();
+    let value = match kind {
+        "bool" => json!(!current.as_bool()?),
+        "string" => json!(format!("{}x", current.as_str()?)),
+        "int" | "long" => json!(current.as_i64()? + (rng.below(5) as i64 - 2) * 254_000),
+        "uint" => json!(current.as_u64()? + rng.below(3) as u64),
+        "double" | "angle" => json!(current.as_f64()? + [15.0, 90.0, -45.0][rng.below(3)]),
+        "optional int" => json!(current.as_i64().map_or(100_000, |value| value + 50_000)),
+        "optional double" => json!(current.as_f64().map_or(0.1, |value| value + 0.05)),
+        "choice" => {
+            let choices = property["choices"].as_array()?;
+            choices.get(rng.below(choices.len().max(1)))?.clone()
+        }
+        "layer" => json!(layers[rng.below(layers.len())]),
+        "footprint layer" => json!(["F.Cu", "B.Cu"][rng.below(2)]),
+        "net" if !nets.is_empty() => json!(nets[rng.below(nets.len())]),
+        _ => return None,
+    };
+    Some(Call { command: "board_item.set_property".to_string(), args: json!({ "ids": [id.to_string()], "name": property["name"], "value": value }) })
+}
+
 fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>> {
     let ids = unique_ids(engine, doc);
     if ids.is_empty() {
@@ -327,10 +356,12 @@ fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option<Vec<Call>>
         let (ids, center) = if rng.below(2) == 0 { (vec![pick(rng).to_string()], Value::Null) } else { (some(rng), json!([rng.below(200_000_000), rng.below(200_000_000)])) };
         let direction = ["left_right", "top_bottom"][rng.below(2)];
         let angle = [90.0, -90.0, 180.0, 45.0, 30.5][rng.below(5)];
-        let calls = match rng.below(3) {
-            0 => vec![call("item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
-            1 => vec![call("item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
-            _ => vec![call("item.mirror", json!({ "ids": ids, "direction": direction, "center": center }))],
+        let calls = match rng.below(5) {
+            0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
+            1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
+            2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
+            3 => vec![call("board_item.duplicate", json!({ "ids": ids, "dx": 1_270_000, "dy": rng.below(3) as i64 * 635_000 }))],
+            _ => vec![property_call(engine, pick(rng), rng)?],
         };
         return Some(calls);
     }

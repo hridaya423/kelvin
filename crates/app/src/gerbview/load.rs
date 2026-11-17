@@ -8,7 +8,6 @@ use super::list::{Order, layer_from_filename};
 
 pub struct Loaded {
     pub name: String,
-    pub path: PathBuf,
     pub image: GerberImage,
     pub excellon: bool,
     pub visible: bool,
@@ -54,10 +53,10 @@ fn image_report(name: &str, image: &GerberImage, excellon: bool) -> Option<Repor
     (!lines.is_empty()).then_some(Report { title, lines })
 }
 
-fn read(name: String, path: PathBuf, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Loaded {
+fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Loaded {
     let image = if excellon { gerber::read_excellon(bytes, ExcellonDefaults::default()) } else { gerber::read_gerber(bytes) };
     reports.extend(image_report(&name, &image, excellon));
-    Loaded { name, path, image, excellon, visible: true }
+    Loaded { name, image, excellon, visible: true }
 }
 
 /// `LoadListOfGerberAndDrillFiles` for the file reading: each file with its kind, the not-found and job-file errors.
@@ -96,7 +95,7 @@ fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Re
             }
         };
         *room -= 1;
-        files.push(read(path.display().to_string(), path.clone(), &bytes, excellon, reports));
+        files.push(read(path.display().to_string(), &bytes, excellon, reports));
     }
     if !problems.is_empty() {
         reports.push(Report { title: "Errors".into(), lines: problems });
@@ -141,7 +140,7 @@ fn read_zip(path: &Path, room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loa
             }
         }
         *room -= 1;
-        files.push(read(entry.name.clone(), path.to_path_buf(), &entry.data, order == Order::Drill, reports));
+        files.push(read(entry.name.clone(), &entry.data, order == Order::Drill, reports));
     }
     if !messages.is_empty() {
         reports.push(Report { title: "Messages".into(), lines: messages });

@@ -38,12 +38,6 @@ pub struct Highlight {
     pub dcode: i32,
 }
 
-impl Highlight {
-    pub fn is_empty(&self) -> bool {
-        self.net.is_empty() && self.component.is_empty() && self.attribute.is_empty() && self.dcode <= 0
-    }
-}
-
 pub struct Gerbview {
     pub files: Vec<load::Loaded>,
     pub slots: Vec<Option<usize>>,
@@ -132,10 +126,6 @@ impl Gerbview {
 
     pub fn file_at(&self, slot: usize) -> Option<&load::Loaded> {
         self.slots.get(slot).copied().flatten().map(|i| &self.files[i])
-    }
-
-    fn slot_of(&self, file: usize) -> Option<usize> {
-        self.slots.iter().position(|&s| s == Some(file))
     }
 
     pub fn name(&self, slot: usize) -> String {
@@ -498,10 +488,6 @@ impl State {
         if self.gerbview.file_at(slot).is_some() {
             self.set_active_gerber(slot);
         }
-    }
-
-    pub fn gerber_file_slot(&self, file: usize) -> Option<usize> {
-        self.gerbview.slot_of(file)
     }
 
     pub fn drop_gerbers(&mut self, paths: &[PathBuf]) {

@@ -115,7 +115,7 @@ pub fn view(s: &State, room: f32) -> El {
     let room = room - space::CONTROL - footer.len() as f32 * space::ROW_H - 8.0;
     let rows = col().key("gerber-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |_: &State, i| format!("gerber-row{i}").into(), |s: &State, i| layer_row(s, i));
     let list = col().px(4.0).pb(4.0).child(glide(List::Gerbers, hover, space::ROW_H, count, [rows], c));
-    let list = if count as f32 * space::ROW_H + 4.0 > room { list.max_h(room.max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    let list = list.max_h(room.max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false });
     surface(c)
         .key("gerber-layers")
         .w(WIDTH)

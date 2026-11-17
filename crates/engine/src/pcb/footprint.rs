@@ -373,7 +373,12 @@ impl Parser<'_> {
                 "property" => self.parse_footprint_property(&mut fp)?,
                 "path" => {
                     self.lx.need_symbol_or_number()?;
-                    fp.path = self.text();
+                    fp.path = self
+                        .text()
+                        .split('/')
+                        .filter(|step| !step.is_empty())
+                        .map(|step| format!("/{}", Kiid::parse(step).unwrap_or_else(Kiid::random)))
+                        .collect();
                     self.need_right()?;
                 }
                 "sheetname" => {

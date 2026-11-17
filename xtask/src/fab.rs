@@ -1,0 +1,97 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+use std::{env, fs, thread};
+
+pub fn run(command: &str, args: &[&str]) -> ExitCode {
+    match (command, args) {
+        ("fab-oracle", []) => oracle(),
+        _ => {
+            eprintln!("usage: cargo xtask fab-oracle");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+const NON_COPPER_LAYERS: &str = "F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.CrtYd,B.CrtYd,F.Fab,B.Fab,Dwgs.User,Cmts.User,Eco1.User,Eco2.User,Margin";
+
+fn oracle() -> ExitCode {
+    let out_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("fab");
+    let boards: Vec<PathBuf> = super::corpus(&["kicad_pcb"]).into_iter().filter(|path| path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/").contains("/demos/")).collect();
+    let pending = Mutex::new(boards);
+    let failures = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for worker in 0..4 {
+            let (pending, failures, out_root) = (&pending, &failures, &out_root);
+            scope.spawn(move || {
+                loop {
+                    let Some(board) = pending.lock().expect("no worker panics while it holds the lock").pop() else { return };
+                    let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
+                    let work = out_root.parent().expect("the fab directory has a parent").join(format!("work-fab-{worker}"));
+                    let private_board = copy_project(&board, &work);
+                    for variant in Variant::ALL {
+                        let out = out_root.join(&stem).join(variant.name);
+                        if out.join(".done").exists() {
+                            continue;
+                        }
+                        let _ = fs::remove_dir_all(&out);
+                        fs::create_dir_all(&out).expect("create variant directory");
+                        let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+                        command.args(variant.arguments).arg("-o").arg(&out);
+                        if variant.name.starts_with("gerber") {
+                            command.args(["--layers", &layer_list()]);
+                        }
+                        command.arg(&private_board).stdout(Stdio::null()).stderr(Stdio::null());
+                        if super::run_with_timeout(&mut command, Duration::from_secs(1800)) && fs::read_dir(&out).is_ok_and(|mut entries| entries.next().is_some()) {
+                            fs::write(out.join(".done"), "").expect("mark variant done");
+                        } else {
+                            failures.lock().expect("no worker panics while it holds the lock").push(format!("{stem}/{}", variant.name));
+                        }
+                    }
+                    let _ = fs::remove_dir_all(&work);
+                    println!("done {stem}");
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().expect("no worker panics while it holds the lock");
+    println!("failed variants: {}", failures.len());
+    for failure in &failures {
+        println!("FAIL {failure}");
+    }
+    if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+struct Variant {
+    name: &'static str,
+    arguments: &'static [&'static str],
+}
+
+impl Variant {
+    const ALL: [Variant; 5] = [
+        Variant { name: "gerber-x2", arguments: &["pcb", "export", "gerbers"] },
+        Variant { name: "gerber-nox2", arguments: &["pcb", "export", "gerbers", "--no-x2", "--no-netlist"] },
+        Variant { name: "drill-merged", arguments: &["pcb", "export", "drill"] },
+        Variant { name: "drill-separate", arguments: &["pcb", "export", "drill", "--excellon-separate-th"] },
+        Variant { name: "drill-gerber", arguments: &["pcb", "export", "drill", "--format", "gerber", "--excellon-separate-th"] },
+    ];
+}
+
+fn layer_list() -> String {
+    let inner: Vec<String> = (1..=30).map(|n| format!("In{n}.Cu")).collect();
+    format!("F.Cu,B.Cu,{},{NON_COPPER_LAYERS}", inner.join(","))
+}
+
+fn copy_project(board: &Path, work: &Path) -> PathBuf {
+    let _ = fs::remove_dir_all(work);
+    fs::create_dir_all(work).expect("create work directory");
+    let project_dir = board.parent().expect("a file has a parent");
+    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
+        let path = entry.path();
+        if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
+        }
+    }
+    work.join(board.file_name().expect("a board has a name"))
+}

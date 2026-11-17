@@ -7,6 +7,8 @@ use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
+mod fab;
+
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
 fn main() -> ExitCode {
@@ -16,6 +18,7 @@ fn main() -> ExitCode {
         ["roundtrip"] => roundtrip(None),
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
+        [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         _ => {
             eprintln!("usage: cargo xtask roundtrip [path-filter] | oracle drc | oracle erc");
             ExitCode::FAILURE

@@ -617,7 +617,7 @@ impl Refill<'_> {
             changed = to_refill
                 .iter()
                 .zip(before)
-                .filter(|(&(z, layer), old)| hash_of(&self.state.fills[&(z as usize, layer)]) != *old)
+                .filter(|&(&(z, layer), old)| hash_of(&self.state.fills[&(z as usize, layer)]) != old)
                 .map(|(&key, _)| key)
                 .collect();
             if changed.is_empty() {

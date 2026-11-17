@@ -30,7 +30,7 @@ use super::items::pad_can_flash_layer;
 use super::{higher_priority, Filler, EXTRA_CLEARANCE};
 
 /// `PAD_KNOCKOUT_KEY`: position, effective size, shape, orientation (as its bits) and net.
-type PadKnockoutKey = (V2, V2, PadShape, u64, i32);
+type PadKnockoutKey = (V2, V2, i32, u64, i32);
 
 /// `VIA_KNOCKOUT_KEY`: position, the larger of drill and width, and net.
 type ViaKnockoutKey = (V2, i32, i32);
@@ -52,7 +52,7 @@ fn pad_knockout_key(pad: &Pad, layer: PcbLayerId) -> Option<PadKnockoutKey> {
     } else {
         pad_size
     };
-    Some((pad.pos, effective_size, shape.shape, pad.padstack.orientation.degrees().to_bits(), pad.net))
+    Some((pad.pos, effective_size, shape.shape as i32, pad.padstack.orientation.degrees().to_bits(), pad.net))
 }
 
 fn track_knockout_key(start: V2, end: V2, width: i32) -> TrackKnockoutKey {

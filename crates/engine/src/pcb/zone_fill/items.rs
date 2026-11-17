@@ -10,6 +10,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::properties::ItemRef;
 
+use super::super::connectivity::{is_back_board_tech, is_front_board_tech};
 use super::super::drc::annular_width::transform_hole_to_polygon;
 use super::super::expr::item::ItemId;
 use super::super::layer::{PcbLayerId, B_CU, B_MASK, F_CU, F_MASK};
@@ -42,9 +43,9 @@ pub(super) fn pad_can_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
     if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
         return true;
     }
-    let layer = if super::super::layer::is_front_board_tech(layer) {
+    let layer = if is_front_board_tech(layer) {
         F_CU
-    } else if super::super::layer::is_back_board_tech(layer) {
+    } else if is_back_board_tech(layer) {
         B_CU
     } else {
         layer

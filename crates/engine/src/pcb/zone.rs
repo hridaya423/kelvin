@@ -190,6 +190,14 @@ impl Zone {
     pub fn total_vertices(&self) -> usize {
         self.outline.iter().map(LineChain::point_count).sum()
     }
+
+    pub fn has_keepout_parameters_set(&self) -> bool {
+        self.do_not_allow_tracks || self.do_not_allow_vias || self.do_not_allow_pads || self.do_not_allow_footprints || self.do_not_allow_zone_fills
+    }
+
+    pub fn is_teardrop_area(&self) -> bool {
+        self.teardrop_type != TeardropType::None
+    }
 }
 
 /// `BOARD_ITEM::ptr_cmp` for a zone. Equal keys keep file order, where KiCad compares pointers.

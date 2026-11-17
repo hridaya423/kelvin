@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
 
+use crate::kiid::Kiid;
+use crate::pcb::track::BoardTrack;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_item::BoardItem;
 use super::{CommandError, pcb_item, sch_item};
 
 pub struct CommandDef {
@@ -66,6 +69,16 @@ pub static COMMANDS: &[CommandDef] = &[
         ],
         kicad_actions: &[],
         run: item_replace,
+    },
+    CommandDef {
+        name: "zone.fill",
+        title: "Fill all zones",
+        description: "Fills every zone of the board as KiCad's Fill All Zones does, with the rules of the project: \
+                      clearances, thermal reliefs, minimum width, island removal and the flashing of pads and vias \
+                      on layers that remove unconnected copper. Footprint zones keep their fills.",
+        args: &[],
+        kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
+        run: zone_fill,
     },
 ];
 
@@ -168,4 +181,35 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     stage(commit, doc, &parsed)?;
     let item = parsed.items.remove(0);
     commit.modify(doc, id, |slot| *slot = item)
+}
+
+/// Fills a copy of the board and stages each zone, via and footprint whose fill or pad flashing changed.
+fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+    let Some((path, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let mut filled = board.clone();
+    crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
+    for (old, new) in board.zones.iter().zip(&filled.zones) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Zone(new.clone())));
+        }
+    }
+    for (old, new) in board.tracks.iter().zip(&filled.tracks) {
+        if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
+            && old != new
+        {
+            changes.push((via.uuid, BoardItem::Track(new.clone())));
+        }
+    }
+    for (old, new) in board.footprints.iter().zip(&filled.footprints) {
+        if old != new {
+            changes.push((new.uuid, BoardItem::Footprint(new.clone())));
+        }
+    }
+    for (id, item) in changes {
+        commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+    }
+    Ok(())
 }

@@ -69,6 +69,7 @@ fn main() -> ExitCode {
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pns-regressions"] => pns::regressions(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
+        ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

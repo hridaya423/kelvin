@@ -8,7 +8,7 @@ mod items;
 mod spokes;
 mod zone_geom;
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -17,6 +17,7 @@ use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::stl_sort;
+use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
@@ -26,7 +27,7 @@ use super::component_class::{combined_component_classes, ComponentClassSettings}
 use super::connectivity::algo::IsolatedIslands;
 use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
-use super::drc::cache::max_clearance_value;
+use super::drc::cache::{biggest_clearance_value, max_clearance_value};
 use super::drc::engine::DrcEngine;
 use super::drc::geometry::{zone_bbox, zone_outline_poly_set};
 use super::expr::item::ItemId;
@@ -44,27 +45,50 @@ pub use zone_geom::higher_priority;
 const EXTRA_CLEARANCE: i32 = 500;
 
 /// The passes of the iterative refill before `Fill` warns that it did not converge.
-const MAX_REFILL_ITERATIONS: usize = 8;
+pub const MAX_REFILL_ITERATIONS: usize = 8;
 
-/// What the zone filler reads besides the board: the design rules as `LoadBoard` and `InitEngine` set them up.
+/// What the zone filler reads besides the board: the design rules as `LoadBoard` and `InitEngine` set them up, and
+/// `m_PrototypeZoneFill` of the project's local settings.
 pub struct FillRules<'a> {
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub project: Option<&'a ProjectFile>,
     pub rules_path: Option<&'a Path>,
+    pub prototype_zone_fill: bool,
 }
 
-/// What a fill reports besides the new fills: `false` when the iterative refill stopped at its pass limit, where
-/// KiCad warns "Zone fills may be incorrect".
+/// What a fill reports besides the new fills. `refill_converged` is `false` when the iterative refill stopped at its
+/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of text
+/// boxes, tables, targets, barcodes and dimensions that the port leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,
+    pub unported_knockouts: usize,
 }
 
 /// `ZONE_FILLER_TOOL::FillAllZones`: every zone of the board, not the footprint zones.
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill(board, rules, &zones)
+}
+
+/// `FillAllZones` of the board at `path`, with the rules that `LoadBoard` reads next to it: the project file, the
+/// rule file and the local settings.
+pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
+    let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
+    let project = read("kicad_pro").and_then(|text| ProjectFile::parse(&text).ok());
+    let local = read("kicad_prl").and_then(|text| LocalSettings::parse(&text).ok());
+    let design = BoardDesignSettings::load(project.as_ref(), board);
+    let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
+    let rules_path = path.with_extension("kicad_dru");
+    let rules = FillRules {
+        design: &design,
+        net_settings: &net_settings,
+        project: project.as_ref(),
+        rules_path: rules_path.exists().then_some(rules_path.as_path()),
+        prototype_zone_fill: local.is_some_and(|local| local.board().prototype_zone_fills),
+    };
+    fill_all_zones(board, &rules)
 }
 
 /// A zone of the board (`index < board.zones.len()`) or of a footprint, in `forEachBoardAndFootprintZone` order.
@@ -107,6 +131,9 @@ type FillKey = (usize, PcbLayerId);
 #[derive(Default)]
 struct FillState {
     worst_clearance: i32,
+    biggest_clearance: i32,
+    prototype_zone_fill: bool,
+    unported_knockouts: Cell<usize>,
     board_outline_valid: bool,
     board_outline: ShapePolySet,
     /// The fills of the zones that this fill unfilled; other zones keep the fill of the board.
@@ -124,17 +151,29 @@ struct Filler<'a, 's> {
     zones: Vec<ZoneInfo<'a>>,
     max_error: i32,
     zone_knockout_slack: i32,
+    bboxes: RefCell<HashMap<ItemId, Box2I>>,
     state: &'s mut FillState,
 }
 
 impl<'a, 's> Filler<'a, 's> {
     fn new(expr: &'a ExprBoard<'a>, engine: &'a DrcEngine, state: &'s mut FillState) -> Filler<'a, 's> {
         let max_error = expr.design.max_error;
-        Filler { expr, engine, zones: zone_infos(expr.board), max_error, zone_knockout_slack: EXTRA_CLEARANCE + max_error, state }
+        let zones = zone_infos(expr.board);
+        Filler { expr, engine, zones, max_error, zone_knockout_slack: EXTRA_CLEARANCE + max_error, bboxes: RefCell::default(), state }
     }
 
     fn board(&self) -> &'a Board {
         self.expr.board
+    }
+
+    /// `GetBoundingBox`, which KiCad's items cache.
+    fn item_bbox(&self, item: ItemId) -> Box2I {
+        if let Some(bbox) = self.bboxes.borrow().get(&item) {
+            return *bbox;
+        }
+        let bbox = self.expr.bounding_box(item);
+        self.bboxes.borrow_mut().insert(item, bbox);
+        bbox
     }
 
     /// The fill of a zone on a layer as other fills read it, or `None` where the zone has no fill list for the
@@ -219,7 +258,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
 
     let mut to_fill: Vec<FillKey> = Vec::new();
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
-    let mut state = FillState::default();
+    let mut state = FillState { prototype_zone_fill: rules.prototype_zone_fill, ..FillState::default() };
     for &z in zones {
         let zone = &mut board.zones[z as usize];
         if zone.is_rule_area || zone.total_vertices() <= 2 {
@@ -237,6 +276,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         let expr = expr_board(board, rules, &connectivity);
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
         state.worst_clearance = max_clearance_value(&engine, &expr);
+        state.biggest_clearance = biggest_clearance_value(&engine, &expr);
         let (valid, outline) = board_polygon_outlines(board, true);
         state.board_outline_valid = valid;
         state.board_outline = outline;
@@ -290,7 +330,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     remove_islands_outside_board(board, zones, &mut state);
     publish_fills(board, &state, &to_fill);
     reevaluate_flashing(board, board_cu);
-    FillReport { refill_converged }
+    FillReport { refill_converged, unported_knockouts: state.unported_knockouts.get() }
 }
 
 /// `ZONE::UnFill`.

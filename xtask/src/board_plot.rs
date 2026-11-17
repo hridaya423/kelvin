@@ -34,7 +34,28 @@ const CASES: &[Case] = &[
 
 const SOME_LAYERS: &str = "F.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Fab";
 
-const QA_BOARDS: &[&str] = &[];
+const QA_BOARDS: &[&str] = &[
+    "api_kitchen_sink.kicad_pcb",
+    "custom_pads.kicad_pcb",
+    "padstacks.kicad_pcb",
+    "issue10697.kicad_pcb",
+    "issue3812.kicad_pcb",
+    "issue4257.kicad_pcb",
+    "issue14130.kicad_pcb",
+    "issue18142.kicad_pcb",
+    "issue22536.kicad_pcb",
+    "time_calculations.kicad_pcb",
+    "issue16658/issue16658.kicad_pcb",
+    "issue19325/issue19325.kicad_pcb",
+    "issue23451/3Rs_bv.kicad_pcb",
+    "issue25021/backdrill.kicad_pcb",
+    "issue25089/odb_circles.kicad_pcb",
+    "variant_test/variant_test.kicad_pcb",
+    "ipc2581/dielectric-sublayer.kicad_pcb",
+    "ipc2581/filled-silk-circle.kicad_pcb",
+    "ipc2581/textbox-border.kicad_pcb",
+    "ipc2581/thirty-copper-layers.kicad_pcb",
+];
 
 fn boards() -> Vec<Board> {
     let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
@@ -44,7 +65,7 @@ fn boards() -> Vec<Board> {
         .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source })
         .collect();
     for relative in QA_BOARDS {
-        let key = format!("qa-{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
+        let key = format!("qa-pcbnew_{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
         boards.push(Board { key, source: root.join("qa/data/pcbnew").join(relative) });
     }
     boards

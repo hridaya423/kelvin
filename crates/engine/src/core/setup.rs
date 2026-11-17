@@ -3,6 +3,7 @@
 // and the checks of each), with the writers of pcbnew/board_design_settings.cpp and eeschema/erc/erc_settings.cpp.
 
 mod board_rules;
+mod component_classes;
 mod net_classes;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
 pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
+pub use component_classes::COMPONENT_CLASSES;
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -236,6 +238,7 @@ pub const PAGES: &[&str] = &[
     "tuning_patterns",
     "mask_paste",
     "board_formatting",
+    "component_classes",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -272,6 +275,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board: Option<&Board>) -> Optio
         "tuning_patterns" => board_rules::read_tuning(file),
         "mask_paste" => board_rules::read_mask_paste(file, board),
         "board_formatting" => board_rules::read_formatting(file, board),
+        "component_classes" => component_classes::read_component_classes(file),
         _ => return None,
     })
 }

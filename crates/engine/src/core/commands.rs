@@ -186,6 +186,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::TUNING_PATTERNS,
     super::setup::MASK_PASTE,
     super::setup::FORMATTING,
+    super::setup::COMPONENT_CLASSES,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

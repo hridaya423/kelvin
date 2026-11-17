@@ -959,6 +959,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),
     ("board-setup-formatting", |s| setup_page(s, Action::BoardSetup, "Formatting")),
+    ("board-setup-classes", crate::setup::scene_component_classes),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

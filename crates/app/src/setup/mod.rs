@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_board_setup.cpp, eeschema/dialogs/dialog_schematic_setup.cpp,
 // common/widgets/paged_dialog.cpp and pcbnew/dialogs/dialog_import_settings.cpp.
 
+mod component_classes;
 mod constraints;
 mod fields;
 mod formatting;
@@ -59,6 +60,7 @@ pub enum Body {
     Tuning(tuning::Draft),
     MaskPaste(mask_paste::Draft),
     Formatting(formatting::Draft),
+    ComponentClasses(component_classes::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -144,6 +146,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Teardrops", "teardrops", "Teardrop defaults", "teardrops.set"),
             ("Design Rules", "Length-tuning Patterns", "tuning_patterns", "Length-tuning pattern defaults", "tuning_patterns.set"),
             ("Design Rules", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
+            ("Design Rules", "Component Classes", "component_classes", "Component classes", "component_classes.set"),
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
         ],
         Kind::Schematic => vec![
@@ -165,6 +168,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "tuning_patterns" => Body::Tuning(tuning::Draft::load(value, units)),
         "mask_paste" => Body::MaskPaste(mask_paste::Draft::load(value, units)),
         "board_formatting" => Body::Formatting(formatting::Draft::load(value)),
+        "component_classes" => Body::ComponentClasses(component_classes::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -181,6 +185,7 @@ impl Body {
             Body::Tuning(d) => d.args(units),
             Body::MaskPaste(d) => d.args(units),
             Body::Formatting(d) => Ok(d.args()),
+            Body::ComponentClasses(d) => Ok(d.args()),
         }
     }
 }
@@ -286,6 +291,27 @@ pub fn scene_error(s: &mut State) {
     s.apply_setup();
 }
 
+/// The Component Classes page with two assignments, one of them with a footprint field condition.
+pub fn scene_component_classes(s: &mut State) {
+    s.open_setup(Kind::Board);
+    let Some(d) = s.setup.as_mut() else { return };
+    d.current = d.page_index("Component Classes");
+    let value = json!({
+        "sheet_component_classes": true,
+        "assignments": [
+            { "component_class": "Power", "match_all": false, "conditions": [
+                { "type": "REFERENCE", "primary": "U1,U2", "secondary": "" },
+                { "type": "SIDE", "primary": "Front", "secondary": "" },
+            ] },
+            { "component_class": "Analog", "match_all": true, "conditions": [
+                { "type": "FOOTPRINT_FIELD", "primary": "Domain", "secondary": "analog" },
+                { "type": "ROTATION", "primary": "90", "secondary": "" },
+            ] },
+        ],
+    });
+    d.pages[d.current].body = Body::ComponentClasses(component_classes::Draft::load(&value));
+}
+
 /// The import sheet of Board Setup with the board of the video demo typed in and two options chosen.
 pub fn scene_import(s: &mut State) {
     s.open_setup(Kind::Board);
@@ -389,6 +415,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Tuning(draft) => draft.view(s, k, d.units),
         Body::MaskPaste(draft) => draft.view(s, k, d.units),
         Body::Formatting(draft) => draft.view(s, k),
+        Body::ComponentClasses(draft) => draft.view(s, k, fault, layer),
     };
     col()
         .key(format!("setup-body-{}", d.current))

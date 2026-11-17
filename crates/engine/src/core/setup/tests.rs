@@ -199,6 +199,29 @@ fn mask_and_paste_change_the_board_setup_and_the_project_and_undo_restores_both(
     assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (board_before, before));
 }
 
+#[test]
+fn component_classes_name_repeated_conditions_and_refuse_a_rule_that_does_not_compile() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "classes") else { return };
+    let assignment = json!({
+        "component_class": "Power",
+        "match_all": false,
+        "conditions": [{ "type": "REFERENCE", "primary": "U1" }, { "type": "REFERENCE", "primary": "U2" }, { "type": "SIDE", "primary": "Front" }],
+    });
+    apply(&mut engine, "component_classes.set", json!({ "assignments": [assignment] }));
+    let written: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(
+        written["component_class_settings"]["assignments"],
+        json!([{
+            "component_class": "Power",
+            "conditions": { "REFERENCE": { "primary": "U1" }, "REFERENCE-1": { "primary": "U2" }, "SIDE": { "primary": "Front" } },
+            "conditions_operator": "ANY",
+        }])
+    );
+    let bad = json!({ "assignments": [{ "component_class": "X", "conditions": [{ "type": "CUSTOM", "primary": "A.Reference ==" }] }] });
+    let error = engine.apply_batch(&[Call { command: "component_classes.set".into(), args: bad }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `assignments[0]`: Error with conditions for component class assignment X");
+}
+
 /// Each page's own values written back through its command leave the project file byte-identical, except the leading
 /// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
 /// their map follows the rules of KiCad 10, and these files were written by older versions.
@@ -213,6 +236,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("tuning_patterns", "tuning_patterns.set"),
         ("mask_paste", "mask_paste.set"),
         ("board_formatting", "board_formatting.set"),
+        ("component_classes", "component_classes.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -232,6 +256,9 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         lead(&mut sizes["track_widths"], json!(0.0));
         lead(&mut sizes["via_dimensions"], json!({ "diameter": 0.0, "drill": 0.0 }));
         lead(&mut sizes["diff_pair_dimensions"], json!({ "gap": 0.0, "via_gap": 0.0, "width": 0.0 }));
+        if expected.get("component_class_settings").is_none() {
+            expected["component_class_settings"] = json!({ "assignments": [], "meta": { "version": 0 }, "sheet_component_classes": { "enabled": false } });
+        }
         if expected == serde_json::from_str::<Value>(&before).unwrap() {
             let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
             assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));

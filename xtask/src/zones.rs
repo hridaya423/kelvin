@@ -211,20 +211,34 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let (mut equal, mut different, mut layers, mut islands) = (0, 0, 0, 0);
         let mut worst = LayerDiff::default();
         let mut xor_area = 0.0;
-        for (a, b) in ours.zones.iter().zip(&theirs.zones) {
+        let mut details = Vec::new();
+        for (index, (a, b)) in ours.zones.iter().zip(&theirs.zones).enumerate() {
             let mut same = a.is_filled == b.is_filled;
             let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
             for layer in fill_layers {
                 let island_list = |zone: &Zone| zone.fills.get(&layer).map(|f| f.islands.clone()).unwrap_or_default();
+                let place = format!("  zone {index} '{}' net {} {}", a.name, a.net, layer.name());
                 if let Some(diff) = compare_layer(a, b, layer) {
                     same = false;
                     layers += 1;
                     xor_area += diff.xor_area;
                     worst.max_distance = worst.max_distance.max(diff.max_distance);
+                    let outlines = |zone: &Zone| zone.fills.get(&layer).map_or(0, |f| f.outlines.len());
+                    details.push(format!(
+                        "{place}: xor {:.6} mm2, max vertex distance {:.0} nm, outlines {} KiCad {}",
+                        diff.xor_area / 1e12,
+                        diff.max_distance,
+                        outlines(a),
+                        outlines(b)
+                    ));
                 } else if island_list(a) != island_list(b) {
                     same = false;
                     islands += 1;
+                    details.push(format!("{place}: islands {:?} KiCad {:?}", island_list(a), island_list(b)));
                 }
+            }
+            if a.is_filled != b.is_filled {
+                details.push(format!("  zone {index} '{}': is_filled {} KiCad {}", a.name, a.is_filled, b.is_filled));
             }
             if same {
                 equal += 1;
@@ -249,6 +263,9 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                 xor_area / 1e12,
                 worst.max_distance
             );
+            if rest.first().is_some() {
+                details.iter().for_each(|line| println!("{line}"));
+            }
         }
     }
     println!(

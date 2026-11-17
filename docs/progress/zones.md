@@ -1,6 +1,6 @@
 # Stream zones
 
-Branch: `t3/implement-zone-fill`. Build dir: `CARGO_TARGET_DIR=D:/kelvin/target-connectivity` (the orchestrator's block replaces the brief's directory). Add `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` to every cargo command. Build `-p kelvin-engine -p xtask` (xtask pulls in `kelvin-cli`).
+Branch: `t3/implement-zone-fill`. Build dir: `CARGO_TARGET_DIR=C:/kelvin-build/target-zones` (the orchestrator's order of 2026-11-17 19:08 replaces `D:/kelvin/target-connectivity`; gate binaries run from there too). Add `-j 4` and `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` to every cargo command. Build `-p kelvin-engine -p xtask` (xtask pulls in `kelvin-cli`).
 
 Brief: `docs/briefs/zones.md`.
 

@@ -10,6 +10,7 @@ mod inspector;
 mod keymap;
 mod layers_panel;
 pub mod model;
+mod nets;
 mod open;
 mod palette;
 mod props;
@@ -436,7 +437,7 @@ impl State {
             Action::ZoomIn | Action::ZoomOut => {
                 let canvas = &mut self.canvases[view];
                 let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
-                canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::TRAVEL);
+                canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
             }
             Action::ToggleUnits => {
                 self.doc.cursor.units = match self.doc.cursor.units {

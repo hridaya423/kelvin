@@ -3,7 +3,6 @@ use rune::{Anim, Curve, Easing, Spring, SpringPair, Transition};
 pub const FAST: Spring = Spring::new(0.08, 0.0);
 pub const MODERATE: Spring = Spring::new(0.16, 0.0);
 pub const SLOW: Spring = Spring::new(0.24, 0.12);
-pub const TRAVEL: Spring = Spring::new(0.32, 0.0);
 
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;

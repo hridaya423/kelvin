@@ -175,7 +175,7 @@ impl State {
         let canvas = &mut self.canvases[index];
         if animate && canvas.viewport()[0] > 0.0 {
             let target = canvas.framing(lo, hi, FIT_MARGIN);
-            canvas.fly_to(target, motion::TRAVEL);
+            canvas.fly_to(target, motion::SLOW);
         } else {
             canvas.fit(lo, hi);
         }

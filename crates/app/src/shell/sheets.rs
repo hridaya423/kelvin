@@ -11,6 +11,8 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene};
 use kelvin_render::{Emphasis, Scene};
 
+use super::nets::{NetInputs, SheetNets, sheet_nets};
+
 const FIT_PIXELS: f64 = 1400.0;
 
 /// One sheet of the hierarchy as the navigator lists it.
@@ -33,6 +35,7 @@ pub struct Sheets {
     pub items: Vec<ItemHandles>,
     pub page_size: V2,
     owner: HashMap<u32, usize>,
+    nets: Vec<SheetNets>,
 }
 
 impl Sheets {
@@ -40,7 +43,7 @@ impl Sheets {
         let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
         let drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref()))
             .unwrap_or_else(|_| DrawingSheet::default_sheet());
-        let entries = (0..schematic.hierarchy.len())
+        let entries: Vec<SheetEntry> = (0..schematic.hierarchy.len())
             .map(|index| {
                 let context = SheetContext::new(schematic, index, &settings.text_vars);
                 SheetEntry {
@@ -51,7 +54,27 @@ impl Sheets {
                 }
             })
             .collect();
-        Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new() }
+        let net_settings = project.map(|p| p.file.net_settings()).unwrap_or_default();
+        let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.file.bus_aliases().into_iter().collect()).unwrap_or_default();
+        for screen in &schematic.screens {
+            aliases.extend(screen.screen.bus_aliases.iter().map(|alias| (alias.name.clone(), alias.members.clone())));
+        }
+        let top_names = schematic
+            .top_levels
+            .iter()
+            .map(|top| schematic.hierarchy.iter().position(|h| h.path.0 == [top.uuid]).map_or_else(|| "Root".to_owned(), |i| entries[i].name.clone()))
+            .collect();
+        let nets = sheet_nets(
+            schematic,
+            NetInputs {
+                settings: &net_settings,
+                aliases,
+                text_vars: settings.text_vars.iter().cloned().collect(),
+                top_names,
+                default: &Connectivity::defaults(&settings).default_net,
+            },
+        );
+        Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new(), nets }
     }
 
     /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
@@ -71,7 +94,12 @@ impl Sheets {
         let mut render = SchRenderSettings::editor(&self.settings);
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
-        build_sheet_scene(&context, &render, &self.settings, &Connectivity::defaults(&self.settings))
+        let mut connectivity = Connectivity::defaults(&self.settings);
+        if let Some(nets) = self.nets.get(self.current) {
+            connectivity.nets = nets.styles.clone();
+            connectivity.on_bus = nets.on_bus.clone();
+        }
+        build_sheet_scene(&context, &render, &self.settings, &connectivity)
     }
 
     /// The item under `at`: the smallest one whose primitives pass within `slop`, else the smallest whose box holds

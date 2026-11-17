@@ -214,10 +214,10 @@ impl Engine {
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
             let files: Vec<(PathBuf, Kiid)> =
                 sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
-            let schematic = match (files.is_empty(), extension.as_str()) {
-                (true, _) => None,
-                (false, "kicad_sch") => Some(sch::load_top_level_sheets(&files, &project.name).map_err(OpenError::Schematic)?),
-                (false, _) => sch::load_top_level_sheets(&files, &project.name).map_err(|error| load_errors.push(error.to_string())).ok(),
+            let schematic = match (files.first(), extension.as_str()) {
+                (None, _) => None,
+                (Some((root, _)), "kicad_sch") => Some(load_fixed(root).map_err(OpenError::Schematic)?),
+                (Some((root, _)), _) => load_fixed(root).map_err(|error| load_errors.push(error.to_string())).ok(),
             };
             let board = match project.board_file.clone().map(load_board) {
                 Some(Ok(board)) => Some(board),
@@ -232,7 +232,7 @@ impl Engine {
         } else if !path.is_file() {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         } else if extension == "kicad_sch" {
-            (None, Some(sch::load_schematic(&path, "").map_err(OpenError::Schematic)?), None)
+            (None, Some(load_fixed(&path).map_err(OpenError::Schematic)?), None)
         } else if extension == "kicad_pcb" {
             (None, None, Some(load_board(path)?))
         } else {
@@ -366,6 +366,12 @@ impl Engine {
         self.revision += 1;
         self.modified.extend(pickers.iter().map(Picker::doc));
     }
+}
+
+/// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet
+/// instances, legacy power symbols, page numbers).
+fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
+    sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
 }
 
 /// Reads a board file. Bytes that are not UTF-8 become U+FFFD.

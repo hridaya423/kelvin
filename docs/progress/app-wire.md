@@ -4,25 +4,36 @@ Branch `t3/kelvin-app-wire`. Build directory `D:/kelvin/target-shell`. Every car
 
 Brief: `docs/briefs/app-wire.md`. The board scene builder (`pcb-scene`) is not on `dev` yet, so the work runs in this order: open, schematic view, panels on engine data, palette and keys, then the board canvas after the orchestrator reports the pcb-scene merge.
 
+`dev` was merged on 2026-11-17 (properties, plotters, router tuning, fab exporters).
+
 ## Plan and state
 
 | Step | State |
 | --- | --- |
-| 1. Open off the UI thread, shell at once, canvas fades in | written, not built yet |
-| 2. Canvas in the shell; delete the mock and the placeholders | written: `shell/board.rs`, `shell/sheet.rs`, `shell/mock.rs`, `shell/placeholder/` deleted |
+| 1. Open off the UI thread, shell at once, canvas fades in | built; first numbers below; release numbers to do |
+| 2. Canvas in the shell; delete the mock and the placeholders | built: `shell/board.rs`, `shell/sheet.rs`, `shell/mock.rs`, `shell/placeholder/` deleted |
 | 3. Layers panel on the board layer table and `.kicad_prl` | panel reads the `layers` query; scene part waits for pcb-scene |
-| 4. Palette and keys from `COMMANDS` and `engine::action` | written (`shell/keymap.rs`) |
-| 5. Selection, hover, inspector | schematic click and box select written; net hover waits for pcb-scene |
-| 6. Search: nets, parts, violations; travel | parts with travel written; nets wait for the board canvas |
-| 7. Schematic view, hierarchy navigation, cross-probe | written (`shell/sheets.rs`, `shell/hierarchy.rs`) |
+| 4. Palette and keys from `COMMANDS` and `engine::action` | built (`shell/keymap.rs`) |
+| 5. Selection, hover, inspector | schematic click and box select built; inspector on `kelvin_engine::properties` (`shell/props.rs`); net hover waits for pcb-scene |
+| 6. Search: nets, parts, violations; travel | parts with travel built; nets wait for the board canvas |
+| 7. Schematic view, hierarchy navigation, cross-probe | built (`shell/sheets.rs`, `shell/hierarchy.rs`) |
 | 8. Checks panel | empty state until erc or drc is merged |
-| 9. History: author and label, history query, scrubber | engine part written; scrubber to do |
-| 10. `kelvin mcp --attach`, proposals with a ghost | to do |
-| 11. Status strip | written: live cursor, grid, zoom |
+| 9. History: author and label, history query, scrubber | built (`shell/history.rs`) |
+| 10. `kelvin mcp --attach`, proposals with a ghost | built (`shell/attach.rs`, `cli/src/session.rs`); end-to-end check to do |
+| 11. Status strip | built: live cursor, grid, zoom |
+
+## Measurements
+
+Debug build, Intel UHD 770 (wgpu picked the low-power adapter), headless `--snap`, `demos/royalblue54L_feather`:
+
+- engine open 189 ms, first sheet scene 134 ms, first full frame 945 ms after process start (first frame 540 ms of that, canvas encode 445 ms).
+
+Release numbers on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`) are to do.
 
 ## Engine and render additions
 
 - `core::Author`, `core::Transaction`, `Engine::apply(Transaction)`; `apply_batch` is a human transaction labelled with the command titles. Each undo entry keeps its label and author.
+- `Engine::preview_batch_with(calls, look)` runs a closure on the proposed design; `preview_batch` uses it. `core::describe(calls)` is public.
 - Queries in `QUERIES`: `nets`, `components`, `layers`, `history` (`core/listing.rs`). The `item` query also returns `label`, `x` and `y`.
 - `Scene::hit_test` and `Scene::bounds` (`render/src/hit.rs`): exact tests on the primitives of visible layers.
 - `Scene::add_layer` marks the layer's images dirty, so a renderer that draws a new scene drops the images of the old one.
@@ -35,10 +46,17 @@ Brief: `docs/briefs/app-wire.md`. The board scene builder (`pcb-scene`) is not o
 - Selection shows as scene emphasis (bright selected items, dim rest), not as KiCad's selection shadows, so a selection change does not rebuild the scene. The sheet scene sizes KiCad's selection shadows for a page that fills a 1400-pixel canvas.
 - Cross-probe: a symbol and the footprint whose `path` equals the symbol's sheet path without the top-level sheet, then the symbol uuid, are one component; selecting one selects both.
 - Delete runs `item.delete` on the selected items that the current view shows, as KiCad deletes only the symbol in the schematic editor.
-- The inspector shows the engine's facts for the selection (kind, reference, value, position, document, footprint) and says that it is read-only until the `properties` stream merges.
+- The inspector follows `PROPERTIES_PANEL::rebuildProperties` for a design editor: the properties common to every selected item's class, without those hidden from the properties manager or from design editors, grouped in the group display order of the first class, with an empty group named "Basic Properties". Values use the text of KiCad's property-grid classes (`StringFromValue` for distances and areas in the user's units, `%g°` for angles, `%g` for ratios, enum labels, `rgb(...)` for colours). Items with different values show "Mixed"; a property whose getter is not ported shows "Unavailable". The item lookup for a schematic sheet mirrors `properties::walk::walk_screen`'s context, because the walk needs a mutable screen and the engine is borrowed read-only.
 - The tool strip is gone until `app-tools` gives the tools handlers. Commands without a handler are not in the keymap: route, place, move, rotate, flip, lock, property edit, run checks, next and previous violation, high contrast, net highlight.
 - Grids are KiCad's default grid lists (`default_grid_size_list`) with KiCad's default index: 50 mil in the schematic, 0.25 mm on the board.
+- Attach: the app listens on 127.0.0.1, port `KELVIN_ATTACH_PORT` or 47913, one JSON line per call. `kelvin mcp --attach [port]` serves the engine's MCP tools over stdio and forwards each call. Queries, `preview_batch`, undo, redo and save answer at once; an edit becomes the one pending proposal, shows as a ghost (the proposed sheet with its changed items bright and the rest dim), and the call returns when the user accepts (the engine applies it as the agent's transaction) or rejects it. Selection is off while a proposal waits.
+
+## Snapshots
+
+Under `D:/kelvin/snaps/app-wire/`:
+
+- `feather-default-1x.png`: royalblue54L_feather root sheet, Sheets panel, search, status strip.
 
 ## Remains
 
-See the plan table.
+See the plan table. Also: the `render` tool in `crates/cli`; sch connectivity (`nets`, `on_bus`, `intersheet_refs`) from `engine::sch::connectivity`; the three QA root-page checks; strips; board work after pcb-scene; gates; parity rows.

@@ -9,6 +9,7 @@ mod pcb_select;
 mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
+mod pcb_dimension;
 mod pcb_via;
 mod pcb_draw;
 mod pcb_text;

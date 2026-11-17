@@ -44,16 +44,16 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
 };
 
 /// The text defaults of one layer class: size, thickness, italic, keep upright.
-struct TextDefaults {
-    size: V2,
-    thickness: i32,
-    italic: bool,
-    upright: bool,
+pub(super) struct TextDefaults {
+    pub(super) size: V2,
+    pub(super) thickness: i32,
+    pub(super) italic: bool,
+    pub(super) upright: bool,
 }
 
 /// The `defaults` text parameters of the layer's class (`GetLayerClass`), read as `PARAM_SCALED` and `PARAM<bool>`
 /// read them. Edge and courtyard layers have no parameters and keep the values of the settings constructor.
-fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> TextDefaults {
+pub(super) fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> TextDefaults {
     let class = if layer == F_SILKS || layer == B_SILKS {
         Some(("silk", 1.0, 0.1))
     } else if layer.is_copper() {
@@ -93,7 +93,7 @@ fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> TextDefaults {
 }
 
 /// `BOARD::IsBackLayer`.
-fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {
+pub(super) fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {
     layer.is_back() || board.layer_type(layer) == LayerType::Back
 }
 

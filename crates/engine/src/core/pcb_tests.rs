@@ -664,3 +664,33 @@ fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn dimension_commands_take_the_board_defaults() {
+    let mut engine = board("dimension", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    let last_dimension = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Dimension(dimension) => dimension.clone(),
+        other => panic!("not a dimension: {other:?}"),
+    };
+    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) })).unwrap();
+    let aligned = last_dimension(&engine);
+    assert!(matches!(aligned.kind, crate::pcb::dimension::DimensionKind::Aligned { height, .. } if height == mm(2)));
+    assert!(aligned.text.base.text.contains("10"), "{}", aligned.text.base.text);
+    assert_eq!((aligned.line_thickness, aligned.text.base.size.x, aligned.precision, aligned.suppress_zeroes), (100_000, 1_000_000, 4, true));
+    place(&mut engine, "board.add_dimension_orthogonal", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(3), mm(4)], "height": mm(1), "vertical": true })).unwrap();
+    assert!(last_dimension(&engine).text.base.text.contains('4'), "{}", last_dimension(&engine).text.base.text);
+    place(&mut engine, "board.add_dimension_center", json!({ "layer": "Cmts.User", "center": [0, 0], "end": [mm(5), mm(1)] })).unwrap();
+    assert_eq!(last_dimension(&engine).end, V2::new(mm(5), 0));
+    place(&mut engine, "board.add_dimension_radial", json!({ "layer": "Cmts.User", "center": [0, 0], "end": [mm(3), 0] })).unwrap();
+    let radial = last_dimension(&engine);
+    assert_eq!(radial.text.base.pos, V2::new(3_000_000 + 3_810_000 + 12_700_000, 0));
+    assert!(radial.text.base.text.starts_with("R "), "{}", radial.text.base.text);
+    assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [0, 0], "height": 0 })).is_err());
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

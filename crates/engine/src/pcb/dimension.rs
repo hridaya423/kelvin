@@ -134,7 +134,7 @@ impl Dimension {
     }
 
     /// `SetUnitsMode`. Automatic units take the board's user units, which are millimetres outside the editor.
-    fn set_units_mode(&mut self, mode: i32) {
+    pub(crate) fn set_units_mode(&mut self, mode: i32) {
         match mode {
             0 => (self.auto_units, self.units) = (false, DimUnits::Inch),
             1 => (self.auto_units, self.units) = (false, DimUnits::Mils),

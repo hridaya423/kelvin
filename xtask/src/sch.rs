@@ -199,7 +199,7 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &m
     }
 }
 
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn project_candidates(path: &Path) -> Vec<PathBuf> {
 }
 
 /// `SCH_EDIT_FRAME::OpenProjectFiles`: every top-level sheet that the project file lists, with the identifier it gives.
-fn editor_project(pro: &Path) -> Option<sch::Schematic> {
+pub(crate) fn editor_project(pro: &Path) -> Option<sch::Schematic> {
     let dir = pro.parent()?;
     let name = stem(pro);
     let sheets = sch::project_top_level_sheets(&fs::read_to_string(pro).ok()?, dir, &name);

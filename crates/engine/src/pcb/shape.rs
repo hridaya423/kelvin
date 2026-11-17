@@ -188,6 +188,8 @@ pub struct EdaShape {
     pub poly: PolySet,
     pub stroke: Stroke,
     pub fill: FillType,
+    pub fill_color: StrokeColor,
+    pub proxy_item: bool,
 }
 
 impl EdaShape {
@@ -204,6 +206,8 @@ impl EdaShape {
             poly: PolySet::new(),
             stroke: Stroke::new(mm_to_iu(DEFAULT_LINE_WIDTH_MM), LineStyle::Default),
             fill: FillType::NoFill,
+            fill_color: StrokeColor::default(),
+            proxy_item: false,
         }
     }
 

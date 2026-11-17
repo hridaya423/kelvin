@@ -18,7 +18,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 
 - Drive C is almost full. Write nothing large under `C:`. Builds, references, and oracle output go under `D:/kelvin`.
 - KiCad 10.0.8 source: `D:/kelvin/ref/kicad`. Rune source at the pinned rev: `D:/kelvin/ref/rune`.
-- `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe` (also in env var `KICAD_CLI`).
+- `kicad-cli`: `D:/KiCad/bin/kicad-cli.exe`. The env var `KICAD_CLI` is not set on this machine. The engine finds KiCad's stock libraries through it: set `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe` on every command that runs the engine, the app, or a gate.
 - The KiCad install is partial: the installer was stopped while it extracted 3D models. Programs, symbols, footprints, and templates are complete. The 3D model folders after `Transformer_THT` are missing, and Windows has no uninstall entry. The installer is at `D:/kelvin/dl/kicad-10.0.8-x86_64.exe`. Re-run it (`/S /D=D:\KiCad`) only when no stream uses `kicad-cli`, and before any work that needs 3D models.
 - Set `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp` on every command that writes temporary files (cargo, `kicad-cli`, tests). Give a headless browser a profile directory under `D:/kelvin/tmp` and delete it after the run. The page file has taken the free space of drive C.
 - Memory is the tight resource. The page file is on drive C and cannot grow. Add `-j 4` to every cargo command. Run one cargo or `kicad-cli` process at a time per stream. A stream whose process dies with exit code 3221226505 ran out of commit memory; its worktree is intact.

@@ -172,7 +172,7 @@ pub fn move_item(item: &mut BoardItem, delta: V2) {
 }
 
 /// `FOOTPRINT::Move`, which is `SetPosition` of the moved position.
-fn move_footprint(footprint: &mut Footprint, delta: V2) {
+pub(crate) fn move_footprint(footprint: &mut Footprint, delta: V2) {
     if delta == V2::ZERO {
         return;
     }
@@ -196,7 +196,7 @@ fn move_footprint(footprint: &mut Footprint, delta: V2) {
 
 /// `Move` of the graphic kinds. A reference image's `SetPosition` refuses a position whose bitmap box leaves the
 /// integer range; the model holds no bitmap size, so that check is not ported.
-fn move_drawing(drawing: &mut Drawing, delta: V2) {
+pub(crate) fn move_drawing(drawing: &mut Drawing, delta: V2) {
     match drawing {
         Drawing::Shape(shape) => shape.base.move_by(delta),
         Drawing::Text(text) => offset(&mut text.base, delta),
@@ -218,12 +218,12 @@ fn move_drawing(drawing: &mut Drawing, delta: V2) {
     }
 }
 
-fn move_text_box(text_box: &mut TextBox, delta: V2) {
+pub(crate) fn move_text_box(text_box: &mut TextBox, delta: V2) {
     text_box.shape.move_by(delta);
     offset(&mut text_box.text, delta);
 }
 
-fn move_zone(zone: &mut Zone, delta: V2) {
+pub(crate) fn move_zone(zone: &mut Zone, delta: V2) {
     for chain in &mut zone.outline {
         chain.translate(delta);
     }

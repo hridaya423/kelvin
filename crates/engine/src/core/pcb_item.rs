@@ -271,7 +271,7 @@ pub fn position(item: BoardRef) -> Option<V2> {
 }
 
 /// `EDA_SHAPE::getPosition`.
-fn shape_position(shape: &EdaShape) -> Option<V2> {
+pub(super) fn shape_position(shape: &EdaShape) -> Option<V2> {
     match shape.shape {
         ShapeType::Arc => Some(shape.arc_center),
         ShapeType::Poly => shape.poly.iter().flatten().find_map(|chain| chain.points.first().copied()),

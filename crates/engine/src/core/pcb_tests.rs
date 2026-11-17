@@ -412,3 +412,67 @@ fn place_footprint_from_library() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+fn filled_zone(net: &str, layer: &str, x: i32, uuid: &str) -> String {
+    let pts = format!("(pts (xy {x} 20) (xy {} 20) (xy {} 30) (xy {x} 30))", x + 10, x + 10);
+    format!(
+        "(zone (net \"{net}\") (layer \"{layer}\") (uuid \"{uuid}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) \
+         (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon {pts}) \
+         (filled_polygon (layer \"{layer}\") {pts}))"
+    )
+}
+
+fn the_vias(engine: &Engine) -> Vec<crate::pcb::track::Via> {
+    let vias = engine.design().pcb().tracks.iter().filter_map(|track| match track {
+        BoardTrack::Via(via) => Some(via.clone()),
+        BoardTrack::Track(_) => None,
+    });
+    vias.collect()
+}
+
+#[test]
+fn add_via_takes_nets_and_splits_tracks() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let zones = [
+        filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050"),
+        filled_zone("N4", "B.Cu", 25, "cccccccc-0000-4000-8000-000000000051"),
+    ];
+    let mut engine = board("via", &format!("{}\n{}\n{}\n{}", footprint(&pad), track(), zones[0], zones[1]));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i64| value * 1_000_000;
+    let mut place = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.add_via", args)]);
+    let last = |engine: &Engine| {
+        let via = the_vias(engine).pop().unwrap();
+        (engine.design().pcb().net_name(via.net).to_string(), via.is_free)
+    };
+    place(&mut engine, json!({ "at": [mm(5), 0] })).unwrap();
+    let pcb = engine.design().pcb();
+    let segments: Vec<(V2, V2)> = pcb.tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(track) => Some((track.start, track.end)),
+        BoardTrack::Via(_) => None,
+    }).collect();
+    assert_eq!(segments, [(V2::new(0, 0), V2::new(5_000_000, 0)), (V2::new(5_000_000, 0), V2::new(10_000_000, 0))]);
+    let via = the_vias(&engine).pop().unwrap();
+    assert_eq!((via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (600_000, 300_000));
+    assert_eq!(last(&engine), ("N1".to_string(), false));
+    place(&mut engine, json!({ "at": [mm(10), 0] })).unwrap();
+    assert_eq!(engine.design().pcb().tracks.len(), 4);
+    place(&mut engine, json!({ "at": [mm(9), mm(10)] })).unwrap();
+    assert_eq!(last(&engine), ("N2".to_string(), false));
+    place(&mut engine, json!({ "at": [mm(22), mm(25)] })).unwrap();
+    assert_eq!(last(&engine), ("N3".to_string(), true));
+    assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)] })).is_err());
+    assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N1" })).is_err());
+    place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N4" })).unwrap();
+    assert_eq!(last(&engine), ("N4".to_string(), true));
+    assert!(place(&mut engine, json!({ "at": [mm(50), mm(50)], "net": "N4" })).is_err());
+    place(&mut engine, json!({ "at": [mm(50), mm(50)], "diameter": 800_000, "drill": 400_000 })).unwrap();
+    let via = the_vias(&engine).pop().unwrap();
+    assert_eq!((via.net, via.is_free, via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (0, false, 800_000, 400_000));
+    assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
+    assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 400_000, "drill": 400_000 })).is_err());
+    for _ in 0..6 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

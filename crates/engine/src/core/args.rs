@@ -125,8 +125,13 @@ impl Args {
     }
 
     pub fn int(&self, name: &str) -> i64 {
+        self.opt_int(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    }
+
+    pub fn opt_int(&self, name: &str) -> Option<i64> {
         match self.get(name) {
-            Some(ArgValue::Integer(value)) => *value,
+            Some(ArgValue::Integer(value)) => Some(*value),
+            None => None,
             other => panic!("argument `{name}` is {other:?}, not an integer"),
         }
     }

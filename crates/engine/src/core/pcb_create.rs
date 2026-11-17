@@ -70,7 +70,7 @@ fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError
     found.ok_or_else(|| CommandError::argument("footprint", format!("no footprint library holds {:?}", id.format())))
 }
 
-fn coordinate(value: i64) -> Result<i32, CommandError> {
+pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("at", format!("{value} is outside the board's coordinate range")))
 }
 

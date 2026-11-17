@@ -181,7 +181,8 @@ pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
 }
 
 impl Via {
-    fn new() -> Via {
+    /// `PCB_VIA( aParent )`.
+    pub fn new() -> Via {
         let mut padstack = Padstack::new();
         padstack.drill.size = V2 { x: UNDEFINED_DRILL_DIAMETER, y: UNDEFINED_DRILL_DIAMETER };
         padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;

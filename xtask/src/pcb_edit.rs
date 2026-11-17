@@ -51,6 +51,7 @@ const BOARDS: [&str; 30] = [
 struct Tally {
     sequences: usize,
     equal: usize,
+    reload_order: usize,
     different: Vec<String>,
     unconnected_equal: usize,
     unconnected_different: Vec<String>,
@@ -78,10 +79,30 @@ fn first_line_difference(want: &str, got: &str) -> Option<String> {
     Some(format!("line {}: kicad {} kelvin {}", line + 1, shown(&want), shown(&got)))
 }
 
+/// What `kicad-cli pcb upgrade --force` wrote for a saved board.
+enum Resaved {
+    Same,
+    /// KiCad's re-save differs from the saved file only in line order, and equals what the port's own reader and
+    /// writer make of the saved file: KiCad numbers nets in the order they first appear in the file and writes tracks
+    /// sorted by net code, so a reload after a delete can reorder tracks.
+    ReloadOrder,
+    Different(String),
+}
+
+fn sorted_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    lines.sort_unstable();
+    lines
+}
+
+fn reload_order(saved: &str, theirs: &str) -> bool {
+    sorted_lines(saved) == sorted_lines(theirs)
+        && kelvin_engine::pcb::parse_board(saved).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs)
+}
+
 /// Writes the engine's board over `board`; with `drc`, the differences between the engine's unconnected edges and the
-/// `unconnected_items` of `kicad-cli pcb drc` on that file; then the first line where `kicad-cli pcb upgrade --force`
-/// writes the file differently.
-fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<String>, String>>, Result<Option<String>, String>) {
+/// `unconnected_items` of `kicad-cli pcb drc` on that file; then how `kicad-cli pcb upgrade --force` writes the file.
+fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<String>, String>>, Result<Resaved, String>) {
     let text = engine.design().render(DocId::Board);
     if let Err(e) = fs::write(board, &text) {
         return (None, Err(e.to_string()));
@@ -104,12 +125,14 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<Vec<S
     command.args(["pcb", "upgrade", "--force"]).arg(board);
     let upgraded = run_with_timeout(command).map_err(|e| format!("kicad-cli pcb upgrade: {e}")).and_then(|()| read(board)).map(|theirs| {
         let known: HashSet<&str> = uuids(&text).collect();
-        let difference = first_line_difference(&mask_new_uuids(&theirs, &known), &text);
-        if difference.is_some() {
-            let _ = fs::write(board.with_extension("kicad"), &theirs);
-            let _ = fs::write(board.with_extension("kelvin"), &text);
+        let theirs = mask_new_uuids(&theirs, &known);
+        let Some(difference) = first_line_difference(&theirs, &text) else { return Resaved::Same };
+        if reload_order(&text, &theirs) {
+            return Resaved::ReloadOrder;
         }
-        difference
+        let _ = fs::write(board.with_extension("kicad"), &theirs);
+        let _ = fs::write(board.with_extension("kelvin"), &text);
+        Resaved::Different(difference)
     });
     (unconnected, upgraded)
 }
@@ -154,7 +177,7 @@ fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String 
         if engine.apply_batch(calls).is_err() {
             return format!("step {} no longer applies: {calls:?}", step + 1);
         }
-        if let (_, Ok(Some(line))) = check_saved(engine, board, false) {
+        if let (_, Ok(Resaved::Different(line))) = check_saved(engine, board, false) {
             return format!("step {}: {calls:?}: {line}", step + 1);
         }
     }
@@ -185,9 +208,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let started = Instant::now();
     for (index, relative) in BOARDS.iter().enumerate() {
         let source = ref_root.join(relative);
-        if !matches!(check(&source, Path::new(relative), &upgrade_root), Outcome::Identical) {
-            tally.errors.push(format!("{relative}: not identical in pcb-roundtrip"));
-            continue;
+        match check(&source, Path::new(relative), &upgrade_root) {
+            Outcome::Identical | Outcome::Resaved => {}
+            Outcome::Different(reason) | Outcome::Rejected(reason) | Outcome::Error(reason) => {
+                tally.errors.push(format!("{relative}: pcb-roundtrip fails: {reason}"));
+                continue;
+            }
         }
         let dir = work_root.join(format!("{index:02}"));
         let _ = fs::remove_dir_all(&dir);
@@ -225,8 +251,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
                 None => {}
             }
             match upgraded {
-                Ok(None) => tally.equal += 1,
-                Ok(Some(_)) => {
+                Ok(Resaved::Same) => tally.equal += 1,
+                Ok(Resaved::ReloadOrder) => tally.reload_order += 1,
+                Ok(Resaved::Different(_)) => {
                     let cause = culprit(&mut engine, &board, &sequence);
                     tally.different.push(format!("{name}: {cause}"));
                 }
@@ -241,9 +268,10 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         println!("{relative}: {} sequences so far, {:.0} s", tally.sequences, started.elapsed().as_secs_f64());
     }
     println!(
-        "pcb-edit-oracle: sequences {}, files equal {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
+        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
         tally.sequences,
         tally.equal,
+        tally.reload_order,
         tally.different.len(),
         tally.unconnected_equal,
         tally.unconnected_different.len(),

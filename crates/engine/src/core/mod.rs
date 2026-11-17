@@ -9,6 +9,7 @@ mod pcb_select;
 mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
+mod pcb_via;
 pub mod pcb_item;
 pub mod pcb_transform;
 pub mod queries;
@@ -321,7 +322,7 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
-        let mut commit = Commit::new(&mut self.design);
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
                 Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),

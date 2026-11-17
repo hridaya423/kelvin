@@ -108,7 +108,6 @@ impl Sheets {
         box_of(scene, &self.items[item].handles)
     }
 
-    /// The box of the given items on this sheet.
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
         (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(join)
     }
@@ -180,7 +179,6 @@ impl Sheets {
     }
 }
 
-/// The box around the primitives of `handles`.
 pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) -> Option<(V2, V2)> {
     handles.into_iter().filter_map(|&h| scene.bounds(h)).reduce(join)
 }

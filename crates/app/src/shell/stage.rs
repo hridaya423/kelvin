@@ -122,7 +122,6 @@ impl State {
         }
     }
 
-    /// The selected items that the current view shows.
     pub fn shown_selection(&self) -> Vec<Kiid> {
         match (self.ui.view, &self.sheets) {
             (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),

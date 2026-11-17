@@ -61,9 +61,22 @@ Release numbers on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`) are to do.
 
 ## Snapshots
 
-Under `D:/kelvin/snaps/app-wire/`:
+Under `D:/kelvin/snaps/app-wire/`, each at 1x and 2x (`feather-<scene>-1x.png`, `feather-<scene>-2x.png`), `demos/royalblue54L_feather`, 1440 by 900 points, taken at 0.5 s by `D:/kelvin/app-wire/snap.sh`:
 
-- `feather-default-1x.png`: royalblue54L_feather root sheet, Sheets panel, search, status strip.
+| Scene | Shows |
+| --- | --- |
+| `default` | root sheet at fit (101 %), Sheets panel, search, status strip with grid, zoom and page |
+| `selection` | H4 selected by travel: cross-probe zoom (502 %), H4 bright and the rest dim, the inspector with Basic Properties, Fields and Attributes from `kelvin_engine::properties`; unported getters show "Unavailable" |
+| `proposal` | an agent's `item.move` waits: the view travels to the ghost, the proposal card with Reject and Accept, the agent presence pill |
+| `palette` | part search `r1`: parts with value and page, matched letters bright |
+| `palette-empty` | suggested commands with their keys |
+| `palette-commands` | `>sheet`: sheet commands under KiCad's names with KiCad's keys |
+| `kicad-keys` | the KiCad key preset: `>zoom` shows Home, F1, F2 |
+| `kicad-colors`, `kicad-classic` | the schematic in KiCad's two built-in colour themes; the shell keeps its colours |
+| `collapsed` | the Sheets panel as a pill |
+| `bare` | all panels hidden |
+| `board` | board view before pcb-scene: the Layers panel from the `layers` query, Checks empty state, the notice, status strip without zoom and cursor |
+| `technical` | the Layers panel with the technical layers open: the list scrolls above the status strip |
 
 ## Parity rows
 

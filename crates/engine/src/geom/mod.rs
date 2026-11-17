@@ -21,6 +21,7 @@ pub mod mmh3_hash;
 pub mod nearest;
 pub mod oval;
 pub mod point_types;
+pub mod poly_containment_index;
 pub mod polygon_triangulation;
 pub mod roundrect;
 pub mod rtree;

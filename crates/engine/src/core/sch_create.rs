@@ -506,16 +506,16 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
-    trim_overlapping_wires(commit, doc, id)?;
+    let screen = commit.design().screen(doc);
+    let points = screen.items.iter().filter(|item| item.uuid() == id).map(|item| wires::connection_points(item, &screen.lib_symbols)).collect::<Vec<_>>();
+    trim_overlapping_wires(commit, doc, &points)?;
     add_junctions_if_needed(commit, doc, &[id])
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires` for one placed item: a wire through exactly two of its connection
-/// points loses the part between them.
-fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), CommandError> {
+/// `SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires`: for the connection points of each connectable item of the
+/// selection, a wire through exactly two of them loses the part between them. The wires are those before any trim.
+pub(super) fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, items_points: &[Vec<V2>]) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
-    let Some(item) = screen.items.iter().find(|item| item.uuid() == id) else { return Ok(()) };
-    let points = wires::connection_points(item, &screen.lib_symbols);
     let lines: Vec<Line> = screen
         .items
         .iter()
@@ -524,10 +524,12 @@ fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(
             _ => None,
         })
         .collect();
-    for line in lines {
-        let on_line: Vec<V2> = points.iter().copied().filter(|&point| is_point_on_segment(line.start, line.end, point)).take(3).collect();
-        if on_line.len() == 2 {
-            sch_wire::trim_wire(commit, doc, on_line[0], on_line[1])?;
+    for points in items_points {
+        for line in &lines {
+            let on_line: Vec<V2> = points.iter().copied().filter(|&point| is_point_on_segment(line.start, line.end, point)).take(3).collect();
+            if on_line.len() == 2 {
+                sch_wire::trim_wire(commit, doc, on_line[0], on_line[1])?;
+            }
         }
     }
     Ok(())

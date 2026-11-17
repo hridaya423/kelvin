@@ -6,7 +6,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_item};
+use super::{CommandError, pcb_item, sch_annotate, sch_create, sch_edit, sch_item};
 
 pub struct CommandDef {
     pub name: &'static str,
@@ -78,6 +78,8 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_create::SHEET_PIN_ADD,
     sch_annotate::ANNOTATE,
     sch_annotate::ANNOTATION_CLEAR,
+    sch_edit::ITEM_ROTATE,
+    sch_edit::ITEM_MIRROR,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

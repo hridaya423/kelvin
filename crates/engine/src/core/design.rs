@@ -132,6 +132,8 @@ pub struct Design {
     pub refdes_tracker: RefDesTracker,
     /// The project's `schematic.drawing` settings that geometry and field placement read.
     pub drawing: DrawingSettings,
+    /// The project's text variables, which shown texts resolve.
+    pub text_vars: BTreeMap<String, String>,
 }
 
 impl Design {
@@ -154,6 +156,7 @@ impl Design {
             annotation: AnnotationSettings::default(),
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
+            text_vars: BTreeMap::new(),
         }
     }
 

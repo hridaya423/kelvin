@@ -19,22 +19,28 @@ pub(super) enum Picker {
     Nets { other: Vec<String> },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    /// The other text of the board's custom rules file. The file is not the board file, so `doc` does not count it.
+    DrcRules { other: Option<String> },
 }
 
 impl Picker {
     pub(super) fn doc(&self) -> DocId {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
-            Picker::Nets { .. } => DocId::Board,
+            Picker::Nets { .. } | Picker::DrcRules { .. } => DocId::Board,
             Picker::Screen { index, .. } => DocId::Screen(*index),
         }
+    }
+
+    pub(super) fn is_drc_rules(&self) -> bool {
+        matches!(self, Picker::DrcRules { .. })
     }
 
     fn target(&self) -> Option<(DocId, Kiid)> {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -42,7 +48,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -61,6 +67,7 @@ impl Picker {
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::DrcRules { other } => Picker::DrcRules { other: std::mem::replace(&mut design.drc_rules, other) },
         }
     }
 }
@@ -228,6 +235,21 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Replaces the text of the board's custom rules file. The first change of a commit keeps the text before it.
+    pub fn set_drc_rules(&mut self, text: Option<String>) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board, so it has no design rules file".to_string()));
+        }
+        if text == self.design.drc_rules {
+            return Ok(());
+        }
+        let other = std::mem::replace(&mut self.design.drc_rules, text);
+        if !self.pickers.iter().any(Picker::is_drc_rules) {
+            self.pickers.push(Picker::DrcRules { other });
+        }
+        Ok(())
+    }
+
     /// A symbol needs its library symbol in the cache; a sheet needs a loaded file that keeps the hierarchy a tree.
     fn check_links(&mut self, doc: DocId, item: &Item) -> Result<(), CommandError> {
         match item {
@@ -266,7 +288,7 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrcRules { .. } => None,
             })
             .collect()
     }
@@ -326,6 +348,10 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
             .or_insert((before, after, kind));
     }
     let mut diff = Diff::default();
+    if let (true, Some(file)) = (pickers.iter().any(Picker::is_drc_rules), design.drc_rules_file()) {
+        let document = file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "drc_rules" });
+    }
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };
         match (before, after) {

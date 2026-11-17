@@ -8,7 +8,7 @@ use super::constraint_data::{
     AbsoluteLengthTwo, AllowedOrientation, ConstraintData, ConstraintKind, MatchedLengthDiffPair, MinimumTextHeightThickness,
     PermittedLayers, RoutingDiffPair, RoutingWidth, ViaStyle, ViaStyleType, ViasUnderSmd, wx_trim_left, wx_trim_right,
 };
-use super::enums::ConstraintName;
+use super::enums::{ConstraintName, Mode};
 use super::panel_matcher::DrcPanelMatcher;
 use super::utils::{create_numeric_constraint_data, get_constraint_code, is_numeric_input_type};
 use super::{Constraint, Rule, parse_rules_text};
@@ -526,6 +526,12 @@ impl DrcRuleLoader {
 
     /// `DRC_RULE_LOADER::LoadFromString`. A text that does not parse gives no entries.
     pub fn load_from_string(&self, rules_text: &str) -> Vec<LoadedPanelEntry> {
+        self.load_with(rules_text, Mode::KiCad)
+    }
+
+    /// `load_from_string`. In `Mode::Kelvin` the n-th rule of a name keeps the text of the n-th `(rule` of that name,
+    /// where KiCad gives every rule of the name the text of the first.
+    pub fn load_with(&self, rules_text: &str, mode: Mode) -> Vec<LoadedPanelEntry> {
         let mut text = rules_text.to_string();
         if !text.contains("(version") {
             text.insert_str(0, "(version 1)\n");
@@ -535,34 +541,42 @@ impl DrcRuleLoader {
             return Vec::new();
         };
 
+        let mut seen: Vec<&str> = Vec::new();
         parsed_rules
             .iter()
             .flat_map(|rule| {
-                let original_text = Self::extract_rule_text(rules_text, &rule.name);
+                let occurrence = match mode {
+                    Mode::KiCad => 0,
+                    Mode::Kelvin => seen.iter().filter(|&&name| name == rule.name).count(),
+                };
+                seen.push(&rule.name);
+                let original_text = Self::extract_rule_text(rules_text, &rule.name, occurrence);
                 self.load_rule(rule, &original_text)
             })
             .collect()
     }
 
-    /// `DRC_RULE_LOADER::extractRuleText`: the whole `(rule ...)` text of the named rule, or an empty text.
-    fn extract_rule_text(content: &str, rule_name: &str) -> String {
+    /// `DRC_RULE_LOADER::extractRuleText`: the whole `(rule ...)` text of the named rule, or an empty text. KiCad
+    /// takes the first match; `occurrence` counts the matches to skip.
+    fn extract_rule_text(content: &str, rule_name: &str, occurrence: usize) -> String {
         let quoted_search = format!("(rule \"{rule_name}\"");
         let unquoted_search = format!("(rule {rule_name}");
 
-        let start_pos = content.find(&quoted_search).or_else(|| {
-            let mut pos = 0;
-            while let Some(found) = content[pos..].find(&unquoted_search) {
-                let start = pos + found;
-                let after_match = start + unquoted_search.len();
-                if after_match >= content.len() || matches!(content.as_bytes()[after_match], b')' | b' ' | b'\n' | b'\r' | b'\t') {
-                    return Some(start);
-                }
-                pos = after_match;
-            }
-            None
-        });
+        let quoted: Vec<usize> = content.match_indices(&quoted_search).map(|(start, _)| start).collect();
+        let starts = if quoted.is_empty() {
+            content
+                .match_indices(&unquoted_search)
+                .map(|(start, _)| start)
+                .filter(|start| {
+                    let after_match = start + unquoted_search.len();
+                    after_match >= content.len() || matches!(content.as_bytes()[after_match], b')' | b' ' | b'\n' | b'\r' | b'\t')
+                })
+                .collect()
+        } else {
+            quoted
+        };
 
-        let Some(start_pos) = start_pos else {
+        let Some(&start_pos) = starts.get(occurrence) else {
             return String::new();
         };
 

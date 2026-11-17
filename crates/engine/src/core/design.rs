@@ -134,6 +134,8 @@ pub struct Design {
     pub drawing: DrawingSettings,
     /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
+    /// The text of the board's custom rules file; None while the file does not exist.
+    pub drc_rules: Option<String>,
 }
 
 impl Design {
@@ -157,7 +159,13 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            drc_rules: None,
         }
+    }
+
+    /// `PCB_EDIT_FRAME::GetDesignRulesPath`: the board file name with the rules extension, in the board's folder.
+    pub fn drc_rules_file(&self) -> Option<PathBuf> {
+        self.board.as_ref().map(|(path, _)| path.with_extension("kicad_dru"))
     }
 
     /// The symbol library of a nickname, read on first use.

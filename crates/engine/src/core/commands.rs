@@ -7,7 +7,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::{
-    CommandError, item_properties, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item,
+    CommandError, drc_rules, item_properties, pcb_item, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item,
     sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
 };
 
@@ -103,6 +103,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_symbol::SYMBOL_SET_BODY_STYLE,
     sch_fields::SYMBOL_SET_FIELDS,
     sch_find::SCHEMATIC_REPLACE_ALL,
+    drc_rules::DRC_RULES_SET,
     CommandDef {
         name: "item.set",
         title: "Set property",

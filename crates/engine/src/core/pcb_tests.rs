@@ -694,3 +694,30 @@ fn dimension_commands_take_the_board_defaults() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn lock_follows_modify_lock_selected() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("lock", &format!("{}\n{}", footprint(&pad), track()));
+    let before = engine.design().render(DocId::Board);
+    let lock = |engine: &mut Engine, ids: &[&str], mode: &str| {
+        engine.apply_batch(&[call("board_item.lock", json!({ "ids": ids, "mode": mode }))]).unwrap();
+    };
+    let locks = |engine: &Engine| {
+        let pcb = engine.design().pcb();
+        let BoardTrack::Track(track) = &pcb.tracks[0] else { panic!("a track") };
+        (pcb.footprints[0].locked, pcb.footprints[0].fields[0].text.locked, track.locked)
+    };
+    lock(&mut engine, &[TRACK], "lock");
+    assert_eq!(locks(&engine), (false, false, true));
+    lock(&mut engine, &[TRACK, FOOTPRINT], "toggle");
+    assert_eq!(locks(&engine), (false, false, false));
+    lock(&mut engine, &[FOOTPRINT, "cccccccc-0000-4000-8000-000000000004", PAD], "toggle");
+    assert_eq!(locks(&engine), (true, true, false));
+    lock(&mut engine, &[FOOTPRINT], "unlock");
+    assert_eq!(locks(&engine), (false, false, false));
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

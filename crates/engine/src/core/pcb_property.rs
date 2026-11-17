@@ -49,6 +49,21 @@ pub(super) const PROPERTIES: QueryDef = QueryDef {
     run: item_properties,
 };
 
+pub(super) const LOCK: CommandDef = CommandDef {
+    name: "board_item.lock",
+    title: "Lock or unlock items",
+    description: "Locks or unlocks board items and footprint children, as KiCad's Lock, Unlock and Toggle Lock do: \
+                  toggle locks every item unless one of them is locked, and then unlocks every item. Pads are \
+                  skipped. A tuning pattern that holds an item takes the same lock. Unlocking a footprint unlocks \
+                  its children too.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The board items, or footprint children.").required(),
+        ArgDef::new("mode", ArgKind::Text, "lock, unlock, or toggle.").values(&["lock", "unlock", "toggle"]).default("\"toggle\""),
+    ],
+    kicad_actions: &["pcbnew.EditorControl.lock", "pcbnew.EditorControl.unlock", "pcbnew.EditorControl.toggleLock"],
+    run: item_lock,
+};
+
 /// Partial registry setters whose missing part is a check or a lookup that a commit does: the net lookup and the
 /// connectivity update, and validators of design rules that the board does not hold here.
 const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Locked", "Knockout"];
@@ -357,4 +372,67 @@ fn item_properties(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         })
         .collect();
     Ok(json!({ "id": id.to_string(), "kind": format!("{:?}", item.kind()), "properties": list }))
+}
+
+/// The lock of `id`, read through the registry; an item kind without a lock reads as unlocked.
+fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool, CommandError> {
+    let mut owner = top_item(design, owner(design, id)?)?;
+    let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
+    let cx = context(design.pcb(), in_footprint);
+    Ok(matches!(properties::get(&cx, &item.as_ref(), "Locked"), Ok(Value::Bool(true))))
+}
+
+/// `SetLocked` through the registry, for an item kind that has a lock.
+fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Result<(), CommandError> {
+    let (mut item, in_footprint) = view(owner, id).ok_or(CommandError::UnknownItem(id))?;
+    let cx = context(board, in_footprint);
+    if properties::get(&cx, &item.as_ref(), "Locked").is_err() {
+        return Ok(());
+    }
+    properties::set(&cx, &mut item, "Locked", Value::Bool(lock)).map_err(|error| CommandError::Refused(format!("{id}: {error}")))
+}
+
+/// `BOARD_EDITOR_CONTROL::modifyLockSelected`.
+fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ids = args.ids("ids");
+    let lock = match args.text("mode") {
+        "lock" => true,
+        "unlock" => false,
+        _ => {
+            let mut any_locked = false;
+            for &id in ids {
+                any_locked |= is_locked(commit.design(), id)?;
+            }
+            !any_locked
+        }
+    };
+    let mut generators = Vec::new();
+    for &id in ids {
+        let design = commit.design();
+        let board = design.pcb();
+        let owner_id = owner(design, id)?;
+        let mut changed = top_item(design, owner_id)?;
+        if matches!(view(&mut changed, id), Some((ItemMut::Pad(_), _))) {
+            continue;
+        }
+        if let Some(generator) = board.generators.iter().find(|generator| generator.members.contains(&id))
+            && !generators.contains(&generator.uuid)
+        {
+            generators.push(generator.uuid);
+            let generator = generator.uuid;
+            let mut owner = top_item(design, generator)?;
+            set_locked(board, &mut owner, generator, lock)?;
+            commit.modify(DocId::Board, generator, |slot| *slot = Item::Board(owner))?;
+        }
+        let design = commit.design();
+        let board = design.pcb();
+        set_locked(board, &mut changed, id, lock)?;
+        if !lock && owner_id == id && matches!(changed, BoardItem::Footprint(_)) {
+            for child in pcb_item::ids(changed.as_ref()).into_iter().skip(1) {
+                set_locked(board, &mut changed, child, false)?;
+            }
+        }
+        commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
+    }
+    Ok(())
 }

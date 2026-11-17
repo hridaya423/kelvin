@@ -72,6 +72,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit::ITEM_MIRROR,
     pcb_edit::ITEM_DUPLICATE,
     pcb_property::SET_PROPERTY,
+    pcb_property::LOCK,
     pcb_create::PLACE_FOOTPRINT,
     pcb_via::ADD_VIA,
     pcb_draw::ADD_LINE,

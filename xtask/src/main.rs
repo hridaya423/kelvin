@@ -16,6 +16,7 @@ mod project;
 mod fab;
 mod netlist;
 mod sch;
+mod sch_edit;
 mod settings;
 mod pcb;
 
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
+        ["sch-build"] => sch_edit::build(),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

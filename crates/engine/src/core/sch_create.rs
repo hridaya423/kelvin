@@ -25,7 +25,7 @@ use super::args::{Anchor, ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
-use super::{CommandError, sch_item, sch_wire};
+use super::{CommandError, sch_wire};
 
 const DOCUMENT: ArgDef = ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.");
 const NEW_ID: ArgDef = ArgDef::new("id", ArgKind::Id, "The uuid of the new item; a new one is made when it is left out.");
@@ -538,14 +538,15 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
     Ok(())
 }
 
+fn polyline(layer: LineLayer, points: &[V2]) -> Vec<Line> {
+    let stroke = crate::sch::common::Stroke::new(0, crate::sch::common::LineStyle::Default);
+    points.windows(2).map(|pair| Line { layer, start: pair[0], end: pair[1], stroke: stroke.clone(), uuid: Kiid::random() }).collect()
+}
+
 fn draw_lines(commit: &mut Commit, args: &Args, layer: LineLayer) -> Result<(), CommandError> {
     let doc = screen_document(commit.design(), args.text("document"))?;
     let points: Vec<V2> = args.points("points").iter().map(|&point| point_iu("points", point)).collect::<Result<_, _>>()?;
-    let lines: Vec<Line> = points
-        .windows(2)
-        .map(|pair| Line { layer, start: pair[0], end: pair[1], stroke: crate::sch::common::Stroke::new(0, crate::sch::common::LineStyle::Default), uuid: Kiid::random() })
-        .collect();
-    let lines = sch_wire::simplify_wire_list(lines);
+    let lines = sch_wire::simplify_wire_list(polyline(layer, &points));
     if lines.is_empty() {
         return Err(CommandError::argument("points", "the points make no segment of non-zero length".to_string()));
     }
@@ -562,7 +563,7 @@ fn bus_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 /// True when a straight run from `a` to `b` touches a connection point or a wire other than at `a` and `b`.
-fn run_is_blocked(items: &[SchItem], connections: &[V2], a: V2, b: V2) -> bool {
+fn run_is_blocked(connections: &[V2], a: V2, b: V2) -> bool {
     connections.iter().any(|&point| point != a && point != b && is_point_on_segment(a, b, point))
 }
 
@@ -590,7 +591,7 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             None => vec![start, end],
             Some(corner) => vec![start, corner, end],
         };
-        let blocked = points.windows(2).any(|pair| run_is_blocked(&screen.items, &connections, pair[0], pair[1]))
+        let blocked = points.windows(2).any(|pair| run_is_blocked(&connections, pair[0], pair[1]))
             || corner.is_some_and(|corner| !wires::buses_and_wires(&screen.items, corner, false).is_empty());
         (!blocked).then_some(points)
     });
@@ -599,17 +600,7 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             "every straight or L-shaped route touches another connection point; give the corners to wire.add".to_string(),
         ));
     };
-    let lines: Vec<Line> = points
-        .windows(2)
-        .map(|pair| Line {
-            layer: LineLayer::Wire,
-            start: pair[0],
-            end: pair[1],
-            stroke: crate::sch::common::Stroke::new(0, crate::sch::common::LineStyle::Default),
-            uuid: Kiid::random(),
-        })
-        .collect();
-    sch_wire::finish_segments(commit, doc, lines)?;
+    sch_wire::finish_segments(commit, doc, polyline(LineLayer::Wire, &points))?;
     Ok(())
 }
 
@@ -860,6 +851,5 @@ fn sheet_pin_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             sheet.pins.push(pin);
         }
     })?;
-    let _ = sch_item::KINDS;
     Ok(())
 }

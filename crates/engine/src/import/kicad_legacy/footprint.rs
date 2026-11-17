@@ -10,7 +10,7 @@ use crate::pcb::overbar::convert_to_new_overbar_notation;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{DrillShape, PadShape};
 use crate::pcb::polyline::LineChain;
-use crate::pcb::shape::{LineStyle, Shape, ShapeType, Stroke};
+use crate::pcb::shape::{LineStyle, Shape, ShapeType, Stroke, ARC_HIGH_DEF};
 use crate::pcb::text::{Field, FieldId, Text};
 use crate::pcb::trigo::{rotate_point, EdaAngle};
 
@@ -69,7 +69,7 @@ fn set_fp_orientation(fp: &mut Footprint, angle: EdaAngle) {
     }
     for drawing in &mut fp.drawings {
         match drawing {
-            Drawing::Shape(shape) => shape.base.rotate(centre, change),
+            Drawing::Shape(shape) => shape.base.rotate(centre, change, ARC_HIGH_DEF),
             Drawing::Text(text) => text.rotate(centre, change),
             _ => {}
         }
@@ -371,7 +371,7 @@ impl LegacyBoard {
         }
         dwg.base.stroke = Stroke::new(width, LineStyle::Solid);
         dwg.set_layer(leg_layer2new(self.cu_count, layer));
-        dwg.base.rotate(V2::default(), fp.orient);
+        dwg.base.rotate(V2::default(), fp.orient, ARC_HIGH_DEF);
         dwg.base.move_by(fp.pos);
         fp.drawings.push(Drawing::Shape(dwg));
         Ok(())

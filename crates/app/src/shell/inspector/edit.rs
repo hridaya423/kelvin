@@ -112,7 +112,8 @@ impl State {
         Ok(())
     }
 
-    fn settle(&mut self, name: &str, result: Result<(), String>) -> bool {
+    /// Ends the edit, or keeps it open with the refusal under the row and the row in view.
+    fn settle(&mut self, name: &str, result: Result<(), String>, tx: &mut Tx) -> bool {
         match result {
             Ok(()) => {
                 self.ui.inspect = Draft::default();
@@ -122,6 +123,7 @@ impl State {
                 self.ui.inspect.row = Some(name.to_owned());
                 self.ui.inspect.error = Some(message);
                 self.ui.inspect.field.focused = self.ui.inspect.popup.is_none() && self.inspected(name).is_some_and(|p| p.edit == Edit::Field);
+                tx.scroll_into_view(row_key(name));
                 false
             }
         }
@@ -132,7 +134,7 @@ impl State {
         if self.ui.inspect.row.as_deref() == Some(name) && self.ui.inspect.popup.is_none() && self.ui.inspect.field.focused {
             return;
         }
-        if !self.commit_edit() {
+        if !self.commit_edit(tx) {
             return;
         }
         let Some(p) = self.inspected(name).cloned() else { return };
@@ -144,7 +146,7 @@ impl State {
             Edit::Toggle => {
                 let on = p.value != PropValue::Flag(true);
                 let result = self.write(&p.name, &ids, |_| Ok(Value::Bool(on)));
-                self.settle(&p.name, result);
+                self.settle(&p.name, result, tx);
                 tx.focus(cell_key(&p.name), tx.by_keys());
             }
             Edit::Field => {
@@ -181,7 +183,7 @@ impl State {
 
     /// Writes the open field, as the grid commits its editor; false when the value is refused and the field stays open.
     /// A refused value that the user left is dropped.
-    pub fn commit_edit(&mut self) -> bool {
+    pub fn commit_edit(&mut self, tx: &mut Tx) -> bool {
         let d = &self.ui.inspect;
         let Some(name) = d.row.clone() else { return true };
         let field_open = d.popup.is_none() && self.inspected(&name).is_none_or(|p| p.edit == Edit::Field);
@@ -198,7 +200,7 @@ impl State {
         }
         let doc = self.doc_kind();
         let result = self.write(&name, &ids, |prop| value::parse(prop, &text, doc));
-        self.settle(&name, result)
+        self.settle(&name, result, tx)
     }
 
     /// Escape: the row shows its value again.
@@ -217,7 +219,7 @@ impl State {
         let ids = self.ui.inspect.ids.clone();
         self.ui.inspect.popup = None;
         let result = self.write(&name, &ids, |_| Ok(Value::Enum(value)));
-        self.settle(&name, result);
+        self.settle(&name, result, tx);
         tx.focus(cell_key(&name), tx.by_keys());
     }
 
@@ -227,7 +229,7 @@ impl State {
         let ids = self.ui.inspect.ids.clone();
         self.ui.inspect.popup = None;
         let result = self.write(&name, &ids, |_| Ok(Value::Color(color)));
-        self.settle(&name, result);
+        self.settle(&name, result, tx);
         tx.focus(cell_key(&name), tx.by_keys());
     }
 
@@ -239,7 +241,7 @@ impl State {
 
     /// Tab and Shift+Tab: commit, then the next or previous editable row, wrapping at the ends (`onCharHook`).
     pub fn travel(&mut self, from: &str, forward: bool, tx: &mut Tx) {
-        if !self.commit_edit() {
+        if !self.commit_edit(tx) {
             return;
         }
         let rows = self.editable();
@@ -269,18 +271,18 @@ impl State {
 
     /// A field that lost focus to a press elsewhere commits, as the grid commits on focus loss; an edit whose items
     /// are no longer selected ends.
-    pub fn commit_blurred(&mut self) -> bool {
+    pub fn commit_blurred(&mut self, tx: &mut Tx) -> bool {
         let d = &self.ui.inspect;
         let Some(name) = d.row.as_deref() else { return false };
         if !self.draft_live() {
-            self.commit_edit();
+            self.commit_edit(tx);
             self.ui.inspect = Draft::default();
             return true;
         }
         if d.popup.is_some() || d.field.focused || self.inspected(name).is_some_and(|p| p.edit != Edit::Field) {
             return false;
         }
-        self.commit_edit();
+        self.commit_edit(tx);
         true
     }
 }

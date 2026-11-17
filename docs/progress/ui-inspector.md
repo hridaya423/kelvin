@@ -53,10 +53,14 @@ Not built yet: compiling, the gate run, the snapshots, the strips, the bench.
 - The draft keeps the ids of the items it edits, so a field that loses focus to a canvas press commits to the items it opened on.
 - The panel has no sliding hover highlight: rows with an error line are taller than a row, so each editable row draws its own hover fill.
 
-## For properties-2
+- A length past the `int` range wraps, as KiCad's `long` (32 bits on Windows) and its `int` setter wrap it: "5000 mm" for a track width writes 705.032704 mm. KiCad gives the track width no validator, so it does the same.
+- `PCB_VIA` masks "Width", "Start X" and the other track rows, so a track and a via share only "Locked" and "Net".
+
+## For properties-2 and engine-core
 
 - `item.set` addresses top-level items only. Pads, footprint fields and symbol pins are not reachable, so the pad snapshot and the field tables wait for it (slice 2).
 - The engine's validators keep their limits in internal units; the inspector formats them in user units for the message.
+- A KiCad 5 project gives a footprint the time stamp of its symbol (`video`: footprint `00000000-0000-0000-0000-0000269c6109` and its symbol in `bus_pci.kicad_sch`). `Design::find_one` then answers `AmbiguousItem`, so the `item` query and `item.set` refuse the footprint, and `describe_selection` shows no inspector for it. The scenes and the gate test pick a footprint whose id no symbol shares. `item.set` needs a way to name the document.
 
 ## Snapshots
 

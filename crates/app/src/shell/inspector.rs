@@ -104,7 +104,7 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
 fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Enter => {
-            if s.commit_edit() {
+            if s.commit_edit(tx) {
                 tx.focus(cell_key(name), true);
             }
         }

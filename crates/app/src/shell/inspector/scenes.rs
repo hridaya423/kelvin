@@ -67,9 +67,9 @@ fn on_screen(screen: &Screen, kind: &str) -> Vec<Kiid> {
 fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
     Some(match kind {
         "track" | "mixed" => ("Width", None),
-        "error" => ("Minimum Width", Some("0.01")),
+        "error" => ("Clearance", Some("-1")),
         "via" => ("Net", None),
-        "footprint" => ("Orientation", None),
+        "footprint" => ("Keywords", None),
         "zone" => ("Fill Mode", None),
         "dimension" => ("Units", None),
         "text" => ("Text", None),
@@ -97,6 +97,6 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
     if let Some(typed) = typed {
         s.ui.inspect.field = rune::TextEdit::new(typed);
         s.ui.inspect.field.focused = true;
-        s.commit_edit();
+        s.commit_edit(&mut tx);
     }
 }

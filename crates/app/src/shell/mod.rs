@@ -788,7 +788,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred();
+    let inspected = s.commit_blurred(tx);
     opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len() || inspected
 }
 

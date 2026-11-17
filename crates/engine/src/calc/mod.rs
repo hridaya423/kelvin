@@ -1,12 +1,17 @@
 pub mod attenuators;
+pub mod board_class;
 pub mod coax;
 pub mod coplanar;
 pub mod coupled_microstrip;
 pub mod coupled_stripline;
+pub mod electrical_spacing_iec60664;
+pub mod electrical_spacing_ipc2221;
 pub mod eseries;
 pub mod microstrip;
 pub mod rect_waveguide;
 pub mod resistor_combination;
 pub mod stripline;
+pub mod track_width;
 pub mod transline;
 pub mod twisted_pair;
+pub mod via_size;

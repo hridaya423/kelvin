@@ -12,17 +12,20 @@ struct Case {
     args: &'static [&'static str],
     reuse: Option<&'static str>,
     boards: Option<&'static [&'static str]>,
+    single_file: bool,
 }
 
 const ALL_LAYERS: &str = "F.Cu,B.Cu,In1.Cu,In2.Cu,In3.Cu,In4.Cu,In5.Cu,In6.Cu,In7.Cu,In8.Cu,In9.Cu,In10.Cu,In11.Cu,In12.Cu,In13.Cu,In14.Cu,In15.Cu,In16.Cu,In17.Cu,In18.Cu,In19.Cu,In20.Cu,In21.Cu,In22.Cu,In23.Cu,In24.Cu,In25.Cu,In26.Cu,In27.Cu,In28.Cu,In29.Cu,In30.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.CrtYd,B.CrtYd,F.Fab,B.Fab,Dwgs.User,Cmts.User,Eco1.User,Eco2.User,Margin";
 
 const CASES: &[Case] = &[
-    Case { command: "gerbers", name: "x2", args: &["--layers", ALL_LAYERS], reuse: Some("gerber-x2"), boards: None },
-    Case { command: "gerbers", name: "nox2", args: &["--no-x2", "--no-netlist", "--layers", ALL_LAYERS], reuse: Some("gerber-nox2"), boards: None },
-    Case { command: "gerbers", name: "kicad-ext", args: &["--no-protel-ext"], reuse: None, boards: Some(&["pic_programmer", "video"]) },
-    Case { command: "gerbers", name: "drill-origin", args: &["--use-drill-file-origin"], reuse: None, boards: Some(&["CM5_MINIMA_3", "StickHub"]) },
-    Case { command: "gerbers", name: "subtract-mask", args: &["--subtract-soldermask"], reuse: None, boards: Some(&["ecc83-pp", "RoyalBlue54L-Feather"]) },
-    Case { command: "gerbers", name: "common-edge", args: &["--layers", "F.Cu,B.Cu,F.SilkS", "--common-layers", "Edge.Cuts"], reuse: None, boards: Some(&["interf_u", "tinytapeout-demo"]) },
+    Case { command: "gerbers", name: "x2", args: &["--layers", ALL_LAYERS], reuse: Some("gerber-x2"), boards: None, single_file: false },
+    Case { command: "gerbers", name: "nox2", args: &["--no-x2", "--no-netlist", "--layers", ALL_LAYERS], reuse: Some("gerber-nox2"), boards: None, single_file: false },
+    Case { command: "gerbers", name: "kicad-ext", args: &["--no-protel-ext"], reuse: None, boards: Some(&["pic_programmer", "video"]), single_file: false },
+    Case { command: "gerbers", name: "drill-origin", args: &["--use-drill-file-origin"], reuse: None, boards: Some(&["CM5_MINIMA_3", "StickHub"]), single_file: false },
+    Case { command: "gerbers", name: "subtract-mask", args: &["--subtract-soldermask"], reuse: None, boards: Some(&["ecc83-pp", "RoyalBlue54L-Feather"]), single_file: false },
+    Case { command: "gerbers", name: "common-edge", args: &["--layers", "F.Cu,B.Cu,F.SilkS", "--common-layers", "Edge.Cuts"], reuse: None, boards: Some(&["interf_u", "tinytapeout-demo"]), single_file: false },
+    Case { command: "svg", name: "multi", args: &["--mode-multi", "--layers", ALL_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "svg", name: "single-bw", args: &["--mode-single", "--black-and-white", "--exclude-drawing-sheet", "--layers", "F.Cu,F.SilkS,F.Mask,Edge.Cuts"], reuse: None, boards: None, single_file: true },
 ];
 
 const QA_BOARDS: &[&str] = &[];
@@ -44,10 +47,15 @@ fn boards() -> Vec<Board> {
 fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
     let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
     argv.extend(case.args.iter().map(|s| s.to_string()));
-    let mut dir = out.to_string_lossy().into_owned();
-    dir.push('/');
+    let mut target = out.to_string_lossy().into_owned();
+    if case.single_file {
+        let stem = board.file_stem().expect("a board has a name").to_string_lossy();
+        target.push_str(&format!("/{stem}.{}", case.command));
+    } else {
+        target.push('/');
+    }
     argv.push("-o".into());
-    argv.push(dir);
+    argv.push(target);
     argv.push(board.to_string_lossy().into_owned());
     argv
 }

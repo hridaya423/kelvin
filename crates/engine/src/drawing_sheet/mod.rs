@@ -14,4 +14,4 @@ pub use draw_item::{DrawBitmap, DrawItem, DrawLine, DrawPolygons, DrawRect, Draw
 pub use increment::increment_string;
 pub use page_info::{PageInfo, PageSizeType, DEFAULT_USER_SIZE_MILS};
 pub use png::PngHeader;
-pub use title_block::{contextual_text_vars, Clock, ProjectVars, TitleBlock};
+pub use title_block::{civil_from_days, contextual_text_vars, Clock, ProjectVars, TitleBlock};

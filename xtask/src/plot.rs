@@ -1,0 +1,393 @@
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const ORACLE: &str = "D:/kelvin/oracle/plot";
+const ROOTS: &str = "D:/kelvin/oracle/plot_roots.txt";
+const REF: &str = "D:/kelvin/ref/kicad";
+const OUT: &str = "D:/kelvin/plot-out";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Class {
+    Equal,
+    Pixels,
+    Streams,
+    Outline,
+    Order,
+    Different,
+    Missing,
+    Extra,
+}
+
+/// The text without CR and without the lines that carry the date, the version or a path.
+fn normalise(text: &str, format: &str) -> String {
+    let text = text.replace('\r', "");
+    text.lines()
+        .filter(|line| match format {
+            "svg" => !line.starts_with("<title>SVG Image created as "),
+            "ps" => !line.starts_with("%%CreationDate: "),
+            _ => true,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
+}
+
+/// A PDF as text: each object in file order, with its stream inflated, the values of stream-length objects masked and the
+/// creation date masked. The cross-reference table and the trailer carry byte offsets and are dropped.
+fn pdf_text(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(start) = find_bytes(bytes, b" 0 obj\n", at) {
+        let number_start = bytes[..start].iter().rposition(|b| !b.is_ascii_digit()).map_or(0, |p| p + 1);
+        let number = String::from_utf8_lossy(&bytes[number_start..start]);
+        let body_start = start + b" 0 obj\n".len();
+        let Some(end) = find_bytes(bytes, b"endobj\n", body_start) else { break };
+        let body = &bytes[body_start..end];
+        at = end + b"endobj\n".len();
+        out.push_str(&format!("obj {number}\n"));
+        if let Some(stream_at) = find_bytes(body, b"stream\n", 0)
+            && let Some(stream_end) = body.windows(b"endstream".len()).rposition(|window| window == b"endstream")
+        {
+            out.push_str(&String::from_utf8_lossy(&body[..stream_at]).replace("\r", ""));
+            let raw = &body[stream_at + b"stream\n".len()..stream_end];
+            match miniz_oxide::inflate::decompress_to_vec_zlib(raw) {
+                Ok(data) => out.push_str(&String::from_utf8_lossy(&data)),
+                Err(_) => out.push_str(&format!("<{} undecodable bytes>", raw.len())),
+            }
+            out.push_str("\nendstream\n");
+        } else if body.iter().all(|b| b.is_ascii_digit() || b.is_ascii_whitespace()) && !body.is_empty() {
+            out.push_str("<length>\n");
+        } else {
+            for line in String::from_utf8_lossy(body).lines() {
+                if line.starts_with("/CreationDate ") {
+                    out.push_str("/CreationDate <date>\n");
+                } else {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The inflated streams of a PDF in file order: the page contents, the glyph procedures and the images.
+fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut streams = Vec::new();
+    let mut at = 0;
+    while let Some(start) = find_bytes(bytes, b">>\nstream\n", at) {
+        let data_start = start + b">>\nstream\n".len();
+        let Some(end) = find_bytes(bytes, b"\nendstream\n", data_start) else { break };
+        streams.push(miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[data_start..end]).unwrap_or_default());
+        at = end;
+    }
+    streams
+}
+
+/// The lines of a PDF dump without the colour and width operators, which follow the item order.
+fn pdf_elements(text: &str) -> Vec<String> {
+    let mut elements: Vec<String> = text
+        .lines()
+        .filter(|line| !line.starts_with("obj ") && !line.ends_with(" rg") && !line.ends_with(" RG") && !line.ends_with(" w"))
+        .map(str::to_string)
+        .collect();
+    elements.sort();
+    elements
+}
+
+/// The SVG with each embedded PNG replaced by its size and a hash of its decoded pixels. wxImage writes other PNG bytes
+/// than Kelvin's encoder for the same pixels.
+fn svg_image_pixels(text: &str) -> String {
+    const MARKER: &str = "data:image/png;base64,";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(MARKER) {
+        let start = at + MARKER.len();
+        let Some(len) = rest[start..].find('"') else { break };
+        out.push_str(&rest[..start]);
+        let mut data: String = rest[start..start + len].chars().filter(|c| !c.is_whitespace()).collect();
+        while data.len() % 4 != 0 {
+            data.push('=');
+        }
+        let image = kelvin_engine::sch::items::base64_decode(&data).and_then(|bytes| kelvin_engine::plot::png::decode(&bytes).ok());
+        match image {
+            Some(image) => {
+                let mut hasher = DefaultHasher::new();
+                image.rgba.hash(&mut hasher);
+                out.push_str(&format!("pixels {}x{} {:016x}", image.width, image.height, hasher.finish()));
+            }
+            None => out.push_str(&data),
+        }
+        rest = &rest[start + len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
+/// width, so a different item order with the same content gives the same elements.
+fn svg_elements(text: &str) -> Vec<String> {
+    let mut elements = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        let Some(len) = rest[start..].find('>') else { break };
+        let tag = rest[start..start + len + 1].split_whitespace().collect::<Vec<_>>().join(" ");
+        rest = &rest[start + len + 1..];
+        if tag.starts_with("<text") || tag.starts_with("<desc") {
+            let end = rest.find('<').unwrap_or(rest.len());
+            elements.push(format!("{tag}{}", &rest[..end]));
+        } else if !["</", "<?", "<!", "<svg", "<title", "<g"].iter().any(|prefix| tag.starts_with(prefix)) {
+            elements.push(tag);
+        }
+    }
+    elements.sort();
+    elements
+}
+
+/// The drawing lines of a PostScript file without the colour and width lines, which follow the item order.
+fn ps_elements(text: &str) -> Vec<String> {
+    let mut elements: Vec<String> =
+        text.lines().filter(|line| !line.ends_with(" setrgbcolor") && !line.ends_with(" setlinewidth")).map(str::to_string).collect();
+    elements.sort();
+    elements
+}
+
+/// The entities of a DXF file without their handle and owner groups, which follow the item order.
+fn dxf_elements(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut elements = Vec::new();
+    let mut current = String::new();
+    for pair in lines.chunks(2) {
+        let (code, value) = (pair[0].trim(), pair.get(1).copied().unwrap_or(""));
+        if code == "0" && !current.is_empty() {
+            elements.push(std::mem::take(&mut current));
+        }
+        if code != "5" && code != "330" {
+            current.push_str(&format!("{code}={value};"));
+        }
+    }
+    elements.push(current);
+    elements.sort();
+    elements
+}
+
+/// The drawing elements of a plot file, sorted, for the formats whose order the gate can ignore.
+fn elements(text: &str, format: &str) -> Option<Vec<String>> {
+    match format {
+        "svg" => Some(svg_elements(text)),
+        "ps" => Some(ps_elements(text)),
+        "dxf" => Some(dxf_elements(text)),
+        "pdf" => Some(pdf_elements(text)),
+        _ => None,
+    }
+}
+
+/// The largest difference between the numbers of two texts that are equal outside their numbers; `None` otherwise.
+fn numeric_difference(a: &str, b: &str) -> Option<f64> {
+    let split = |text: &str| -> (String, Vec<f64>) {
+        let mut skeleton = String::new();
+        let mut numbers = Vec::new();
+        let mut current = String::new();
+        for c in text.chars().chain(std::iter::once(' ')) {
+            if c.is_ascii_digit() || c == '.' || (c == '-' && current.is_empty()) {
+                current.push(c);
+            } else {
+                if !current.is_empty() {
+                    match current.parse::<f64>() {
+                        Ok(value) => {
+                            numbers.push(value);
+                            skeleton.push('#');
+                        }
+                        Err(_) => skeleton.push_str(&current),
+                    }
+                    current.clear();
+                }
+                skeleton.push(c);
+            }
+        }
+        (skeleton, numbers)
+    };
+    let ((sa, na), (sb, nb)) = (split(a), split(b));
+    (sa == sb).then(|| na.iter().zip(&nb).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max))
+}
+
+/// The elements of two sorted lists that the other list lacks, counting repeats.
+fn multiset_difference<'a>(a: &'a [String], b: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
+    let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        match (a.get(i), b.get(j)) {
+            (Some(x), Some(y)) if x == y => {
+                i += 1;
+                j += 1;
+            }
+            (Some(x), Some(y)) if x < y => {
+                only_a.push(x);
+                i += 1;
+            }
+            (Some(_), Some(y)) => {
+                only_b.push(y);
+                j += 1;
+            }
+            (Some(x), None) => {
+                only_a.push(x);
+                i += 1;
+            }
+            (None, Some(y)) => {
+                only_b.push(y);
+                j += 1;
+            }
+            (None, None) => break,
+        }
+    }
+    (only_a, only_b)
+}
+
+fn first_difference(ours: &str, theirs: &str) -> String {
+    for (index, (a, b)) in ours.lines().zip(theirs.lines()).enumerate() {
+        if a != b {
+            return format!("line {}: kicad `{}` kelvin `{}`", index + 1, b.trim(), a.trim());
+        }
+    }
+    format!("lengths {} (kicad) and {} (kelvin) lines", theirs.lines().count(), ours.lines().count())
+}
+
+fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
+    let (Ok(a), Ok(b)) = (fs::read(ours), fs::read(theirs)) else {
+        return (Class::Different, "unreadable".into());
+    };
+    let streams_equal = format == "pdf" && pdf_streams(&a) == pdf_streams(&b);
+    let (a, b) = if format == "pdf" {
+        (pdf_text(&a), pdf_text(&b))
+    } else {
+        (normalise(&String::from_utf8_lossy(&a), format), normalise(&String::from_utf8_lossy(&b), format))
+    };
+    if a == b {
+        return (Class::Equal, String::new());
+    }
+    let (a, b) = if format == "svg" { (svg_image_pixels(&a), svg_image_pixels(&b)) } else { (a, b) };
+    if format == "svg" && a == b {
+        return (Class::Pixels, String::new());
+    }
+    if streams_equal {
+        return (Class::Streams, first_difference(&a, &b));
+    }
+    if let (Some(ea), Some(eb)) = (elements(&a, format), elements(&b, format)) {
+        if ea == eb {
+            return (Class::Order, first_difference(&a, &b));
+        }
+        let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
+        if format == "svg"
+            && only_kicad.len() == only_kelvin.len()
+            && only_kicad.iter().chain(&only_kelvin).all(|e| e.contains("fill-rule:evenodd"))
+            && let Some(max) = only_kicad.iter().zip(&only_kelvin).map(|(k, m)| numeric_difference(k, m)).collect::<Option<Vec<f64>>>()
+        {
+            let max = max.into_iter().fold(0.0, f64::max);
+            return (Class::Outline, format!("{} outline-font glyph paths differ; largest coordinate difference {max:.4} mm", only_kicad.len()));
+        }
+        let example = only_kicad.first().or(only_kelvin.first()).map(|e| e.chars().take(120).collect::<String>()).unwrap_or_default();
+        return (
+            Class::Different,
+            format!("{} elements only in kicad, {} only in kelvin; e.g. `{example}`; {}", only_kicad.len(), only_kelvin.len(), first_difference(&a, &b)),
+        );
+    }
+    (Class::Different, first_difference(&a, &b))
+}
+
+fn files_in(dir: &Path, extension: &str) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(&format!(".{extension}")))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn variant_args(variant: &str) -> Vec<String> {
+    match variant {
+        "bw" => vec!["--black-and-white".into()],
+        "nosheet" => vec!["--exclude-drawing-sheet".into()],
+        _ => Vec::new(),
+    }
+}
+
+/// `cargo xtask plot-compare [format] [variant] [filter]`: plot every corpus root that the oracle holds and compare.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let format = args.first().copied().unwrap_or("svg");
+    let variant = args.get(1).copied().unwrap_or("default");
+    let filter = args.get(2).copied();
+    let roots = fs::read_to_string(ROOTS).unwrap_or_default();
+    let mut tally: BTreeMap<Class, usize> = BTreeMap::new();
+    let (mut kicad_failed, mut kelvin_failed, mut roots_run) = (0, 0, 0);
+    let mut reports = Vec::new();
+    for rel in roots.lines().filter(|line| !line.is_empty()) {
+        if filter.is_some_and(|filter| !rel.starts_with(filter)) {
+            continue;
+        }
+        let rel_path = Path::new(rel);
+        let dir = rel_path.parent().unwrap_or(Path::new(""));
+        let stem = rel_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let oracle = Path::new(ORACLE).join(variant).join(format).join(dir).join(&stem);
+        if !oracle.join(".done").exists() {
+            continue;
+        }
+        roots_run += 1;
+        let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
+        if status.trim() != "0" {
+            kicad_failed += 1;
+            reports.push(format!("KICAD FAILED {rel}: exit {}", status.trim()));
+            continue;
+        }
+        let out: PathBuf = Path::new(OUT).join(variant).join(format).join(dir).join(&stem);
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::create_dir_all(&out);
+        let mut argv: Vec<String> = vec!["kelvin".into(), "sch".into(), "export".into(), format.into()];
+        argv.extend(variant_args(variant));
+        argv.push("-o".into());
+        argv.push(if format == "pdf" { out.join(format!("{stem}.pdf")) } else { out.clone() }.to_string_lossy().into_owned());
+        argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
+        let outcome = kelvin_cli::cli::execute(&argv);
+        if outcome.code != 0 {
+            kelvin_failed += 1;
+            reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
+            continue;
+        }
+        let theirs = files_in(&oracle, format);
+        let ours = files_in(&out, format);
+        for name in &theirs {
+            let (class, detail) = if ours.contains(name) {
+                compare_file(&out.join(name), &oracle.join(name), format)
+            } else {
+                (Class::Missing, String::new())
+            };
+            *tally.entry(class).or_default() += 1;
+            if class != Class::Equal {
+                reports.push(format!("{class:?} {rel} {name}: {detail}"));
+            }
+        }
+        for name in ours.iter().filter(|name| !theirs.contains(name)) {
+            *tally.entry(Class::Extra).or_default() += 1;
+            reports.push(format!("Extra {rel} {name}"));
+        }
+    }
+    for report in &reports {
+        println!("{report}");
+    }
+    println!("plot-compare {format} {variant}: {roots_run} roots, {kicad_failed} KiCad failed, {kelvin_failed} Kelvin failed");
+    for (class, count) in &tally {
+        println!("  {class:?}: {count}");
+    }
+    let clean = tally.keys().all(|class| *class == Class::Equal) && kelvin_failed == 0;
+    if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

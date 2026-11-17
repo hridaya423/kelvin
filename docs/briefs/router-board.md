@@ -42,6 +42,12 @@ State on `dev` since the router-placers merge (2026-11-17). It changes your scop
 - The geometry of a new track has no KiCad 10 oracle: `kicad-cli` has no router command. Your `route-oracle` gate (KiCad's DRC on the routed board) is therefore the gate that counts. If you find a cheap way to record fresh KiCad 10 logs (a build of `qa/tools/pns` is not available on this machine), write it down; do not build KiCad.
 - Remaining from this brief without change: steps 2 to 6, and both command levels.
 
+State on `dev` since the router-tuning merge (2026-11-17):
+
+- The diff-pair placer and the three meander placers are in the router (`pns_diff_pair_placer.rs`, `pns_meander_placer.rs`, `pns_meander_skew_placer.rs`, `pns_dp_meander_placer.rs`); `Router::start_routing` builds them by mode. The length and delay calculation is `crates/engine/src/pcb/length_delay/`; the adapter's length side is `pns_kicad_iface/length.rs`. `docs/progress/router-tuning.md` has the API and the kept KiCad behaviour.
+- Left for you by that stream: composite netclasses in `pns_kicad_iface/net_settings.rs` (then remove the field-copy step in the test loader `load_issue23550`); a via that the router places has no length record, because `KicadIface::add_item` does not change the board yet; the adapter builds its tuning items without connectivity, so a caller that wants a whole-board length passes the connectivity; delay is tested on hand-made data only, because no fixture has a time-domain tuning profile (make one board with such a profile in KiCad's file format by hand and compare with `kicad-cli pcb drc` length results if a rule can show it).
+- Lifted adapter rejections: netclass tuning profiles are read; the members of a generator are locked at sync.
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

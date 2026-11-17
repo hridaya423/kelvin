@@ -1,0 +1,118 @@
+# Stream fab-export
+
+Board exporters that need no plotter: `kelvin pcb export drill | pos | ipcd356 | ipc2581 | odb | gencad | stats`.
+Branch `t3/implement-fab-exporters`. Build directory `D:/kelvin/target-fab-export`.
+
+## How to run the gate
+
+```
+CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo build -j 4 -p kelvin-engine -p kelvin-cli -p xtask
+sh <scratch>/oracle.sh drill pos ipcd356 gencad stats     # kicad-cli outputs, once; see below
+CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-export-compare [command] [board filter]
+```
+
+- `fab-export-oracle [command] [filter]` runs kicad-cli for every case on a private copy of each board under
+  `D:/kelvin/oracle/fab-export/work/<board>/`. Output goes to `D:/kelvin/oracle/fab-export/<board>/<command>-<case>/`.
+  A `.done` file there holds the exit code, stdout and stderr; a case with a `.done` file is not run again.
+  The drill cases `merged`, `separate` and `gerber` reuse `D:/kelvin/oracle/fab/<board>/drill-*` when present.
+- The xtask binary needs `KELVIN_REF`, `KELVIN_ORACLE` and `KICAD_CLI` in the environment when it runs outside
+  cargo. The oracle script exports them and copies the binary to `D:/kelvin/fab-export/xtask-oracle.exe`, so that
+  cargo can rebuild while the oracle runs.
+- `fab-export-compare` runs Kelvin in process (`kelvin_cli::cli::execute`) into `D:/kelvin/fab-export/kelvin/...`
+  and compares each output tree file by file after normalization. Drill trees also get `fab::compare` hole by hole.
+- Boards: the 19 demo boards and 25 QA boards (`QA_BOARDS` in `xtask/src/fab_export.rs`).
+
+## Decisions
+
+- Line ends: KiCad on Windows opens its text files in mode `wt` and writes CRLF. Kelvin writes LF. The gate
+  converts CRLF to LF before it compares.
+- `GetBuildVersion()` is `BUILD_VERSION = "10.0.8-kelvin"`. The gate masks versions, dates and absolute paths.
+- Dates are UTC with offset `+00:00`: the engine has no time-zone database.
+- Output paths are not expanded for `${VAR}` text variables (that needs the project); the job uses the path as given.
+- The Gerber drill files use a small Gerber writer in `export/plotter_gerber.rs` (apertures, flashes, X2
+  attributes). The `plot` stream owns the full plotter; when it lands, replace this subset.
+- The default stackup (`board_stackup.rs`) is built when the file has none, as KiCad's loader does.
+- Nets come from the board file. KiCad uses `CONNECTIVITY_DATA` in none of drill, pos and IPC-D-356.
+- Stats: `GetOwnClearance` in KiCad asks the DRC engine (netclasses and `.kicad_dru` rules). Kelvin takes the pad
+  local clearance, then the footprint clearance, then the `Default` netclass clearance of the `.kicad_pro`
+  (0.2 mm when absent). A board with custom rules or netclass assignments can differ in the courtyard area.
+- Stats: via `GetEffectiveShape` uses the via's copper size on the layer. KiCad's `FlashLayer` for vias with
+  `REMOVE_ALL` unconnected layers needs `CONNECTIVITY_DATA`; Kelvin treats every via as flashed.
+- Stats: KiCad starts the track clearance sweep with clearance `INT_MAX` and adds widths to it in `int`. The sum
+  wraps on MSVC, so `collide` sees a negative clearance whose square is large. The geometry ports use
+  `wrapping_add` at those sums (`shape_collisions.rs`, `shape_circle.rs`, `shape_segment.rs`, `shape_arc.rs`) and
+  `wrapping_mul` in `Box2I::inflate`, to keep that result instead of a panic.
+- Stats: MSVC prints `0.0 / 0.0` as `-nan(ind)`; `msvc_fixed2` writes the same.
+- Copper text: `pcb/text_polygons.rs` ports `PCB_TEXT::TransformShapeToPolygon` (the rotated bounding hull of the
+  rendered text). Text variables resolve from the footprint, the title block and the board properties; project
+  text variables, `FILENAME`, `PROJECTNAME` and `CURRENT_DATE` stay unresolved.
+
+- GenCAD shape sharing: KiCad sums `hash_fp_item` hashes per footprint. Kelvin keys a footprint by the sorted
+  list of the hashed fields of its items, which is the same equality without hash collisions. Barcodes, tables,
+  dimensions and images give no key (KiCad hashes dimensions and images as 0; barcodes and tables in footprints
+  appear in no gate board).
+- GenCAD `PAD::Compare` keeps KiCad's layer-set bug (`return Seq() < Seq()`, a `bool`) and sorts with MSVC
+  `std::sort` (`geom::stl_sort`). `PAD::FlashLayer` for pads that remove unconnected layers needs
+  `CONNECTIVITY_DATA`; Kelvin treats those layers as flashed (it only feeds the shape key).
+- GenCAD `$DEVICES`: KiCad walks `std::map<FOOTPRINT*, int>`, so the footprint that gives `PART` and `PACKAGE`
+  for a shape is the one with the lowest heap address. Two kicad-cli runs on `interf_u` gave different `PART`
+  lines. Kelvin takes the first footprint in file order; the gate masks the `PART` and `PACKAGE` lines of GenCAD
+  files.
+- GenCAD `DRAWING` is the board path as given on the command line; the gate matches `/` and `\` as one.
+- Inferred board outline (`GetBoardPolygonOutlines( …, true )`): `pcb/board_bbox.rs` ports the edge-cuts box and
+  `ComputeBoundingBox( false, true )` for shapes, board text, tracks, vias and zones, with every layer visible
+  (the `.kicad_prl` files of the gate boards show all layers). Footprint boxes are not ported.
+
+## Done
+
+- Drill (Excellon and Gerber X2): tool tables, hole classes, blind and buried pairs, backdrills, origin, units,
+  zeros, mirror, minimal header, merged and separate PTH/NPTH, oval route mode, IPC-4761 protection files,
+  report file. Files: `export/gendrill_writer_base.rs`, `gendrill_excellon_writer.rs`, `gendrill_gerber_writer.rs`.
+- Position files, ASCII and CSV: `export/place_file_exporter.rs` and `JobExportPos` in `export/jobs.rs`.
+- IPC-D-356: `export/export_d356.rs` and `JobExportIpcD356`.
+- Board statistics, report and JSON: `export/board_statistics_report.rs` and `JobExportStats`.
+- Board outline: `pcb/board_outline.rs` (`ConvertOutlineToPolygon`, `BuildBoardPolygonOutlines` without the
+  inferred bounding-box outline). Item polygons: `pcb/item_polygons.rs` (shapes, pads, custom pads) and
+  `pcb/text_polygons.rs` (text bounding hulls).
+- GenCAD: `export/export_gencad_writer.rs` (all sections, `fmt::format` double text), `export/pad_compare.rs`
+  (`PAD::Compare`, `PADSTACK::Compare`, `PAD::FlashLayer`), `pcb/footprint_flip.rs` (`FOOTPRINT::Flip` top to
+  bottom for fields, pads, padstacks, shapes, text and text boxes), `pcb/board_bbox.rs`, `JobExportGencad`.
+- Board helpers added: `pcb/board_stackup.rs` (default stackup, layer distance), `pcb/footprint_query.rs`
+  (reference, value, variant DNP/BOM/pos flags, variant field values). `Via::drill_value` and `Via::layer_pair`
+  are public.
+
+## Gate numbers
+
+| Command | Cases × boards | Equal | Different | KiCad failed | Cause of differences |
+| --- | --- | --- | --- | --- | --- |
+| drill | 7 × 44 | 308 | 0 | 0 | |
+| pos | 6 × 44 | 176 | 88 | 0 | all 88 are the Gerber X3 format (`pos-gerber-*`): not ported, Kelvin exits 70 |
+| ipcd356 | 1 × 44 | 44 | 0 | 0 | |
+| gencad | 2 × 44 | 84 | 4 | 0 | `issue4257` and `variant_test`: the inferred outline needs footprint bounding boxes (see Remaining) |
+| stats | 2 × 44 | 86 | 2 | 0 | both cases of `api_kitchen_sink`: a 42 × 44 mm QR barcode and an orthogonal dimension on F.Cu are not in the copper area (see Remaining) |
+
+`dev` merged at `80d8e61` (2026-11-17). `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask`: all pass
+(engine library 568, CLI 14 + 1 + 1, xtask 12 + 6 + 3 + 2; 0 failed). The merge took `dev`'s
+`Footprint::reference` and `value` and deleted the copies in `footprint_query.rs`.
+
+## Remaining
+
+- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): needs `BRDITEMS_PLOTTER::PlotShape` for the board
+  edge (Gerber arcs) and `GetFpPadsLocalBbox` (footprint flip and pad bounding boxes). That is plot-stream code.
+- Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library), dimension
+  lines (`PCB_DIMENSION_BASE::m_shapes` needs the full `updateGeometry`), tables (`PCB_TABLE` borders and cell
+  text), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards, only
+  `api_kitchen_sink` differs because of them.
+- GenCAD: 4 cases differ, the two cases each of `issue4257` and `variant_test`. Neither board has an Edge.Cuts
+  outline, so KiCad infers one from `ComputeBoundingBox( false, true )`, which includes `FOOTPRINT::GetBoundingBox(
+  true )`: pad boxes from effective shapes and holes, visible field and text boxes, and the `LAYER_FP_*` element
+  visibility of the project local settings. Not ported; Kelvin writes no outline for such a board.
+- IPC-2581, ODB++: not started. The board outline, item polygons and text polygons exist. The `pcb-connectivity-port` branch has effective shapes for pads, shapes and tracks
+  (`pad_geom.rs`, `shape_geom.rs`, `track_geom.rs`); reuse them after that branch merges, do not copy them.
+- Gate: compare zip and tgz contents (IPC-2581 compress, ODB++), and cases for wrong options and missing files.
+- `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
+  with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →
+  `set_arc_geometry` → `arc_mid`, on a near-degenerate `gr_arc`. That is pcb-io parser code, outside this stream.
+  The corpus files were rewritten on 2026-11-16 at 23:13, after the baseline numbers were taken.
+
+## Gate log

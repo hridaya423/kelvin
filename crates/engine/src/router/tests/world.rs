@@ -42,13 +42,13 @@ fn node_assemble_line_stops_at_branch_joint() {
 }
 
 #[test]
-fn node_assemble_line_stops_at_width_change() {
+fn node_follow_line_stops_at_width_change_only_without_mismatch() {
     let resolver = MockRuleResolver::default();
     let mut world = world(&resolver);
     let s0 = world.add_segment(World::ROOT, segment((0, 0), (1000000, 0), F_CU, NET, W), false).unwrap();
     let s1 = world.add_segment(World::ROOT, segment((1000000, 0), (2000000, 1000000), F_CU, NET, 2 * W), false).unwrap();
 
-    assert_eq!(world.assemble_line(World::ROOT, s0).links, vec![s0]);
+    assert_eq!(world.assemble_line(World::ROOT, s0).links, vec![s0, s1]);
     assert_eq!(world.assemble_line_ex(World::ROOT, s0, None, false, false, false).links, vec![s0]);
     let joint = world.find_joint(World::ROOT, V2::new(1000000, 0), F_CU, NET).unwrap();
     assert!(!joint.is_line_corner(&world, false));

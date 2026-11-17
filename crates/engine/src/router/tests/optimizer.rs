@@ -73,27 +73,41 @@ fn optimizer_optimize_without_result_does_nothing() {
     assert!(!opt.optimize(&world, &line(&STAIRCASE, 100000), None, None));
 }
 
-const PAD_EXIT: [(i32, i32); 3] = [(0, 0), (0, -3000000), (3000000, -6000000)];
+const PAD_EXIT: [(i32, i32); 3] = [(0, 0), (2000000, 0), (2000000, -3000000)];
 
-fn smart_pads(world: &World<'_>) -> (bool, Line) {
+const OPTIMAL_EXIT: [(i32, i32); 3] = [(0, 0), (0, -3000000), (3000000, -6000000)];
+
+fn smart_pads(world: &World<'_>, exit: &[(i32, i32)]) -> (bool, Line) {
     let mut opt = Optimizer::new(World::ROOT, CornerMode::Mitered45);
     opt.set_effort_level(SMART_PADS);
     let mut result = Line::default();
-    let rv = opt.optimize(world, &line(&PAD_EXIT, 200000), Some(&mut result), None);
+    let rv = opt.optimize(world, &line(exit, 200000), Some(&mut result), None);
     (rv, result)
 }
 
 #[test]
-fn optimizer_smart_pads_single_prefers_the_longer_breakout() {
+fn optimizer_smart_pads_single_lowers_corner_cost() {
     let resolver = MockRuleResolver::default();
     let mut world = world(&resolver);
     world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
 
-    let (rv, result) = smart_pads(&world);
+    let (rv, result) = smart_pads(&world, &PAD_EXIT);
 
     assert!(rv);
-    assert_eq!(points(&result.line), vec![(0, 0), (3000000, -3000000), (3000000, -6000000)]);
+    assert_eq!(points(&result.line), vec![(0, 0), (0, -1000000), (2000000, -3000000)]);
     assert!(result.links.is_empty());
+}
+
+#[test]
+fn optimizer_smart_pads_single_keeps_an_exit_whose_cost_cannot_drop() {
+    let resolver = MockRuleResolver::default();
+    let mut world = world(&resolver);
+    world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
+
+    let (rv, result) = smart_pads(&world, &OPTIMAL_EXIT);
+
+    assert!(rv);
+    assert_eq!(points(&result.line), OPTIMAL_EXIT.to_vec());
 }
 
 #[test]
@@ -102,7 +116,7 @@ fn optimizer_smart_pads_single_keeps_via_exits() {
     let mut world = world(&resolver);
     world.add_via(World::ROOT, through_via((0, 0), NET));
 
-    let (rv, result) = smart_pads(&world);
+    let (rv, result) = smart_pads(&world, &PAD_EXIT);
 
     assert!(rv);
     assert_eq!(points(&result.line), PAD_EXIT.to_vec());
@@ -113,7 +127,7 @@ fn optimizer_smart_pads_without_a_pad_only_simplifies() {
     let resolver = MockRuleResolver::default();
     let world = world(&resolver);
 
-    let (rv, result) = smart_pads(&world);
+    let (rv, result) = smart_pads(&world, &PAD_EXIT);
 
     assert!(rv);
     assert_eq!(points(&result.line), PAD_EXIT.to_vec());

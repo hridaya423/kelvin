@@ -104,7 +104,7 @@ fn scale_eda_shape(shape: &mut EdaShape, scale: f64) {
 pub(super) fn model_chain(chain: &ShapeLineChain) -> LineChain {
     let mut out = LineChain::default();
     for i in 0..chain.point_count() {
-        out.append(chain.cpoint(i as isize));
+        out.append(chain.cpoint(i as i32));
     }
     out.set_closed(chain.is_closed());
     out
@@ -455,7 +455,7 @@ pub(super) fn get_line_chain_from_shapes(shapes: &[VertexShape]) -> ShapeLineCha
             _ => {}
         }
     }
-    if line_chain.point_count() > 0 && line_chain.cpoint(0) != line_chain.cpoint(line_chain.point_count() as isize - 1) {
+    if line_chain.point_count() > 0 && line_chain.cpoint(0) != line_chain.cpoint(line_chain.point_count() as i32 - 1) {
         let first = line_chain.cpoint(0);
         line_chain.append(first, false);
     }

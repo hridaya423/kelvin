@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/cadstar/cadstar_pcb_archive_loader.cpp (loadComponentLibrary, loadLibraryFigures, loadLibraryCoppers, loadLibraryAreas, loadLibraryPads, getKiCadPad, getPadReference, loadComponents, loadComponentAttributes, addAttribute).
 
-use crate::core::pcb_item::{move_footprint, move_zone};
-use crate::geom::box2::{Box2I, V2L};
+use crate::core::pcb_item::move_footprint;
+use crate::geom::box2::Box2I;
+use crate::geom::vector2d::V2L;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
@@ -407,7 +408,7 @@ impl CadstarPcbArchiveLoader {
                 }
                 PadShapeType::Diamond => {
                     let size_of_square = (size as f64 * 2.0_f64.sqrt()) as i32;
-                    props.shape = PadShape::Rect;
+                    props.shape = PadShape::Rectangle;
                     props.chamfered_rect_ratio = 0.5;
                     props.size = V2::new(size_of_square, size_of_square);
                     pad_offset.x = length_offset;
@@ -424,7 +425,7 @@ impl CadstarPcbArchiveLoader {
                     props.size = V2::new(size, size);
                 }
                 PadShapeType::Rectangle => {
-                    props.shape = PadShape::Rect;
+                    props.shape = PadShape::Rectangle;
                     props.size = V2::new(long_size, size);
                     pad_offset.x = length_offset;
                 }
@@ -439,7 +440,7 @@ impl CadstarPcbArchiveLoader {
                     pad_offset.x = length_offset;
                 }
                 PadShapeType::Square => {
-                    props.shape = PadShape::Rect;
+                    props.shape = PadShape::Rectangle;
                     props.size = V2::new(size, size);
                 }
             }
@@ -481,7 +482,7 @@ impl CadstarPcbArchiveLoader {
                 pad_shape.base.rotate(V2::ZERO, ANGLE_180 - self.get_angle(cs_padcode.slot_orientation), max_error);
                 if shape_poly_contains(&pad_shape, V2::ZERO) {
                     let props = &mut pad.padstack.copper_layer_mut(F_CU);
-                    props.shape.anchor_shape = PadShape::Rect;
+                    props.shape.anchor_shape = PadShape::Rectangle;
                     props.shape.size = V2::new(4, 4);
                     props.shape.shape = PadShape::Custom;
                     props.custom_shapes.push(Primitive { shape: pad_shape, proxy: false });
@@ -668,7 +669,7 @@ fn add_primitive_poly(pad: &mut Pad, poly: &ShapePolySet) {
         let mut item = Shape::new(ShapeType::Poly);
         item.base.fill = FillType::FilledShape;
         let outline = poly_no_hole.coutline(ii);
-        let points: Vec<V2> = (0..outline.point_count()).map(|i| outline.cpoint(i as isize)).collect();
+        let points: Vec<V2> = (0..outline.point_count()).map(|i| outline.cpoint(i as i32)).collect();
         let mut chain = LineChain::default();
         for point in points {
             chain.append(point);

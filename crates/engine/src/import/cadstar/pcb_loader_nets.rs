@@ -237,7 +237,7 @@ impl CadstarPcbArchiveLoader {
     pub(super) fn make_tracks_from_shapes(&mut self, shapes: &[VertexShape], net: i32, layer_override: PcbLayerId, width_override: i32) {
         let mut prev_track: Option<Track> = None;
 
-        let mut add_track = |board_tracks: &mut Vec<BoardTrack>, track: Track| {
+        let add_track = |board_tracks: &mut Vec<BoardTrack>, track: Track| {
             if track_length(&track) != 0.0 {
                 board_tracks.push(BoardTrack::Track(track));
             }

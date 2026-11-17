@@ -21,7 +21,7 @@ use super::archive::{IoError, Result};
 use super::archive_parser::{parse_text_fields, ShapeType as CadstarShapeType, Units};
 use super::pcb_layout::{CopperFillType, Dimension, DimensionSubtype, DimensionType, LineStyleDim};
 use super::pcb_loader::{CadstarPcbArchiveLoader, DEFAULT_EDGE_WIDTH};
-use super::pcb_loader_draw::{model_chain, model_poly_set, Transform};
+use super::pcb_loader_draw::{model_poly_set, Transform};
 
 const DIM_UNITS_FORMAT_NO_SUFFIX: i32 = 0;
 const DIM_UNITS_FORMAT_BARE_SUFFIX: i32 = 1;

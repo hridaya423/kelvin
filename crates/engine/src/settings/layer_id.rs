@@ -185,7 +185,6 @@ pub fn flip_layer(layer: i32, copper_layers_count: i32) -> i32 {
     }
 }
 
-/// Negative legacy identifiers map to themselves when they name a layer enumerator, which for KiCad means `UNDEFINED_LAYER` and `UNSELECTED_LAYER`.
 pub fn board_layer_from_legacy_id(legacy_id: i32) -> i32 {
     match legacy_id {
         0 => F_CU,
@@ -231,7 +230,6 @@ const FIXED_3D_LAYERS: [(i32, i32); 10] = [
     (LAYER_3D_USER_ECO2, ECO2_USER),
 ];
 
-/// `User_1` to `User_45` are not consecutive PCB layer numbers: they step by two.
 pub fn map_3d_layer_to_pcb_layer(layer: i32) -> i32 {
     if let Some((_, pcb)) = FIXED_3D_LAYERS.iter().find(|(layer_3d, _)| *layer_3d == layer) {
         return *pcb;

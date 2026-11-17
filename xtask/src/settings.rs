@@ -28,7 +28,9 @@ struct Tally {
     loaded: usize,
     lost_keys: usize,
     changed_values: usize,
+    added_keys: usize,
     failures: Vec<String>,
+    notes: Vec<String>,
 }
 
 fn leaves(value: &Value, path: &str, out: &mut BTreeMap<String, Value>) {
@@ -95,9 +97,16 @@ fn check<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, original: &Val
                 tally.lost_keys += 1;
                 tally.failures.push(format!("{}: key {path} lost", file.display()));
             }
-            Some(kept) if kept != value && path != "/meta/version" => tally.changed_values += 1,
+            Some(kept) if kept != value && path != "/meta/version" => {
+                tally.changed_values += 1;
+                tally.notes.push(format!("{}: {path} {value} -> {kept}", file.display()));
+            }
             Some(_) => {}
         }
+    }
+    for path in after.keys().filter(|path| !before.contains_key(*path)) {
+        tally.added_keys += 1;
+        tally.notes.push(format!("{}: {path} added", file.display()));
     }
 }
 
@@ -154,7 +163,10 @@ pub fn corpus() -> ExitCode {
 
     let mut ok = true;
     for (kind, tally) in &tallies {
-        println!("{kind}: found {}, loaded {}, keys lost {}, values changed {}", tally.found, tally.loaded, tally.lost_keys, tally.changed_values);
+        println!("{kind}: found {}, loaded {}, keys lost {}, values changed {}, keys added {}", tally.found, tally.loaded, tally.lost_keys, tally.changed_values, tally.added_keys);
+        for note in &tally.notes {
+            println!("  changed {note}");
+        }
         for failure in &tally.failures {
             println!("  FAIL {failure}");
             ok = false;

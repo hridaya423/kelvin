@@ -33,7 +33,6 @@ impl Default for ColorSettings {
     }
 }
 
-/// Every colour parameter with its key in `colors`, its JSON path, and its default, in the order of the C++ constructor.
 pub fn color_map_params() -> Vec<(String, i32, Color4d)> {
     let defaults: HashMap<i32, Color4d> = default_theme().into_iter().collect();
     let board_start = COLOR_PARAMS.iter().position(|(path, _)| *path == "board.anchor").expect("the table has board.anchor");
@@ -180,7 +179,6 @@ fn migrate_noop(_internals: &mut Value) -> bool {
     true
 }
 
-/// The footprint-editor colours of a version 0 theme moved to a theme of their own. The file split needs the settings manager, which runs it after the load, so only the key removal runs here.
 fn migrate_drop_fpedit(internals: &mut Value) -> bool {
     if let Some(members) = internals.as_object_mut() {
         members.remove("fpedit");
@@ -199,7 +197,6 @@ pub fn new_color_settings(filename: &str, absolute_path: bool) -> ColorSettingsF
     settings
 }
 
-/// What `SETTINGS_MANAGER::AddNewColorSettings` is asked for when a version 0 theme carries a `fpedit` section: the footprint theme gets the section as its `board` section.
 pub fn split_footprint_theme(theme: &ColorSettingsFile, filename: &str) -> Option<ColorSettingsFile> {
     let fpedit = json::at(&theme.doc.original, "fpedit")?.clone();
     let mut footprints = new_color_settings(filename, false);

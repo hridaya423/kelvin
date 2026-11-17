@@ -148,7 +148,6 @@ fn ki_round(value: f64) -> i32 {
     if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
 }
 
-/// What `wxColour::Red()` and its siblings hold: one byte each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WxColour {
     pub red: u8,
@@ -383,7 +382,6 @@ impl Color4d {
         self.r * 0.299 + self.g * 0.587 + self.b * 0.117
     }
 
-    /// Returns hue, saturation and value. The hue is NaN for a grey when `always_define_hue` is false.
     pub fn to_hsv(&self, always_define_hue: bool) -> (f64, f64, f64) {
         let min = self.r.min(self.g).min(self.b);
         let max = self.r.max(self.g).max(self.b);
@@ -492,7 +490,6 @@ impl Color4d {
         }
     }
 
-    /// `from_json` of KiCad: a string that wx cannot parse leaves the default colour, opaque black.
     pub fn from_json(json: &Value) -> Option<Color4d> {
         let text = json.as_str()?;
         let mut color = Color4d::default();
@@ -501,7 +498,6 @@ impl Color4d {
     }
 }
 
-/// `wxColourBase::FromString`: `#RRGGBB`, CSS `rgb(...)` and `rgba(...)`, and names from the wx colour database.
 pub fn wx_colour_set(text: &str) -> Option<WxColour> {
     if text.is_empty() {
         return None;

@@ -31,7 +31,6 @@ impl Platform {
     }
 }
 
-/// `KIPLATFORM::ENV::GetUserConfigPath`: the per-user configuration directory of the platform.
 fn user_config_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     let home = || PathBuf::from(env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_default());
     match platform {
@@ -41,7 +40,6 @@ fn user_config_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>) ->
     }
 }
 
-/// `PATHS::CalculateUserSettingsPath`.
 pub fn calculate_user_settings_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>, include_version: bool, use_env: bool) -> PathBuf {
     let mut path = match env("KICAD_CONFIG_HOME").filter(|dir| use_env && !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
@@ -62,7 +60,6 @@ pub fn extract_version(version: &str) -> Option<(i32, i32)> {
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
-/// `SETTINGS_MANAGER::compareVersions`: -1 when the first is older or either is not a version.
 pub fn compare_versions(first: &str, second: &str) -> i32 {
     let (Some(a), Some(b)) = (extract_version(first), extract_version(second)) else {
         return -1;
@@ -131,7 +128,6 @@ impl SettingsManager {
         self.color_settings.get_mut(name).expect("the theme was registered")
     }
 
-    /// The migration from schema version 0 of a theme moves the footprint editor colours to a theme of their own.
     fn split_version_zero_theme(&mut self, theme: &ColorSettingsFile) {
         let was_version_zero = theme.doc.original.get("meta").and_then(|meta| meta.get("version")).and_then(|version| version.as_i64()) == Some(0);
         if !was_version_zero {
@@ -218,7 +214,6 @@ impl SettingsManager {
         true
     }
 
-    /// `GetColorSettings`: the key, then the display name without regard to case, then the file on disk, then a copy of the default theme.
     pub fn get_color_settings(&mut self, name: &str) -> &mut ColorSettingsFile {
         if self.color_settings.contains_key(name) {
             return self.color_settings.get_mut(name).expect("the key was found");
@@ -241,7 +236,6 @@ impl SettingsManager {
         self.color_settings.get_mut(name).expect("the theme was registered")
     }
 
-    /// `SaveColorSettings`: writes the theme unless it is read only or unchanged, keeping the `namespace` section from memory over the file.
     pub fn save_color_settings(&mut self, name: &str, namespace: &str) -> io::Result<bool> {
         let directory = self.color_settings_path();
         let Some(settings) = self.color_settings.get_mut(name) else {
@@ -264,7 +258,6 @@ impl SettingsManager {
         Ok(settings.save_to_file(Some(&directory), true))
     }
 
-    /// `GetPreviousVersionPaths`: version directories below `base_paths` that are older than the current one, newest first.
     pub fn get_previous_version_paths(base_paths: &[PathBuf]) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = Vec::new();
         let mut checked: Vec<&PathBuf> = Vec::new();
@@ -294,7 +287,6 @@ impl SettingsManager {
         found
     }
 
-    /// `MigrateFromPreviousVersion`: copies the settings files, the `colors` and `3d` directories, and drops the library variables when the library tables are not imported.
     pub fn migrate_from_previous_version(&self, source: &Path) -> io::Result<bool> {
         if source.as_os_str().is_empty() {
             return Ok(false);

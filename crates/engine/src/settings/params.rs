@@ -9,10 +9,8 @@ use crate::project::json;
 use super::color4d::Color4d;
 
 pub trait ParamValue: Sized + Clone + PartialEq {
-    /// What `nlohmann::json::get<T>()` returns, with a failed conversion as `None`.
     fn from_json(json: &Value) -> Option<Self>;
     fn to_json(&self) -> Value;
-    /// A container parameter that cannot read its elements keeps its value; a scalar parameter falls back to its default.
     const KEEP_ON_INVALID: bool = false;
 
     fn equals_file(&self, json: &Value) -> Option<bool> {
@@ -211,14 +209,12 @@ impl<T: ParamValue> ParamValue for BTreeMap<String, T> {
     }
 }
 
-/// `wxPoint` as `{"x", "y"}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {
     pub x: i32,
     pub y: i32,
 }
 
-/// `wxSize` as `{"width", "height"}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub width: i32,
@@ -379,7 +375,6 @@ impl Spec for ParamEnum {
     }
 }
 
-/// The file holds a number scaled by `scale` against the internal integer.
 pub struct ParamScaled {
     path: String,
     default: i32,
@@ -544,7 +539,6 @@ impl Spec for ParamPathList {
     }
 }
 
-/// `PARAM_LAMBDA`: the file value converts through a getter and a setter that the owner supplies.
 pub struct Lambda<T: Clone> {
     path: String,
     default: T,
@@ -618,7 +612,6 @@ impl<T: Clone> Spec for Lambda<T> {
 
 pub trait Params {
     fn load(&mut self, doc: &Value, reset_if_missing: bool);
-    /// Writes every parameter into `doc` and tells whether any of them differed from the file contents.
     fn store(&self, doc: &mut Value, resets_params_if_missing: bool) -> bool;
     fn set_defaults(&mut self);
     fn clear_unknown_key_paths(&self, prefix: &str, out: &mut Vec<String>);
@@ -667,7 +660,6 @@ impl<T: Params> Params for Prefixed<T> {
     }
 }
 
-/// Declares a settings struct whose fields are KiCad parameters. A `group` field is another such struct.
 #[macro_export]
 macro_rules! settings_struct {
     (

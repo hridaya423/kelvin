@@ -49,7 +49,6 @@ impl std::error::Error for SettingsError {}
 
 pub type Migrator = fn(&mut Value) -> bool;
 
-/// The JSON data that a settings object and its parent share: `JSON_SETTINGS_INTERNALS` with the state of the owning `JSON_SETTINGS`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JsonDocument {
     pub internals: Value,
@@ -74,7 +73,6 @@ impl JsonDocument {
         json::set(&mut self.internals, path, value);
     }
 
-    /// `ReleaseNestedSettings`: flush the nested state into this document and keep the modified flag honest.
     pub fn release_nested_settings<N: Params + Default>(&mut self, nested: &mut NestedSettings<N>) {
         self.modified |= nested.save_to_file(self, false);
     }
@@ -220,7 +218,6 @@ impl<T: Params + Default> JsonSettings<T> {
         }
     }
 
-    /// Loads defaults first, then the file. A missing, unreadable or unmigratable file reports an error and leaves the defaults and whatever loaded.
     pub fn load_from_file(&mut self, dir: Option<&Path>) -> Result<(), SettingsError> {
         self.doc.internals = Value::Null;
         self.load();
@@ -271,7 +268,6 @@ impl<T: Params + Default> JsonSettings<T> {
         Ok(())
     }
 
-    /// `JSON_SETTINGS::formatFileContents`: the original file contents with the current values merged in, so unknown keys survive.
     pub fn format_file_contents(&self) -> String {
         let mut to_save = self.doc.original.clone();
         let mut cleared = Vec::new();
@@ -288,7 +284,6 @@ impl<T: Params + Default> JsonSettings<T> {
         json::dump(&self.doc.internals)
     }
 
-    /// Returns `Ok(true)` when the file was written and `Ok(false)` when KiCad would skip the write.
     pub fn save_to_file(&mut self, dir: Option<&Path>, force: bool) -> bool {
         self.try_save_to_file(dir, force).unwrap_or(false)
     }
@@ -343,7 +338,6 @@ fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
     })
 }
 
-/// A settings object that lives at `path` inside its parent's document instead of in a file of its own.
 #[derive(Debug)]
 pub struct NestedSettings<T: Params + Default> {
     pub settings: JsonSettings<T>,
@@ -380,7 +374,6 @@ impl<T: Params + Default> NestedSettings<T> {
         outcome
     }
 
-    /// Returns whether the nested document differs from the parent's copy or any parameter changed.
     pub fn save_to_file(&mut self, parent: &mut JsonDocument, force: bool) -> bool {
         let settings = &mut self.settings;
         let in_parent = parent.get_json(&self.path).cloned();

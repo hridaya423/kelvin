@@ -91,6 +91,10 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 | gencad | 2 × 44 | 84 | 4 | 0 | `issue4257` and `variant_test`: the inferred outline needs footprint bounding boxes (see Remaining) |
 | stats | 2 × 44 | 86 | 2 | 0 | both cases of `api_kitchen_sink`: a 42 × 44 mm QR barcode and an orthogonal dimension on F.Cu are not in the copper area (see Remaining) |
 
+`dev` merged at `80d8e61` (2026-11-17). `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask`: all pass
+(engine library 568, CLI 14 + 1 + 1, xtask 12 + 6 + 3 + 2; 0 failed). The merge took `dev`'s
+`Footprint::reference` and `value` and deleted the copies in `footprint_query.rs`.
+
 ## Remaining
 
 - Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): needs `BRDITEMS_PLOTTER::PlotShape` for the board

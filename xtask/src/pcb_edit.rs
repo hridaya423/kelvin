@@ -409,5 +409,39 @@ pub fn parity() -> ExitCode {
     for row in rows {
         println!("{row}");
     }
+    let owners = parity_owners();
+    println!("\n| KiCad action without a command | Name | Stream |\n| --- | --- | --- |");
+    for action in ACTIONS.iter().filter(|action| action.source == ActionSource::Pcbnew && !done.contains_key(action.name)) {
+        let owner = owners.get(action.name).map_or("not in docs/parity", String::as_str);
+        println!("| `{}` | {} | {owner} |", action.name, action.get_friendly_name());
+    }
     ExitCode::SUCCESS
+}
+
+/// The stream of each board action in `docs/parity/02-actions-pcb.md`; for an unassigned one, the nearest stream of
+/// `docs/parity/14-unassigned.md`.
+fn parity_owners() -> std::collections::BTreeMap<String, String> {
+    let parity = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/parity");
+    let rows = |file: &str, column: usize| -> Vec<(String, String)> {
+        let text = fs::read_to_string(parity.join(file)).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                let name = cells.get(1..)?.iter().find_map(|cell| cell.split('`').nth(1).filter(|n| n.starts_with("pcbnew.")))?;
+                let name = name.split(';').next()?.to_string();
+                Some((name, cells.get(column)?.to_string()))
+            })
+            .collect()
+    };
+    let nearest: std::collections::BTreeMap<String, String> = rows("14-unassigned.md", 5).into_iter().collect();
+    rows("02-actions-pcb.md", 3)
+        .into_iter()
+        .map(|(name, stream)| {
+            let owner = match (stream.as_str(), nearest.get(&name)) {
+                ("unassigned", Some(near)) => format!("unassigned (nearest: {near})"),
+                _ => stream,
+            };
+            (name, owner)
+        })
+        .collect()
 }

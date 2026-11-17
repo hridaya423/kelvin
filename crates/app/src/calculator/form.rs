@@ -4,6 +4,7 @@ use rune::{El, TextEdit};
 use serde_json::Value;
 
 use super::format::{double_from_string, g};
+use super::regulator_book::Book;
 use super::units::Units;
 use crate::shell::State;
 
@@ -111,6 +112,7 @@ pub struct Form {
     pub alerts: Vec<Alert>,
     pub memory: Vec<f64>,
     pub master: Option<usize>,
+    pub regulators: Book,
 }
 
 impl Form {
@@ -125,6 +127,7 @@ impl Form {
             alerts: vec![Alert::None; panel.fields.len()],
             memory: Vec::new(),
             master: None,
+            regulators: Book::default(),
         }
     }
 

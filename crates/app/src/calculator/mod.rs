@@ -3,13 +3,17 @@ mod format;
 mod help;
 mod lists;
 mod panels;
+mod regulator_book;
+mod regulator_dialogs;
 mod units;
 mod widgets;
 
 use std::path::PathBuf;
 
 use kelvin_engine::core::Engine;
-use kelvin_engine::settings::pcb_calculator_settings::PcbCalculatorSettings;
+use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::pcb_calculator_settings::{PcbCalculatorSettings, new_pcb_calculator_settings};
+use kelvin_engine::settings::settings_manager::{Platform, calculate_user_settings_path};
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
@@ -24,12 +28,39 @@ pub enum Menu {
     Unit(usize),
     Choice(usize),
     Pick(usize),
+    Regulator,
+}
+
+const KICAD_PAGES: [i32; 23] = [1, 2, 4, 4, 5, 6, 7, 8, 10, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 14, 15, 16, 17];
+const TRANSLINE_FIRST: usize = 10;
+const TRANSLINE_COUNT: usize = 9;
+
+fn page_of(kicad_page: i32, transline_type: i32) -> usize {
+    match kicad_page {
+        1 => 0,
+        2 => 1,
+        3 | 4 => 2,
+        5 => 4,
+        6 => 5,
+        7 => 6,
+        8 => 7,
+        9 | 10 => 8,
+        11 => 9,
+        12 => TRANSLINE_FIRST + usize::try_from(transline_type).unwrap_or(0).min(TRANSLINE_COUNT - 1),
+        13 | 14 => 19,
+        15 => 20,
+        16 => 21,
+        17 => 22,
+        _ => 0,
+    }
 }
 
 pub struct Calculator {
     pub page: usize,
     forms: Vec<Form>,
     engine: Engine,
+    settings: JsonSettings<PcbCalculatorSettings>,
+    settings_dir: PathBuf,
     pub menu: Option<Menu>,
     pub standalone: bool,
 }
@@ -50,15 +81,33 @@ pub fn from_args(args: &[String]) -> (Option<Calculator>, Option<PathBuf>) {
 
 impl Calculator {
     pub fn new(page: Option<&str>, standalone: bool) -> Calculator {
-        let settings = PcbCalculatorSettings::default();
+        let dir = calculate_user_settings_path(Platform::current(), &|name| std::env::var(name).ok(), true, true);
+        Calculator::open(page, standalone, dir)
+    }
+
+    pub fn open(page: Option<&str>, standalone: bool, settings_dir: PathBuf) -> Calculator {
+        let mut settings = new_pcb_calculator_settings();
+        let _ = settings.load_from_file(Some(&settings_dir));
         let engine = Engine::empty();
         let mut forms: Vec<Form> = panels::all().map(Form::new).collect();
         for form in &mut forms {
-            (form.panel.load)(form, &settings);
+            (form.panel.load)(form, &settings.values);
             (form.panel.on)(form, &engine, Event::Init);
         }
-        let page = page.and_then(|slug| panels::all().position(|p| p.slug == slug)).unwrap_or(0);
-        Calculator { page, forms, engine, menu: None, standalone }
+        let saved = page_of(settings.values.last_page, settings.values.translines_type);
+        let page = page.and_then(|slug| panels::all().position(|p| p.slug == slug)).unwrap_or(saved);
+        Calculator { page, forms, engine, settings, settings_dir, menu: None, standalone }
+    }
+
+    pub fn store(&mut self) {
+        for form in &self.forms {
+            (form.panel.save)(form, &mut self.settings.values);
+        }
+        self.settings.values.last_page = KICAD_PAGES[self.page];
+        if let Some(kind) = self.page.checked_sub(TRANSLINE_FIRST).filter(|kind| *kind < TRANSLINE_COUNT) {
+            self.settings.values.translines_type = kind as i32;
+        }
+        self.settings.save_to_file(Some(&self.settings_dir), false);
     }
 
     pub fn current(&self) -> &Form {
@@ -79,7 +128,9 @@ impl Calculator {
     }
 
     pub fn pressed(&mut self, button: usize) {
+        self.menu = None;
         self.dispatch(Event::Press(button));
+        self.store();
     }
 
     pub fn choose(&mut self, choice: usize, option: usize) {
@@ -90,6 +141,7 @@ impl Calculator {
     pub fn go(&mut self, page: usize) {
         self.menu = None;
         self.page = page;
+        self.store();
     }
 
     pub fn pick_list(&self, field: usize) -> lists::List {
@@ -114,6 +166,7 @@ impl Calculator {
                 self.dispatch(Event::Unit(field));
             }
             Menu::Choice(choice) => self.choose(choice, index),
+            Menu::Regulator => self.pressed(regulator_book::SELECT + index),
             Menu::Pick(field) => {
                 if let Some(entry) = self.pick_list(field).get(index) {
                     self.current_mut().set_text(field, lists::value_of(entry));
@@ -185,7 +238,10 @@ fn body(s: &State, calculator: &Calculator) -> El {
                         .help("Close the calculator")
                         .role("button")
                         .label("Close")
-                        .on_press(|s: &mut State| s.calculator = None)
+                        .on_press(|s: &mut State| {
+                            calc(s).store();
+                            s.calculator = None;
+                        })
                         .child(icon(&glyphs::CLOSE, 14.0).color(c.ink_muted))
                 })),
         )
@@ -201,4 +257,5 @@ pub fn view(s: &State, calculator: &Calculator) -> El {
         .fill(c.ground)
         .child(row().w_full().h_full().child(nav(s, calculator)).child(body(s, calculator)))
         .children(menu)
+        .children(regulator_dialogs::view(s, form))
 }

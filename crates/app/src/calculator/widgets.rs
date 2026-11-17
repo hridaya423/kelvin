@@ -251,6 +251,7 @@ pub fn menu(s: &State, calculator: &Calculator, form: &Form, open: Menu) -> El {
             Some(form.fields[field].unit),
         ),
         Menu::Choice(choice) => (format!("choice-{choice}"), form.panel.choices[choice].options.iter().map(|o| (*o).to_owned()).collect(), Some(form.choices[choice])),
+        Menu::Regulator => ("regulator-select".to_owned(), form.regulators.list.get_reg_list(), form.regulators.selected_index()),
         Menu::Pick(field) => {
             let list = calculator.pick_list(field);
             (format!("pick-{field}"), list.iter().map(|entry| entry.replace('\t', "   ")).collect(), None)

@@ -1,17 +1,19 @@
 // Port of KiCad 10.0.8 pcb_calculator/calculator_panels/panel_regulator.cpp.
 
-use kelvin_engine::calc::regulator::round_to;
+use kelvin_engine::calc::regulator::{RegulatorType, round_to};
 use kelvin_engine::core::Engine;
 use kelvin_engine::settings::pcb_calculator_settings::PcbCalculatorSettings;
-use rune::{El, col, el, row, text};
+use rune::{Cursor, El, col, el, icon, row, spacer, text, text_input};
+use rune_kit::glyphs;
 use serde_json::json;
 
 use crate::calculator::form::{Body, ChoiceSpec, Event, FieldSpec, Form, Panel, Row, ask, number};
 use crate::calculator::format::{double_from_string, g};
+use crate::calculator::regulator_book::{Dialog, REMOVE_AT, RegulatorForm, SELECT};
 use crate::calculator::units::Units;
-use crate::calculator::{Calculator, widgets};
+use crate::calculator::{Calculator, Menu, calc, widgets};
 use crate::shell::State;
-use crate::theme::{radius, space, text as ty};
+use crate::theme::{motion, radius, space, text as ty};
 
 const RESISTOR_TOLERANCE: usize = 0;
 const R1: [usize; 3] = [1, 2, 3];
@@ -29,10 +31,18 @@ const SOLVE_FOR: [&str; 3] = ["R1", "R2", "Vout"];
 const TYPE_NAMES: [&str; 2] = ["FourTerminal", "ThreeTerminal"];
 const CALCULATE: usize = 0;
 const RESET: usize = 1;
+pub const ADD: usize = 2;
+pub const EDIT: usize = 3;
+pub const REMOVE: usize = 4;
+pub const OPEN_FILE: usize = 5;
+pub const OK: usize = 6;
+pub const CANCEL: usize = 7;
 const MESSAGE: usize = 0;
 const FORMULAS: [&str; 2] = ["Vout = Vref * (R1 + R2) / R2", "Vout = Vref * (R1 + R2) / R1 + Iadj * R2"];
 const LABEL_W: f32 = 132.0;
 const CELL_W: f32 = 100.0;
+const CONTROL_H: f32 = 24.0;
+const FILE_W: f32 = 360.0;
 
 const FIELDS: &[FieldSpec] = &[
     FieldSpec::input("Resistor tolerance:", "", Units::Fixed, "1").suffix("%"),
@@ -109,6 +119,86 @@ fn solve(form: &mut Form, engine: &Engine) {
     form.set_text(COMMENT, format!("{}V [{}V ... {}V]", g(round(get("vout_typ_v"), 0.01)), g(round(get("vout_min_v"), 0.01)), g(round(get("vout_max_v"), 0.01))));
 }
 
+fn apply(form: &mut Form, index: usize) {
+    let item = form.regulators.list.list[index].clone();
+    form.choices[TYPE] = usize::from(item.regulator_type == RegulatorType::ThreeTerminal);
+    for (field, value) in VREF.into_iter().zip([item.vref_min, item.vref_typ, item.vref_max]) {
+        form.set_text(field, g(value));
+    }
+    form.set_text(IADJ_TYP, g(item.iadj_typ));
+    form.set_text(IADJ_MAX, g(item.iadj_max));
+}
+
+fn select_last(form: &mut Form) {
+    if let Some(index) = form.regulators.selected_index() {
+        apply(form, index);
+    }
+}
+
+fn confirm(form: &mut Form) {
+    match form.regulators.dialog.take() {
+        Some(Dialog::Regulator(mut dialog)) => {
+            if !dialog.is_valid() {
+                dialog.invalid = true;
+                form.regulators.dialog = Some(Dialog::Regulator(dialog));
+                return;
+            }
+            let item = dialog.build();
+            if dialog.editing {
+                form.regulators.replace(item);
+            } else {
+                form.regulators.add(item);
+            }
+            select_last(form);
+        }
+        Some(Dialog::Replace) => {
+            form.regulators.load_data_file();
+            select_last(form);
+        }
+        Some(Dialog::Remove) | None => {}
+    }
+}
+
+fn press(form: &mut Form, button: usize) {
+    form.regulators.message.clear();
+    match button {
+        ADD => form.regulators.dialog = Some(Dialog::Regulator(Box::new(RegulatorForm::new()))),
+        EDIT => {
+            if let Some(index) = form.regulators.selected_index() {
+                form.regulators.dialog = Some(Dialog::Regulator(Box::new(RegulatorForm::from_data(&form.regulators.list.list[index]))));
+            }
+        }
+        REMOVE => {
+            if !form.regulators.list.list.is_empty() {
+                form.regulators.dialog = Some(Dialog::Remove);
+            }
+        }
+        OPEN_FILE => {
+            form.regulators.open_data_file();
+            if form.regulators.dialog.is_none() {
+                select_last(form);
+            }
+        }
+        OK => confirm(form),
+        CANCEL => form.regulators.dialog = None,
+        index if index >= SELECT => {
+            if let Some(item) = form.regulators.list.list.get(index - SELECT) {
+                form.regulators.selected = item.name.clone();
+                apply(form, index - SELECT);
+            }
+        }
+        index if index >= REMOVE_AT => {
+            if let Some(item) = form.regulators.list.list.get(index - REMOVE_AT) {
+                let name = item.name.clone();
+                form.regulators.dialog = None;
+                form.regulators.remove(&name);
+                select_last(form);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn on(form: &mut Form, engine: &Engine, event: Event) {
     match event {
         Event::Press(CALCULATE) => solve(form, engine),
@@ -116,6 +206,7 @@ fn on(form: &mut Form, engine: &Engine, event: Event) {
             form.reset();
             form.note(MESSAGE, "");
         }
+        Event::Press(button) => press(form, button),
         _ => {}
     }
 }
@@ -138,6 +229,11 @@ fn load(form: &mut Form, s: &PcbCalculatorSettings) {
     form.choices[TYPE] = usize::try_from(s.regulators_type).unwrap_or(1).min(1);
     let last = usize::try_from(s.regulators_last_param).ok().filter(|p| *p < 3).unwrap_or(0);
     form.choices[SOLVE] = last;
+    form.regulators.set_data_filename(&s.regulators_data_file);
+    form.regulators.selected = s.regulators_selected_regulator.clone();
+    if form.regulators.read_data_file() {
+        select_last(form);
+    }
 }
 
 fn save(form: &Form, s: &mut PcbCalculatorSettings) {
@@ -147,11 +243,12 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
     s.regulators_vref_min = form.text(VREF[0]).to_owned();
     s.regulators_vref_typ = form.text(VREF[1]).to_owned();
     s.regulators_vref_max = form.text(VREF[2]).to_owned();
-    s.regulators_vout_typ = form.text(VOUT[1]).to_owned();
     s.regulators_iadj_typ = form.text(IADJ_TYP).to_owned();
     s.regulators_iadj_max = form.text(IADJ_MAX).to_owned();
     s.regulators_type = form.choices[TYPE] as i32;
     s.regulators_last_param = form.choices[SOLVE] as i32;
+    s.regulators_data_file = form.regulators.data_filename();
+    s.regulators_selected_regulator = form.regulators.selected.clone();
 }
 
 fn cell(s: &State, form: &Form, field: usize) -> El {
@@ -183,6 +280,82 @@ fn triplet_row(s: &State, form: &Form, title: &str, tip: &str, fields: [usize; 3
         line = line.child(cell(s, form, field));
     }
     line.child(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted))
+}
+
+fn selector(s: &State, calculator: &Calculator, form: &Form) -> El {
+    let c = &s.theme.c;
+    let book = &form.regulators;
+    let open = calculator.menu == Some(Menu::Regulator);
+    let shown = book.selected_index().map_or("", |index| book.list.list[index].name.as_str());
+    let empty = book.list.list.is_empty();
+    row().key("regulator-select")
+        .min_w(widgets::INPUT_W + 8.0 + widgets::UNIT_W)
+        .h(CONTROL_H)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if open { c.active } else { c.hover })
+        .hover(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("combobox")
+        .label("Regulator")
+        .on_press(|s: &mut State| {
+            if !calc(s).current().regulators.list.list.is_empty() {
+                calc(s).menu = Some(Menu::Regulator);
+            }
+        })
+        .opacity(if empty { 0.5 } else { 1.0 })
+        .child(text(shown.to_owned()).font(ty::LABEL).color(c.ink).truncate())
+        .child(spacer())
+        .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted))
+}
+
+fn list_card(s: &State, calculator: &Calculator, form: &Form) -> El {
+    let c = &s.theme.c;
+    let book = &form.regulators;
+    let empty = book.list.list.is_empty();
+    let file = text_input(&book.file, ty::FIGURE)
+        .key("regulator-file")
+        .label("Regulators data file")
+        .single_line()
+        .w(FILE_W)
+        .h(CONTROL_H)
+        .px(8.0)
+        .py(4.0)
+        .color(c.ink)
+        .fill(c.well)
+        .radius(radius::ROW)
+        .border(0.5, c.edge)
+        .focus_ring(1.5, 0.0, c.accent)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(|s: &mut State| &mut calc(s).current_mut().regulators.file);
+    let file_row = row()
+        .h(space::ROW_H)
+        .gap(8.0)
+        .items_center()
+        .child(widgets::label("Regulators data file:", "The name of the data file which stores known regulators parameters.", false, c))
+        .child(file)
+        .child(widgets::button(s, "Load", OPEN_FILE).help("Read the regulators from this data file"));
+    let choose_row = row().h(space::ROW_H).gap(8.0).items_center().child(widgets::label("Regulator:", "", false, c)).child(selector(s, calculator, form));
+    let buttons = row()
+        .gap(8.0)
+        .child(widgets::button(s, "Edit Regulator", EDIT).help("Edit the current selected regulator.").opacity(if book.selected_index().is_some() { 1.0 } else { 0.5 }))
+        .child(widgets::button(s, "Add Regulator", ADD).help("Enter a new item to the current list of available regulators"))
+        .child(widgets::button(s, "Remove Regulator", REMOVE).help("Remove an item from the current list of available regulators").opacity(if empty { 0.5 } else { 1.0 }));
+    let message = book.message.clone();
+    col().gap(4.0)
+        .padding(16.0)
+        .fill(c.panel)
+        .radius(radius::PANEL)
+        .border(0.5, c.edge)
+        .child(widgets::section("Regulator", c))
+        .child(file_row)
+        .child(choose_row)
+        .child(el().h(space::ROW_PAD))
+        .child(buttons)
+        .children((!message.is_empty()).then(|| text(message).font(ty::LABEL).color(c.warning).wrap().py(6.0)))
 }
 
 fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
@@ -218,6 +391,7 @@ fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
         .child(widgets::button(s, "Reset to Defaults", RESET))
         .child(widgets::copy_button(s, "Copy to Clipboard", comment));
     col().gap(space::EDGE * 2.0)
+        .child(list_card(s, calculator, form))
         .child(card().child(widgets::rows(s, calculator, form, TOP)))
         .child(grid.child(tolerance))
         .child(

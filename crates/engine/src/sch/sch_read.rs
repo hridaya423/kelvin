@@ -625,7 +625,7 @@ impl SchReader {
                 return Err(parse_err(path.span.start, "Expecting path"));
             }
             let mut instance_path = KiidPath::parse(&string_arg(path, 0)?);
-            if self.r.version < 20221002 {
+            if self.root && self.r.version < 20221002 {
                 instance_path.0.insert(0, self.root_uuid);
             }
             let mut page_number = String::new();

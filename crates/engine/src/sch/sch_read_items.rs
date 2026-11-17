@@ -42,7 +42,6 @@ fn default_stroke() -> Stroke {
 impl SchReader {
     pub(super) fn parse_image(&mut self, list: &List<'_>) -> R<Bitmap> {
         let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300 };
-        let mut has_data = false;
         for child in child_lists(list) {
             let child = child?;
             match child.name() {
@@ -60,12 +59,10 @@ impl SchReader {
                     }
                     bitmap.data = base64_decode(&text).filter(|data| !data.is_empty()).ok_or_else(|| parse_err(child.span.start, "Failed to read image data."))?;
                     bitmap.ppi = png_ppi(&bitmap.data);
-                    has_data = true;
                 }
                 _ => return Err(parse_err(child.span.start, "Expecting at, scale, uuid or data")),
             }
         }
-        let _ = has_data;
         if self.r.version <= 20230121 {
             let scale = bitmap.scale * f64::from(bitmap.ppi) / 300.0;
             bitmap.set_image_scale(scale);

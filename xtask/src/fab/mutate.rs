@@ -21,7 +21,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let Ok(text) = fs::read_to_string(&path) else { continue };
         let result = match *kind {
             "drill" if name.ends_with(".drl") => mutate_drill(&text),
-            "pad" | "track" if name.contains("_cu") || name.ends_with(".gtl") || name.ends_with(".gbl") => mutate_copper(&text, *kind == "pad"),
+            "pad" | "track" if (name.contains("_cu") && !name.contains("edge")) || name.ends_with(".gtl") || name.ends_with(".gbl") => mutate_copper(&text, *kind == "pad"),
             _ => None,
         };
         if let Some((changed, note)) = result {

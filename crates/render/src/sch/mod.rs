@@ -6,11 +6,13 @@ mod context;
 mod dangling;
 mod ds;
 mod gal;
+mod icons;
 mod inputs;
 mod lines;
 mod painter;
 mod settings;
 mod stroke;
+mod text;
 
 pub use build::{build_sheet_scene, ItemHandles, SheetScene, SCH_LAYER_ORDER};
 pub use context::SheetContext;

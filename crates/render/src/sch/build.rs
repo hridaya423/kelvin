@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::*;
 
@@ -145,6 +146,17 @@ impl Painter<'_> {
             SchItem::BusEntry(_) => vec![LAYER_WIRE, LAYER_NET_COLOR_HIGHLIGHT, LAYER_SELECTION_SHADOWS],
             SchItem::Junction(junction) => vec![self.junction_layer(junction), LAYER_SELECTION_SHADOWS],
             SchItem::NoConnect(_) => vec![LAYER_NOCONNECT, LAYER_SELECTION_SHADOWS],
+            SchItem::Text(text) => vec![if text.private { LAYER_PRIVATE_NOTES } else { LAYER_NOTES }, LAYER_SELECTION_SHADOWS],
+            SchItem::Label(label) if label.kind == LabelKind::Global => vec![
+                LAYER_DANGLING,
+                LAYER_GLOBLABEL,
+                LAYER_DEVICE,
+                LAYER_INTERSHEET_REFS,
+                LAYER_NETCLASS_REFS,
+                LAYER_FIELDS,
+                LAYER_SELECTION_SHADOWS,
+            ],
+            SchItem::Label(_) => vec![LAYER_DANGLING, LAYER_DEVICE, LAYER_NETCLASS_REFS, LAYER_FIELDS, LAYER_SELECTION_SHADOWS],
             _ => Vec::new(),
         }
     }
@@ -155,6 +167,8 @@ impl Painter<'_> {
             SchItem::BusEntry(entry) => self.draw_bus_entry(out, index, entry, layer),
             SchItem::Junction(junction) => self.draw_junction(out, index, junction, layer),
             SchItem::NoConnect(no_connect) => self.draw_no_connect(out, index, no_connect, layer),
+            SchItem::Text(text) => self.draw_text(out, index, text, layer),
+            SchItem::Label(label) => self.draw_label(out, index, label, layer),
             _ => {}
         }
     }

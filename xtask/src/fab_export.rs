@@ -293,7 +293,7 @@ fn compare_refusal(expected: &Path, outcome: &kelvin_cli::cli::Outcome) -> Vec<S
     }
     let (stdout, stderr) = oracle_streams(expected);
     for (stream, kicad, kelvin) in [("stdout", &stdout, &outcome.stdout), ("stderr", &stderr, &outcome.stderr)] {
-        if kicad != kelvin {
+        if kicad.replace("\r\n", "\n") != *kelvin {
             problems.push(format!("{stream}: kicad {kicad:?} kelvin {kelvin:?}"));
         }
     }
@@ -535,11 +535,13 @@ fn mask_numbered_ids(text: &str) -> String {
         let masked = value.rsplit_once('_').filter(|(prefix, number)| {
             IPC2581_NUMBERED_IDS.contains(prefix) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
         });
+        let random_reference = value.strip_prefix("NOREF_").is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
         match masked {
             Some((prefix, _)) => {
                 out.push_str(prefix);
                 out.push_str("_#");
             }
+            None if random_reference => out.push_str("NOREF_#"),
             None => out.push_str(value),
         }
         out.push_str(&rest[end..(end + 1).min(rest.len())]);
@@ -549,13 +551,31 @@ fn mask_numbered_ids(text: &str) -> String {
     out
 }
 
+/// `hash_fp_item` with `REL_COORD` turns a footprint rectangle back by the footprint's rotation, so a footprint
+/// placed at 0° and at 90° gives one `URECT` entry, whose width and height come from the footprint met first in
+/// heap-address order. This writes the smaller of the two as the width.
+fn unoriented_rectangle(line: &str) -> String {
+    let attribute = |name: &str| line.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string());
+    let (Some(width), Some(height)) = (attribute("width"), attribute("height")) else { return line.to_string() };
+    if !line.trim_start().starts_with("<RectRound ") || width.parse::<f64>().ok() <= height.parse::<f64>().ok() {
+        return line.to_string();
+    }
+    line.replacen(&format!(" width=\"{width}\""), &format!(" width=\"{height}\""), 1)
+        .replacen(&format!(" height=\"{height}\""), &format!(" height=\"{width}\""), 1)
+}
+
 /// KiCad's IPC-2581 writer meets the footprints in heap-address order when it writes the layer features: that order
 /// sets the pads of a net, the sets of a layer, the AVL items, the vendors, and the numbers of the dictionary entries
 /// that it meets first there. This masks those numbers and sorts the children of those elements, so that only their
 /// content counts.
 fn canonical_ipc2581(text: &str) -> String {
     let text = mask_numbered_ids(text);
-    let lines: Vec<&str> = text.lines().collect();
+    let oriented: Vec<String> = text.lines().scan("", |previous, line| {
+        let out = if previous.trim() == "<UserSpecial>" { unoriented_rectangle(line) } else { line.to_string() };
+        *previous = line;
+        Some(out)
+    }).collect();
+    let lines: Vec<&str> = oriented.iter().map(String::as_str).collect();
     let mut at = 1;
     let blocks = parse_blocks(&lines, &mut at, 0);
     let mut out = format!("{}\n", lines[0]);

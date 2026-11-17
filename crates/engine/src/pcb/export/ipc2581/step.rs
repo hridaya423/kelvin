@@ -231,8 +231,7 @@ impl<'a> Ipc2581Writer<'a> {
             self.add_attribute(pad_def, "padUse", "REGULAR");
             self.add_location_node(pad_def, offset.x as f64, offset.y as f64);
             if has_hole(pad) || !flash(layer) {
-                let drill = pad.padstack.drill.size;
-                let shape = circle_shape(offset, offset + V2::new(drill.x / 2, drill.y / 2));
+                let shape = circle_shape(offset, offset + pad.padstack.drill.size / 2.0);
                 self.add_shape(pad_def, &shape, None, false);
             } else {
                 self.add_pad_shape(pad_def, pad, footprint, layer, flash);

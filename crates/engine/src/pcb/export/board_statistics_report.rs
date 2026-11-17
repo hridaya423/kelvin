@@ -143,27 +143,13 @@ fn has_hole(pad: &Pad) -> bool {
     size.x > 0 && size.y > 0
 }
 
-/// `PAD::GetEffectiveHoleShape`: the hole as a segment and its width.
-fn effective_hole_shape(pad: &Pad) -> (V2, V2, i32) {
-    let drill = &pad.padstack.drill;
-    let half_size = V2::new(drill.size.x / 2, drill.size.y / 2);
-    let (half_width, half_len) = if drill.shape == DrillShape::Circle {
-        (half_size.x, V2::default())
-    } else {
-        let half_width = half_size.x.min(half_size.y);
-        (half_width, V2::new(half_size.x - half_width, half_size.y - half_width))
-    };
-    let half_len = rotate_point(half_len, pad.padstack.orientation);
-    (pad.pos - half_len, pad.pos + half_len, half_width * 2)
-}
-
 /// `PAD::TransformHoleToPolygon`.
 fn pad_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
     if !has_hole(pad) {
         return;
     }
-    let (a, b, width) = effective_hole_shape(pad);
-    transform_oval_to_polygon(buffer, a, b, width + 2 * clearance, error, error_loc, 0);
+    let hole = pad.effective_hole_shape();
+    transform_oval_to_polygon(buffer, hole.get_start(), hole.get_end(), hole.width() + 2 * clearance, error, error_loc, 0);
 }
 
 /// `CollectDrillLineItems`.
@@ -369,9 +355,9 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
                 }
                 for footprint in &board.footprints {
                     for pad in footprint.pads.iter().filter(|pad| has_hole(pad)) {
-                        let (a, b, width) = effective_hole_shape(pad);
-                        let width = width as f64;
-                        let length = crate::geom::seg::Seg::new(a, b).length() as f64;
+                        let hole = pad.effective_hole_shape();
+                        let width = hole.width() as f64;
+                        let length = hole.get_seg().length() as f64;
                         data.board_area -= length * width + std::f64::consts::PI * 0.25 * width * width;
                     }
                 }

@@ -278,7 +278,7 @@ impl Ipc2581Writer<'_> {
                 let layer_node = self.append_node(group, "StackupLayer");
                 let spec_name = self.stackup_layer_name(item, sublayer, "SPEC_LAYER");
                 let layer_name = self.stackup_layer_name(item, sublayer, "LAYER");
-                let thickness = self.float_val(self.scale * item.sublayers[sublayer].thickness as f64);
+                let thickness = self.float_val(self.scale * item.sublayers[0].thickness as f64);
                 self.add_attribute(layer_node, "layerOrGroupRef", &layer_name);
                 self.add_attribute(layer_node, "thickness", &thickness);
                 self.add_attribute(layer_node, "tolPlus", "0.0");

@@ -26,7 +26,7 @@ const BOARDS: [&str; 10] = [
     "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
 ];
 
-const CLI_TIMEOUT: Duration = Duration::from_secs(900);
+const CLI_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// A net with exactly two pads, no zone, and at least one track: the connection that a trial removes.
 struct Connection {

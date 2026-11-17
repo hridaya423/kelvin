@@ -31,6 +31,8 @@ pub mod shape_arc;
 pub mod shape_circle;
 pub mod shape_collisions;
 pub mod shape_compound;
+pub mod shape_index;
+pub mod shape_index_list;
 pub mod shape_line_chain;
 pub mod shape_line_chain_base;
 pub mod shape_nearest_points;

@@ -16,6 +16,8 @@ pub struct FoundFont {
     pub file: PathBuf,
     pub face_index: u32,
     pub result: FindResult,
+    /// The family and style of the face, as `FindFont` names a substitute.
+    pub name: String,
 }
 
 const SANS_SERIF: [&str; 12] = [
@@ -181,12 +183,10 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
             (false, false) => FindResult::Ok,
         };
     }
-    if result == FindResult::Substitute {
-        let family = face.families.first().map(|(name, _)| name.as_str()).unwrap_or_default();
-        let full_name = if style.is_empty() { family.to_string() } else { format!("{family} {}", style.replace(' ', " ")) };
-        if full_name.to_lowercase() == lower_name {
-            result = FindResult::Ok;
-        }
+    let family = face.families.first().map(|(name, _)| name.as_str()).unwrap_or_default();
+    let full_name = if style.is_empty() { family.to_string() } else { format!("{family} {}", style.replace(' ', " ")) };
+    if result == FindResult::Substitute && full_name.to_lowercase() == lower_name {
+        result = FindResult::Ok;
     }
-    Some(FoundFont { file, face_index: face.index, result })
+    Some(FoundFont { file, face_index: face.index, result, name: full_name })
 }

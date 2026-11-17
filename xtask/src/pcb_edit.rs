@@ -249,6 +249,10 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         let source = ref_root.join(relative);
         match check(&source, Path::new(relative), &upgrade_root) {
             Outcome::Identical | Outcome::Resaved => {}
+            Outcome::PointerOrder => {
+                tally.errors.push(format!("{relative}: pcb-roundtrip matches KiCad only up to its pointer order"));
+                continue;
+            }
             Outcome::Different(reason) | Outcome::Rejected(reason) | Outcome::Error(reason) => {
                 tally.errors.push(format!("{relative}: pcb-roundtrip fails: {reason}"));
                 continue;

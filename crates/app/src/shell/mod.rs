@@ -278,6 +278,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.ui.palette_open && a != Action::Palette {
         return false;
     }
+    tx.instant();
     s.run(a);
     true
 }
@@ -311,16 +312,22 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
     let c = &s.theme.c;
     chrome::pill(c)
         .key(key.to_owned())
+        .clip_rounded(radius::PANEL)
+        .motion(motion::MODERATE)
         .px(12.0)
-        .gap(8.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
         .help(s.keymap.binding(action).name)
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
-        .child(icon(glyph, 16.0).color(c.ink_muted))
-        .child(text(label).font(ty::LABEL_STRONG).color(c.ink))
-        .child(chrome::caps(c, &s.keymap.caps(action)))
+        .child(
+            chrome::face(row(), &format!("{key}-pill-face"))
+                .gap(8.0)
+                .items_center()
+                .child(icon(glyph, 16.0).color(c.ink_muted))
+                .child(text(label).font(ty::LABEL_STRONG).color(c.ink))
+                .child(chrome::caps(c, &s.keymap.caps(action))),
+        )
 }
 
 fn canvas(s: &State) -> El {
@@ -355,14 +362,14 @@ fn right(s: &State) -> El {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
         } else {
-            collapsed(s, "inspector-pill", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
+            collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
     if s.ui.view == View::Board {
         column = column.child(if s.ui.checks_open {
             checks::view(s)
         } else {
-            collapsed(s, "checks-pill", &icons::CHECKS, format!("Checks \u{b7} {} errors", s.doc.errors()), Action::ToggleChecks)
+            collapsed(s, "checks", &icons::CHECKS, format!("Checks \u{b7} {} errors", s.doc.errors()), Action::ToggleChecks)
         });
     }
     column

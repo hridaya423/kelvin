@@ -1,6 +1,6 @@
 use rune::{Color, Cursor, El, col, el, row, spacer, text};
 
-use super::chrome::{caps, glide, hovered, icon_button, surface};
+use super::chrome::{caps, face, glide, hovered, icon_button, surface};
 use super::keymap::Action;
 use super::model::{Severity, Violation, format_mm};
 use super::{List, State, icons};
@@ -93,7 +93,6 @@ pub fn view(s: &State) -> El {
         .w(super::inspector::WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(header(s, c))
-        .child(col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c)))
+        .child(face(col(), "checks-face").child(header(s, c)).child(col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, rows, c))))
         .children(selected.map(|v| detail(s, v, c)))
 }

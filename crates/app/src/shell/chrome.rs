@@ -19,6 +19,10 @@ pub fn pill(c: &Colors) -> El {
     skin(row(), c).h(space::CONTROL).items_center()
 }
 
+pub fn face(e: El, key: &str) -> El {
+    e.key(key.to_owned()).transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
+}
+
 pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
     row().gap(2.0).a11y_hidden().children(caps.iter().map(|k| {
         el().min_w(18.0).h(18.0).px(5.0).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(ty::MICRO).color(ink))

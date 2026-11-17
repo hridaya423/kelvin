@@ -1,11 +1,11 @@
 use rune::{El, col, el, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::chrome::{glide, group_label, hovered, icon_button, surface};
+use super::chrome::{face, glide, group_label, hovered, icon_button, surface};
 use super::keymap::Action;
 use super::model::{PropValue, Property, Selection, Units};
 use super::{List, State, icons};
-use crate::theme::{Colors, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 296.0;
 
@@ -97,6 +97,6 @@ pub fn view(s: &State, sel: &Selection) -> El {
         .key("inspector")
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
-        .child(title(s, sel, c))
-        .child(col().px(4.0).pb(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows, c)))
+        .motion(motion::MODERATE)
+        .child(face(col(), "inspector-face").child(title(s, sel, c)).child(col().px(4.0).pb(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows, c))))
 }

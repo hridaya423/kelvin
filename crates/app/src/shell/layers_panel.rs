@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::chrome::{caps, glide, hovered, icon_button, pill, surface, swap, weighted};
+use super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap, weighted};
 use super::keymap::Action;
 use super::model::LayerRow;
 use super::{List, State, icons};
@@ -143,24 +143,33 @@ pub fn view(s: &State) -> El {
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(header(s))
-        .child(col().px(4.0).pb(4.0).child(glide(List::Layers, hover, space::ROW_H, rows, c)))
+        .child(
+            face(col(), "layers-face")
+                .child(header(s))
+                .child(col().px(4.0).pb(4.0).child(glide(List::Layers, hover, space::ROW_H, rows, c))),
+        )
 }
 
 pub fn collapsed(s: &State) -> El {
     let c = &s.theme.c;
     let active = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
     pill(c)
-        .key("layers-pill")
+        .key("layers")
+        .clip_rounded(radius::PANEL)
+        .motion(motion::MODERATE)
         .px(12.0)
-        .gap(8.0)
         .cursor(Cursor::Pointer)
         .help("Show Layers")
         .help_keys(s.keymap.caps(Action::ToggleLayers))
         .on_press(|s: &mut State| s.run(Action::ToggleLayers))
-        .child(icon(&icons::LAYERS, 16.0).color(c.ink_muted))
-        .child(swatch(s.ui.layer_colors.color(s.doc.active_layer), true, true))
-        .child(text(active).font(ty::LABEL_STRONG).color(c.ink))
-        .child(caps(c, &s.keymap.caps(Action::ToggleLayers)))
+        .child(
+            face(row(), "layers-pill-face")
+                .gap(8.0)
+                .items_center()
+                .child(icon(&icons::LAYERS, 16.0).color(c.ink_muted))
+                .child(swatch(s.ui.layer_colors.color(s.doc.active_layer), true, true))
+                .child(text(active).font(ty::LABEL_STRONG).color(c.ink))
+                .child(caps(c, &s.keymap.caps(Action::ToggleLayers))),
+        )
 }
 

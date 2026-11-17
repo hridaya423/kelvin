@@ -58,7 +58,10 @@ pub fn search_trigger(s: &State) -> El {
         .gap(10.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .on_press(|s: &mut State| s.run(Action::Palette))
+        .on_press_tx(|s: &mut State, tx| {
+            tx.instant();
+            s.run(Action::Palette);
+        })
         .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
         .child(text("Search or run a command").font(ty::LABEL).color(c.ink_muted))
         .child(el().w(24.0))

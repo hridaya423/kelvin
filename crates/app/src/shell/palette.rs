@@ -227,7 +227,8 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         .gap(12.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut State| {
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
             s.ui.palette_index = index;
             s.activate_hit();
         })
@@ -307,7 +308,7 @@ pub fn view(s: &State, window_h: f32) -> El {
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, _| s.ui.palette_index = 0)
-        .on_input_key(|s: &mut State, ev, _| match ev.key {
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Down => {
                 s.step_palette(1);
                 true
@@ -317,6 +318,7 @@ pub fn view(s: &State, window_h: f32) -> El {
                 true
             }
             Key::Enter => {
+                tx.instant();
                 s.activate_hit();
                 true
             }
@@ -341,7 +343,10 @@ pub fn view(s: &State, window_h: f32) -> El {
     el().key("palette-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
-        .modal(true, |s: &mut State| s.ui.palette_open = false)
+        .modal_tx(true, |s: &mut State, tx| {
+            tx.instant();
+            s.ui.palette_open = false;
+        })
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
 }
 

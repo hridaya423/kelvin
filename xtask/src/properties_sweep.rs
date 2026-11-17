@@ -177,6 +177,11 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
         if written != reference && KNOWN_CHANGES.contains(&(class.as_str(), name.as_str())) {
             tally.known_changes += 1;
         } else if written != reference {
+            if let Ok(dir) = env::var("KELVIN_SWEEP_DUMP") {
+                let stem = format!("{dir}/{}.{class}.{name}", subject.name.replace('/', "_"));
+                let _ = fs::write(format!("{stem}.want"), &reference);
+                let _ = fs::write(format!("{stem}.got"), &written);
+            }
             tally.byte_failures.push(format!("{} {class}.{name}: {}", subject.name, first_difference(&reference, &written)));
         }
     }
@@ -230,7 +235,11 @@ fn subjects(ref_root: &Path, extension: &str, load: fn(&Path) -> Option<Box<dyn 
 
 fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
     let mut tally = Tally::default();
+    let progress = env::var("KELVIN_SWEEP_PROGRESS").is_ok();
     for subject in subjects {
+        if progress {
+            eprintln!("{label} {}", subject.name);
+        }
         sweep(subject, &mut tally);
     }
     let unported: usize = tally.unported_reads.values().sum();

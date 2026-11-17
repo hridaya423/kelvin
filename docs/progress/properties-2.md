@@ -4,17 +4,17 @@ Stream `properties-2`, branch `t3/port-properties-2`. Brief: `docs/briefs/proper
 
 ## State
 
-Incomplete getters and setters (`cargo xtask properties-check`): 216 at the start, 163 after the padstack group.
+Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 163 after the padstack group, 84 after tables, text box, tuning pattern and dimensions, 26 after the schematic symbol, pin, library symbol, image, label, bus entry, line, shape and field groups.
 
-## Done
+Schematic sweep, files up to 15,000 bytes (`KELVIN_SWEEP_MAX_BYTES=15000`): 209 files, 6,886 items, 87,516 reads, 68,530 sets, 0 get or set errors, 0 read-back differences, 0 not-ported reads, 89 byte differences. The byte differences are being triaged (see Sweep triage). Files over 15,000 bytes were not yet swept: the debug build needs minutes per 190 KB file. The pcb sweep ran earlier with 0 errors after the known non-identities were listed.
 
-- `properties-check` lists each incomplete accessor with its reason.
-- Setters take the context (`SetFn = fn(&Cx, &mut ItemMut, Value)`); `Validator::Item` reads the item.
-- `Cx` carries the parent name, the effective net class names, the copper layer count and the locked-group flag; `walk_board_with` fills them.
-- BOARD_ITEM (Layer, Locked, Parent, Position), BOARD_CONNECTED_ITEM (Net, Net Class, teardrops).
-- Padstack backdrill (`pcb/padstack_backdrill.rs`), pad and via backdrill, post-machining, pad size, shape, corner radius, copper layers, spoke angle.
-- Via validators (`properties/via_validators.rs`, port of `PCB_VIA::ValidateViaParameters`).
-- Sweep covers every board, schematic sheet, and symbol library (`xtask/src/properties_sweep.rs`).
+## Sweep triage (schematic)
+
+- `EDA_SHAPE.Fill`: `SetFillModeProp(SOLID)` calls `SetFilled(true)`, which writes outline fill in a symbol and colour fill elsewhere, so background fill reads as Solid and changes. KiCad behaviour: add to `KNOWN_CHANGES`.
+- `LIB_SYMBOL.Define as Power Symbol`: `SetPowerSymbolProp(true)` always writes global power, so a local power symbol changes. KiCad behaviour: add to `KNOWN_CHANGES`.
+- `SCH_LINE.Line Style`: a graphic line with style default reads as Solid. KiCad behaviour: add to `KNOWN_CHANGES`.
+- `SCH_SYMBOL.Reference` and `Unit`: a symbol with no instance for the current sheet path gets a new instance. `test_multiunit_reannotate` (legacy instance table) shows unit 1 in KiCad's upgrade output but the sweep writes unit 3. Under investigation (a debug line in `set_unit_selection` is temporary).
+- `SchShape Corner Radius`: 82 validator rejections of the value read (counted separately).
 
 ## Blocked by another stream
 

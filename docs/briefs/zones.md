@@ -22,6 +22,19 @@ State on `dev` since the connectivity merge (2026-11-17):
 - An item is named by `ItemRef`, an index into the board's lists. A full build takes 14.2 s on `jetson-agx-thor-baseboard` in release (zone triangulation takes most of it); KiCad triangulates on a thread pool.
 - `fill_isolated_islands_map` and `zone_island_connections` are ported; the filler calls them.
 
+State on `dev` since the drc-engine merge (2026-11-17):
+
+- Run DRC: `DrcBoard::load(path)`, then `rebuild_connectivity()`, `expr_board()`, and `engine(&expr)`. `run::run_tests(&engine, &expr, &state, RunOptions)` returns the markers in report order. `job::run(&Job)` is the whole `kicad-cli pcb drc`.
+- A provider is `pub fn run(&mut DrcRun) -> bool` in its own file, put into its existing slot of `registry::PROVIDERS`; `cargo xtask drc-compare` then covers its codes. It gets the rules (`engine.eval_rules`, `eval_hole_proxy_rules`, `query_worst_constraint`), the markers (`run.item(...)`, `report_violation` with the error limits), the messages (the `format_msg` family), `for_each_geometry_item`, the caches (`caches.copper_item_tree`, `copper_zone_tree`, `max_clearance`), `DrcRtree`, the geometry on `ExprBoard`, and `describe::{item_position, item_description}`.
+- Read `docs/progress/drc-engine.md` first: it has the oracle type table (53 types with counts and boards), the tie rule for `unconnected_items`, the decisions, and the run history.
+- The DRC job reads `refill_zones` and `save_board` but does not act on them. Your stream runs the fill on `DrcBoard.board` before `rebuild_connectivity()` and makes both options work in `kelvin pcb drc`.
+- Clearance for the fill: `engine.eval_rules(board, DrcConstraintType::Clearance, Some(a), Some(b), layer)`; the other constraint types the filler asks for (thermal relief gap and spoke width, zone connection, hole clearance, edge clearance, physical clearance) go through the same call.
+- The pcb-scene stream draws the stored fills, and connectivity triangulates them on one thread (23.9 s on `demos/vme-wren`); if the filler needs the triangulation, reuse `geom`'s, and list the time.
+- Build directory (it replaces the one named above): `D:/kelvin/target-connectivity`.
+
+Machine state since the Windows restart at 16:27 on 2026-11-17: memory is no longer the tight resource (commit limit 79.7 GB, about 55 GB free with ten streams); **drive D is**: about 20 GB free. Therefore your build directory is not a new one. Use the directory that this block names; it holds the cache of a finished stream. Delete your own scratch output under `D:/kelvin/oracle/<stream>/` when a gate no longer needs it. Never use `cargo clean` on a directory that is not yours.
+
+
 (The orchestrator adds here what changed since this brief was written.)
 
 ## Owned paths

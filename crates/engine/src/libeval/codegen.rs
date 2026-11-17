@@ -10,11 +10,11 @@ use super::compiler::{
 use super::units::{EdaUnits, double_value_from_string};
 use super::value::{Value, VarType};
 use super::vm::{
-    Context, TR_OP_BOOL_AND, TR_OP_BOOL_OR, TR_OP_FUNC_CALL, TR_OP_JNZ, TR_OP_JZ, TR_OP_METHOD_CALL, TR_UOP_PUSH_VALUE,
+    Context, EnvFamily, TR_OP_BOOL_AND, TR_OP_BOOL_OR, TR_OP_FUNC_CALL, TR_OP_JNZ, TR_OP_JZ, TR_OP_METHOD_CALL, TR_UOP_PUSH_VALUE,
     TR_UOP_PUSH_VAR, Ucode, Uop,
 };
 
-impl<E> Compiler<E> {
+impl<F: EnvFamily> Compiler<F> {
     fn text_of(&self, node: usize) -> String {
         self.nodes[node].text.clone().unwrap_or_default()
     }
@@ -63,8 +63,8 @@ impl<E> Compiler<E> {
     }
 }
 
-impl<E> Compiler<E> {
-    pub(super) fn generate_ucode(&mut self, code: &mut Ucode<E>, preflight: &mut Context<E>) -> bool {
+impl<F: EnvFamily> Compiler<F> {
+    pub(super) fn generate_ucode(&mut self, code: &mut Ucode<F>, preflight: &mut Context<'_, F>) -> bool {
         let mut stack: Vec<usize> = Vec::new();
         let mut numeric_value_count = 0;
         let mut missing_units_msg = String::new();

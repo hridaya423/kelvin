@@ -15,7 +15,7 @@ Task: Phase 0, Task 0.3 of `docs/plans/2026-11-16-agent-native-eda.md`, plus the
 
 ## Remaining
 
-- Measurements per GPU, window and headless comparison, eye gate on the spike.
+- Measurements per GPU with `--profile perf` (build started 2026-11-17). Plan: Rune headless `--script scripts/pan_zoom.json --fps 120 --frames 888` on the Intel UHD 770 (Rune's offscreen default) and on the RTX 4070 Ti (`WGPU_ADAPTER_NAME=NVIDIA`), at scale 1 and 2; then the windowed autopilot (`KELVIN_BENCH_SECONDS=10`) on each GPU; then `KELVIN_SPIKE_DENSITY=0` for the cost of ten empty layers.
 
 ## Public API of `kelvin-render`
 
@@ -68,6 +68,8 @@ Headless: `render_png(&scene, &camera, (w, h)) -> Vec<u8>` and `render_rgba(...)
 | `D:/kelvin/snaps/canvas/gallery-2x.png`, `crops/1x-crossing.png`, `crops/2x-crossing.png` | One-pixel analytic ramps at both scales. |
 | `D:/kelvin/snaps/canvas/crops/1x-star.png` | Polygon edges antialiased; acute tips clean after the band fix. |
 | `D:/kelvin/snaps/canvas/far-tiny.png` | The same gallery 1.9e9 nm from the origin at 2.17 px/nm draws identically to the one at the origin. A 1e9 nm segment and a ring of radius 4e8 nm that pass through the view stay exact. |
+| `D:/kelvin/snaps/canvas/spike-snap-1x.png` (Rune `--snap`) and `spike-png-1x.png` (`render_png`) | The same picture. Below the panel (y ≥ 140) the largest difference is 1 LSB, in 476 of 2.5 M bytes: the window path encodes sRGB in the blend unit, the headless path in the shader. Above y 140 the differences are the panel and its shadow, which `render_png` does not draw. |
+| `D:/kelvin/snaps/canvas/spike-detail-1x.png`, `spike-detail-2x.png` (`scripts/zoom_detail.json`, 55x zoom) | Crossing silk polylines on one layer show no double blend. Mask (25 %) tints the red F.Cu below it once. Edges are smooth at both scales. The panel clips the canvas: the silk line under it shows only through the panel's 82 % fill. |
 
 ## Decisions
 

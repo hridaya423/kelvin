@@ -371,6 +371,57 @@ const QUERY_ACTIONS: &[(&str, &str)] = &[
     ("board.select_sheet", "pcbnew.InteractiveSelection.SelectSameSheet"),
 ];
 
+const INTERACTIVE: &str = "a step of an interactive tool; the command takes the final points and values";
+const SIZE_LISTS: &str = "the toolbar's track and via size lists are frame state; the commands take a size or the first entry";
+const LATER: &str = "not ported yet";
+
+/// Why a board action that pcb-edit owns, or is nearest to, has no command. The first entry whose name is a prefix
+/// of the action's name gives the reason.
+const REASONS: &[(&str, &str)] = &[
+    ("pcbnew.InteractiveDrawing.incWidth", INTERACTIVE),
+    ("pcbnew.InteractiveDrawing.decWidth", INTERACTIVE),
+    ("pcbnew.InteractiveDrawing.arcPosture", INTERACTIVE),
+    ("pcbnew.InteractiveDrawing.deleteLastPoint", INTERACTIVE),
+    ("pcbnew.InteractiveDrawing.closeOutline", INTERACTIVE),
+    ("pcbnew.InteractiveDrawing.changeDimensionArrows", INTERACTIVE),
+    ("pcbnew.InteractiveEdit.skip", INTERACTIVE),
+    ("pcbnew.EditorControl.lineMode", "the angle snap mode is frame state; the commands take the corners that the mode would give"),
+    ("pcbnew.EditorControl.angleSnapModeChanged", "the angle snap mode is frame state; the commands take the corners that the mode would give"),
+    ("pcbnew.EditorControl.trackWidth", SIZE_LISTS),
+    ("pcbnew.EditorControl.viaSize", SIZE_LISTS),
+    ("pcbnew.EditorControl.autoTrackWidth", SIZE_LISTS),
+    ("pcbnew.EditorControl.trackViaSizeChanged", SIZE_LISTS),
+    ("pcbnew.Picker.", "interactive picking; an agent names ids and points"),
+    ("pcbnew.InteractiveMove.", "an interactive move with a reference point; item.move and board_item.duplicate take the final offset"),
+    ("pcbnew.InteractiveEdit.FindMove", "finds a footprint and starts an interactive move; the select queries and item.move do both steps"),
+    ("pcbnew.InteractiveSelection.DeselectNet", "selection is a query and holds no state to remove items from"),
+    ("pcbnew.InteractiveSelection.FilterSelection", "the filter argument of the selection queries"),
+    ("pcbnew.Control.changeTrackLayer", "steps the active layer, which is frame state; board_item.set_property Layer sets a track's layer"),
+    ("pcbnew.InteractiveEdit.properties", "the properties dialog: the board_item.properties query and board_item.set_property"),
+    ("pcbnew.InteractiveEdit.duplicateIncrementPads", "the footprint editor's pad duplicate"),
+    ("pcbnew.InteractiveDrawing.textbox", "the dialog grows the box to PCB_TEXTBOX::GetMinSize, which needs KIFONT::FONT::LinebreakText"),
+    ("pcbnew.InteractiveDrawing.leader", "KiCad sets the leader's text in the dimension dialog right after the commit; not ported yet"),
+    ("pcbnew.InteractiveDrawing.barcode", "waits for the barcode stream's PCB_BARCODE::ComputeBarcode"),
+    ("pcbnew.InteractiveDrawing.placeCharacteristics", "builds a table from the board characteristics; not ported yet"),
+    ("pcbnew.InteractiveDrawing.placeStackup", "builds a table from the stackup; not ported yet"),
+    ("pcbnew.InteractiveDrawing.placeImportedGraphics", "the graphics importers (DXF, SVG) are not ported"),
+    ("pcbnew.InteractiveDrawing.ddImportGraphics", "the graphics importers (DXF, SVG) are not ported"),
+    ("pcbnew.InteractiveEdit.editVertices", "the point editor's vertex dialog; not ported yet"),
+    ("pcbnew.InteractiveEdit.moveCorner", "a corner edit of the point editor; not ported yet"),
+    ("pcbnew.InteractiveEdit.moveMidpoint", "a corner edit of the point editor; not ported yet"),
+    ("pcbnew.PointEditor.", "a corner edit of the point editor; not ported yet"),
+    ("common.Control.magneticSnap", "the magnetic snap settings are frame state; the snap query, not ported yet, takes them as arguments"),
+    ("pcbnew.", LATER),
+];
+
+/// The reason column of `parity`: another stream's work, or the pcb-edit reason.
+fn parity_reason(action: &str, owner: &str) -> String {
+    if !matches!(owner, "pcb-edit" | "unassigned (nearest: pcb-edit)" | "not in docs/parity") {
+        return format!("work of `{owner}`");
+    }
+    REASONS.iter().find(|(prefix, _)| action.starts_with(prefix)).map_or(LATER, |(_, reason)| reason).to_string()
+}
+
 /// `cargo xtask pcb-edit-parity`: the board editor's KiCad actions per tool, and which engine command or query
 /// does each, as Markdown for `docs/progress/pcb-edit.md`.
 pub fn parity() -> ExitCode {
@@ -410,10 +461,10 @@ pub fn parity() -> ExitCode {
         println!("{row}");
     }
     let owners = parity_owners();
-    println!("\n| KiCad action without a command | Name | Stream |\n| --- | --- | --- |");
+    println!("\n| KiCad action without a command | Name | Stream | Reason |\n| --- | --- | --- | --- |");
     for action in ACTIONS.iter().filter(|action| action.source == ActionSource::Pcbnew && !done.contains_key(action.name)) {
         let owner = owners.get(action.name).map_or("not in docs/parity", String::as_str);
-        println!("| `{}` | {} | {owner} |", action.name, action.get_friendly_name());
+        println!("| `{}` | {} | {owner} | {} |", action.name, action.get_friendly_name(), parity_reason(action.name, owner));
     }
     ExitCode::SUCCESS
 }

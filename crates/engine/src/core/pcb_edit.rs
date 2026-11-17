@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp: the edits of EDIT_TOOL::Rotate, EDIT_TOOL::Flip,
 // EDIT_TOOL::Mirror with groupMirrorable, EDIT_TOOL::MoveExact with FilterCollectorForTableCells
-// (pcbnew/tools/pcb_selection_tool.cpp) and SELECTION::GetCenter (common/tool/selection.cpp), and EDIT_TOOL::Duplicate with BOARD_ITEM::Duplicate
-// (pcbnew/board_item.cpp), FOOTPRINT::Duplicate (pcbnew/footprint.cpp) and PCB_GROUP::DeepDuplicate
-// (pcbnew/pcb_group.cpp), without the selection tool and the interactive loop.
+// (pcbnew/tools/pcb_selection_tool.cpp) and SELECTION::GetCenter (common/tool/selection.cpp), and
+// EDIT_TOOL::Duplicate with BOARD_ITEM::Duplicate (pcbnew/board_item.cpp), FOOTPRINT::Duplicate
+// (pcbnew/footprint.cpp) and PCB_GROUP::DeepDuplicate (pcbnew/pcb_group.cpp), without the selection tool and the
+// interactive loop.
 
 use std::collections::HashMap;
 

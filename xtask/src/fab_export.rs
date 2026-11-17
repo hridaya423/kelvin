@@ -374,6 +374,8 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
                 "- Date: <DATE>\n"
             } else if gencad && line.starts_with("PART \"") {
                 "PART <VALUE OF ONE FOOTPRINT, CHOSEN BY HEAP ADDRESS IN KICAD>\n"
+            } else if gencad && line.starts_with("PACKAGE \"") {
+                "PACKAGE <LIBRARY ID OF THE SAME FOOTPRINT>\n"
             } else {
                 line
             }

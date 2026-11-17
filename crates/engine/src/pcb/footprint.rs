@@ -7,6 +7,7 @@ use crate::kiid::Kiid;
 
 use super::board::SEXPR_BOARD_FILE_VERSION;
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
+use super::footprint_variant::FootprintVariant;
 use super::item::*;
 use super::layer::*;
 use super::lexer::{Result, Tok};
@@ -120,6 +121,7 @@ pub struct Footprint {
     pub points: Vec<Point>,
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
+    pub variants: Vec<FootprintVariant>,
 }
 
 impl Footprint {
@@ -177,6 +179,7 @@ impl Footprint {
             points: Vec::new(),
             zones: Vec::new(),
             groups: Vec::new(),
+            variants: Vec::new(),
         }
     }
 
@@ -522,6 +525,7 @@ impl Parser<'_> {
                     }
                 }
                 "group" => fp.groups.push(self.parse_group()?),
+                "variant" => self.parse_footprint_variant(&mut fp)?,
                 _ => return Err(self.lx.error(format!("not yet supported in a footprint: '{token}'"))),
             }
         }
@@ -979,6 +983,7 @@ impl Out<'_> {
             self.format_zone(zone);
         }
         self.format_groups(&fp.groups, &fp.child_items().collect());
+        self.format_footprint_variants(fp);
         self.format_bool("embedded_fonts", fp.embedded_fonts);
         let for_board = self.ctl & CTL_FOR_BOARD != 0;
         let library_drops_fonts = !for_board && !fp.embedded_fonts;

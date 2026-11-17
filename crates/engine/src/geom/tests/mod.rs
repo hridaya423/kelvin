@@ -7,6 +7,7 @@ mod test_dogbone;
 mod test_ellipse_to_bezier;
 mod test_fillet;
 mod test_half_line;
+mod test_kimath;
 mod test_matrix3x3;
 mod test_oval;
 mod test_poly_triangulation;

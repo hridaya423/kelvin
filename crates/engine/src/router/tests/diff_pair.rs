@@ -7,7 +7,7 @@ use crate::geom::V2;
 use crate::router::pns_diff_pair::{DiffPair, DpGateway, DpGateways, DpPrimitivePair};
 use crate::router::pns_item::{ItemRef, NetHandle};
 use crate::router::pns_layerset::PnsLayerRange;
-use crate::router::pns_node::{Constraint, ConstraintType, RuleResolver, World};
+use crate::router::pns_node::World;
 use crate::router::pns_solid::Solid;
 use crate::router::pns_topology::Topology;
 use crate::settings::layer_ids::F_CU;

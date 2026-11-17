@@ -185,9 +185,8 @@ fn meander_placer_tunes_a_straight_track_to_the_target_length() {
     let seg = first_in_net(&router, NET, SEGMENT_T);
 
     assert!(router.start_routing(V2::new(0, 0), Some(seg), F_CU), "{}", router.failure_reason());
-    let placer = router.placer_mut().unwrap();
-    placer.update_settings(&tuning_settings(25 * MM as i64));
-    assert_eq!(placer.tuning_length_result(router.get_world()), Some(20 * MM as i64));
+    router.placer_mut().unwrap().update_settings(&tuning_settings(25 * MM as i64));
+    assert_eq!(router.placer().unwrap().tuning_length_result(router.get_world()), Some(20 * MM as i64));
 
     assert!(router.move_to(V2::new(20 * MM, 0), None));
     let placer = router.placer().unwrap();

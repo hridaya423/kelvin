@@ -1,6 +1,11 @@
+use std::collections::HashSet;
+
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::libeval::units::format_g;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::properties::core::{HIDE_DESIGN_EDITORS, HIDE_PROPERTIES_MANAGER};
 use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::unescape_string;
@@ -44,6 +49,29 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid]) -> Vec<(ItemRef<'a>, C
             SchItem::Group(i) => (ItemRef::SchGroup(i), cx),
         })
         .collect()
+}
+
+/// The board's top-level items among `ids`, each with the context that `properties::walk::walk_board` gives it.
+pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<(ItemRef<'a>, Cx<'a>)> {
+    let cx = Cx { nets: &board.nets, has_board: true, legacy_teardrops: board.legacy_teardrops, ..Cx::default() };
+    let footprints = board.footprints.iter().filter(|f| ids.contains(&f.uuid)).map(ItemRef::Footprint);
+    let drawings = board.drawings.iter().filter(|d| ids.contains(&d.uuid())).map(|d| match d {
+        Drawing::Shape(s) => ItemRef::PcbShape(s),
+        Drawing::Text(t) => ItemRef::PcbText(t),
+        Drawing::Dimension(d) => ItemRef::Dimension(d),
+        Drawing::Target(t) => ItemRef::Target(t),
+        Drawing::TextBox(t) => ItemRef::PcbTextBox(t),
+        Drawing::ReferenceImage(i) => ItemRef::ReferenceImage(i),
+        Drawing::Table(t) => ItemRef::PcbTable(t),
+        Drawing::Barcode(b) => ItemRef::Barcode(b),
+    });
+    let tracks = board.tracks.iter().filter(|t| ids.contains(&t.uuid())).map(|t| match t {
+        BoardTrack::Track(t) => ItemRef::Track(t),
+        BoardTrack::Via(v) => ItemRef::Via(v),
+    });
+    let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(ItemRef::Zone);
+    let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(ItemRef::Point);
+    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).map(|item| (item, cx)).collect()
 }
 
 /// What `PROPERTIES_PANEL::rebuildProperties` shows in a design editor: the properties that every selected item

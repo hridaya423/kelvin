@@ -31,10 +31,6 @@ impl LayerId {
     pub fn is_copper(self) -> bool {
         self.0 % 2 == 0
     }
-
-    pub fn inner_index(self) -> u8 {
-        if self.is_copper() && self.0 >= 4 { self.0 / 2 - 1 } else { 0 }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]

@@ -8,7 +8,8 @@ use serde_json::json;
 
 use super::model::Selection;
 use super::open::Opening;
-use super::probe::zoom_fit_cross_probe_bbox;
+use super::pcb::on_board;
+use super::probe;
 use super::sheets::is_sheet;
 use super::{BOARD, SHEET, State, View, props};
 use crate::theme::{motion, radius, space, text as ty};
@@ -62,15 +63,20 @@ fn title_case(kind: &str) -> String {
 
 impl State {
     fn select_at(&mut self, point: [f32; 2], additive: bool, clicks: u32) {
-        let (Some(sheets), Some(engine)) = (&self.sheets, &self.engine) else { return };
-        if self.ui.view != View::Schematic || self.agents.pending.is_some() {
+        let Some(engine) = &self.engine else { return };
+        if self.agents.pending.is_some() {
             return;
         }
-        let canvas = &self.canvases[SHEET];
+        let canvas = &self.canvases[index_of(self.ui.view)];
         let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
-        let hit = sheets.item_at(&canvas.scene, world(canvas, point), slop);
-        let entered = match (hit, engine.design().schematic.as_ref()) {
-            (Some(id), Some(schematic)) if clicks >= 2 && is_sheet(schematic, sheets, id) => sheets.child(id),
+        let at = world(canvas, point);
+        let hit = match (self.ui.view, &self.sheets, &self.pcb, &engine.design().board) {
+            (View::Schematic, Some(sheets), _, _) => sheets.item_at(&canvas.scene, at, slop),
+            (View::Board, _, Some(pcb), Some((_, board))) => pcb.item_at(&canvas.scene, board, at, slop),
+            _ => return,
+        };
+        let entered = match (hit, engine.design().schematic.as_ref(), &self.sheets) {
+            (Some(id), Some(schematic), Some(sheets)) if self.ui.view == View::Schematic && clicks >= 2 && is_sheet(schematic, sheets, id) => sheets.child(id),
             _ => None,
         };
         if let Some(index) = entered {
@@ -89,16 +95,21 @@ impl State {
     }
 
     fn select_box(&mut self, rect: [f32; 4], additive: bool) {
-        let Some(sheets) = &self.sheets else { return };
-        if self.ui.view != View::Schematic || self.agents.pending.is_some() {
+        let Some(engine) = &self.engine else { return };
+        if self.agents.pending.is_some() {
             return;
         }
-        let canvas = &self.canvases[SHEET];
+        let canvas = &self.canvases[index_of(self.ui.view)];
         let (a, b) = (world(canvas, [rect[0], rect[1]]), world(canvas, [rect[2], rect[3]]));
         let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
         let touching = rect[2] < rect[0];
+        let found = match (self.ui.view, &self.sheets, &self.pcb, &engine.design().board) {
+            (View::Schematic, Some(sheets), _, _) => sheets.items_in(&canvas.scene, lo, hi, touching),
+            (View::Board, _, Some(pcb), Some((_, board))) => pcb.items_in(&canvas.scene, board, lo, hi, touching),
+            _ => return,
+        };
         let mut ids = if additive { self.selected.clone() } else { HashSet::new() };
-        ids.extend(sheets.items_in(&canvas.scene, lo, hi, touching));
+        ids.extend(found);
         self.set_selection(ids);
     }
 
@@ -120,12 +131,17 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
+        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected);
+        }
     }
 
     pub fn shown_selection(&self) -> Vec<Kiid> {
-        match (self.ui.view, &self.sheets) {
-            (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
-            _ => self.doc.components.iter().filter_map(|c| c.footprint_id).filter(|id| self.selected.contains(id)).collect(),
+        let board = self.engine.as_ref().and_then(|e| e.design().board.as_ref());
+        match (self.ui.view, &self.sheets, board) {
+            (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
+            (View::Board, _, Some((_, board))) => on_board(board, &self.selected),
+            _ => Vec::new(),
         }
     }
 
@@ -133,8 +149,9 @@ impl State {
         let engine = self.engine.as_ref()?;
         let shown = self.shown_selection();
         let first = *shown.first()?;
-        let groups = match (self.ui.view, &self.sheets, &engine.design().schematic) {
-            (View::Schematic, Some(sheets), Some(schematic)) => props::groups(&props::screen_items(sheets.screen(schematic), &shown), true),
+        let groups = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
+            (View::Schematic, Some(sheets), Some(schematic), _) => props::groups(&props::screen_items(sheets.screen(schematic), &shown), true),
+            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), false),
             _ => Vec::new(),
         };
         if shown.len() > 1 {
@@ -151,8 +168,10 @@ impl State {
     }
 
     fn selection_bounds(&self) -> Option<(V2, V2)> {
-        match (self.ui.view, &self.sheets) {
-            (View::Schematic, Some(sheets)) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
+        let board = self.engine.as_ref().and_then(|e| e.design().board.as_ref());
+        match (self.ui.view, &self.sheets, &self.pcb, board) {
+            (View::Schematic, Some(sheets), _, _) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
+            (View::Board, _, Some(pcb), Some((_, board))) => pcb.bounds(&self.canvases[BOARD].scene, board, &self.selected),
             _ => None,
         }
     }
@@ -161,7 +180,7 @@ impl State {
     pub fn zoom_to_selection(&mut self, animate: bool) {
         match self.selection_bounds() {
             Some((lo, hi)) => self.frame(index_of(self.ui.view), lo, hi, animate),
-            None => self.zoom_fit(animate),
+            None => self.fit(self.ui.view, animate),
         }
     }
 
@@ -179,17 +198,20 @@ impl State {
         let canvas = &mut self.canvases[index_of(self.ui.view)];
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
-        let scale = zoom_fit_cross_probe_bbox(lo, hi, screen).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
+        let editor = if self.ui.view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
+        let scale = editor.ratio(lo, hi, screen).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
         let target = ([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], scale);
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
 
-    pub fn zoom_fit(&mut self, animate: bool) {
-        let index = index_of(self.ui.view);
-        if let (View::Schematic, Some(sheets)) = (self.ui.view, &self.sheets) {
-            let page = sheets.page_size;
-            self.frame(index, V2::ZERO, page, animate);
-        }
+    /// Frames the page of the schematic view, or the board outline of the board view.
+    pub fn fit(&mut self, view: View, animate: bool) {
+        let extent = match (view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
+            (View::Board, _, Some(pcb)) => pcb.extent,
+            _ => return,
+        };
+        self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
@@ -255,13 +277,7 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(SHEET),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
-        (Opening::Ready, View::Board) => notice(
-            s,
-            "notice",
-            if s.doc.layers.is_empty() { "This project has no board".into() } else { "This build does not draw boards yet".into() },
-            "The layers, nets and parts still come from the project. The schematic shows on the other view.".into(),
-            false,
-        ),
+        (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
         (Opening::Loading { path, .. }, _) => notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true),
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),

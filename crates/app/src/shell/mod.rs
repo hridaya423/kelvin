@@ -12,6 +12,7 @@ mod layers_panel;
 pub mod model;
 mod open;
 mod palette;
+mod pcb;
 mod probe;
 mod props;
 mod sheets;
@@ -24,12 +25,14 @@ use std::sync::OnceLock;
 use std::sync::mpsc::TryRecvError;
 use std::time::Instant;
 
-use kelvin_app::canvas::Canvas;
-use kelvin_engine::core::{Call, Engine};
+use kelvin_app::canvas::{Canvas, FIT_MARGIN};
+use kelvin_engine::core::{Call, Diff, DocId, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
+use kelvin_engine::settings::color4d::Color4d;
 use kelvin_render::Scene;
-use rune::{Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, el, icon, row, text};
+use kelvin_render::pcb::{ViewOptions, Visibility};
+use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
 use serde_json::json;
 
 pub use model::LayerId;
@@ -37,8 +40,9 @@ pub use stage::canvases;
 
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
-use open::{Opened, Opening};
+use open::{Look, Opened, Opening};
 use palette::Target;
+use pcb::{Pcb, visible_layers};
 use sheets::Sheets;
 use toasts::Toast;
 
@@ -51,6 +55,7 @@ const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
 const POINTS_PER_INCH: f64 = 96.0;
+const DEFAULT_VIEWPORT: [f64; 2] = [1280.0, 772.0];
 
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -99,6 +104,7 @@ pub struct State {
     pub doc: Document,
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
+    pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -136,8 +142,7 @@ pub fn init() -> State {
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
-        let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
-        match open::open(&path, colors) {
+        match open::open(&path, s.look()) {
             Ok(opened) => s.install(opened),
             Err(message) => s.opening = Opening::Failed { path, message },
         }
@@ -177,6 +182,7 @@ impl State {
             doc: Document::default(),
             engine: None,
             sheets: None,
+            pcb: None,
             canvases: vec![empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
@@ -197,15 +203,15 @@ pub fn setup(s: &mut State, waker: Waker) {
         }
     }
     if let Some(path) = s.pending.take() {
-        s.opening = open::spawn(path, sheet_colors(s.ui.layer_colors, &s.theme.c), waker);
+        s.opening = open::spawn(path, s.look(), waker);
     }
 }
 
 impl State {
     fn install(&mut self, opened: Opened) {
         eprintln!(
-            "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms",
-            opened.doc.project, opened.parse_ms, opened.scene_ms
+            "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
+            opened.doc.project, opened.parse_ms, opened.scene_ms, opened.board_ms
         );
         for message in opened.engine.load_errors() {
             eprintln!("kelvin: {message}");
@@ -216,9 +222,55 @@ impl State {
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
         }
+        if let Some((pcb, scene)) = opened.pcb {
+            self.canvases[BOARD].scene = scene;
+            self.pcb = Some(pcb);
+            self.read_layer_alphas();
+        }
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
         self.opening = Opening::Ready;
-        self.zoom_fit(false);
+        self.fit(View::Board, false);
+        self.fit(View::Schematic, false);
+    }
+
+    fn look(&self) -> Look {
+        let viewport = self.canvases[BOARD].viewport();
+        Look {
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            palette: self.ui.layer_colors.board(),
+            viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
+        }
+    }
+
+    /// Shows the layer rows on the board: visibility, the active layer, and the palette.
+    pub fn show_layers(&mut self) {
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let layers = visible_layers(&self.doc.layers);
+        pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board());
+        self.read_layer_alphas();
+    }
+
+    /// The layer rows show the alpha of each layer's colour, which the palette and the opacity keys set.
+    fn read_layer_alphas(&mut self) {
+        let Some(pcb) = &self.pcb else { return };
+        for row in &mut self.doc.layers {
+            row.opacity = (pcb.layer_color(i32::from(row.id.0)).a * 100.0).round() as u8;
+        }
+    }
+
+    pub fn layer_color(&self, id: LayerId) -> Color {
+        let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
+        Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+    }
+
+    /// Paints the board items whose level of detail changed with the zoom of the board view.
+    fn repaint_board_detail(&mut self) -> bool {
+        if self.ui.view != View::Board {
+            return false;
+        }
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let canvas = &mut self.canvases[BOARD];
+        pcb.set_zoom(&mut canvas.scene, board, canvas.points_per_nm)
     }
 
     pub fn board_drawn(&self) -> bool {
@@ -237,8 +289,12 @@ impl State {
         true
     }
 
-    /// Reads the panels and the sheet again after the engine changed the design.
-    fn refresh(&mut self) {
+    /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
+    /// change touched it.
+    fn refresh(&mut self, board_changed: bool) {
+        if board_changed {
+            self.rebuild_board();
+        }
         let Some(engine) = &self.engine else { return };
         if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
             let mut fresh = Sheets::new(schematic, engine.project.as_ref());
@@ -267,6 +323,27 @@ impl State {
         self.set_selection(ids);
     }
 
+    /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.
+    fn rebuild_board(&mut self) {
+        let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let visibility = Visibility { layers: visible_layers(&self.doc.layers), ..Visibility::all() };
+        let view = ViewOptions { visibility, active_layer: i32::from(self.doc.active_layer.0), palette: self.ui.layer_colors.board(), ..ViewOptions::default() };
+        let canvas = &mut self.canvases[BOARD];
+        let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
+        canvas.scene = scene;
+        self.pcb = Some(pcb);
+        self.read_layer_alphas();
+    }
+
+    /// Whether the engine change touched the board.
+    fn touches_board(&self, diff: &Diff) -> bool {
+        let Some(engine) = &self.engine else { return false };
+        let design = engine.design();
+        let Some(_) = &design.board else { return false };
+        let name = design.name(DocId::Board);
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name)
+    }
+
     fn sheet_paths(&self) -> Vec<String> {
         self.sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
     }
@@ -289,7 +366,7 @@ impl State {
 
     fn show_sheet(&mut self) {
         self.rebuild_sheet();
-        self.zoom_fit(false);
+        self.fit(self.ui.view, false);
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
@@ -377,8 +454,9 @@ impl State {
             Ok(applied) if applied.diff.is_empty() => {}
             Ok(applied) => {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
+                let board = self.touches_board(&applied.diff);
                 self.toast(applied.description, format!("{count} items changed."), true);
-                self.refresh();
+                self.refresh(board);
             }
             Err(error) => self.toast("Not done", error.error.to_string(), false),
         }
@@ -389,8 +467,9 @@ impl State {
         let applied = if redo { engine.redo() } else { engine.undo() };
         match applied {
             Some(applied) => {
+                let board = self.touches_board(&applied.diff);
                 self.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
-                self.refresh();
+                self.refresh(board);
             }
             None => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
         }
@@ -445,7 +524,7 @@ impl State {
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save => self.save(),
-            Action::ZoomFit => self.zoom_fit(true),
+            Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
                 let canvas = &mut self.canvases[view];
@@ -463,21 +542,28 @@ impl State {
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
             }
-            Action::LayerNext => self.step_layer(1),
-            Action::LayerPrev => self.step_layer(-1),
-            Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
-            Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-            Action::LayerToggle => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+            Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
+                match a {
+                    Action::LayerNext => self.step_layer(1),
+                    Action::LayerPrev => self.step_layer(-1),
+                    Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
+                    Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
+                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                }
+                self.show_layers();
+            }
             Action::OpacityUp | Action::OpacityDown => {
-                let active = self.doc.active_layer;
-                if let Some(l) = self.doc.layers.iter_mut().find(|l| l.id == active) {
-                    l.opacity = if a == Action::OpacityUp { (l.opacity + 10).min(100) } else { l.opacity.saturating_sub(10).max(10) };
+                let layer = i32::from(self.doc.active_layer.0);
+                let stepped = self.pcb.as_mut().is_some_and(|pcb| pcb.step_layer_alpha(&mut self.canvases[BOARD].scene, layer, a == Action::OpacityUp));
+                if stepped {
+                    self.read_layer_alphas();
                 }
             }
             Action::CycleLayerColors => {
                 let i = LayerPalette::ALL.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
                 self.ui.layer_colors = LayerPalette::ALL[(i + 1) % LayerPalette::ALL.len()];
                 self.rebuild_sheet();
+                self.show_layers();
                 let name = self.ui.layer_colors.name();
                 self.toast("Layer colours", format!("{name}. The interface colours stay the same."), false);
             }
@@ -568,6 +654,7 @@ pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
+    let detailed = s.repaint_board_detail();
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
             let elapsed = (now - last.2).max(0.0) as u32;
@@ -575,7 +662,7 @@ pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || called || ticked || before != s.ui.toasts.len()
+    opened || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

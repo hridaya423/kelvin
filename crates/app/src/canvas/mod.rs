@@ -98,9 +98,7 @@ impl Canvas {
 
     /// The camera that shows the box `min`..`max` inside the viewport with `margin` points around it.
     pub fn framing(&self, min: V2, max: V2, margin: f64) -> ([f64; 2], f64) {
-        let size = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
-        let room = [(self.viewport[0] - 2.0 * margin).max(1.0), (self.viewport[1] - 2.0 * margin).max(1.0)];
-        let zoom = (room[0] / size[0].max(1.0)).min(room[1] / size[1].max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
+        let zoom = fit_scale(min, max, self.viewport, margin);
         ([(f64::from(min.x) + f64::from(max.x)) / 2.0, (f64::from(min.y) + f64::from(max.y)) / 2.0], zoom)
     }
 
@@ -198,6 +196,13 @@ impl Canvas {
         self.velocity = [self.velocity[0] * kept, self.velocity[1] * kept];
         true
     }
+}
+
+/// The zoom in points per nm that shows the box `min`..`max` inside `viewport` with `margin` points around it.
+pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
+    let size = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
+    let room = [(viewport[0] - 2.0 * margin).max(1.0), (viewport[1] - 2.0 * margin).max(1.0)];
+    (room[0] / size[0].max(1.0)).min(room[1] / size[1].max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM)
 }
 
 /// The element that shows canvas `index` of the slice that `access` returns. The wheel zooms about the pointer (a

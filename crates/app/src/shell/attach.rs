@@ -172,14 +172,19 @@ impl State {
                 Ok(None) => unreachable!("apply_batch has calls"),
                 Err(message) => Err(message),
             },
-            "undo" | "redo" | "save" => {
-                let result = match tool {
-                    "undo" => engine.undo().map(to_value).ok_or_else(|| "there is nothing to undo".to_string()),
-                    "redo" => engine.redo().map(to_value).ok_or_else(|| "there is nothing to redo".to_string()),
-                    _ => engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string()),
+            "undo" | "redo" => {
+                let Some(applied) = (if tool == "undo" { engine.undo() } else { engine.redo() }) else {
+                    let _ = reply.send(Err(format!("there is nothing to {tool}")));
+                    return;
                 };
-                self.refresh();
-                result
+                let board = self.touches_board(&applied.diff);
+                self.refresh(board);
+                Ok(to_value(applied))
+            }
+            "save" => {
+                let written = engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string());
+                self.refresh(false);
+                written
             }
             _ => match calls_of(tool, args) {
                 Ok(Some(calls)) => return self.propose(session, calls, reply),
@@ -268,17 +273,20 @@ impl State {
         }
         let engine = self.engine.as_mut().expect("a proposal needs a project");
         let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls: pending.calls };
-        match engine.apply(tx) {
+        let board = match engine.apply(tx) {
             Ok(applied) => {
+                let board = self.touches_board(&applied.diff);
                 let _ = pending.reply.send(Ok(to_value(applied)));
                 self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
+                board
             }
             Err(error) => {
                 let _ = pending.reply.send(Err(error.to_string()));
                 self.toast("Proposal failed", error.to_string(), false);
+                false
             }
-        }
-        self.refresh();
+        };
+        self.refresh(board);
     }
 }
 
@@ -317,7 +325,7 @@ mod tests {
 
     fn opened() -> (State, Kiid) {
         let mut s = State::blank();
-        s.install(open::open(Path::new(FEATHER), sheet_colors(s.ui.layer_colors, &s.theme.c)).unwrap());
+        s.install(open::open(Path::new(FEATHER), s.look()).unwrap());
         let current = s.sheets.as_ref().unwrap().current;
         let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
         s.agents.sessions.push((1, "Probe".into(), 0.0));

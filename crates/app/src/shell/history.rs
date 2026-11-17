@@ -32,7 +32,7 @@ impl State {
     /// Undoes or redoes until `applied` steps of the history are in the design.
     fn scrub_to(&mut self, applied: usize) {
         let Some(engine) = self.engine.as_mut() else { return };
-        let mut moved = false;
+        let mut diffs = Vec::new();
         loop {
             let now = engine.query("history", &json!({})).ok().and_then(|h| h["applied"].as_u64()).unwrap_or(0) as usize;
             let step = match now.cmp(&applied) {
@@ -40,13 +40,12 @@ impl State {
                 std::cmp::Ordering::Less => engine.redo(),
                 std::cmp::Ordering::Equal => break,
             };
-            if step.is_none() {
-                break;
-            }
-            moved = true;
+            let Some(step) = step else { break };
+            diffs.push(step.diff);
         }
-        if moved {
-            self.refresh();
+        if !diffs.is_empty() {
+            let board = diffs.iter().any(|diff| self.touches_board(diff));
+            self.refresh(board);
         }
     }
 }

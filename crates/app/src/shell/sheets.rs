@@ -186,7 +186,7 @@ pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) 
     handles.into_iter().filter_map(|&h| scene.bounds(h)).reduce(join)
 }
 
-fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
+pub fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
     (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
 }
 

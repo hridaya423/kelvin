@@ -314,6 +314,24 @@ impl BoardScene {
         self.restyle();
     }
 
+    /// `PCB_CONTROL::LayerAlphaInc` and `LayerAlphaDec` (pcbnew/tools/pcb_control.cpp): the alpha of the layer's colour in
+    /// steps of 0.05 between 0.2 and 1. False when the alpha is at its limit, where KiCad rings the bell.
+    pub fn step_layer_alpha(&mut self, layer: i32, up: bool) -> bool {
+        const ALPHA_MIN: f64 = 0.20;
+        const ALPHA_MAX: f64 = 1.00;
+        const ALPHA_STEP: f64 = 0.05;
+        let Some(color) = self.settings.colors.get_mut(&layer) else { return false };
+        if up && color.a <= ALPHA_MAX - ALPHA_STEP {
+            color.a += ALPHA_STEP;
+        } else if !up && color.a >= ALPHA_MIN + ALPHA_STEP {
+            color.a -= ALPHA_STEP;
+        } else {
+            return false;
+        }
+        self.restyle();
+        true
+    }
+
     /// Display options and flip change geometry everywhere, so they rebuild the scene.
     pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
         *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);

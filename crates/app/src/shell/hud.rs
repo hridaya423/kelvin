@@ -96,7 +96,7 @@ pub fn status(s: &State) -> El {
         .children(board.then(|| {
             row().gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(3.0).fill(s.ui.layer_colors.color(s.doc.active_layer)))
+                .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink))
         }))
         .children(drawn.then(|| text("X 00000.000  Y 00000.000  mil").live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));

@@ -52,6 +52,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
             if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
                 l.visible = !l.visible;
             }
+            s.show_layers();
         })
         .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !l.visible, 16.0, if l.visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }));
     row().key(format!("layer{}", id.0))
@@ -63,16 +64,15 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .radius(radius::ROW)
         .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
-        .cursor(if id.is_copper() { Cursor::Pointer } else { Cursor::Default })
+        .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| {
-            if id.is_copper() {
-                s.doc.active_layer = id;
-            }
+            s.doc.active_layer = id;
+            s.show_layers();
         })
         .child(if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
-            section(c, s.ui.layer_colors.color(id), index, &core(s), id.is_copper(), l.visible)
+            section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
         } else {
-            el().w(SECTION_W).center().child(swatch(s.ui.layer_colors.color(id), false, l.visible))
+            el().w(SECTION_W).center().child(swatch(s.layer_color(id), false, l.visible))
         })
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
@@ -174,7 +174,7 @@ pub fn collapsed(s: &State) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(icon(&icons::LAYERS, 16.0).color(c.ink_muted))
-                .child(swatch(s.ui.layer_colors.color(s.doc.active_layer), true, true))
+                .child(swatch(s.layer_color(s.doc.active_layer), true, true))
                 .child(text(active).font(ty::LABEL_STRONG).color(c.ink))
                 .child(caps(c, &s.keymap.caps(Action::ToggleLayers))),
         )

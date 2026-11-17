@@ -117,7 +117,7 @@ Surprises, with evidence:
 
 ## Eye check
 
-In `D:/kelvin/snaps/sch-scene/`, made by `D:/kelvin/tmp/snaps.sh` and opened and judged one by one. For each
+In `D:/kelvin/snaps/sch-scene/`, made by `D:/kelvin/oracle/sch-scene/tools/snaps.sh <name> <demo-relative .kicad_sch> <page>` (with `side.ps1`, `crop.ps1`) and opened and judged one by one. For each
 sheet: `<name>_1x.png` (1600x1131), `<name>_2x.png` (3200x2262) and `<name>_side.png` (Kelvin editor rendering
 left, KiCad 10.0.8 colour SVG plot at 8 px/mm right). Sheets: pic_programmer, pic_sockets, complex_hierarchy,
 ecc83, interf_u, jetson, coldfire, multichannel, openair, royalblue, cm5, class_d, qa_bus_vectors (tables, bus
@@ -146,6 +146,7 @@ differences come from comparing an editor rendering with a plot, and are expecte
 The synthetic sheet is made by an awk script that repeats every top-level item of the tiny_tapeout root (no
 sheets) 8 times in place; see the session commands in the final report. Debug build: 515 ms for the synthetic sheet.
 
+## Tests`cargo test -j 4 -p kelvin-engine -p kelvin-render -p xtask`: 491 passed, 0 failed, no warnings (2026-11-17).
 ## Remaining
 
 - Not ported, with reason:
@@ -155,7 +156,6 @@ sheets) 8 times in place; see the session commands in the final report. Debug bu
   - net colour highlight, hatch fills, embedded fonts: no corpus case yet;
   - sheet DNP cross;
   - label net tokens (`NET_NAME` etc.) resolve empty: need sch-connectivity.
-- `cargo test -p kelvin-engine -p kelvin-render -p xtask`.
 
 ## Public API (mounted by app-wire)
 

@@ -337,7 +337,7 @@ impl ExprBoard<'_> {
         if layer == F_CRTYD || layer == B_CRTYD {
             let courtyard = self.courtyard(index, layer);
             if courtyard.outline_count() > 0 {
-                compound.add_shape(Shape::Simple(ShapeSimple::from_chain(courtyard.coutline(0))));
+                compound.add_shape(Shape::Simple(ShapeSimple::from_line_chain(courtyard.coutline(0))));
             }
             return Shape::Compound(compound);
         }
@@ -402,8 +402,8 @@ impl ExprBoard<'_> {
     /// meets `area_bbox` collides with `area_outline`.
     pub fn zone_fill_collides(&self, item: ItemId, layer: PcbLayerId, area_bbox: &Box2I, area_outline: &ShapePolySet) -> bool {
         let fill = self.zone_fill(item, layer);
-        for tpoly in &fill.triangulated_polys {
-            for tri in tpoly.tri_refs() {
+        for index in 0..fill.triangulated_poly_count() {
+            for tri in fill.triangulated_polygon(index as i32).tri_refs() {
                 let tri = crate::geom::shape::ShapeRef::Tri(tri);
                 if !tri.bbox(0).intersects(area_bbox) {
                     continue;

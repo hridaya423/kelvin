@@ -245,12 +245,12 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
                 ..*cx
             };
             for field in &mut symbol.fields {
-                visit(ItemMut::SchField(field), cx);
+                visit(ItemMut::SchField(field), &cx);
             }
             for pin in &mut symbol.pins {
-                visit(ItemMut::SchSymbolPin(pin), cx);
+                visit(ItemMut::SchSymbolPin(pin), &cx);
             }
-            visit(ItemMut::SchSymbol(symbol), cx);
+            visit(ItemMut::SchSymbol(symbol), &cx);
         }
         SchItem::Bitmap(i) => visit(ItemMut::SchBitmap(i), cx),
         SchItem::Sheet(sheet) => {

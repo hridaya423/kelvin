@@ -267,7 +267,7 @@ impl ItemRef<'_> {
             ItemRef::PcbText(i) => i.uuid,
             ItemRef::PcbField(i) => i.text.uuid,
             ItemRef::PcbTextBox(i) => i.uuid,
-            ItemRef::PcbTableCell(i) => i.uuid,
+            ItemRef::PcbTableCell(i) => i.textbox.uuid,
             ItemRef::PcbTable(i) => i.uuid,
             ItemRef::Track(i) => i.uuid,
             ItemRef::Via(i) => i.uuid,

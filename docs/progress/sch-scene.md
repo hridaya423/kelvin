@@ -133,6 +133,19 @@ differences come from comparing an editor rendering with a plot, and are expecte
 - kicad-cli `sch export svg --pages 2` plots only the root page; `--pages` takes effect only with all pages. The
   pic_sockets reference is from an all-pages export.
 
+## Performance
+
+`build_sheet_scene` time from `sch_snap --time`, release build, this machine (under memory pressure):
+
+| sheet | items | primitives | build |
+| --- | ---: | ---: | ---: |
+| synthetic: tiny_tapeout root items repeated 8 times | 10806 | 741852 | 136-146 ms (3 runs) |
+| `demos/jetson-agx-thor-baseboard/dcdc.kicad_sch` (most items in the corpus) | 1453 | 50167 | 48 ms |
+| `demos/tiny_tapeout/tinytapeout-demo.kicad_sch` (most primitives in the corpus) | 1356 | 101943 | 49 ms |
+
+The synthetic sheet is made by an awk script that repeats every top-level item of the tiny_tapeout root (no
+sheets) 8 times in place; see the session commands in the final report. Debug build: 515 ms for the synthetic sheet.
+
 ## Remaining
 
 - Not ported, with reason:
@@ -142,7 +155,7 @@ differences come from comparing an editor rendering with a plot, and are expecte
   - net colour highlight, hatch fills, embedded fonts: no corpus case yet;
   - sheet DNP cross;
   - label net tokens (`NET_NAME` etc.) resolve empty: need sch-connectivity.
-- Release timing, `cargo test`.
+- `cargo test -p kelvin-engine -p kelvin-render -p xtask`.
 
 ## Public API (mounted by app-wire)
 

@@ -463,7 +463,7 @@ impl ConnectivityData {
                             let fill = zone.fill_poly_set(layer);
                             let mut hull = ShapePolySet::new();
                             let max_error = board.design.max_error;
-                            pad.transform_shape_to_polygon(&mut hull, pad.padstack.effective_layer_for(layer), 0, max_error, ErrorLoc::Inside);
+                            pad.transform_shape_to_polygon(&mut hull, pad.padstack.effective_layer_for(layer), 0, max_error, ErrorLoc::Inside, max_error);
                             let hull = hull.coutline(0);
                             if fill.coutline(island).cpoints().iter().any(|&pt| !hull.point_inside(pt, 0, false)) {
                                 return true;

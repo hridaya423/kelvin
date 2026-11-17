@@ -18,7 +18,6 @@ pub mod generator;
 pub mod group;
 pub mod image;
 pub mod item;
-pub mod item_polygons;
 pub mod layer;
 pub mod lexer;
 pub mod out;

@@ -9,6 +9,7 @@ use crate::jobs::{
     StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::build_connectivity;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
@@ -158,7 +159,8 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
     let options = GencadOptions {
         flip_bottom_pads: job.flip_bottom_pads,
         use_unique_pins: job.use_unique_pins,
@@ -171,7 +173,7 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if fs::write(&out_path, write_gencad(&board, &board_file, &options)).is_err() {
+    if fs::write(&out_path, write_gencad(&mut board, &connectivity, &board_file, &options)).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }

@@ -12,7 +12,7 @@ use crate::kiid::Kiid;
 
 use super::board::Board;
 use super::footprint::Footprint;
-use super::item_polygons::geom_angle;
+use super::shape_geom::geom_angle;
 use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;

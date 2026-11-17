@@ -16,7 +16,6 @@ use crate::pcb::board_outline::{board_polygon_outlines, convert_outline_to_polyg
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::item::Drawing;
-use crate::pcb::item_polygons::{pad_to_polygon, shape_to_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::DrillShape;
@@ -422,7 +421,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
             if pad.attribute != PadAttrib::Npth {
                 for (layer, buffer) in [(F_CU, &mut front_shapes), (B_CU, &mut back_shapes)] {
                     let clearance = default_clearance.min(pad_own_clearance(pad, footprint, layer, default_clearance));
-                    pad_to_polygon(pad, buffer, layer, clearance, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
+                    pad.transform_shape_to_polygon(buffer, layer, clearance, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
                 }
             } else {
                 pad_hole_to_polygon(pad, &mut front_shapes, 0, ARC_LOW_DEF, ErrorLoc::Inside);
@@ -443,13 +442,13 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
     let copper = |layer: PcbLayerId, buffer: &mut ShapePolySet| {
         let add_drawing = |drawing: &Drawing, footprint: Option<&Footprint>, buffer: &mut ShapePolySet| match drawing {
             Drawing::Shape(shape) if shape.layer == layer => {
-                shape_to_polygon(&shape.base, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+                shape.base.transform_shape_to_polygon(buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
             }
             Drawing::Text(text) if text.layer == layer => {
                 text_to_polygon(board, footprint, text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
             }
             Drawing::TextBox(textbox) if textbox.layer == layer => {
-                shape_to_polygon(&textbox.shape, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+                textbox.shape.transform_shape_to_polygon(buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
             }
             _ => {}
         };
@@ -465,7 +464,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
         };
         for footprint in &board.footprints {
             for pad in footprint.pads.iter().filter(|pad| pad.padstack.layer_set.contains(layer)) {
-                pad_to_polygon(pad, buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
+                pad.transform_shape_to_polygon(buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
             }
             for field in footprint.fields.iter().filter(|field| field.text.layer == layer) {
                 text_to_polygon(board, Some(footprint), &field.text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
@@ -565,7 +564,7 @@ fn message_text_from_value(units: Units, value: f64, data_type: DataType) -> Str
         Units::Inch => " in",
     });
     if short_form {
-        text.push('²');
+        text.push('Â²');
     }
     text
 }

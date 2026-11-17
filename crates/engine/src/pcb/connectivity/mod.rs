@@ -54,6 +54,12 @@ pub struct ConnectivityData {
     dynamic_ratsnest: Vec<RnDynamicLine>,
 }
 
+impl std::fmt::Debug for ConnectivityData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectivityData").field("items", &self.algo.list.size()).field("nets", &self.nets.len()).finish()
+    }
+}
+
 /// `BOARD::BuildConnectivity`, which kicad-cli runs after it loads a board. Net propagation changes the nets of tracks and vias in `board`.
 pub fn build_connectivity(board: &mut Board) -> ConnectivityData {
     ConnectivityData::build(board)
@@ -250,31 +256,31 @@ impl ConnectivityData {
     }
 
     /// `CONNECTIVITY_DATA::GetUnconnectedCount`.
-    pub fn unconnected_count(&mut self, visible_only: bool) -> usize {
+    pub fn unconnected_count(&self, visible_only: bool) -> usize {
         let list = &self.algo.list;
-        self.nets.iter_mut().map(|net| net.edges(list).iter().filter(|e| e.visible || !visible_only).count()).sum()
+        self.nets.iter().map(|net| net.edges(list).iter().filter(|e| e.visible || !visible_only).count()).sum()
     }
 
     /// `CONNECTIVITY_DATA::RunOnUnconnectedEdges`, collected in its order. Edges with a dirty end are skipped, as DRC skips them.
-    pub fn unconnected_edges(&mut self) -> Vec<UnconnectedEdge> {
+    pub fn unconnected_edges(&self) -> Vec<UnconnectedEdge> {
         self.clean_edges(0..self.nets.len() as i32)
     }
 
     /// `CONNECTIVITY_DATA::GetRatsnestForItems`: the edges whose two ends belong to `items`.
-    pub fn ratsnest_for_items(&mut self, board: &Board, items: &[ItemRef]) -> Vec<UnconnectedEdge> {
+    pub fn ratsnest_for_items(&self, board: &Board, items: &[ItemRef]) -> Vec<UnconnectedEdge> {
         let set: BTreeSet<ItemRef> = items.iter().copied().collect();
         let nets: BTreeSet<i32> = items.iter().map(|&i| board.item_net(i)).collect();
         self.clean_edges(nets).into_iter().filter(|e| set.contains(&e.source) && set.contains(&e.target)).collect()
     }
 
     /// `CONNECTIVITY_DATA::GetRatsnestForPad`.
-    pub fn ratsnest_for_pad(&mut self, board: &Board, pad: ItemRef) -> Vec<UnconnectedEdge> {
+    pub fn ratsnest_for_pad(&self, board: &Board, pad: ItemRef) -> Vec<UnconnectedEdge> {
         self.clean_edges([board.item_net(pad)]).into_iter().filter(|e| e.source == pad || e.target == pad).collect()
     }
 
     /// `CONNECTIVITY_DATA::GetRatsnestForComponent`, which keeps the edges between two of the footprint's pads whatever
     /// KiCad's `aSkipInternalConnections` says.
-    pub fn ratsnest_for_component(&mut self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
+    pub fn ratsnest_for_component(&self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
         let pads: BTreeSet<ItemRef> =
             (0..board.footprints[footprint].pads.len()).map(|p| ItemRef::Pad { footprint: footprint as u32, pad: p as u32 }).collect();
         let nets: BTreeSet<i32> = pads.iter().map(|&p| board.item_net(p)).collect();
@@ -282,12 +288,12 @@ impl ConnectivityData {
     }
 
     /// The edges of `nets` whose ends are both clean, in `GetEdges` order.
-    fn clean_edges(&mut self, nets: impl IntoIterator<Item = i32>) -> Vec<UnconnectedEdge> {
+    fn clean_edges(&self, nets: impl IntoIterator<Item = i32>) -> Vec<UnconnectedEdge> {
         let list = &self.algo.list;
         let mut result = Vec::new();
         for code in nets {
-            let Some(net) = usize::try_from(code).ok().and_then(|c| self.nets.get_mut(c)) else { continue };
-            let edges = net.edges(list).to_vec();
+            let Some(net) = usize::try_from(code).ok().and_then(|c| self.nets.get(c)) else { continue };
+            let edges = net.edges(list);
             for edge in edges {
                 let (Some(source), Some(target)) = (edge.source, edge.target) else { continue };
                 if net.node_dirty(source, list) || net.node_dirty(target, list) {
@@ -353,7 +359,7 @@ impl ConnectivityData {
     }
 
     /// `CONNECTIVITY_DATA::GetNetItems`, ordered by item reference in place of KiCad's pointer order.
-    pub fn net_items(&self, board: &Board, net: i32, types: &[i32]) -> Vec<ItemRef> {
+    pub fn net_items(&self, net: i32, types: &[i32]) -> Vec<ItemRef> {
         let items = &self.algo.list.items;
         let set: BTreeSet<ItemRef> = self
             .algo
@@ -361,7 +367,7 @@ impl ConnectivityData {
             .order
             .iter()
             .map(|&id| &items[id])
-            .filter(|i| i.valid() && i.net(board) == net && types.contains(&i.kicad_type))
+            .filter(|i| i.valid() && i.net() == net && types.contains(&i.kicad_type))
             .map(|i| i.parent)
             .collect();
         set.into_iter().collect()
@@ -434,7 +440,7 @@ impl ConnectivityData {
                 && connected.start_layer() <= ly_idx
                 && connected.end_layer() >= ly_idx
                 && (types.is_empty() || types.contains(&connected.kicad_type))
-                && connected.net(board) == item_net)
+                && connected.net() == item_net)
             {
                 continue;
             }

@@ -24,6 +24,7 @@ mod settings;
 mod pcb;
 mod properties;
 mod properties_sweep;
+mod pcb_scene;
 mod connectivity;
 mod pns;
 
@@ -54,6 +55,7 @@ fn main() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
+        ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),

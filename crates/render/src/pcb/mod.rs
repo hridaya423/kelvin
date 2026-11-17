@@ -1,0 +1,321 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_view.cpp and pcbnew/pcb_draw_panel_gal.cpp (layer order, visibility, high contrast,
+// flip), with the board scene that holds each item's primitives.
+
+pub mod color;
+pub mod kelvin;
+pub mod layers;
+pub mod paint;
+
+use std::collections::HashMap;
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::settings::color4d::Color4d;
+
+pub use color::{HighContrastMode, ItemClass, Paint, Palette, RenderSettings};
+pub use layers::Visibility;
+pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
+
+use crate::scene::{Corners, Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
+use paint::gal::Prim;
+use paint::{deps, view_scale, PaintState, Painter};
+
+/// How the board is viewed: the inputs of every repaint besides the board and zoom.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewOptions {
+    pub display: DisplayOptions,
+    pub visibility: Visibility,
+    pub active_layer: i32,
+    pub high_contrast: HighContrastMode,
+    pub flipped: bool,
+    pub palette: Palette,
+}
+
+impl Default for ViewOptions {
+    fn default() -> ViewOptions {
+        ViewOptions {
+            display: DisplayOptions::default(),
+            visibility: Visibility::all(),
+            active_layer: kelvin_engine::settings::layer_ids::F_CU,
+            high_contrast: HighContrastMode::Normal,
+            flipped: false,
+            palette: Palette::Kelvin,
+        }
+    }
+}
+
+struct Entry {
+    handles: Vec<Handle>,
+    deps: u8,
+    lods: (f64, f64),
+}
+
+/// A board drawn into a `Scene`: one scene layer per KiCad view layer and colour, with the handles of each item.
+pub struct BoardScene {
+    pub scene: Scene,
+    view: ViewOptions,
+    settings: RenderSettings,
+    pixels_per_nm: f64,
+    layers: HashMap<(i32, Paint), LayerId>,
+    items: HashMap<ItemId, Entry>,
+    bounds: Option<(V2, V2)>,
+}
+
+fn rgb(c: &Color4d) -> [f32; 3] {
+    [c.r as f32, c.g as f32, c.b as f32]
+}
+
+/// The shape mirrored about the y axis, as a flipped GAL draws it.
+pub fn mirror(shape: &Shape) -> Shape {
+    let m = |p: V2| V2::new(-p.x, p.y);
+    let swap_lr = |c: Corners| {
+        let b = c.0;
+        Corners(((b & 1) << 1) | ((b & 2) >> 1) | ((b & 4) << 1) | ((b & 8) >> 1))
+    };
+    match shape {
+        Shape::Segment { a, b, width } => Shape::Segment { a: m(*a), b: m(*b), width: *width },
+        Shape::Arc { center, radius, start, end, width } => Shape::Arc { center: m(*center), radius: *radius, start: m(*end), end: m(*start), width: *width },
+        Shape::Hairline { a, b } => Shape::Hairline { a: m(*a), b: m(*b) },
+        Shape::HairlineArc { center, radius, start, end } => Shape::HairlineArc { center: m(*center), radius: *radius, start: m(*end), end: m(*start) },
+        Shape::Circle { center, radius } => Shape::Circle { center: m(*center), radius: *radius },
+        Shape::Ring { center, radius, width } => Shape::Ring { center: m(*center), radius: *radius, width: *width },
+        Shape::Rect { center, size, rotation } => Shape::Rect { center: m(*center), size: *size, rotation: -rotation },
+        Shape::RoundRect { center, size, radius, rotation } => Shape::RoundRect { center: m(*center), size: *size, radius: *radius, rotation: -rotation },
+        Shape::Oval { center, size, rotation } => Shape::Oval { center: m(*center), size: *size, rotation: -rotation },
+        Shape::ChamferRect { center, size, chamfer, corners, radius, rotation } => Shape::ChamferRect {
+            center: m(*center),
+            size: *size,
+            chamfer: *chamfer,
+            corners: swap_lr(*corners),
+            radius: *radius,
+            rotation: -rotation,
+        },
+        Shape::Polygon { outline, holes } => Shape::Polygon { outline: outline.iter().map(|&p| m(p)).collect(), holes: holes.iter().map(|h| h.iter().map(|&p| m(p)).collect()).collect() },
+        Shape::Polyline { points, width } => Shape::Polyline { points: points.iter().map(|&p| m(p)).collect(), width: *width },
+        Shape::Image { .. } => unreachable!("the board painter draws no images"),
+    }
+}
+
+fn shape_bounds(shape: &Shape) -> (V2, V2) {
+    let mut lo = V2::new(i32::MAX, i32::MAX);
+    let mut hi = V2::new(i32::MIN, i32::MIN);
+    let mut add = |p: V2, r: i32| {
+        lo = V2::new(lo.x.min(p.x.saturating_sub(r)), lo.y.min(p.y.saturating_sub(r)));
+        hi = V2::new(hi.x.max(p.x.saturating_add(r)), hi.y.max(p.y.saturating_add(r)));
+    };
+    match shape {
+        Shape::Segment { a, b, width } => {
+            add(*a, width / 2);
+            add(*b, width / 2);
+        }
+        Shape::Hairline { a, b } => {
+            add(*a, 0);
+            add(*b, 0);
+        }
+        Shape::Arc { center, radius, width, .. } => add(*center, radius + width / 2),
+        Shape::HairlineArc { center, radius, .. } | Shape::Circle { center, radius } => add(*center, *radius),
+        Shape::Ring { center, radius, width } => add(*center, radius + width / 2),
+        Shape::Rect { center, size, .. } | Shape::RoundRect { center, size, .. } | Shape::Oval { center, size, .. } | Shape::ChamferRect { center, size, .. } => {
+            add(*center, size.x.max(size.y) / 2 + 1)
+        }
+        Shape::Polygon { outline, .. } => outline.iter().for_each(|&p| add(p, 0)),
+        Shape::Polyline { points, width } => points.iter().for_each(|&p| add(p, width / 2)),
+        Shape::Image { min, max, .. } => {
+            add(*min, 0);
+            add(*max, 0);
+        }
+    }
+    (lo, hi)
+}
+
+impl BoardScene {
+    pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
+        let settings = BoardScene::settings_for(&view);
+        let mut bs = BoardScene {
+            scene: Scene::new(rgb(&settings.background)),
+            view,
+            settings,
+            pixels_per_nm,
+            layers: HashMap::new(),
+            items: HashMap::new(),
+            bounds: None,
+        };
+        for item in board_items(board) {
+            bs.paint(board, inputs, item);
+        }
+        bs.restyle();
+        bs
+    }
+
+    fn settings_for(view: &ViewOptions) -> RenderSettings {
+        let mut s = RenderSettings::new(view.palette);
+        s.set_active_layer(view.active_layer, view.high_contrast);
+        s
+    }
+
+    pub fn view(&self) -> &ViewOptions {
+        &self.view
+    }
+
+    pub fn settings(&self) -> &RenderSettings {
+        &self.settings
+    }
+
+    pub fn pixels_per_nm(&self) -> f64 {
+        self.pixels_per_nm
+    }
+
+    /// The extent of everything drawn, in drawn (possibly flipped) coordinates.
+    pub fn bounds(&self) -> Option<(V2, V2)> {
+        self.bounds
+    }
+
+    /// Every scene layer with the view layer and paint it holds.
+    pub fn layers(&self) -> impl Iterator<Item = (i32, Paint, LayerId)> + '_ {
+        self.layers.iter().map(|(&(l, p), &id)| (l, p, id))
+    }
+
+    pub fn handles(&self, item: ItemId) -> &[Handle] {
+        self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
+    }
+
+    pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
+        if let Some(e) = self.items.get(&item) {
+            for &h in &e.handles {
+                self.scene.set_emphasis(h, emphasis);
+            }
+        }
+    }
+
+    fn state<'a>(&self, board: &'a Board, inputs: &'a Inputs, view: &'a ViewOptions) -> PaintState<'a> {
+        PaintState {
+            board,
+            inputs,
+            display: &view.display,
+            visibility: &view.visibility,
+            active_layer: view.active_layer,
+            high_contrast: view.high_contrast,
+            pixels_per_nm: self.pixels_per_nm,
+            flipped: view.flipped,
+        }
+    }
+
+    fn layer_for(&mut self, view_layer: i32, paint: Paint) -> LayerId {
+        if let Some(&id) = self.layers.get(&(view_layer, paint)) {
+            return id;
+        }
+        let id = self.scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: false });
+        self.layers.insert((view_layer, paint), id);
+        let style = self.style_for(view_layer, paint);
+        self.scene.set_layer_style(id, style);
+        id
+    }
+
+    fn style_for(&self, view_layer: i32, paint: Paint) -> LayerStyle {
+        let c = self.settings.get_color(paint);
+        LayerStyle { color: rgb(&c), opacity: c.a as f32, visible: c.a > 0.0 && self.view.visibility.is_view_layer_visible(view_layer) }
+    }
+
+    /// Paints one item again, replacing its primitives.
+    pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
+        if let Some(old) = self.items.remove(&item) {
+            for h in old.handles {
+                self.scene.remove(h);
+            }
+        }
+        self.paint(board, inputs, item);
+    }
+
+    fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
+        let view = self.view.clone();
+        let st = self.state(board, inputs, &view);
+        let mut painter = Painter::new(&st);
+        let (prims, item_deps) = paint::paint_item(&mut painter, item);
+        let scale = view_scale(self.pixels_per_nm);
+        let mut lods = (f64::MAX, 0.0_f64);
+        let mut handles = Vec::with_capacity(prims.len());
+        for Prim { layer, paint, lod, shape } in prims {
+            if lod > 0.0 {
+                lods = (lods.0.min(lod), lods.1.max(lod));
+            }
+            if lod >= scale {
+                continue;
+            }
+            let shape = if view.flipped { mirror(&shape) } else { shape };
+            let b = shape_bounds(&shape);
+            self.bounds = Some(match self.bounds {
+                None => b,
+                Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
+            });
+            let id = self.layer_for(layer, paint);
+            handles.push(self.scene.insert(id, &shape));
+        }
+        let lod_deps = if lods.1 > 0.0 { deps::ZOOM } else { 0 };
+        self.items.insert(item, Entry { handles, deps: item_deps | lod_deps, lods });
+    }
+
+    fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
+        let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
+        for item in items {
+            self.update_item(board, inputs, item);
+        }
+    }
+
+    /// Restyles every scene layer and applies KiCad's rendering order for the active layer.
+    fn restyle(&mut self) {
+        let keys: Vec<((i32, Paint), LayerId)> = self.layers.iter().map(|(&k, &v)| (k, v)).collect();
+        for &((view_layer, paint), id) in &keys {
+            let style = self.style_for(view_layer, paint);
+            self.scene.set_layer_style(id, style);
+        }
+        let order = layers::rendering_order(self.view.active_layer);
+        let mut sorted = keys;
+        sorted.sort_by_key(|&((l, p), id)| (std::cmp::Reverse(order.get(&l).copied().unwrap_or(i32::MAX)), p, id));
+        let ids: Vec<LayerId> = sorted.into_iter().map(|(_, id)| id).collect();
+        self.scene.set_layer_order(&ids);
+        self.scene.background = rgb(&self.settings.background);
+    }
+
+    pub fn set_zoom(&mut self, board: &Board, inputs: &Inputs, pixels_per_nm: f64) {
+        let (old, new) = (view_scale(self.pixels_per_nm), view_scale(pixels_per_nm));
+        self.pixels_per_nm = pixels_per_nm;
+        let (lo, hi) = (old.min(new), old.max(new));
+        self.repaint_where(board, inputs, |e| {
+            e.deps & deps::ZOOM != 0 && (e.lods.1 == 0.0 || (e.lods.0 <= hi && e.lods.1 >= lo))
+        });
+    }
+
+    pub fn set_visibility(&mut self, board: &Board, inputs: &Inputs, visibility: Visibility) {
+        if visibility == self.view.visibility {
+            return;
+        }
+        self.view.visibility = visibility;
+        self.repaint_where(board, inputs, |e| e.deps & deps::VISIBILITY != 0);
+        self.restyle();
+    }
+
+    pub fn set_active_layer(&mut self, board: &Board, inputs: &Inputs, layer: i32, mode: HighContrastMode) {
+        if layer == self.view.active_layer && mode == self.view.high_contrast {
+            return;
+        }
+        let repaint = mode != HighContrastMode::Normal || self.view.high_contrast != HighContrastMode::Normal;
+        self.view.active_layer = layer;
+        self.view.high_contrast = mode;
+        self.settings.set_active_layer(layer, mode);
+        if repaint {
+            self.repaint_where(board, inputs, |e| e.deps & deps::ACTIVE_LAYER != 0);
+        }
+        self.restyle();
+    }
+
+    pub fn set_palette(&mut self, palette: Palette) {
+        self.view.palette = palette;
+        self.settings = BoardScene::settings_for(&self.view);
+        self.restyle();
+    }
+
+    /// Display options and flip change geometry everywhere, so they rebuild the scene.
+    pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
+        *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);
+    }
+}

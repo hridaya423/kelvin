@@ -91,11 +91,25 @@ Two placeholder pictures stand in for the engine renderer. They are not view-mod
 - **The inspector hides in schematic view.** The mock has properties only for a footprint.
 - **The schematic draws the real root sheet at 7 px/mm.** It shows the four sheets with their pins, the wires, buses, bus entry, junction and labels. At this zoom the page frame and title block are off screen, as in KiCad.
 
+## Audits
+
+The design-slop audit covered every 1x scene. It found and fixed these items:
+
+- The accept toast repeated the proposal summary and broke it mid-phrase. It now states the title and the error change.
+- The proposal truncated its command lines, so part of the change under review was hidden. The lines now wrap.
+- The selected violation marker differed from the others only by size. It now has an accent ring.
+- The schematic showed four empty boxes. It now draws the real root sheet.
+- The palette matched letters scattered across words, and one group used two glyphs.
+
+Measured contrast: muted ink is 6.9:1 on panels, 6.3:1 on the palette sheet, and 5.3:1 for the dimmed scope hints. The smallest text is 11 px (`ty::MICRO`). The agent halo pulses only while the agent works.
+
+The code-deslop and ponytail passes removed `Property.editable` and `Violation.layer`, which nothing read. They also merged three nm-to-unit conversions into `model::length`.
+
 ## Remains
 
 - Courtyards draw as bounding boxes, not as the real outlines.
 - F.Fab is not drawn.
-- The canvas does not pan to a selected violation.
+- The canvas does not pan to a selected violation. That work needs `Violation.layer` back, so that the jump can switch the active layer.
 - Only U5 has mock properties.
 - The schematic shows only the root sheet. It draws no placed symbols (mounting holes, logos), and a sheet cannot be entered.
 - The status strip shows the board zoom in schematic view.

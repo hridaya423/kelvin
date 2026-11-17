@@ -43,8 +43,8 @@ fn a_click_on_a_via_over_a_track_takes_the_via() {
 
 #[test]
 fn a_click_outside_the_entered_group_leaves_it() {
-    let mut engine = board("point-group", &[segment(1, 0.0, "F.Cu"), segment(3, 5.0, "F.Cu")].concat());
-    engine.apply_batch(&[call("board_item.group", json!({ "ids": [id(1)] }))]).unwrap();
+    let mut engine = board("point-group", &[segment(1, 0.0, "F.Cu"), segment(4, 1.0, "F.Cu"), segment(3, 5.0, "F.Cu")].concat());
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [id(1), id(4)] }))]).unwrap();
     let group = engine.design().pcb().groups[0].uuid.to_string();
     let inside = select(&engine, json!({ "point": [5_000_000, 0], "pixel": 10_000.0, "entered_group": group }));
     assert_eq!((inside["ids"].clone(), inside["entered_group"].clone()), (json!([id(1)]), json!(group)));

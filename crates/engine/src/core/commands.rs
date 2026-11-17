@@ -10,7 +10,7 @@ use super::pcb_transform::FlipContext;
 use super::{
     CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
-    pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
+    pcb_corner, pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
     sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
     sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
 };
@@ -135,6 +135,9 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
     pcb_shape_edit::HEAL_SHAPES,
     pcb_shape_edit::SIMPLIFY_POLYGONS,
+    pcb_corner::ADD_CORNER,
+    pcb_corner::REMOVE_CORNER,
+    pcb_corner::CHAMFER_CORNER,
     pcb_modify_lines::FILLET_LINES,
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,

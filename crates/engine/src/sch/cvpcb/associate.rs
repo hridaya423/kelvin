@@ -169,7 +169,6 @@ impl Assignments {
                 let unique = !(same_value(equivalences.get(idx + 1)) || (idx > 0 && same_value(equivalences.get(idx - 1))));
                 if info.is_some() && unique {
                     chosen = Some(equivalence.footprint_fpid.clone());
-                    found = true;
                     break;
                 }
                 if info.is_some() && candidate.is_empty() {

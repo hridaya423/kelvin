@@ -17,6 +17,7 @@ mod legacy_lib;
 mod project;
 mod fab;
 mod fab_export;
+mod fp_assign;
 mod plot;
 mod netlist;
 mod sch;
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
+        ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),

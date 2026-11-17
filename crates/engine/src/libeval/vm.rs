@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (CONTEXT, UOP, UCODE, VAR_REF).
 
+use std::any::Any;
 use std::rc::Rc;
 
 use super::units::EdaUnits;
@@ -42,6 +43,7 @@ impl EnvFamily for () {
 pub trait VarRef<F: EnvFamily> {
     fn var_type(&self) -> VarType;
     fn get_value(&self, ctx: &mut Context<'_, F>) -> Value;
+    fn as_any(&self) -> &dyn Any;
 }
 
 pub type FuncCall<F> = Rc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>)>;
@@ -72,12 +74,13 @@ impl<F: EnvFamily> Resolver<F> for NullResolver {
 pub struct Context<'a, F: EnvFamily> {
     stack: Vec<Rc<Value>>,
     error_callback: Option<ErrorCallback>,
+    thrown: bool,
     pub env: F::Env<'a>,
 }
 
 impl<'a, F: EnvFamily> Context<'a, F> {
     pub fn new(env: F::Env<'a>) -> Context<'a, F> {
-        Context { stack: Vec::new(), error_callback: None, env }
+        Context { stack: Vec::new(), error_callback: None, thrown: false, env }
     }
 
     pub fn reset(&mut self) {
@@ -119,6 +122,11 @@ impl<'a, F: EnvFamily> Context<'a, F> {
 
     pub fn has_error_callback(&self) -> bool {
         self.error_callback.is_some()
+    }
+
+    /// A C++ exception inside an operation: `UCODE::Run` stops and returns 0.
+    pub fn throw(&mut self) {
+        self.thrown = true;
     }
 
     pub fn report_error(&mut self, message: &str) {
@@ -364,16 +372,18 @@ impl<F: EnvFamily> Ucode<F> {
     }
 
     pub fn run(&self, ctx: &mut Context<'_, F>) -> Rc<Value> {
-        if self.has_jumps {
-            let mut ip = 0usize;
-            while ip < self.ops.len() {
-                let next = self.ops[ip].exec(ctx);
+        ctx.thrown = false;
+        let mut ip = 0usize;
+        while ip < self.ops.len() {
+            let next = self.ops[ip].exec(ctx);
+            if ctx.thrown {
+                return Rc::new(Value::from_f64(0.0));
+            }
+            if self.has_jumps {
                 assert!(next < 0 || next as usize > ip, "short-circuit jump must go forward");
                 ip = if next < 0 { ip + 1 } else { next as usize };
-            }
-        } else {
-            for op in &self.ops {
-                op.exec(ctx);
+            } else {
+                ip += 1;
             }
         }
 

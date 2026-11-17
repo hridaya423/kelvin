@@ -220,10 +220,35 @@ fn condition_expression(condition: &Condition) -> Option<String> {
     Some(expression)
 }
 
-/// `COMPONENT_CLASS_MANAGER::sortClassNames` and `GetFullClassNameForConstituents`: an empty name is the class of a
-/// footprint without classes.
-pub fn full_class_name<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
-    let mut sorted: Vec<&str> = names.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
-    sorted.sort_by(|a, b| wx_cmp(a, b));
-    sorted.join(",")
+/// `COMPONENT_CLASS`: the constituent class names, sorted as `COMPONENT_CLASS_MANAGER::sortClassNames` sorts them.
+/// A footprint without classes has the empty class.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ComponentClass {
+    constituents: Vec<String>,
+}
+
+impl ComponentClass {
+    /// `GetEffectiveStaticComponentClass` and `GetCombinedComponentClass` of a set of names.
+    pub fn of<'a>(names: impl IntoIterator<Item = &'a str>) -> ComponentClass {
+        let mut constituents: Vec<String> = names.into_iter().collect::<BTreeSet<_>>().into_iter().map(String::from).collect();
+        constituents.sort_by(|a, b| wx_cmp(a, b));
+        ComponentClass { constituents }
+    }
+
+    pub fn constituents(&self) -> &[String] {
+        &self.constituents
+    }
+
+    /// `GetName`: `GetFullClassNameForConstituents`.
+    pub fn name(&self) -> String {
+        self.constituents.join(",")
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.constituents.is_empty()
+    }
+
+    pub fn contains_class_name(&self, name: &str) -> bool {
+        self.constituents.iter().any(|c| c == name)
+    }
 }

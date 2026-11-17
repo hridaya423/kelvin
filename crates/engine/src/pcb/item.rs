@@ -21,6 +21,7 @@ pub const PCB_GENERATOR_T: i32 = 5;
 pub const PCB_TEXT_T: i32 = 6;
 pub const PCB_TEXTBOX_T: i32 = 7;
 pub const PCB_TABLE_T: i32 = 8;
+pub const PCB_TABLECELL_T: i32 = 9;
 pub const PCB_TRACE_T: i32 = 10;
 pub const PCB_VIA_T: i32 = 11;
 pub const PCB_ARC_T: i32 = 12;

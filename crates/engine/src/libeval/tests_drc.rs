@@ -17,6 +17,10 @@ impl VarRef<()> for Var {
     fn get_value(&self, _ctx: &mut Context<'_, ()>) -> Value {
         Value::undefined()
     }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 const FUNCTIONS: &[(&str, usize)] = &[

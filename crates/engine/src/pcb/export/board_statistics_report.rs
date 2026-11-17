@@ -564,7 +564,7 @@ fn message_text_from_value(units: Units, value: f64, data_type: DataType) -> Str
         Units::Inch => " in",
     });
     if short_form {
-        text.push('Â²');
+        text.push('²');
     }
     text
 }

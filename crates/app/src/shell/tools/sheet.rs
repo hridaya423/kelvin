@@ -16,8 +16,10 @@ use kelvin_render::Scene;
 
 use super::super::model::Units as ShownUnits;
 use super::super::{SHEET, State};
-use super::filter::Row;
+use super::filter::{Row, SHEET_ROWS};
+use super::grid::Anchor;
 use super::select::{Area, Candidate, Modifiers, Picked};
+use super::{Editor, Moving};
 
 /// `GuessSelectionCandidates`' threshold for lines, polylines and arcs, in pixels.
 const LINE_PIXELS: f64 = 6.0;
@@ -129,7 +131,7 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Picked::default() };
     let screen = sheets.screen(schematic);
     let scene = &s.canvases[SHEET].scene;
-    let grid = s.grid() as f64 / super::nm_per_iu(super::super::View::Schematic);
+    let grid = s.grid() as f64 / SheetEditor.nm_per_iu();
     let threshold = pixel_threshold.round().max((grid * std::f64::consts::SQRT_2 / 2.0).round());
     let mut hits: Vec<Hit> = Vec::new();
     for h in scene.hit_test(at, threshold as i32) {
@@ -153,7 +155,7 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     let mut rejected = Vec::new();
     hits.retain(|h| {
         let r = row(&screen.items[h.index]);
-        let passes = !s.tools.select.filter.sheet_off.contains(&r);
+        let passes = !s.tools.select.filter.is_off(SHEET, r);
         if !passes {
             rejected.push(r);
         }
@@ -244,8 +246,46 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let screen = sheets.screen(schematic);
     let scene: &Scene = &s.canvases[SHEET].scene;
     (0..sheets.items.len())
-        .filter(|&k| screen.items.get(k).is_some_and(|item| !s.tools.select.filter.sheet_off.contains(&row(item))))
+        .filter(|&k| screen.items.get(k).is_some_and(|item| !s.tools.select.filter.is_off(SHEET, row(item))))
         .filter(|&k| sheets.bounds_of(scene, k).is_some_and(|b| area.takes(b)))
         .map(|k| sheets.items[k].uuid)
         .collect()
+}
+
+pub struct SheetEditor;
+
+impl Editor for SheetEditor {
+    fn canvas(&self) -> usize {
+        SHEET
+    }
+
+    fn nm_per_iu(&self) -> f64 {
+        100.0
+    }
+
+    fn filter_rows(&self) -> &'static [Row] {
+        SHEET_ROWS
+    }
+
+    fn point(&self, s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
+        point(s, at, accuracy, mods)
+    }
+
+    fn area(&self, s: &State, area: &Area) -> Vec<Kiid> {
+        area(s, area)
+    }
+
+    fn anchors(&self, _: &State, _: V2, _: V2, _: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
+        Vec::new()
+    }
+
+    fn grid_origin(&self, _: &State) -> V2 {
+        V2::ZERO
+    }
+
+    fn moving(&self, s: &State) -> Moving {
+        let Some(sheets) = &s.sheets else { return Moving::default() };
+        let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid)).collect();
+        Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles: picked.iter().flat_map(|item| item.handles.iter().copied()).collect(), locked: 0 }
+    }
 }

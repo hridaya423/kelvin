@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
 
-use crate::encode::{self, GpuPrim, GpuTri};
+use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex};
 
 pub type Rgb = [f32; 3];
@@ -238,6 +238,38 @@ impl Scene {
 
     pub fn set_emphasis(&mut self, handle: Handle, emphasis: Emphasis) {
         self.write_emphasis(handle.0, emphasis);
+    }
+
+    /// Shifts the handle's primitives by `by`, as an interactive move shows items before the edit that moves them.
+    pub fn translate(&mut self, handle: Handle, by: V2) {
+        let slot = self.slots[handle.0 as usize].clone();
+        let layer = &mut self.layers[slot.layer as usize];
+        let shift = |p: &mut [i32; 2]| {
+            p[0] = p[0].saturating_add(by.x);
+            p[1] = p[1].saturating_add(by.y);
+        };
+        for prim in &mut layer.prims.items[slot.prims.start as usize..slot.prims.end as usize] {
+            match prim.kind & 0xFF {
+                KIND_SEGMENT | KIND_EDGE => [&mut prim.p0, &mut prim.p1].into_iter().for_each(shift),
+                KIND_ARC => [&mut prim.p0, &mut prim.p1, &mut prim.p2].into_iter().for_each(shift),
+                _ => shift(&mut prim.p0),
+            }
+        }
+        for tri in &mut layer.tris.items[slot.tris.start as usize..slot.tris.end as usize] {
+            tri.v.iter_mut().for_each(shift);
+        }
+        if !slot.prims.is_empty() {
+            layer.prims.mark(slot.prims.clone());
+        }
+        if !slot.tris.is_empty() {
+            layer.tris.mark(slot.tris.clone());
+        }
+        for placed in layer.images.iter_mut().filter(|p| p.handle == handle.0) {
+            placed.min += by;
+            placed.max += by;
+            layer.images_dirty = true;
+        }
+        self.index_handle(handle.0);
     }
 
     fn index(&self) -> &HitIndex {

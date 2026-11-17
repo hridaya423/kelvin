@@ -5,6 +5,7 @@
 
 mod board;
 mod clarify;
+mod edit;
 mod filter;
 mod grid;
 mod measure;
@@ -13,15 +14,61 @@ mod sheet;
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_render::Handle;
 use rune::{Drag, El, KeyEvent, PointerEvent, Tx};
 
-use super::{BOARD, SHEET, State, View};
+use super::keymap::Action;
+use super::{State, View};
 
-pub use board::engine_item;
+pub use board::{BoardEditor, engine_item};
+pub use filter::{BOARD_ROWS, Row, SHEET_ROWS};
+pub use grid::Anchor;
+pub use select::{Area, Candidate, Modifiers, Picked};
+pub use sheet::SheetEditor;
+
+/// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its
+/// own canvas implements it too, and `editor` returns it while its view shows.
+pub trait Editor {
+    /// The index of the canvas in `State::canvases`.
+    fn canvas(&self) -> usize;
+    /// Nanometres per internal unit of the document: 1 for a board, 100 for a schematic or a symbol.
+    fn nm_per_iu(&self) -> f64;
+    /// The rows of the editor's selection filter.
+    fn filter_rows(&self) -> &'static [Row];
+    /// `selectPoint`'s collector at `at`, within `accuracy` internal units, with the filter and the heuristics.
+    fn point(&self, s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked;
+    /// `SelectMultiple`: the items that a box or a lasso takes.
+    fn area(&self, s: &State, area: &Area) -> Vec<Kiid>;
+    /// The snap anchors of the items whose boxes meet `lo`..`hi`, among the top-level items for which `keep` holds.
+    fn anchors(&self, s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor>;
+    /// The origin of the grid.
+    fn grid_origin(&self, s: &State) -> V2;
+    /// The selection as a move takes it: `RequestSelection` with the move's filters.
+    fn moving(&self, s: &State) -> Moving;
+}
+
+/// The items of a move: the top-level ids that the `item.move` command names, the scene handles that the preview
+/// shifts, and the count of locked items left out.
+#[derive(Debug, Default)]
+pub struct Moving {
+    pub ids: Vec<Kiid>,
+    pub handles: Vec<Handle>,
+    pub locked: usize,
+}
+
+/// The editor of the shown view.
+pub fn editor(s: &State) -> &'static dyn Editor {
+    match s.ui.view {
+        View::Board => &BoardEditor,
+        View::Schematic => &SheetEditor,
+    }
+}
 
 /// The tool on top of the selection tool.
 pub enum Active {
     Measure(measure::Measure),
+    Move(edit::Move),
 }
 
 #[derive(Default)]
@@ -34,15 +81,8 @@ pub struct Tools {
     flashing: bool,
 }
 
-pub fn index_of(view: View) -> usize {
-    match view {
-        View::Board => BOARD,
-        View::Schematic => SHEET,
-    }
-}
-
 fn canvas(s: &State) -> &Canvas {
-    &s.canvases[index_of(s.ui.view)]
+    &s.canvases[editor(s).canvas()]
 }
 
 /// The world point under a point of the canvas, in internal units.
@@ -66,20 +106,14 @@ pub fn per_point(s: &State) -> f64 {
     1.0 / canvas(s).points_per_nm
 }
 
-/// Nanometres per internal unit: 1 on the board, 100 in the schematic.
-pub fn nm_per_iu(view: View) -> f64 {
-    match view {
-        View::Board => 1.0,
-        View::Schematic => 100.0,
-    }
-}
-
+/// The left button on the canvas: to the active tool, else to the selection tool.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
     match s.tools.active {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
+        Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         None => select::primary(s, d, tx),
     }
 }
@@ -94,10 +128,12 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
 }
 
+/// The pointer over the canvas.
 pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
+        Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         None => select::moved(s, point),
     };
     if !changed {
@@ -115,10 +151,16 @@ pub fn cancel(s: &mut State) {
     }
     match &mut s.tools.active {
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
+        Some(Active::Move(_)) => edit::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None => s.set_net(None),
     }
+}
+
+/// Whether a move runs, so that undo restores the items instead of stepping the history.
+pub fn moving(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Move(_)))
 }
 
 /// Keys that the open menu or the running lasso take before the keymap.
@@ -142,14 +184,27 @@ pub fn start_measure(s: &mut State) {
     }
 }
 
+/// `PCB_ACTIONS::move` and `SCH_ACTIONS::move`: moves the selection, or the item under the pointer, with the pointer.
+pub fn start_move(s: &mut State) {
+    if s.tools.active.is_none()
+        && let Some(point) = s.ui.pointer
+    {
+        s.tools.select.cancel();
+        edit::start(s, point, false);
+    }
+}
+
 /// `ACTIONS::selectionTool`: leaves every tool on the stack.
 pub fn selection_tool(s: &mut State) {
+    if moving(s) {
+        edit::cancel(s);
+    }
     s.tools.active = None;
 }
 
 /// `ACTIONS::selectSetRect` and `ACTIONS::selectSetLasso`.
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
-    s.tools.active = None;
+    selection_tool(s);
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
 }
 
@@ -174,7 +229,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let flash_ended = std::mem::replace(&mut s.tools.flashing, flash.is_some()) && flash.is_none();
     let shown = s.tools.active.is_some() || s.tools.select.lasso.is_some();
-    let index = index_of(s.ui.view);
+    let index = editor(s).canvas();
     let c = &s.canvases[index];
     let camera = shown.then_some((index, c.center, c.points_per_nm));
     let moved = camera.is_some() && camera != s.tools.camera;
@@ -186,6 +241,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::Measure(m)) => measure::overlay(s, m),
+        Some(Active::Move(m)) => edit::overlay(s, m),
         None => select::overlay(s),
     }
 }
@@ -204,8 +260,10 @@ pub fn layer(s: &State) -> Vec<El> {
 
 /// The tool name in the status strip, as `PushTool` shows the action's friendly name.
 pub fn status(s: &State) -> Option<String> {
-    match &s.tools.active {
-        Some(Active::Measure(_)) => Some(s.keymap.binding(super::keymap::Action::Measure).name.clone()),
-        None => None,
-    }
+    let action = match &s.tools.active {
+        Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(_)) => Action::Move,
+        None => return None,
+    };
+    Some(s.keymap.binding(action).name.clone())
 }

@@ -3,7 +3,7 @@
 // hitTestDistance and FOOTPRINT::GetCoverageArea and CoverageRatio, the candidates of SelectMultiple, and
 // selectAllItemsOnNet; with the menu text of SELECTION_TOOL::doSelectionMenu.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -15,15 +15,17 @@ use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T,
 use kelvin_engine::pcb::layer::{B_SILKS, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
-use kelvin_render::pcb::ItemId as Painted;
+use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
 use super::super::model::Units;
 use super::super::pcb::Pcb;
 use super::super::sheets::{box_of, join};
 use super::super::{BOARD, State};
-use super::filter::BoardKind;
+use super::filter::{BOARD_ROWS, BoardKind, Row};
+use super::grid::{self, Anchor};
 use super::select::{Area, Candidate, Modifiers, Picked};
+use super::{Editor, Moving};
 
 /// `MAX_SLOP` of `GuessSelectionCandidates`, in pixels.
 const MAX_SLOP: f64 = 5.0;
@@ -155,7 +157,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
-    hits.retain(|h| match s.tools.select.filter.board_rejects(board, h.item, false) {
+    hits.retain(|h| match s.tools.select.filter.board_rejects(BOARD, board, h.item, false) {
         Some(row) => {
             rejected.push(row);
             false
@@ -337,14 +339,14 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
         let parts = footprint_parts(board, f).chain((0..fp.fields.len()).map(move |k| Painted::FpField(f, k)));
         if let Some(b) = parts.filter_map(shown).reduce(join)
             && area.takes(b)
-            && filter.board_passes(board, ItemId::Footprint(f as u32), true)
+            && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
         {
             taken.push(fp.uuid);
             continue;
         }
         for p in 0..fp.pads.len() {
             let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
-            if shown(Painted::FpPad(f, p)).is_some_and(|b| area.takes(b)) && filter.board_passes(board, item, true) {
+            if shown(Painted::FpPad(f, p)).is_some_and(|b| area.takes(b)) && filter.board_passes(BOARD, board, item, true) {
                 pads.push(item.uuid(board));
             }
         }
@@ -352,7 +354,7 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let loose = (0..board.tracks.len()).map(Painted::Track).chain((0..board.drawings.len()).map(Painted::Drawing)).chain((0..board.zones.len()).map(Painted::Zone)).chain((0..board.points.len()).map(Painted::Point));
     for painted in loose {
         let Some(item) = engine_item(painted) else { continue };
-        if shown(painted).is_some_and(|b| area.takes(b)) && filter.board_passes(board, item, true) {
+        if shown(painted).is_some_and(|b| area.takes(b)) && filter.board_passes(BOARD, board, item, true) {
             taken.push(item.uuid(board));
         }
     }
@@ -377,10 +379,55 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
     for (f, fp) in board.footprints.iter().enumerate() {
         (0..fp.pads.len() as u32).for_each(|p| each(ItemId::Pad { footprint: f as u32, pad: p }));
     }
-    let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(board, item, true);
+    let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(BOARD, board, item, true);
     let tracks = (0..board.tracks.len() as u32).map(ItemId::Track);
     let shapes = (0..board.drawings.len() as u32).map(ItemId::Drawing).filter(|&i| i.kicad_type(board) == PCB_SHAPE_T);
     tracks.chain(shapes).filter(|&i| on_net(i)).map(|i| i.uuid(board)).collect()
+}
+
+pub struct BoardEditor;
+
+impl Editor for BoardEditor {
+    fn canvas(&self) -> usize {
+        BOARD
+    }
+
+    fn nm_per_iu(&self) -> f64 {
+        1.0
+    }
+
+    fn filter_rows(&self) -> &'static [Row] {
+        BOARD_ROWS
+    }
+
+    fn point(&self, s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
+        point(s, at, accuracy, mods)
+    }
+
+    fn area(&self, s: &State, area: &Area) -> Vec<Kiid> {
+        area(s, area)
+    }
+
+    fn anchors(&self, s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
+        grid::board_anchors(s, lo, hi, keep)
+    }
+
+    fn grid_origin(&self, s: &State) -> V2 {
+        s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map_or(V2::ZERO, |(_, b)| b.design.grid_origin)
+    }
+
+    /// `RequestSelection` with the filters of `EDIT_TOOL::doMoveSelection`: a footprint child moves its footprint
+    /// (`FilterCollectorForFreePads`, and `FilterCollectorForHierarchy` because the engine moves top-level items), and
+    /// locked items stay (`FilterCollectorForLockedItems`).
+    fn moving(&self, s: &State) -> Moving {
+        let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Moving::default() };
+        let top = |item: ItemId| item.parent_footprint().map_or(item, |f| ItemId::Footprint(f as u32));
+        let painted: Vec<(Painted, ItemId)> = board_items(board).into_iter().filter_map(|p| Some((p, engine_item(p)?))).collect();
+        let picked: BTreeSet<ItemId> = painted.iter().map(|&(_, item)| item).filter(|&item| s.selected.contains(&item.uuid(board))).map(top).collect();
+        let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| locked(board, item));
+        let handles = painted.iter().filter(|&&(_, item)| kept.contains(&top(item))).flat_map(|&(p, _)| pcb.handles(p).iter().copied()).collect();
+        Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
+    }
 }
 
 /// The kind of an item for the selection filter.

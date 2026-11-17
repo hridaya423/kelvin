@@ -61,7 +61,7 @@ fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     let at = world(s, point);
     let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return at };
     let mut snapper = m.snapper;
-    let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper);
+    let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
     if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() {
         m.snapper = snapper;
         m.cursor = Some((pos, anchor));

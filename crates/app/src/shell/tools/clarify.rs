@@ -4,7 +4,7 @@
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, col, el, row, spacer, text};
 
 use super::super::chrome::{caps, surface};
-use super::super::{BOARD, SHEET, State, View};
+use super::super::State;
 use super::select::{Modifiers, Picked, apply};
 use crate::theme::{motion, radius, space, text as ty};
 use kelvin_render::Emphasis;
@@ -55,7 +55,7 @@ fn point_at(s: &mut State, choice: Option<Choice>) {
     if handles.is_empty() {
         return;
     }
-    let scene = &mut s.canvases[if s.ui.view == View::Board { BOARD } else { SHEET }].scene;
+    let scene = &mut s.canvases[super::editor(s).canvas()].scene;
     for h in handles {
         scene.set_emphasis(h, Emphasis::Highlight);
     }
@@ -152,7 +152,7 @@ pub fn view(s: &State, menu: &Menu) -> El {
     let items = if count as f32 > VISIBLE_ROWS { items.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { items };
     let rows = (count as f32).min(VISIBLE_ROWS) + 1.0 + f32::from(!menu.picked.more.is_empty());
     let height = rows * space::ROW_H + 9.0 + 8.0;
-    let viewport = s.canvases[if s.ui.view == View::Board { BOARD } else { SHEET }].viewport();
+    let viewport = s.canvases[super::editor(s).canvas()].viewport();
     let x = menu.at[0].min(viewport[0] as f32 - MENU_W - space::EDGE).max(space::EDGE);
     let y = menu.at[1].min(viewport[1] as f32 - height - space::EDGE).max(space::EDGE);
     surface(c)

@@ -10,7 +10,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, Key, KeyEvent, LineCap, Mods, Phase, Shape, canvas};
 
 use super::super::{State, View};
-use super::{board, clarify, filter, per_point, screen, sheet, world};
+use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
 const DRAG_SLOP: f32 = 4.0;
 /// `ADVANCED_CFG::m_DisambiguationMenuDelay`, in seconds.
@@ -129,7 +129,15 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             tx.live_only();
         }
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
-        Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => start_area(s, d, mods),
+        Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
+            let start = [d.start_x, d.start_y];
+            if !mods.any() && !s.shown_selection().is_empty() && edit::grips(s, start) {
+                edit::start(s, start, true);
+                edit::moved(s, [d.x, d.y], tx.mods());
+            } else {
+                start_area(s, d, mods);
+            }
+        }
         Phase::Move => tx.live_only(),
         Phase::Up => {
             let marquee = s.ui.marquee.take();
@@ -246,22 +254,13 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     }
 }
 
-/// The collector of a point in the shown view.
-fn collect(s: &State, at: V2, mods: Modifiers) -> Picked {
-    let accuracy = ACCURACY_PIXELS * per_point(s);
-    match s.ui.view {
-        View::Board => board::point(s, at, accuracy, mods),
-        View::Schematic => sheet::point(s, at, accuracy, mods),
-    }
-}
-
 /// `selectPoint`.
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {
     let at = world(s, point);
-    let picked = collect(s, at, mods);
+    let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
     if picked.kept.is_empty() && !picked.rejected.is_empty() {
-        let now = s.ui.now;
-        s.tools.select.filter.flash(s.ui.view, picked.rejected, now);
+        let (canvas, now) = (editor(s).canvas(), s.ui.now);
+        s.tools.select.filter.flash(canvas, picked.rejected, now);
         if !mods.any() && !s.selected.is_empty() {
             apply(s, &[], mods);
         }
@@ -315,10 +314,7 @@ fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
 }
 
 fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
-    let ids = match s.ui.view {
-        View::Board => board::area(s, area),
-        View::Schematic => sheet::area(s, area),
-    };
+    let ids = editor(s).area(s, area);
     let mut selection = s.selected.clone();
     for id in ids {
         if mods.subtractive || (mods.exclusive_or && selection.contains(&id)) {

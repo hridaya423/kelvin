@@ -2,9 +2,10 @@
 // (BestSnapAnchor, computeAnchors with the magnetic settings KiCad ships: graphics on, pads and tracks only in the
 // track tool) and common/preview_items/snap_indicator.cpp with common/origin_viewitem.cpp (the snap marker).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::ItemId;
@@ -50,23 +51,24 @@ pub struct Snapper {
 }
 
 /// Where the cursor snaps: the held anchor while the cursor stays near it, else the nearest anchor in reach, else the
-/// grid. Shift turns object snapping off; Ctrl (Cmd on macOS) turns grid snapping off.
-pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper) -> (V2, Option<Anchor>) {
-    let Some((_, b)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return (at, None) };
+/// grid. Shift turns object snapping off; Ctrl (Cmd on macOS) turns grid snapping off. Anchors come from the top-level
+/// items for which `keep` holds, as `BestSnapAnchor` skips the items that move.
+pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
+    let editor = super::editor(s);
     let use_grid = !mods.cmd;
     let pixel = per_point(s);
-    let grid = s.grid() as f64;
+    let grid = s.grid() as f64 / editor.nm_per_iu();
     let snap_scale = SNAP_SIZE * pixel;
     let snap_range = if use_grid { snap_scale.min(grid) } else { snap_scale }.round();
     let hysteresis = (SNAP_HYSTERESIS * pixel).round();
     let (snap_in, snap_out) = ((snap_range - hysteresis).max(0.0), snap_range + hysteresis);
-    let nearest_grid = if use_grid { align(at, grid, b.design.grid_origin) } else { at };
+    let nearest_grid = if use_grid { align(at, grid, editor.grid_origin(s)) } else { at };
     if mods.shift {
         snapper.item = None;
         return (nearest_grid, None);
     }
     let half = (snap_range / 2.0) as i32;
-    let anchors = anchors_near(s, b, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half));
+    let anchors = editor.anchors(s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), keep);
     if let Some(held) = snapper.item {
         if held.distance(at) <= snap_out {
             return (held.pos, Some(held));
@@ -83,14 +85,15 @@ pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper) -> (V2, O
     }
 }
 
-/// `queryVisible` and `computeAnchors` over the drawn items whose boxes meet `lo`..`hi`: the snappable anchors.
-fn anchors_near(s: &State, b: &Board, lo: V2, hi: V2) -> Vec<Anchor> {
-    let Some(pcb) = &s.pcb else { return Vec::new() };
+/// `queryVisible` and `computeAnchors` over the drawn board items whose boxes meet `lo`..`hi`: the snappable anchors.
+pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
+    let (Some(pcb), Some((_, b))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Vec::new() };
     let scene = &s.canvases[BOARD].scene;
-    let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).collect();
+    let top = |item: ItemId| item.parent_footprint().map_or(item, |f| ItemId::Footprint(f as u32)).uuid(b);
+    let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).filter(|&i| keep(top(i))).collect();
     items.sort();
     items.dedup();
-    let footprints: HashSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
+    let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
     let mut out = Vec::new();
     for f in footprints {
         footprint_anchors(s, b, f, &mut out);

@@ -633,6 +633,7 @@ impl State {
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
             Action::SelectionFilter => tools::toggle_filter(self),
+            Action::Move => tools::start_move(self),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -647,6 +648,7 @@ impl State {
                     self.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": ids }) });
                 }
             }
+            Action::Undo if tools::moving(self) => tools::cancel(self),
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save => self.save(),

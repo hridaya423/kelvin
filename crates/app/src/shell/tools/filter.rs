@@ -3,14 +3,14 @@
 // pcbnew/widgets/panel_selection_filter.cpp and eeschema/widgets/panel_sch_selection_filter.cpp, with
 // HighlightSelectionFilter.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::ItemId;
 use rune::{Color, Cursor, El, col, el, icon, row, text};
 use rune_kit::glyphs;
 
-use super::super::{State, View};
+use super::super::State;
 use super::board;
 use crate::theme::{motion, radius, space, text as ty};
 
@@ -40,8 +40,8 @@ pub enum Row {
     Other,
 }
 
-const BOARD_ROWS: [Row; 12] = [Row::Locked, Row::Footprints, Row::Text, Row::Tracks, Row::Vias, Row::Pads, Row::Graphics, Row::Zones, Row::RuleAreas, Row::Dimensions, Row::Points, Row::Other];
-const SHEET_ROWS: [Row; 10] = [Row::Locked, Row::Symbols, Row::Pins, Row::Wires, Row::Labels, Row::Graphics, Row::Images, Row::Text, Row::RuleAreas, Row::Other];
+pub const BOARD_ROWS: &[Row] = &[Row::Locked, Row::Footprints, Row::Text, Row::Tracks, Row::Vias, Row::Pads, Row::Graphics, Row::Zones, Row::RuleAreas, Row::Dimensions, Row::Points, Row::Other];
+pub const SHEET_ROWS: &[Row] = &[Row::Locked, Row::Symbols, Row::Pins, Row::Wires, Row::Labels, Row::Graphics, Row::Images, Row::Text, Row::RuleAreas, Row::Other];
 
 impl Row {
     fn label(self) -> &'static str {
@@ -84,38 +84,27 @@ pub enum BoardKind {
     Other,
 }
 
-/// The filters of both editors: the rows that are off, and the rows that rejected the last click.
+/// The filter of each canvas: the rows that are off, and the rows that rejected the last click.
 #[derive(Default)]
 pub struct Filters {
-    pub board_off: HashSet<Row>,
-    pub sheet_off: HashSet<Row>,
-    flashed: Option<(View, Vec<Row>, f64)>,
+    off: HashMap<usize, HashSet<Row>>,
+    flashed: Option<(usize, Vec<Row>, f64)>,
 }
 
 impl Filters {
-    pub fn off(&self, view: View) -> &HashSet<Row> {
-        match view {
-            View::Board => &self.board_off,
-            View::Schematic => &self.sheet_off,
-        }
-    }
-
-    fn off_mut(&mut self, view: View) -> &mut HashSet<Row> {
-        match view {
-            View::Board => &mut self.board_off,
-            View::Schematic => &mut self.sheet_off,
-        }
+    pub fn is_off(&self, canvas: usize, row: Row) -> bool {
+        self.off.get(&canvas).is_some_and(|off| off.contains(&row))
     }
 
     /// `HighlightSelectionFilter`: marks the rows that rejected the click.
-    pub fn flash(&mut self, view: View, rows: Vec<Row>, now: f64) {
-        self.flashed = Some((view, rows, now + FLASH));
+    pub fn flash(&mut self, canvas: usize, rows: Vec<Row>, now: f64) {
+        self.flashed = Some((canvas, rows, now + FLASH));
     }
 
     /// The row that rejects a board item, or `None` when the item passes: `PCB_SELECTION_TOOL::itemPassesFilter`.
-    pub fn board_rejects(&self, b: &Board, item: ItemId, multi_select: bool) -> Option<Row> {
-        let off = &self.board_off;
-        if off.contains(&Row::Locked) && board::locked(b, item) && (multi_select || !matches!(item, ItemId::Pad { .. })) {
+    pub fn board_rejects(&self, canvas: usize, b: &Board, item: ItemId, multi_select: bool) -> Option<Row> {
+        let off = |row: Row| self.is_off(canvas, row);
+        if off(Row::Locked) && board::locked(b, item) && (multi_select || !matches!(item, ItemId::Pad { .. })) {
             return Some(Row::Locked);
         }
         let row = match board::kind(b, item) {
@@ -132,19 +121,19 @@ impl Filters {
             BoardKind::Point => Row::Points,
             BoardKind::Other => Row::Other,
         };
-        off.contains(&row).then_some(row)
+        off(row).then_some(row)
     }
 
-    pub fn board_passes(&self, b: &Board, item: ItemId, multi_select: bool) -> bool {
-        self.board_rejects(b, item, multi_select).is_none()
+    pub fn board_passes(&self, canvas: usize, b: &Board, item: ItemId, multi_select: bool) -> bool {
+        self.board_rejects(canvas, b, item, multi_select).is_none()
     }
 }
 
 /// `PANEL_SELECTION_FILTER::OnFilterChanged`: "All items" sets every row; any other box sets its own.
 fn toggle(s: &mut State, row: Option<Row>) {
-    let view = s.ui.view;
-    let rows: &[Row] = if view == View::Board { &BOARD_ROWS } else { &SHEET_ROWS };
-    let off = s.tools.select.filter.off_mut(view);
+    let editor = super::editor(s);
+    let rows = editor.filter_rows();
+    let off = s.tools.select.filter.off.entry(editor.canvas()).or_default();
     match row {
         None if off.is_empty() => off.extend(rows.iter().copied()),
         None => off.clear(),
@@ -185,14 +174,14 @@ fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, target
 /// The selection filter of the shown view, as a floating card.
 pub fn view(s: &State, now: f64) -> El {
     let c = &s.theme.c;
-    let view = s.ui.view;
-    let rows: &[Row] = if view == View::Board { &BOARD_ROWS } else { &SHEET_ROWS };
-    let off = s.tools.select.filter.off(view);
-    let marked: Vec<Row> = match &s.tools.select.filter.flashed {
-        Some((v, rows, until)) if *v == view && now < *until => rows.clone(),
+    let editor = super::editor(s);
+    let (canvas, rows) = (editor.canvas(), editor.filter_rows());
+    let filter = &s.tools.select.filter;
+    let marked: Vec<Row> = match &filter.flashed {
+        Some((on, rows, until)) if *on == canvas && now < *until => rows.clone(),
         _ => Vec::new(),
     };
-    let all = rows.iter().all(|r| *r == Row::Locked || !off.contains(r));
+    let all = rows.iter().all(|&r| r == Row::Locked || !filter.is_off(canvas, r));
     super::super::chrome::surface(c)
         .key("selection-filter")
         .pin(None, Some(space::EDGE + space::CONTROL + 8.0), Some(space::EDGE), None)
@@ -201,7 +190,7 @@ pub fn view(s: &State, now: f64) -> El {
         .transition(motion::rise(motion::MODERATE, motion::FAST_EXIT, -4.0))
         .child(super::super::chrome::group_label(c, "Selection Filter"))
         .child(check_row(s, "filter-all".into(), "All items", all, false, None))
-        .child(col().children(rows.iter().map(|&r| check_row(s, format!("filter-{r:?}"), r.label(), !off.contains(&r), marked.contains(&r), Some(r)))))
+        .child(col().children(rows.iter().map(|&r| check_row(s, format!("filter-{r:?}"), r.label(), !filter.is_off(canvas, r), marked.contains(&r), Some(r)))))
 }
 
 /// Whether a flash still shows at `now`.

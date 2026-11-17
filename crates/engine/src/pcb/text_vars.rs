@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use crate::drawing_sheet::title_block::{Clock, ProjectVars, TitleBlock as SheetTitleBlock};
+use crate::drawing_sheet::{Clock, ProjectVars, TitleBlock as SheetTitleBlock};
 use crate::font::get_font;
 use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string, ExpandFlags};
 use crate::geom::V2;

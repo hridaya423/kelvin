@@ -12,6 +12,7 @@ pub mod geometry_utils;
 pub mod half_line;
 pub mod line;
 pub mod mmh3_hash;
+pub mod oval;
 pub mod point_types;
 pub mod polygon_triangulation;
 pub mod roundrect;

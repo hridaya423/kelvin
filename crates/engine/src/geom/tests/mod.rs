@@ -5,6 +5,7 @@ mod test_circle;
 mod test_dogbone;
 mod test_fillet;
 mod test_half_line;
+mod test_oval;
 mod test_poly_triangulation;
 mod test_random_cross_checks;
 mod test_roundrect;

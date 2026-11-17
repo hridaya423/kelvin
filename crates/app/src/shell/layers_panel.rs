@@ -7,7 +7,7 @@ use super::model::{LayerId, LayerRow};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const WIDTH: f32 = 240.0;
+pub const WIDTH: f32 = 240.0;
 const SECTION_W: f32 = 22.0;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {

@@ -6,7 +6,7 @@ use super::sheets::{SheetEntry, Sheets};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const WIDTH: f32 = 240.0;
+pub const WIDTH: f32 = 240.0;
 const INDENT: f32 = 12.0;
 const VISIBLE_ROWS: f32 = 14.0;
 

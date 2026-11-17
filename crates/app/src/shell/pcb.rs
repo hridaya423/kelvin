@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
@@ -13,6 +15,7 @@ use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
 use kelvin_render::{Emphasis, LayerId, LayerStyle, Scene, Shape};
+use rune::Waker;
 
 use super::model::LayerRow;
 use super::sheets::{box_of, join};
@@ -32,26 +35,60 @@ pub struct Pcb {
     pub extent: (V2, V2),
 }
 
+/// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
+/// ratsnest.
+pub struct Connected {
+    inputs: Inputs,
+    edges: Vec<UnconnectedEdge>,
+}
+
+/// Builds connectivity on a copy of the board, as `BOARD::BuildConnectivity` builds it after a load, on its own thread;
+/// `waker` wakes the window when it is ready.
+pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Connected> {
+    let (send, result) = channel();
+    std::thread::Builder::new()
+        .name("kelvin-connectivity".into())
+        .spawn(move || {
+            let started = Instant::now();
+            let mut connectivity = ConnectivityData::build(&mut board);
+            let inputs = Inputs::from_connectivity(&board, &connectivity);
+            let edges = connectivity.unconnected_edges();
+            eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());
+            let _ = send.send(Connected { inputs, edges });
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the connectivity thread starts");
+    result
+}
+
 impl Pcb {
-    /// Builds the scene for a canvas of `viewport` points that shows the whole board. Connectivity, built on a copy of
-    /// the board as `BOARD::BuildConnectivity` builds it after a load, decides which pads and vias keep copper on their
-    /// unconnected layers, and gives the ratsnest.
+    /// Builds the scene for a canvas of `viewport` points that shows the whole board, before connectivity is known.
     pub fn new(board: &Board, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
-        let mut connected = board.clone();
-        let mut connectivity = ConnectivityData::build(&mut connected);
-        let inputs = Inputs::from_connectivity(&connected, &connectivity);
-        drop(connected);
-        let edges = connectivity.unconnected_edges();
+        let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let ratsnest = scene.add_layer(ratsnest_style(&builder));
-        for edge in edges.iter().filter(|e| e.visible) {
-            draw_ratsnest_edge(&mut scene, ratsnest, edge.source_pos, edge.target_pos);
-        }
         (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
+    }
+
+    /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
+    pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
+        self.inputs = connected.inputs;
+        let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
+        let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
+        self.with(scene, |b, inputs| {
+            for &item in &items {
+                b.update_item(board, inputs, item);
+            }
+        });
+        for edge in connected.edges.iter().filter(|e| e.visible) {
+            draw_ratsnest_edge(scene, self.ratsnest, edge.source_pos, edge.target_pos);
+        }
     }
 
     /// Runs `change` on the builder with the canvas scene inside it, then lights the selection again, because a repaint
@@ -197,6 +234,18 @@ fn net_of(board: &Board, item: ItemId) -> Option<i32> {
         ItemId::Zone(i) => Some(board.zones[i].net),
         ItemId::FpPad(f, p) => Some(board.footprints[f].pads[p].net),
         ItemId::FpZone(f, z) => Some(board.footprints[f].zones[z].net),
+        _ => None,
+    }
+}
+
+/// The uuid of a via or a pad: the items whose copper connectivity can remove from a layer.
+fn flashed(board: &Board, item: ItemId) -> Option<Kiid> {
+    match item {
+        ItemId::Track(i) => match &board.tracks[i] {
+            BoardTrack::Via(v) => Some(v.uuid),
+            BoardTrack::Track(_) => None,
+        },
+        ItemId::FpPad(f, p) => Some(board.footprints[f].pads[p].uuid),
         _ => None,
     }
 }

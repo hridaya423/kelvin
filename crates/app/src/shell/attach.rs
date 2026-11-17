@@ -230,6 +230,9 @@ impl State {
             commands,
         });
         self.agents.pending = Some(Pending { session, author, calls, changed, bounds: None, reply });
+        if sheet.is_some() {
+            self.set_view(View::Schematic);
+        }
         match sheet {
             Some(k) if self.sheets.as_ref().is_some_and(|s| s.current != k) => self.go_to_sheet(k),
             _ => self.rebuild_sheet(),
@@ -325,7 +328,7 @@ mod tests {
 
     fn opened() -> (State, Kiid) {
         let mut s = State::blank();
-        s.install(open::open(Path::new(FEATHER), s.look()).unwrap());
+        s.install(open::open(Path::new(FEATHER), s.look(), None).unwrap());
         let current = s.sheets.as_ref().unwrap().current;
         let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
         s.agents.sessions.push((1, "Probe".into(), 0.0));

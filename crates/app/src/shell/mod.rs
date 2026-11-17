@@ -22,7 +22,7 @@ mod toasts;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
@@ -43,7 +43,7 @@ use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
 use open::{Look, Opened, Opening};
 use palette::Target;
-use pcb::{Pcb, visible_layers};
+use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
 use sheets::Sheets;
 use toasts::Toast;
 
@@ -117,6 +117,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub erc: Option<checks::ErcRun>,
     pub checks_ran: bool,
+    connecting: Option<Receiver<Connected>>,
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
@@ -149,7 +150,7 @@ pub fn init() -> State {
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
-        match open::open(&path, s.look()) {
+        match open::open(&path, s.look(), None) {
             Ok(opened) => s.install(opened),
             Err(message) => s.opening = Opening::Failed { path, message },
         }
@@ -199,6 +200,7 @@ impl State {
             agents: attach::Agents::default(),
             erc: None,
             checks_ran: false,
+            connecting: None,
             waker: None,
             pending: None,
             first_frame: false,
@@ -239,6 +241,7 @@ impl State {
             self.pcb = Some(pcb);
             self.read_layer_alphas();
         }
+        self.connecting = opened.connecting;
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
         self.opening = Opening::Ready;
         self.fit(View::Board, false);
@@ -298,6 +301,21 @@ impl State {
             Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },
             Err(TryRecvError::Empty) => return false,
         }
+        true
+    }
+
+    /// Applies the board's connectivity once its thread has built it; a headless run waits for it.
+    fn take_connected(&mut self) -> bool {
+        let Some(result) = &self.connecting else { return false };
+        let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
+        let connected = match received {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => None,
+            Ok(connected) => Some(connected),
+        };
+        self.connecting = None;
+        let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
         true
     }
 
@@ -399,6 +417,7 @@ impl State {
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
         self.pcb = Some(pcb);
+        self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
     }
 
@@ -721,6 +740,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
     s.ui.now = now;
     let opened = s.take_opened(now);
+    let connected = s.take_connected();
     let checked = s.take_erc();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -734,7 +754,7 @@ pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || checked || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

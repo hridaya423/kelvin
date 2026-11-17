@@ -10,7 +10,7 @@ use kelvin_render::pcb::{Palette, ViewOptions, Visibility};
 use rune::Waker;
 
 use super::model::Document;
-use super::pcb::{Pcb, visible_layers};
+use super::pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
 use super::sheets::Sheets;
 
 pub struct Opened {
@@ -18,6 +18,7 @@ pub struct Opened {
     pub sheets: Option<Sheets>,
     pub sheet_scene: Option<Scene>,
     pub pcb: Option<(Pcb, Scene)>,
+    pub connecting: Option<Receiver<Connected>>,
     pub doc: Document,
     pub parse_ms: f64,
     pub scene_ms: f64,
@@ -49,11 +50,13 @@ pub fn project_file(arg: &Path) -> Result<PathBuf, String> {
     projects.into_iter().next().ok_or_else(|| format!("{} holds no .kicad_pro file", arg.display()))
 }
 
-/// Opens the project and builds the first sheet's scene and the board's scene.
-pub fn open(path: &Path, look: Look) -> Result<Opened, String> {
+/// Opens the project and builds the first sheet's scene and the board's scene, while the board's connectivity builds
+/// on its own thread; `waker` wakes the window when connectivity is ready.
+pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, String> {
     let started = Instant::now();
     let file = project_file(path)?;
     let engine = Engine::open(&file).map_err(|error| error.to_string())?;
+    let connecting = engine.design().board.as_ref().map(|(_, board)| spawn_connectivity(board.clone(), waker));
     let mut sheets = engine.design().schematic.as_ref().map(|schematic| Sheets::new(schematic, engine.project.as_ref()));
     let doc = Document::from_engine(&engine, &sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).unwrap_or_default());
     let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -70,7 +73,7 @@ pub fn open(path: &Path, look: Look) -> Result<Opened, String> {
         Pcb::new(board, view, look.viewport, FIT_MARGIN)
     });
     let board_ms = started.elapsed().as_secs_f64() * 1000.0;
-    Ok(Opened { engine, sheets, sheet_scene, pcb, doc, parse_ms, scene_ms, board_ms })
+    Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, doc, parse_ms, scene_ms, board_ms })
 }
 
 /// Opens the project on its own thread; `waker` wakes the window when the result is ready.
@@ -80,7 +83,7 @@ pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
     std::thread::Builder::new()
         .name("kelvin-open".into())
         .spawn(move || {
-            let _ = send.send(open(&from, look));
+            let _ = send.send(open(&from, look, Some(waker.clone())));
             waker();
         })
         .expect("the open thread starts");

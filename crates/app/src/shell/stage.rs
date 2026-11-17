@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use kelvin_app::canvas::{self, Canvas, FIT_MARGIN};
+use kelvin_app::canvas::{self, Canvas, Insets};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use rune::{Align, Cursor, Drag, El, LoopSpec, Phase, PointerEvent, Tx, col, el, text};
@@ -11,7 +11,7 @@ use super::open::Opening;
 use super::pcb::on_board;
 use super::probe;
 use super::sheets::is_sheet;
-use super::{BOARD, SHEET, State, View, props};
+use super::{BOARD, SHEET, State, View, hierarchy, inspector, layers_panel, props};
 use crate::theme::{motion, radius, space, text as ty};
 
 const DRAG_SLOP: f32 = 4.0;
@@ -226,13 +226,30 @@ impl State {
         if hi.x <= lo.x || hi.y <= lo.y {
             return;
         }
+        let insets = self.panel_insets(self.ui.view);
         let canvas = &mut self.canvases[index_of(self.ui.view)];
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
         let editor = if self.ui.view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
         let scale = editor.ratio(lo, hi, screen).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
-        let target = ([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], scale);
+        let target = (canvas.centring(lo, hi, insets, scale), scale);
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
+    }
+
+    /// The parts of the canvas of `view` that the open panels cover.
+    fn panel_insets(&self, view: View) -> Insets {
+        let edge = f64::from(space::EDGE);
+        let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
+        if !self.ui.panels {
+            return [0.0, top, 0.0, bottom];
+        }
+        let (left_open, left_width) = match view {
+            View::Board => (self.ui.layers_open, layers_panel::WIDTH),
+            View::Schematic => (self.ui.hierarchy_open, hierarchy::WIDTH),
+        };
+        let right_open = self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some());
+        let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
+        [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
     /// Frames the page of the schematic view, or the board outline of the board view.
@@ -246,12 +263,13 @@ impl State {
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
+        let insets = self.panel_insets(if index == BOARD { View::Board } else { View::Schematic });
         let canvas = &mut self.canvases[index];
         if animate && canvas.viewport()[0] > 0.0 {
-            let target = canvas.framing(lo, hi, FIT_MARGIN);
+            let target = canvas.framing(lo, hi, insets);
             canvas.fly_to(target, motion::SLOW);
         } else {
-            canvas.fit(lo, hi);
+            canvas.fit(lo, hi, insets);
         }
     }
 }

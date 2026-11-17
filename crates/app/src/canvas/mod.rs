@@ -44,8 +44,11 @@ pub struct Canvas {
     velocity: [f64; 2],
     coasted_at: f64,
     flight: Option<Flight>,
-    fit: Option<(V2, V2)>,
+    fit: Option<(V2, V2, Insets)>,
 }
+
+/// The parts of the canvas that floating panels cover, in points: left, top, right, bottom.
+pub type Insets = [f64; 4];
 
 impl Canvas {
     pub fn new(scene: Scene, center: [f64; 2], points_per_nm: f64) -> Canvas {
@@ -65,11 +68,11 @@ impl Canvas {
     }
 
     /// Shows the box `min`..`max` at once, or on the first frame that sizes the canvas.
-    pub fn fit(&mut self, min: V2, max: V2) {
+    pub fn fit(&mut self, min: V2, max: V2, insets: Insets) {
         if self.viewport[0] > 0.0 {
-            self.jump_to(self.framing(min, max, FIT_MARGIN));
+            self.jump_to(self.framing(min, max, insets));
         } else {
-            self.fit = Some((min, max));
+            self.fit = Some((min, max, insets));
         }
     }
 
@@ -83,8 +86,8 @@ impl Canvas {
 
     pub fn set_viewport(&mut self, viewport: [f64; 2]) {
         self.viewport = viewport;
-        if let Some((min, max)) = self.fit.take() {
-            self.fit(min, max);
+        if let Some((min, max, insets)) = self.fit.take() {
+            self.fit(min, max, insets);
         }
     }
 
@@ -96,10 +99,21 @@ impl Canvas {
         ]
     }
 
-    /// The camera that shows the box `min`..`max` inside the viewport with `margin` points around it.
-    pub fn framing(&self, min: V2, max: V2, margin: f64) -> ([f64; 2], f64) {
-        let zoom = fit_scale(min, max, self.viewport, margin);
-        ([(f64::from(min.x) + f64::from(max.x)) / 2.0, (f64::from(min.y) + f64::from(max.y)) / 2.0], zoom)
+    /// The camera that shows the box `min`..`max` inside the viewport less `insets`, with `FIT_MARGIN` points around it.
+    pub fn framing(&self, min: V2, max: V2, insets: Insets) -> ([f64; 2], f64) {
+        let [left, top, right, bottom] = insets;
+        let zoom = fit_scale(min, max, [self.viewport[0] - left - right, self.viewport[1] - top - bottom], FIT_MARGIN);
+        (self.centring(min, max, insets, zoom), zoom)
+    }
+
+    /// The camera centre at `zoom` that puts the middle of the box `min`..`max` in the middle of the viewport less
+    /// `insets`.
+    pub fn centring(&self, min: V2, max: V2, insets: Insets, zoom: f64) -> [f64; 2] {
+        let [left, top, right, bottom] = insets;
+        [
+            (f64::from(min.x) + f64::from(max.x)) / 2.0 - (left - right) / 2.0 / zoom,
+            (f64::from(min.y) + f64::from(max.y)) / 2.0 - (top - bottom) / 2.0 / zoom,
+        ]
     }
 
     pub fn jump_to(&mut self, (center, points_per_nm): ([f64; 2], f64)) {

@@ -622,3 +622,15 @@ fn add_polygon_closes_and_simplifies_the_outline() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn add_bezier_keeps_the_control_points() {
+    let mut engine = board("bezier", &footprint(""));
+    let points = |end: [i32; 2]| json!({ "layer": "F.Fab", "start": [0, 0], "c1": [0, 1_000_000], "c2": [2_000_000, 1_000_000], "end": end });
+    engine.apply_batch(&[call("board.add_bezier", points([2_000_000, 0]))]).unwrap();
+    let bezier = last_shape(&engine);
+    assert_eq!(bezier.base.shape, crate::pcb::shape::ShapeType::Bezier);
+    assert_eq!((bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end), (V2::new(0, 1_000_000), V2::new(2_000_000, 1_000_000), V2::new(2_000_000, 0)));
+    assert_eq!((bezier.base.stroke.width, bezier.base.stroke.style), (100_000, LineStyle::Default));
+    assert!(engine.apply_batch(&[call("board.add_bezier", points([0, 0]))]).is_err());
+}

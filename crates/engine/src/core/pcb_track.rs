@@ -85,17 +85,18 @@ fn squared_distance(a: V2, b: V2) -> i64 {
     dx * dx + dy * dy
 }
 
+fn offer<'b>(slot: &mut Option<(i64, Picked<'b>)>, d: i64, item: Picked<'b>) {
+    if slot.as_ref().is_none_or(|&(best, _)| d < best) {
+        *slot = Some((d, item));
+    }
+}
+
 /// `pickSingleItem` with no slop: the via or pad on the layer whose centre is nearest to the point, else the track
 /// on the layer with the nearest end. With a net, only items of that net count. Ties keep the board's order.
 fn pick_single_item(board: &Board, at: V2, layer: PcbLayerId, net: i32) -> Option<Picked<'_>> {
     let accepts = |item_net: i32| net <= 0 || item_net == net;
-    let mut flashed: Option<(i64, Picked)> = None;
-    let mut linked: Option<(i64, Picked)> = None;
-    let mut offer = |slot: &mut Option<(i64, Picked<'_>)>, d: i64, item| {
-        if slot.as_ref().is_none_or(|&(best, _)| d < best) {
-            *slot = Some((d, item));
-        }
-    };
+    let mut flashed = None;
+    let mut linked = None;
     for item in &board.tracks {
         match item {
             BoardTrack::Track(track) if track.layer == layer && accepts(track.net) && track.hit_test(at, 0) => {
@@ -245,8 +246,8 @@ fn place_track(commit: &mut Commit, args: &Args, mid: Option<V2>) -> Result<(), 
         uuid: Kiid::random(),
     };
     commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Track(track))))?;
-    if let Some(track) = start_split {
-        split_adjacent_segment(commit, &track, start)?;
+    if let Some(track) = &start_split {
+        split_adjacent_segment(commit, track, start)?;
     }
     if let Some(track) = end_split
         && start_split.as_ref().is_none_or(|other| other.uuid != track.uuid)

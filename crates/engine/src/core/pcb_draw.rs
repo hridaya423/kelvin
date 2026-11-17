@@ -95,6 +95,24 @@ pub(super) const ADD_ARC: CommandDef = CommandDef {
     run: add_arc,
 };
 
+pub(super) const ADD_BEZIER: CommandDef = CommandDef {
+    name: "board.add_bezier",
+    title: "Draw a Bezier curve",
+    description: "Draws one cubic Bezier curve, as KiCad's Draw Bezier tool commits it: from the start, pulled by the \
+                  two control points, to the end; not filled, with the default line width of the layer. An end equal \
+                  to the start is refused, as the tool does not take it.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("start", ArgKind::Point, "The start, [x, y] in nanometres.").required(),
+        ArgDef::new("c1", ArgKind::Point, "The control point of the start, [x, y] in nanometres.").required(),
+        ArgDef::new("c2", ArgKind::Point, "The control point of the end, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The end, [x, y] in nanometres.").required(),
+        ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.bezier"],
+    run: add_bezier,
+};
+
 const COORDS_PADDING: i64 = 20_000_000;
 
 /// The cursor that `GetClampedCoords( ..., COORDS_PADDING )` leaves alone: a point outside it is refused.
@@ -169,7 +187,7 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
 }
 
 /// A new graphic of `drawShape` or `drawArc`: not filled, the stroke of the layer, on the layer.
-fn new_shape(commit: &Commit, args: &Args, shape: ShapeType) -> Result<Shape, CommandError> {
+pub(super) fn new_shape(commit: &Commit, args: &Args, shape: ShapeType) -> Result<Shape, CommandError> {
     let layer = drawing_layer(commit, args)?;
     let width = match args.opt_int("width") {
         Some(width) => i32::try_from(width)
@@ -265,4 +283,16 @@ fn add_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut arc = new_shape(commit, args, ShapeType::Arc)?;
     (arc.base.arc_center, arc.base.start, arc.base.end) = (center, arc_start, arc_end);
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(arc))))
+}
+
+/// `drawOneBezier` when `BEZIER_GEOM_MANAGER` is complete. The control point of the end is the stored `C2`, which
+/// the tool takes as the reflection of the cursor over the end.
+fn add_bezier(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (start, c1, c2, end) = (point(args, "start")?, point(args, "c1")?, point(args, "c2")?, point(args, "end")?);
+    if end == start {
+        return Err(CommandError::argument("end", "a Bezier curve that ends at its start is not drawn".to_string()));
+    }
+    let mut bezier = new_shape(commit, args, ShapeType::Bezier)?;
+    (bezier.base.start, bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end) = (start, c1, c2, end);
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(bezier))))
 }

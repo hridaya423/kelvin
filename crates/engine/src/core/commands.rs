@@ -78,6 +78,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_RECTANGLE,
     pcb_draw::ADD_CIRCLE,
     pcb_draw::ADD_ARC,
+    pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,

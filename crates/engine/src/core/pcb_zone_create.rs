@@ -7,13 +7,13 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, EDGE_CUTS, F_CRTYD};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
-use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType};
+use crate::pcb::shape::{FillType, LineStyle, ShapeType};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_draw::{checked_point, drawing_layer, line_thickness};
+use super::pcb_draw::{checked_point, new_shape};
 use super::pcb_item::BoardItem;
 use super::CommandError;
 
@@ -62,24 +62,15 @@ pub(super) fn outline(args: &Args, name: &str) -> Result<LineChain, CommandError
 
 /// `commitZone` for `ZONE_MODE::GRAPHIC_POLYGON`.
 fn add_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
     let outline = outline(args, "points")?;
-    let width = match args.opt_int("width") {
-        Some(width) => i32::try_from(width)
-            .ok()
-            .filter(|&width| width >= 0)
-            .ok_or_else(|| CommandError::argument("width", format!("{width} is not a line width")))?,
-        None => line_thickness(commit.project(), layer),
-    };
-    let mut poly = Shape::new(ShapeType::Poly);
+    let mut poly = new_shape(commit, args, ShapeType::Poly)?;
+    let layer = poly.layer;
     poly.base.fill = if layer != EDGE_CUTS && layer != F_CRTYD && layer != B_CRTYD {
         FillType::FilledShape
     } else {
         FillType::NoFill
     };
-    poly.base.stroke.width = width;
     poly.base.stroke.style = LineStyle::Solid;
-    poly.set_layer(layer);
     poly.base.poly = vec![vec![outline]];
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(poly))))
 }

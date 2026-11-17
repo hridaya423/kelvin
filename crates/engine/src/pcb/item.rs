@@ -1,0 +1,60 @@
+// Port of KiCad 10.0.8 include/core/typeinfo.h (the KICAD_T order that the writer sorts by).
+
+use crate::kiid::Kiid;
+
+use super::layer::PcbLayerId;
+use super::shape::Shape;
+use super::text::Text;
+
+pub const PCB_FOOTPRINT_T: i32 = 0;
+pub const PCB_PAD_T: i32 = 1;
+pub const PCB_SHAPE_T: i32 = 2;
+pub const PCB_REFERENCE_IMAGE_T: i32 = 3;
+pub const PCB_FIELD_T: i32 = 4;
+pub const PCB_GENERATOR_T: i32 = 5;
+pub const PCB_TEXT_T: i32 = 6;
+pub const PCB_TEXTBOX_T: i32 = 7;
+pub const PCB_TABLE_T: i32 = 8;
+pub const PCB_TRACE_T: i32 = 10;
+pub const PCB_VIA_T: i32 = 11;
+pub const PCB_ARC_T: i32 = 12;
+pub const PCB_BARCODE_T: i32 = 15;
+pub const PCB_DIM_ALIGNED_T: i32 = 16;
+pub const PCB_DIM_LEADER_T: i32 = 17;
+pub const PCB_DIM_CENTER_T: i32 = 18;
+pub const PCB_DIM_RADIAL_T: i32 = 19;
+pub const PCB_DIM_ORTHOGONAL_T: i32 = 20;
+pub const PCB_TARGET_T: i32 = 21;
+pub const PCB_ZONE_T: i32 = 22;
+pub const PCB_GROUP_T: i32 = 25;
+pub const PCB_POINT_T: i32 = 27;
+
+/// A graphic item owned by a board or a footprint.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Drawing {
+    Shape(Shape),
+    Text(Text),
+}
+
+impl Drawing {
+    pub fn kicad_type(&self) -> i32 {
+        match self {
+            Drawing::Shape(_) => PCB_SHAPE_T,
+            Drawing::Text(_) => PCB_TEXT_T,
+        }
+    }
+
+    pub fn layer(&self) -> PcbLayerId {
+        match self {
+            Drawing::Shape(shape) => shape.layer,
+            Drawing::Text(text) => text.layer,
+        }
+    }
+
+    pub fn uuid(&self) -> Kiid {
+        match self {
+            Drawing::Shape(shape) => shape.uuid,
+            Drawing::Text(text) => text.uuid,
+        }
+    }
+}

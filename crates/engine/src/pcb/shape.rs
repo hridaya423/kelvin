@@ -126,7 +126,7 @@ impl Parser<'_> {
                 };
                 self.need_right()?;
             } else if self.is("color") {
-                let mut component = |p: &mut Parser, what: &str| -> Result<i32> {
+                let component = |p: &mut Parser, what: &str| -> Result<i32> {
                     p.lx.need_number(what)?;
                     Ok(super::lexer::strtol(p.lx.text(), 10) as i32)
                 };

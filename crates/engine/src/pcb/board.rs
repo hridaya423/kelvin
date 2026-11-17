@@ -4,15 +4,10 @@ use std::collections::BTreeMap;
 
 use crate::geom::V2;
 
-use super::embedded::EmbeddedFiles;
 use super::footprint::Footprint;
-use super::group::{Generator, Group};
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
-use super::target::Point;
-use super::track::Track;
 use super::units::mm_to_iu;
-use super::zone::Zone;
 
 pub const SEXPR_BOARD_FILE_VERSION: i32 = 20260206;
 pub const MAJOR_MINOR_VERSION: &str = "10.0";
@@ -34,13 +29,7 @@ pub struct Board {
     pub nets: Vec<String>,
     pub footprints: Vec<Footprint>,
     pub drawings: Vec<Drawing>,
-    pub points: Vec<Point>,
-    pub tracks: Vec<Track>,
-    pub zones: Vec<Zone>,
-    pub groups: Vec<Group>,
-    pub generators: Vec<Generator>,
     pub embedded_fonts: bool,
-    pub embedded_files: EmbeddedFiles,
 }
 
 impl Default for Board {
@@ -76,13 +65,7 @@ impl Default for Board {
             nets: vec![String::new()],
             footprints: Vec::new(),
             drawings: Vec::new(),
-            points: Vec::new(),
-            tracks: Vec::new(),
-            zones: Vec::new(),
-            groups: Vec::new(),
-            generators: Vec::new(),
             embedded_fonts: false,
-            embedded_files: EmbeddedFiles::default(),
         }
     }
 }
@@ -261,6 +244,7 @@ pub struct BoardVariant {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DesignSettings {
     pub board_thickness: i32,
+    pub max_error: i32,
     pub has_stackup: bool,
     pub stackup: Stackup,
     pub solder_mask_expansion: i32,
@@ -285,6 +269,7 @@ impl Default for DesignSettings {
     fn default() -> DesignSettings {
         DesignSettings {
             board_thickness: mm_to_iu(1.6),
+            max_error: super::shape::ARC_HIGH_DEF,
             has_stackup: false,
             stackup: Stackup::default(),
             solder_mask_expansion: 0,

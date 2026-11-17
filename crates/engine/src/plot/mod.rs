@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 include/plotters/plotter.h (shared plot types) and common/plotters/common_plot_functions.cpp.
 
+pub mod drawing_sheet;
 pub mod fmt;
 pub mod gerber_metadata;
 pub mod plotter;

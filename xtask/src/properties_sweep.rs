@@ -263,6 +263,8 @@ fn subjects(ref_root: &Path, extension: &str, load: fn(&Path) -> Option<Box<dyn 
         .into_iter()
         .filter(|path| only.as_ref().is_none_or(|o| name_of(path, ref_root).contains(o.as_str())))
         .filter(|path| fs::metadata(path).is_ok_and(|m| m.len() <= max_bytes))
+        .skip(env::var("KELVIN_SWEEP_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+        .take(env::var("KELVIN_SWEEP_TAKE").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX))
         .map(|path| Subject { name: name_of(&path, ref_root), fresh: Box::new(move || load(&path)) })
         .collect()
 }
@@ -330,7 +332,7 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
 }
 
 /// Reads every property of every item of every board, schematic, and symbol library of the corpus and sets each complete writable property to the value it read; the saved bytes must not change.
-/// Set `KELVIN_SWEEP_ONLY` to a substring of the path to run one file, and `KELVIN_SWEEP_MAX_BYTES` to skip large files.
+/// Set `KELVIN_SWEEP_ONLY` to a substring of the path to run one file, `KELVIN_SWEEP_MAX_BYTES` to skip large files, and `KELVIN_SWEEP_SKIP` and `KELVIN_SWEEP_TAKE` to run a range of the files.
 pub fn sweep_all() -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut failed = false;

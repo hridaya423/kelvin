@@ -199,40 +199,70 @@ fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String,
 const UNREAD_EXTENSIONS: [&str; 18] =
     ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
 
-/// The project directory without the files that an ERC run does not open and without the subdirectories that hold
-/// another project. `kicad-cli` reads library tables, sheets and simulation models below the project directory.
+/// The project directory's files without those that an ERC run does not open, and each subdirectory that a top-level
+/// schematic, project file or library table names (a library, a sheet or a model below the project directory).
 fn copy_project(design: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
-    copy_dir(design.parent().expect("a file has a directory"), work);
+    fs::create_dir_all(work).expect("create work directory");
+    let project_dir = design.parent().expect("a file has a directory");
+    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
+        if entry.path().is_file() && is_copied(&entry.path()) {
+            fs::copy(entry.path(), work.join(entry.file_name())).expect("copy project file");
+        }
+    }
+    for name in referenced_subdirectories(project_dir) {
+        copy_dir(&project_dir.join(&name), &work.join(&name));
+    }
+}
+
+fn is_copied(file: &Path) -> bool {
+    let unread = file.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    !unread && !file.file_name().is_some_and(|name| name.to_string_lossy().starts_with('~'))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("create work directory");
-    for entry in fs::read_dir(from).expect("read project directory").flatten() {
+    for entry in fs::read_dir(from).expect("read project subdirectory").flatten() {
         let path = entry.path();
-        let unread = path.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-        if path.is_file() && !unread && !entry.file_name().to_string_lossy().starts_with('~') {
+        if path.is_file() && is_copied(&path) {
             fs::copy(&path, to.join(entry.file_name())).expect("copy project file");
-        } else if path.is_dir() && !holds_project(&path) {
+        } else if path.is_dir() {
             copy_dir(&path, &to.join(entry.file_name()));
         }
     }
 }
 
-fn holds_project(dir: &Path) -> bool {
-    fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
-        let path = entry.path();
-        if path.is_dir() { holds_project(&path) } else { path.extension().is_some_and(|e| e == "kicad_pro") }
-    })
+/// The subdirectories whose name, followed by `/` or an escaped `\`, is in a top-level `.kicad_sch`, `.kicad_pro`,
+/// `sym-lib-table` or `fp-lib-table`.
+fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
+    let entries: Vec<fs::DirEntry> = fs::read_dir(project_dir).expect("read project directory").flatten().collect();
+    let names: Vec<std::ffi::OsString> = entries.iter().filter(|e| e.path().is_dir()).map(fs::DirEntry::file_name).collect();
+    if names.is_empty() {
+        return names;
+    }
+    let texts: Vec<String> = entries
+        .iter()
+        .map(fs::DirEntry::path)
+        .filter(|path| {
+            path.is_file()
+                && (path.extension().is_some_and(|e| e == "kicad_sch" || e == "kicad_pro")
+                    || path.file_name().is_some_and(|n| n == "sym-lib-table" || n == "fp-lib-table"))
+        })
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .collect();
+    names
+        .into_iter()
+        .filter(|name| {
+            let name = name.to_string_lossy();
+            let (slash, backslash) = (format!("{name}/"), format!("{name}\\\\"));
+            texts.iter().any(|text| text.contains(&slash) || text.contains(&backslash))
+        })
+        .collect()
 }
 
 /// Whether the copy of a project directory holds more than its top-level files.
 fn copies_subdirectories(design: &Path) -> bool {
-    fs::read_dir(design.parent().expect("a file has a directory"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| entry.path().is_dir() && !holds_project(&entry.path()))
+    !referenced_subdirectories(design.parent().expect("a file has a directory")).is_empty()
 }
 
 /// Re-makes the oracle file of each matching corpus schematic whose project copy holds subdirectories, on the copy

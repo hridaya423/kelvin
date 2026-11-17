@@ -7,17 +7,17 @@ use super::*;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-struct Temp(PathBuf);
+pub(super) struct Temp(PathBuf);
 
 impl Temp {
-    fn new() -> Temp {
+    pub(super) fn new() -> Temp {
         let dir = std::env::temp_dir().join("vcs").join(format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -28,7 +28,7 @@ impl Drop for Temp {
     }
 }
 
-fn git_in(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git_in(dir: &Path, args: &[&str]) -> String {
     git_dated(dir, args, "")
 }
 
@@ -44,18 +44,19 @@ fn git_dated(dir: &Path, args: &[&str], date: &str) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn write(dir: &Path, name: &str, text: &str) {
+pub(super) fn write(dir: &Path, name: &str, text: &str) {
     let path = dir.join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
 /// A repository on `main` with the author set, holding the files in one commit.
-fn repository(dir: &Path, files: &[(&str, &str)]) -> Repo {
+pub(super) fn repository(dir: &Path, files: &[(&str, &str)]) -> Repo {
     git_in(dir, &["init", "-q", "-b", "main"]);
     git_in(dir, &["config", "user.name", "Test Author"]);
     git_in(dir, &["config", "user.email", "author@example.com"]);
     git_in(dir, &["config", "commit.gpgsign", "false"]);
+    git_in(dir, &["config", "core.autocrlf", "false"]);
     for (name, text) in files {
         write(dir, name, text);
     }
@@ -87,7 +88,8 @@ fn commit_dates_print_as_kicad_prints_them() {
     assert_eq!(format_commit_date(0), "1970-Jan-01 00:00:00");
     assert_eq!(format_commit_date(1_700_000_000), "2023-Nov-14 22:13:20");
     assert_eq!(format_commit_date(951_782_399), "2000-Feb-28 23:59:59");
-    assert_eq!(format_commit_date(951_868_800), "2000-Feb-29 00:00:00");
+    assert_eq!(format_commit_date(951_782_400), "2000-Feb-29 00:00:00");
+    assert_eq!(format_commit_date(951_868_800), "2000-Mar-01 00:00:00");
 }
 
 #[test]
@@ -115,7 +117,7 @@ fn status_gives_every_file_and_agrees_with_plain_git() {
     expect("new_staged.txt", GitStatus::Added, flags::INDEX_NEW);
     expect("sub/untracked.txt", GitStatus::Added, flags::WT_NEW);
     expect("other/untracked_too.txt", GitStatus::Added, flags::WT_NEW);
-    assert_eq!(found.len(), 9);
+    assert_eq!(found.len(), 8);
     let porcelain = git_in(temp.path(), &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]);
     let plain: BTreeSet<String> = porcelain.split('\0').filter(|line| !line.is_empty()).map(|line| line[3..].to_string()).collect();
     let ours: BTreeSet<String> = found.iter().filter(|(_, (status, _))| *status != GitStatus::Current).map(|(path, _)| path.clone()).collect();
@@ -239,7 +241,7 @@ fn a_commit_keeps_the_message_and_signs_with_the_author() {
     repo.commit(&["a.txt".to_string(), "b.txt".to_string()], "Second\n\nBody without final newline", "Ada", "ada@example.com").unwrap();
     assert_eq!(git_in(temp.path(), &["rev-parse", "HEAD^"]).trim(), before);
     assert_eq!(git_in(temp.path(), &["log", "-1", "--format=%an|%ae|%cn|%ce"]).trim(), "Ada|ada@example.com|Ada|ada@example.com");
-    assert_eq!(git_in(temp.path(), &["cat-file", "commit", "HEAD"]).rsplit("\n\n").next().unwrap(), "Second\n\nBody without final newline");
+    assert_eq!(git_in(temp.path(), &["cat-file", "commit", "HEAD"]).split_once("\n\n").unwrap().1, "Second\n\nBody without final newline");
     assert!(!repo.has_changed_files());
     let empty = repo.commit(&[], "empty tree change", "Ada", "ada@example.com");
     assert!(empty.is_ok());
@@ -380,7 +382,7 @@ fn initializing_seeds_the_gitignore_once() {
 }
 
 /// A bare remote with `main`, a clone of it with the upstream set, and a second clone to push from.
-fn tracked(temp: &Temp) -> (Repo, PathBuf, PathBuf) {
+pub(super) fn tracked(temp: &Temp) -> (Repo, PathBuf, PathBuf) {
     let bare = temp.path().join("remote.git");
     std::fs::create_dir_all(&bare).unwrap();
     git_in(&bare, &["init", "-q", "--bare", "-b", "main"]);
@@ -393,6 +395,7 @@ fn tracked(temp: &Temp) -> (Repo, PathBuf, PathBuf) {
     git_in(temp.path(), &["clone", "-q", bare.to_str().unwrap(), other.to_str().unwrap()]);
     git_in(&other, &["config", "user.name", "Other"]);
     git_in(&other, &["config", "user.email", "other@example.com"]);
+    git_in(&other, &["config", "core.autocrlf", "false"]);
     (repo, work, other)
 }
 

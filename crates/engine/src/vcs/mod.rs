@@ -2,18 +2,27 @@ mod branch;
 mod history;
 mod index;
 mod init;
+mod local_history;
+mod remote;
 mod status;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_history;
+#[cfg(test)]
+mod tests_remote;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 pub use branch::SwitchError;
 pub use history::{CommitDetails, DifferentFiles, format_commit_date};
 pub use index::{CommitError, IndexChange, UserConfig};
 pub use init::{InitResult, initialize_repository, is_repository};
+pub use local_history::{LocalHistory, Snapshot, SnapshotResult};
+pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
 
 #[derive(Debug)]
@@ -45,18 +54,26 @@ impl std::error::Error for VcsError {}
 #[derive(Debug, Clone)]
 pub struct Git {
     dir: PathBuf,
+    git_dir: Option<PathBuf>,
 }
 
 impl Git {
     pub fn new(dir: &Path) -> Git {
-        Git { dir: dir.to_path_buf() }
+        Git { dir: dir.to_path_buf(), git_dir: None }
+    }
+
+    /// A repository whose Git directory is not inside its working directory, as the local history of a project is.
+    pub fn with_git_dir(git_dir: &Path, work_tree: &Path) -> Git {
+        Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()) }
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
+        command.arg("-C").arg(&self.dir);
+        if let Some(git_dir) = &self.git_dir {
+            command.arg("--git-dir").arg(git_dir).arg("--work-tree").arg(&self.dir);
+        }
         command
-            .arg("-C")
-            .arg(&self.dir)
             .args(["-c", "core.quotepath=false"])
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -76,20 +93,45 @@ impl Git {
 
     /// Runs git and returns standard output as text. A non-zero exit code is an error that carries standard error.
     pub fn run(&self, args: &[&str]) -> Result<String, VcsError> {
-        self.run_with(args, &[], b"")
+        self.run_with(args, &[], b"", None)
     }
 
-    /// `run` with more environment variables and text on standard input.
-    pub(crate) fn run_with(&self, args: &[&str], env: &[(&str, &str)], input: &[u8]) -> Result<String, VcsError> {
-        use std::io::Write;
-        let mut child = self.command(args);
-        child.envs(env.iter().copied()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = child.spawn().map_err(VcsError::Launch)?;
+    /// `run` with more environment variables, text on standard input, and a time limit after which git is killed.
+    pub(crate) fn run_with(&self, args: &[&str], env: &[(&str, &str)], input: &[u8], limit: Option<Duration>) -> Result<String, VcsError> {
+        use std::io::{Read, Write};
+        let mut command = self.command(args);
+        command.envs(env.iter().copied()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(VcsError::Launch)?;
         let mut stdin = child.stdin.take().expect("standard input is piped");
         let input = input.to_vec();
         let writer = std::thread::spawn(move || stdin.write_all(&input));
-        let output = child.wait_with_output().map_err(VcsError::Launch)?;
+        let mut reader = |pipe: Option<Box<dyn Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                if let Some(mut pipe) = pipe {
+                    let _ = pipe.read_to_end(&mut bytes);
+                }
+                bytes
+            })
+        };
+        let stdout = reader(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+        let stderr = reader(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+        let deadline = limit.map(|limit| Instant::now() + limit);
+        let status = loop {
+            match child.try_wait().map_err(VcsError::Launch)? {
+                Some(status) => break status,
+                None if deadline.is_some_and(|deadline| Instant::now() >= deadline) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let seconds = limit.map_or(0, |limit| limit.as_secs());
+                    let command = args.first().copied().unwrap_or_default().to_string();
+                    return Err(VcsError::Git { command, code: None, message: format!("no answer after {seconds} seconds") });
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
         let _ = writer.join();
+        let output = Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() };
         checked(args, output).map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
     }
 

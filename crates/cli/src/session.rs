@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES, args};
+use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES, args, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -166,5 +166,5 @@ fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput,
 
 fn vcs_command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let def = VCS_COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("Git command tools come from VCS_COMMANDS");
-    output(engine(session)?.vcs_command(def.name, &args).map_err(|error| error.to_string())?)
+    output(run_vcs_command(session.engine.as_ref(), def.name, &args).map_err(|error| error.to_string())?)
 }

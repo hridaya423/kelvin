@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::status::{FileStatus, GitStatus};
-use super::{Repo, VcsError, flags, is_within_project_path};
+use super::{Git, Repo, VcsError, flags, is_within_project_path};
 
 /// `GitUserConfig`: the name and email of `git config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl fmt::Display for CommitError {
 
 impl std::error::Error for CommitError {}
 
-fn failure(what: &str, error: VcsError) -> CommitError {
+pub(crate) fn failure(what: &str, error: VcsError) -> CommitError {
     let detail = match &error {
         VcsError::Git { message, .. } => message.clone(),
         other => other.to_string(),
@@ -99,15 +99,15 @@ impl Repo {
 
     /// Writes the commit of the whole index with the author as the committer, as `git_commit_create` does, and moves
     /// HEAD. An amend keeps the parents of the commit that it replaces.
-    fn commit_index(&self, message: &str, name: &str, email: &str, amend: bool) -> Result<(), CommitError> {
+    pub(crate) fn commit_index(git: &Git, message: &str, name: &str, email: &str, amend: bool) -> Result<(), CommitError> {
         if name.is_empty() || email.is_empty() {
             return Err(CommitError("Failed to create author signature: the name and the email must not be empty".to_string()));
         }
-        let tree = self.git().run(&["write-tree"]).map_err(|error| failure("Failed to write tree", error))?;
+        let tree = git.run(&["write-tree"]).map_err(|error| failure("Failed to write tree", error))?;
         let tree = tree.trim();
-        let old = self.git().try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
+        let old = git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
         let parents: Vec<String> = match (&old, amend) {
-            (Some(_), true) => self.git().try_run(&["rev-parse", "HEAD^@"]).unwrap_or_default().lines().map(str::to_string).collect(),
+            (Some(_), true) => git.try_run(&["rev-parse", "HEAD^@"]).unwrap_or_default().lines().map(str::to_string).collect(),
             (Some(old), false) => vec![old.clone()],
             (None, _) => Vec::new(),
         };
@@ -116,14 +116,14 @@ impl Repo {
             args.extend(["-p", parent]);
         }
         let env = [("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_COMMITTER_NAME", name), ("GIT_COMMITTER_EMAIL", email)];
-        let commit = self.git().run_with(&args, &env, message.as_bytes()).map_err(|error| failure("Failed to create commit", error))?;
+        let commit = git.run_with(&args, &env, message.as_bytes(), None).map_err(|error| failure("Failed to create commit", error))?;
         let first_line = message.lines().next().unwrap_or_default();
         let reflog = format!("{}: {first_line}", if amend { "commit (amend)" } else { "commit" });
         let mut update = vec!["update-ref", "-m", &reflog, "HEAD", commit.trim()];
         if let Some(old) = &old {
             update.push(old);
         }
-        self.git().run(&update).map_err(|error| failure("Failed to create commit", error)).map(drop)
+        git.run(&update).map_err(|error| failure("Failed to create commit", error)).map(drop)
     }
 
     /// `LIBGIT_BACKEND::Commit`: stages each file, then commits the whole index on top of HEAD.
@@ -131,7 +131,7 @@ impl Repo {
         for file in files {
             self.add_by_path(file).map_err(|error| failure("Failed to add file to index", error))?;
         }
-        self.commit_index(message, author_name, author_email, false)
+        Repo::commit_index(self.git(), message, author_name, author_email, false)
     }
 
     /// `LIBGIT_BACKEND::Amend`. Without files the amend keeps the tree of HEAD and discards what the index held. With
@@ -154,7 +154,7 @@ impl Repo {
                 result.map_err(|error| failure("Failed to add file to index", error))?;
             }
         }
-        self.commit_index(message, author_name, author_email, true)
+        Repo::commit_index(self.git(), message, author_name, author_email, true)
     }
 
     /// `LIBGIT_BACKEND::PerformRevert`: replaces the files with their content in HEAD, in the working directory and

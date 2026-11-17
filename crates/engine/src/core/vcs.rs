@@ -1,6 +1,9 @@
+use std::path::Path;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
-use crate::vcs::{self, InitResult, Repo, VcsError};
+use crate::vcs::{self, InitResult, LocalHistory, Repo, VcsError};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::queries::QueryDef;
@@ -13,10 +16,11 @@ pub struct VcsCommandDef {
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
-    pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
+    pub run: fn(Option<&Engine>, &Args) -> Result<Value, CommandError>,
 }
 
 const PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Paths from the root of the repository, with `/` as the separator.");
+const TIMEOUT: ArgDef = ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for the remote before the command stops.").default("120");
 const MESSAGE: ArgDef = ArgDef::new("message", ArgKind::Text, "The commit message, stored as given.").required();
 const AUTHOR_NAME: ArgDef = ArgDef::new("author_name", ArgKind::Text, "The author and committer name. Default: user.name of the Git configuration.");
 const AUTHOR_EMAIL: ArgDef = ArgDef::new("author_email", ArgKind::Text, "The author and committer email. Default: user.email of the Git configuration.");
@@ -85,6 +89,15 @@ pub static VCS_QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("amend", ArgKind::Json, "true for the amend dialog.").default("false")],
         run: changes,
     },
+    QueryDef {
+        name: "vcs.history",
+        title: "Local history",
+        description: "Lists the snapshots of the local history of the project (the repository `.history`), newest first: hash, \
+                      time, title, the count of changed files, and one line for each changed file with the number of lines \
+                      added, deleted, and changed.",
+        args: &[],
+        run: history,
+    },
 ];
 
 pub static VCS_COMMANDS: &[VcsCommandDef] = &[
@@ -148,6 +161,96 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         description: "Replaces files with their content in HEAD, on disk and in the index. With no path, every tracked file.",
         args: &[PATHS],
         run: revert,
+    },
+    VcsCommandDef {
+        name: "vcs.remote",
+        title: "Set remote",
+        description: "Points the remote `origin` at an address, creating it when the repository has none. The address is \
+                      built as KiCad builds it from the connection type; the system credential helper keeps passwords, \
+                      so the address does not hold one.",
+        args: &[
+            ArgDef::new("url", ArgKind::Text, "The address of the remote repository.").required(),
+            ArgDef::new("username", ArgKind::Text, "The user name to put in the address."),
+            ArgDef::new("type", ArgKind::Text, "The connection type. Default: derived from the address.").values(&["https", "ssh", "local"]),
+        ],
+        run: remote,
+    },
+    VcsCommandDef {
+        name: "vcs.fetch",
+        title: "Fetch",
+        description: "Fetches the remote of the current branch. The system credential helper answers a login; the command \
+                      never prompts.",
+        args: &[TIMEOUT],
+        run: fetch,
+    },
+    VcsCommandDef {
+        name: "vcs.pull",
+        title: "Pull",
+        description: "Fetches, then fast-forwards, merges, or (with pull.rebase) rebases the upstream branch into the current \
+                      one. Returns the result: up_to_date, fast_forward, success, conflict (nothing changed), dirty_workdir, \
+                      merge_failed, or error. A fast-forward lists the commits of the branch.",
+        args: &[TIMEOUT],
+        run: pull,
+    },
+    VcsCommandDef {
+        name: "vcs.push",
+        title: "Push",
+        description: "Pushes the current branch to its remote and makes the remote branch the upstream of a branch that has \
+                      none. Returns success, non_fast_forward (the remote has commits that the branch lacks; push again \
+                      with force to overwrite them), or error.",
+        args: &[ArgDef::new("force", ArgKind::Json, "true to overwrite the remote branch.").default("false"), TIMEOUT],
+        run: push,
+    },
+    VcsCommandDef {
+        name: "vcs.reset_to_upstream",
+        title: "Reset to upstream",
+        description: "Discards the local commits and changes: the branch, the index, and the files become the remote branch \
+                      after the last fetch.",
+        args: &[],
+        run: reset_to_upstream,
+    },
+    VcsCommandDef {
+        name: "vcs.rebase",
+        title: "Rebase onto upstream",
+        description: "Replays the local commits on the remote branch after the last fetch. A conflict stops the rebase and \
+                      restores the branch.",
+        args: &[],
+        run: rebase,
+    },
+    VcsCommandDef {
+        name: "vcs.clone",
+        title: "Clone",
+        description: "Clones a repository into a directory. It needs no open project.",
+        args: &[
+            ArgDef::new("url", ArgKind::Text, "The address of the repository.").required(),
+            ArgDef::new("path", ArgKind::Text, "The directory to clone into.").required(),
+            TIMEOUT,
+        ],
+        run: clone,
+    },
+    VcsCommandDef {
+        name: "vcs.history_snapshot",
+        title: "Snapshot project",
+        description: "Commits every KiCad file of the project to the local history, which it creates when needed. Returns \
+                      committed false when no file changed since the last snapshot.",
+        args: &[ArgDef::new("title", ArgKind::Text, "The title of the snapshot.").default("\"Manual snapshot\"")],
+        run: history_snapshot,
+    },
+    VcsCommandDef {
+        name: "vcs.history_restore",
+        title: "Restore snapshot",
+        description: "Overlays the files of a snapshot on the project. Snapshots before and after the restore let it be \
+                      undone, and each replaced file is copied to a _restore_backup directory. It fails while another user \
+                      holds a lock file.",
+        args: &[ArgDef::new("hash", ArgKind::Text, "The hash of the snapshot.").required()],
+        run: history_restore,
+    },
+    VcsCommandDef {
+        name: "vcs.history_tag_save",
+        title: "Tag save",
+        description: "Tags the newest snapshot as Save_<type>_N and moves Last_Save_<type> to it.",
+        args: &[ArgDef::new("type", ArgKind::Text, "The kind of file that the save wrote.").default("\"project\"")],
+        run: history_tag_save,
     },
 ];
 
@@ -239,8 +342,8 @@ fn changes(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "files": files }))
 }
 
-fn init(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let result = vcs::initialize_repository(&engine.design().dir).map_err(refused)?;
+fn init(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
+    let result = vcs::initialize_repository(&project(engine)?.design().dir).map_err(refused)?;
     Ok(json!({ "result": result.name(), "success": result == InitResult::Success }))
 }
 
@@ -248,12 +351,12 @@ fn index_change(change: vcs::IndexChange) -> Value {
     json!({ "done": change.done, "skipped": change.skipped, "failed": change.failed })
 }
 
-fn add(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    Ok(index_change(repo(engine)?.add_to_index(args.texts("paths"))))
+fn add(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    Ok(index_change(repo(project(engine)?)?.add_to_index(args.texts("paths"))))
 }
 
-fn remove_from_index(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    Ok(index_change(repo(engine)?.remove_from_index(args.texts("paths"))))
+fn remove_from_index(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    Ok(index_change(repo(project(engine)?)?.remove_from_index(args.texts("paths"))))
 }
 
 fn author(repo: &Repo, args: &Args) -> (String, String) {
@@ -266,33 +369,136 @@ fn committed(repo: &Repo) -> Value {
     json!({ "head": repo.current_hash(false), "branch": repo.current_branch_name() })
 }
 
-fn commit(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn commit(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
     let (name, email) = author(&repo, args);
     repo.commit(args.texts("paths"), args.text("message"), &name, &email).map_err(refused)?;
     Ok(committed(&repo))
 }
 
-fn amend(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn amend(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
     let (name, email) = author(&repo, args);
     repo.amend(args.texts("paths"), args.text("message"), &name, &email).map_err(refused)?;
     Ok(committed(&repo))
 }
 
-fn branch(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn branch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
     repo.create_branch(args.text("name")).map_err(refused)?;
     Ok(json!({ "branch": args.text("name") }))
 }
 
-fn switch(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn switch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
     repo.switch_to_branch(args.text("name")).map_err(refused)?;
     Ok(json!({ "branch": repo.current_branch_name(), "head": repo.current_hash(false) }))
 }
 
-fn revert(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    repo(engine)?.revert(args.texts("paths")).map_err(refused)?;
+fn revert(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    repo(project(engine)?)?.revert(args.texts("paths")).map_err(refused)?;
     Ok(json!({}))
+}
+
+fn project(engine: Option<&Engine>) -> Result<&Engine, CommandError> {
+    engine.ok_or_else(|| CommandError::Refused("no project is open; call open first".to_string()))
+}
+
+fn limit(args: &Args) -> Duration {
+    Duration::from_secs(args.int("timeout").max(1) as u64)
+}
+
+fn outcome(repo: &Repo, outcome: vcs::PullOutcome) -> Value {
+    let fetched: Vec<Value> = outcome
+        .fetched
+        .iter()
+        .map(|(branch, commits)| {
+            let shown: Vec<Value> = commits.iter().take(100).map(|commit| json!({ "hash": commit.sha, "first_line": commit.first_line, "author": commit.author, "date_text": commit.date_text })).collect();
+            json!({ "branch": branch, "total": commits.len(), "commits": shown })
+        })
+        .collect();
+    json!({ "result": outcome.result.name(), "success": outcome.result.is_success(), "message": outcome.message, "fetched": fetched, "head": repo.current_hash(false) })
+}
+
+fn remote(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    let url = args.text("url");
+    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(url));
+    let full = vcs::remote_url(url, args.opt_text("username").unwrap_or_default(), conn_type);
+    repo.setup_remote(&full).map_err(refused)?;
+    Ok(json!({ "origin": full }))
+}
+
+fn fetch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    repo.fetch(limit(args)).map_err(refused)?;
+    Ok(json!({ "remote": repo.remote_name_or_default() }))
+}
+
+fn pull(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    Ok(outcome(&repo, repo.pull(limit(args))))
+}
+
+fn push(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    let (result, message) = repo.push(flag(args, "force")?, limit(args));
+    Ok(json!({ "result": result.name(), "success": result == vcs::PushResult::Success, "message": message, "upstream": repo.upstream_shorthand() }))
+}
+
+fn reset_to_upstream(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    repo.reset_to_upstream().map_err(refused)?;
+    Ok(json!({ "head": repo.current_hash(false) }))
+}
+
+fn rebase(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project(engine)?)?;
+    Ok(outcome(&repo, repo.rebase_onto_upstream()))
+}
+
+fn history(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
+    let snapshots: Vec<Value> = LocalHistory::new(&engine.design().dir)
+        .snapshots()
+        .iter()
+        .map(|snapshot| {
+            json!({
+                "hash": snapshot.hash,
+                "date": snapshot.date,
+                "date_text": vcs::format_commit_date(snapshot.date),
+                "summary": snapshot.summary,
+                "files_changed": snapshot.files_changed,
+                "changed_files": snapshot.changed_files,
+            })
+        })
+        .collect();
+    Ok(json!({ "snapshots": snapshots }))
+}
+
+fn history_snapshot(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let history = LocalHistory::new(&project(engine)?.design().dir);
+    Ok(json!({ "committed": history.commit_full_project_snapshot(args.text("title")), "head": history.head_hash() }))
+}
+
+fn history_restore(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let history = LocalHistory::new(&project(engine)?.design().dir);
+    history.restore_commit(args.text("hash")).map_err(refused)?;
+    Ok(json!({ "head": history.head_hash() }))
+}
+
+fn history_tag_save(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    let tagged = LocalHistory::new(&project(engine)?.design().dir).tag_save(args.text("type"));
+    Ok(json!({ "tagged": tagged }))
+}
+
+fn clone(_: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+    vcs::clone_repository(args.text("url"), Path::new(args.text("path")), limit(args)).map_err(refused)?;
+    Ok(json!({ "path": args.text("path") }))
+}
+
+/// Runs a command of the Git repository of the project (`VCS_COMMANDS`). It changes the repository, not the design.
+/// `vcs.clone` runs without a project.
+pub fn vcs_command(engine: Option<&Engine>, name: &str, args: &Value) -> Result<Value, CommandError> {
+    let def = find_vcs_command(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+    (def.run)(engine, &Args::parse(def.args, args)?)
 }

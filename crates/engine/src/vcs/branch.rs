@@ -67,7 +67,7 @@ impl Repo {
         };
         let base = if self.git().head_is_unborn() {
             self.git()
-                .run_with(&["hash-object", "-t", "tree", "--stdin"], &[], b"")
+                .run_with(&["hash-object", "-t", "tree", "--stdin"], &[], b"", None)
                 .map(|oid| oid.trim().to_string())
                 .map_err(|error| SwitchError::Error(format!("Failed to switch to branch '{name}': {}", detail(&error))))?
         } else {

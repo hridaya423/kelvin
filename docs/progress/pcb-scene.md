@@ -105,7 +105,7 @@ Release build, `pcb_snap` on `jetson-agx-thor-baseboard` (whole board, 1600x1200
 
 <!-- gate:start -->
 
-Boards run: 10 of 30. Layers: 54 pass, 16 fail.
+Boards run: 11 of 30. Layers: 59 pass, 18 fail.
 
 | Board | Pass | Fail | Lowest IoU | Largest region (mm²) | Failing layers |
 | --- | --- | --- | --- | --- | --- |
@@ -119,6 +119,7 @@ Boards run: 10 of 30. Layers: 54 pass, 16 fail.
 | microwave | 6 | 1 | 0.0000 | 0.001 | F.SilkS |
 | multichannel_mixer | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
 | multichannel_mixer-unrouted | 4 | 3 | 0.9391 | 0.006 | F.SilkS, B.SilkS, F.Fab |
+| One-Air-Max | 5 | 2 | 0.9642 | 0.239 | B.SilkS, F.Fab |
 
 <details><summary>Per layer</summary>
 
@@ -194,6 +195,13 @@ Boards run: 10 of 30. Layers: 54 pass, 16 fail.
 | multichannel_mixer-unrouted | B.SilkS | **fail** | 0.9615 | 0.000 at (89.26, 43.46) | 162560 / 168302 |
 | multichannel_mixer-unrouted | F.Fab | **fail** | 0.9391 | 0.000 at (89.26, 43.46) | 329863 / 346939 |
 | multichannel_mixer-unrouted | Edge.Cuts | pass | 1.0000 | 0.000 at (89.26, 43.46) | 35360 / 35360 |
+| One-Air-Max | F.Cu | pass | 0.9995 | 0.000 at (96.16, 50.62) | 8363232 / 8362206 |
+| One-Air-Max | B.Cu | pass | 0.9983 | 0.000 at (96.16, 50.62) | 7219699 / 7225757 |
+| One-Air-Max | F.Mask | pass | 0.9988 | 0.000 at (96.16, 50.62) | 569509 / 569055 |
+| One-Air-Max | F.SilkS | pass | 0.9809 | 0.000 at (96.16, 50.62) | 214785 / 216160 |
+| One-Air-Max | B.SilkS | **fail** | 0.9642 | 0.239 at (143.11, 82.29) | 692364 / 709018 |
+| One-Air-Max | F.Fab | **fail** | 0.9687 | 0.113 at (124.81, 118.79) | 92196 / 94665 |
+| One-Air-Max | Edge.Cuts | pass | 0.9972 | 0.000 at (96.16, 50.62) | 65484 / 65462 |
 
 </details>
 

@@ -4,6 +4,7 @@ pub mod commit;
 pub mod design;
 pub mod pcb_item;
 pub mod queries;
+pub mod sch_create;
 pub mod sch_item;
 pub mod sch_wire;
 #[cfg(test)]
@@ -221,8 +222,16 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
+        let mut design = Design::new(dir, schematic, board);
+        if let Some(project) = &project {
+            for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
+                if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
+                    design.symbol_libraries.push((library.nickname, library.path));
+                }
+            }
+        }
         Ok(Engine {
-            design: Design::new(dir, schematic, board),
+            design,
             project,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -297,6 +306,10 @@ impl Engine {
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
             let path = self.design.file(doc).to_path_buf();
+            if path.as_os_str().is_empty() {
+                self.modified.remove(&doc);
+                continue;
+            }
             write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
             self.modified.remove(&doc);
             written.push(path);

@@ -373,7 +373,12 @@ impl Parser<'_> {
                 "property" => self.parse_footprint_property(&mut fp)?,
                 "path" => {
                     self.lx.need_symbol_or_number()?;
-                    fp.path = self.text();
+                    fp.path = self
+                        .text()
+                        .split('/')
+                        .filter(|step| !step.is_empty())
+                        .map(|step| format!("/{}", Kiid::parse(step).unwrap_or_else(Kiid::random)))
+                        .collect();
                     self.need_right()?;
                 }
                 "sheetname" => {
@@ -490,6 +495,16 @@ impl Parser<'_> {
                     let frame = fp.frame();
                     let dimension = self.parse_dimension(Some(&frame))?;
                     fp.drawings.push(Drawing::Dimension(dimension));
+                }
+                "fp_text_box" => {
+                    let frame = fp.frame();
+                    let textbox = self.parse_text_box(Some(&frame))?;
+                    fp.drawings.push(Drawing::TextBox(textbox));
+                }
+                "table" => {
+                    let frame = fp.frame();
+                    let table = self.parse_table(Some(&frame))?;
+                    fp.drawings.push(Drawing::Table(table));
                 }
                 "pad" => {
                     let frame = fp.frame();
@@ -973,7 +988,7 @@ impl Out<'_> {
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, Some(&frame)),
                 Drawing::ReferenceImage(image) => self.format_reference_image(image),
-                Drawing::Table(table) => self.format_table(table),
+                Drawing::Table(table) => self.format_table(table, Some(&frame)),
                 Drawing::Barcode(barcode) => self.format_barcode(barcode),
             }
         }

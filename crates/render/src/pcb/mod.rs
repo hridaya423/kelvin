@@ -234,9 +234,9 @@ impl BoardScene {
         let scale = view_scale(self.pixels_per_nm);
         let mut lods = (f64::MAX, 0.0_f64);
         let mut handles = Vec::with_capacity(prims.len());
-        for Prim { layer, paint, lod, shape } in prims {
-            if lod > 0.0 {
-                lods = (lods.0.min(lod), lods.1.max(lod));
+        for Prim { layer, paint, lod, fade, shape } in prims {
+            for threshold in [lod, fade].into_iter().filter(|&t| t > 0.0) {
+                lods = (lods.0.min(threshold), lods.1.max(threshold));
             }
             if lod >= scale {
                 continue;
@@ -312,6 +312,24 @@ impl BoardScene {
         self.view.palette = palette;
         self.settings = BoardScene::settings_for(&self.view);
         self.restyle();
+    }
+
+    /// `PCB_CONTROL::LayerAlphaInc` and `LayerAlphaDec` (pcbnew/tools/pcb_control.cpp): the alpha of the layer's colour in
+    /// steps of 0.05 between 0.2 and 1. False when the alpha is at its limit, where KiCad rings the bell.
+    pub fn step_layer_alpha(&mut self, layer: i32, up: bool) -> bool {
+        const ALPHA_MIN: f64 = 0.20;
+        const ALPHA_MAX: f64 = 1.00;
+        const ALPHA_STEP: f64 = 0.05;
+        let Some(color) = self.settings.colors.get_mut(&layer) else { return false };
+        if up && color.a <= ALPHA_MAX - ALPHA_STEP {
+            color.a += ALPHA_STEP;
+        } else if !up && color.a >= ALPHA_MIN + ALPHA_STEP {
+            color.a -= ALPHA_STEP;
+        } else {
+            return false;
+        }
+        self.restyle();
+        true
     }
 
     /// Display options and flip change geometry everywhere, so they rebuild the scene.

@@ -100,20 +100,21 @@ impl Pcb {
     /// The selected item under `at`: the smallest one whose primitives pass within `slop`. A footprint's pads, graphics
     /// and fields select the footprint.
     pub fn item_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<Kiid> {
+        self.smallest_at(scene, board, at, slop, |item| owner(board, item))
+    }
+
+    /// What `of` gives for the smallest item, among those it gives a value for, whose primitives pass within `slop`.
+    fn smallest_at<T>(&self, scene: &Scene, board: &Board, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
         let hits: HashSet<_> = scene.hit_test(at, slop).into_iter().collect();
-        let mut best: Option<(i128, Kiid)> = None;
-        for item in board_items(board) {
-            let handles = self.builder.handles(item);
-            if !handles.iter().any(|h| hits.contains(h)) {
-                continue;
-            }
-            let (Some(id), Some((lo, hi))) = (owner(board, item), box_of(scene, handles)) else { continue };
-            let area = i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y);
-            if best.is_none_or(|(a, _)| area < a) {
-                best = Some((area, id));
-            }
-        }
-        best.map(|(_, id)| id)
+        board_items(board)
+            .into_iter()
+            .filter(|&item| self.builder.handles(item).iter().any(|h| hits.contains(h)))
+            .filter_map(|item| {
+                let (lo, hi) = box_of(scene, self.builder.handles(item))?;
+                Some((i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y), of(item)?))
+            })
+            .min_by_key(|&(area, _)| area)
+            .map(|(_, value)| value)
     }
 
     /// The items whose boxes lie inside `lo`..`hi`, or touch it when `touching`.
@@ -142,21 +143,7 @@ impl Pcb {
 
     /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
-        let hits: HashSet<_> = scene.hit_test(at, slop).into_iter().collect();
-        let mut best: Option<(i128, i32)> = None;
-        for item in board_items(board) {
-            let Some(net) = net_of(board, item).filter(|&n| n > 0) else { continue };
-            let handles = self.builder.handles(item);
-            if !handles.iter().any(|h| hits.contains(h)) {
-                continue;
-            }
-            let Some((lo, hi)) = box_of(scene, handles) else { continue };
-            let area = i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y);
-            if best.is_none_or(|(a, _)| area < a) {
-                best = Some((area, net));
-            }
-        }
-        best.map(|(_, net)| net)
+        self.smallest_at(scene, board, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
     /// The box around the items of net `code`.

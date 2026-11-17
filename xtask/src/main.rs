@@ -29,6 +29,7 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod pcb_edit;
 mod pns;
 mod rule_editor;
 
@@ -70,6 +71,9 @@ fn main() -> ExitCode {
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
+        ["pcb-edit-bench", board] => pcb_edit::bench(board),
+        ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
+        ["pcb-edit-parity"] => pcb_edit::parity(),
         ["pns-regressions"] => pns::regressions(),
         ["rule-editor"] => rule_editor::gate(),
         _ => {

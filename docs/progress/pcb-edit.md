@@ -61,24 +61,32 @@ Counts: 46 board commands, 4 generic item commands, 11 board queries.
 ## Merge of `dev-next` at `a4b7c0d` (properties-2, the DRC engine)
 
 - Argument kinds: one free JSON kind, dev-next's `ArgKind::Json` (`null` is a value). My `ArgKind::Any` is gone; the selection filters, the snap layers and the internal property calls use `Json`, and a `null` filter counts as no filter. My kinds `Bool`, `Point`, `Points`, `Number` stay.
-- Properties: `item.set` and `item.properties` (properties-2, on the property table) are the one path. My `board_item.set_property` and `board_item.properties` are removed from `COMMANDS` and `QUERIES`, and core-fuzz sends dev-next's `item.set` calls instead of mine. `pcb_property.rs` keeps the lock command and the internal `set_property` and `get_property` that `board_item.justify_text` and `board_item.toggle_footprint_attribute` call on the same table; they also reach footprint children. Lost with my command: a property edit of a footprint child (a pad's position as a move of its footprint, a field, a footprint graphic) as one public command; `item.set` takes top-level items.
+- Properties: `item.set` and `item.properties` (properties-2, on the property table) are the one path. My `board_item.set_property` and `board_item.properties` are removed from `COMMANDS` and `QUERIES`, and core-fuzz sends dev-next's `item.set` calls instead of mine. `pcb_property.rs` keeps the lock command and the internal `set_property` and `get_property` that `board_item.justify_text` and `board_item.toggle_footprint_attribute` call on the same table; they also reach footprint children. Slice 2 brings back the property edit of a footprint child through `item.set`.
 - `pcb_item::move_footprint` and `Dimension::set_units_mode`: one copy each, with dev-next's wider visibility.
 - `xtask/src/connectivity.rs`: dev-next's `anchors` helper; my `edges_of` (used by the oracle) calls it.
 
 - Merge of `dev-next` at `e966f8f` (sch-edit, app-wire): argument kinds from both streams; where both added `Point` and `Points`, dev-next's (a list of points needs at least two); my `Number` kind and `opt_json` added to it. `Commit::finish` keeps the connectivity recalculation; sch-edit's `touched` and `new_screen` stay beside it. `Design` holds both streams' fields. The query `nets` (app-wire) and `board.nets` (pcb-edit) both stay: `nets` lists codes, names, net classes and pads; `board.nets` adds node and unconnected counts.
 
+## Slice 2 (in progress, 2026-11-17)
+
+- `item.set` completes what properties-2 refuses on the board: a position of any item but a group or a tuning pattern (`SetPosition` moves every child; a pad's position moves its footprint), a footprint's orientation (`FOOTPRINT::SetOrientation`) and layer (`SetLayerAndFlip`), and the lock of a group (`PCB_GROUP::SetLocked` locks the members too). `item.properties` marks these writable. Commit `6fab8af`.
+- `board_item.lock` on a group or a tuning pattern locks the members, as `PCB_GROUP::SetLocked` does; before, only the group's own flag changed. Pinned by `locking_a_group_locks_its_members`.
+- `item.set` and `item.properties` reach footprint children and board table cells (`pcb_property::is_board_child`): the generic item path finds top-level items only. `item.properties` names a child by its file keyword (`pad`, `property`, `fp_text`, `fp_line`, ...). Commit `a05c621`.
+- `board.select_point` (commit `908246d`): KiCad's click selection. Ported: `GENERAL_COLLECTOR::Inspect` and `Collect` in `BOARD::Visit` order (primary hits on the active layer, then secondary), `Selectable`, `FilterCollectedItems`, `FilterCollectorForHierarchy`, `GuessSelectionCandidates` (silk preference, slop pruning, area ratio 1.5, footprint cover ratio 0.7, active layer), `hitTestDistance`, `FOOTPRINT::GetBoundingHull`, `HitTestAccurate`, `GetCoverageArea`, `CoverageRatio`, `EDA_TEXT::GetEffectiveTextShape`, `PCB_TEXT::TransformTextToPolySet`. Arguments: `point`, `pixel` (nanometres per screen pixel; the accuracy is 5 pixels), `layer` (active), `viewport`, `zone_fills`, `on_drag`, `filter`, `entered_group`. Not ported, reported in `untested`: the hit distance and area of dimensions, text boxes, tables, barcodes, reference images and targets (with one of them among the candidates the ids are every candidate, which is KiCad's menu before its guesses), table cells as candidates, the outline of a tuning pattern (it hits on its tracks only). High contrast is not an argument, so `FilterCollectorForFootprints` and the courtyard preference never act; `pruneObscuredSelectionCandidates` is off at KiCad's default ratio 1.
+- KiCad quirk kept: `GetCoverageArea` of a line, arc, curve or unfilled shape is `GetWidth() * GetWidth()` in `int`, which overflows for a width above 46,340 nm; the port uses the same wrapping product. A track's area is computed in `double`.
+- `PAD::TransformHoleToPolygon` has one copy, in `pcb/footprint_hull.rs`; the annular width check calls it.
+
 ## What remains, in order of value for an interactive editor
 
-1. Footprint position, orientation and layer through `item.set`: properties-2 refuses `Position X`, `Position Y`, `Orientation` and `Layer` of a footprint (the setters are marked incomplete: the children must move, turn and flip with it). The completion (`FOOTPRINT::SetPosition`, `SetOrientation`, `SetLayerAndFlip`, and a pad's position as a move of its footprint) is `complete` in `core/pcb_property.rs`; wire it into the `item.set` path (slice 2, first). Until then an agent uses `item.move`, `board_item.move_exact`, `board_item.rotate` and `board_item.flip`. `set_property_edits_as_the_properties_panel` pins the refusals.
-2. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
-3. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
-4. Lasso selection and `selectAllConnectedShapes`.
-5. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports, on the DRC engine that is now on `dev`.
-6. Text box, table, leader, reference image and design block creation.
-7. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
-8. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
-9. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
-10. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
+1. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
+2. Lasso selection and `selectAllConnectedShapes`.
+3. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports, on the DRC engine that is now on `dev`.
+4. Text box, table, leader, reference image and design block creation.
+5. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
+6. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
+7. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
+8. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
+9. The kept-connectivity difference of the oracle (`pic_programmer` #57) and the reload case `api_kitchen_sink` #55.
 
 ## 1. Live connectivity
 

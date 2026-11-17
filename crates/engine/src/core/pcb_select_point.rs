@@ -357,7 +357,7 @@ fn guess_selection_candidates<'a>(scope: &Scope<'a>, guide: &Guide, collector: &
 
 fn collide(shape: &Shape, position: V2, max_distance: i32) -> i32 {
     let mut distance = i32::MAX;
-    shape.collide_seg(&Seg::new(position, position), max_distance, Some(&mut distance), None);
+    shape.as_ref().collide_seg(&Seg::new(position, position), max_distance, Some(&mut distance), None);
     distance
 }
 

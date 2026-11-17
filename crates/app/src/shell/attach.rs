@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use std::collections::HashSet;
 
-use kelvin_engine::core::{Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
 use kelvin_engine::kiid::Kiid;
 use rune::Waker;
 use serde_json::{Value, json};
@@ -101,8 +101,8 @@ fn calls_of(tool: &str, args: &Value) -> Result<Option<Vec<Call>>, String> {
     Ok(COMMANDS.iter().find(|def| tool_name(def.name) == tool).map(|def| vec![Call { command: def.name.to_owned(), args: args.clone() }]))
 }
 
-fn to_value<T: serde::Serialize>(value: T) -> Value {
-    serde_json::to_value(value).expect("engine results serialize")
+fn to_value(applied: Applied) -> Value {
+    serde_json::to_value(applied).expect("engine results serialize")
 }
 
 impl State {
@@ -249,7 +249,7 @@ impl State {
         let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls: pending.calls };
         match engine.apply(tx) {
             Ok(applied) => {
-                let _ = pending.reply.send(Ok(to_value(&applied)));
+                let _ = pending.reply.send(Ok(to_value(applied)));
                 self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
             }
             Err(error) => {

@@ -226,7 +226,8 @@ impl Keymap {
                 if let (Some(kicad), Some(_)) = (&kicad, kicad_action) {
                     let (primary, alternate) = kicad.get(id).copied().unwrap_or_default();
                     let chords: Vec<String> = [primary, alternate].into_iter().filter_map(kicad_chord).collect();
-                    keys = Keybind::new(if chords.is_empty() { "none" } else { &chords.join(", ") });
+                    let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
+                    keys = Keybind::new(&spec);
                 }
                 Binding { action, id, command: command_of(id), name, group, scope, keys }
             })

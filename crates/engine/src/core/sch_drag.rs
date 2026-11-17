@@ -5,6 +5,8 @@
 // wires that the drag adds.
 
 mod motion;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -298,10 +300,6 @@ impl<'a> Drag<'a> {
         matches!(self.kind(node), Kind::Wire | Kind::Bus | Kind::Notes)
     }
 
-    fn is_label(&self, node: Node) -> bool {
-        matches!(self.kind(node), Kind::Label | Kind::SheetPin)
-    }
-
     fn position(&self, node: Node) -> V2 {
         match node {
             Node::Item(index) => super::sch_item::position(&self.items[index]).unwrap_or(V2::ZERO),
@@ -450,9 +448,9 @@ impl<'a> Drag<'a> {
             if !self.is_line(node) {
                 continue;
             }
-            let line = self.line(index);
+            let line = self.line(index).clone();
             if line.start != line.end {
-                self.stored_angle.insert(index, line_angle(line));
+                self.stored_angle.insert(index, line_angle(&line));
             }
             for point in [line.start, line.end] {
                 let found = self.get_connected_items(index, point);

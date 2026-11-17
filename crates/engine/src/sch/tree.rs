@@ -103,18 +103,20 @@ impl ScreenTree {
         }
     }
 
-    /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while `current` is the current sheet:
-    /// each symbol takes that sheet's reference and unit and is re-inserted, in iteration order.
-    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: &PlotContext) {
+    /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while the sheet `current` is the current
+    /// sheet: each symbol takes that sheet's reference and unit and is re-inserted, in iteration order. The body box
+    /// comes from the symbol's own library symbol. The reference field resolves on the current sheet, where a symbol of
+    /// another sheet has no instance and shows its field text.
+    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: usize) {
         if std::env::var_os("KELVIN_TREE_TRACE").is_some() {
-            eprintln!("TRACE step update_all_screen_references sheet {} current {} order {:?}", sheet.sheet_index, current.sheet_index, self.tree.items());
+            eprintln!("TRACE step update_all_screen_references sheet {} current {current} order {:?}", sheet.sheet_index, self.tree.items());
         }
         for index in self.tree.items() {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
             let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };
             self.symbols.insert(index, state);
             self.remove(index);
-            self.insert_symbol(index, symbol, true, true, current);
+            self.insert_symbol(index, symbol, true, sheet.sheet_index == current, sheet);
         }
     }
 
@@ -137,10 +139,9 @@ impl ScreenTree {
         }
         tree.update_local_lib_symbol_links(screen, ctx);
         tree.update_local_lib_symbol_links(screen, ctx);
-        let root = ctx.with_sheet(0);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), &root);
+                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), 0);
             }
         }
         tree
@@ -154,8 +155,7 @@ impl ScreenTree {
         let mut tree = ScreenTree::at_load(ctx);
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                let sheet_ctx = ctx.with_sheet(sheet);
-                tree.update_all_screen_references(screen, &sheet_ctx, &sheet_ctx);
+                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
             }
             if sheet == ctx.sheet_index {
                 break;

@@ -1,7 +1,7 @@
 use crate::geom::V2;
 use crate::router::pns_diff_pair::DpPrimitivePair;
 use crate::router::pns_diff_pair_placer::DiffPairPlacer;
-use crate::router::pns_item::{Item, ItemId, NetHandle, SEGMENT_T};
+use crate::router::pns_item::{Item, ItemId, NetHandle, ARC_T, SEGMENT_T};
 use crate::router::pns_meander::MeanderSettings;
 use crate::router::pns_meander_placer_base::TuningStatus;
 use crate::router::pns_node::World;
@@ -48,11 +48,15 @@ fn first_in_net(router: &Router<'_>, net: NetHandle, kind: i32) -> ItemId {
 
 fn net_length(router: &Router<'_>, net: NetHandle) -> i64 {
     let world = router.get_world();
-    world
-        .all_items_in_net(World::ROOT, net, SEGMENT_T)
-        .into_iter()
-        .map(|id| world.item(id).as_segment().expect("a segment").seg().length() as i64)
-        .sum()
+    let mut length = 0.0;
+    for id in world.all_items_in_net(World::ROOT, net, SEGMENT_T | ARC_T) {
+        let item = world.item(id);
+        length += match item.as_segment() {
+            Some(s) => s.seg().length() as f64,
+            None => item.as_arc().expect("an arc").arc.length(),
+        };
+    }
+    length.round() as i64
 }
 
 fn pad_pair_iface(resolver: &MockRuleResolver) -> MockIface<'_> {

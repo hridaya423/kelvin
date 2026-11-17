@@ -23,6 +23,7 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         return Ok(ERR_INVALID_INPUT_FILE);
     };
     let out_path = output_path(&job.base, &job.filename, "", extension);
+    let text = if job.format == SchNetlistFormat::KicadXml { text } else { text_mode(text) };
     Ok(write_output(&out_path, &text, out).unwrap_or(EXIT_OK))
 }
 
@@ -36,6 +37,12 @@ pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<
     }
     out.out(&format!("Wrote bill of materials to '{out_path}'."));
     Ok(EXIT_OK)
+}
+
+// KiCad opens these files with `wxFopen( name, "wt" )` or a text-mode formatter, so the C runtime
+// of the Windows build writes CRLF. The XML exporters write through a binary stream.
+fn text_mode(text: String) -> String {
+    if cfg!(windows) { text.replace('\n', "\r\n") } else { text }
 }
 
 fn load(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<String, String>) -> Option<String> {

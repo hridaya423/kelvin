@@ -397,11 +397,15 @@ fn multiset_difference(mut theirs: Vec<String>, mut ours: Vec<String>) -> Vec<St
     while i < theirs.len() || j < ours.len() {
         match (theirs.get(i), ours.get(j)) {
             (Some(t), Some(o)) if t == o => (i, j) = (i + 1, j + 1),
-            (Some(t), o) if o.is_none_or(|o| t < o) => {
+            (Some(t), Some(o)) if t > o => {
+                out.push(format!("only ours:  {o}"));
+                j += 1;
+            }
+            (Some(t), _) => {
                 out.push(format!("only kicad: {t}"));
                 i += 1;
             }
-            (_, Some(o)) => {
+            (None, Some(o)) => {
                 out.push(format!("only ours:  {o}"));
                 j += 1;
             }

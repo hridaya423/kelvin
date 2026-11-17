@@ -14,6 +14,8 @@ pub enum ArgKind {
     Bool,
     /// `[x, y]` in nanometres.
     Point,
+    /// A list of `[x, y]` points in nanometres.
+    Points,
     /// A decimal number, such as an angle in degrees.
     Number,
     /// Any JSON value; the argument's description says what it holds.
@@ -58,6 +60,7 @@ enum ArgValue {
     Box([i64; 4]),
     Bool(bool),
     Point([i64; 2]),
+    Points(Vec<[i64; 2]>),
     Number(f64),
     Any(Value),
 }
@@ -168,6 +171,13 @@ impl Args {
         }
     }
 
+    pub fn points(&self, name: &str) -> &[[i64; 2]] {
+        match self.get(name) {
+            Some(ArgValue::Points(value)) => value,
+            other => panic!("argument `{name}` is {other:?}, not a list of points"),
+        }
+    }
+
     pub fn number(&self, name: &str) -> f64 {
         match self.get(name) {
             Some(ArgValue::Number(value)) => *value,
@@ -235,6 +245,10 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
         }
         ArgKind::Bool => value.as_bool().map(ArgValue::Bool).ok_or_else(|| format!("expected true or false, found {value}")),
         ArgKind::Point => parse_point(value).map(ArgValue::Point),
+        ArgKind::Points => {
+            let list = value.as_array().ok_or_else(|| format!("expected a list of [x, y], found {value}"))?;
+            list.iter().map(parse_point).collect::<Result<_, _>>().map(ArgValue::Points)
+        }
         ArgKind::Number => {
             value.as_f64().filter(|number| number.is_finite()).map(ArgValue::Number).ok_or_else(|| format!("expected a number, found {value}"))
         }
@@ -254,6 +268,10 @@ pub fn schema(defs: &[ArgDef]) -> Value {
             ArgKind::Box => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }),
             ArgKind::Bool => json!({ "type": "boolean" }),
             ArgKind::Point => json!({ "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }),
+            ArgKind::Points => json!({
+                "type": "array",
+                "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+            }),
             ArgKind::Number => json!({ "type": "number" }),
             ArgKind::Any => json!({}),
         };

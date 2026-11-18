@@ -4,6 +4,7 @@
 pub mod placement;
 pub mod resolver;
 pub mod sg;
+mod sg_cache;
 #[cfg(test)]
 mod tests;
 pub mod vrml;

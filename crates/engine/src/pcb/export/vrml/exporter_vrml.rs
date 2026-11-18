@@ -575,14 +575,17 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `S3D_CACHE::Load`: one scene graph per resolved file, put in the output scene at its first load. KiCad's
-    /// substitution of a STEP model for a missing VRML file is not ported.
+    /// `S3D_CACHE::Load`: one scene graph per resolved file, with the parent swaps of its cache file write, put in the
+    /// output scene at its first load. KiCad's substitution of a STEP model for a missing VRML file is not ported.
     fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
         let full = models.resolver.resolve_path(file_name, base_path)?;
         if let Some(&cached) = self.model_cache.get(&full) {
             return cached;
         }
-        let top = load_3d_model(&full).map(|scene| self.output.scene.graft(scene));
+        let top = load_3d_model(&full).map(|mut scene| {
+            scene.swap_parents_as_cached();
+            self.output.scene.graft(scene)
+        });
         self.model_cache.insert(full, top);
         top
     }

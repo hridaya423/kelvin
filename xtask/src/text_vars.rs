@@ -238,10 +238,19 @@ fn plotted_lines(board: &Board, text: &EdaText, knockout: bool, shown: String, o
         return;
     }
     if text.multiline {
-        out.extend(shown.split('\n').map(String::from));
+        out.extend(wx_string_split(&shown));
     } else {
         out.push(shown);
     }
+}
+
+/// `wxStringSplit( aText, aStrings, '\n' )`: a text that ends with the splitter gives no empty last line.
+fn wx_string_split(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+    if lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
 }
 
 fn plotted(board: &Board, layer: PcbLayerId) -> bool {
@@ -315,7 +324,9 @@ fn pcb(filter: Option<&str>) -> ExitCode {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let kicad = descs(&fs::read_to_string(work.join("board.svg")).unwrap_or_default());
-        tally.compare(&rel, &kicad, &board_texts(&board));
+        let kelvin = board_texts(&board);
+        let _ = fs::write(work.join("kelvin-texts.txt"), kelvin.iter().map(|text| format!("{text:?}\n")).collect::<String>());
+        tally.compare(&rel, &kicad, &kelvin);
     }
     tally.print("pcb", &failed)
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Instant;
@@ -93,7 +94,7 @@ fn random_call(engine: &Engine, document: &str, rng: &mut Rng) -> Option<Call> {
 struct Tally {
     footprints: usize,
     calls: usize,
-    refused: usize,
+    refused: BTreeMap<String, usize>,
     unchanged: usize,
     equal: usize,
     different: Vec<String>,
@@ -129,7 +130,7 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
         }
         match engine.apply_batch(&batch) {
             Ok(_) => calls.extend(batch.iter().map(|call| format!("{} {}", call.command, call.args))),
-            Err(_) => tally.refused += 1,
+            Err(error) => *tally.refused.entry(format!("{}: {}", next.command, error.error)).or_default() += 1,
         }
     }
     let written = engine.save().map_err(|e| format!("does not save: {e}"))?;
@@ -174,11 +175,14 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     for line in tally.different.iter().chain(&tally.errors) {
         println!("{line}");
     }
+    for (reason, count) in &tally.refused {
+        println!("refused {count}: {reason}");
+    }
     println!(
         "fp-edit-oracle: footprints {}, calls {} ({} refused), equal {}, unchanged {}, different {}, errors {}; {:.1} s",
         tally.footprints,
         tally.calls,
-        tally.refused,
+        tally.refused.values().sum::<usize>(),
         tally.equal,
         tally.unchanged,
         tally.different.len(),

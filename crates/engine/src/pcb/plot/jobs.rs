@@ -13,11 +13,13 @@ use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
+use crate::pcb::drc::job::refill_warning;
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::footprint_bbox::BoardVisibility;
+use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
@@ -69,6 +71,14 @@ impl LoadedBoard {
             variant,
             fab_line_width: self.fab_line_width,
         }
+    }
+
+    /// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, which ends with `BuildConnectivity`.
+    fn fill_all_zones(&mut self, reporter: &mut Reporter) {
+        if !fill_board_zones(&mut self.board, &self.file.path).refill_converged {
+            reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+        }
+        self.connectivity = build_connectivity(&mut self.board);
     }
 
     /// `loadOverrideDrawingSheet`.
@@ -269,6 +279,9 @@ fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     if !ensure_path_exists(&out_path, single) {
         return output_directory_failed(reporter);
     }
+    if job.plot.check_zones_before_plot {
+        loaded.fill_all_zones(reporter);
+    }
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
@@ -294,6 +307,9 @@ fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
     if !ensure_path_exists(&out_path, single) {
         return output_directory_failed(reporter);
     }
+    if job.plot.check_zones_before_plot {
+        loaded.fill_all_zones(reporter);
+    }
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Dxf(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
@@ -318,6 +334,9 @@ fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
     if !ensure_path_exists(&out_path, output_is_single) {
         return output_directory_failed(reporter);
     }
+    if job.plot.check_zones_before_plot {
+        loaded.fill_all_zones(reporter);
+    }
     let names = if plot_all_layers_one_file { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, output_is_single, &names, reporter) {
         return ERR_UNKNOWN;
@@ -337,6 +356,9 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     if !ensure_path_exists(&out_path, single) {
         return output_directory_failed(reporter);
     }
+    if job.plot.check_zones_before_plot {
+        loaded.fill_all_zones(reporter);
+    }
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Ps(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
@@ -350,12 +372,15 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
-    let board = &loaded.board;
     let out_path = full_output_path(&job.base);
     if !ensure_path_exists(&out_path, false) {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
+    if job.plot.check_zones_before_plot {
+        loaded.fill_all_zones(reporter);
+    }
+    let board = &loaded.board;
     let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
     let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
     let mut has_layer_list_specified = false;

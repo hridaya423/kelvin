@@ -71,29 +71,18 @@ The drill map is left to fab-export.
 
 ## Remaining
 
-- Board plot formats after the slice, each to its gate on the demos and the QA set: SVG, PDF, DXF, PS. Their last numbers are
-  the table at `80003e8` below; the closing-point, `ComputeBoundingBox`, text box and `GenerateLayerPoly` commits came later.
-- QA set: issue4257 (project text variables from the legacy `.pro`: `board_resolve` reads no project text variables and lacks
-  `FILENAME`, `FILEPATH`, `PROJECTNAME`, `VARIANT`), api_kitchen_sink (barcodes need zint, tables need
-  `PCB_TABLE::DrawBorders` and the cell text).
-- Footprint SVG: equal on the 7 libraries. Footprints with a position or orientation other than zero are `todo!`.
-- `GenerateLayerPoly` (mask minimum width, clipped silk) compiles, with `DisableArcRadiusCorrection`. No demo board reaches it,
-  so no gate checks it yet.
-- Tables: `2da3b64` ports the cell text and `PCB_TABLE::DrawBorders`; not compiled or gated yet (api_kitchen_sink).
-- Text boxes: knockout and non-cardinal angles are `todo!`. Barcodes, hatched shapes, the DNP cross-out of a
-  footprint without a courtyard: `todo!` where they occur.
-- The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project text
-  variables yet (`project->ApplyTextVars`).
-- `--check-zones` is ignored: the zone filler is not ported, so the stored fills plot.
-- Outline fonts: tinytapeout-demo uses "Liberation Mono" and "FreeMono", which this machine lacks. KiCad's fontconfig
-  substitutes Courier New through `30-metric-aliases.conf` and `40-nonlatin.conf`; `font/fontconfig.rs` only has the
-  60-latin preference lists and falls back to sans-serif. That is a font-module fix.
-- Hinting belongs to the stream font-hinting (branch `t3/font-hinting`), which also ports the fontconfig alias rules for
-  tinytapeout-demo. Barcodes belong to the stream barcode (`t3/implement-barcode-export`); after its merge, port `PlotBarCode`
-  and the barcode bounding box here.
-- vme-wren `.gbrjob`: `TrackToRegion` and `RegionToRegion` are 0.1 mm in KiCad from the custom rule `clearance_under_fpga`
-  (`intersectsArea`) in `vme-wren.kicad_dru`. That needs the DRC engine (see Decisions).
-- fab-compare (the second, independent Gerber comparison): script `D:/kelvin/tmp/fabcmp.sh`, not run yet.
+State after round 1 of lane `output` (see the section at the end for the numbers):
+
+- jetson-agx-thor-baseboard User_Eco1 and User_Eco2: Lato hinting (skrifa against FreeType 2.13.3), owned by
+  font-hinting; see `docs/progress/font-hinting.md`.
+- `--check-zones`: ported in round 1 (`ZONE_FILLER_TOOL::FillAllZones` through the zone filler of the board lane, then
+  `BuildConnectivity`); no gate case runs it yet.
+- `todo!` where no corpus file shows the case: the hatching of a hatched shape in the contours and in
+  `GenerateLayerPoly` (`EDA_SHAPE::GetHatching` is not ported anywhere; no corpus file has a hatched fill), a target on a
+  silk or mask layer in `GenerateLayerPoly` (the corpus has one target, on Edge.Cuts), the DNP cross-out of a footprint
+  without a courtyard (`FOOTPRINT::GetEffectiveShape`), and `fp export svg` of a library footprint off the origin.
+- The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project
+  text variables yet (`project->ApplyTextVars`).
 
 ## Gate numbers before the slice
 
@@ -128,16 +117,14 @@ boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):
 - The plotters write to memory. `StartPlotBoard` returns `None` for HPGL, as KiCad 10 does.
 - Line ends: KiCad on Windows writes CRLF. Kelvin writes LF. The gate compares after line-end normalization, as the
   fab-export gate does.
-- The `.gbrjob` design rules need `GetOwnClearance`, which goes through the DRC engine. The DRC engine is not merged
-  (stream drc-engine). `gerber_jobfile.rs` has `OwnClearance`: `EvalRules` for a board without explicit clearance rules.
-  That is the net class clearance (net classes from `sch::connectivity::netclass::NetClasses`), raised by the local clearance,
-  then by the board minimum. An NPTH pad uses the hole clearance. Replace it with the DRC engine's `GetCachedOwnClearance`
-  after that merge.
+- The `.gbrjob` design rules call `GetOwnClearance`, which is `DRC_ENGINE::GetCachedOwnClearance` (checks lane,
+  `pcb/drc/eval.rs`). The writer builds the engine as `LoadBoard` does, with the project's `.kicad_dru` (round 1 of
+  lane `output`; before, a net-class stand-in).
 - `JobExportGerbers` creates the job file writer without a reporter, so the job file reports no messages.
-- Render cache: KiCad's parser calls `SetVisible( true )` on every board-level text after its render cache, and `SetVisible`
-  clears the cache. So a board text and a dimension text plot fresh glyphs; footprint texts and fields keep the cache. Kelvin's
-  parser keeps the cache for the writer, and `brditems_text.rs` takes a `keeps_cache` flag. Evidence: on jetson, KiCad's SVG
-  is the same with and without the render caches in the file, and Kelvin's fresh glyphs match it in x.
+- Render cache: no text plots the cache of the file. KiCad's parser calls `SetVisible( true )` on a board text after
+  its render cache, and `parsePCB_TEXT_effects` ends with `SetTextAngle` on a footprint text or field; both clear the
+  cache (`EDA_TEXT::SetTextAngle` without a condition). Kelvin's parser keeps the cache for the writer only. Evidence:
+  tinytapeout-demo's "Liberation Mono" footprint text plots as `kicad-cli` plots it only with fresh glyphs.
 - `max_error` comes from the project's `board.design_settings.rules.max_error`, read as `PARAM_SCALED` reads it (out of
   0.0001..1 mm gives the 0.005 mm default). Without it, the DXF polygons of pic_programmer (0.01 mm) had more segments.
 - `fp export svg`: KiCad's `PlotJobToPlotOpts` does `static_cast<JOB_EXPORT_PCB_SVG*>` on a `JOB_FP_EXPORT_SVG` and reads
@@ -145,8 +132,8 @@ boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):
   (`FP_SVG_PRECISION` in `pcb_plotter.rs`).
 - Shape polygons: KiCad's parser appends the points to a chain that is already closed, so a closing point equal to the first
   one stays. PDF writes one segment per chain segment, so that point shows (CM5_MINIMA_3 and interf_u silk).
-- Outline-font hinting: not added. plot-2 owns the question (its progress file is not readable from this machine; the brief of
-  plot-2 item 5). The residual here is the same 1 µm class that `docs/progress/font.md` describes.
+- Outline-font hinting: font-hinting ported it (skrifa). The one residual is jetson's Lato, one 26.6 unit apart from
+  FreeType 2.13.3 (`docs/progress/font-hinting.md`).
 
 ## Output lane, step 0 (2026-11-18)
 
@@ -164,3 +151,55 @@ The lane `output` merged this branch (`643b3ea`) after plot-2. Changes to this s
 
 Duplicates with fab-export that remain for round 1: dimension shapes, text-box corners and draw position, table
 borders, pad margins, `text_to_poly_set`. The gates of this scope run on the lane head in round 1.
+
+## Output lane, round 1 (2026-11-18)
+
+Commits `5edfbecb` to `af138e97`:
+
+- `PlotBarCode` (`brditems_shapes.rs`): a filled `PCB_SHAPE` polygon of width 0 from `Barcode::plot_polygons`.
+- Knockout text boxes: `PCB_TEXTBOX::TransformTextToPolySet` (`brditems_textbox.rs::textbox_text_to_poly_set`), the box
+  polygon of `PCB_TEXTBOX::TransformShapeToPolygon` minus the text. The knockout plot and the contours call it.
+- Layer contours (DXF polygon mode, `layer_outlines.rs`): text boxes (border, then text), tables
+  (`PCB_TABLE::TransformGraphicItemsToPolySet`, dashed borders through `STROKE_PARAMS::Stroke` with the plotter's render
+  settings) and barcodes in `ConvertBrdLayerToPolygonalContours`; text boxes and barcodes in
+  `TransformFPShapesToPolySet`.
+- `GenerateLayerPoly` (`layer_poly.rs`): the virtual `TransformShapeToPolySet` of every item kind except a text
+  (`item_to_poly_set`): the text-box border shape, the table (inflated when the clearance is positive), the barcode,
+  the dimension. Board items get the render settings, footprint items none, as in KiCad.
+- Outline text plots glyph by glyph (`CALLBACK_GAL::DrawGlyphs`), so an overbar follows its letters. Before, all
+  stroke segments came first. This was the RoyalBlue54L-Feather silk difference, not hinting.
+- A polygon shape keeps the arcs of its file polyline: the Gerber plotter writes G03 arcs and the PDF plotter its arc
+  path (api_kitchen_sink F.Silkscreen).
+- No text plots the render cache of the file. KiCad's parser clears it: `SetVisible( true )` on a board text, and
+  `SetTextAngle` at the end of `parsePCB_TEXT_effects` on a footprint text or field (`EDA_TEXT::SetTextAngle` calls
+  `ClearRenderCache` without a condition). The `keeps_cache` flag is gone. This fixed tinytapeout-demo's
+  "Liberation Mono" footprint text (it was put down to font substitution).
+- `PCB_TEXT::TransformTextToPolySet` takes an outline glyph as its triangles (`OUTLINE_GLYPH::Triangulate` with
+  `CacheTriangulation( false )`, one outline per triangle, then `Simplify`). The union of whole glyph polygons lost three
+  collinear vertices in tinytapeout-demo's knockout text "ALPHA".
+- The Gerber job file takes each pad's and zone's clearance per layer from `DRC_ENGINE::GetCachedOwnClearance`, with
+  the project's `.kicad_dru` (`LoadBoard` initialises the engine so). The net-class stand-in is gone. vme-wren's
+  `TrackToRegion` and `RegionToRegion` are now 0.1 mm, from its custom rule.
+
+### Gate numbers on the lane head
+
+`board-plot-compare`, all cases, 19 demo boards and 20 QA boards, build of `189773df` (`D:/kelvin/board-plot/lane/o5-all.txt`):
+
+| Case | Equal | Different | Causes |
+| --- | --- | --- | --- |
+| gerbers-x2 | 773 | 3 | jetson User_Eco1, User_Eco2 (Lato hinting); vme-wren `.gbrjob` (fixed after this run, see below) |
+| gerbers-nox2 | 773 | 3 | the same |
+| gerbers-drill-origin | 55 | 0 | |
+| gerbers-kicad-ext | 44 | 0 | |
+| gerbers-subtract-mask | 57 | 0 | |
+| gerbers-common-edge | 8 | 0 | |
+| svg-multi | 798 | 2 | jetson User_Eco1, User_Eco2 |
+| svg-single-bw | 39 | 0 | |
+| ps-multi | 312 | 0 | |
+| dxf-multi | 312 | 0 | |
+| pdf-separate | 312 | 0 | |
+| pdf-multipage | 39 | 0 | |
+
+Total 3,522 files equal, 8 different. Before the round (`80003e8`): 13 different per Gerber case, 12 SVG, 21 PDF.
+37 of 39 boards are equal in every case. jetson differs in User_Eco1 and User_Eco2 only: skrifa's TrueType
+interpreter and FreeType 2.13.3 hint Lato one 26.6 unit apart (`docs/progress/font-hinting.md`).

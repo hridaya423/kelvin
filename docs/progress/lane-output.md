@@ -78,6 +78,11 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
 - `dev-next` `ad61fa49` merged (`87cf1e71`, the schematic lane base). Board text variables: `pcb/text_vars.rs` (text-vars
   scope) is the one port; the lane's copies are gone, and its line break uses the lane's `GetCornersInSequence` (with
   the border inflation of `getBoundingBox`). Both board loaders call `set_project` and `SynchronizeProperties`.
+- board-plot (`5edfbecb` to `af138e97`): `PlotBarCode`, knockout text boxes, text boxes, tables and barcodes in the
+  layer contours and `GenerateLayerPoly`, glyph-order plotting, polygon arcs, no file render cache, glyph triangles in
+  `TransformTextToPolySet`, the `.gbrjob` clearances from the DRC engine, `--check-zones`. Gate: 3,522 files equal,
+  8 different (jetson Lato hinting, and vme-wren `.gbrjob`, which the engine change then fixed). Details:
+  `docs/progress/board-plot.md`, section "Output lane, round 1".
 
 Outside the lane, for the orchestrator:
 
@@ -87,6 +92,14 @@ Outside the lane, for the orchestrator:
 - `crates/render/src/pcb/paint/text.rs::textbox_shown_text` (views lane) is another copy of `PCB_TEXTBOX::GetShownText`.
 - `item_polygons::geom_angle` and `shape_geom::geom_angle` are the same function.
 - AGENTS.md says not to run `kicad-cli` on files in `D:/kelvin/ref`; Kelvin's CLI now writes the same `.kicad_prl`.
+- `pcb/text_polygons.rs::text_to_poly_set` (zone fill, DRC, VRML; IPC-2581 and ODB++ in this lane) is a second port of
+  `PCB_TEXT::TransformTextToPolySet` that differs from KiCad twice: `rendered_text` draws the file render cache, which
+  KiCad's parser always clears (`SetVisible( true )` on board texts, `SetTextAngle` at the end of
+  `parsePCB_TEXT_effects` on footprint texts and fields), and it appends only the outline of each glyph polygon, so a
+  glyph hole (the inside of "O") is filled. The faithful port is `pcb/plot/brditems_text.rs::text_to_poly_set` (fresh
+  glyphs, one outline per triangle of `OUTLINE_GLYPH::Triangulate`, then `Simplify`), checked by the board-plot gate.
+  One port needs the zone-fill and DRC gates of the board and checks lanes. This corrects the step-0 note above, which
+  said the plotter's copy was the one that used the cache.
 
 ## Now
 

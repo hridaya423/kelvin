@@ -6,7 +6,8 @@
 //! with VRML models in their project directories: the copy in `$KELVIN_ORACLE/3d-model-models/<name>/` keeps those
 //! model blocks and the model files, and drops the other models. The formats `vrml-nodes` and `vrml-nodes-inline` use
 //! ecc83-pp_v2 with each model name replaced, in turn, by a model of `xtask/fixtures/model3d` (the VRML 2 nodes and
-//! fields that the corpus models do not use, `Inline` nodes, a `.wrz` file), the corpus file
+//! fields that the corpus models do not use, `Inline` nodes, a `.wrz` file, a `PROTO` that stops KiCad's reader), the
+//! corpus file
 //! `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (line sets, `Group`), and the kicad-cli linked-file export of
 //! the board with its own models (a top-level scale, `Inline` nodes with relative urls). The copy is in
 //! `$KELVIN_ORACLE/3d-model-nodes/ecc83-pp_v2/`.
@@ -24,6 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
+
+use kelvin_engine::pcb::model3d::vrml::load_vrml;
 
 const BOARDS: &[&str] = &[
     "ecc83/ecc83-pp_v2.kicad_pcb",
@@ -48,9 +51,9 @@ const MODEL_BOARDS: &[&str] = &[
 
 const NODE_BOARDS: &[&str] = &["ecc83/ecc83-pp_v2.kicad_pcb"];
 
-const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz"];
+const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz", "nodes/proto.wrl"];
 
-const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz"];
+const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "proto.wrl"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Models {
@@ -552,6 +555,16 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
+/// The models of the nodes formats that Kelvin loads, or does not, against the design of the fixtures: each one gives a
+/// scene except `proto.wrl`. Without this check, a model that neither program loads would pass unseen.
+fn node_model_differences(work: &Path) -> Vec<String> {
+    NODE_MODELS
+        .iter()
+        .filter(|name| load_vrml(&work.join(name)).is_some() == name.ends_with("proto.wrl"))
+        .map(|name| format!("model {name}: Kelvin's loader does not give the scene that the fixture expects"))
+        .collect()
+}
+
 fn file_names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
@@ -644,6 +657,9 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let mut differences = compare_vrml(&expected, &actual);
         if linked {
             differences.extend(linked_file_differences(&work));
+        }
+        if models == Models::Nodes {
+            differences.extend(node_model_differences(&work));
         }
         if differences.is_empty() {
             equal += 1;

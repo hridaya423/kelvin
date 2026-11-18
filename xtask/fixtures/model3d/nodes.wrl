@@ -1,7 +1,5 @@
 #VRML V2.0 utf8
 # The VRML 2 nodes and fields that the corpus models do not use.
-PROTO Unused [ field SFFloat size 1 ] { Group { } }
-EXTERNPROTO Remote [ field SFFloat size ] "remote.wrl#Remote"
 WorldInfo { title "nodes" info [ "a", "b" ] }
 Viewpoint { position 0 0 10 description "front" }
 NavigationInfo { type [ "EXAMINE" ] }

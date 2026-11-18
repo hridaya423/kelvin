@@ -318,7 +318,7 @@ fn ids(result: &Value) -> Vec<String> {
 #[test]
 fn expansion_stays_inside_entered_group() {
     let engine = chain();
-    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "entered_group": GROUP })).unwrap();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "pixel": 1000.0, "entered_group": GROUP })).unwrap();
     assert_eq!(ids(&result), [SEGMENTS[1]]);
 }
 
@@ -326,8 +326,23 @@ fn expansion_stays_inside_entered_group() {
 #[test]
 fn expansion_from_outside_leaves_group_intact() {
     let engine = chain();
-    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]] })).unwrap();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]], "pixel": 1000.0 })).unwrap();
     assert_eq!(ids(&result), [SEGMENTS[0], SEGMENTS[2]]);
+}
+
+#[test]
+fn expansion_follows_touching_graphic_lines_of_one_layer() {
+    let fp_line = "(fp_line (start 20 -10) (end 25 -10) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") \
+                   (uuid \"dddddddd-0000-4000-8000-000000000006\"))";
+    let fab = "(gr_line (start 0 0) (end 0 10) (stroke (width 0.2) (type solid)) (layer \"F.Fab\") \
+               (uuid \"dddddddd-0000-4000-8000-000000000005\"))";
+    let rect = "(gr_rect (start 0 0) (end -5 -5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") \
+                (uuid \"dddddddd-0000-4000-8000-000000000007\"))";
+    let lines = [line(1, 0.0, 10.0, 0.0), line(2, 10.0, 20.0, 0.0), line(3, 20.0, 30.0, 0.0), line(4, 40.0, 50.0, 0.0)];
+    let engine = board("expand-graphics", &format!("{}\n{fab}\n{rect}\n{}", lines.join("\n"), footprint(fp_line)));
+    let expand = |id: String| engine.query("board.expand_connection", &json!({ "ids": [id], "pixel": 1000.0 }));
+    assert_eq!(ids(&expand(line_id(1)).unwrap()), [line_id(1), line_id(2), line_id(3), line_id(6)]);
+    assert!(expand(line_id(7)).is_err(), "a rectangle does not expand");
 }
 
 #[test]

@@ -136,7 +136,7 @@ fn visit_order(board: &Board) -> Vec<(ItemId, Candidate<'_>)> {
         let fp = index as u32;
         for (drawing_index, drawing) in footprint.drawings.iter().enumerate() {
             if matches!(drawing, Drawing::Text(_)) {
-                list.push((ItemId::FpDrawing { footprint: fp, drawing: drawing_index as u32 }, Candidate::Text(footprint, drawing)));
+                list.push((ItemId::FpDrawing { footprint: fp, drawing: drawing_index as u32 }, Candidate::FpDrawing(footprint, drawing)));
             }
         }
         list.extend(footprint.pads.iter().enumerate().map(|(pad, item)| (ItemId::Pad { footprint: fp, pad: pad as u32 }, Candidate::Pad(footprint, item))));
@@ -189,7 +189,7 @@ fn inspect(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2) -> 
         Candidate::Field(footprint, field) => {
             field.text.base.visible && layer_visible(field.text.layer) && text_hit_point(board, Some(footprint), &field.text, position, accuracy)
         }
-        Candidate::Text(footprint, drawing) => layer_visible(drawing.layer()) && drawing_hit_point(board, Some(footprint), drawing, position, accuracy)?,
+        Candidate::FpDrawing(footprint, drawing) => layer_visible(drawing.layer()) && drawing_hit_point(board, Some(footprint), drawing, position, accuracy)?,
         Candidate::Pad(_, pad) => pad_hit_point(pad, position, accuracy, board.design.max_error),
         Candidate::Item(item) => match item {
             BoardRef::Footprint(footprint) => {
@@ -234,7 +234,7 @@ fn item_id(board: &Board, candidate: Candidate) -> ItemId {
         Candidate::Pad(footprint, pad) => {
             ItemId::Pad { footprint: footprint_index(footprint), pad: index(footprint.pads.iter().position(|item| std::ptr::eq(item, pad))) }
         }
-        Candidate::Text(footprint, drawing) => ItemId::FpDrawing {
+        Candidate::FpDrawing(footprint, drawing) => ItemId::FpDrawing {
             footprint: footprint_index(footprint),
             drawing: index(footprint.drawings.iter().position(|item| std::ptr::eq(item, drawing))),
         },
@@ -253,7 +253,7 @@ fn item_id(board: &Board, candidate: Candidate) -> ItemId {
 /// The single-layer types that a silk layer in front prefers: fields, texts, text boxes, tables, shapes and barcodes.
 fn single_layer_silk_type(candidate: Candidate) -> bool {
     match candidate {
-        Candidate::Field(..) | Candidate::Text(..) => true,
+        Candidate::Field(..) | Candidate::FpDrawing(..) => true,
         Candidate::Item(BoardRef::Drawing(drawing)) => {
             matches!(drawing, Drawing::Text(_) | Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Shape(_) | Drawing::Barcode(_))
         }
@@ -388,8 +388,8 @@ fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, positio
     let board = scope.board;
     Some(match candidate {
         Candidate::Field(footprint, field) => text_distance(board, Some(footprint), &field.text, position, max_distance),
-        Candidate::Text(footprint, Drawing::Text(text)) => text_distance(board, Some(footprint), text, position, max_distance),
-        Candidate::Text(..) => return None,
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => text_distance(board, Some(footprint), text, position, max_distance),
+        Candidate::FpDrawing(..) => return None,
         Candidate::Pad(footprint, pad) => pad
             .padstack
             .unique_layers()
@@ -448,8 +448,8 @@ fn coverage_area(scope: &Scope, candidate: Candidate, text_margin: i32) -> Optio
     let mut poly = ShapePolySet::new();
     match candidate {
         Candidate::Field(footprint, field) => text_to_poly_set(board, Some(footprint), &field.text, field.text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
-        Candidate::Text(footprint, Drawing::Text(text)) => text_to_poly_set(board, Some(footprint), text, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
-        Candidate::Text(..) => return None,
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => text_to_poly_set(board, Some(footprint), text, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
+        Candidate::FpDrawing(..) => return None,
         Candidate::Pad(_, pad) => {
             for layer in pad.padstack.unique_layers() {
                 let mut layer_poly = ShapePolySet::new();
@@ -509,10 +509,10 @@ fn cover_polygon(board: &Board, candidate: Candidate, buffer: &mut ShapePolySet)
     let (error, outside) = (ARC_LOW_DEF, ErrorLoc::Outside);
     match candidate {
         Candidate::Field(footprint, field) => text_to_polygon(board, Some(footprint), &field.text, buffer, 0, error, outside),
-        Candidate::Text(footprint, Drawing::Text(text)) => text_to_polygon(board, Some(footprint), text, buffer, 0, error, outside),
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => text_to_polygon(board, Some(footprint), text, buffer, 0, error, outside),
         Candidate::Item(BoardRef::Drawing(Drawing::Text(text))) => text_to_polygon(board, None, text, buffer, 0, error, outside),
         Candidate::Item(BoardRef::Drawing(Drawing::Shape(shape))) => shape.base.transform_shape_to_polygon(buffer, 0, error, outside, false),
-        Candidate::Item(BoardRef::Drawing(Drawing::TextBox(_) | Drawing::Barcode(_))) | Candidate::Text(..) => return None,
+        Candidate::Item(BoardRef::Drawing(Drawing::TextBox(_) | Drawing::Barcode(_))) | Candidate::FpDrawing(..) => return None,
         Candidate::Item(BoardRef::Track(BoardTrack::Track(track))) => match track.mid {
             Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, track.width, error, outside),
             None => transform_oval_to_polygon(buffer, track.start, track.end, track.width, error, outside, 0),
@@ -533,7 +533,7 @@ fn coverage_ratio(scope: &Scope, footprint: &Footprint, collector: &[Candidate],
     transform_fp_texts_to_poly_set(board, footprint, &mut covered, text_margin, ARC_LOW_DEF, ErrorLoc::Outside)?;
     for &candidate in collector {
         let own = match candidate {
-            Candidate::Field(parent, _) | Candidate::Text(parent, _) => std::ptr::eq(parent, footprint),
+            Candidate::Field(parent, _) | Candidate::FpDrawing(parent, _) => std::ptr::eq(parent, footprint),
             _ => false,
         };
         match candidate {

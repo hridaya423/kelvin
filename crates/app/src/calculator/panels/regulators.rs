@@ -396,8 +396,8 @@ fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
         .child(grid.child(tolerance))
         .child(
             card()
-                .child(widgets::field_row(s, calculator, form, RESISTOR_TOLERANCE, None, false))
-                .child(widgets::field_row(s, calculator, form, COMMENT, None, false))
+                .child(widgets::field_row(s, calculator, form, RESISTOR_TOLERANCE, None, None))
+                .child(widgets::field_row(s, calculator, form, COMMENT, None, None))
                 .child(el().h(space::ROW_PAD))
                 .child(actions)
                 .children((!message.is_empty()).then(|| text(message.to_owned()).font(ty::LABEL).color(c.warning).wrap().py(6.0))),

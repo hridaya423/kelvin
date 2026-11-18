@@ -86,7 +86,7 @@ fn unit_cell(s: &State, calculator: &Calculator, form: &Form, field: usize) -> E
         .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted))
 }
 
-fn pick_button(s: &State, field: usize) -> El {
+fn pick_button(s: &State, field: usize, title: &'static str) -> El {
     let c = &s.theme.c;
     row().key(format!("pick-{field}"))
         .size(CONTROL_H, CONTROL_H)
@@ -96,7 +96,7 @@ fn pick_button(s: &State, field: usize) -> El {
         .hover(c.active)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
-        .help("Choose a standard value")
+        .help(title)
         .on_press(move |s: &mut State| calc(s).menu = Some(Menu::Pick(field)))
         .child(text("\u{2026}").font(ty::LABEL).color(c.ink))
 }
@@ -116,7 +116,7 @@ pub fn radio(s: &State, form: &Form, choice: usize, option: usize) -> El {
         .child(el().size(8.0, 8.0).radius(4.0).fill(if on { c.accent } else { rune::Color::TRANSPARENT }))
 }
 
-pub fn field_row(s: &State, calculator: &Calculator, form: &Form, field: usize, lead: Option<El>, picker: bool) -> El {
+pub fn field_row(s: &State, calculator: &Calculator, form: &Form, field: usize, lead: Option<El>, picker: Option<&'static str>) -> El {
     let spec = &form.panel.fields[field];
     let c = &s.theme.c;
     let value = if spec.access == Access::Input && !form.disabled[field] { input(s, form, field) } else { output(s, form, field) };
@@ -127,7 +127,7 @@ pub fn field_row(s: &State, calculator: &Calculator, form: &Form, field: usize, 
         .child(label(spec.label, spec.tip, form.master == Some(field), c))
         .child(value)
         .child(unit_cell(s, calculator, form, field))
-        .children(picker.then(|| pick_button(s, field)))
+        .children(picker.map(|title| pick_button(s, field, title)))
 }
 
 pub fn choice_row(s: &State, calculator: &Calculator, form: &Form, choice: usize) -> El {
@@ -224,11 +224,11 @@ pub fn rows(s: &State, calculator: &Calculator, form: &Form, list: &'static [Row
     for item in list {
         column = column.child(match item {
             Row::Section(title) => section(title, c),
-            Row::Field(field) => field_row(s, calculator, form, *field, None, false),
-            Row::Radio { field, choice, option } => field_row(s, calculator, form, *field, Some(radio(s, form, *choice, *option)), false),
+            Row::Field(field) => field_row(s, calculator, form, *field, None, None),
+            Row::Radio { field, choice, option } => field_row(s, calculator, form, *field, Some(radio(s, form, *choice, *option)), None),
             Row::Choice(choice) => choice_row(s, calculator, form, *choice),
             Row::Check(choice) => check_row(s, form, *choice),
-            Row::Pick { field, .. } => field_row(s, calculator, form, *field, None, true),
+            Row::Pick { field, title, .. } => field_row(s, calculator, form, *field, None, Some(*title)),
             Row::Button { label, id } => row().child(button(s, label, *id)),
             Row::Note(note) => {
                 let message = note(form);

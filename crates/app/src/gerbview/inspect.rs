@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 gerbview/gerber_draw_item.cpp (GetMsgPanelInfo, ShowGBRShape) and gerbview/tools/gerbview_inspection_tool.cpp (ShowDCodes, with D_CODE::ShowApertureType of gerbview/dcode.cpp).
 
 use kelvin_engine::gerber::{ApertureKind, DrawItem, GerberImage, NET_COMPONENT, NET_NET, NET_PAD, Shape};
-use rune::{El, ScrollSpec, col, row, spacer, text};
+use rune::{El, GrowthSpec, ScrollSpec, col, row, spacer, text};
 
 use super::super::chrome::{face, group_label, icon_button, surface};
 use super::super::keymap::Action;
@@ -178,7 +178,7 @@ pub fn dcode_panel(s: &State, room: f32) -> El {
         .help_keys(s.keymap.caps(Action::GerbShowDCodes))
         .on_press(|s: &mut State| s.run(Action::GerbShowDCodes));
     let count = lines.len();
-    let rows = col().key("gerber-dcode-rows").virtual_rows(count, space::ROW_H, |_: &State, i| format!("gerber-dcode{i}").into(), move |s: &State, i| {
+    let rows = col().key("gerber-dcode-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |_: &State, i| format!("gerber-dcode{i}").into(), move |s: &State, i| {
         let c = &s.theme.c;
         match lines.get(i) {
             Some((true, heading)) => group_label(c, heading),

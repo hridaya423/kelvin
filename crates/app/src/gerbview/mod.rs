@@ -203,6 +203,12 @@ impl Gerbview {
         self.selected = None;
     }
 
+    /// Adds every file in order and returns the slot of the first one that found room.
+    fn add_all(&mut self, files: Vec<load::Loaded>) -> Option<usize> {
+        let slots: Vec<usize> = files.into_iter().filter_map(|f| self.add(f)).collect();
+        slots.first().copied()
+    }
+
     /// `LoadListOfGerberAndDrillFiles`, `unarchiveFiles` and `LoadGerberJobFile` once their files are read.
     fn apply(&mut self, steps: Vec<load::Step>) -> Vec<load::Report> {
         let mut reports = Vec::new();
@@ -210,8 +216,7 @@ impl Gerbview {
             match step {
                 load::Step::Files { files, sort_if_first } => {
                     let first = self.loaded() == 0;
-                    let slots: Vec<usize> = files.into_iter().filter_map(|f| self.add(f)).collect();
-                    if let Some(&slot) = slots.first() {
+                    if let Some(slot) = self.add_all(files) {
                         self.active = slot;
                     }
                     if first && sort_if_first {
@@ -220,7 +225,7 @@ impl Gerbview {
                 }
                 load::Step::Zip(files) => {
                     let x2 = files.iter().any(|f| f.image.is_x2);
-                    let first = files.into_iter().filter_map(|f| self.add(f)).next();
+                    let first = self.add_all(files);
                     if x2 { self.sort_by_x2() } else { self.sort_by_extension() }
                     if let Some(slot) = first {
                         self.active = slot;
@@ -228,7 +233,7 @@ impl Gerbview {
                 }
                 load::Step::Job(files) => {
                     self.clear_all();
-                    let first = files.into_iter().filter_map(|f| self.add(f)).next();
+                    let first = self.add_all(files);
                     if let Some(slot) = first {
                         self.active = slot;
                     }

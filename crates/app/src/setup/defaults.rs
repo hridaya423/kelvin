@@ -13,8 +13,8 @@ use crate::shell::State;
 use crate::theme::{space, text as ty};
 
 const ROW_LABEL_W: f32 = 112.0;
-const CELL_W: f32 = 96.0;
-const CHECK_W: f32 = 88.0;
+const CELL_W: f32 = 88.0;
+const CHECK_W: f32 = 80.0;
 const DIM_LABEL_W: f32 = 150.0;
 const COLUMNS: [&str; 6] = ["Line Thickness", "Text Width", "Text Height", "Text Thickness", "Italic", "Keep Upright"];
 const TEXT_LENGTHS: [&str; 3] = ["text_size_h", "text_size_v", "text_thickness"];
@@ -126,7 +126,7 @@ impl Draft {
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
         let header = row().gap(8.0).child(el().w(ROW_LABEL_W)).children(COLUMNS.iter().enumerate().map(|(i, label)| {
-            row().w(if i < 4 { CELL_W } else { CHECK_W }).child(text(*label).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate())
+            row().w(if i < 4 { CELL_W } else { CHECK_W }).justify_center().child(text(*label).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate())
         }));
         let rows = LAYER_CLASSES.iter().zip(&self.classes).enumerate().map(|(i, ((label, prefix, has_text), class))| {
             let key = format!("{prefix}_line_width");

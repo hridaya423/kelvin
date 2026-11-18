@@ -5,7 +5,7 @@
 // SCH_SCREEN::PruneOrphanedSymbolInstances and PruneOrphanedSheetInstances (eeschema/sch_screen.cpp).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -728,46 +728,40 @@ fn reference_point(design: &Design, doc: DocId, selection: &[Kiid], anchor: Anch
     match anchor {
         Anchor::Nearest(pointer) => {
             let candidates = flatten_groups(design, doc, selection);
-            let mut closest: Option<(i32, V2)> = None;
-            let mut process = |point: V2| {
-                let distance = (pointer - point).euclidean_norm();
-                if closest.is_none_or(|(best, _)| distance < best) {
-                    closest = Some((distance, point));
-                }
-            };
+            let mut points: Vec<V2> = Vec::new();
             for item in &candidates {
                 if wires::is_connectable(item) {
-                    for point in wires::connection_points(item, &screen.lib_symbols) {
-                        process(point);
-                    }
+                    points.extend(wires::connection_points(item, &screen.lib_symbols));
                 }
                 if let SchItem::Symbol(symbol) = item {
-                    process(symbol.position);
+                    points.push(symbol.position);
                 }
             }
-            if closest.is_none() {
+            if points.is_empty() {
                 for item in &candidates {
                     match item {
                         SchItem::Group(_) => {}
-                        SchItem::Line(line) => {
-                            process(line.start);
-                            process(line.end);
-                        }
+                        SchItem::Line(line) => points.extend([line.start, line.end]),
                         SchItem::Shape(shape) => match shape.kind {
-                            ShapeKind::Rectangle => {
-                                for corner in [shape.start, V2::new(shape.end.x, shape.start.y), shape.end, V2::new(shape.start.x, shape.end.y)] {
-                                    process(corner);
-                                }
-                            }
-                            ShapeKind::Circle => process(shape.start),
-                            ShapeKind::Poly => shape.points.iter().for_each(|&point| process(point)),
-                            ShapeKind::Arc | ShapeKind::Bezier => {
-                                process(shape.start);
-                                process(shape.end);
-                            }
+                            ShapeKind::Rectangle => points.extend([
+                                shape.start,
+                                V2::new(shape.end.x, shape.start.y),
+                                shape.end,
+                                V2::new(shape.start.x, shape.end.y),
+                            ]),
+                            ShapeKind::Circle => points.push(shape.start),
+                            ShapeKind::Poly => points.extend(shape.points.iter().copied()),
+                            ShapeKind::Arc | ShapeKind::Bezier => points.extend([shape.start, shape.end]),
                         },
-                        other => process(position(other)),
+                        other => points.push(position(other)),
                     }
+                }
+            }
+            let mut closest: Option<(i32, V2)> = None;
+            for point in points {
+                let distance = (pointer - point).euclidean_norm();
+                if closest.is_none_or(|(best, _)| distance < best) {
+                    closest = Some((distance, point));
                 }
             }
             closest.map(|(_, point)| point)

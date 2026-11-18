@@ -265,7 +265,24 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(22) {
+    let calls = match below(24) {
+        23 => {
+            let delta = [1, -1, 2][below(3)];
+            let part = ["primary", "secondary"][below(2)];
+            vec![call("text.increment", json!({ "ids": some, "delta": delta, "part": part }))]
+        }
+        22 => {
+            let at = if below(2) == 0 { point(below) } else { Value::Null };
+            let copied = engine.query("clipboard.copy", &json!({ "ids": some })).ok().and_then(|copy| copy["text"].as_str().map(str::to_string));
+            match (below(3), copied) {
+                (0, Some(text)) => {
+                    let mode = [Value::Null, json!("unique"), json!("keep"), json!("remove")][below(4)].clone();
+                    vec![call("clipboard.paste", json!({ "document": document, "text": text, "mode": mode, "auto_annotate": below(2) == 0, "at": at }))]
+                }
+                (1, _) => vec![call("clipboard.paste", json!({ "document": document, "text": "FUZZ text", "at": at }))],
+                _ => vec![call("item.duplicate", json!({ "ids": some, "auto_annotate": below(2) == 0, "at": at }))],
+            }
+        }
         21 => {
             let dx = (below(5) as i64 - 2) * GRID_NM;
             let dy = (below(5) as i64 - 2) * GRID_NM;

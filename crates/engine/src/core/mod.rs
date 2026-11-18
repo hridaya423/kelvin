@@ -32,6 +32,7 @@ mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
 pub mod pcb_item;
+mod pcb_route;
 pub mod pcb_transform;
 pub mod queries;
 pub mod sch_align;

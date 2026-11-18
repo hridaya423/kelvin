@@ -1,131 +1,277 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_PCBNEW_RULE_RESOLVER).
 
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
+use crate::geom::box2::Box2I;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::libeval::drc_rule::DrcConstraintType;
-use crate::pcb::track::ViaType;
-use crate::settings::layer_ids::PCB_LAYER_ID_COUNT;
-
-use super::drc_engine::{match_dp_suffix, DrcEngine, EvalItem, ItemType};
-use crate::router::pns_item::{ItemRef, NetHandle, ARC_T, HOLE_T, LINE_T, SEGMENT_T, VIA_T};
+use crate::libeval::drc_rule::{ConstraintOption, DrcConstraintType, DrcImplicitSource, Severity};
+use crate::pcb::board::Board;
+use crate::pcb::drc::dp_suffix::match_dp_suffix;
+use crate::pcb::drc::engine::Constraint as DrcConstraint;
+use crate::pcb::drc::eval::is_net_tie_exclusion;
+use crate::pcb::drc::item_props::{has_drilled_hole, is_keepout_zone, is_on_copper_layer, pad_of, zone_of};
+use crate::pcb::expr::item::{all_items, ItemId as BoardId};
+use crate::pcb::item::{PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
+use crate::pcb::layer::{PcbLayerId, EDGE_CUTS, MARGIN};
+use crate::pcb::pad::PadAttrib;
+use crate::router::pns_item::{BoardItemRef, ItemId, ItemRef, NetHandle, ARC_T, HOLE_T, LINE_T, SEGMENT_T, VIA_T};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{Constraint, ConstraintType, RuleResolver};
+use crate::router::pns_router::RouterIface;
+use crate::settings::layer_ids::PCB_LAYER_ID_COUNT;
+
+use super::rules::{BoardRules, DummyKind, DummyUpdate, RuleItem};
+use super::{board_layer_from_pns, net_code};
 
 const PCBNEW_LAYER_ID_START: i32 = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ParentItem {
-    pub eval: EvalItem,
-    pub edge: bool,
-    pub non_plated_slot: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct TempSide {
+    board_item: Option<Kiid>,
+    net: NetHandle,
+    layer_start: i32,
+    layer_end: i32,
+    kind: i32,
+    free_pad: bool,
 }
 
-pub struct PcbnewRuleResolver {
-    pub drc: DrcEngine,
-    pub parents: BTreeMap<Kiid, ParentItem>,
-    clearance_epsilon: i32,
-}
-
-pub fn net_code(net: NetHandle) -> i32 {
-    match net.0 {
-        0 => -1,
-        1 => 0,
-        h => h as i32 - 2,
+impl TempSide {
+    fn of(item: ItemRef<'_>) -> TempSide {
+        let layers = item.layers();
+        TempSide {
+            board_item: item.board_item().map(|p| p.uuid),
+            net: item.net(),
+            layer_start: layers.start(),
+            layer_end: layers.end(),
+            kind: item.kind(),
+            free_pad: item.is_free_pad(),
+        }
     }
 }
 
-pub fn net_handle(code: i32) -> NetHandle {
-    NetHandle((code + 2) as usize)
+pub struct PcbnewRuleResolver<'b> {
+    rules: &'b BoardRules,
+    board: &'b Board,
+    items: HashMap<Kiid, BoardId>,
+    copper_count: i32,
+    clearance_epsilon: i32,
+    has_user_physical_constraint: Cell<Option<bool>>,
+    clearance_cache: RefCell<HashMap<(ItemId, ItemId, bool), i32>>,
+    temp_clearance_cache: RefCell<HashMap<(TempSide, TempSide, bool), i32>>,
+    hull_cache: RefCell<HashMap<(ItemId, i32, i32, i32), ShapeLineChain>>,
 }
 
 fn is_hole(item: Option<ItemRef<'_>>) -> bool {
     item.is_some_and(|i| i.of_kind(HOLE_T))
 }
 
-impl PcbnewRuleResolver {
-    pub fn new(drc: DrcEngine, parents: BTreeMap<Kiid, ParentItem>, clearance_epsilon: i32) -> PcbnewRuleResolver {
-        PcbnewRuleResolver { drc, parents, clearance_epsilon }
-    }
-
-    fn parent_of(&self, uuid: Kiid) -> &ParentItem {
-        self.parents.get(&uuid).expect("every synced board item has an entry")
-    }
-
-    fn hole_parent(&self, item: ItemRef<'_>) -> Option<&ParentItem> {
-        item.parent().or_else(|| item.parent_pad_via().and_then(|pv| pv.parent())).map(|p| self.parent_of(p.uuid))
-    }
-
-    fn is_copper(&self, item: Option<ItemRef<'_>>) -> bool {
-        item.is_some_and(|i| i.parent().is_none_or(|p| self.parent_of(p.uuid).eval.on_copper))
-    }
-
-    fn is_edge(&self, item: Option<ItemRef<'_>>) -> bool {
-        item.and_then(|i| i.board_item()).is_some_and(|p| self.parent_of(p.uuid).edge)
-    }
-
-    fn net_name_of(&self, net: NetHandle) -> String {
-        if net.is_null() { String::new() } else { self.drc.net_name(net_code(net)).to_string() }
-    }
-
-    fn find_net(&self, name: &str) -> NetHandle {
-        self.drc.find_net(name).map_or(NetHandle::NULL, net_handle)
-    }
-
-    fn get_board_item(&self, item: ItemRef<'_>) -> Option<EvalItem> {
-        let net = net_code(item.net()).max(0);
-        let ty = match item.kind() {
-            ARC_T => ItemType::Arc,
-            VIA_T | HOLE_T => ItemType::Via(ViaType::Through),
-            SEGMENT_T | LINE_T => ItemType::Track,
-            _ => return None,
-        };
-        let has_drilled_hole = matches!(ty, ItemType::Via(_));
-        Some(EvalItem { ty, net, on_copper: true, has_drilled_hole, local_clearance: None, clearance_overrides: None })
-    }
-
-    fn eval_item(&self, item: ItemRef<'_>) -> Option<EvalItem> {
-        match item.board_item() {
-            Some(parent) => Some(self.parent_of(parent.uuid).eval),
-            None => self.get_board_item(item),
-        }
-    }
-
-    fn query(&self, ty: ConstraintType, a: Option<&EvalItem>, b: Option<&EvalItem>, constraint: &mut Constraint) -> bool {
-        let host_type = match ty {
-            ConstraintType::Clearance => DrcConstraintType::Clearance,
-            ConstraintType::Width => DrcConstraintType::TrackWidth,
-            ConstraintType::DiffPairGap => DrcConstraintType::DiffPairGap,
-            ConstraintType::Length => DrcConstraintType::Length,
-            ConstraintType::DiffPairSkew => DrcConstraintType::Skew,
-            ConstraintType::MaxUncoupled => DrcConstraintType::MaxUncoupled,
-            ConstraintType::ViaDiameter => DrcConstraintType::ViaDiameter,
-            ConstraintType::ViaHole => DrcConstraintType::HoleSize,
-            ConstraintType::HoleClearance => DrcConstraintType::HoleClearance,
-            ConstraintType::EdgeClearance => DrcConstraintType::EdgeClearance,
-            ConstraintType::HoleToHole => DrcConstraintType::HoleToHole,
-            ConstraintType::PhysicalClearance => DrcConstraintType::PhysicalClearance,
-            ConstraintType::PhysicalHoleClearance => DrcConstraintType::PhysicalHoleClearance,
-        };
-
-        let Some(a) = a else { return false };
-
-        constraint.value = self.drc.eval_rules(host_type, a, b);
-        constraint.ty = ty;
-        constraint.is_time_domain = false;
-        true
-    }
-
-    fn query_max(&self, ty: ConstraintType, a: Option<&EvalItem>, b: Option<&EvalItem>, constraint: &mut Constraint, rv: &mut i32) {
-        if self.query(ty, a, b, constraint) && constraint.value.min() > *rv {
-            *rv = constraint.value.min();
-        }
+fn host_type(ty: ConstraintType) -> DrcConstraintType {
+    match ty {
+        ConstraintType::Clearance => DrcConstraintType::Clearance,
+        ConstraintType::Width => DrcConstraintType::TrackWidth,
+        ConstraintType::DiffPairGap => DrcConstraintType::DiffPairGap,
+        ConstraintType::Length => DrcConstraintType::Length,
+        ConstraintType::DiffPairSkew => DrcConstraintType::Skew,
+        ConstraintType::MaxUncoupled => DrcConstraintType::MaxUncoupled,
+        ConstraintType::ViaDiameter => DrcConstraintType::ViaDiameter,
+        ConstraintType::ViaHole => DrcConstraintType::HoleSize,
+        ConstraintType::HoleClearance => DrcConstraintType::HoleClearance,
+        ConstraintType::EdgeClearance => DrcConstraintType::EdgeClearance,
+        ConstraintType::HoleToHole => DrcConstraintType::HoleToHole,
+        ConstraintType::PhysicalClearance => DrcConstraintType::PhysicalClearance,
+        ConstraintType::PhysicalHoleClearance => DrcConstraintType::PhysicalHoleClearance,
     }
 }
 
-impl RuleResolver for PcbnewRuleResolver {
+/// `pickSmallerConstraint`: true when the best value cannot get more permissive.
+fn pick_smaller_constraint(best: &mut Option<DrcConstraint>, candidate: DrcConstraint) -> bool {
+    if candidate.is_null() {
+        return false;
+    }
+    match best {
+        None => *best = Some(candidate),
+        Some(current) => {
+            if candidate.value.has_min() && current.value.has_min() && candidate.value.min() < current.value.min() {
+                *current = candidate;
+            }
+        }
+    }
+    best.as_ref().is_some_and(|b| b.value.has_min() && b.value.min() <= 0)
+}
+
+fn segment_box(a: V2, b: V2) -> Box2I {
+    let mut bbox = Box2I::default();
+    bbox.set_origin(a);
+    bbox.set_end(b);
+    bbox.normalize();
+    bbox
+}
+
+impl<'b> PcbnewRuleResolver<'b> {
+    pub fn new(rules: &'b BoardRules, board: &'b Board) -> PcbnewRuleResolver<'b> {
+        let mut items = HashMap::new();
+        for item in all_items(board) {
+            items.entry(item.uuid(board)).or_insert(item);
+        }
+        PcbnewRuleResolver {
+            rules,
+            board,
+            items,
+            copper_count: board.copper_layer_count,
+            clearance_epsilon: rules.with(|expr| expr.drc_epsilon()),
+            has_user_physical_constraint: Cell::new(None),
+            clearance_cache: RefCell::default(),
+            temp_clearance_cache: RefCell::default(),
+            hull_cache: RefCell::default(),
+        }
+    }
+
+    pub fn rules(&self) -> &'b BoardRules {
+        self.rules
+    }
+
+    fn board_id(&self, parent: Option<BoardItemRef>) -> Option<BoardId> {
+        parent.and_then(|p| self.item_of(p.uuid))
+    }
+
+    /// The board item with `uuid`, the first in board order, as `BOARD::GetItemByIdCache` finds it.
+    pub fn item_of(&self, uuid: Kiid) -> Option<BoardId> {
+        self.items.get(&uuid).copied()
+    }
+
+    fn board_layer(&self, pns_layer: i32) -> PcbLayerId {
+        PcbLayerId(board_layer_from_pns(self.copper_count, pns_layer))
+    }
+
+    fn net_name_of(&self, net: NetHandle) -> String {
+        let code = net_code(net);
+        if net.is_null() || code < 0 {
+            return String::new();
+        }
+        self.board.nets.get(code as usize).cloned().unwrap_or_default()
+    }
+
+    fn find_net(&self, name: &str) -> NetHandle {
+        self.board.nets.iter().position(|n| n == name).map_or(NetHandle::NULL, |code| super::net_handle(code as i32))
+    }
+
+    fn is_copper(&self, item: Option<ItemRef<'_>>) -> bool {
+        let Some(item) = item else { return false };
+        match item.parent() {
+            None => true,
+            Some(parent) => self.board_id(Some(parent)).is_some_and(|id| is_on_copper_layer(self.board, id)),
+        }
+    }
+
+    fn is_edge(&self, item: Option<ItemRef<'_>>) -> bool {
+        let Some(id) = self.board_id(item.and_then(|i| i.board_item())) else { return false };
+        matches!(id.kicad_type(self.board), PCB_SHAPE_T | PCB_TEXTBOX_T | PCB_TABLECELL_T)
+            && matches!(id.layer(self.board), EDGE_CUTS | MARGIN)
+    }
+
+    fn hole_parent(&self, item: ItemRef<'_>) -> Option<BoardId> {
+        let parent = item.parent().or_else(|| item.parent_pad_via().and_then(|pv| pv.parent()));
+        self.board_id(parent)
+    }
+
+    /// `getBoardItem`: the dummy of the item's kind with the item's net and anchors.
+    fn get_board_item(item: ItemRef<'_>, layer: PcbLayerId, index: usize) -> Option<RuleItem> {
+        let kind = match item.kind() {
+            ARC_T => DummyKind::Arc,
+            VIA_T | HOLE_T => DummyKind::Via,
+            SEGMENT_T | LINE_T => DummyKind::Track,
+            _ => return None,
+        };
+        let end = (kind != DummyKind::Via).then(|| item.anchor(1));
+        let net = if item.net().is_null() { -1 } else { net_code(item.net()) };
+        Some(RuleItem::Dummy(DummyUpdate { kind, index, layer, net, start: item.anchor(0), end, width: None }))
+    }
+
+    fn evaluate_line_segments(
+        &self,
+        ty: DrcConstraintType,
+        line_item: ItemRef<'_>,
+        opposing: Option<RuleItem>,
+        line_is_first: bool,
+        index: usize,
+        layer: PcbLayerId,
+    ) -> Option<DrcConstraint> {
+        let line = line_item.as_line().expect("a multi-segment item is a line");
+        let chain = &line.line;
+        let net = if line_item.net().is_null() { -1 } else { net_code(line_item.net()) };
+        let mut best = None;
+        for i in 0..chain.segment_count() {
+            let dummy = RuleItem::Dummy(DummyUpdate {
+                kind: DummyKind::Track,
+                index,
+                layer,
+                net,
+                start: chain.cpoint(i),
+                end: Some(chain.cpoint(i + 1)),
+                width: Some(line.width()),
+            });
+            let constraint = if line_is_first {
+                self.rules.eval(ty, Some(dummy), opposing, layer)
+            } else {
+                self.rules.eval(ty, opposing, Some(dummy), layer)
+            };
+            if pick_smaller_constraint(&mut best, constraint) {
+                break;
+            }
+        }
+        best
+    }
+
+    fn evaluate_line_pairs(&self, ty: DrcConstraintType, a: ItemRef<'_>, b: ItemRef<'_>, layer: PcbLayerId) -> Option<DrcConstraint> {
+        let line_a = a.as_line().expect("a multi-segment item is a line");
+        let line_b = b.as_line().expect("a multi-segment item is a line");
+        let (chain_a, chain_b) = (&line_a.line, &line_b.line);
+        let proximity = line_a.width().max(line_b.width()) * 2;
+        let net = |item: ItemRef<'_>| if item.net().is_null() { -1 } else { net_code(item.net()) };
+        let mut best = None;
+        for i in 0..chain_a.segment_count() {
+            let (a1, a2) = (chain_a.cpoint(i), chain_a.cpoint(i + 1));
+            let mut box_a = segment_box(a1, a2);
+            box_a.inflate_by(proximity);
+            let dummy_a = DummyUpdate { kind: DummyKind::Track, index: 0, layer, net: net(a), start: a1, end: Some(a2), width: Some(line_a.width()) };
+            for j in 0..chain_b.segment_count() {
+                let (b1, b2) = (chain_b.cpoint(j), chain_b.cpoint(j + 1));
+                if !box_a.intersects(&segment_box(b1, b2)) {
+                    continue;
+                }
+                let dummy_b = DummyUpdate { kind: DummyKind::Track, index: 1, layer, net: net(b), start: b1, end: Some(b2), width: Some(line_b.width()) };
+                let constraint = self.rules.eval(ty, Some(RuleItem::Dummy(dummy_a)), Some(RuleItem::Dummy(dummy_b)), layer);
+                if pick_smaller_constraint(&mut best, constraint) {
+                    return best;
+                }
+            }
+        }
+        best
+    }
+}
+
+impl RuleResolver for PcbnewRuleResolver<'_> {
     fn clearance(&self, a: ItemRef<'_>, b: Option<ItemRef<'_>>, use_clearance_epsilon: bool) -> i32 {
+        let both_owned = b.is_some_and(|b| a.id.is_some() && b.id.is_some());
+        let owned_key = b.and_then(|b| Some((a.id?.min(b.id?), a.id?.max(b.id?), use_clearance_epsilon)));
+        let temp_key = b.filter(|_| !both_owned).map(|b| {
+            let (sa, sb) = (TempSide::of(a), TempSide::of(b));
+            if sb < sa { (sb, sa, use_clearance_epsilon) } else { (sa, sb, use_clearance_epsilon) }
+        });
+
+        if let Some(key) = owned_key.filter(|_| both_owned) {
+            if let Some(&rv) = self.clearance_cache.borrow().get(&key) {
+                return rv;
+            }
+        } else if let Some(key) = temp_key {
+            if let Some(&rv) = self.temp_clearance_cache.borrow().get(&key) {
+                return rv;
+            }
+        }
+
         let mut constraint = Constraint::default();
         let mut rv = 0;
 
@@ -140,36 +286,32 @@ impl RuleResolver for PcbnewRuleResolver {
         let same_net = b.is_some_and(|b| !a.net().is_null() && a.net() == b.net());
         let free_pad = b.is_some_and(|b| a.is_free_pad() || b.is_free_pad());
 
-        let ea = self.eval_item(a);
-        let eb = b.and_then(|b| self.eval_item(b));
-        let (ea, eb) = (ea.as_ref(), eb.as_ref());
+        let mut query_max = |ty: ConstraintType, layer: i32, rv: &mut i32| {
+            if self.query_constraint(ty, Some(a), b, layer, &mut constraint) && constraint.value.min() > *rv {
+                *rv = constraint.value.min();
+            }
+        };
 
-        let has_common_layer = layers.start() <= layers.end();
-
-        if has_common_layer {
+        for layer in layers.start()..=layers.end() {
             if self.is_drilled_hole(a) && b.is_some_and(|b| self.is_drilled_hole(b)) {
-                self.query_max(ConstraintType::HoleToHole, ea, eb, &mut constraint, &mut rv);
+                query_max(ConstraintType::HoleToHole, layer, &mut rv);
             } else if (is_hole(Some(a)) || is_hole(b)) && !same_net {
-                self.query_max(ConstraintType::HoleClearance, ea, eb, &mut constraint, &mut rv);
+                query_max(ConstraintType::HoleClearance, layer, &mut rv);
             }
 
             if self.is_copper(Some(a)) && (b.is_none() || self.is_copper(b)) && !same_net && !free_pad {
-                self.query_max(ConstraintType::Clearance, ea, eb, &mut constraint, &mut rv);
+                query_max(ConstraintType::Clearance, layer, &mut rv);
             }
 
-            if self.is_edge(Some(a))
-                || self.is_non_plated_slot(a)
-                || self.is_edge(b)
-                || b.is_some_and(|b| self.is_non_plated_slot(b))
-            {
-                self.query_max(ConstraintType::EdgeClearance, ea, eb, &mut constraint, &mut rv);
+            if self.is_edge(Some(a)) || self.is_non_plated_slot(a) || self.is_edge(b) || b.is_some_and(|b| self.is_non_plated_slot(b)) {
+                query_max(ConstraintType::EdgeClearance, layer, &mut rv);
             }
 
             if is_hole(Some(a)) || is_hole(b) {
-                self.query_max(ConstraintType::PhysicalHoleClearance, ea, eb, &mut constraint, &mut rv);
+                query_max(ConstraintType::PhysicalHoleClearance, layer, &mut rv);
             }
 
-            self.query_max(ConstraintType::PhysicalClearance, ea, eb, &mut constraint, &mut rv);
+            query_max(ConstraintType::PhysicalClearance, layer, &mut rv);
         }
 
         if (same_net || free_pad) && rv == 0 {
@@ -180,7 +322,20 @@ impl RuleResolver for PcbnewRuleResolver {
             rv = (rv - self.clearance_epsilon).max(0);
         }
 
+        if let Some(key) = owned_key.filter(|_| both_owned) {
+            self.clearance_cache.borrow_mut().insert(key, rv);
+        } else if let Some(key) = temp_key {
+            self.temp_clearance_cache.borrow_mut().insert(key, rv);
+        }
+
         rv
+    }
+
+    fn has_user_defined_physical_constraint(&self) -> bool {
+        if self.has_user_physical_constraint.get().is_none() {
+            self.has_user_physical_constraint.set(Some(self.rules.engine().has_user_defined_physical_constraint()));
+        }
+        self.has_user_physical_constraint.get().unwrap_or(false)
     }
 
     fn dp_coupled_net(&self, net: NetHandle) -> NetHandle {
@@ -228,24 +383,62 @@ impl RuleResolver for PcbnewRuleResolver {
         self.net_name_of(net)
     }
 
-    fn is_in_net_tie(&self, _a: ItemRef<'_>) -> bool {
-        false
+    fn is_in_net_tie(&self, a: ItemRef<'_>) -> bool {
+        self.board_id(a.board_item())
+            .and_then(BoardId::parent_footprint)
+            .is_some_and(|fp| !self.board.footprints[fp].net_tie_pad_groups.is_empty())
     }
 
-    fn is_net_tie_exclusion(&self, _item: ItemRef<'_>, _collision_pos: V2, _colliding_item: ItemRef<'_>) -> bool {
-        false
+    fn is_net_tie_exclusion(&self, item: ItemRef<'_>, collision_pos: V2, colliding_item: ItemRef<'_>) -> bool {
+        let colliding = self.board_id(colliding_item.board_item()).expect("a colliding net-tie item has a board item");
+        let colliding_fp = colliding.parent_footprint();
+        let item_fp = self.board_id(item.board_item()).and_then(BoardId::parent_footprint);
+
+        if let (Some(c), Some(i)) = (colliding_fp, item_fp) {
+            if c == i && !self.board.footprints[i].net_tie_pad_groups.is_empty() {
+                return true;
+            }
+        }
+
+        let layer = self.board_layer(item.layer());
+        self.rules.with(|expr| is_net_tie_exclusion(expr, net_code(item.net()), layer, collision_pos, colliding))
     }
 
     fn is_drilled_hole(&self, item: ItemRef<'_>) -> bool {
-        is_hole(Some(item)) && self.hole_parent(item).is_some_and(|p| p.eval.has_drilled_hole)
+        is_hole(Some(item)) && self.hole_parent(item).is_some_and(|p| has_drilled_hole(self.board, p))
     }
 
     fn is_non_plated_slot(&self, item: ItemRef<'_>) -> bool {
-        is_hole(Some(item)) && self.hole_parent(item).is_some_and(|p| p.non_plated_slot)
+        if !is_hole(Some(item)) {
+            return false;
+        }
+        let Some(parent) = self.hole_parent(item) else { return false };
+        if parent.kicad_type(self.board) != PCB_PAD_T {
+            return false;
+        }
+        let Some((_, pad)) = pad_of(self.board, parent) else { return false };
+        pad.attribute == PadAttrib::Npth && pad.padstack.drill.size.x != pad.padstack.drill.size.y
     }
 
-    fn is_keepout(&self, _obstacle: ItemRef<'_>, _item: ItemRef<'_>, _enforce: &mut bool) -> bool {
-        false
+    fn is_keepout(&self, obstacle: ItemRef<'_>, item: ItemRef<'_>, enforce: &mut bool) -> bool {
+        let Some(zone_id) = self.board_id(obstacle.parent()).filter(|id| id.kicad_type(self.board) == PCB_ZONE_T) else {
+            return false;
+        };
+        if !is_keepout_zone(self.board, zone_id) {
+            return false;
+        }
+        let zone = zone_of(self.board, zone_id).expect("a keepout is a zone");
+
+        let other = Self::get_board_item(item, self.board_layer(obstacle.layer()), 0);
+        *enforce = match other {
+            None => false,
+            Some(RuleItem::Dummy(dummy)) => match dummy.kind {
+                DummyKind::Track | DummyKind::Arc => zone.do_not_allow_tracks,
+                DummyKind::Via => zone.do_not_allow_vias,
+            },
+            Some(RuleItem::Board(_)) => unreachable!("getBoardItem returns a dummy"),
+        };
+        true
     }
 
     fn query_constraint(
@@ -253,15 +446,118 @@ impl RuleResolver for PcbnewRuleResolver {
         ty: ConstraintType,
         item_a: Option<ItemRef<'_>>,
         item_b: Option<ItemRef<'_>>,
-        _layer: i32,
+        layer: i32,
         constraint: &mut Constraint,
     ) -> bool {
-        let a = item_a.and_then(|a| self.eval_item(a));
-        let b = item_b.and_then(|b| self.eval_item(b));
-        self.query(ty, a.as_ref(), b.as_ref(), constraint)
+        let host = host_type(ty);
+        let mut parent_a = self.board_id(item_a.and_then(|a| a.board_item())).map(RuleItem::Board);
+        let mut parent_b = self.board_id(item_b.and_then(|b| b.board_item())).map(RuleItem::Board);
+        let board_layer = self.board_layer(layer);
+
+        let is_multi_segment_line = |item: Option<ItemRef<'_>>, parent: Option<RuleItem>| {
+            item.is_some_and(|i| parent.is_none() && i.kind() == LINE_T && i.as_line().is_some_and(|l| l.line.segment_count() > 1))
+        };
+
+        let (mut line_a_segments, mut line_b_segments) = (false, false);
+        if self.rules.engine().has_geometry_dependent_rules {
+            line_a_segments = is_multi_segment_line(item_a, parent_a);
+            line_b_segments = is_multi_segment_line(item_b, parent_b);
+        }
+
+        let lines_bbox_overlap = || {
+            if !line_a_segments || !line_b_segments {
+                return true;
+            }
+            let (a, b) = (item_a.and_then(|i| i.as_line()).unwrap(), item_b.and_then(|i| i.as_line()).unwrap());
+            let proximity = a.width().max(b.width()) * 2;
+            let mut bbox_a = a.line.bbox(0);
+            bbox_a.inflate_by(proximity);
+            bbox_a.intersects(&b.line.bbox(0))
+        };
+
+        let host_constraint = if (line_a_segments || line_b_segments) && lines_bbox_overlap() {
+            if let Some(a) = item_a.filter(|_| parent_a.is_none() && !line_a_segments) {
+                parent_a = Self::get_board_item(a, board_layer, 0);
+            }
+            if let Some(b) = item_b.filter(|_| parent_b.is_none() && !line_b_segments) {
+                parent_b = Self::get_board_item(b, board_layer, 1);
+            }
+
+            if line_a_segments && line_b_segments {
+                self.evaluate_line_pairs(host, item_a.unwrap(), item_b.unwrap(), board_layer)
+            } else if line_a_segments {
+                self.evaluate_line_segments(host, item_a.unwrap(), parent_b, true, 0, board_layer)
+            } else {
+                self.evaluate_line_segments(host, item_b.unwrap(), parent_a, false, 1, board_layer)
+            }
+        } else {
+            if let Some(a) = item_a.filter(|_| parent_a.is_none()) {
+                parent_a = Self::get_board_item(a, board_layer, 0);
+            }
+            if let Some(b) = item_b.filter(|_| parent_b.is_none()) {
+                parent_b = Self::get_board_item(b, board_layer, 1);
+            }
+            parent_a.map(|a| self.rules.eval(host, Some(a), parent_b, board_layer))
+        };
+
+        let Some(host_constraint) = host_constraint.filter(|c| !c.is_null()) else { return false };
+        let engine = self.rules.engine();
+
+        if host_constraint.severity(engine) == Severity::Ignore {
+            let rule = &engine.rules[host_constraint.parent_rule.expect("a severity comes from a rule")];
+            if !rule.is_implicit() || rule.implicit_source != DrcImplicitSource::TuningProfile {
+                constraint.value.set_min(-1);
+                constraint.rule_name = host_constraint.name(engine);
+                constraint.ty = ty;
+                return true;
+            }
+        }
+
+        constraint.value = host_constraint.value;
+        constraint.rule_name = host_constraint.name(engine);
+        constraint.ty = ty;
+        constraint.is_time_domain = host_constraint.options >> ConstraintOption::TimeDomain as u8 & 1 == 1;
+        true
+    }
+
+    fn clear_cache_for_items(&self, items: &[ItemId]) {
+        if items.is_empty() {
+            return;
+        }
+        self.clearance_cache.borrow_mut().retain(|(a, b, _), _| !items.contains(a) && !items.contains(b));
+        self.hull_cache.borrow_mut().retain(|(item, ..), _| !items.contains(item));
+    }
+
+    fn clear_caches(&self) {
+        self.clearance_cache.borrow_mut().clear();
+        self.temp_clearance_cache.borrow_mut().clear();
+        self.hull_cache.borrow_mut().clear();
+        self.has_user_physical_constraint.set(None);
+    }
+
+    fn clear_temporary_caches(&self) {
+        self.temp_clearance_cache.borrow_mut().clear();
     }
 
     fn clearance_epsilon(&self) -> i32 {
         self.clearance_epsilon
+    }
+
+    fn hull_cache(
+        &self,
+        item: ItemRef<'_>,
+        clearance: i32,
+        walkaround_thickness: i32,
+        layer: i32,
+        iface: Option<&dyn RouterIface>,
+    ) -> ShapeLineChain {
+        let Some(id) = item.id else { return item.hull(clearance, walkaround_thickness, layer, iface) };
+        let key = (id, clearance, walkaround_thickness, layer);
+        if let Some(hull) = self.hull_cache.borrow().get(&key) {
+            return hull.clone();
+        }
+        let hull = item.hull(clearance, walkaround_thickness, layer, iface);
+        self.hull_cache.borrow_mut().insert(key, hull.clone());
+        hull
     }
 }

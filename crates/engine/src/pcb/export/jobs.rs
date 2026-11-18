@@ -9,8 +9,10 @@ use crate::jobs::{
     ExportPcbStats, Job, OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
-use crate::pcb::connectivity::build_connectivity;
+use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
+use crate::pcb::drc::job::refill_warning;
 use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
 use crate::project::project_file::ProjectFile;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
@@ -49,6 +51,14 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
+}
+
+/// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, which ends with `BuildConnectivity`.
+pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Reporter) -> ConnectivityData {
+    if !fill_board_zones(board, path).refill_converged {
+        reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    }
+    build_connectivity(board)
 }
 
 /// `getBoard`.
@@ -256,11 +266,10 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportOdb` with `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles`. The zones are not refilled before the export:
-/// no zone filler is ported.
+/// `JobExportOdb` with `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles`.
 fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let connectivity = build_connectivity(&mut board);
+    let mut connectivity = build_connectivity(&mut board);
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = match job.compression_mode {
@@ -270,6 +279,9 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
         };
     }
     let out_path = full_output_path(&base);
+    if job.check_zones_before_export {
+        connectivity = fill_all_zones(&mut board, &board_file.path, reporter);
+    }
     let single_file = job.compression_mode != OdbCompression::None;
     if !ensure_path_exists(&out_path, single_file) {
         reporter.report(format!("Cannot create output directory '{}'.", out_path.to_string_lossy()), Severity::Error);

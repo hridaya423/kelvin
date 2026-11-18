@@ -15,6 +15,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{PadShape, PadstackMode};
+use crate::pcb::plot::brditems_textbox::textbox_text_to_poly_set;
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
 use crate::pcb::text::{EdaText, Text};
@@ -247,7 +248,16 @@ impl Odb<'_> {
 
     /// `add_text` for a `PCB_TEXTBOX`, whose text always takes the multiline branch.
     fn add_textbox_text(&self, features: &mut FeaturesManager, textbox: &TextBox, shown: String) {
-        if !textbox.text.visible || shown.is_empty() || textbox.knockout {
+        if !textbox.text.visible || shown.is_empty() {
+            return;
+        }
+        if textbox.knockout {
+            let mut poly_set = textbox_text_to_poly_set(self.board, textbox, &shown, self.board.design.max_error);
+            poly_set.fracture(true);
+            for ii in 0..poly_set.outline_count() {
+                features.add_contour(&poly_set, ii, FillType::FilledShape);
+                features.add_attribute_to_last(Attr::String(shown.clone()));
+            }
             return;
         }
         let rotation = textbox.text.angle;
@@ -312,8 +322,7 @@ impl Odb<'_> {
         }
     }
 
-    /// The drawing cases of `InitFeatureList`. A knockout text box adds no text, and barcodes add nothing: their
-    /// geometry is not ported.
+    /// The drawing cases of `InitFeatureList`.
     fn add_drawing(&self, features: &mut FeaturesManager, layer: PcbLayerId, footprint: Option<&Footprint>, drawing: &Drawing) {
         match drawing {
             Drawing::Shape(shape) => features.add_shape(self.board, &shape.base, layer),
@@ -353,7 +362,15 @@ impl Odb<'_> {
                     }
                 }
             }
-            Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Barcode(_) => {}
+            Drawing::Barcode(barcode) => {
+                let mut poly_set = ShapePolySet::new();
+                barcode.transform_shape_to_polygon(self.board, footprint, &mut poly_set, layer, 0, self.board.design.max_error, ErrorLoc::Inside);
+                poly_set.fracture(true);
+                for ii in 0..poly_set.outline_count() {
+                    features.add_contour(&poly_set, ii, FillType::FilledShape);
+                }
+            }
+            Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
     }
 }

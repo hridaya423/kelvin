@@ -13,13 +13,11 @@ use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
-use crate::pcb::drc::job::refill_warning;
-use crate::pcb::export::jobs::{absolute, ensure_path_exists, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::footprint_bbox::BoardVisibility;
-use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
@@ -75,10 +73,7 @@ impl LoadedBoard {
 
     /// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, which ends with `BuildConnectivity`.
     fn fill_all_zones(&mut self, reporter: &mut Reporter) {
-        if !fill_board_zones(&mut self.board, &self.file.path).refill_converged {
-            reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
-        }
-        self.connectivity = build_connectivity(&mut self.board);
+        self.connectivity = fill_all_zones(&mut self.board, &self.file.path, reporter);
     }
 
     /// `loadOverrideDrawingSheet`.

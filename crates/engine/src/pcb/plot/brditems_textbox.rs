@@ -48,7 +48,7 @@ fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
 
 /// `PCB_TEXTBOX::TransformTextToPolySet` with no clearance and `ERROR_INSIDE`, for a text box or a table cell with its
 /// shown text.
-pub(super) fn textbox_text_to_poly_set(board: &Board, textbox: &TextBox, shown: &str, max_error: i32) -> ShapePolySet {
+pub(crate) fn textbox_text_to_poly_set(board: &Board, textbox: &TextBox, shown: &str, max_error: i32) -> ShapePolySet {
     let text_shape = text_to_poly_set(&textbox_text(board, textbox), shown, textbox.text.angle, 0, max_error, ErrorLoc::Inside);
     if !textbox.knockout {
         return text_shape;

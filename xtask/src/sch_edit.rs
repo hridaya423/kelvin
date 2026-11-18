@@ -184,7 +184,7 @@ fn run_build() -> Result<bool, String> {
         println!("  {annotation}");
     }
 
-    let port = sch::netlist::export_file(&root, SchNetlistFormat::KicadSexpr)?;
+    let port = sch::netlist::export_file(&root, SchNetlistFormat::KicadSexpr, &[])?;
     fs::write(dir.join("build.kelvin.net"), &port).map_err(|error| error.to_string())?;
     run_kicad(&dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "build.kicad.net", &root_arg], "netlist.log")?;
     let kicad = fs::read_to_string(dir.join("build.kicad.net")).map_err(|error| error.to_string())?.replace("\r\n", "\n");
@@ -799,7 +799,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
         match tie_order(&ours, &theirs) {
             Some(class) => tie = Some(format!("netlist ({TIE}: {class}): {difference}")),
             None => {
-                let saved = sch::netlist::export_file(Path::new(&root), SchNetlistFormat::KicadSexpr)?;
+                let saved = sch::netlist::export_file(Path::new(&root), SchNetlistFormat::KicadSexpr, &[])?;
                 if normalize(&saved, dir) != ours {
                     return Ok(Some(format!("netlist: {difference}")));
                 }

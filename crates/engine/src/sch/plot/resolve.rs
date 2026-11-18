@@ -227,7 +227,7 @@ impl PlotContext<'_> {
             "FILEPATH" => self.project.root_file.to_string_lossy().into_owned(),
             "PROJECTNAME" => self.project.name.clone(),
             "VARIANTNAME" | "VARIANT" => self.variant().to_string(),
-            "VARIANT_DESC" => String::new(),
+            "VARIANT_DESC" => self.schematic.variants.get_variant_description(self.variant()).to_string(),
             _ => {
                 if title_block_var(&self.screen().title_block, token, self.project) {
                     return true;

@@ -37,6 +37,7 @@ pub mod symbol;
 pub mod text;
 pub mod transform;
 pub mod tree;
+pub mod variants;
 pub mod wires;
 mod write;
 

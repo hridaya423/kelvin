@@ -24,7 +24,7 @@ const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
 /// Kelvin's text for a netlist format, or for `sch export python-bom` without one.
 fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
     match format {
-        Some(format) => sch::netlist::export_file(root, format),
+        Some(format) => sch::netlist::export_file(root, format, &[]),
         None => sch::netlist::export_python_bom(root),
     }
 }

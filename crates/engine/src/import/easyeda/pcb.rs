@@ -98,7 +98,7 @@ fn set_layer_name(board: &mut Board, layer: PcbLayerId, name: &str) {
 }
 
 /// `BOARD::Move`.
-fn move_board(board: &mut Board, delta: V2) {
+pub(crate) fn move_board(board: &mut Board, delta: V2) {
     use crate::core::pcb_item::{move_drawing, move_footprint, move_item, move_zone, BoardItem};
     for footprint in &mut board.footprints {
         move_footprint(footprint, delta);

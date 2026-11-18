@@ -87,7 +87,7 @@ fn compute_constraint(pair: &ZoneOverlapPair, board: &Board, outlines: &[ShapePo
     if net_code_a == net_code_b {
         return by_area(pair, outlines, 0);
     }
-    let (mut count_a, mut count_b) = (0, 0);
+    let (mut count_a, mut count_b) = (0i32, 0i32);
     let mut count_if_in_overlap = |pos: V2, net_code: i32| {
         if intersection.contains(pos, -1, 0, false) {
             if net_code == net_code_a {

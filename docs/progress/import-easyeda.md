@@ -67,6 +67,10 @@ The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_
 - The `pcb import` job of the `kelvin` binary: its `AUTO` format walks every importer, so it waits until the importer streams are on `dev-next`.
 - Net classes from `DRCRULE`: `LoadBoard` sets the default net class, which lives in the project file; `kicad-cli pcb import` writes only the board. Not ported until a project write needs it.
 
+## Lane base (2026-11-18)
+
+The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). Of the last stream commit `bab1734` ("WIP", never built), the two visibility changes (`set_footprint_orientation`, `move_board`) are kept. The EasyEDA Pro draft `import/easyedapro/` (2,195 lines) stays out of `import/mod.rs`: slice 2 builds it. The board plugin row loads through `pcb::load_board_for_job`, which writes the parser's load messages to the shared `WxLog`.
+
 ## Decisions
 
 - The schematic importers have no `kicad-cli` route (`sch upgrade` loads KiCad and legacy files only). Their gate is listed with slice 1.

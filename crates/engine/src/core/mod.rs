@@ -298,12 +298,14 @@ impl Engine {
             let project = Project::open(&project_file).map_err(OpenError::Project)?;
             let json = std::fs::read_to_string(&project_file).map_err(|error| OpenError::Io { path: project_file.clone(), error })?;
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
-            let files: Vec<(PathBuf, Kiid)> =
-                sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
-            let schematic = match (files.first(), extension.as_str()) {
+            let root = match sheets.is_empty() {
+                true => Some(project_file.with_extension("kicad_sch")).filter(|file| file.is_file()),
+                false => sheets.iter().map(|sheet| dir.join(&sheet.file_name)).find(|file| file.is_file()),
+            };
+            let schematic = match (root, extension.as_str()) {
                 (None, _) => None,
-                (Some((root, _)), "kicad_sch") => Some(load_fixed(root).map_err(OpenError::Schematic)?),
-                (Some((root, _)), _) => load_fixed(root).map_err(|error| load_errors.push(error.to_string())).ok(),
+                (Some(root), "kicad_sch") => Some(load_fixed(&root).map_err(OpenError::Schematic)?),
+                (Some(root), _) => load_fixed(&root).map_err(|error| load_errors.push(error.to_string())).ok(),
             };
             let board = match project.board_file.clone().map(load_board) {
                 Some(Ok(board)) => Some(board),

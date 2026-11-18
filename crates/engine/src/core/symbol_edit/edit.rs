@@ -17,7 +17,7 @@ use super::super::sch_create::point_iu;
 use super::super::CommandError;
 use super::{Edit, LIBRARY, SYMBOL, item_index, items};
 
-const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "Draw items of the symbol, as lib_symbol.items lists them.").default("[]");
+const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "Draw items of the symbol, as lib_symbol.items lists them.");
 const FIELDS: ArgDef = ArgDef::new("fields", ArgKind::Json, "Field names of the symbol, such as [\"Reference\"].").default("[]");
 
 pub(in crate::core) const LIB_ITEM_MOVE: CommandDef = CommandDef {
@@ -127,7 +127,7 @@ pub(in crate::core) const LIB_PIN_PUSH: CommandDef = CommandDef {
 /// The draw items and fields that `ids` and `fields` name, as indexes, each once.
 fn selection(symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>), CommandError> {
     let mut items = Vec::new();
-    for &id in args.ids("ids") {
+    for &id in args.opt_ids("ids").unwrap_or_default() {
         let index = item_index(symbol, id, "ids")?;
         if !items.contains(&index) {
             items.push(index);

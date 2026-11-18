@@ -66,6 +66,12 @@ fn random_call(engine: &Engine, document: &str, rng: &mut Rng) -> Option<Call> {
         picked
     };
     let direction = |rng: &mut Rng| ["left_right", "top_bottom"][rng.below(2)];
+    let with_center = |rng: &mut Rng, mut args: Value| {
+        if args["ids"].as_array().is_some_and(|ids| ids.len() > 1) {
+            args["center"] = json!([offset(rng), offset(rng)]);
+        }
+        args
+    };
     let kind = rng.below(10);
     if (kind > 0 && children.is_empty()) || ((kind == 1 || kind >= 7) && pads.is_empty()) {
         return None;
@@ -79,10 +85,17 @@ fn random_call(engine: &Engine, document: &str, rng: &mut Rng) -> Option<Call> {
         2 => call("footprint_item.move", json!({ "ids": some(rng, &children), "dx": offset(rng), "dy": offset(rng) })),
         3 => {
             let angle = [90.0, -90.0, 45.0, 30.0][rng.below(4)];
-            call("footprint_item.rotate", json!({ "ids": some(rng, &children), "angle": angle }))
+            let args = json!({ "ids": some(rng, &children), "angle": angle });
+            call("footprint_item.rotate", with_center(rng, args))
         }
-        4 => call("footprint_item.flip", json!({ "ids": some(rng, &children), "direction": direction(rng) })),
-        5 => call("footprint_item.mirror", json!({ "ids": some(rng, &children), "flip": direction(rng) })),
+        4 => {
+            let args = json!({ "ids": some(rng, &children), "direction": direction(rng) });
+            call("footprint_item.flip", with_center(rng, args))
+        }
+        5 => {
+            let args = json!({ "ids": some(rng, &children), "flip": direction(rng) });
+            call("footprint_item.mirror", with_center(rng, args))
+        }
         6 => call("footprint_item.duplicate", json!({ "ids": some(rng, &children), "dx": offset(rng), "increment": rng.below(2) == 1 })),
         7 => call("footprint_item.delete", json!({ "ids": some(rng, &pads) })),
         8 => call("footprint.push_pad_settings", json!({ "id": pads[rng.below(pads.len())], "same_shape": rng.below(2) == 1 })),

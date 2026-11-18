@@ -53,6 +53,7 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        variants: Default::default(),
     };
     schematic.refresh_hierarchy();
     let mut context = SheetContext::new(&schematic, 0, &[]);

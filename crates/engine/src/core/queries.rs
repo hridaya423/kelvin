@@ -406,6 +406,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
                     DocId::Board => "board",
                     DocId::DrawingSheet => "drawing_sheet",
                     DocId::Screen(_) => "schematic",
+                    DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
                 },
                 "items": design.item_count(doc),
                 "counts": counts,

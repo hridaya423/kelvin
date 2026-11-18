@@ -293,7 +293,9 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             modified: BTreeSet::new(),
+            project_modified: false,
             load_errors: Vec::new(),
+            libraries: OnceLock::new(),
         }
     }
 
@@ -546,7 +548,17 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
     let mut design = Design::new(dir, None, None);
     design.drawing_sheet = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
-    Ok(Engine { design, project: None, undo: Vec::new(), redo: Vec::new(), revision: 0, modified: BTreeSet::new(), load_errors: Vec::new() })
+    Ok(Engine {
+        design,
+        project: None,
+        undo: Vec::new(),
+        redo: Vec::new(),
+        revision: 0,
+        modified: BTreeSet::new(),
+        project_modified: false,
+        load_errors: Vec::new(),
+        libraries: OnceLock::new(),
+    })
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

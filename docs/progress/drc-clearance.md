@@ -33,16 +33,18 @@ Counts over the 301 oracle JSONs in `D:/kelvin/oracle/drc/` (violations, boards)
 
 ## State
 
-| Provider | File | State |
+Gate of 2026-11-18 on the checks lane, head `2db36af4`: `drc-compare` (release, all 66 ported types) **301 boards equal, 0 different**, 6 without an oracle, 0 errors; 24,029 markers on each side. Rules that the gate applies: 371 unconnected-item markers paired as co-located ties, 12 threaded types at their error limit compared by count, 2 markers paired with another stored kicad-cli run (`D:/kelvin/oracle/drc-runs`, see drc-misc.md). Output: `D:/kelvin/tmp/drc-gate-2db36af4.txt`.
+
+| Provider | File | Types (ours = KiCad) |
 | --- | --- | --- |
-| copper_clearance | `copper_clearance.rs` | written, built; gate pending |
-| physical_clearance | `physical_clearance.rs` | written, built; gate pending |
-| edge_clearance | `edge_clearance.rs` | written, built; gate pending |
-| hole_to_hole | `hole_to_hole.rs` | written, built; gate pending |
-| courtyard_clearance | `courtyard_clearance.rs` | written, built; gate pending |
-| silk_clearance | `silk_clearance.rs` | written, built; gate pending |
-| solder_mask | `solder_mask.rs` | written, built; gate pending |
-| zone_connections | `zone_connections.rs` | written, built; gate pending |
+| copper_clearance | `copper_clearance.rs` | clearance 4282, hole_clearance 917 (with physical_clearance), shorting_items 399, tracks_crossing 0, zones_intersect 40 |
+| physical_clearance | `physical_clearance.rs` | in clearance and hole_clearance above |
+| edge_clearance | `edge_clearance.rs` | copper_edge_clearance 265, silk_edge_clearance 629 |
+| hole_to_hole | `hole_to_hole.rs` | hole_to_hole 202, holes_co_located 218 |
+| courtyard_clearance | `courtyard_clearance.rs` | courtyards_overlap 188, malformed_courtyard 23, missing_courtyard 0, npth_inside_courtyard 7, pth_inside_courtyard 88 |
+| silk_clearance | `silk_clearance.rs` | silk_overlap 1431, silk_over_copper 835 (with solder_mask) |
+| solder_mask | `solder_mask.rs` | solder_mask_bridge 703 |
+| zone_connections | `zone_connections.rs` | starved_thermal 64 |
 
 Gate command (release; one run lasts about 30 minutes):
 
@@ -83,7 +85,7 @@ Fixes that these tests found:
 
 ## Decisions
 
-- Outline-font glyphs: KiCad adds each glyph's triangles to the text's compound shape; the port adds the glyph polygon (outline and holes), which covers the same area.
+- Outline-font glyphs: the text's compound shape holds a `SHAPE_SIMPLE` per triangle of each glyph, as `GetEffectiveTextShape( true )` does. The DRC R-tree indexes each subshape, so the triangles shape the tree and its visit order: with a polygon per glyph, `demos/tiny_tapeout` (two multi-line FreeMono texts on F.Silkscreen) filled the silk overlap limit of 199 with two other markers. A glyph that the font draws again reuses its first triangulation in KiCad (`GLYPH_DATA::m_TriangulationData`); the port triangulates each copy. The glyphs of a stored render cache are triangulated one by one on both sides.
 - Teardrop-to-teardrop pairs: KiCad tests a pair once by heap address order; the port uses the order of `m_DRCCopperZones`. No oracle marker names two teardrops.
 - Marker paths (`reportTwoPointGeometry`, `reportTwoShapeGeometry`, `reportTwoItemGeometry`) are not written to the report; the port reports at the marker position and does not compute the shapes for the path.
 - Solder mask: KiCad assigns an aperture its first net from thread order; the port visits the items in board order. The deferred report pass lists every item of the aperture, so the reported set depends little on that order.

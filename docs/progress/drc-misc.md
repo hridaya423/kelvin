@@ -31,16 +31,18 @@ Brief: `docs/briefs/drc.md`, part 3.
 
 ## State
 
-| Provider | State |
-| --- | --- |
-| schematic_parity | written (`drc/schematic_parity.rs`, `pcb/netlist_reader.rs`); gate pending |
-| library_parity | written (`drc/library_parity.rs`); `FootprintNeedsUpdate` not ported (the oracle has no `lib_footprint_mismatch`: its private copies hold no library folders); gate pending |
-| connection_width | written (`drc/connection_width.rs`); gate pending |
-| misc | written (`drc/misc.rs`, `drc/misc_outline.rs`, outline error reports in `pcb/board_outline.rs`); drawing-sheet text variables not ported; gate pending |
-| creepage | written (`drc/creepage.rs`, `drc/creepage_graph.rs`, `drc/creepage_shapes.rs`); gate pending |
-| matched_length | written (`drc/matched_length.rs`); time-domain constraints and the `DRC_LENGTH_REPORT` / `FROM_TO_CACHE` names are not ported (no marker reads them); gate pending |
-| diff_pair_coupling | written (`drc/diff_pair_coupling.rs`); gate pending |
-| sliver_checker | written (`drc/sliver_checker.rs`); textbox, table, dimension and barcode copper is not ported; gate pending |
+Gate of 2026-11-18 on the checks lane, head `2db36af4`: `drc-compare` (release, all 66 ported types) **301 boards equal, 0 different**, 6 without an oracle, 0 errors; 24,029 markers on each side (the rules it applies are listed in drc-clearance.md). Output: `D:/kelvin/tmp/drc-gate-2db36af4.txt`.
+
+| Provider | Files | Types (ours = KiCad) | Not ported |
+| --- | --- | --- | --- |
+| schematic_parity | `drc/schematic_parity.rs`, `pcb/netlist_reader.rs` | missing_footprint 261, footprint_symbol_mismatch 247, footprint_symbol_field_mismatch 125, extra_footprint 83, net_conflict 49, duplicate_footprints 1, footprint_filters_mismatch 0 | |
+| library_parity | `drc/library_parity.rs` | lib_footprint_issues 3714, lib_footprint_mismatch 0 | `FootprintNeedsUpdate`: the oracle has no `lib_footprint_mismatch`, its private copies hold no library folders |
+| connection_width | `drc/connection_width.rs` | connection_width 214 | |
+| misc | `drc/misc.rs`, `drc/misc_outline.rs`, `pcb/board_outline.rs` | invalid_outline 90, unresolved_variable 10, assertion_failure 3, generic_error 3, generic_warning 2, missing_tuning_profile 1 | |
+| creepage | `drc/creepage.rs`, `drc/creepage_graph.rs`, `drc/creepage_shapes.rs` | creepage 81 | the groove code (`m_EnableCreepageSlot` is off) |
+| matched_length | `drc/matched_length.rs` | length_out_of_range 34, skew_out_of_range 10, too_many_vias 0 | time-domain constraints, the `DRC_LENGTH_REPORT` names (no marker reads them) |
+| diff_pair_coupling | `drc/diff_pair_coupling.rs` | diff_pair_gap_out_of_range 37, diff_pair_uncoupled_length_too_long 6 | |
+| sliver_checker | `drc/sliver_checker.rs` | copper_sliver 7 | textbox, table and dimension copper |
 
 ## KiCad tests ported (checks lane, round 1)
 
@@ -71,12 +73,13 @@ Not ported yet: `test_drc_lengths.cpp` `ViaElectricalSpan`, `test_drc_length_ite
 - Creepage, `RemoveDuplicatedShapes`: KiCad sorts with `compareShapes`, which compares positions by length only, so equivalent shapes can end up apart and stay. The port sorts by length, then by position, so every duplicate goes.
 - Creepage markers name an NPTH-hole edge (a `PCB_SHAPE` that the provider builds and that the board does not hold) with no item; KiCad names the temporary shape. No oracle marker names one.
 - The length, skew, via count and uncoupled diff pair markers name the first items of a `std::set<BOARD_CONNECTED_ITEM*>`, so their order is the order of heap addresses. A second kicad-cli run on a private copy of `demos/vme-wren` (2026-11-18, `D:/kelvin/tmp/wrenrun-run2.json`) named different items in four of the six uncoupled diff pair markers; the length markers kept their items. The gate compares these four types by item count (`POINTER_ORDERED_ITEMS` in `xtask/src/drc.rs`).
+- The from-to path of a `fromTo()` rule follows heap addresses: `uniquePathBetweenNodes` walks `CN_ITEM::ConnectedItems()`, which `CN_ITEM::Connect` keeps sorted by `CN_ITEM*`, and keeps the second path it finds. The port sorts by creation order. Three kicad-cli runs on a private copy of `demos/vme-wren` (2026-11-18) gave `length_DDR_CMD_IC13_To_IC5` (net `/DDR4-PS.WEN`) 16.2388, 16.2388 and 16.2074 mm (the port: 16.2074), and a second net 17.5883, 17.5883 and 17.6196 mm (the port: 17.5883). Reversing the port's order changed three length markers, so creation order is the nearer model. The gate keeps the other runs under `D:/kelvin/oracle/drc-runs/<board path>/` and pairs an extra marker of ours that another run holds with a missing marker of the same type that another run lacks (`pair_run_variance` in `xtask/src/drc.rs`); `issue24078` uses the same store.
 - `fromTo()` reads `FROM_TO_CACHE`, which the matched length and diff pair coupling providers rebuild at the start of their run (`ExprBoard::rebuild_from_to_cache`). Before a rebuild `IsOnFromToPath` is false, as in KiCad.
 - Drawing sheet text variables: the DRC job loads the project's board drawing sheet as `LoadBoard` does (the default sheet when the file is missing), and `testTextVars` builds its items with `FOR_ERC_DRC`, page 1 of 1 and KiCad's dummy file, sheet and layer names.
 - The parity netlist comes from `readSchematicFromFile`, which makes the root file the one top-level sheet: the other top-level sheets of a project stay out (`qa/data/eeschema/issue23403`: KiCad reports C1 once). The load fix-ups are still those of `LoadSchematic`; `readSchematicFromFile` skips `UpdateSheetInstanceData`, `CheckForMissingSymbolInstances` and the page number repair, and no oracle board shows a difference from them.
 - The DRC job gives the board its project, as `LoadBoard` does (`BOARD::SetProject`), and copies the project's text variables into the board properties, as `resolveJobOutputPath` does (`BOARD::SynchronizeProperties`). Before, a DRC run resolved no project variable: the drawing sheet comments of `qa/data/pcbnew/issue14549` (`${ProjectNumber}` and three more) gave 4 extra `unresolved_variable` markers.
 - A project without a `.kicad_pro` reads the text variables of its legacy `.pro` file, as `JSON_SETTINGS::LoadFromFile` and `PROJECT_FILE::MigrateFromLegacy` do (`ProjectFile::migrate_from_legacy`): the `[text_variables]` entries `1`, `2`, ... up to the first missing one, each `name:value`. The other groups of a legacy file are not migrated; no oracle board needs them. `qa/data/pcbnew/issue4257` defines `stuff` there, and KiCad resolves `${stuff}` in the value of U1.
-- `TestBoardOutlinesGraphicItems` chains the open Edge.Cuts shapes from a `std::set<PCB_SHAPE*>`, so a crossing marker names the chain's shape with the lowest heap address, and the gap in its message follows that shape. Three kicad-cli runs on a private copy of `qa/data/pcbnew/issue24078` (2026-11-18, `D:/kelvin/tmp/outline24078`) named each of the three curves of the slot once: `4f2a43e9` with "(gap 1.4000 mm)" (the port's answer, file order), `78b64bdc` and `95a055db` without a gap. The gate compares a self-intersecting `invalid_outline` marker that names an open shape without its gap and by item count (`OPEN_EDGE_SHAPES` in `xtask/src/drc.rs`).
+- `TestBoardOutlinesGraphicItems` chains the open Edge.Cuts shapes from a `std::set<PCB_SHAPE*>`, so a crossing marker names the chain's shape with the lowest heap address, and the gap in its message follows that shape. Three kicad-cli runs on a private copy of `qa/data/pcbnew/issue24078` (2026-11-18, `D:/kelvin/tmp/outline24078`) named each of the three curves of the slot once: `4f2a43e9` with "(gap 1.4000 mm)" (the port's answer, file order), `78b64bdc` and `95a055db` without a gap. The three runs are stored in `D:/kelvin/oracle/drc-runs/qa/data/pcbnew/issue24078/issue24078/`, and the gate pairs the port's marker with the oracle's through them (`pair_run_variance`).
 - `LENGTH_DELAY_CALCULATION::GetLengthCalculationItem` is the router's port (`router::pns_kicad_iface::length_calculation_item`), now a free function that the router method and `matched_length` both call. `BoardState.length_calculation` is `BOARD::GetLengthCalculation`.
 
 ## Kept KiCad behaviour

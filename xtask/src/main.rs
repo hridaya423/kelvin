@@ -40,6 +40,7 @@ mod pcb_edit;
 mod pns;
 mod model3d;
 mod sim;
+mod symbol_edit;
 mod rule_editor;
 mod text_vars;
 mod zones;
@@ -82,6 +83,7 @@ fn main() -> ExitCode {
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
         ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
+        ["symbol-edit"] => symbol_edit::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),

@@ -87,11 +87,11 @@ Click frames on jetson (`--trace`, frame CPU of the frame that takes the click),
 
 ## Gates
 
-Not run yet.
+- Move gate (`D:/kelvin/shell/gate_move.py`), 2026-11-18: PASS. The app moves RV1 of `pic_programmer` by (16,215,000, 6,245,000) nm with M and saves; `item.move` with the same offset through `kelvin mcp` leaves every document byte-identical. The `.kicad_prl` is not compared: the app writes its view state on save, as KiCad's `SaveProjectLocalSettings` does, and the CLI has none.
+- Gate 4, judged by eye: `D:/kelvin/snaps/app-tools/state-*.png` (select one, Shift add, Ctrl toggle, window box, box result, crossing box, clarify menu, clarify pick, filter, measure, measure done, move preview, move done, undo, drag move, sheet select, sheet move, sheet box, sheet long press). A long press with two or more items selected opens no menu and selects nothing on release, as `onDisambiguationExpire` and the `IsRunning` test of the click do.
+- Tests: kelvin-app 36 passed, kelvin-render 2 passed.
 
 ## Remaining in slice 1
 
 1. The click frame on jetson: 12.7 to 27.7 ms against 8.33 ms (see Measurements for the parts).
-2. Tests: kelvin-app, kelvin-render, kelvin-engine, kelvin-cli.
-3. Strips per interaction on both canvases; judge by eye.
-4. Slice report on the merged `dev-next` head.
+2. Slices 2 to 4 wait for the board, schematic and router commands on `dev-next`.

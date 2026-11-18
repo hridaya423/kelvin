@@ -30,7 +30,7 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 
 ## Lane base results
 
-- Tests on `e873db59` + the ERC marker commit: TBD.
+- Tests after the `dev-next` merge: 1,258 passed, 1 failed (the setup no-change gate, fixed). On `4ef9af15`: 1,259 passed, 1 failed (the menu bar check test, fixed in the same commit). App and render tests on the app-tools head: 36 and 2 passed.
 - Snapshots of every scene of the merged shell (before the `dev-next` merge, judged by eye, no merge fault): 72 files in `D:/kelvin/snaps/shell-base/`. Pre-existing notes: the setup dialog's scrim hides the board; under a flipped board the tools' scene coordinates are mirrored, which app-tools checks for the move tool.
 
 ## Next three steps

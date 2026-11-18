@@ -9,7 +9,8 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 ## State
 
 - Round: 1.
-- Scope in work: pcb-edit (the 2,000-sequence oracle of slice 1, then slice 2). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
+- Scope in work: pcb-edit slice 2 (point editing, graphic expansion, two panics fixed); its 2,000-sequence oracle runs on head `c17bfe6`. router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
+- Written while the oracle holds the one process slot, committed and not yet built: zones (knockouts of text boxes, tables, targets, barcodes, their DRC bounding boxes; `zone.auto_assign_priorities` with six KiCad QA tests) and sync (`kelvin pcb update`, `xtask sync-compare` no-op part).
 
 ## Step 0
 
@@ -30,9 +31,9 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. pcb-edit: release build of the merged head, then `xtask pcb-edit-oracle 1 2000` (about 80 minutes); record the numbers in `docs/progress/pcb-edit.md`.
-2. pcb-edit slice 2 while the oracle runs: the open rows of `docs/parity.md` with stream `pcb-edit`, in the order of "What remains" in `docs/progress/pcb-edit.md`.
-3. zones: teardrops in `zones-compare` (the 11 boards).
+1. When the oracle ends: record its numbers in `docs/progress/pcb-edit.md`; build the tests and fix the unbuilt zones and sync code; run the tests.
+2. `git merge dev-next`, the tests again, then report pcb-edit slice 2.
+3. Release build; `xtask zones-compare` (teardrops and knockouts) and `xtask sync-compare`; record and report the zones and sync slices.
 
 ## Last report
 

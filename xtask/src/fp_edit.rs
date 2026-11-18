@@ -71,9 +71,15 @@ fn random_call(engine: &Engine, document: &str, rng: &mut Rng) -> Option<Call> {
     }
     Some(match kind {
         0 => call("footprint.place_pad", json!({ "document": document, "at": [offset(rng), offset(rng)] })),
-        1 => call("footprint.renumber_pads", json!({ "ids": some(rng, &pads), "start": 1 + rng.below(3), "prefix": ["", "A"][rng.below(2)] })),
+        1 => {
+            let prefix = ["", "A"][rng.below(2)];
+            call("footprint.renumber_pads", json!({ "ids": some(rng, &pads), "start": 1 + rng.below(3), "prefix": prefix }))
+        }
         2 => call("footprint_item.move", json!({ "ids": some(rng, &children), "dx": offset(rng), "dy": offset(rng) })),
-        3 => call("footprint_item.rotate", json!({ "ids": some(rng, &children), "angle": [90.0, -90.0, 45.0, 30.0][rng.below(4)] })),
+        3 => {
+            let angle = [90.0, -90.0, 45.0, 30.0][rng.below(4)];
+            call("footprint_item.rotate", json!({ "ids": some(rng, &children), "angle": angle }))
+        }
         4 => call("footprint_item.flip", json!({ "ids": some(rng, &children), "direction": direction(rng) })),
         5 => call("footprint_item.mirror", json!({ "ids": some(rng, &children), "flip": direction(rng) })),
         6 => call("footprint_item.duplicate", json!({ "ids": some(rng, &children), "dx": offset(rng), "increment": rng.below(2) == 1 })),

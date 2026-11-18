@@ -50,6 +50,10 @@ Gate command (release; one run lasts about 30 minutes):
 KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARGET_DIR=C:/kelvin-build/target-drc-clearance cargo run -j 4 --release -q -p xtask -- drc-compare --types <types>
 ```
 
+## Step 0 of the checks lane (2026-11-18)
+
+The branch ended with the commit "WIP: uncommitted work at the stop of 2026-11-17". It held `drc/tests_clearance.rs` (9 ports of KiCad tests for the providers of this part: copper graphics, physical clearance not inflated by conditional rules, arc-arc edge clearance, issue23469, issue24355, starved thermal, solder mask bridging, NPTH mask bridge, multi netclasses), `pub(super)` on the helpers of `drc/tests.rs`, and the state rows above. Kept as written: it built, and the 9 tests pass on the lane base.
+
 ## Remaining
 
 - `malformed_courtyard`: needs the error handler of `ConvertOutlineToPolygon` (`board_outline.rs`, another stream's file). Malformed courtyards are skipped and not reported.
@@ -61,10 +65,9 @@ KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_
 
 ## Shared code touched
 
-- `pcb/text_polygons.rs`: `effective_text_shape` (`EDA_TEXT::GetEffectiveTextShape`), `text_to_poly_set` (`PCB_TEXT::TransformTextToPolySet`), `text_effective_shape` (`PCB_TEXT::GetEffectiveShape`).
-- `pcb/text_polygons.rs`: `text_to_poly_set` takes the clearance and the error location.
+- `pcb/text_polygons.rs`: `effective_text_shape` (`EDA_TEXT::GetEffectiveTextShape`) and `text_effective_shape` (`PCB_TEXT::GetEffectiveShape`). `PCB_TEXT::TransformTextToPolySet` is the zones stream's `text_to_poly_set` (it writes into a buffer and takes the knockout flag); this stream's own copy was dropped in the lane merge of 2026-11-18, and the solder mask provider calls the shared one.
 - `pcb/drc/item_props.rs`: `has_hole`.
-- `properties/acc_pcb.rs`: the getter of ZONE's `Layer` property (`ZONE::GetLayer`: the layer of a one-layer zone, else `UNDEFINED_LAYER`). It was missing, so `A.Layer`/`B.Layer` of a zone was undefined in rule conditions, and the jetson rule `(A.Layer == B.Layer)` never matched (357 missing clearance markers). The setter (`ZONE::SetLayer`) is not ported: it needs `Zone::set_layer_set`, which is private.
+- `properties/acc_board.rs`: the zone arm of the shared `Layer` getter follows `ZONE::GetLayer` (the layer of a one-layer zone, else `UNDEFINED_LAYER`). Without it, the jetson rule `(A.Layer == B.Layer)` never matched (357 missing clearance markers). On `dev` the zone `Layer` accessor had come from the board item one with `first_layer()` and a setter; the lane merge kept that accessor and its setter and corrected the getter.
 - `pcb/drc/cache.rs`: `DrcCaches::zone_bbox`, the zone boxes computed once (`BOARD::m_ZoneBBoxCache`).
 - `xtask/src/drc.rs`: a type that KiCad reports from its thread pool (copper clearance, solder mask, zone connections) and that both reports hold at its error limit is compared by count: KiCad's thread order chose which markers fill the limit. The summary line counts these types. `qa/data/pcbnew/vme-wren` is such a board (499 clearance, 199 hole clearance).
 - `xtask/src/drc.rs`: a report that is not JSON is an error line, not a panic; each process writes its own report file (`report-<pid>.json`). The drc-misc stream's gate and this one wrote the same `report.json` before.

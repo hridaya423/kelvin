@@ -6,7 +6,7 @@ Stream `properties-2`, branch `t3/port-properties-2`. Brief: `docs/briefs/proper
 
 Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 26 after slice 1, 8 after slice 2.
 
-@@GATES@@
+Gate numbers of slice 2: not recorded on the branch (the placeholder stayed). The checks lane runs `properties-check` and the sweep in its first properties-2 round and writes them here.
 
 ## Slice 2: what changed
 

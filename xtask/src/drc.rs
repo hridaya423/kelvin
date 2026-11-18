@@ -301,6 +301,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let (a, b) = (ours_by_type.get(ty).copied().unwrap_or(0), theirs_by_type.get(ty).copied().unwrap_or(0));
         println!("{ty:<40} {a:>8} {b:>8}");
     }
+    let listing: String =
+        different.iter().flat_map(|board| board.differences.iter().map(move |line| format!("{} {line}\n", board.shown))).collect();
+    let listing_path = out_dir.join(format!("differences-{}.txt", std::process::id()));
+    fs::write(&listing_path, listing).expect("write the differences file");
+    println!("differences: {}", listing_path.display());
     for board in &different {
         println!("DIFF {} ({} differences)", board.shown, board.differences.len());
         for line in board.differences.iter().take(3) {

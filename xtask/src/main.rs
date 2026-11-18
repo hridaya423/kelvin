@@ -24,6 +24,7 @@ mod fp_assign;
 mod plot;
 mod plot_order;
 mod netlist;
+mod parity;
 mod variants;
 mod sch;
 mod sch_edit;
@@ -88,6 +89,7 @@ fn main() -> ExitCode {
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
+        ["parity", date] => parity::report(date),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),

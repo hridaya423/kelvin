@@ -56,4 +56,4 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 
 ## Last report
 
-"lane base", 2026-11-18, head `6c7b9adb`. The `3d-model` slice 3 report follows this file's commit.
+"3d-model slice 3", 2026-11-18, head `17ac44e7`. Before it: "lane base", head `6c7b9adb`.

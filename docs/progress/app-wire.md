@@ -16,12 +16,13 @@ Slice 2 (the orchestrator's messages of 19:10 and 19:43): DRC in the checks pane
 | --- | --- |
 | DRC in the checks panel | built (`0426197`): "Design Rules Checker" (`pcbnew.DRCTool.runDRC`) runs `kicad-cli pcb drc`'s steps on the board in memory (`DrcBoard::new`, a split of `DrcBoard::load` in `engine/pcb/drc/job.rs`), with its options (no parity, no "report all track errors"); the rows come from the engine's JSON report: violations, then unconnected items, errors first; a row travels to the board and frames its items. Checked by eye (`s2-feather-drc-1x.png`, `s2-drc-1x.png`): the feather gives 185 errors, which are KiCad's 183 `drill_out_of_range` and 2 `annular_width` (the oracle `D:/kelvin/oracle/drc/demos/royalblue54L_feather`); `pic_programmer` gives none, where KiCad gives 46 `lib_footprint_issues` warnings. The rest of KiCad's report comes from providers that `engine/pcb/drc/registry.rs` lists with `run: None` on this branch (copper and physical clearance, courtyards, edge clearance, hole to hole, library parity): `drc-engine` stream |
 | Markers on the board | built (`0426197`): `PCB_PAINTER::draw( PCB_MARKER* )`: `MarkerShapeCorners` filled on `LAYER_DRC_ERROR` or `LAYER_DRC_WARNING`, stroked on `LAYER_MARKER_SHADOWS`, scale `SCALING_FACTOR / sqrt( zoom )`, drawn again at each repaint zoom step (`shell/pcb.rs`); unconnected items have no marker, as in KiCad. Checked by eye on the feather (`s2-feather-drc-crop.png`, 5x): the tip is on the via and the body goes right and down, as `MARKER_BASE::ShapeToPolygon` places it |
+| Markers on the schematic | built in the lane (`4abd6939`, `c087d892`, `3a249493`): `SCH_PAINTER::draw( SCH_MARKER* )`: the marker shape at the fixed scale 0.15 mm, filled on `LAYER_ERC_ERR` or `LAYER_ERC_WARN` (`Sheets::mark`, called by `State::rebuild_sheet`). A marker shows on every sheet of its screen, or only on its own sheet when it is sheet-specific (`SCH_MARKER::ViewGetLayers`), at the marker's position. KiCad's JSON report lists a marker under the sheet of its main item, or under the root when the item has none, so the report's sheet is not the marker's sheet: `erc::report::report_sheets` gives the report's marker order, and the shell pairs each report row with its engine marker. A selection does not dim the markers of either canvas (`Emphasis::Keep`). Checked by eye: `complex_hierarchy-checks-sheet.png` (before the fix, 25 markers on the root, 19 of them from the sub-sheets; after it, the root's 6), `complex_hierarchy-erc-travel.png` (R201, R202, C202 on `ampli_ht_vertical`, tip on the symbol anchor), `pic_programmer-erc-travel.png` (R1 and R2, bright while the selection dims the rest) |
 | Schematic contrast at fit | fixed (`c099bb0`, `crates/render`): see Decisions, "Lines thinner than a pixel" |
 | Hidden footprint fields | not a fault: see Decisions, "F.Fab text at fit" |
 | Toast over the violation detail | fixed by flex layout (`d8ce678`): see Decisions, "The right column". Checked by eye: `strip-s2-erc.png` (the last frame has the list, the U1 detail, and the toast below it, with a gap), `s2-feather-selection-1x.png` (the whole inspector above the checks panel) |
 | Inspector cuts its last row | `ui-inspector` owns it |
 | Attach end to end | `53082d6`: a headless run listens when `KELVIN_ATTACH_PORT` is set; the check is `D:/kelvin/app-wire/attach_live.py` (the app headless with a key script, `kelvin mcp --attach` on the port, `item_move` on R1 that the scripted mod+Enter accepts). Passed on a private copy of `pic_programmer` (`D:/kelvin/oracle/app-wire/attach/`): the agent saw R1 at (78740000, 43180000), proposed `item_move` dx 2540000, the call returned revision 1 with the symbol in `diff.modified` when the script accepted, and R1 was at (81280000, 43180000). `strip-attach-live.png` and `strip-attach-live-accept.png` (the frame at 12 s: the agent pill "Probe item move", the "Proposal accepted" toast "Move items, by Probe", the history entry, R1 moved off its wire ends). The proposal waited less than one strip interval (3 s), so no frame shows the ghost; `strip-proposal` shows it |
-| Frame time | see Measurements, "Frame time" |
+| Frame time | measured on the lane head: frame CPU p50 3.63 ms, p95 5.51 ms at scale 1, under the 8.33 ms target; see Measurements, "Frame time" |
 | Open times | profiled, not fixed in slice 2: see Measurements, "Where the board scene time goes"; slice 3 |
 
 ## Plan and state
@@ -97,6 +98,10 @@ For slice 3 (`crates/render`, `pcb-scene` and `canvas` streams): KiCad triangula
 `cargo test -p kelvin-engine -p kelvin-render -p kelvin-cli -j 4` on `655697f` (log `D:/kelvin/app-wire/test.log`): 740 passed, 0 failed, 0 ignored. `kelvin-engine` 722 (lib 701, `font_expand_text_vars` 12, `font_kicad_tests` 6, `font_oracle` 3 in 323 s), `kelvin-cli` 16 (lib 14, main 1, `tests/mcp.rs` 1), `kelvin-render` 2.
 
 ### Frame time
+
+Lane `shell`, 2026-11-18, release build of `3a249493`, `scripts/bench.json` on `jetson-agx-thor-baseboard` (a private copy), 1,100 frames at 120 fps, 1440x900 at scale 1, `WGPU_ADAPTER_NAME=NVIDIA` (RTX 4070 Ti), every panel open (log `D:/kelvin/shell/bench-scale1.log`): frame CPU p50 3.63 ms, p95 5.51 ms; at-rest forced p50 3.53 ms, p95 4.80 ms; animating frames p50 3.79 ms, p95 120.5 ms (the frames that take the click's point hit, 369 ms, and the ERC result); 392 layout nodes. Scene GPU p50 1.78 ms, p95 7.61 ms; UI and composite GPU p50 0.43 ms, p95 1.89 ms. The open: engine 2,743 ms, board scene 4,235 ms, connectivity 1,250 ms, first full frame 8,836 ms. The point hit of the selection tool is the app-tools scope's.
+
+Earlier run:
 
 Not measured to the gate yet. A first headless run of `scripts/bench.json` on jetson (click, ERC from the palette, pans and 40 wheel steps, 1,100 frames at 120 fps, `--scale 0.5`, commit `2191f75` before the virtual checks list) gave frame CPU p50 24.7 ms and p95 34.5 ms with 18,392 layout nodes: the checks panel built a row for every one of jetson's ERC violations each frame. The list is now virtual (`392b40e`). The same run gave scene GPU p50 11.5 ms and p95 20.6 ms at half scale: every visible layer of the 99 has a full-window coverage slice and draws all its primitives and fill triangles (`kelvin_render::Renderer::render_layers`), which is render work for the `canvas` and `pcb-scene` streams. The run at scale 1 after the fix was stopped by the change of plan; it is slice 2.
 
@@ -295,20 +300,14 @@ The rows with nearest or assigned stream `shell` (52 in `14-unassigned.md`, 23 i
 
 ## Remains
 
-Slice 2, in the orchestrator's order: DRC in the checks panel with markers on the canvas (the DRC engine reaches `dev` after this merge); the live attach check with a window; then the rest of the brief's gate:
+Slice 2 is done in lane `shell` (2026-11-18): DRC and ERC results reach the shell with markers on both canvases; the four faults of slice 1 are fixed or answered (hidden footprint fields: not a fault; the toast over the violation detail: fixed; the inspector's cut last row: fixed by ui-inspector; the schematic contrast at fit: fixed); the frame time is under the target; the functions and types that a checks panel uses are in "Directory map for UI streams", row "Checks panel". `ui-checks` (lane `checks`) owns `shell/checks.rs` from now on.
 
-- The frame-time bench on jetson at scale 1 with every panel open, against 8.33 ms (`D:/kelvin/app-wire/scripts/bench.json`); the scene GPU time on jetson is render work, see Measurements.
+Slice 3, each item with its reason:
+
 - The comparison with `kicad-cli pcb export svg` on ten boards (`D:/kelvin/app-wire/svgcompare.py`, written, not run): pic_programmer, video, vme-wren, jetson, CM5_MINIMA_3, ecc83-pp, interf_u, kit-dev-coldfire-xilinx_5213, StickHub, RoyalBlue54L-Feather. `cargo xtask pcb-scene-compare` (pcb-scene stream) already compares the geometry layer by layer.
 - The ratsnest on `demos/multichannel/multichannel_mixer-unrouted` by eye; the routed demo boards have none.
-- The gate snaps of jetson, vme-wren, pic_programmer and video in three palettes at four zooms (`gate.sh`), taken before the last three builds; re-take them.
-- `--tree` of the default scene and `cargo test -p kelvin-app -j 4`.
-
-Open items, each with its reason:
-
-- The toast can still cover the violation detail when a tall inspector sits above the checks panel (`strip-erc.png`, last frames). The split of the right column (`checks::floor`, `inspector::view`) reads the heights of the last layout; a travel's commit is the last one, so the view does not run again with the new detail height. Slice 2 computes the split from row counts.
-- The inspector's scroll can cut its last row against the read-only note (`feather-selection-1x.png`): its height is not a whole number of rows.
-
+- The gate snaps of jetson, vme-wren, pic_programmer and video in three palettes at four zooms (`gate.sh`).
 - A proposal that changes only board items shows the card but no ghost: the ghost draws on the sheet canvas only (`Engine::preview_batch_with` gives the proposed design; the board needs a second `BoardScene` built from it, which costs seconds on a large board).
-- No net hover: `Scene::hit_test` is linear over all primitives; net highlight on a key replaces it (Decisions). A hover needs a spatial index in `kelvin-render`.
-- Connectivity takes 6.0 s on jetson and 23.9 s on vme-wren in `ConnectivityData::build` (engine, `connectivity` stream; the zone fills cost most of it).
+- No net hover: net highlight on a key replaces it (Decisions). The app-tools grid index (`crates/render/src/hit.rs`) makes a hover test possible; the selection tool's point hit still takes 369 ms on jetson (see Frame time), so a hover waits for that measurement to come down.
+- The open: connectivity (engine, `connectivity` stream) and the board scene build (`pcb-scene` stream, zone triangulation) set the first full frame on large boards; see Measurements.
 - A window opened with a named scene other than `default` opens the project in `init`, so connectivity has no waker there and applies on the next event.

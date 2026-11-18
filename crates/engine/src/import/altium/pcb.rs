@@ -233,15 +233,7 @@ pub fn shape_line_chain_from_altium_vertices(vertices: &[AltiumVertice]) -> Shap
     line
 }
 
-/// A kimath chain as the board file holds it.
-pub fn file_chain(chain: &ShapeLineChain) -> LineChain {
-    LineChain {
-        points: chain.cpoints().to_vec(),
-        shapes: chain.cshapes().to_vec(),
-        arcs: chain.carcs().iter().map(|arc| ShapeArc::new(arc.p0(), arc.arc_mid(), arc.p1())).collect(),
-        closed: chain.is_closed(),
-    }
-}
+pub use crate::import::common::chain::line_chain as file_chain;
 
 /// A kimath polygon set as the board file holds it.
 pub fn file_poly_set(set: &ShapePolySet) -> PolySet {

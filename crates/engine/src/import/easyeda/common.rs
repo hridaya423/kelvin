@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 the helpers the EasyEDA importers call: UnescapeHTML of common/string_utils.cpp,
 // FOOTPRINT::IsOnLayer and FOOTPRINT::GetLayerBoundingBox of pcbnew/footprint.cpp, PCB_TEXT::GetBoundingBox of
-// pcbnew/pcb_text.cpp, EDA_SHAPE::SetPolyShape of include/eda_shape.h, and the render cache that
-// PCB_IO_KICAD_SEXPR::formatRenderCache builds through EDA_TEXT::GetRenderCache and CALLBACK_GAL.
+// pcbnew/pcb_text.cpp and EDA_SHAPE::SetPolyShape of include/eda_shape.h.
 
 use regex::Regex;
 
@@ -23,15 +22,7 @@ use crate::pcb::text_polygons::{attributes, knockout_text_margin};
 use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::ANGLE_0;
 
-/// A kimath chain as the board model holds it, with its arcs.
-pub fn line_chain(chain: &ShapeLineChain) -> LineChain {
-    LineChain {
-        points: chain.cpoints().to_vec(),
-        shapes: chain.cshapes().to_vec(),
-        arcs: chain.carcs().iter().map(|arc| ShapeArc::new(arc.p0(), arc.arc_mid(), arc.p1())).collect(),
-        closed: chain.is_closed(),
-    }
-}
+pub use crate::import::common::chain::line_chain;
 
 /// A kimath polygon set as the board model holds it.
 pub fn poly_set(set: &ShapePolySet) -> PolySet {
@@ -139,52 +130,4 @@ pub fn footprint_layer_bbox(board: &Board, footprint: &Footprint, layers: Lset, 
         bbox.merge(&zone_bbox(zone));
     }
     bbox
-}
-
-/// `formatRenderCache`: the glyphs of an outline-font text at its draw position and rotation.
-fn render_cache(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Option<RenderCache> {
-    if !text.base.is_outline_font() {
-        return None;
-    }
-    let base = &text.base;
-    let shown = shown_text(board, footprint, text, 0);
-    let angle = text.draw_rotation(footprint.map(|fp| fp.frame()).as_ref());
-    let font = get_font(&base.font_name, base.bold, base.italic, &[]);
-    let glyphs = font.get_lines_as_glyphs(&shown, base.pos, &attributes(base, angle), &Metrics::DEFAULT);
-    let mut cache = Vec::new();
-    for glyph in glyphs {
-        let Glyph::Outline(outline) = glyph else { continue };
-        let mut set = ShapePolySet::new();
-        for polygon in &outline.polygons {
-            let index = set.add_outline(&ShapeLineChain::from_points(&polygon.outline, true));
-            for hole in &polygon.holes {
-                set.add_hole(&ShapeLineChain::from_points(hole, true), index);
-            }
-        }
-        if set.has_holes() {
-            set.fracture(true);
-        }
-        cache.push((0..set.outline_count()).map(|index| vec![line_chain(set.coutline(index))]).collect());
-    }
-    Some(RenderCache { text: shown, angle, glyphs: cache })
-}
-
-/// The render caches that saving the board writes for its outline-font texts.
-pub fn build_render_caches(board: &mut Board) {
-    let full = board.clone();
-    for (target, footprint) in board.footprints.iter_mut().zip(&full.footprints) {
-        for field in &mut target.fields {
-            field.text.base.render_cache = render_cache(&full, Some(footprint), &field.text);
-        }
-        for drawing in &mut target.drawings {
-            if let Drawing::Text(text) = drawing {
-                text.base.render_cache = render_cache(&full, Some(footprint), text);
-            }
-        }
-    }
-    for drawing in &mut board.drawings {
-        if let Drawing::Text(text) = drawing {
-            text.base.render_cache = render_cache(&full, None, text);
-        }
-    }
 }

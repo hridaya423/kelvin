@@ -2,21 +2,13 @@
 
 use std::path::Path;
 
-use crate::font::glyph::Glyph;
-use crate::font::{get_font, Metrics};
-use crate::geom::shape_poly_set::ShapePolySet;
-use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::import::common::render_cache::{fill_footprint_render_caches, fill_render_caches};
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::item::Drawing;
-use crate::pcb::text::{RenderCache, Text};
-use crate::pcb::text_polygons::{attributes, draw_rotation};
-use crate::pcb::text_vars::shown_text;
 
 use super::archive::{IoError, Log, Result, Severity};
 use super::pcb_loader::{default_layer_mapping_callback, CadstarPcbArchiveLoader};
-use super::pcb_loader_draw::model_chain;
 use super::pcb_parser::CadstarPcbArchive;
 
 pub const FORMAT_NAME: &str = "CADSTAR PCB Archive";
@@ -76,69 +68,7 @@ pub fn load_library(path: &Path) -> Result<Vec<Footprint>> {
     footprints.dedup_by(|a, b| a.fpid.item == b.fpid.item);
     let board = std::mem::take(&mut loader.board);
     for footprint in &mut footprints {
-        fill_footprint_caches(&board, footprint);
+        fill_footprint_render_caches(&board, footprint);
     }
     Ok(footprints)
-}
-
-/// `EDA_TEXT::GetRenderCache` as `formatRenderCache` draws it: each outline of a glyph, the glyphs with holes
-/// fractured first.
-fn render_cache(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Option<RenderCache> {
-    if !text.base.is_outline_font() {
-        return None;
-    }
-    let shown = shown_text(board, footprint, text, 0);
-    let rotation = draw_rotation(&text.base, footprint.is_some());
-    let font = get_font(&text.base.font_name, text.base.bold, text.base.italic, &[]);
-    let mut glyphs = Vec::new();
-    for glyph in font.get_lines_as_glyphs(&shown, text.base.pos, &attributes(&text.base, rotation), &Metrics::DEFAULT) {
-        let Glyph::Outline(outline) = glyph else { continue };
-        let mut poly = ShapePolySet::new();
-        for polygon in &outline.polygons {
-            poly.add_outline(&ShapeLineChain::from_points(&polygon.outline, true));
-            for hole in &polygon.holes {
-                poly.add_hole(&ShapeLineChain::from_points(hole, true), -1);
-            }
-        }
-        if poly.has_holes() {
-            poly.fracture(true);
-        }
-        glyphs.push((0..poly.outline_count()).map(|i| vec![model_chain(poly.coutline(i))]).collect());
-    }
-    Some(RenderCache { text: shown, angle: rotation, glyphs })
-}
-
-fn fill_footprint_caches(board: &Board, footprint: &mut Footprint) {
-    for index in 0..footprint.fields.len() {
-        let cache = render_cache(board, Some(footprint), &footprint.fields[index].text);
-        footprint.fields[index].text.base.render_cache = cache;
-    }
-    for index in 0..footprint.drawings.len() {
-        if let Drawing::Text(text) = &footprint.drawings[index] {
-            let cache = render_cache(board, Some(footprint), text);
-            if let Drawing::Text(text) = &mut footprint.drawings[index] {
-                text.base.render_cache = cache;
-            }
-        }
-    }
-}
-
-fn fill_render_caches(board: &mut Board) {
-    for index in 0..board.drawings.len() {
-        let cache = match &board.drawings[index] {
-            Drawing::Text(text) => render_cache(board, None, text),
-            Drawing::Dimension(dimension) => render_cache(board, None, &dimension.text),
-            _ => continue,
-        };
-        match &mut board.drawings[index] {
-            Drawing::Text(text) => text.base.render_cache = cache,
-            Drawing::Dimension(dimension) => dimension.text.base.render_cache = cache,
-            _ => {}
-        }
-    }
-    let mut footprints = std::mem::take(&mut board.footprints);
-    for footprint in &mut footprints {
-        fill_footprint_caches(board, footprint);
-    }
-    board.footprints = footprints;
 }

@@ -17,7 +17,7 @@ use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::units::{mils_to_iu, mm_to_iu};
 
 use super::base::{at, wx_atoi, wx_split};
-use super::common::build_render_caches;
+use crate::import::common::render_cache::fill_render_caches;
 use super::pcb_parser::{layer_to_ki, PcbParser};
 use super::structs::{DocType, Document};
 use super::{zip, IoError};
@@ -179,6 +179,6 @@ pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let offset = V2::new(ki_round(offset.x), ki_round(offset.y));
     move_board(&mut board, offset);
     board.design.aux_origin = offset;
-    build_render_caches(&mut board);
+    fill_render_caches(&mut board);
     Ok(board)
 }

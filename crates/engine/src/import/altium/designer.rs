@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::export::Reporter;
@@ -49,7 +50,9 @@ pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumE
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
     let result = pcb.parse(&mut file, &mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
-    result.map(|()| board)
+    result?;
+    fill_render_caches(&mut board);
+    Ok(board)
 }
 
 /// `IO_UTILS::fileHasBinaryHeader` with `IO_UTILS::COMPOUND_FILE_HEADER`.

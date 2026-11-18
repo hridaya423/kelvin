@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::import::easyeda::common::build_render_caches;
+use crate::import::common::render_cache::fill_render_caches;
 use crate::import::easyeda::IoError;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
@@ -166,7 +166,7 @@ pub fn load_board(path: &Path, load_info: &mut Vec<String>) -> Result<Board, Loa
     let result = load_into(&mut board, path, &mut fonts);
     load_info.append(&mut fonts.load_info);
     result?;
-    build_render_caches(&mut board);
+    fill_render_caches(&mut board);
     Ok(board)
 }
 

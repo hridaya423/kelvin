@@ -207,7 +207,7 @@ pub fn field_shown_text(board: &Board, footprint: &Footprint, field: &Field, dep
 }
 
 /// `EDA_SHAPE::GetCornersInSequence` of a text box.
-fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
+pub(crate) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
     let angle = angle.normalized();
     let points: Vec<V2> = match shape.shape {
         ShapeType::Poly => poly_set_vertices(&shape.poly).collect(),

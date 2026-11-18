@@ -299,13 +299,16 @@ fn repository(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         return Ok(json!({ "repository": false, "directory": engine.design().dir.to_string_lossy() }));
     };
     let user = repo.user_config();
+    let remote = repo.remote_name();
+    let remote_url = repo.git().try_run(&["remote", "get-url", &repo.remote_name_or_default()]).map(|url| url.trim().to_string()).unwrap_or_default();
     Ok(json!({
         "repository": true,
         "workdir": repo.workdir().to_string_lossy().replace('\\', "/"),
         "project_prefix": repo.prefix(),
         "branch": repo.current_branch_name(),
         "upstream": repo.upstream_shorthand(),
-        "remote": repo.remote_name(),
+        "remote": remote,
+        "remote_url": remote_url,
         "has_remote": repo.has_push_and_pull_remote(),
         "has_changes": repo.has_changed_files(),
         "has_local_commits": repo.has_local_commits(),

@@ -127,7 +127,6 @@ pub(super) struct Updater<'a> {
     pub(super) rows: Vec<ReportRow>,
     pub(super) warning_count: i32,
     pub(super) error_count: i32,
-    new_footprints_count: i32,
     text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults,
 }
 
@@ -176,7 +175,6 @@ impl<'a> Updater<'a> {
             rows: Vec::new(),
             warning_count: 0,
             error_count: 0,
-            new_footprints_count: 0,
             text_style,
         }
     }
@@ -281,7 +279,6 @@ impl<'a> Updater<'a> {
             self.report(ReportRow::new(Severity::Action, "add_footprint", message).item(uuid).change("", id.format()));
             Some(Fp::Added(self.added.len() - 1))
         };
-        self.new_footprints_count += 1;
         added
     }
 
@@ -338,7 +335,6 @@ impl<'a> Updater<'a> {
         let row = ReportRow::new(Severity::Action, "change_footprint", String::new()).on(existing).change(old_id.clone(), new_id.clone());
         if self.dry_run {
             self.report(ReportRow { message: format!("Change {reference} footprint from '{old_id}' to '{new_id}'."), ..row });
-            self.new_footprints_count += 1;
             return None;
         }
         fix_up_pads_for_board(&mut new, &self.board);
@@ -346,7 +342,6 @@ impl<'a> Updater<'a> {
         let exchanged = exchange_footprint(&self.board, existing, new);
         self.exchanged.push((index, exchanged));
         self.report(ReportRow { message: format!("Changed {reference} footprint from '{old_id}' to '{new_id}'."), ..row });
-        self.new_footprints_count += 1;
         Some(Fp::Exchanged(self.exchanged.len() - 1))
     }
 
@@ -698,9 +693,5 @@ impl<'a> Updater<'a> {
         self.rows.push(ReportRow::new(Severity::Action, "blank", String::new()));
         let message = format!("Total warnings: {}, errors: {}.", self.warning_count, self.error_count);
         self.rows.push(ReportRow::new(Severity::Info, "totals", message));
-    }
-
-    pub(super) fn new_footprints_count(&self) -> i32 {
-        self.new_footprints_count
     }
 }

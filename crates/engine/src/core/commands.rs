@@ -121,6 +121,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_cvpcb::SYMBOL_ASSIGN_FOOTPRINTS,
     sch_cvpcb::SYMBOL_AUTO_ASSIGN_FOOTPRINTS,
     sch_cvpcb::SYMBOL_IMPORT_FOOTPRINT_ASSIGNMENTS,
+    sch_cvpcb::SYMBOL_CONVERT_LEGACY_FOOTPRINTS,
     CommandDef {
         name: "item.set",
         title: "Set property",

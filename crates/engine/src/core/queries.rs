@@ -100,6 +100,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
+    sch_cvpcb::FOOTPRINT_LEGACY,
     QueryDef {
         name: "library.list",
         title: "List libraries",

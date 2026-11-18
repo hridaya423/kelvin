@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::layers::layer_name;
@@ -12,6 +12,7 @@ use kelvin_engine::properties::single::Surroundings;
 use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::{KiidPath, unescape_string};
+use kelvin_engine::sch::field::FieldParent;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
@@ -151,12 +152,58 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
+    let fields = field_rows(items);
+    if !fields.is_empty() && !group_order.contains(&FIELDS) {
+        group_order.push(FIELDS);
+    }
+    shown.extend(fields.into_iter().map(|row| (FIELDS, row)));
     group_order
         .into_iter()
         .filter_map(|group| {
             let props: Vec<Property> = shown.iter().filter(|(g, _)| *g == group).map(|(_, p)| p.clone()).collect();
             let title = if group.is_empty() { BASIC_PROPERTIES } else { group };
             (!props.is_empty()).then(|| PropertyGroup { title: title.into(), props })
+        })
+        .collect()
+}
+
+const FIELDS: &str = "Fields";
+
+/// The name and text of each field of a footprint, symbol or sheet, as the panels' field properties read them; none for
+/// another item. A symbol's or sheet's private fields stay out, as `SCH_PROPERTIES_PANEL::rebuildProperties` leaves them.
+fn fields_of(item: &ItemRef) -> Option<Vec<(String, String)>> {
+    let schematic = |fields: &[kelvin_engine::sch::field::Field], parent| fields.iter().filter(|f| !f.private).map(|f| (f.canonical_name(parent), f.text.text.clone())).collect();
+    Some(match item {
+        ItemRef::Footprint(footprint) => footprint.fields.iter().map(|f| (f.name(), f.text.base.text.clone())).collect(),
+        ItemRef::SchSymbol(symbol) => schematic(&symbol.fields, FieldParent::Symbol),
+        ItemRef::SchSheet(sheet) => schematic(&sheet.fields, FieldParent::Sheet),
+        _ => return None,
+    })
+}
+
+/// `PCB_FOOTPRINT_FIELD_PROPERTY`, `SCH_SYMBOL_FIELD_PROPERTY` and `SCH_SHEET_FIELD_PROPERTY`: one "Fields" row for each
+/// field name of the selected items that their class has no property for, after a footprint's "Value", in name order.
+/// The rows exist only when every item is of one class. An item without the field reads as `MISSING_FIELD_SENTINEL`,
+/// so the row is mixed.
+fn field_rows(items: &[Picked]) -> Vec<Property> {
+    let Some(first) = items.first() else { return Vec::new() };
+    let kind = first.item.kind();
+    let per_item: Option<Vec<Vec<(String, String)>>> = items.iter().map(|p| if p.item.kind() == kind { fields_of(&p.item) } else { None }).collect();
+    let Some(per_item) = per_item else { return Vec::new() };
+    let footprint = matches!(first.item, ItemRef::Footprint(_));
+    let named: BTreeSet<&String> = per_item.iter().flatten().map(|(name, _)| name).collect();
+    let names = footprint.then(|| "Value".to_owned()).into_iter().chain(named.into_iter().filter(|n| !footprint || n.as_str() != "Value").cloned());
+    names
+        .filter(|name| properties::find(kind, name).is_none())
+        .map(|name| {
+            let mut texts = per_item.iter().map(|fields| fields.iter().find(|(n, _)| *n == name).map(|(_, text)| text));
+            let first = texts.next().flatten();
+            let value = match first {
+                Some(text) if texts.all(|t| t == Some(text)) => PropValue::Text(unescape_string(text)),
+                _ => PropValue::Mixed,
+            };
+            let reason = "Kelvin cannot set this field yet: the engine has no setter for a field by name.";
+            Property { name, value, edit: Edit::ReadOnly(Some(reason.into())) }
         })
         .collect()
 }

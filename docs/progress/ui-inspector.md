@@ -49,7 +49,7 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 | Read-only rows (`IsWriteableFor`, read-only for the whole selection when one item refuses) | done in slice 1 |
 | Order: groups of the first type, then the new groups of the other types; rows by display order | done in slice 1 |
 | A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a global and a directive label share "Shape" with other lists) |
-| Field rows: footprint, symbol and sheet fields in "Fields" | to do: read-only (see "For properties-2 and engine-core") |
+| Field rows: footprint, symbol and sheet fields in "Fields" | done read-only (lane `shell`, `props::field_rows`): one row per field name that the class has no property for, a footprint's "Value" first, then name order; a field that one item lacks makes the row mixed. Test `footprint_fields_show_as_rows_after_the_reference`. Editing waits for the engine (see "For properties-2 and engine-core") |
 | Via stack rows (tenting, covering, plugging, capping, filling, backdrill, post-machining) | shown from the registrations; see `strip-last-row.png` |
 | Pad and pad stack rows | blocked: the engine cannot address a pad |
 | Keyboard travel: Tab, Shift+Tab, Enter, Escape restores | done in slice 1; `strip-tab-travel.png`, `strip-refused.png` |
@@ -71,6 +71,7 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 - A length past the `int` range wraps, as KiCad's `long` (32 bits on Windows) and its `int` setter wrap it: "5000 mm" for a track width writes 705.032704 mm. KiCad gives the track width no validator, so it does the same.
 - `PCB_VIA` masks "Width", "Start X" and the other track rows, so a track and a via share only "Locked" and "Net".
 - KiCad takes the group and row order of a mixed selection from the first type of a `std::set<TYPE_ID>`, that is the smallest `typeid::hash_code`, which differs between compilers. Kelvin takes the type of the first selected item.
+- KiCad registers a field property once per name for the whole session, so its row order depends on the selections before. Kelvin orders the field rows of each selection by name, after a footprint's "Value". The rows show a field's base text; the current variant's text waits for a current variant in the app.
 - After Tab, the old and the new field show together for under 0.2 s. This is Rune's element cross-fade, not a second draft.
 
 ## For properties-2 and engine-core

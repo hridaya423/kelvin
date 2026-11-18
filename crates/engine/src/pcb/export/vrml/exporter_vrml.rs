@@ -462,6 +462,11 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
+    /// The arc error of the hole circles: the linked-file output is 2.54 times smaller.
+    fn max_error_mm(&self) -> f64 {
+        if self.inline.is_some() { ERR_APPROX_MAX_MM / 2.54 } else { ERR_APPROX_MAX_MM }
+    }
+
     /// `ExportVrmlViaHoles`.
     fn export_vrml_via_holes(&mut self) {
         for track in &self.board.tracks {
@@ -477,7 +482,7 @@ impl<'a> ExporterPcbVrml<'a> {
             }
             let x = f64::from(via.pos.x) * self.board_to_vrml_scale;
             let y = f64::from(via.pos.y) * self.board_to_vrml_scale;
-            let nsides = get_arc_to_segment_count(drill, mm_to_iu(ERR_APPROX_MAX_MM), FULL_CIRCLE);
+            let nsides = get_arc_to_segment_count(drill, mm_to_iu(self.max_error_mm()), FULL_CIRCLE);
             let min_seg_length = PI * 2.0 * hole_radius / f64::from(nsides);
             let max_seg_length = min_seg_length * 2.0;
             self.holes.set_arc_params(nsides * 2, min_seg_length, max_seg_length);
@@ -500,7 +505,7 @@ impl<'a> ExporterPcbVrml<'a> {
         if hole_drill <= 0.0 {
             return;
         }
-        let nsides = get_arc_to_segment_count(hole_drill as i32, mm_to_iu(ERR_APPROX_MAX_MM), FULL_CIRCLE);
+        let nsides = get_arc_to_segment_count(hole_drill as i32, mm_to_iu(self.max_error_mm()), FULL_CIRCLE);
         let min_seg_length = PI * hole_drill / f64::from(nsides);
         let max_seg_length = min_seg_length * 2.0;
         self.holes.set_arc_params(nsides * 2, min_seg_length, max_seg_length);

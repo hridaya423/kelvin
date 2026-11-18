@@ -281,3 +281,43 @@ fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
     apply(&mut engine, "lib_symbol.update_fields", on("Child", json!({ "remove_extra": true })));
     assert_eq!(fields(&engine), [row("MPN", "A1", true), row("Tolerance", "5%", false)]);
 }
+
+#[test]
+fn save_as_export_and_import_write_and_read_library_files() {
+    let path = project("files");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "Base", "at": [0, 0], "number": "1" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Child", "parent": "Base" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Other" }));
+
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Copy.kicad_sym", "table": "project" }));
+    let copy = std::fs::read_to_string(dir.join("Copy.kicad_sym")).unwrap();
+    assert!(copy.contains("(symbol \"Child\"") && copy.contains("(extends \"Base\")"), "{copy}");
+    assert!(engine.query("lib_symbol.items", &json!({ "library": "Copy", "symbol": "Other" })).is_ok());
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Copy.kicad_sym" }));
+    assert_eq!(std::fs::read_to_string(dir.join("Copy.bak")).unwrap(), copy);
+
+    apply(&mut engine, "lib_symbol.export", json!({ "library": "Lib", "symbol": "Child", "path": "out.kicad_sym" }));
+    apply(&mut engine, "lib_symbol.export", json!({ "library": "Lib", "symbol": "Other", "path": "out.kicad_sym" }));
+    let exported = std::fs::read_to_string(dir.join("out.kicad_sym")).unwrap();
+    assert!(exported.contains("(symbol \"Child\"") && exported.contains("(symbol \"Other\"") && !exported.contains("extends"), "{exported}");
+
+    apply(&mut engine, "symbol_library.create", json!({ "path": "Into.kicad_sym" }));
+    apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "symbols": ["Child"] }));
+    let names = |engine: &Engine| -> Vec<String> {
+        let design = engine.design();
+        let mut names: Vec<String> = design.lib(design.library("Into").unwrap()).symbols.iter().map(|symbol| symbol.name.clone()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&engine), ["Base", "Child"]);
+    apply(&mut engine, "lib_field.set", json!({ "library": "Into", "symbol": "Base", "field": "Value", "text": "Kept" }));
+    apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "conflicts": "skip" }));
+    assert_eq!(names(&engine), ["Base", "Child", "Other"]);
+    let design = engine.design();
+    let base = design.lib(design.library("Into").unwrap()).symbol("Base").unwrap().clone();
+    assert_eq!(base.field(crate::sch::field::FieldId::Value).unwrap().text.text, "Kept");
+    assert!(refused(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "t.kicad_pro" })).contains("Unable to find a reader"));
+}

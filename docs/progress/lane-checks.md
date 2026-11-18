@@ -24,13 +24,15 @@ Lane base head `b085eac`: engine, CLI and xtask 1,217 passed, 0 failed (engine l
 
 ## Round 1
 
-Scope in work: drc-clearance.
+Scopes in work: drc-clearance and drc-misc, gated together (`drc-compare` covers the types of both).
+
+Done in round 1: the part 2 and part 3 test ports pass; the gate rules for KiCad's thread pool, heap order and random uuids; fixes for starved thermal names, `fromTo()`, drawing sheet text variables, assertion rule names, text box descriptions, malformed courtyards, the default net code 0, barcode DRC geometry and the parity netlist of multi-top-level projects. Details and evidence: `drc-clearance.md` and `drc-misc.md`, section Decisions.
 
 Next steps:
 
-1. Run the part 3 test ports (`drc/tests_misc.rs`, committed, not yet run) and fix what fails.
-2. drc-clearance: run `cargo xtask drc-compare` (release) over the types of the ported providers; record the numbers; fix the differences in the order of their count. Time `copper_clearance` on `demos/jetson-agx-thor-baseboard` in release (`KELVIN_DRC_TRACE=1`).
-3. drc-misc: the same gate for its types.
+1. Full `drc-compare` (release) on the merged head; record the numbers in `drc-clearance.md` and `drc-misc.md`; then `roundtrip` and `connectivity-compare`, because the default net code changed in the board parser.
+2. The open one-off differences (each is written down with its evidence in the scope files): `demos/vme-wren` WEN length 16.2074 against 16.2388 mm, `issue24078` outline owner, `tinytapeout` silk overlap order at the 199 cap.
+3. Time `copper_clearance` on `demos/jetson-agx-thor-baseboard` in release (`KELVIN_DRC_TRACE=1`). Then properties-2.
 
 ## Last report
 

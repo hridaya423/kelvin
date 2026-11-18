@@ -357,7 +357,8 @@ pub fn parse_board(
                 pad.pos = V2::new(0, 0);
                 pad.set_orientation(ANGLE_0);
                 footprint.pads.push(pad);
-                move_footprint(&mut footprint, pos - footprint.pos);
+                let delta = pos - footprint.pos;
+                move_footprint(&mut footprint, delta);
                 set_footprint_orientation(&mut footprint, orient, board.design.max_error);
                 footprint.fpid = to_kicad_lib_id("", &format!("Pad_{}", string_at(line, 1)?));
                 reference_field(&mut footprint).text.base.visible = true;
@@ -606,7 +607,8 @@ fn place_component(
                 }
                 set_footprint_orientation(&mut footprint, EdaAngle(orient), board.design.max_error);
                 let target = to_v2(scale_pos(center));
-                move_footprint(&mut footprint, target - footprint.pos);
+                let delta = target - footprint.pos;
+                move_footprint(&mut footprint, delta);
             }
             "ATTR" => {
                 let attr = PcbAttr::from_json(line)?;

@@ -6,7 +6,8 @@ Brief: `docs/briefs/lane-schematic.md`. Branch `t3/schematic-lane-port`. Build d
 
 Step 0 is done (lane base, 2026-11-18). The eight old branches are merged in the brief's order: library, sch-edit, text-vars, variants, symbol-editor, footprint-assignment, design-blocks, sim; then `dev-next` (`e13d6933`, documents only). Tests at the last code commit `715fe5a`: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,193 passed, 0 failed. The app crate was not built (the lane builds the engine, the CLI, and xtask); no app code matches `DocId` exhaustively or builds a struct that the merges changed.
 
-Round 1 starts with scope library.
+Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope in work: sch-edit.
+
 
 ## Step 0: what each WIP commit held
 
@@ -25,6 +26,10 @@ Round 1 starts with scope library.
 
 ## Next three steps
 
-1. library slice: run `cargo xtask library-load` and `library-search-cases`, the previews, write `docs/progress/library.md`, report.
-2. library: one library path for the engine: `Design::symbol_libraries`, `Design::footprint_libraries`, and cvpcb's footprint list read through `LibraryManager`.
-3. sch-edit slice 2: finish the open rows of the brief.
+1. sch-edit slice 2: duplicate and paste with re-annotation, sheet pin sync, text and label conversions, the rest of "Remaining" in `docs/progress/sch-edit.md`; report.
+2. text-vars: run its gate (`cargo xtask text-vars sch|pcb`), report slice 1.
+3. variants: run `cargo xtask variants`, report.
+
+## Last report
+
+Round 1, scope library, head `431a00d`: `library-load` 0 failures (223 symbol libraries, 22,911 symbols; 155 footprint libraries, 15,468 footprints); 40 searches, slowest 76 ms; 12 previews judged; one library path in the engine; tests 1,193 passed, 0 failed.

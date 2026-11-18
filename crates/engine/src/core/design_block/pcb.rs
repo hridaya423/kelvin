@@ -8,6 +8,7 @@ use crate::design_block::DesignBlock;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::sch::common::LibId;
@@ -136,9 +137,22 @@ fn block_board_text(design: &Design, ids: &[Kiid]) -> Result<String, CommandErro
     let (items, nets) = pcb_item::parse_text(&board, &text).map_err(CommandError::Text)?;
     board.nets = nets;
     for item in items {
-        push_item(&mut board, item);
+        match item {
+            BoardItem::Footprint(footprint) => board.footprints.push(cloned_footprint(footprint)),
+            item => push_item(&mut board, item),
+        }
     }
     Ok(crate::pcb::write_board(&board))
+}
+
+/// What `FOOTPRINT( const FOOTPRINT& )` keeps: the mandatory fields are assigned into the fields that the new
+/// footprint made, so they keep those fresh uuids, and the unit information is not copied.
+fn cloned_footprint(mut footprint: Footprint) -> Footprint {
+    footprint.units.clear();
+    for field in footprint.fields.iter_mut().filter(|field| field.is_mandatory()) {
+        field.text.uuid = Kiid::random();
+    }
+    footprint
 }
 
 fn push_item(board: &mut Board, item: BoardItem) {

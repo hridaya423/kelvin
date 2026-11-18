@@ -1,4 +1,5 @@
 pub mod appearance;
+pub mod colors;
 mod objects;
 
 use kelvin_render::pcb::HighContrastMode;
@@ -74,15 +75,19 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut State| {
-            s.doc.active_layer = id;
-            s.show_layers();
-        })
-        .child(if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
-            section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
-        } else {
-            el().w(SECTION_W).center().child(swatch(s.layer_color(id), false, l.visible))
-        })
+        .on_press(move |s: &mut State| activate(s, id))
+        .child(
+            if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
+                section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
+            } else {
+                el().w(SECTION_W).center().child(swatch(s.layer_color(id), false, l.visible))
+            }
+            .key(colors::swatch_key(i32::from(id.0)))
+            .help("Double click or middle click for color change")
+            .on_press(move |s: &mut State| activate(s, id))
+            .on_double_press(move |s: &mut State| s.press_swatch(i32::from(id.0)))
+            .on_middle_press(move |s: &mut State| s.press_swatch(i32::from(id.0))),
+        )
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
         .child(
@@ -93,6 +98,12 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
                 .opacity_motion(motion::flip(show_opacity)),
         )
         .child(eye)
+}
+
+/// `APPEARANCE_CONTROLS::onLayerLeftClick`, which a press on the row or on its swatch reaches.
+fn activate(s: &mut State, id: LayerId) {
+    s.doc.active_layer = id;
+    s.show_layers();
 }
 
 fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
@@ -183,6 +194,18 @@ fn display_options(s: &State) -> Vec<El> {
         .child(text("Layer colours").font(ty::LABEL).color(c.ink))
         .child(spacer())
         .child(text(s.ui.layer_colors.name()).font(ty::LABEL).color(c.ink_muted));
+    let new_theme = s.ui.user_theme.is_none().then(|| {
+        row().key("new-theme")
+            .h(space::ROW_H)
+            .px(8.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .help("Create the colour theme User from these layer colours, to edit them")
+            .on_press(State::new_color_theme)
+            .child(text("New Theme...").font(ty::LABEL).color(c.ink))
+    });
     vec![
         label,
         row().px(8.0).pb(4.0).child(choice(s, "inactive", modes, chosen, |s, i| {
@@ -192,6 +215,9 @@ fn display_options(s: &State) -> Vec<El> {
         check_row(s, "flip-board", "Flip board view", s.appearance.flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
         palette,
     ]
+    .into_iter()
+    .chain(new_theme)
+    .collect()
 }
 
 fn tab(s: &State, which: Tab, label: &str) -> El {
@@ -259,7 +285,7 @@ pub fn view(s: &State, room: f32) -> El {
     let (body, rows_h) = match s.appearance.tab {
         Tab::Layers => {
             let shown = s.doc.stackup + usize::from(s.doc.stackup < s.doc.layers.len()) + if s.ui.technical_open { s.doc.layers.len() - s.doc.stackup } else { 0 };
-            let options = if s.appearance.options_open { 4.0 * space::ROW_H + 4.0 } else { 0.0 };
+            let options = if s.appearance.options_open { (4 + usize::from(s.ui.user_theme.is_none())) as f32 * space::ROW_H + 4.0 } else { 0.0 };
             (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H + options)
         }
         Tab::Objects => {

@@ -5,6 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::properties::value::Rgba;
 use kelvin_engine::properties::{self, Property as Prop, Value};
+use kelvin_engine::settings::color4d::Color4d;
 use rune::{TextEdit, Tx};
 use serde_json::{Value as Json, json};
 
@@ -12,7 +13,7 @@ use super::super::model::{PropValue, Property, Units};
 use super::super::props::{self, ChoiceList, Edit, Picked};
 use super::super::{State, View};
 use super::choose::{self, Choice};
-use super::color::Picker;
+use super::color::{Host, Picker};
 use super::value::{self, Doc};
 use super::{cell_key, row_key};
 
@@ -176,7 +177,8 @@ impl State {
                     Some(Value::Color(c)) if p.value != PropValue::Mixed => c,
                     _ => Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
                 };
-                self.ui.inspect.popup = Some(Popup::Color(Picker::new(color)));
+                let previous = Color4d::new(color.r, color.g, color.b, color.a);
+                self.ui.inspect.popup = Some(Popup::Color(Picker::new(previous, Color4d::UNSPECIFIED, Host::Inspector)));
             }
         }
     }

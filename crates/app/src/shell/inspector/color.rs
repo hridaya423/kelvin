@@ -2,7 +2,7 @@
 
 use kelvin_engine::properties::value::Rgba;
 use kelvin_engine::settings::color4d::{COLOR_REFS, Color4d, NBCOLORS};
-use rune::{Color, Cursor, El, Key, TextEdit, col, color, el, row, spacer, text, text_input};
+use rune::{Color, Cursor, El, Key, TextEdit, Tx, col, color, el, row, spacer, text, text_input};
 
 use super::super::State;
 use super::edit::Popup;
@@ -57,10 +57,20 @@ fn normalize_to_int(value: f64, scale: f64) -> i32 {
     (value * scale + 0.5) as i32
 }
 
-/// The dialog's state: the colour it opened with, the new one, and the text of each control.
+/// The control that opened the dialog: an inspector row, or the swatch of a layer of the user's colour theme.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Inspector,
+    Layer(i32),
+}
+
+/// The dialog's state: the colour it opened with, the new one, the default that the reset button takes, and the text
+/// of each control.
 pub struct Picker {
+    pub host: Host,
     previous: Color4d,
     new: Color4d,
+    default: Color4d,
     hue: f64,
     sat: f64,
     val: f64,
@@ -68,19 +78,22 @@ pub struct Picker {
 }
 
 impl Picker {
-    pub fn new(current: Rgba) -> Picker {
-        let previous = Color4d::new(current.r, current.g, current.b, current.a);
+    pub fn new(previous: Color4d, default: Color4d, host: Host) -> Picker {
         let (hue, sat, mut val) = previous.to_hsv(true);
         if previous == Color4d::UNSPECIFIED {
             val = 1.0;
         }
-        let mut picker = Picker { new: previous.clone(), previous, hue, sat, val, fields: Default::default() };
+        let mut picker = Picker { host, new: previous.clone(), previous, default, hue, sat, val, fields: Default::default() };
         picker.set_edit_vals(None, false);
         picker
     }
 
     pub fn rgba(&self) -> Rgba {
         Rgba { r: self.new.r, g: self.new.g, b: self.new.b, a: self.new.a }
+    }
+
+    pub fn color(&self) -> Color4d {
+        self.new.clone()
     }
 
     pub fn field(&mut self, channel: Channel) -> &mut TextEdit {
@@ -149,7 +162,7 @@ impl Picker {
         self.set_edit_vals(Some(channel), channel != Channel::Opacity);
     }
 
-    /// `buttColorClick`, and `OnResetButton` with the property grid's default, which is unspecified.
+    /// `buttColorClick` and `OnResetButton`.
     fn take(&mut self, color: Color4d) {
         self.new = color;
         (self.hue, self.sat, self.val) = self.new.to_hsv(true);
@@ -166,10 +179,27 @@ fn defined_colors() -> impl Iterator<Item = (usize, Color4d)> {
     })
 }
 
-fn picker_mut(s: &mut State) -> Option<&mut Picker> {
-    match &mut s.ui.inspect.popup {
-        Some(Popup::Color(picker)) => Some(picker),
-        _ => None,
+fn picker_mut(s: &mut State, host: Host) -> Option<&mut Picker> {
+    match host {
+        Host::Inspector => match &mut s.ui.inspect.popup {
+            Some(Popup::Color(picker)) => Some(picker),
+            _ => None,
+        },
+        Host::Layer(_) => s.ui.layer_picker.as_mut(),
+    }
+}
+
+fn ok(s: &mut State, host: Host, tx: &mut Tx) {
+    match host {
+        Host::Inspector => s.apply_color(tx),
+        Host::Layer(_) => s.apply_layer_color(),
+    }
+}
+
+fn cancel(s: &mut State, host: Host, tx: &mut Tx) {
+    match host {
+        Host::Inspector => s.cancel_edit(tx),
+        Host::Layer(_) => s.ui.layer_picker = None,
     }
 }
 
@@ -182,6 +212,7 @@ fn swatch(color: &Color4d, size: f32, c: &Colors) -> El {
 }
 
 fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
+    let host = picker.host;
     let input = text_input(&picker.fields[channel as usize], ty::FIGURE)
         .key(channel.key())
         .label(channel.label())
@@ -192,18 +223,27 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
         .fill(c.well)
         .border(0.5, c.edge)
         .caret(c.accent, c.accent_wash)
-        .on_edit(move |s: &mut State| match &mut s.ui.inspect.popup {
-            Some(Popup::Color(picker)) => picker.field(channel),
-            _ => &mut s.ui.inspect.field,
+        .on_edit(move |s: &mut State| {
+            let open = match host {
+                Host::Inspector => match &mut s.ui.inspect.popup {
+                    Some(Popup::Color(picker)) => Some(picker),
+                    _ => None,
+                },
+                Host::Layer(_) => s.ui.layer_picker.as_mut(),
+            };
+            match open {
+                Some(picker) => picker.field(channel),
+                None => &mut s.ui.inspect.field,
+            }
         })
         .on_input_change(move |s: &mut State, _| {
-            if let Some(picker) = picker_mut(s) {
+            if let Some(picker) = picker_mut(s, host) {
                 picker.edited(channel);
             }
         })
-        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+        .on_input_key(move |s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
-                s.apply_color(tx);
+                ok(s, host, tx);
                 true
             }
             _ => false,
@@ -230,6 +270,7 @@ fn button(label: &str, key: &str, strong: bool, c: &Colors) -> El {
 
 /// The dialog's controls in the look of the shell: the preview, the channels, the defined colours, the buttons.
 pub fn view(picker: &Picker, c: &Colors) -> El {
+    let host = picker.host;
     let preview = row()
         .gap(8.0)
         .items_center()
@@ -259,7 +300,7 @@ pub fn view(picker: &Picker, c: &Colors) -> El {
                 .role("button")
                 .label(label)
                 .on_press(move |s: &mut State| {
-                    if let Some(picker) = picker_mut(s) {
+                    if let Some(picker) = picker_mut(s, host) {
                         picker.take(picked.clone());
                     }
                 }),
@@ -269,17 +310,19 @@ pub fn view(picker: &Picker, c: &Colors) -> El {
         }
     }
     let defined = col().gap(6.0).child(text("Defined Colors").font(ty::MICRO).color(c.ink_muted)).children(grid);
+    let reset = if picker.default == Color4d::UNSPECIFIED { "Clear Color" } else { "Reset to Default" };
     let buttons = row()
         .gap(8.0)
         .items_center()
-        .child(button("Clear Color", "picker-clear", false, c).on_press(|s: &mut State| {
-            if let Some(picker) = picker_mut(s) {
-                picker.take(Color4d::UNSPECIFIED);
+        .child(button(reset, "picker-reset", false, c).on_press(move |s: &mut State| {
+            if let Some(picker) = picker_mut(s, host) {
+                let default = picker.default.clone();
+                picker.take(default);
             }
         }))
         .child(spacer())
-        .child(button("Cancel", "picker-cancel", false, c).on_press_tx(|s: &mut State, tx| s.cancel_edit(tx)))
-        .child(button("OK", "picker-ok", true, c).on_press_tx(|s: &mut State, tx| s.apply_color(tx)));
+        .child(button("Cancel", "picker-cancel", false, c).on_press_tx(move |s: &mut State, tx| cancel(s, host, tx)))
+        .child(button("OK", "picker-ok", true, c).on_press_tx(move |s: &mut State, tx| ok(s, host, tx)));
     col().key("picker")
         .w(WIDTH)
         .padding(12.0)
@@ -300,8 +343,8 @@ pub fn view(picker: &Picker, c: &Colors) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, Picker};
-    use kelvin_engine::properties::value::Rgba;
+    use super::{Channel, Host, Picker};
+    use kelvin_engine::settings::color4d::Color4d;
 
     fn typed(p: &mut Picker, channel: Channel, text: &str) {
         p.field(channel).text = text.to_owned();
@@ -310,7 +353,7 @@ mod tests {
 
     #[test]
     fn unspecified_opens_at_full_value_and_takes_opacity_on_a_change() {
-        let mut p = Picker::new(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 });
+        let mut p = Picker::new(Color4d::new(0.0, 0.0, 0.0, 0.0), Color4d::UNSPECIFIED, Host::Inspector);
         assert_eq!(p.field(Channel::Value).text, "255");
         assert_eq!(p.field(Channel::Opacity).text, "0");
         typed(&mut p, Channel::Red, "255");
@@ -321,7 +364,7 @@ mod tests {
 
     #[test]
     fn hue_moves_through_hsv_and_hex_sets_every_channel() {
-        let mut p = Picker::new(Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 });
+        let mut p = Picker::new(Color4d::new(1.0, 0.0, 0.0, 1.0), Color4d::UNSPECIFIED, Host::Inspector);
         typed(&mut p, Channel::Hue, "120");
         assert_eq!(p.field(Channel::Green).text, "255");
         assert_eq!(p.field(Channel::Red).text, "0");

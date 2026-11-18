@@ -1,5 +1,5 @@
 mod choose;
-mod color;
+pub mod color;
 mod edit;
 #[cfg(test)]
 mod gate;

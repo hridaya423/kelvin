@@ -20,6 +20,7 @@ use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
 use super::POINTS_PER_INCH;
+use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
 use super::sheets::{box_of, join};
 use super::tools::engine_item;
@@ -185,14 +186,14 @@ impl Pcb {
         true
     }
 
-    pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette) {
+    pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette, theme: Option<Theme>) {
         self.with(scene, |b, inputs| {
             let mut visibility = b.view().visibility.clone();
             visibility.layers = layers;
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, active, b.view().high_contrast);
-            if b.view().palette != palette {
-                b.set_palette(palette, None);
+            if b.view().palette != palette || b.view().theme != theme {
+                b.set_palette(palette, theme);
             }
         });
         self.style_view_layers(scene);

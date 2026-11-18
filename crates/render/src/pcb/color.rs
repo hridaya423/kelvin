@@ -17,6 +17,17 @@ pub enum Palette {
     KiCadClassic,
 }
 
+impl Palette {
+    /// The colour theme that `LoadColors` reads for the palette.
+    pub fn theme(self) -> HashMap<i32, Color4d> {
+        match self {
+            Palette::KiCad => default_theme().into_iter().collect(),
+            Palette::KiCadClassic => classic_theme().into_iter().collect(),
+            Palette::Kelvin => kelvin::theme(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum HighContrastMode {
     #[default]
@@ -81,12 +92,7 @@ pub struct RenderSettings {
 impl RenderSettings {
     /// `LoadColors` for the chosen palette.
     pub fn new(palette: Palette) -> RenderSettings {
-        let theme: HashMap<i32, Color4d> = match palette {
-            Palette::KiCad => default_theme().into_iter().collect(),
-            Palette::KiCadClassic => classic_theme().into_iter().collect(),
-            Palette::Kelvin => kelvin::theme(),
-        };
-        RenderSettings::load(palette, &theme)
+        RenderSettings::load(palette, &palette.theme())
     }
 
     /// `LoadColors` for a colour theme; `palette` sets the painter rules of its family.

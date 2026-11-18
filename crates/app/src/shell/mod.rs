@@ -94,6 +94,8 @@ pub struct Ui {
     pub palette_index: usize,
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
+    pub user_theme: Option<layers_panel::colors::Theme>,
+    pub layer_picker: Option<inspector::color::Picker>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
     pub next_toast: u64,
@@ -199,6 +201,8 @@ impl State {
                 palette_index: 0,
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
+                user_theme: layers_panel::colors::load_user_theme(),
+                layer_picker: None,
                 selected_violation: None,
                 toasts: Vec::new(),
                 next_toast: 1,
@@ -283,6 +287,7 @@ impl State {
         Look {
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
             palette: self.ui.layer_colors.board(),
+            theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
         }
     }
@@ -291,7 +296,8 @@ impl State {
     pub fn show_layers(&mut self) {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let layers = visible_layers(&self.doc.layers);
-        pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board());
+        let theme = self.board_theme();
+        pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
         self.read_layer_alphas();
     }
 
@@ -483,7 +489,7 @@ impl State {
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, opacity: a.opacities(), ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, opacity: a.opacities(), theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
@@ -745,8 +751,9 @@ impl State {
                 }
             }
             Action::CycleLayerColors => {
-                let i = LayerPalette::ALL.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
-                self.ui.layer_colors = LayerPalette::ALL[(i + 1) % LayerPalette::ALL.len()];
+                let palettes = self.layer_palettes();
+                let i = palettes.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
+                self.ui.layer_colors = palettes[(i + 1) % palettes.len()];
                 self.rebuild_sheet();
                 self.show_layers();
                 let name = self.ui.layer_colors.name();
@@ -977,6 +984,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
+        .children(layers_panel::colors::overlay(s))
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
 }

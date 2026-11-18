@@ -36,6 +36,7 @@ pub enum Opening {
 pub struct Look {
     pub sheet_colors: Vec<(i32, Color4d)>,
     pub palette: Palette,
+    pub theme: Option<super::layers_panel::colors::Theme>,
     pub viewport: [f64; 2],
 }
 
@@ -69,7 +70,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
     let started = Instant::now();
     let pcb = engine.design().board.as_ref().map(|(_, board)| {
         let visibility = Visibility { layers: visible_layers(&doc.layers), ..Visibility::all() };
-        let view = ViewOptions { visibility, active_layer: i32::from(doc.active_layer.0), palette: look.palette, ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer: i32::from(doc.active_layer.0), palette: look.palette, theme: look.theme, ..ViewOptions::default() };
         Pcb::new(board, view, look.viewport, FIT_MARGIN)
     });
     let board_ms = started.elapsed().as_secs_f64() * 1000.0;

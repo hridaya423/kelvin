@@ -8,6 +8,7 @@ use rune_kit::glyphs;
 use super::super::chrome::{swap, weighted};
 use super::super::State;
 use super::appearance::{slider_opacity, slider_percent};
+use super::colors::swatch_key;
 use crate::theme::{motion, radius, space, text as ty};
 
 /// One row of the Objects tab: label, view layer, tooltip, whether a slider sets its opacity, and whether it has an
@@ -111,7 +112,18 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
     let c = &s.theme.c;
     let visible = !o.visibility || s.appearance.visible(o.id);
     let ink = if visible { c.ink } else { c.ink_muted };
-    let swatch = object_color(s, o.id).map(|color| el().size(10.0, 10.0).radius(3.0).fill(color).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST));
+    let id = o.id;
+    let swatch = object_color(s, id).map(|color| {
+        el().key(swatch_key(id))
+            .size(10.0, 10.0)
+            .radius(3.0)
+            .fill(color)
+            .opacity(if visible { 1.0 } else { 0.35 })
+            .motion(motion::FAST)
+            .help("Left double click or middle click for color change")
+            .on_double_press(move |s: &mut State| s.press_swatch(id))
+            .on_middle_press(move |s: &mut State| s.press_swatch(id))
+    });
     let opacity = o.opacity.then(|| s.appearance.opacity(o.id)).flatten();
     row().key(format!("object{}", o.id))
         .h(space::ROW_H)

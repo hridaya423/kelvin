@@ -72,14 +72,23 @@ pub enum Severity {
 pub struct Violation {
     pub id: u32,
     pub severity: Severity,
-    /// The title of the rule, as the ERC settings list it.
+    /// The title of the rule, as the ERC or DRC settings list it.
     pub rule: String,
     pub message: String,
     pub items: Vec<String>,
     pub ids: Vec<Kiid>,
-    /// The hierarchy path of the sheet that shows the violation.
-    pub sheet: String,
+    pub place: Place,
+    /// The marker's position, or the first item's when the violation has no marker.
     pub at: V2,
+}
+
+/// The document that shows a violation.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub enum Place {
+    /// The hierarchy path of the sheet.
+    Sheet(String),
+    /// The board; `marker` when a marker shows it there, as for every DRC violation except an unconnected item.
+    Board { marker: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]

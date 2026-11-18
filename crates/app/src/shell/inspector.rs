@@ -12,6 +12,7 @@ pub const WIDTH: f32 = 296.0;
 const NAME_WIDTH: f32 = 144.0;
 const SWATCH: f32 = 12.0;
 const VISIBLE_ROWS: f32 = 20.0;
+const MIN_ROWS: f32 = 3.0;
 
 fn units_of(units: Units) -> EdaUnits {
     match units {
@@ -82,8 +83,8 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         )
 }
 
-/// The inspector in at most `room` points of height: the property list scrolls when it is longer.
-pub fn view(s: &State, sel: &Selection, room: f32) -> El {
+/// The inspector: the property list scrolls, and shrinks to `MIN_ROWS` rows when the right column is short.
+pub fn view(s: &State, sel: &Selection) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Inspector);
     let mut rows = Vec::new();
@@ -91,21 +92,17 @@ pub fn view(s: &State, sel: &Selection, room: f32) -> El {
         rows.push(group_label(c, &g.title));
         rows.extend(g.props.iter().map(|p| prop_row(s, p, c)));
     }
-    let chrome = match (rune::memo::layout_size("inspector"), rune::memo::layout_size("inspector-list")) {
-        (Some([_, panel]), Some([_, list])) => panel - list,
-        _ => space::CONTROL,
-    };
-    let most = (room - chrome).min(space::ROW_H * VISIBLE_ROWS).max(space::ROW_H * 3.0);
-    let long = rows.len() as f32 * space::ROW_H > most;
+    let least = space::ROW_H * (rows.len() as f32).min(MIN_ROWS);
     let list = (!rows.is_empty()).then(|| {
         let list = col().key("inspector-list").px(4.0).child(glide(List::Inspector, hover, space::ROW_H, rows.len(), rows, c));
-        if long { list.max_h(most).scroll(ScrollSpec { stick_bottom: false }) } else { list }
+        list.shrink().min_h(least).max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false })
     });
     let note = row().px(12.0).pt(4.0).pb(12.0).child(text("Read only. This build has no property editor.").font(ty::LABEL).color(c.ink_muted).wrap());
     surface(c)
         .key("inspector")
         .w(WIDTH)
+        .shrink()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "inspector-face").child(title(s, sel, c)).children(list).child(note))
+        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).child(note))
 }

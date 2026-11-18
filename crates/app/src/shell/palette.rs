@@ -2,7 +2,7 @@ use rune::{Cursor, El, Icon, Key, Span, col, el, icon, rich, row, spacer, text, 
 
 use super::chrome::caps;
 use super::keymap::{Action, Binding, Scope};
-use super::model::ComponentEntry;
+use super::model::{ComponentEntry, Place};
 use super::{List, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -196,7 +196,10 @@ fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
-        Target::Violation(_) => "Show on the schematic".into(),
+        Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
+            Some(Place::Board { .. }) => "Show on the board".into(),
+            _ => "Show on the schematic".into(),
+        },
         Target::Net(_) => "Highlight on the board".into(),
     }
 }

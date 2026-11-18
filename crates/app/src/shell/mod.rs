@@ -39,8 +39,9 @@ use serde_json::json;
 pub use model::LayerId;
 pub use stage::canvases;
 
+use checks::Checker;
 use keymap::{Action, Keymap, Preset};
-use model::{Document, Units, length};
+use model::{Document, Place, Units, length};
 use open::{Look, Opened, Opening};
 use palette::Target;
 use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
@@ -57,7 +58,8 @@ const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
 const POINTS_PER_INCH: f64 = 96.0;
 const DEFAULT_VIEWPORT: [f64; 2] = [1280.0, 772.0];
-const MARKER_REACH: i32 = 25_400;
+const MARKER_REACH_NM: i32 = 2_540_000;
+const SCH_IU_NM: i32 = 100;
 
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -118,8 +120,9 @@ pub struct State {
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
-    pub erc: Option<checks::ErcRun>,
-    pub checks_ran: bool,
+    pub check: Option<(checks::Checker, checks::CheckRun)>,
+    /// The checker whose result the checks panel shows.
+    pub checked: Option<checks::Checker>,
     connecting: Option<Receiver<Connected>>,
     waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -202,8 +205,8 @@ impl State {
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
-            erc: None,
-            checks_ran: false,
+            check: None,
+            checked: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -213,7 +216,7 @@ impl State {
 }
 
 pub fn setup(s: &mut State, waker: Waker) {
-    if !rune::is_headless() {
+    if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
         match attach::listen(attach::port(), waker.clone()) {
             Ok(events) => s.agents.events = Some(events),
             Err(error) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
@@ -329,7 +332,7 @@ impl State {
 
     /// Starts the electrical rules check on the open schematic.
     fn run_erc(&mut self) {
-        if self.erc.is_some() {
+        if self.check.is_some() {
             return;
         }
         let Some(loaded) = self.engine.as_ref().and_then(checks::erc_input) else {
@@ -337,45 +340,79 @@ impl State {
             return;
         };
         self.ui.checks_open = true;
-        self.erc = Some(checks::spawn_erc(loaded, self.waker.clone()));
+        self.check = Some((Checker::Electrical, checks::spawn_erc(loaded, self.waker.clone())));
+    }
+
+    /// Starts the design rules check on the open board.
+    fn run_drc(&mut self) {
+        if self.check.is_some() {
+            return;
+        }
+        let Some((path, board)) = self.engine.as_ref().and_then(|e| e.design().board.clone()) else {
+            self.toast("No board", "The design rules check needs a board.", false);
+            return;
+        };
+        self.ui.checks_open = true;
+        self.check = Some((Checker::Design, checks::spawn_drc(path, board, self.waker.clone())));
     }
 
     /// Shows the result of a finished check. A headless run waits for it, so that strips are reproducible.
-    fn take_erc(&mut self) -> bool {
-        let Some(run) = &self.erc else { return false };
+    fn take_check(&mut self) -> bool {
+        let Some((checker, run)) = &self.check else { return false };
+        let checker = *checker;
         let received = if rune::is_headless() { run.recv().map_err(|_| TryRecvError::Disconnected) } else { run.try_recv() };
         let result = match received {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("The check stopped before it finished.".into()),
         };
-        self.erc = None;
+        self.check = None;
         match result {
             Ok(violations) => {
                 let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
-                self.toast("Electrical rules checked", format!("{errors} errors, {warnings} warnings."), false);
+                self.toast(checker.done(), format!("{errors} errors, {warnings} warnings."), false);
                 self.doc.violations = violations;
                 self.ui.selected_violation = None;
-                self.checks_ran = true;
+                self.checked = Some(checker);
+                self.mark_board();
             }
             Err(message) => self.toast("Not checked", message, false),
         }
         true
     }
 
-    /// Selects the violation, shows its sheet, and frames its items, as `DIALOG_ERC` focuses a marker.
+    /// Shows a marker on the board for each DRC violation that the checks panel lists.
+    fn mark_board(&mut self) {
+        let markers: Vec<(V2, model::Severity)> =
+            self.doc.violations.iter().filter(|v| v.place == Place::Board { marker: true }).map(|v| (v.at, v.severity)).collect();
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.mark(&mut self.canvases[BOARD].scene, markers);
+        }
+    }
+
+    /// Selects the violation, shows its sheet or the board, and frames its items, as `DIALOG_ERC` and `DIALOG_DRC`
+    /// focus a marker.
     pub fn travel_to_violation(&mut self, id: u32) {
         self.ui.selected_violation = Some(id);
         self.ui.checks_open = true;
         let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
-        let Some(sheet) = self.sheets.as_ref().and_then(|s| s.entries.iter().position(|e| e.path == v.sheet)) else { return };
-        self.set_view(View::Schematic);
-        self.go_to_sheet(sheet);
+        let reach_nm = match &v.place {
+            Place::Sheet(path) => {
+                let Some(sheet) = self.sheets.as_ref().and_then(|s| s.entries.iter().position(|e| e.path == *path)) else { return };
+                self.set_view(View::Schematic);
+                self.go_to_sheet(sheet);
+                MARKER_REACH_NM / SCH_IU_NM
+            }
+            Place::Board { .. } => {
+                self.set_view(View::Board);
+                MARKER_REACH_NM
+            }
+        };
         self.set_selection(v.ids.iter().copied().collect());
         match self.selection_bounds() {
             Some((lo, hi)) => self.probe_to(lo, hi, true),
             None => {
-                let reach = V2::new(MARKER_REACH, MARKER_REACH);
+                let reach = V2::new(reach_nm, reach_nm);
                 self.probe_to(v.at - reach, v.at + reach, true);
             }
         }
@@ -427,6 +464,7 @@ impl State {
         self.pcb = Some(pcb);
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
+        self.mark_board();
     }
 
     /// Whether the engine change touched the board.
@@ -716,6 +754,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::RunDrc => self.run_drc(),
         }
     }
 
@@ -774,7 +813,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
-    let checked = s.take_erc();
+    let checked = s.take_check();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -841,19 +880,19 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
 }
 
+/// The inspector over the checks panel, above the toast lane. When both do not fit, layout shrinks their lists, each
+/// down to the rows that its `min_h` keeps.
 fn right(s: &State, room: f32) -> El {
-    let mut room = room - toasts::LANE;
-    let mut column = col().key("right").gap(8.0).items_end();
+    let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel, room - checks::floor(s) - 8.0)
+            inspector::view(s, sel)
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
-        room -= rune::memo::layout_size("inspector").map_or(space::CONTROL, |[_, h]| h) + 8.0;
     }
     if matches!(s.opening, Opening::Ready) {
-        column = column.child(if s.ui.checks_open { checks::view(s, room) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
 }
@@ -938,5 +977,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">zoom");
+    }),
+    ("drc", |s| {
+        s.set_view(View::Board);
+        s.run(Action::RunDrc);
     }),
 ];

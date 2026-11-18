@@ -142,7 +142,11 @@ impl DrcBoard {
     /// `LoadBoard`: the board, its project settings and visible layers, and the connectivity that propagates the
     /// nets. The error is the message of a failed load.
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
-        let mut board = read_board(path)?;
+        Ok(DrcBoard::new(path, read_board(path)?))
+    }
+
+    /// `LoadBoard` after the parse, for a board that `path` names but that is already in memory.
+    pub fn new(path: &Path, mut board: Board) -> DrcBoard {
         let full = absolute(path);
         let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         let design = BoardDesignSettings::load(project.as_ref(), &board);
@@ -150,7 +154,7 @@ impl DrcBoard {
         let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
         let connectivity = build_connectivity(&mut board);
         let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers };
-        Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
+        DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
     }
 
     /// The connectivity step of `DRC_CACHE_GENERATOR::Run`: a fresh build, the isolated-island map of every copper

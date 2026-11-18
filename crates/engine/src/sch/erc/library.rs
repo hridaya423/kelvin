@@ -225,7 +225,7 @@ impl Erc<'_, '_> {
 }
 
 /// `wxString::Matches`: `*` matches any run of characters and `?` any one character.
-fn wildcard_match(text: &str, pattern: &str) -> bool {
+pub(crate) fn wildcard_match(text: &str, pattern: &str) -> bool {
     let (text, pattern): (Vec<char>, Vec<char>) = (text.chars().collect(), pattern.chars().collect());
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;

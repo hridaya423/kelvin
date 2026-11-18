@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/annotate.cpp (AnnotateSymbols, DeleteAnnotation, CheckAnnotate), the annotation of a
-// placed symbol in SCH_DRAWING_TOOLS::PlaceSymbol (eeschema/tools/sch_drawing_tools.cpp), and
-// SCH_SHEET_PATH::UpdateAllScreenReferences (eeschema/sch_sheet_path.cpp) for symbols.
+// placed symbol in SCH_DRAWING_TOOLS::PlaceSymbol (eeschema/tools/sch_drawing_tools.cpp),
+// SCH_SHEET_PATH::UpdateAllScreenReferences (eeschema/sch_sheet_path.cpp) for symbols, and
+// SCH_EDITOR_CONTROL::IncrementAnnotations (eeschema/tools/sch_editor_control.cpp).
 
 use serde_json::{Value, json};
 
@@ -78,6 +79,23 @@ pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
     run: annotation_clear,
 };
 
+pub(super) const ANNOTATION_INCREMENT: CommandDef = CommandDef {
+    name: "annotation.increment",
+    title: "Increment annotations",
+    description: "Adds an increment to the number of each reference that has the prefix of the first reference and a \
+                  number at or above its number, as KiCad's Increment Annotations dialog does: on the sheet of the \
+                  document, or on every sheet. An unannotated reference counts as number 0.",
+    args: &[
+        ArgDef::new("first", ArgKind::Text, "The first reference to change, such as R5; its prefix and its number.").required(),
+        ArgDef::new("increment", ArgKind::Integer, "The number to add, from 1 to 64.").default("1"),
+        ArgDef::new("all_sheets", ArgKind::Bool, "Every sheet, instead of the sheet of the document.").default("false"),
+        ArgDef::new("document", ArgKind::Text, "The schematic document of the sheet; needed without all_sheets."),
+        PAGE,
+    ],
+    kicad_actions: &["eeschema.EditorControl.incrementAnnotations"],
+    run: annotation_increment,
+};
+
 pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
     name: "annotation.check",
     title: "Check annotation",
@@ -87,6 +105,53 @@ pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
     args: &[],
     run: annotation_check,
 };
+
+/// `SCH_EDITOR_CONTROL::IncrementAnnotations` after the dialog.
+fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let first = args.text("first");
+    if first.is_empty() {
+        return Err(CommandError::argument("first", "the first reference is empty".to_string()));
+    }
+    let increment = i32::try_from(args.int("increment"))
+        .ok()
+        .filter(|increment| (1..=64).contains(increment))
+        .ok_or_else(|| CommandError::argument("increment", "the increment is 1 to 64".to_string()))?;
+    let all_sheets = args.bool("all_sheets");
+    let design = commit.design();
+    let current = current_sheet(design, args, if all_sheets { AnnotateScope::All } else { AnnotateScope::CurrentSheet })?;
+    let mut start = Reference { reference: first.to_string(), ..Reference::default() };
+    if !start.is_split_needed() {
+        return Err(CommandError::argument("first", format!("{first} ends in neither a number nor ?")));
+    }
+    start.split();
+    let start_number = annotate::atoi(start.ref_number().as_bytes());
+    let schematic = design.schematic();
+    let mut references: Vec<Reference> = Vec::new();
+    let sheets = if all_sheets { schematic.hierarchy.clone() } else { vec![current.clone()] };
+    for sheet in &sheets {
+        annotate::sheet_symbols(&mut references, schematic, sheet, SymbolFilter::All, false);
+    }
+    annotate::split_references(&mut references);
+    let mut changes: Vec<(usize, Kiid, KiidPath, String)> = Vec::new();
+    for reference in &references {
+        if reference.reference != start.reference {
+            continue;
+        }
+        let number = annotate::atoi(reference.ref_number().as_bytes());
+        if number >= start_number {
+            changes.push((reference.screen, reference.symbol, reference.sheet_path.clone(), format!("{}{}", reference.reference, number + increment)));
+        }
+    }
+    for (screen, id, path, text) in changes {
+        let is_current = path == current.path;
+        commit.modify(DocId::Screen(screen), id, |item| {
+            if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                annotate::set_ref(symbol, &path, &text, is_current);
+            }
+        })?;
+    }
+    Ok(())
+}
 
 /// `SCH_SHEET_PATH::IsContainedWithin`.
 fn contained_within(path: &KiidPath, base: &KiidPath) -> bool {
@@ -194,22 +259,57 @@ fn parse_scope(args: &Args) -> AnnotateScope {
 
 /// `SCH_EDIT_FRAME::AnnotateSymbols` with the dialog's symbol filter, which leaves power symbols out of a selection.
 fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    annotate_filtered(commit, args, SymbolFilter::NonPower)
+}
+
+/// `annotate_command` with the symbol filter of the caller: placing a design block annotates its power symbols too.
+pub(super) fn annotate_filtered(commit: &mut Commit, args: &Args, filter: SymbolFilter) -> Result<(), CommandError> {
     let design = commit.design();
     let scope = parse_scope(args);
     let current = current_sheet(design, args, scope)?;
     let (selected_symbols, selected_sheets) = selection(design, &current, args)?;
-    let order = parse_order(design, args);
-    let method = parse_method(design, args);
     let start_number = match args.opt_int("start_number") {
         Some(number) => i32::try_from(number).map_err(|_| CommandError::argument("start_number", "the number is too large".to_string()))?,
         None => design.annotation.start_number,
     };
-    let recursive = args.bool("recursive");
-    let reset = args.bool("reset");
-    let regroup = args.bool("regroup_units");
-    let filter = SymbolFilter::NonPower;
+    let options = AnnotateOptions {
+        scope,
+        order: parse_order(design, args),
+        method: parse_method(design, args),
+        start_number,
+        recursive: args.bool("recursive"),
+        reset: args.bool("reset"),
+        regroup: args.bool("regroup_units"),
+        filter,
+    };
+    annotate_symbols(commit, &current, &selected_symbols, &selected_sheets, options)
+}
+
+/// The settings of one `SCH_EDIT_FRAME::AnnotateSymbols` call.
+pub(super) struct AnnotateOptions {
+    pub(super) scope: AnnotateScope,
+    pub(super) order: AnnotateOrder,
+    pub(super) method: AnnotateAlgo,
+    pub(super) start_number: i32,
+    pub(super) recursive: bool,
+    pub(super) reset: bool,
+    pub(super) regroup: bool,
+    pub(super) filter: SymbolFilter,
+}
+
+/// `SCH_EDIT_FRAME::AnnotateSymbols` with `current` as the current sheet.
+pub(super) fn annotate_symbols(
+    commit: &mut Commit,
+    current: &SheetPath,
+    selected_symbols: &[Kiid],
+    selected_sheets: &[Kiid],
+    options: AnnotateOptions,
+) -> Result<(), CommandError> {
+    let design = commit.design();
+    let AnnotateOptions { scope, order, method, start_number, recursive, reset, regroup, filter } = options;
+    let current = current.clone();
     let schematic = design.schematic();
-    let selected_paths = sub_sheets(schematic, &current, Some(&selected_sheets));
+    let selected_paths = sub_sheets(schematic, &current, Some(selected_sheets));
     let subs = sub_sheets(schematic, &current, None);
 
     let mut locked = MultiUnitMap::new();
@@ -229,7 +329,7 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
                 }
             }
             AnnotateScope::Selection => {
-                for &id in &selected_symbols {
+                for &id in selected_symbols {
                     let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
                     annotate::append_multi_unit_symbol(&mut locked, schematic, &current, symbol, filter);
                 }
@@ -260,7 +360,7 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             }
         }
         AnnotateScope::Selection => {
-            for &id in &selected_symbols {
+            for &id in selected_symbols {
                 let symbol = symbol_on(schematic, current.screen, id).expect("selection holds symbols of the screen");
                 annotate::append_symbol(&mut references, schematic, &current, symbol, filter, true);
             }

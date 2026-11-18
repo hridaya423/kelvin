@@ -1,18 +1,23 @@
 // Port of KiCad 10.0.8 eeschema/picksymbol.cpp (SCH_EDIT_FRAME::SelectUnit, SelectBodyStyle), with
-// SCH_EDIT_TOOL::CycleBodyStyle (eeschema/tools/sch_edit_tool.cpp) and FindSymbolByRefAndUnit
-// (eeschema/tools/sch_tool_utils.cpp).
+// SCH_EDIT_TOOL::CycleBodyStyle (eeschema/tools/sch_edit_tool.cpp), FindSymbolByRefAndUnit and
+// GetUnplacedUnitsForSymbol (eeschema/tools/sch_tool_utils.cpp), and SCH_DRAWING_TOOLS::PlaceNextSymbolUnit with
+// the placement of a given symbol by SCH_DRAWING_TOOLS::PlaceSymbol (eeschema/tools/sch_drawing_tools.cpp).
+
+use std::collections::BTreeSet;
 
 use crate::kiid::Kiid;
 use crate::sch::annotate::{Reference, SymbolFilter, set_unit_selection, sheet_symbols, symbol_ref};
+use crate::sch::common::KiidPath;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
+use crate::sch::wires;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::sch_properties::current_sheet;
-use super::{CommandError, sch_create, sch_edit};
+use super::{CommandError, sch_create, sch_edit, sch_item};
 
 pub(super) const SYMBOL_SET_UNIT: CommandDef = CommandDef {
     name: "symbol.set_unit",
@@ -44,11 +49,30 @@ pub(super) const SYMBOL_SET_BODY_STYLE: CommandDef = CommandDef {
     run: symbol_set_body_style,
 };
 
+pub(super) const SYMBOL_PLACE_UNIT: CommandDef = CommandDef {
+    name: "symbol.place_unit",
+    title: "Place next unit",
+    description: "Places a unit of a multi-unit symbol that the schematic lacks, as KiCad's place next unit does: a copy \
+                  of the symbol with the new unit on every sheet path, the symbol's reference on the edited sheet \
+                  path, and its fields, moved to the new anchor. Without a unit, the lowest unit that no symbol with \
+                  the reference has (an unannotated reference counts only symbols of the same library symbol). \
+                  Autoplaced fields are placed again, wires that the unit shorts are trimmed, and junctions are added \
+                  where its pins land on wires.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "A placed unit of the symbol.").required(),
+        ArgDef::new("at", ArgKind::Point, "The new unit's anchor in nanometres, a multiple of 100.").required(),
+        ArgDef::new("unit", ArgKind::Integer, "The unit to place, from 1; without it, the lowest missing unit."),
+        ArgDef::new("new_id", ArgKind::Id, "The uuid of the new unit; a new one is made when it is left out."),
+    ],
+    kicad_actions: &["eeschema.InteractiveDrawing.placeNextSymbolUnit"],
+    run: symbol_place_unit,
+};
+
 fn symbol_of(commit: &Commit, id: Kiid) -> Result<(DocId, Symbol), CommandError> {
     let doc = commit.find(id)?;
     let found = match doc {
         DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::Footprint(_) => None,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
         Some(SchItem::Symbol(symbol)) => Ok((doc, symbol.clone())),
@@ -134,4 +158,79 @@ fn symbol_set_body_style(commit: &mut Commit, args: &Args) -> Result<(), Command
             symbol.body_style = body_style;
         }
     })
+}
+
+/// `GetUnplacedUnitsForSymbol`: the units from 1 to the count that no symbol with the reference has on any sheet path.
+fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count: i32) -> BTreeSet<i32> {
+    let reference = symbol_ref(symbol, path);
+    let unannotated = reference.ends_with('?');
+    let schematic = design.schematic();
+    let mut missing: BTreeSet<i32> = (1..=unit_count).collect();
+    for sheet in &schematic.hierarchy {
+        let mut found: Vec<Reference> = Vec::new();
+        sheet_symbols(&mut found, schematic, sheet, SymbolFilter::All, false);
+        for other in found {
+            if other.reference != reference {
+                continue;
+            }
+            let lib_id = schematic.screens[other.screen].screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(placed) if placed.uuid == other.symbol => Some(&placed.lib_id),
+                _ => None,
+            });
+            if unannotated && lib_id != Some(&symbol.lib_id) {
+                continue;
+            }
+            missing.remove(&other.unit);
+        }
+    }
+    missing
+}
+
+/// `SCH_DRAWING_TOOLS::PlaceNextSymbolUnit`, then `PlaceSymbol` of the new unit at the anchor without annotation.
+fn symbol_place_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (doc, source) = symbol_of(commit, args.id("id"))?;
+    let design = commit.design();
+    let sheet = current_sheet(design, doc).cloned().ok_or_else(|| CommandError::Refused("the document is on no sheet path".to_string()))?;
+    let unit_count = design.lib_symbol(doc, &source.sch_symbol_library_name()).map_or(0, |lib| lib.unit_count);
+    if unit_count <= 1 {
+        return Err(CommandError::Refused("this symbol has only one unit".to_string()));
+    }
+    let missing = unplaced_units(design, &source, &sheet.path, unit_count);
+    let Some(&lowest) = missing.first() else {
+        return Err(CommandError::Refused("all units of this symbol are already placed".to_string()));
+    };
+    let unit = match args.opt_int("unit") {
+        Some(requested) if requested > 0 => {
+            let requested = positive("unit", requested)?;
+            if !missing.contains(&requested) {
+                return Err(CommandError::Refused(format!("unit {requested} is already placed")));
+            }
+            requested
+        }
+        _ => lowest,
+    };
+    let at = sch_create::point_iu("at", args.point("at"))?;
+    let mut symbol = source.clone();
+    symbol.uuid = args.opt_id("new_id").unwrap_or_else(Kiid::random);
+    for pin in &mut symbol.pins {
+        pin.uuid = Kiid::random();
+    }
+    for instance in &mut symbol.instances {
+        instance.unit = unit;
+    }
+    symbol.unit = unit;
+    let reference = symbol_ref(&source, &sheet.path);
+    let project_name = design.schematic().project_name.clone();
+    sch_create::set_reference_on_paths(&mut symbol, std::slice::from_ref(&sheet.path), &reference, &project_name);
+    let mut item = SchItem::Symbol(symbol);
+    sch_item::move_item(&mut item, at - source.position);
+    let SchItem::Symbol(mut symbol) = item else { unreachable!("the item is a symbol") };
+    sch_edit::autoplace_placed_symbol(design, doc, &mut symbol);
+    let id = symbol.uuid;
+    commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
+    let screen = commit.design().screen(doc);
+    let points: Vec<Vec<_>> =
+        screen.items.iter().filter(|item| item.uuid() == id).map(|item| wires::connection_points(item, &screen.lib_symbols)).collect();
+    sch_create::trim_overlapping_wires(commit, doc, &points)?;
+    sch_create::add_junctions_if_needed(commit, doc, &[id])
 }

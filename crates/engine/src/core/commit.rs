@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::design_block::FileOp;
 use crate::kiid::Kiid;
+use crate::pcb::board::BoardVariant;
 use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
+use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
@@ -21,23 +24,33 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
-    BoardVariants { other: Vec<crate::pcb::board::BoardVariant> },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
     /// The other library target of a library footprint document.
     Target { index: usize, other: LibraryTarget },
     /// The other master pad of the footprint editor, from a command on the library footprint `index`.
     PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
+    SchVariants { other: SchematicVariants },
+    BoardVariants { other: (Vec<BoardVariant>, String) },
+    /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
+    Library { index: usize, file: PathBuf },
 }
 
 impl Picker {
-    pub(super) fn doc(&self) -> DocId {
+    /// The document that a save writes again; the schematic variant list lives in the project file.
+    pub(super) fn doc(&self) -> Option<DocId> {
         match self {
-            Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
-            Picker::Nets { .. } | Picker::BoardVariants { .. } => DocId::Board,
-            Picker::Screen { index, .. } => DocId::Screen(*index),
-            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => DocId::Footprint(*index),
+            Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
+            Picker::Nets { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
+            Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
+            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
+            Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
+            Picker::SchVariants { .. } => None,
         }
+    }
+
+    pub(super) fn changes_project(&self) -> bool {
+        matches!(self, Picker::SchVariants { .. })
     }
 
     pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
@@ -49,7 +62,9 @@ impl Picker {
             | Picker::BoardVariants { .. }
             | Picker::Screen { .. }
             | Picker::Target { .. }
-            | Picker::PadMaster { .. } => None,
+            | Picker::PadMaster { .. }
+            | Picker::SchVariants { .. }
+            | Picker::Library { .. } => None,
         }
     }
 
@@ -62,7 +77,9 @@ impl Picker {
             | Picker::BoardVariants { .. }
             | Picker::Screen { .. }
             | Picker::Target { .. }
-            | Picker::PadMaster { .. } => None,
+            | Picker::PadMaster { .. }
+            | Picker::SchVariants { .. }
+            | Picker::Library { .. } => None,
         }
     }
 
@@ -80,14 +97,14 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
-            Picker::BoardVariants { other } => {
-                Picker::BoardVariants { other: std::mem::replace(&mut design.pcb_mut().variants, other) }
-            }
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
             Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
             Picker::PadMaster { index, other } => {
                 Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
             }
+            Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
+            Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
+            Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
         }
     }
 }
@@ -99,11 +116,12 @@ pub struct Commit<'a> {
     project: Option<&'a Project>,
     pickers: Vec<Picker>,
     outputs: Vec<serde_json::Value>,
+    files: Vec<FileOp>,
 }
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, pickers: Vec::new(), outputs: Vec::new() }
+        Commit { design, project, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
     }
 
     /// Data that a command returns besides its changes, such as the report of an update.
@@ -267,10 +285,19 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Replaces the board's design variants and their descriptions.
-    pub fn set_board_variants(&mut self, variants: Vec<crate::pcb::board::BoardVariant>) {
-        if variants != self.design.pcb().variants {
-            let other = std::mem::replace(&mut self.design.pcb_mut().variants, variants);
+    /// Replaces the schematic's variant list, descriptions, and current variant.
+    pub fn set_sch_variants(&mut self, variants: SchematicVariants) {
+        if variants != self.design.schematic().variants {
+            let other = self.design.swap_sch_variants(variants);
+            self.pickers.push(Picker::SchVariants { other });
+        }
+    }
+
+    /// Replaces the board's variant list and its current variant.
+    pub fn set_board_variants(&mut self, variants: Vec<BoardVariant>, current: String) {
+        let board = self.design.pcb();
+        if variants != board.variants || current != board.current_variant {
+            let other = self.design.swap_board_variants((variants, current));
             self.pickers.push(Picker::BoardVariants { other });
         }
     }
@@ -318,7 +345,9 @@ impl<'a> Commit<'a> {
                 | Picker::BoardVariants { .. }
                 | Picker::Screen { .. }
                 | Picker::Target { .. }
-                | Picker::PadMaster { .. } => None,
+                | Picker::PadMaster { .. }
+                | Picker::SchVariants { .. }
+                | Picker::Library { .. } => None,
             })
             .collect()
     }
@@ -349,6 +378,31 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// The edit buffer of a symbol library by nickname, read on first use.
+    pub fn open_library(&mut self, nickname: &str) -> Result<DocId, CommandError> {
+        self.design.open_library(nickname)
+    }
+
+    /// Puts a library symbol into a symbol library under `name`, or takes the symbol of that name out with `None`. The
+    /// first change of a name in a commit keeps the symbol as it was, as `SaveCopyInUndoList` keeps a copy of the whole
+    /// symbol.
+    pub fn set_library_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
+        let old = self.design.swap_lib_symbol(doc, name, symbol);
+        let captured = self.pickers.iter().any(|picker| matches!(picker, Picker::LibSymbol { doc: d, name: n, .. } if *d == doc && n == name));
+        if !captured {
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: old });
+        }
+    }
+
+    /// Adds the edit buffer of a new symbol library; a save writes its file. Undo takes the library out of the design
+    /// again.
+    pub fn new_library(&mut self, nickname: &str, file: PathBuf, lib: crate::sch::SymbolLib, table_row: Option<PathBuf>) -> DocId {
+        let index = self.design.push_library(nickname, lib, table_row);
+        let other = self.design.swap_library_file(index, file);
+        self.pickers.push(Picker::Library { index, file: other });
+        DocId::SymbolLib(index)
+    }
+
     /// Adds an empty screen for a sheet file that the schematic does not hold yet, as `SCH_EDIT_FRAME::InitSheet`
     /// does. Undo takes the screen out of the design again.
     pub fn new_screen(&mut self, file: PathBuf, screen: crate::sch::Screen) -> DocId {
@@ -358,9 +412,15 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
-    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<serde_json::Value>) {
+    /// Stages changes of library files. They are written when the transaction applies, and undo leaves them, as
+    /// KiCad's undo leaves a saved design block.
+    pub fn stage_files(&mut self, ops: Vec<FileOp>) {
+        self.files.extend(ops);
+    }
+
+    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<serde_json::Value>, Vec<FileOp>) {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        (self.pickers, self.outputs)
+        (self.pickers, self.outputs, self.files)
     }
 
     pub(super) fn revert(self) {
@@ -382,10 +442,44 @@ pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picke
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }
-    if inverted.iter().any(|picker| picker.doc() == DocId::Board) {
+    if inverted.iter().any(|picker| picker.doc() == Some(DocId::Board)) {
         design.refresh_board();
     }
     inverted
+}
+
+/// The library symbols of symbol libraries that the pickers changed, and their draw items by identifier. A symbol
+/// shows as kind `lib_symbol` with its name as the identifier.
+fn library_diff(design: &Design, pickers: &[Picker], diff: &mut Diff) {
+    let mut seen: Vec<(DocId, &str)> = Vec::new();
+    for picker in pickers {
+        let Picker::LibSymbol { doc: doc @ DocId::SymbolLib(_), name, other } = picker else { continue };
+        if seen.contains(&(*doc, name.as_str())) {
+            continue;
+        }
+        seen.push((*doc, name));
+        let document = design.name(*doc);
+        let now = design.lib(*doc).symbol(name);
+        let change = |id: String, kind: &'static str| ItemChange { document: document.clone(), id, kind };
+        match (other, now) {
+            (None, Some(_)) => diff.added.push(change(name.clone(), "lib_symbol")),
+            (Some(_), None) => diff.removed.push(change(name.clone(), "lib_symbol")),
+            (Some(before), Some(after)) if before != after => {
+                diff.modified.push(change(name.clone(), "lib_symbol"));
+                for item in &after.items {
+                    match before.items.iter().find(|old| old.uuid() == item.uuid()) {
+                        None => diff.added.push(change(item.uuid().to_string(), item.kind())),
+                        Some(old) if old != item => diff.modified.push(change(item.uuid().to_string(), item.kind())),
+                        Some(_) => {}
+                    }
+                }
+                for old in before.items.iter().filter(|old| !after.items.iter().any(|item| item.uuid() == old.uuid())) {
+                    diff.removed.push(change(old.uuid().to_string(), old.kind()));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The net effect of pickers in the order they ran. An item present before and after is modified; an item that the
@@ -409,6 +503,7 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
     }
     let mut diff = Diff::default();
     super::footprint_edit::child_changes(design, pickers, &mut diff);
+    library_diff(design, pickers, &mut diff);
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };
         match (before, after) {
@@ -419,4 +514,15 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
         }
     }
     diff
+}
+
+impl Commit<'_> {
+    /// Puts a library symbol into the screen's cache under a name, or takes the entry away, as `SCH_SCREEN::Append` and
+    /// `SCH_SCREEN::Remove` do when a symbol's library symbol is replaced.
+    pub fn set_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
+        if self.design.lib_symbol(doc, name) != symbol.as_ref() {
+            let other = self.design.swap_lib_symbol(doc, name, symbol);
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other });
+        }
+    }
 }

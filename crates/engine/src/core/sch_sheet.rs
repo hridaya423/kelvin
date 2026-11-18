@@ -44,7 +44,7 @@ fn sheet_of<'a>(commit: &'a Commit, id: Kiid) -> Result<(DocId, &'a Sheet), Comm
     let doc = commit.find(id)?;
     let found = match doc {
         DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::Footprint(_) => None,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
         Some(SchItem::Sheet(sheet)) => Ok((doc, sheet)),

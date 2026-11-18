@@ -195,7 +195,7 @@ fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> 
             commit.modify(DocId::Board, old.uuid(), |item| *item = Item::Board(BoardItem::Drawing(new)))?;
         }
     }
-    commit.set_board_variants(updated.variants);
+    commit.set_board_variants(updated.variants, updated.current_variant);
     Ok(())
 }
 

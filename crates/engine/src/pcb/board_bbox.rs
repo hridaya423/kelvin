@@ -13,7 +13,8 @@ use super::item_polygons::{bezier_points, geom_angle, rect_corners, shape_radius
 use super::layer::*;
 use super::shape::{EdaShape, ShapeType};
 use super::text::Text;
-use super::text_polygons::{attributes, shown_text};
+use super::text_polygons::attributes;
+use super::text_vars::shown_text;
 use super::track::{BoardTrack, Via};
 use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_90};
 use super::zone::Zone;

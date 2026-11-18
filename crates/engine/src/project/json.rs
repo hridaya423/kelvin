@@ -72,7 +72,7 @@ fn indent(depth: usize, out: &mut String) {
     out.extend(std::iter::repeat_n(' ', depth * 2));
 }
 
-fn dump_string(text: &str, out: &mut String) {
+pub fn dump_string(text: &str, out: &mut String) {
     out.push('"');
     for c in text.chars() {
         match c {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
+use crate::pcb::board::{Board, BoardVariant};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
@@ -12,6 +12,8 @@ use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::refdes_tracker::RefDesTracker;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
+use crate::sch::variants::SchematicVariants;
+use crate::sch::lib_symbol::LibItem;
 use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
@@ -23,6 +25,8 @@ pub enum DocId {
     Board,
     /// A footprint of a library, open in the footprint editor: `Design::library_footprints[index]`.
     Footprint(usize),
+    /// A symbol library that the symbol editor edits, by its index in `Design::libraries`.
+    SymbolLib(usize),
 }
 
 /// A library footprint open for editing. The footprint is the document's one item, as KiCad's footprint editor holds
@@ -55,6 +59,17 @@ pub struct LibraryTarget {
     pub name: String,
     pub dir: PathBuf,
     pub in_library: bool,
+}
+
+/// The edit buffer of one symbol library (KiCad's `LIB_BUFFER`): the whole library in memory, written on save. A
+/// library that a commit created has an empty file name while it is not in the design.
+#[derive(Debug, Clone)]
+pub struct LibraryDoc {
+    pub nickname: String,
+    pub file: PathBuf,
+    pub lib: SymbolLib,
+    /// The library table file that gets a row for this library at its first save.
+    pub table_row: Option<PathBuf>,
 }
 
 /// The list of a document that holds an item. A screen has one list; a board has one per item family.
@@ -179,6 +194,8 @@ pub struct Design {
     pub drawing: DrawingSettings,
     /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
+    /// The symbol libraries that the symbol editor has opened, in the order it opened them.
+    pub libraries: Vec<LibraryDoc>,
 }
 
 impl Design {
@@ -213,6 +230,7 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            libraries: Vec::new(),
         }
     }
 
@@ -232,6 +250,70 @@ impl Design {
         Ok(&self.symbol_lib_cache[&path])
     }
 
+    /// The edit buffer of a library by nickname: one that is open, or the library of the project's tables, read now.
+    /// Reading a library changes nothing that undo restores.
+    pub(super) fn open_library(&mut self, nickname: &str) -> Result<DocId, CommandError> {
+        if let Some(doc) = self.library(nickname) {
+            return Ok(doc);
+        }
+        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
+            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
+        };
+        let lib = read_library(path)?;
+        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: path.clone(), lib, table_row: None });
+        Ok(DocId::SymbolLib(self.libraries.len() - 1))
+    }
+
+    /// The open edit buffer of a library by nickname.
+    pub fn library(&self, nickname: &str) -> Option<DocId> {
+        let open = self.libraries.iter().position(|doc| doc.nickname == nickname && !doc.file.as_os_str().is_empty());
+        open.map(DocId::SymbolLib)
+    }
+
+    /// The library of a nickname as the symbol editor sees it: its edit buffer, or the file of the tables, read now.
+    pub fn library_view(&self, nickname: &str) -> Result<std::borrow::Cow<'_, SymbolLib>, CommandError> {
+        if let Some(doc) = self.library(nickname) {
+            return Ok(std::borrow::Cow::Borrowed(self.lib(doc)));
+        }
+        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
+            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
+        };
+        read_library(path).map(std::borrow::Cow::Owned)
+    }
+
+    pub fn lib(&self, doc: DocId) -> &SymbolLib {
+        match doc {
+            DocId::SymbolLib(index) => &self.libraries[index].lib,
+            _ => panic!("the document is not a symbol library"),
+        }
+    }
+
+    /// Adds the edit buffer of a library that does not exist yet, without a file name, which keeps it out of the
+    /// design until `swap_library_file` gives it one.
+    pub(super) fn push_library(&mut self, nickname: &str, lib: SymbolLib, table_row: Option<PathBuf>) -> usize {
+        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: PathBuf::new(), lib, table_row });
+        self.libraries.len() - 1
+    }
+
+    pub(super) fn swap_library_file(&mut self, index: usize, file: PathBuf) -> PathBuf {
+        std::mem::replace(&mut self.libraries[index].file, file)
+    }
+
+    /// Puts a symbol in the library under its name, or takes the symbol of that name out, and returns what was there.
+    fn swap_library_symbol(&mut self, index: usize, name: &str, symbol: Option<LibSymbol>) -> Option<LibSymbol> {
+        let symbols = &mut self.libraries[index].lib.symbols;
+        let at = symbols.iter().position(|existing| existing.name == name);
+        match (at, symbol) {
+            (Some(at), Some(symbol)) => Some(std::mem::replace(&mut symbols[at], symbol)),
+            (Some(at), None) => Some(symbols.remove(at)),
+            (None, Some(symbol)) => {
+                symbols.push(symbol);
+                None
+            }
+            (None, None) => None,
+        }
+    }
+
     pub fn documents(&self) -> Vec<DocId> {
         let screens = self.schematic.iter().flat_map(|schematic| schematic.screens.iter().enumerate());
         let mut documents: Vec<DocId> =
@@ -249,6 +331,7 @@ impl Design {
             DocId::Screen(index) => &self.schematic().screens[index].file,
             DocId::Board => &self.board.as_ref().expect("the board document belongs to a loaded board").0,
             DocId::Footprint(_) => panic!("a library footprint names its file through LibraryFootprint::file"),
+            DocId::SymbolLib(index) => &self.libraries[index].file,
         }
     }
 
@@ -275,6 +358,7 @@ impl Design {
             }
             DocId::Board => crate::pcb::write_board(self.pcb()),
             DocId::Footprint(_) => crate::pcb::write_footprint(self.footprint(doc)),
+            DocId::SymbolLib(index) => crate::sch::write_symbol_lib(&self.libraries[index].lib),
         }
     }
 
@@ -354,14 +438,14 @@ impl Design {
     pub fn screen(&self, doc: DocId) -> &Screen {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].screen,
-            DocId::Board | DocId::Footprint(_) => panic!("{doc:?} is not a screen"),
+            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
     fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
-            DocId::Board | DocId::Footprint(_) => panic!("{doc:?} is not a screen"),
+            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
@@ -391,6 +475,7 @@ impl Design {
                 .collect(),
             DocId::Board => self.board_items().map(|(slot, item)| (slot, item.uuid(), item.kind())).collect(),
             DocId::Footprint(_) => vec![(FOOTPRINT_SLOT, self.footprint(doc).uuid, "footprint")],
+            DocId::SymbolLib(_) => Vec::new(),
         }
     }
 
@@ -412,6 +497,7 @@ impl Design {
             }
             DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
             DocId::Footprint(_) => Box::new(std::iter::once((FOOTPRINT_SLOT, self.footprint(doc).uuid))),
+            DocId::SymbolLib(_) => Box::new(std::iter::empty()),
         }
     }
 
@@ -435,6 +521,7 @@ impl Design {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
             DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
             DocId::Footprint(_) => holder(pcb_item::ids(BoardRef::Footprint(self.footprint(doc)))),
+            DocId::SymbolLib(_) => None,
         })
     }
 
@@ -460,6 +547,7 @@ impl Design {
                 })
             }
             DocId::Footprint(_) => Item::Board(BoardItem::Footprint(self.footprint(doc).clone())),
+            DocId::SymbolLib(_) => panic!("{}", NO_DESIGN_ITEMS),
         }
     }
 
@@ -483,6 +571,7 @@ impl Design {
             (DocId::Screen(_), _) => panic!("a screen holds only schematic items"),
             (DocId::Footprint(index), List::Footprints) => usize::from(self.library_footprints[index].footprint.is_some()),
             (DocId::Footprint(_), _) => panic!("a library footprint document holds only its footprint"),
+            (DocId::SymbolLib(_), _) => panic!("{}", NO_DESIGN_ITEMS),
         };
         Slot { list, index }
     }
@@ -566,6 +655,7 @@ impl Design {
             DocId::Footprint(index) => Item::Board(BoardItem::Footprint(
                 self.library_footprints[index].footprint.take().expect("a library footprint document holds its footprint"),
             )),
+            DocId::SymbolLib(_) => panic!("{}", NO_DESIGN_ITEMS),
         }
     }
 
@@ -606,6 +696,7 @@ impl Design {
             DocId::Screen(_) => self.screen(doc).items.len(),
             DocId::Board => self.board_items().count(),
             DocId::Footprint(_) => 1,
+            DocId::SymbolLib(_) => 0,
         }
     }
 
@@ -626,14 +717,14 @@ impl Design {
                 let generators = board.generators.iter().map(|generator| (generator.uuid, &generator.members));
                 groups.chain(generators).find(|(_, members)| members.contains(&id)).map(|(uuid, _)| uuid)
             }
-            DocId::Footprint(_) => None,
+            DocId::Footprint(_) | DocId::SymbolLib(_) => None,
         }
     }
 
     /// An offset in nanometres in the document's internal units: 100 nm in a schematic, 1 nm on a board.
     pub fn offset(&self, doc: DocId, dx: i64, dy: i64) -> Result<V2, CommandError> {
         let unit = match doc {
-            DocId::Screen(_) => 100,
+            DocId::Screen(_) | DocId::SymbolLib(_) => 100,
             DocId::Board | DocId::Footprint(_) => 1,
         };
         let convert = |value: i64, name: &str| {
@@ -654,6 +745,7 @@ impl Design {
             DocId::Footprint(index) => {
                 self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).collect()
             }
+            DocId::SymbolLib(_) => self.lib(doc).symbols.iter().flat_map(|symbol| symbol.items.iter().map(LibItem::uuid)).collect(),
         }
     }
 
@@ -678,11 +770,24 @@ impl Design {
         std::mem::replace(&mut self.pcb_mut().nets, nets)
     }
 
+    pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {
+        let schematic = self.schematic.as_mut().expect("schematic variants belong to a loaded schematic");
+        std::mem::replace(&mut schematic.variants, variants)
+    }
+
+    pub(super) fn swap_board_variants(&mut self, (variants, current): (Vec<BoardVariant>, String)) -> (Vec<BoardVariant>, String) {
+        let board = self.pcb_mut();
+        (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
+    }
+
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {
         self.screen(doc).lib_symbols.get(name)
     }
 
     pub(super) fn swap_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) -> Option<LibSymbol> {
+        if let DocId::SymbolLib(index) = doc {
+            return self.swap_library_symbol(index, name, symbol);
+        }
         let cache = &mut self.screen_mut(doc).lib_symbols;
         let old = cache.remove(name);
         if let Some(symbol) = symbol {
@@ -758,4 +863,38 @@ const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };
 
 fn link(parent: usize, sheet: &Sheet) -> SheetLink {
     SheetLink { parent, uuid: sheet.uuid, file_name: sheet.file_name().to_string() }
+}
+
+const NO_DESIGN_ITEMS: &str = "a symbol library holds library symbols, which commit through their own pickers";
+
+/// Reads a `.kicad_sym` file for editing and gives each draw item an identifier. The file stores none, and KiCad makes
+/// random ones; these come from the symbol name and the item's place, so that two reads of one file agree.
+pub(super) fn read_library(path: &Path) -> Result<SymbolLib, CommandError> {
+    let refused = |message: String| CommandError::Refused(format!("symbol library {}: {message}", path.display()));
+    if path.extension().and_then(|extension| extension.to_str()) != Some("kicad_sym") {
+        return Err(refused("only a .kicad_sym library can be edited; save a legacy library as a new one".to_string()));
+    }
+    let source = std::fs::read_to_string(path).map_err(|error| refused(error.to_string()))?;
+    let mut lib = crate::sch::parse_symbol_lib(&source).map_err(|error| refused(error.to_string()))?;
+    for symbol in &mut lib.symbols {
+        for (index, item) in symbol.items.iter_mut().enumerate() {
+            item.set_uuid(stable_id(&symbol.name, index));
+        }
+    }
+    Ok(lib)
+}
+
+fn stable_id(name: &str, index: usize) -> Kiid {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let half = |salt: u8| {
+        let mut hasher = DefaultHasher::new();
+        (name, index, salt).hash(&mut hasher);
+        hasher.finish().to_be_bytes()
+    };
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&half(0));
+    bytes[8..].copy_from_slice(&half(1));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Kiid(bytes)
 }

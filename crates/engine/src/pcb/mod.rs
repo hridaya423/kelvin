@@ -59,11 +59,13 @@ pub mod target;
 pub mod teardrop;
 pub mod text;
 pub mod text_polygons;
+pub mod text_vars;
 pub mod textbox;
 pub mod track;
 pub mod track_geom;
 pub mod trigo;
 pub mod units;
+pub mod variants;
 pub mod zone;
 pub mod zone_fill;
 

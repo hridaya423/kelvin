@@ -24,7 +24,7 @@ use super::super::layer::*;
 use super::super::pad::{Pad, PadAttrib};
 use super::super::shape::{EdaShape, ShapeType};
 use super::super::text::{FieldId, Text};
-use super::super::text_polygons::shown_text;
+use super::super::text_vars::{field_shown_text, shown_text};
 use super::super::track::{Track, ViaType};
 use super::super::trigo::calc_arc_center;
 use super::super::zone::TeardropType;
@@ -195,7 +195,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
         }
         ItemRef::PcbField(field) => {
             let fp = parent.expect("a field has a footprint");
-            let content = shown_text(board, Some(fp), &field.text, 0);
+            let content = field_shown_text(board, fp, field, 0);
             let reference = fp.reference();
             match field.id {
                 FieldId::Reference => format!("Reference field of {reference}"),

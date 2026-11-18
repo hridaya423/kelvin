@@ -10,7 +10,7 @@ pub mod spice;
 pub mod xml;
 pub mod xnode;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::jobs::SchNetlistFormat;
@@ -31,8 +31,8 @@ use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 /// `wxT( "Eeschema " ) + GetBuildVersion()`.
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
-const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
-const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
+pub const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
+pub const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
 
 /// A loaded schematic with its connection graph, as the netlist exporters read it.
 pub struct Netlist<'a> {
@@ -47,8 +47,13 @@ pub struct Netlist<'a> {
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
-pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, String> {
-    with_netlist(file, |netlist| netlist.write(format))
+/// `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
+pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
+        loaded.schematic.variants.set_current_variant(variant);
+    }
+    with_loaded(&loaded, |netlist| netlist.write(format))
 }
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
@@ -69,6 +74,12 @@ pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Re
 
 /// Hands the netlist of a loaded schematic, with its connection graph, to `use_netlist`.
 pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
+    let design = new_design(loaded);
+    use_netlist(&mut Netlist::new(loaded, &design))
+}
+
+/// The design of a loaded schematic with the project's text variables and unit reference settings.
+pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
     let mut design = Design::new(&loaded.schematic, loaded.top_names.clone(), text_vars);
@@ -81,7 +92,7 @@ pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Ne
             design.subpart_first_id = first;
         }
     }
-    use_netlist(&mut Netlist::new(loaded, &design))
+    design
 }
 
 fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
@@ -90,19 +101,23 @@ fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
     screen_load_trees(root_file, schematic, loaded.top_names.clone())
 }
 
+/// The order in which `SCH_SCREEN::Items()` visits the items of each screen when `LoadSchematic` returns; file order
+/// for a screen that no sheet shows.
+pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
+    load_trees(loaded)
+        .iter()
+        .zip(&loaded.schematic.screens)
+        .map(|(tree, screen)| {
+            let order = tree.items();
+            if order.is_empty() { (0..screen.screen.items.len()).collect() } else { order }
+        })
+        .collect()
+}
+
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
-        let schematic = &loaded.schematic;
-        let item_orders = load_trees(loaded)
-            .iter()
-            .zip(&schematic.screens)
-            .map(|(tree, screen)| {
-                let order = tree.items();
-                if order.is_empty() { (0..screen.screen.items.len()).collect() } else { order }
-            })
-            .collect();
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
-        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), item_orders);
+        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), load_item_orders(loaded));
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
@@ -182,36 +197,13 @@ impl<'a> Netlist<'a> {
     }
 
     /// `SCHEMATIC::GetVariantNames` after `LoadVariants`.
-    pub fn variant_names(&self) -> BTreeSet<String> {
-        let mut names: BTreeSet<String> = self.variant_descriptions().into_keys().collect();
-        for loaded in &self.loaded.schematic.screens {
-            for item in &loaded.screen.items {
-                match item {
-                    crate::sch::screen::SchItem::Symbol(symbol) => {
-                        names.extend(symbol.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    crate::sch::screen::SchItem::Sheet(sheet) => {
-                        names.extend(sheet.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        names
+    pub fn variant_names(&self) -> &BTreeSet<String> {
+        &self.loaded.schematic.variants.names
     }
 
-    /// The `schematic.variants` descriptions of the project file.
-    pub fn variant_descriptions(&self) -> BTreeMap<String, String> {
-        let Some(serde_json::Value::Array(entries)) = self.loaded.project.as_ref().and_then(|p| p.get("schematic.variants")) else {
-            return BTreeMap::new();
-        };
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let name = entry.get("name")?.as_str()?.to_string();
-                Some((name, entry.get("description").and_then(|d| d.as_str()).unwrap_or_default().to_string()))
-            })
-            .collect()
+    /// `SCHEMATIC::GetVariantDescription`.
+    pub fn variant_description(&self, name: &str) -> &str {
+        self.loaded.schematic.variants.get_variant_description(name)
     }
 
     /// `LIBRARY_MANAGER::GetFullURI` without substitution, from the project's symbol library table.
@@ -226,7 +218,7 @@ impl<'a> Netlist<'a> {
 }
 
 /// `SCHEMATIC::GetAllBusAliases` by name: the project's aliases, then each screen's, a later one replacing an earlier.
-fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
+pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
     let mut aliases: HashMap<String, Vec<String>> = loaded.project.as_ref().map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
     for screen in &loaded.schematic.screens {
         for alias in &screen.screen.bus_aliases {

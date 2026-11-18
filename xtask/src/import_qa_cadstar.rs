@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use kelvin_engine::import::cadstar::pcb_io;
+use kelvin_engine::import::common::wx_log::WxLog;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{Lset, F_CU};
@@ -143,7 +144,7 @@ fn qa_checks(ref_root: &Path) -> Vec<String> {
             }
         }
     }
-    match pcb_io::load_board(&dir.join("route_offset/revision7_format_no_routewidth.cpa"), &mut Vec::new()) {
+    match pcb_io::load_board(&dir.join("route_offset/revision7_format_no_routewidth.cpa"), &mut WxLog::default()) {
         Err(e) => failures.push(format!("revision 7 load: {e}")),
         Ok(board) => {
             let widths: Vec<i32> = board.tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some(t.width) } else { None }).collect();

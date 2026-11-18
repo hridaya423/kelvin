@@ -1,0 +1,205 @@
+// Cases for ChangeTextType, JustifyText, AutoplaceFields, SwapPinLabels, and SwapUnitLabels, derived from
+// eeschema/tools/sch_edit_tool.cpp of KiCad 10.0.8, which no gate reaches: kicad-cli runs none of these actions.
+
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::sch::common::HAlign;
+use crate::sch::label::{LabelKind, SpinStyle, spin_style};
+use crate::sch::screen::SchItem;
+
+use super::{Call, Engine};
+
+const FONT: &str = "(effects (font (size 1.27 1.27)))";
+const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
+const A: &str = "dddddddd-0000-4000-8000-000000000001";
+const B: &str = "dddddddd-0000-4000-8000-000000000002";
+const C: &str = "dddddddd-0000-4000-8000-000000000003";
+const D: &str = "dddddddd-0000-4000-8000-000000000004";
+const PIN_1: &str = "dddddddd-0000-4000-8000-000000000011";
+const PIN_2: &str = "dddddddd-0000-4000-8000-000000000012";
+
+fn engine(name: &str, lib_symbols: &str, items: &[String]) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
+             (paper \"A4\") (lib_symbols {lib_symbols}) {} (embedded_fonts no))\n",
+            items.join(" ")
+        ),
+    )
+    .unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn run(engine: &mut Engine, command: &str, args: Value) {
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
+fn items(engine: &Engine) -> Vec<SchItem> {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.clone()
+}
+
+fn labels(engine: &Engine) -> Vec<(V2, String)> {
+    let mut labels: Vec<(V2, String)> = items(engine)
+        .into_iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => Some((label.text.pos, label.text.text)),
+            _ => None,
+        })
+        .collect();
+    labels.sort_by_key(|(pos, _)| (pos.x, pos.y));
+    labels
+}
+
+fn label(kind: &str, text: &str, at: (f64, f64), angle: i32, id: &str) -> String {
+    format!("({kind} \"{text}\" (at {} {} {angle}) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"{id}\"))", at.0, at.1)
+}
+
+fn lib_symbol(name: &str, units: &[&str]) -> String {
+    let units: String = units.iter().enumerate().map(|(i, unit)| format!("(symbol \"{name}_{}_1\" {unit})", i + 1)).collect();
+    format!(
+        "(symbol \"Lib:{name}\" (exclude_from_sim no) (in_bom yes) (on_board yes) \
+         (property \"Reference\" \"{name}\" (at 2.032 0 90) {FONT}) (property \"Value\" \"{name}\" (at 0 0 90) {FONT}) {units})"
+    )
+}
+
+fn pin(number: &str, y: f64, angle: i32) -> String {
+    format!("(pin passive line (at 0 {y} {angle}) (length 1.27) (name \"~\" {FONT}) (number \"{number}\" {FONT}))")
+}
+
+const BODY: &str = "(rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type none)))";
+
+fn resistor_lib() -> String {
+    lib_symbol("R", &[&format!("{BODY} {} {}", pin("1", 3.81, 270), pin("2", -3.81, 90))])
+}
+
+fn symbol(lib: &str, id: &str, reference: &str, unit: i32, at: (f64, f64), pins: &[(&str, &str)]) -> String {
+    let pins: String = pins.iter().map(|(number, uuid)| format!("(pin \"{number}\" (uuid \"{uuid}\"))")).collect();
+    format!(
+        "(symbol (lib_id \"Lib:{lib}\") (at {x} {y} 0) (unit {unit}) (exclude_from_sim no) (in_bom yes) (on_board yes) \
+         (dnp no) (uuid \"{id}\") (property \"Reference\" \"{reference}\" (at {x} {y} 0) {FONT}) \
+         (property \"Value\" \"10k\" (at {x} {y} 0) {FONT}) {pins} \
+         (instances (project \"t\" (path \"/{ROOT}\" (reference \"{reference}\") (unit {unit})))))",
+        x = at.0,
+        y = at.1
+    )
+}
+
+#[test]
+fn a_text_box_becomes_a_global_label_at_its_text_edge_on_the_grid() {
+    let text_box = format!(
+        "(text_box \"Hello world\" (exclude_from_sim no) (at 50.8 50.8 0) (size 25.4 10.16) \
+         (margins 0.9525 0.9525 0.9525 0.9525) (stroke (width 0) (type solid)) (fill (type none)) \
+         (effects (font (size 1.27 1.27)) (justify left top)) (uuid \"{A}\"))"
+    );
+    let mut engine = engine("box-to-label", "", &[text_box]);
+    run(&mut engine, "label.convert", json!({ "ids": [A], "kind": "global_label" }));
+    let items = items(&engine);
+    let [SchItem::Label(label)] = items.as_slice() else { panic!("one label: {items:?}") };
+    assert_eq!(label.kind, LabelKind::Global);
+    assert_eq!(label.text.text, "Hello_world");
+    assert_eq!(label.text.pos, V2::new(508_000, 558_800));
+    assert_eq!(spin_style(&label.text), SpinStyle::Right);
+}
+
+#[test]
+fn a_label_becomes_a_text_with_its_unescaped_text_and_a_text_box_around_it() {
+    let mut engine = engine("label-to-text", "", &[label("label", "A{slash}B", (25.4, 25.4), 0, A), label("label", "C", (76.2, 25.4), 0, B)]);
+    run(&mut engine, "label.convert", json!({ "ids": [A], "kind": "text" }));
+    run(&mut engine, "label.convert", json!({ "ids": [B], "kind": "text_box" }));
+    let items = items(&engine);
+    let text = items.iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+    assert_eq!(text.text.text, "A/B");
+    assert_eq!(text.text.pos, V2::new(254_000, 254_000));
+    let text_box = items.iter().find_map(|item| if let SchItem::TextBox(text_box) = item { Some(text_box) } else { None }).unwrap();
+    assert_eq!(text_box.text.text, "C");
+    assert!(text_box.start.x < 762_000 && text_box.end.x > 762_000, "the box covers the label: {text_box:?}");
+    assert!(text_box.start.y < 254_000 && text_box.end.y > 254_000 - 12_700, "the box covers the label: {text_box:?}");
+}
+
+#[test]
+fn justify_sets_texts_horizontal_local_labels_and_named_fields() {
+    let global = format!(
+        "(global_label \"G\" (shape input) (at 25.4 76.2 0) (fields_autoplaced yes) {FONT} (uuid \"{C}\") \
+         (property \"Intersheetrefs\" \"${{INTERSHEET_REFS}}\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes))))"
+    );
+    let text = format!("(text \"T\" (exclude_from_sim no) (at 25.4 50.8 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"{A}\"))");
+    let mut engine = engine("justify", "", &[text, label("label", "V", (76.2, 76.2), 90, B), global]);
+    run(&mut engine, "text.justify", json!({ "ids": [A, B], "justify": "right" }));
+    run(&mut engine, "text.justify", json!({ "ids": [C], "justify": "center", "field": "Intersheetrefs" }));
+    for item in items(&engine) {
+        match item {
+            SchItem::Text(text) => assert_eq!(text.text.h_align, HAlign::Right),
+            SchItem::Label(label) if label.kind == LabelKind::Local => assert_eq!(label.text.h_align, HAlign::Left),
+            SchItem::Label(label) => {
+                assert_eq!(label.fields[0].text.h_align, HAlign::Center);
+                assert!(!label.fields_autoplaced);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn manual_autoplace_keeps_fields_inside_the_drawing_sheet_border() {
+    let lib = resistor_lib();
+    let near_border = (284.48, 101.6);
+    let mut engine = engine(
+        "autoplace",
+        &lib,
+        &[
+            symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)]),
+            symbol("R", B, "R2", 1, near_border, &[("1", "dddddddd-0000-4000-8000-000000000021"), ("2", "dddddddd-0000-4000-8000-000000000022")]),
+        ],
+    );
+    run(&mut engine, "item.autoplace_fields", json!({ "ids": [A, B] }));
+    for item in items(&engine) {
+        let SchItem::Symbol(symbol) = item else { continue };
+        assert!(symbol.fields_autoplaced);
+        for field in symbol.fields.iter().filter(|field| field.text.visible && !field.text.text.is_empty()) {
+            if symbol.position.x == 508_000 {
+                assert!(field.text.pos.x > symbol.position.x, "fields go right of {symbol:?}");
+            } else {
+                assert!(field.text.pos.x < symbol.position.x, "fields avoid the border right of {symbol:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pin_labels_swap_in_selection_order() {
+    let lib = resistor_lib();
+    let mut engine = engine(
+        "pin-labels",
+        &lib,
+        &[
+            symbol("R", A, "R1", 1, (50.8, 50.8), &[("1", PIN_1), ("2", PIN_2)]),
+            label("label", "A", (50.8, 46.99), 0, B),
+            label("label", "B", (50.8, 54.61), 0, C),
+        ],
+    );
+    run(&mut engine, "pin.swap_labels", json!({ "pins": [PIN_1, PIN_2] }));
+    assert_eq!(labels(&engine), vec![(V2::new(508_000, 469_900), "B".to_string()), (V2::new(508_000, 546_100), "A".to_string())]);
+}
+
+#[test]
+fn unit_labels_swap_between_the_units_of_one_symbol() {
+    let lib = lib_symbol("U", &[&pin("1", 3.81, 270), &pin("2", 3.81, 270)]);
+    let mut engine = engine(
+        "unit-labels",
+        &lib,
+        &[
+            symbol("U", A, "U1", 1, (101.6, 50.8), &[("1", PIN_1)]),
+            symbol("U", B, "U1", 2, (127.0, 50.8), &[("2", PIN_2)]),
+            label("label", "X", (101.6, 46.99), 0, C),
+            label("label", "Y", (127.0, 46.99), 0, D),
+        ],
+    );
+    run(&mut engine, "symbol.swap_unit_labels", json!({ "ids": [A, B] }));
+    assert_eq!(labels(&engine), vec![(V2::new(1_016_000, 469_900), "Y".to_string()), (V2::new(1_270_000, 469_900), "X".to_string())]);
+}

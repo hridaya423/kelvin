@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use kelvin_engine::core::pcb_item;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
@@ -96,11 +97,16 @@ fn selects_alone(board: &Board, item: ItemId) -> bool {
     item.parent_footprint().is_none() || matches!(item.kicad_type(board), PCB_FIELD_T | PCB_PAD_T | PCB_TEXT_T)
 }
 
-/// The KiCad type name (`EDA_ITEM::GetTypeDesc`) and `GetItemDescription` of `id` when it names a footprint child,
-/// which the engine's `item` query does not take.
-pub fn child_description(s: &State, id: Kiid) -> Option<(String, String)> {
-    let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return None };
-    let child = pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
+/// The kind and the label of board item `id`, as the engine's `item` query gives them, without the file text that the
+/// query writes (a zone's text holds its whole fill). A footprint child, which the query does not take, reads as KiCad's
+/// type name (`EDA_ITEM::GetTypeDesc`) and `GetItemDescription`.
+pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
+    let design = s.engine.as_ref()?.design();
+    let (_, board) = design.board.as_ref()?;
+    if let Some((_, item)) = design.board_items().find(|(_, item)| item.uuid() == id) {
+        return Some((item.kind().to_owned(), pcb_item::label(item, board)));
+    }
+    let child = s.pcb.as_ref()?.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
     let kind = KICAD_T.iter().find(|&&(t, _)| t == child.kicad_type(board)).map_or("", |&(_, name)| name);
     Some((kind.to_owned(), item_description(board, child, units(s))))
 }
@@ -148,11 +154,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             hits.push(Hit { item, distance, handles: handles.to_vec(), bounds: (at, at), cover: Vec::new() });
         }
     };
-    let t0 = std::time::Instant::now();
-    let found_handles = scene.hit_test(at, reach);
-    let t1 = std::time::Instant::now();
-    let td = 0.0;
-    for (h, distance) in found_handles {
+    for (h, distance) in scene.hit_test(at, reach) {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(pcb, board, f)) {
             continue;
@@ -172,7 +174,6 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
         }
     }
-    let t2 = std::time::Instant::now();
     for hit in &mut hits {
         let ItemId::Footprint(f) = hit.item else {
             hit.bounds = box_of(scene, &hit.handles).unwrap_or((at, at));
@@ -187,8 +188,6 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
         hit.cover = pads.chain(fields).chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).collect();
     }
-    let t3 = std::time::Instant::now();
-    eprintln!("kelvin-timing: hit_test {:.1} ms, distance {:.1} ms, footprints {:.1} ms, cover {:.1} ms, hits {}", (t1 - t0).as_secs_f64() * 1e3, td, (t2 - t1).as_secs_f64() * 1e3 - td, (t3 - t2).as_secs_f64() * 1e3, hits.len());
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
     hits.retain(|h| match s.tools.select.filter.board_rejects(BOARD, board, h.item, false) {
@@ -213,10 +212,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         more = guess(board, &mut hits, at, per_point, screen, active);
     }
     let units = units(s);
-    let t4 = std::time::Instant::now();
-    let picked = Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() };
-    eprintln!("kelvin-timing: guess {:.1} ms, candidates {:.1} ms", (t4 - t3).as_secs_f64() * 1e3, t4.elapsed().as_secs_f64() * 1e3);
-    picked
+    Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
 }
 
 /// `hitTestDistance`: how far `at` lies from the item, with the slop KiCad gives text, zone edges and footprints.

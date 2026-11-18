@@ -21,7 +21,7 @@ use rune::{Drag, El, KeyEvent, PointerEvent, Tx};
 use super::keymap::Action;
 use super::{State, View};
 
-pub use board::{BoardEditor, child_description, engine_item};
+pub use board::{BoardEditor, description, engine_item};
 pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};

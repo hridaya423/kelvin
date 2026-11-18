@@ -47,15 +47,8 @@ impl State {
             }
         }
         self.selected = ids;
-        let t0 = std::time::Instant::now();
-        if let Some(sheets) = &self.sheets {
-            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
-        }
-        let t1 = std::time::Instant::now();
         self.emphasize();
-        let t2 = std::time::Instant::now();
         self.doc.selection = self.describe_selection();
-        eprintln!("kelvin-timing: sheet emphasis {:.1} ms, both emphasis {:.1} ms, describe {:.1} ms", (t1 - t0).as_secs_f64() * 1e3, (t2 - t1).as_secs_f64() * 1e3, t2.elapsed().as_secs_f64() * 1e3);
     }
 
     pub fn emphasize(&mut self) {
@@ -114,22 +107,15 @@ impl State {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 props::groups(&props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path), None)
             }
-            (View::Board, _, _, Some((_, board))) => {
-                let t0 = std::time::Instant::now();
-                let items = props::board_items(board, &self.selected);
-                let t1 = std::time::Instant::now();
-                let groups = props::groups(&items, Some(board));
-                eprintln!("kelvin-timing: props items {:.1} ms, groups {:.1} ms", (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3);
-                groups
-            }
+            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), Some(board)),
             _ => Vec::new(),
         };
         if shown.len() > 1 {
             return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
         }
-        let (kind, label) = match tools::child_description(self, first).filter(|_| self.ui.view == View::Board) {
-            Some(described) => described,
-            None => {
+        let (kind, label) = match self.ui.view {
+            View::Board => tools::description(self, first)?,
+            View::Schematic => {
                 let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
                 (item["kind"].as_str().unwrap_or_default().to_owned(), item["label"].as_str().unwrap_or_default().to_owned())
             }

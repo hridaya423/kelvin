@@ -156,9 +156,6 @@ impl HitIndex {
         for (entry, b) in boxes {
             index.place(entry, b);
         }
-        let placed: usize = index.cells.iter().map(Vec::len).sum();
-        let big_tris = index.big.iter().filter(|e| e.0.1 >> 31 == 1).count();
-        eprintln!("kelvin-timing: index {} entries, {} placed, {} big ({} of triangles), cell {} nm, dims {:?}", index.built, placed, index.big.len(), big_tris, index.cell, index.dims);
         index
     }
 

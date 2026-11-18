@@ -78,7 +78,10 @@ Hit test on `jetson-agx-thor-baseboard`, release build, machine under load from 
 | | Point hit (shell) | `Scene::hit_test` |
 | --- | --- | --- |
 | Before (linear scan) | 750 to 1,500 ms | 160 to 690 ms |
-| After (grid index) | to measure | to measure |
+| Grid index over handles, built on the first click | first click about 300 ms, later 15 to 30 ms | first 184 ms, later 4 to 10 ms |
+| Grid index over chunks of 32, built with the scene; boxes kept per handle | 3.7 to 9.4 ms | 1.3 to 1.9 ms |
+
+The last row is 2026-11-18, on the NVIDIA adapter (`WGPU_ADAPTER_NAME=NVIDIA`), script `D:/kelvin/shell/scripts/hit_jetson.json`. The index holds 1,450,103 chunk entries (4,805,297 cell entries, cell 0.41 mm, 512 by 395 cells); 9,272 entries span more than 256 cells, 7,760 of them triangles of zone fills (earcut slivers), and a query tests only those whose box meets it. The board scene build grew from 4,210 ms to 4,520 ms on the open thread (the box of each handle and the index).
 
 ## Gates
 

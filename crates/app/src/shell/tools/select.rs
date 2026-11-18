@@ -257,9 +257,7 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
 /// `selectPoint`.
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {
     let at = world(s, point);
-    let t0 = std::time::Instant::now();
     let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
-    eprintln!("kelvin-timing: point {:.1} ms, kept {}", t0.elapsed().as_secs_f64() * 1e3, picked.kept.len());
     if picked.kept.is_empty() && !picked.rejected.is_empty() {
         let (canvas, now) = (editor(s).canvas(), s.ui.now);
         s.tools.select.filter.flash(canvas, picked.rejected, now);

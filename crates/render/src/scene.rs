@@ -320,12 +320,8 @@ impl Scene {
         let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
-        let index = self.index();
-        let t0 = std::time::Instant::now();
-        let entries = index.query(lo, hi);
-        eprintln!("kelvin-timing: query {:.1} ms, {} entries", t0.elapsed().as_secs_f64() * 1e3, entries.len());
         let mut found = Vec::new();
-        for run in entries.chunk_by(|a, b| a.0 == b.0) {
+        for run in self.index().query(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
             if !self.layers[self.slots[id as usize].layer as usize].style.visible {
                 continue;

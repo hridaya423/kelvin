@@ -410,6 +410,12 @@ impl Engine {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index, command, error: CommandError::Refused(error.0) });
         }
+        let table_written = |op: &crate::design_block::FileOp| {
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+        };
+        if files.iter().any(table_written) {
+            self.design.library_manager.reload_tables();
+        }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }

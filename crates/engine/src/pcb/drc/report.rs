@@ -116,6 +116,11 @@ impl Violation {
         }
     }
 
+    /// `MARKER_BASE::IsTreatedAsExcluded`: excluded by the user, or by a rule of severity `exclusion`.
+    pub fn is_treated_as_excluded(&self, design: &BoardDesignSettings) -> bool {
+        self.excluded || self.severity(design) == Severity::Exclusion
+    }
+
     /// `DRC_ITEM::GetViolatingRuleDesc( false )`.
     pub fn violating_rule_desc(&self) -> String {
         match &self.rule {
@@ -380,8 +385,9 @@ impl<'a> ReportContext<'a> {
 
     /// `RC_ITEM::ShowReport`.
     fn show_report(&self, violation: &Violation, severity: Severity) -> String {
+        let excluded = violation.is_treated_as_excluded(self.board.design);
         let mut severity = severity_string(severity).to_string();
-        if violation.excluded {
+        if excluded {
             severity.push_str(" (excluded)");
         }
         let head = format!(
@@ -397,7 +403,7 @@ impl<'a> ReportContext<'a> {
             let pos = self.position(named);
             let _ = writeln!(msg, "    @({}, {}): {}", self.message_text(pos.x), self.message_text(pos.y), self.description(named));
         }
-        if violation.excluded && !violation.comment.is_empty() {
+        if excluded && !violation.comment.is_empty() {
             let _ = writeln!(msg, "    {}", violation.comment);
         }
         msg
@@ -441,14 +447,15 @@ impl<'a> ReportContext<'a> {
 
     /// `RC_ITEM::GetJsonViolation`.
     fn json_violation(&self, out: &mut Json, violation: &Violation, severity: Severity) {
+        let excluded = violation.is_treated_as_excluded(self.board.design);
         out.open('{');
-        if violation.excluded {
+        if excluded {
             out.key("comment");
             out.string(&violation.comment);
         }
         out.key("description");
         out.string(violation.error_message());
-        if violation.excluded {
+        if excluded {
             out.key("excluded");
             out.raw("true");
         }

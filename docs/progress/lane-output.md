@@ -51,16 +51,33 @@ Outside the lane, for the orchestrator: `item_bbox.rs` (board lane) and `drc/geo
 copies of `FOOTPRINT::GetBoundingBox` and `PCB_TEXT::GetBoundingBox`; `connectivity/items.rs` and `drc/geometry.rs`
 have copies of `zone_bbox`.
 
+Not merged with the other copy, because it changes zone-fill and DRC output: `PCB_TEXT::TransformTextToPolySet`
+draws the render cache when the text has one (`pcb_text.cpp` line 662). Only board-plot's
+`plot/brditems_text.rs::text_to_poly_set` does that; `text_polygons::text_to_poly_set`, which zones, DRC, VRML,
+IPC-2581 and ODB++ call, always renders fresh glyphs. One port with the cache is the fix; it needs the zone and DRC
+gates of the board and checks lanes.
+
+Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
+`GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
+
+## Lane base
+
+Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,075 passed, 0 failed (CLI 17 + 1 + 1,
+engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
+
 ## Now
 
-Step 0: build and tests of the merged head.
+Round 1, plot-2 and fab-export together: the duplicates of the lane are removed in the working tree (dimension shapes,
+text-box corners and draw position, table borders and cell text, pad margins). Their gates run next.
 
 ## Next three steps
 
-1. Build, test, fix what the merges broke, report "lane base".
-2. Round 1, plot-2: gates on the lane head (plot-compare, netlist-compare, sch-roundtrip, erc-compare).
-3. Round 1, fab-export: dedupe the dimension port, then every fab-export gate.
+1. Build release `xtask`; run the plot-2 gates (plot-compare on demos and qa/data/eeschema, netlist-compare,
+   sch-roundtrip) and report the plot-2 slice.
+2. fab-export gates on the head with the duplicates removed: drill, pos, ipcd356, gencad, stats, ipc2581, odb.
+3. board-plot gates (board-plot-compare, fab-compare) and the Gerber slice report.
 
 ## Last report
 
-None yet.
+Lane base, 2026-11-18: head `12e766a0`, 1,075 tests passed, 0 failed.

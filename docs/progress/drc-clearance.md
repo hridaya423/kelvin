@@ -39,7 +39,7 @@ Counts over the 301 oracle JSONs in `D:/kelvin/oracle/drc/` (violations, boards)
 | physical_clearance | `physical_clearance.rs` | written, built; gate pending |
 | edge_clearance | `edge_clearance.rs` | written, built; gate pending |
 | hole_to_hole | `hole_to_hole.rs` | written, built; gate pending |
-| courtyard_clearance | `courtyard_clearance.rs` | written, built; malformed courtyards not reported (see Remaining) |
+| courtyard_clearance | `courtyard_clearance.rs` | written, built; gate pending |
 | silk_clearance | `silk_clearance.rs` | written, built; gate pending |
 | solder_mask | `solder_mask.rs` | written, built; gate pending |
 | zone_connections | `zone_connections.rs` | written, built; gate pending |
@@ -65,9 +65,8 @@ Fixes that these tests found:
 
 ## Remaining
 
-- `malformed_courtyard`: needs the error handler of `ConvertOutlineToPolygon` (`board_outline.rs`, another stream's file). Malformed courtyards are skipped and not reported.
 - `drc_interactive_courtyard_clearance`: not started; no gate reaches it.
-- Effective shapes of text boxes, tables, dimensions and barcodes: still `SHAPE_NULL`.
+- Effective shapes of text boxes, tables and dimensions: still `SHAPE_NULL`.
 - `solder_mask`: `GetSolderMaskExpansion` with custom `solder_mask_expansion` rules is evaluated for the clearance terms, but track effective shapes on mask layers still use the expansion without rules.
 - copper_clearance time on `demos/jetson-agx-thor-baseboard` in release: not measured yet.
 - KiCad tests not ported yet: `test_drc_courtyard_invalid.cpp` and `test_drc_courtyard_overlap.cpp` (boards built in code), `test_footprint_courtyard_chaining.cpp`, `test_footprint_courtyard_index.cpp`, `test_drc_solder_mask_expansion.cpp`, `test_solder_mask_bridge_all_tracks.cpp`, `test_solder_mask_track_to_pad.cpp`, `test_drc_silk_rule_area_issue24177.cpp` (board built in code). `test_drc_violation_layers_issue24941.cpp` tests `DRC_ITEM::GetViolationLayers`, which only the DRC dialog calls: it belongs to ui-checks.

@@ -9,6 +9,7 @@ use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
+use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::V2;
 
 use super::board::Board;
@@ -106,18 +107,37 @@ pub fn simplified_text_shape(text: &EdaText, shown: &str, rotation: EdaAngle, ma
     shape
 }
 
-fn glyph_poly_set(chains: &[Vec<V2>]) -> ShapePolySet {
+/// One outline glyph as a polygon set: per polygon, its outline and then its holes.
+fn glyph_poly_set(polygons: impl IntoIterator<Item = Vec<Vec<V2>>>) -> ShapePolySet {
     let mut set = ShapePolySet::new();
-    let Some((outline, holes)) = chains.split_first() else { return set };
-    let index = set.add_outline(&ShapeLineChain::from_points(outline, true));
-    for hole in holes {
-        set.add_hole(&ShapeLineChain::from_points(hole, true), index);
+    for chains in polygons {
+        let Some((outline, holes)) = chains.split_first() else { continue };
+        let index = set.add_outline(&ShapeLineChain::from_points(outline, true));
+        for hole in holes {
+            set.add_hole(&ShapeLineChain::from_points(hole, true), index);
+        }
     }
     set
 }
 
-/// `EDA_TEXT::GetEffectiveTextShape( true )`: a segment per stroke, the glyph area per outline glyph. KiCad adds the
-/// triangles of each outline glyph; the glyph's polygon covers the same area.
+/// `OUTLINE_GLYPH::Triangulate` into the triangulation callback of `GetEffectiveTextShape`: a `SHAPE_SIMPLE` per
+/// triangle of the glyph.
+fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
+    glyph.cache_triangulation(false, false);
+    for poly in 0..glyph.triangulated_poly_count() as i32 {
+        let triangles = glyph.triangulated_polygon(poly);
+        for index in 0..triangles.get_triangle_count() {
+            let (a, b, c) = triangles.get_triangle(index);
+            let mut triangle = ShapeSimple::new();
+            for point in [a, b, c] {
+                triangle.append(point);
+            }
+            compound.add_shape(Shape::Simple(triangle));
+        }
+    }
+}
+
+/// `EDA_TEXT::GetEffectiveTextShape( true )`: a segment per stroke, the triangles of each outline glyph.
 pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
     let base = &text.base;
     let shown = shown_text(board, footprint, text, 0);
@@ -126,9 +146,9 @@ pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: 
     let mut compound = ShapeCompound::new();
     let cache = base.render_cache.as_ref().filter(|c| base.is_outline_font() && c.text == shown && c.angle == rotation);
     if let Some(cache) = cache {
-        for polygon in cache.glyphs.iter().flatten() {
-            let chains: Vec<Vec<V2>> = polygon.iter().map(|chain| chain.points.clone()).collect();
-            compound.add_shape(Shape::PolySet(glyph_poly_set(&chains)));
+        for glyph in &cache.glyphs {
+            let polygons = glyph.iter().map(|polygon| polygon.iter().map(|chain| chain.points.clone()).collect());
+            add_glyph_triangles(&mut compound, glyph_poly_set(polygons));
         }
         return compound;
     }
@@ -141,10 +161,11 @@ pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: 
                 }
             }
             Glyph::Outline(outline) => {
-                for polygon in &outline.polygons {
-                    let chains: Vec<Vec<V2>> = std::iter::once(polygon.outline.clone()).chain(polygon.holes.iter().cloned()).collect();
-                    compound.add_shape(Shape::PolySet(glyph_poly_set(&chains)));
-                }
+                let polygons = outline
+                    .polygons
+                    .iter()
+                    .map(|polygon| std::iter::once(polygon.outline.clone()).chain(polygon.holes.iter().cloned()).collect());
+                add_glyph_triangles(&mut compound, glyph_poly_set(polygons));
             }
         }
     }

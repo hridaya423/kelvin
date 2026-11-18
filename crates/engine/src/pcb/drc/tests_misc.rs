@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/pcbnew/drc/ (test_drc_copper_conn.cpp, test_drc_copper_sliver.cpp,
 // test_drc_invalid_outline_issue24078.cpp, test_drc_orientation.cpp, test_drc_component_classes.cpp,
-// test_drc_text_var_issue24442.cpp, test_drc_lengths.cpp DRCLengths, test_drc_skew.cpp), for the providers of part 3.
+// test_drc_text_var_issue24442.cpp, test_drc_lengths.cpp DRCLengths, test_drc_skew.cpp, test_drc_tuning_profiles.cpp), for
+// the providers of part 3.
 
 use std::path::Path;
 
@@ -172,4 +173,15 @@ fn skew_minimum_not_tested_against_reference_net() {
 #[test]
 fn skew_minimum_still_catches_under_skewed_pair() {
     assert_eq!(inline_skew_rule("0.45", "0.55", "kicad_drc_skew_min_under"), 1);
+}
+
+#[test]
+fn missing_tuning_profiles() {
+    let mut drc = qa_board("drc_missing_tuning_profile");
+    drc.refill_zones();
+    ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::DanglingVia]);
+    drc.design.set_severity(DrcCode::MissingTuningProfile, Severity::Error);
+    let violations = run(&mut drc);
+    let found = errors(&drc, &violations);
+    assert_eq!(found.len(), 2, "{found:?}");
 }

@@ -222,6 +222,65 @@ fn component_classes_name_repeated_conditions_and_refuse_a_rule_that_does_not_co
     assert_eq!(error.error.to_string(), "argument `assignments[0]`: Error with conditions for component class assignment X");
 }
 
+#[test]
+fn custom_rules_write_the_file_at_once_and_undo_takes_it_away() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "rules") else { return };
+    let dru = pro.with_extension("kicad_dru");
+    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
+    assert_eq!(page, json!({ "text": "(version 1)\n", "exists": false }));
+    let text = "(version 1)\n(rule \"wide\" (condition \"A.NetClass == 'POWER'\") (constraint track_width (min 0.4mm)))\n";
+    let applied = engine.apply_batch(&[Call { command: "custom_rules.set".into(), args: json!({ "text": text }) }]).unwrap();
+    assert_eq!(applied.diff.modified.iter().map(|c| (c.document.as_str(), c.id.as_str())).collect::<Vec<_>>(), [("pic_programmer.kicad_dru", "rules")]);
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
+    assert!(engine.modified().is_empty());
+    engine.undo().unwrap();
+    assert!(!dru.exists());
+    engine.redo().unwrap();
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
+    let checked = engine.query("custom_rules.check", &json!({ "text": "(version 1)\n(rule \"x\" (constraint" })).unwrap();
+    assert_eq!(checked["messages"].as_array().unwrap().last().unwrap()["severity"], "error");
+    let clean = engine.query("custom_rules.check", &json!({ "text": text })).unwrap();
+    assert_eq!(clean["messages"], json!([]));
+}
+
+#[test]
+fn custom_rules_read_lines_as_wx_text_file_gives_them() {
+    let Some((engine, pro, _)) = open_copy("pic_programmer", "rules-read") else { return };
+    std::fs::write(pro.with_extension("kicad_dru"), "(version 1)\r\n(rule \u{201C}a\u{201D}\r(constraint clearance (min 1mm)))").unwrap();
+    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
+    assert_eq!(page["text"], "(version 1)\n(rule \"a\"\n(constraint clearance (min 1mm)))\n");
+}
+
+#[test]
+fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "layers") else { return };
+    let pcb = pro.with_extension("kicad_pcb");
+    let before = std::fs::read_to_string(&pcb).unwrap();
+    let page = engine.query("setup", &json!({ "page": "board_layers" })).unwrap();
+    let rows = page["layers"].as_array().unwrap();
+    assert_eq!(rows[0]["id"], "F.CrtYd");
+    let user = rows.iter().find(|row| row["id"] == "Eco1.User").unwrap();
+    assert_eq!(user["type"], Value::Null);
+    let call = |layers: Value| Call { command: "board_layers.set".into(), args: json!({ "layers": layers }) };
+    let error = engine.apply_batch(&[call(json!([{ "id": "B.Cu", "name": "top_layer" }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers.B.Cu.name`: Layer name 'top_layer' already in use.");
+    let error = engine.apply_batch(&[call(json!([{ "id": "F.Cu", "name": "top:1" }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers.F.Cu.name`: *?\\/:\"<>|% are forbidden in layer names.");
+    let error = engine.apply_batch(&[call(json!([{ "id": "In1.Cu", "enabled": true }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers[0]`: Use the Physical Stackup page to change the number of copper layers.");
+    apply(&mut engine, "board_layers.set", json!({ "layers": [{ "id": "B.Cu", "type": "power" }, { "id": "User.1", "enabled": true, "type": "front" }] }));
+    let page = engine.query("setup", &json!({ "page": "board_layers" })).unwrap();
+    let user = page["layers"].as_array().unwrap().iter().find(|row| row["id"] == "User.1").unwrap().clone();
+    assert_eq!((user["enabled"].as_bool(), user["type"].as_str()), (Some(true), Some("front")));
+    engine.save().unwrap();
+    let after = std::fs::read_to_string(&pcb).unwrap();
+    assert!(after.contains("(2 \"B.Cu\" power \"bottom_layer\")"), "{}", &after[..after.find("(setup").unwrap()]);
+    assert!(after.contains("(39 \"User.1\" front)"), "{}", &after[..after.find("(setup").unwrap()]);
+    engine.undo().unwrap();
+    engine.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
+}
+
 /// Each page's own values written back through its command leave the project file byte-identical, except the leading
 /// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
 /// their map follows the rules of KiCad 10, and these files were written by older versions.

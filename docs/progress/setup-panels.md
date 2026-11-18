@@ -2,42 +2,51 @@
 
 Stream brief: `docs/briefs/ui.md`, section `setup-panels`. Branch `t3/implement-setup-panels`. Build directory
 `C:/kelvin-build/target-setup-panels` (release only). Snapshots: `D:/kelvin/snaps/setup-panels/`. Scripts:
-`D:/kelvin/setup-panels/` (`snap.sh`, `strip.sh`, `scripts/`).
+`D:/kelvin/setup-panels/` (`snap.sh`, `strip.sh`, `scripts/`). Design audit: `D:/kelvin/setup-panels/audit.md`.
 
 ## State
 
-Slice 1 is written and in the first app build. Slice 2 and slice 3 are not started.
+Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress: teardrops, length-tuning
+patterns, solder mask and paste, formatting, component classes and custom rules are written; layers and the physical
+stackup are not. Slice 3 is not started.
 
 ### Done
 
-- Engine: the project file is part of the commit model. `Picker::Project` holds a snapshot of the `.kicad_pro`
-  values, so a setup command undoes and redoes like an item edit, a batch with a failing call changes nothing, and a
-  preview works. `Commit::edit_project` clones the file once per commit. `Engine::save` writes the project file when a
-  command changed it. A diff names each changed section as `ItemChange { document: <name>.kicad_pro, id:
-  "board.design_settings.rules", kind: "settings" }`.
-- Engine commands in `crates/engine/src/core/setup.rs` (rows of `COMMANDS`):
-  - `text_variables.set`, `net_classes.set`, `drc_severities.set`, `erc_severities.set`, `constraints.set`,
+- Engine, commit model:
+  - The project file is part of the commit model. `Picker::Project` holds the `.kicad_pro` values before the commit,
+    so a setup command undoes and redoes like an item edit, a batch with a failing call changes nothing, and a preview
+    works. `Commit::edit_project` stages the edited file; `Engine::run` puts it in place when the batch succeeds.
+  - `Picker::BoardSettings` holds the board's layer table, enabled layers, copper count, `setup` section and plot
+    parameters (`design::BoardSettings`). `Commit::edit_board_settings` records the first state of a commit. The diff
+    names it `ItemChange { document: <board>, id: "setup", kind: "settings" }`; save writes the board.
+  - `Picker::Rules` holds the other text of the `.kicad_dru` file. `custom_rules.set` stages the text; `Engine::apply`
+    writes the file when the transaction succeeds, as KiCad writes it when Board Setup closes, and undo and redo write
+    the other text back (or remove the file). A preview does not write it.
+- Engine commands (rows of `COMMANDS`; the query `setup {page}` returns each page in the form that its command takes):
+  - Slice 1: `text_variables.set`, `net_classes.set`, `drc_severities.set`, `erc_severities.set`, `constraints.set`,
     `predefined_sizes.set`.
-  - The query `setup {page}` returns each page in the form that its command takes.
-- Engine tests: `cargo test --release -j 4 -p kelvin-engine --lib core::` gives 20 passed, 0 failed (7 setup tests on
-  a private copy of `demos/pic_programmer`).
+  - Slice 2: `teardrops.set`, `tuning_patterns.set`, `mask_paste.set`, `board_formatting.set`,
+    `component_classes.set`, `custom_rules.set`; the query `custom_rules.check`.
 - App module `crates/app/src/setup/`: `mod.rs` (dialog, page tree, OK as one transaction, Cancel, page errors),
-  `import.rs`, `fields.rs` (length fields as `UNIT_BINDER`), and one file per page: `text_variables.rs`,
-  `net_classes.rs`, `severities.rs`, `constraints.rs`, `sizes.rs`.
+  `import.rs`, `fields.rs` (`UNIT_BINDER` lengths, spin numbers, `MARGIN_OFFSET_BINDER`, unitless ratios), and one
+  file per page: `text_variables.rs`, `net_classes.rs`, `severities.rs`, `constraints.rs`, `sizes.rs`, `teardrops.rs`,
+  `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`.
 - Shell: `Action::BoardSetup` (`pcbnew.EditorControl.boardSetup`) and `Action::SchematicSetup`
   (`eeschema.EditorControl.schematicSetup`) in `shell/keymap.rs`; scenes `board-setup*` and `schematic-setup*` in
-  `shell/mod.rs`.
+  `shell/mod.rs`, which find a page by its title.
 
 ### Remaining
 
-- Slice 1: build, snapshots of every page in both themes and at a narrow window, the no-change gate on three corpus
-  projects, a scripted change per page against KiCad's bytes, the bench on jetson-agx-thor-baseboard, design-slop,
-  then merge `dev-next` and report.
-- Slice 1 details not done yet: a colour picker for net class colours (the swatch shows the colour), "Import colors
-  from schematic", a file browser for the import (Rune's file dialog needs the `native-file-dialog` feature, which the
-  app does not enable; the path is typed).
-- Slice 2: stackup with impedance fields, layers, solder mask and paste, teardrops, length tuning patterns, component
-  classes, custom rules editor.
+- Slice 2:
+  - Custom Rules page in the app (engine done): a text editor, "Check rule syntax", the messages list. The syntax
+    check does not yet expand text variables, convert cross references, or run `checkPlausibility`.
+  - Board Editor Layers: names and types, enabling layers, user layers. KiCad deletes the items on removed layers and
+    clears the undo list; it also gives every through-hole pad all inner copper layers when the enabled set changes.
+  - Physical Stackup with impedance fields, and Board Finish; the copper layer count lives there.
+  - Defaults (text and graphics, dimensions, zones) and Zone Hatch Offsets. Tuning Profiles and Embedded Files.
+  - Snapshots of every slice-2 page; the bench again.
+- Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
+  (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
 - Slice 3: schematic setup pages (formatting, field name templates, buses, annotation, pin conflict map, BOM presets),
   page settings, preferences, paths, library tables.
 
@@ -46,32 +55,60 @@ Slice 1 is written and in the first app build. Slice 2 and slice 3 are not start
 - Command names have one dot (`noun.verb`), because the registry test of engine-core requires it. The brief's
   examples `board.setup.set` and `project.net_classes.set` have two.
 - KiCad's Board Setup has no undo. Kelvin records each OK as one undo step labelled "Board Setup" or "Schematic
-  Setup", because the command core makes every change through commits.
+  Setup", because the command core makes every change through commits. Custom rules undo too, by writing the file.
 - The no-change gate holds by construction: each page keeps the arguments it opened with, and OK sends only the pages
   whose arguments differ. KiCad itself writes the whole project file on OK.
+- A page whose fields map one to one to arguments (constraints, mask and paste, formatting) sends only the fields that
+  changed. The other pages send their whole value, as KiCad's parameters write whole lists.
+- `TransferDataFromWindow` of Pre-defined Sizes writes a leading zero entry ("use netclass") into each list. Older
+  project files hold a non-zero first entry; KiCad changes it on OK, and Kelvin does the same.
 - A severities command rewrites the whole map from the rules that KiCad 10 knows, as the `rule_severities` parameter
   does. Keys of older KiCad versions (`hole_near_hole`, `overlapping_pads`, `bus_label_syntax`, ...) leave the file, and
   new keys enter it.
 - The ERC pin-to-pin rule offers "From Pin Conflicts Map" and "Ignore", as KiCad does; a changed page writes it as
   `error` unless it is ignored, as `TransferDataFromWindow` does.
-- Constraints send only the fields that changed. The creepage groove row is hidden, as KiCad hides it unless
-  `EnableCreepageSlot` is set.
+- Constraints: the creepage groove row is hidden, as KiCad hides it unless `EnableCreepageSlot` is set.
 - Net classes show as a list and the fields of the selected class, not as one 15-column grid. The board editor shows
   KiCad's default board columns; the schematic editor shows the schematic columns (`ShowHideColumns`).
 - The text-variable name check refuses `{}[]()%~<>"='`;:.,&?/\|$` with "'NAME' contains invalid character(s)". KiCad
   stops these characters at typing; the message is Kelvin's.
+- Teardrop and tuning percentages are spin fields as in KiCad: a value outside the range is clamped when the page
+  opens (`wxSpinCtrlDouble::SetValue`), and text that does not read keeps the last value.
+- Component classes: a project without `component_class_settings` gains the section (with `meta.version` 0) when the
+  page is written, as KiCad writes every parameter on save.
+- The board teardrop and tuning illustrations of KiCad (bitmaps) are not drawn.
+- Only `Theme::cold()` exists in this build, so "both themes" is one theme.
 
 ## Gate numbers
 
 | Gate | Result |
 | --- | --- |
-| Engine core tests | 20 passed, 0 failed |
-| App build | running |
+| Engine setup tests (slice 1, before the merge) | 9 passed, 0 failed |
+| App setup tests (slice 1) | 3 passed, 0 failed |
+| Full test command on the merged head | running (`D:/kelvin/setup-panels/test2.log`) |
+| No-change gate | three projects (pic_programmer, video, complex_hierarchy) × board and schematic × mm and mils: OK sends no command; every page written back through its command keeps the project file except KiCad's own leading-zero normalisation |
+| Scripted change per page | engine tests compare the written JSON with the values that KiCad's writers produce (`core/setup/tests.rs`) |
+
+No `kicad-cli` command opens Board Setup, so the per-page byte comparison uses KiCad's writer code, not the oracle.
+
+## Snapshots (`D:/kelvin/snaps/setup-panels/`, 1x)
+
+Slice 1, before the merge: `pic-board-setup`, `-constraints`, `-sizes`, `-netclasses`, `-severities`, `-error`,
+`-import`, `pic-schematic-setup`, `-netclasses`, `-textvars`, `pic-narrow-board-setup-netclasses`,
+`pic-narrow-board-setup-severities`, `strip-netclass_edit` (palette, Board Setup, Net Classes, a typed clearance, OK,
+the toast, the history entry). They are taken again on the merged head.
 
 ## Parity rows (docs/parity/14-unassigned.md, assigned stream setup-panels)
 
-19 rows. Slice 1 covers: Board Setup..., Schematic Setup..., Setup constraints, Setup tracks and vias, Setup
-netclasses (without "Import colors from schematic"), Text variables. The others are in slices 2 and 3: Assign
-Netclass..., Dielectric Material Characteristics, Assign component classes, Setup defaults, Setup formatting (board and
-schematic), Setup layers, Setup mask and paste, Setup rules, Setup text and graphics, Setup buses, Template
-fieldnames, Configure Paths, Embedded files.
+19 rows. Done: Board Setup..., Schematic Setup..., Setup constraints, Setup tracks and vias, Setup netclasses (without
+"Import colors from schematic" in the board editor), Text variables, Setup mask and paste, Setup formatting (board),
+Assign component classes. Engine done, page pending: Setup rules. Open: Assign Netclass..., Dielectric Material
+Characteristics, Setup defaults, Setup formatting (schematic), Setup layers, Setup text and graphics, Setup buses,
+Template fieldnames, Configure Paths, Embedded files.
+
+## Notes
+
+- Memory: other streams' builds use most of the commit memory; rustc died once with "LLVM ERROR: out of memory"
+  (exit 0xC0000409). Start a build when more than 12 GB is free.
+- A test run compiles the engine from the files as they are when its rustc starts, and the app later. Do not edit app
+  files that use new engine items while a build runs.

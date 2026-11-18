@@ -4,9 +4,12 @@
 
 mod board_rules;
 mod component_classes;
+mod layers;
 mod net_classes;
+mod rules;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
@@ -28,6 +31,8 @@ use super::{CommandError, Engine};
 
 pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
+pub use layers::LAYERS;
+pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -239,6 +244,8 @@ pub const PAGES: &[&str] = &[
     "mask_paste",
     "board_formatting",
     "component_classes",
+    "custom_rules",
+    "board_layers",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -253,7 +260,7 @@ pub const SETUP_QUERY: QueryDef = QueryDef {
 
 fn setup_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let project = engine.project.as_ref().map(|project| &project.file).ok_or_else(no_project)?;
-    let board = engine.design().board.as_ref().map(|(_, board)| board);
+    let board = engine.design().board.as_ref().map(|(path, board)| (path.as_path(), board));
     read_page(args.text("page"), project, board).ok_or_else(|| CommandError::argument("page", "no such page".to_string()))
 }
 
@@ -261,9 +268,10 @@ fn no_project() -> CommandError {
     CommandError::Refused("the design has no project file (.kicad_pro), so it has no project settings".to_string())
 }
 
-/// The values of a page, read from a project file and its board, as the setup query returns them. An import from
-/// another project reads its file through this too.
-pub fn read_page(page: &str, file: &ProjectFile, board: Option<&Board>) -> Option<Value> {
+/// The values of a page, read from a project file and its board file, as the setup query returns them. An import from
+/// another project reads its files through this too.
+pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Board)>) -> Option<Value> {
+    let board = board_file.map(|(_, board)| board);
     Some(match page {
         "text_variables" => json!({ "variables": file.text_variables() }),
         "net_classes" => net_classes::read(file),
@@ -276,6 +284,8 @@ pub fn read_page(page: &str, file: &ProjectFile, board: Option<&Board>) -> Optio
         "mask_paste" => board_rules::read_mask_paste(file, board),
         "board_formatting" => board_rules::read_formatting(file, board),
         "component_classes" => component_classes::read_component_classes(file),
+        "board_layers" => layers::read_layers(board),
+        "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })
 }

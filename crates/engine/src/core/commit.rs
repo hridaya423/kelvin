@@ -23,6 +23,9 @@ pub(super) enum Picker {
     Screen { index: usize, file: PathBuf },
     Project { other: ProjectFile },
     BoardSettings { other: BoardSettings },
+    /// The custom rules file and its other text: None while the file does not exist. KiCad writes the file when Board
+    /// Setup closes, so the commit and its undo write it at once.
+    Rules { path: PathBuf, other: Option<String> },
 }
 
 impl Picker {
@@ -31,7 +34,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
             Picker::Nets { .. } | Picker::BoardSettings { .. } => Some(DocId::Board),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
-            Picker::Project { .. } => None,
+            Picker::Project { .. } | Picker::Rules { .. } => None,
         }
     }
 
@@ -39,7 +42,12 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } | Picker::BoardSettings { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::Screen { .. }
+            | Picker::Project { .. }
+            | Picker::BoardSettings { .. }
+            | Picker::Rules { .. } => None,
         }
     }
 
@@ -47,7 +55,12 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::Project { .. } | Picker::BoardSettings { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::Screen { .. }
+            | Picker::Project { .. }
+            | Picker::BoardSettings { .. }
+            | Picker::Rules { .. } => None,
         }
     }
 
@@ -71,6 +84,14 @@ impl Picker {
                 Picker::Project { other: std::mem::replace(file, other) }
             }
             Picker::BoardSettings { other } => Picker::BoardSettings { other: design.swap_board_settings(other) },
+            Picker::Rules { path, other } => {
+                let current = std::fs::read_to_string(&path).ok();
+                let written = match &other {
+                    Some(text) => std::fs::write(&path, text),
+                    None => std::fs::remove_file(&path),
+                };
+                Picker::Rules { path, other: if written.is_ok() { current } else { other } }
+            }
         }
     }
 }
@@ -82,12 +103,30 @@ pub struct Commit<'a> {
     project: Option<&'a Project>,
     /// The project file as this commit's commands changed it. The engine puts it in place when the batch succeeds.
     edited: Option<ProjectFile>,
+    /// The custom rules text that this commit's commands set. The engine writes it when the batch succeeds.
+    rules: Option<String>,
     pickers: Vec<Picker>,
 }
 
+/// What a finished commit hands to the engine: its pickers, the project file it edited, and the rules text it set.
+pub(super) type Finished = (Vec<Picker>, Option<ProjectFile>, Option<String>);
+
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new() }
+        Commit { design, project, edited: None, rules: None, pickers: Vec::new() }
+    }
+
+    /// The custom rules file of the board: `PCB_EDIT_FRAME::GetDesignRulesPath`.
+    pub fn rules_path(&self) -> Result<PathBuf, CommandError> {
+        let (path, _) = self.design.board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+        Ok(path.with_extension("kicad_dru"))
+    }
+
+    /// Sets the text of the custom rules file. The file is written when the transaction succeeds.
+    pub fn set_custom_rules(&mut self, text: String) -> Result<(), CommandError> {
+        self.rules_path()?;
+        self.rules = Some(text);
+        Ok(())
     }
 
     /// The `.kicad_pro` of the design with this commit's changes. A schematic or a board opened without one has none.
@@ -337,9 +376,9 @@ impl<'a> Commit<'a> {
     }
 
     /// The pickers of the commit and the project file that its commands made.
-    pub(super) fn finish(mut self) -> (Vec<Picker>, Option<ProjectFile>) {
+    pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        (self.pickers, self.edited)
+        (self.pickers, self.edited, self.rules)
     }
 
     pub(super) fn revert(self) {
@@ -402,6 +441,12 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     }
     if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
         diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
+    }
+    for picker in pickers {
+        if let Picker::Rules { path, .. } = picker {
+            let document = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "settings" });
+        }
     }
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };

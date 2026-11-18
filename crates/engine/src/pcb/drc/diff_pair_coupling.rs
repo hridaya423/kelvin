@@ -306,6 +306,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let epsilon = run.board.drc_epsilon() as i64;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let mut dp_rule_matches: Vec<(DiffPairKey, DiffPairItems)> = Vec::new();
+    run.board.rebuild_from_to_cache();
     let mut items = Vec::new();
     run.for_each_geometry_item(&[PCB_TRACE_T, PCB_VIA_T, PCB_ARC_T], copper, |item| {
         items.push(item);

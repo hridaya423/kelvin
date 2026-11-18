@@ -247,6 +247,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let mut item_sets: BTreeMap<usize, BTreeSet<ItemId>> = BTreeMap::new();
+    run.board.rebuild_from_to_cache();
     let mut items = Vec::new();
     run.for_each_geometry_item(&[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T], copper, |item| {
         items.push(item);

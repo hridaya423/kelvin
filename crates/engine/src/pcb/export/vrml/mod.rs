@@ -15,7 +15,7 @@ use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::model3d::board_centre_mm;
 use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::project::env_vars::Environment;
-use crate::project::open::Project;
+use crate::project::Project;
 use crate::project::project_file::ProjectFile;
 
 use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};

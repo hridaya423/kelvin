@@ -48,6 +48,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     };
     let library = LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
     let symbol_library = SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
+    let cli_format = plugin.format.json_value().as_str().expect("an import format is a name").to_string();
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
@@ -77,12 +78,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
-        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(format, *kind, path, &oracle, &root.join("work")) {
+        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, *kind, path, &oracle, &root.join("work")) {
             failed.push(format!("{shown}: kicad-cli did not finish"));
             continue;
         }
         let ours = root.join("kelvin").join(relative);
-        run_kelvin(format, *kind, path, &ours, &root.join("work-kelvin"));
+        run_kelvin(&cli_format, *kind, path, &ours, &root.join("work-kelvin"));
         let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative));
         if differences.is_empty() {
             equal += 1;
@@ -161,7 +162,23 @@ fn mask_paths(text: &str, input: &Path, output: &Path) -> String {
         let shown = path.to_string_lossy().into_owned();
         text = text.replace(&shown, token).replace(&shown.replace('/', "\\"), token);
     }
-    text
+    mask_log_times(&text)
+}
+
+/// Replaces the `HH:MM:SS: ` stamp that wxLog puts before each logged line.
+fn mask_log_times(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let stamp = line.as_bytes().get(..10).is_some_and(|b| {
+                b.iter().enumerate().all(|(i, c)| match i {
+                    2 | 5 | 8 => *c == b':',
+                    9 => *c == b' ',
+                    _ => c.is_ascii_digit(),
+                })
+            });
+            if stamp { format!("<time>: {}", &line[10..]) } else { line.to_string() }
+        })
+        .collect()
 }
 
 fn store_outputs(kind: Kind, out: &Path, input: &Path, code: i32, stdout: &str, stderr: &str) {

@@ -16,7 +16,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::eagle;
+use super::super::{eagle, kicad_legacy, pcad};
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
@@ -32,12 +32,27 @@ pub struct ImportPlugin {
 /// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
 const FILE_TYPE_NONE: i32 = 18;
 
-pub const PLUGINS: &[ImportPlugin] = &[ImportPlugin {
-    format: ImportFormat::Eagle,
-    name: "Eagle",
-    can_read_board: eagle::pcb_io_eagle::can_read_board,
-    load_board: eagle::pcb_io_eagle::load_board,
-}];
+/// A plugin that the CLI's `--format` cannot name has the format `Auto`: only the detection of `auto` reaches it.
+pub const PLUGINS: &[ImportPlugin] = &[
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Legacy",
+        can_read_board: kicad_legacy::board::can_read_board,
+        load_board: kicad_legacy::board::load_board_file,
+    },
+    ImportPlugin {
+        format: ImportFormat::Eagle,
+        name: "Eagle",
+        can_read_board: eagle::pcb_io_eagle::can_read_board,
+        load_board: eagle::pcb_io_eagle::load_board,
+    },
+    ImportPlugin {
+        format: ImportFormat::Pcad,
+        name: "P-Cad",
+        can_read_board: pcad::can_read_board,
+        load_board: pcad::load_board_file,
+    },
+];
 
 /// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {

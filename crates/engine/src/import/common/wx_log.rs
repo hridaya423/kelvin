@@ -14,6 +14,11 @@ impl WxLog {
         self.lines.push(format!("{}: {text}\n", timestamp()));
     }
 
+    /// `wxLogWarning`.
+    pub fn warning(&mut self, text: &str) {
+        self.lines.push(format!("{}: Warning: {text}\n", timestamp()));
+    }
+
     /// `wxLogError`.
     pub fn error(&mut self, text: &str) {
         self.lines.push(format!("{}: Error: {text}\n", timestamp()));

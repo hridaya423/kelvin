@@ -10,7 +10,7 @@ pub mod spice;
 pub mod xml;
 pub mod xnode;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::jobs::SchNetlistFormat;
@@ -46,9 +46,18 @@ pub struct Netlist<'a> {
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
 }
 
+/// The schematic of `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
+pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
+    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
+        loaded.schematic.variants.set_current_variant(variant);
+    }
+    Ok(loaded)
+}
+
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
-pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, String> {
-    with_netlist(file, |netlist| netlist.write(format))
+pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+    export_loaded(&load_with_variant(file, variant_names)?, format)
 }
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
@@ -192,36 +201,13 @@ impl<'a> Netlist<'a> {
     }
 
     /// `SCHEMATIC::GetVariantNames` after `LoadVariants`.
-    pub fn variant_names(&self) -> BTreeSet<String> {
-        let mut names: BTreeSet<String> = self.variant_descriptions().into_keys().collect();
-        for loaded in &self.loaded.schematic.screens {
-            for item in &loaded.screen.items {
-                match item {
-                    crate::sch::screen::SchItem::Symbol(symbol) => {
-                        names.extend(symbol.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    crate::sch::screen::SchItem::Sheet(sheet) => {
-                        names.extend(sheet.instances.iter().flat_map(|i| i.variants.keys().cloned()));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        names
+    pub fn variant_names(&self) -> &BTreeSet<String> {
+        &self.loaded.schematic.variants.names
     }
 
-    /// The `schematic.variants` descriptions of the project file.
-    pub fn variant_descriptions(&self) -> BTreeMap<String, String> {
-        let Some(serde_json::Value::Array(entries)) = self.loaded.project.as_ref().and_then(|p| p.get("schematic.variants")) else {
-            return BTreeMap::new();
-        };
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let name = entry.get("name")?.as_str()?.to_string();
-                Some((name, entry.get("description").and_then(|d| d.as_str()).unwrap_or_default().to_string()))
-            })
-            .collect()
+    /// `SCHEMATIC::GetVariantDescription`.
+    pub fn variant_description(&self, name: &str) -> &str {
+        self.loaded.schematic.variants.get_variant_description(name)
     }
 
     /// `LIBRARY_MANAGER::GetFullURI` without substitution, from the project's symbol library table.

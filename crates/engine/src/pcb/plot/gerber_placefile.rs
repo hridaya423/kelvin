@@ -14,7 +14,7 @@ use crate::pcb::text::FieldId;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
-use crate::pcb::text_polygons::shown_text;
+use crate::pcb::text_vars::shown_text;
 use crate::pcb::units::{mm_to_iu, IU_PER_MILS};
 use crate::plot::fmt::general;
 use crate::plot::gerber_metadata::{convert_not_allowed_chars_in_gerber, GbrApertureAttrib, GbrMetadata, GBR_NETINFO_CMP, GBR_NETINFO_PAD};

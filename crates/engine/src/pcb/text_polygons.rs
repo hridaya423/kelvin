@@ -1,131 +1,20 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (GetShownText, GetDrawRotation, TransformTextToPolySet, buildBoundingHull,
-// TransformShapeToPolygon), with the text variables of FOOTPRINT::ResolveTextVar and BOARD::ResolveTextVar.
+// Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (GetDrawRotation, TransformTextToPolySet, buildBoundingHull,
+// TransformShapeToPolygon).
 
-use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
-use crate::kiid::Kiid;
 
 use super::board::Board;
 use super::footprint::Footprint;
-use super::layer::PcbLayerId;
-use super::shape_geom::geom_angle;
-use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
+use super::item_polygons::geom_angle;
+use super::text::{EdaText, HAlign, Text, VAlign};
+use super::text_vars::shown_text;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
-
-pub(crate) fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
-    let field_shown = |id: Option<FieldId>, name: &str| {
-        footprint
-            .fields
-            .iter()
-            .find(|f| id.map_or(f.name() == name, |id| f.id == id))
-            .map(|f| shown_text(board, Some(footprint), &f.text, depth + 1))
-    };
-    match token.as_str() {
-        "REFERENCE" => *token = field_shown(Some(FieldId::Reference), "").unwrap_or_default(),
-        "VALUE" => *token = field_shown(Some(FieldId::Value), "").unwrap_or_default(),
-        "LAYER" => *token = board.layer_name(footprint.layer),
-        "FOOTPRINT_LIBRARY" => *token = footprint.fpid.library.clone(),
-        "FOOTPRINT_NAME" => *token = footprint.fpid.item.clone(),
-        name => match field_shown(None, name) {
-            Some(text) => *token = text,
-            None => return board_resolve(board, token, depth + 1),
-        },
-    }
-    true
-}
-
-pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
-    if let Some((reference, remainder)) = token.split_once(':') {
-        let by_uuid = Kiid::parse(reference).and_then(|id| board.footprints.iter().find(|fp| fp.uuid == id));
-        if let Some(footprint) = by_uuid {
-            let mut remainder = remainder.to_string();
-            if footprint_resolve(board, footprint, &mut remainder, depth + 1) {
-                *token = remainder;
-                return true;
-            }
-        } else {
-            let reference_lower = reference.to_lowercase();
-            *token = match board.footprints.iter().find(|fp| fp.reference().to_lowercase() == reference_lower) {
-                Some(footprint) => {
-                    let mut resolved = remainder.to_string();
-                    if footprint_resolve(board, footprint, &mut resolved, depth + 1) {
-                        resolved
-                    } else {
-                        format!("<Unresolved: {}:{}>", footprint.reference(), remainder)
-                    }
-                }
-                None => format!("<Unknown reference: {reference}>"),
-            };
-            return true;
-        }
-    }
-    let title_block = &board.title_block;
-    let value = match token.as_str() {
-        "ISSUE_DATE" => Some(title_block.date.clone()),
-        "REVISION" => Some(title_block.revision.clone()),
-        "TITLE" => Some(title_block.title.clone()),
-        "COMPANY" => Some(title_block.company.clone()),
-        name => name
-            .strip_prefix("COMMENT")
-            .and_then(|n| n.parse::<usize>().ok())
-            .filter(|n| (1..=9).contains(n))
-            .map(|n| title_block.comments[n - 1].clone())
-            .or_else(|| board.project_text_vars.get(name).cloned())
-            .or_else(|| board.properties.get(name).cloned()),
-    };
-    match value {
-        Some(value) => {
-            *token = value;
-            true
-        }
-        None => false,
-    }
-}
-
-/// `PCB_TEXT::GetShownText( true, aDepth )`.
-pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
-    restore_escaped_markers(&resolved_text(board, footprint, text.layer, &text.base.text, depth, &|_| false))
-}
-
-/// The text-variable resolution that `PCB_TEXT::GetShownText` and `PCB_TEXTBOX::GetShownText` share, before the
-/// escape markers become `${` and `@{` again.
-/// `item_resolver` answers the item's own tokens first, as a table cell's `ROW`, `COL` and `ADDR`.
-pub fn resolved_text(
-    board: &Board,
-    footprint: Option<&Footprint>,
-    layer: PcbLayerId,
-    text: &str,
-    depth: i32,
-    item_resolver: &dyn Fn(&mut String) -> bool,
-) -> String {
-    let resolver = |token: &mut String| -> bool {
-        if item_resolver(token) {
-            return true;
-        }
-        if token == "LAYER" {
-            *token = board.layer_name(layer);
-            return true;
-        }
-        if let Some(footprint) = footprint {
-            if footprint_resolve(board, footprint, token, depth + 1) {
-                return true;
-            }
-        }
-        board_resolve(board, token, depth + 1)
-    };
-    let mut shown = unescape_string(text);
-    if shown.contains("${") || shown.contains("@{") {
-        let mut depth = depth;
-        shown = resolve_text_vars(&shown, Some(&resolver), &mut depth);
-    }
-    shown
-}
 
 /// `PCB_TEXT::GetDrawRotation`.
 pub fn draw_rotation(text: &EdaText, in_footprint: bool) -> EdaAngle {

@@ -24,7 +24,8 @@ use super::layer::*;
 use super::text::{FieldId, Text};
 use super::table::Table;
 use super::target::Target;
-use super::text_polygons::{attributes, draw_rotation, shown_text};
+use super::text_polygons::{attributes, draw_rotation};
+use super::text_vars::shown_text;
 use super::track::BoardTrack;
 use super::units::mm_to_iu;
 

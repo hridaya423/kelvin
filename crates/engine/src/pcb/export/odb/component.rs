@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::text::FieldId;
-use crate::pcb::text_polygons::shown_text;
+use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::{ANGLE_0, ANGLE_360};
 
 use super::attribute::{write_record_attributes, Attr, AttrManager, CompMountType, RecordAttributes};

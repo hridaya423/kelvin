@@ -13,7 +13,7 @@ use super::footprint::Footprint;
 use super::polyline::LineChain;
 use super::render_cache::render_cache_polygons;
 use super::shape::PolySet;
-use super::text_polygons::shown_text;
+use super::text_vars::shown_text;
 use super::trigo::{rotate_point, rotate_point_about, EdaAngle, ANGLE_0};
 use super::units::{format_angle, format_double2str, ki_round, mils_to_iu, mm_to_iu};
 

@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (the fabrication export jobs), common/jobs/job.cpp
 // (GetFullOutputPath) and common/paths.cpp (EnsurePathExists).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -61,7 +60,8 @@ pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, B
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {
         Ok(mut board) => {
-            board.project_text_vars = project_text_vars(file);
+            crate::pcb::text_vars::set_project(&mut board, file);
+            board.synchronize_properties();
             load_project_design_settings(&mut board, file);
             Some((board, BoardFile::new(&absolute(file))))
         }
@@ -76,35 +76,6 @@ pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, B
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
     let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
     board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
-}
-
-/// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else
-/// a legacy `.pro` through `PROJECT_FILE::MigrateFromLegacy`.
-fn project_text_vars(board_path: &Path) -> BTreeMap<String, String> {
-    if let Ok(text) = fs::read_to_string(board_path.with_extension("kicad_pro")) {
-        return ProjectFile::parse(&text).map(|file| file.text_variables()).unwrap_or_default();
-    }
-    fs::read_to_string(board_path.with_extension("pro")).map(|text| legacy_text_vars(&text)).unwrap_or_default()
-}
-
-fn legacy_text_vars(text: &str) -> BTreeMap<String, String> {
-    let mut entries = BTreeMap::new();
-    let mut in_section = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_section = line == "[text_variables]";
-        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_section) {
-            entries.insert(key.trim().to_string(), value.trim().to_string());
-        }
-    }
-    let mut vars = BTreeMap::new();
-    for index in 1.. {
-        let Some(entry) = entries.get(&index.to_string()) else { break };
-        if let [name, value] = entry.split(':').collect::<Vec<_>>()[..] {
-            vars.insert(name.to_string(), value.to_string());
-        }
-    }
-    vars
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {

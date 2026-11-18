@@ -19,13 +19,16 @@ mod drawing_sheet;
 mod erc;
 mod import_compare;
 mod legacy_lib;
+mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod fp_assign;
 mod plot;
 mod plot_order;
 mod netlist;
 mod parity;
+mod variants;
 mod sch;
 mod sch_edit;
 mod sch_scene;
@@ -40,7 +43,9 @@ mod font;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod sim;
 mod rule_editor;
+mod text_vars;
 mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -74,6 +79,7 @@ fn main() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["sym-compare", rest @ ..] => plot::sym_compare(rest),
         ["plot-order", rest @ ..] => plot_order::run(rest),
+        ["variants", rest @ ..] if rest.len() <= 1 => variants::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
         ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
@@ -83,6 +89,7 @@ fn main() -> ExitCode {
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
+        ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
@@ -96,9 +103,13 @@ fn main() -> ExitCode {
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
+        ["library-load"] => library::load(),
+        ["library-search-cases"] => library::search_cases(),
+        ["text-vars", rest @ ..] => text_vars::run(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

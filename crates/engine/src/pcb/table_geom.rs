@@ -1,31 +1,11 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp (DrawBorders) and pcbnew/pcb_tablecell.cpp (GetShownText, GetAddr).
+// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp (DrawBorders).
 
 use crate::geom::V2;
 
 use super::board::Board;
-use super::footprint::Footprint;
 use super::shape::Stroke;
 use super::table::Table;
-use super::text_polygons::resolved_text;
-use super::textbox_geom::{corners_in_sequence, wrapped_text};
-
-/// `PCB_TABLECELL::GetShownText( true, aDepth )` of the cell at `index`.
-pub fn cell_shown_text(board: &Board, footprint: Option<&Footprint>, table: &Table, index: usize, depth: i32) -> String {
-    let columns = table.col_count.max(1) as usize;
-    let (row, column) = (index / columns, index % columns);
-    let textbox = &table.cells[index].textbox;
-    let cell_resolver = |token: &mut String| -> bool {
-        match token.as_str() {
-            "ROW" => *token = (row + 1).to_string(),
-            "COL" => *token = (column + 1).to_string(),
-            "ADDR" => *token = format!("{}{}", char::from(b'A' + (column % 26) as u8), row + 1),
-            _ => return false,
-        }
-        true
-    };
-    let resolved = resolved_text(board, footprint, textbox.layer, &textbox.text.text, depth, &cell_resolver);
-    wrapped_text(board, textbox, &resolved, textbox.text.effective_pen_width())
-}
+use super::textbox_geom::corners_in_sequence;
 
 /// `PCB_TABLE::DrawBorders`: each line with its stroke.
 pub fn draw_borders(board: &Board, table: &Table) -> Vec<(V2, V2, Stroke)> {

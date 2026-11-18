@@ -10,7 +10,7 @@ use crate::pcb::export::jobs::native;
 use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::footprint_bbox::compute_bounding_box;
 use crate::pcb::layer::*;
-use crate::pcb::text_polygons::board_resolve;
+use crate::pcb::text_vars::board_resolve;
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 use crate::plot::{default_plot_extension, PlotFormat};
 use crate::project::env_vars::stock_data_dir;

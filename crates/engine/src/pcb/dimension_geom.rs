@@ -17,7 +17,8 @@ use super::board::Board;
 use super::dimension::{resize, scale, vector_norm, ArrowDirection, Dimension, DimensionKind, ARROW_ANGLE_DEGREES};
 use super::footprint::Footprint;
 use super::shape_geom::geom_angle;
-use super::text_polygons::{attributes, shown_text};
+use super::text_polygons::attributes;
+use super::text_vars::shown_text;
 use super::trigo::{rotate_point, EdaAngle};
 
 const INWARD_ARROW_LENGTH_TO_HEAD_RATIO: i32 = 2;

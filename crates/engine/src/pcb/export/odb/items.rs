@@ -18,10 +18,11 @@ use crate::pcb::padstack::{PadShape, PadstackMode};
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
 use crate::pcb::text::{EdaText, Text};
-use crate::pcb::table_geom::{cell_shown_text, draw_borders};
+use crate::pcb::table_geom::draw_borders;
 use crate::pcb::textbox::TextBox;
-use crate::pcb::textbox_geom::{textbox_draw_pos, textbox_shown_text};
-use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text, text_to_poly_set};
+use crate::pcb::textbox_geom::textbox_draw_pos;
+use crate::pcb::text_polygons::{attributes, draw_rotation, text_to_poly_set};
+use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_text};
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::zone::TeardropType;
 
@@ -344,7 +345,7 @@ impl Odb<'_> {
             }
             Drawing::Table(table) => {
                 for (index, cell) in table.cells.iter().enumerate() {
-                    self.add_textbox_text(features, &cell.textbox, cell_shown_text(self.board, footprint, table, index, 0));
+                    self.add_textbox_text(features, &cell.textbox, table_cell_shown_text(self.board, footprint, table, index, 0));
                 }
                 for (start, end, stroke) in draw_borders(self.board, table) {
                     if stroke.width > 0 {

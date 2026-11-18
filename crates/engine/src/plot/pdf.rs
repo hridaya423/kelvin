@@ -303,6 +303,8 @@ impl PdfPlotter {
         if size.x == 0 || size.y == 0 {
             return;
         }
+        let evaluated = crate::text_eval::evaluate_expressions(text);
+        let text: &str = &evaluated;
         let font = font.unwrap_or_else(|| crate::font::get_font(&self.base.render_settings.default_font, false, false, &[]));
         if let Font::Outline(outline) = &font
             && !matches!(outline.get_embedding_permission(), EmbeddingPermission::Installable | EmbeddingPermission::Editable)

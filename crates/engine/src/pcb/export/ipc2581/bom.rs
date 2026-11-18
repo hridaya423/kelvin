@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::pcb::footprint::{FP_DNP, FP_EXCLUDE_FROM_BOM};
 use crate::pcb::text::FieldId;
-use crate::pcb::text_polygons::shown_text;
+use crate::pcb::text_vars::shown_text;
 
 use super::super::Severity;
 use super::package::{normalized_clone, package_key};

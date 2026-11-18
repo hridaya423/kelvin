@@ -4,7 +4,8 @@
 use crate::pcb::shape::Shape;
 use crate::pcb::text::Text;
 use crate::pcb::textbox::TextBox;
-use crate::pcb::textbox_geom::{textbox_draw_pos, textbox_shown_text};
+use crate::pcb::textbox_geom::textbox_draw_pos;
+use crate::pcb::text_vars::textbox_shown_text;
 use crate::plot::plotter::PlotTextMode;
 
 use super::brditems::BrdItemsPlotter;

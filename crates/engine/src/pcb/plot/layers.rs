@@ -25,7 +25,7 @@ use crate::geom::shape::ErrorLoc;
 
 use crate::pcb::footprint_bbox::footprint_bbox;
 use crate::pcb::text::FieldId;
-use crate::pcb::text_polygons::shown_text;
+use crate::pcb::text_vars::shown_text;
 
 use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
 use super::layer_outlines::plot_layer_outlines;

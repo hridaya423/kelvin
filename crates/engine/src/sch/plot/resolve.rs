@@ -59,6 +59,21 @@ fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
 }
 
+/// The pin group of `^OP(:[^.]*)?(.([0-9])?([a-zA-Z]*))?$`, the operating point token of `SCH_SYMBOL::ResolveTextVar`;
+/// `None` when the token does not match. Without simulation results `SCHEMATIC::GetOperatingPoint` gives "--".
+fn operating_point_pin(token: &str) -> Option<&str> {
+    let rest = token.strip_prefix("OP")?;
+    let pin_end = if rest.starts_with(':') { rest.find('.').unwrap_or(rest.len()) } else { 0 };
+    let (pin, rest) = rest.split_at(pin_end);
+    let mut chars = rest.chars();
+    if chars.next().is_none() {
+        return Some(pin);
+    }
+    let rest = chars.as_str();
+    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
+    rest.chars().all(|c| c.is_ascii_alphabetic()).then_some(pin)
+}
+
 /// `LIB_SYMBOL::LetterSubReference`.
 pub fn letter_sub_reference(mut unit: i32, initial: u32) -> String {
     let mut suffix = String::new();
@@ -111,15 +126,18 @@ impl PlotContext<'_> {
         self.schematic.hierarchy.iter().find(|entry| entry.path.0 == path)
     }
 
-    /// The page number of the current path extended by the sheet `uuid`.
-    pub(super) fn child_page_number(&self, uuid: crate::kiid::Kiid) -> String {
+    /// The hierarchy index of the current path extended by the sheet `uuid`.
+    pub(super) fn child_sheet_index(&self, uuid: crate::kiid::Kiid) -> Option<usize> {
         let path = &self.sheet().path.0;
         self.schematic
             .hierarchy
             .iter()
-            .find(|entry| entry.path.0.len() == path.len() + 1 && entry.path.0.starts_with(path) && entry.path.0[path.len()] == uuid)
-            .map(|entry| entry.page_number.clone())
-            .unwrap_or_default()
+            .position(|entry| entry.path.0.len() == path.len() + 1 && entry.path.0.starts_with(path) && entry.path.0[path.len()] == uuid)
+    }
+
+    /// The page number of the current path extended by the sheet `uuid`.
+    pub(super) fn child_page_number(&self, uuid: crate::kiid::Kiid) -> String {
+        self.child_sheet_index(uuid).map(|index| self.schematic.hierarchy[index].page_number.clone()).unwrap_or_default()
     }
 
     /// The `SCH_SHEET` that is the last entry of the prefix; `None` for a top-level sheet.
@@ -209,7 +227,7 @@ impl PlotContext<'_> {
             "FILEPATH" => self.project.root_file.to_string_lossy().into_owned(),
             "PROJECTNAME" => self.project.name.clone(),
             "VARIANTNAME" | "VARIANT" => self.variant().to_string(),
-            "VARIANT_DESC" => String::new(),
+            "VARIANT_DESC" => self.schematic.variants.get_variant_description(self.variant()).to_string(),
             _ => {
                 if title_block_var(&self.screen().title_block, token, self.project) {
                     return true;
@@ -320,6 +338,10 @@ impl PlotContext<'_> {
 
     /// `SCH_SYMBOL::ResolveTextVar`, without operating points, cross references and pin functions.
     pub fn resolve_symbol_token(&self, symbol: &Symbol, token: &mut String, depth: i32) -> bool {
+        if operating_point_pin(token).is_some_and(|pin| pin.is_empty() || pin.eq_ignore_ascii_case(":power")) {
+            *token = "--".to_string();
+            return true;
+        }
         for field in &symbol.fields {
             let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
             let text_token: String = field.text.text.chars().filter(|c| *c != ' ').collect();

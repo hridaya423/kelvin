@@ -7,7 +7,8 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::text::{FieldId, Text};
-use crate::pcb::text_polygons::{draw_rotation, shown_text};
+use crate::pcb::text_polygons::draw_rotation;
+use crate::pcb::text_vars::shown_text;
 use crate::pcb::track::BoardTrack;
 
 use super::brditems::BoardPlotter;

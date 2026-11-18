@@ -18,7 +18,8 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::shape::{FillType, LineStyle, ShapeType};
-use crate::pcb::text_polygons::{draw_rotation, shown_text};
+use crate::pcb::text_polygons::draw_rotation;
+use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::{ANGLE_0, ANGLE_180};
 
 use super::super::hash_eda::{footprint_key, HASH_POS, REL_COORD};

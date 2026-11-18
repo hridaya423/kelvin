@@ -424,3 +424,14 @@ fn point_schema() -> Value {
 fn anchor_schema() -> Value {
     json!({ "oneOf": [point_schema(), { "type": "string", "pattern": "^.+:.+$" }] })
 }
+
+impl Args {
+    /// The strings of a list argument, or `None` when the argument is absent.
+    pub fn opt_texts(&self, name: &str) -> Option<&[String]> {
+        match self.get(name) {
+            Some(ArgValue::Texts(texts)) => Some(texts),
+            None => None,
+            other => panic!("argument `{name}` is {other:?}, not a list of text"),
+        }
+    }
+}

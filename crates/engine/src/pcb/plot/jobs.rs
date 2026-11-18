@@ -99,6 +99,8 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {
         Ok(mut board) => {
+            crate::pcb::text_vars::set_project(&mut board, file);
+            board.synchronize_properties();
             let board_file = BoardFile::new(&absolute(file));
             let project = fs::read_to_string(board_file.path.with_extension("kicad_pro"))
                 .ok()

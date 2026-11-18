@@ -5,7 +5,8 @@ use crate::geom::shape::Shape as GeomShape;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::pcb::shape::LineStyle;
 use crate::pcb::table::Table;
-use crate::pcb::table_geom::{cell_shown_text, draw_borders};
+use crate::pcb::table_geom::draw_borders;
+use crate::pcb::text_vars::table_cell_shown_text;
 use crate::plot::gerber_metadata::{GbrMetadata, GBR_NETINFO_CMP};
 use crate::plot::plotter::PlotTextMode;
 
@@ -18,7 +19,7 @@ impl BrdItemsPlotter<'_> {
         self.out.p().set_text_mode(PlotTextMode::Stroke);
         let board = self.board;
         for (index, cell) in table.cells.iter().enumerate() {
-            let shown = cell_shown_text(board, footprint.map(|i| &board.footprints[i]), table, index, 0);
+            let shown = table_cell_shown_text(board, footprint.map(|i| &board.footprints[i]), table, index, 0);
             self.plot_textbox_text(&cell.textbox, &shown);
         }
         self.plot_table_borders(table, footprint);

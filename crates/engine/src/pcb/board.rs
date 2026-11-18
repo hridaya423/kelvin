@@ -43,6 +43,8 @@ pub struct Board {
     pub plot_params: PlotParams,
     pub properties: BTreeMap<String, String>,
     pub variants: Vec<BoardVariant>,
+    /// `m_currentVariant`: empty for the default variant. No file stores it.
+    pub current_variant: String,
     pub nets: Vec<String>,
     pub footprints: Vec<Footprint>,
     pub drawings: Vec<Drawing>,
@@ -53,8 +55,9 @@ pub struct Board {
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
     pub generators: Vec<Generator>,
-    pub project_text_vars: BTreeMap<String, String>,
     pub legacy: LegacySettings,
+    pub file_name: String,
+    pub project: Option<super::text_vars::BoardProject>,
 }
 
 impl Default for Board {
@@ -90,6 +93,7 @@ impl Default for Board {
             plot_params: PlotParams::default(),
             properties: BTreeMap::new(),
             variants: Vec::new(),
+            current_variant: String::new(),
             nets: vec![String::new()],
             footprints: Vec::new(),
             drawings: Vec::new(),
@@ -100,8 +104,9 @@ impl Default for Board {
             zones: Vec::new(),
             groups: Vec::new(),
             generators: Vec::new(),
-            project_text_vars: BTreeMap::new(),
             legacy: LegacySettings::default(),
+            file_name: String::new(),
+            project: None,
         }
     }
 }
@@ -172,7 +177,7 @@ impl Board {
     }
 
     /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
-    fn add_variant(&mut self, name: String, description: String) {
+    fn read_variant(&mut self, name: String, description: String) {
         if name.is_empty() || name.to_lowercase() == DEFAULT_VARIANT_NAME.to_lowercase() {
             return;
         }
@@ -585,7 +590,7 @@ impl Parser<'_> {
                 *slot = self.lx.text().to_string();
                 self.need_right()?;
             }
-            self.board_mut().add_variant(name, description);
+            self.board_mut().read_variant(name, description);
         }
         Ok(())
     }

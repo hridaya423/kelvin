@@ -11,7 +11,7 @@ const REF: &str = "D:/kelvin/ref/kicad";
 const OUT: &str = "D:/kelvin/plot-out";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Class {
+pub(crate) enum Class {
     Equal,
     Pixels,
     Streams,
@@ -287,7 +287,7 @@ fn first_difference(ours: &str, theirs: &str) -> String {
     format!("lengths {} (kicad) and {} (kelvin) lines", theirs.lines().count(), ours.lines().count())
 }
 
-fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
+pub(crate) fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     let (Ok(a), Ok(b)) = (fs::read(ours), fs::read(theirs)) else {
         return (Class::Different, "unreadable".into());
     };

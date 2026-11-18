@@ -9,6 +9,7 @@ mod misc;
 mod pcb;
 mod sch;
 mod sch_jobs;
+mod sim;
 pub mod schema;
 #[cfg(test)]
 mod tests;
@@ -280,6 +281,9 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
 }
 
 pub fn execute(argv: &[String]) -> Outcome {
+    if argv.get(1).is_some_and(|group| group == "sch") && argv.get(2).is_some_and(|command| command == "sim") {
+        return sim::run(&argv[3..]);
+    }
     let (outcome, job) = execute_to_job(argv);
     match job {
         Some(job) => finish(outcome, &job),

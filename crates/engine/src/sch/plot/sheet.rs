@@ -70,7 +70,7 @@ pub fn plot_sheet(plotter: &mut dyn Plotter, sheet: &Sheet, background: bool, ct
         plotter.hyperlink_menu(sheet_bbox(sheet, ctx), &properties);
     }
     for pin in &sheet.pins {
-        plot_sheet_pin(plotter, pin, background, dnp, &own_page, ctx);
+        plot_sheet_pin(plotter, pin, sheet.uuid, background, dnp, &own_page, ctx);
     }
     for field in &sheet.fields {
         plot_field(plotter, field, FieldOwner::Sheet(sheet), background, &Transform::IDENTITY, V2::ZERO, dnp, ctx);

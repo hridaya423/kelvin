@@ -21,17 +21,16 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         SchNetlistFormat::Allegro => "txt",
         SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => "cir",
     };
-    let written = netlist::with_netlist(Path::new(&job.filename), |netlist| Ok(netlist.write(job.format)));
-    let text = match written {
-        Err(_) => {
-            out.err("Failed to load schematic");
-            return Ok(ERR_INVALID_INPUT_FILE);
-        }
-        Ok(Err(messages)) => {
+    let Ok(loaded) = netlist::load_with_variant(Path::new(&job.filename), &job.variant_names) else {
+        out.err("Failed to load schematic");
+        return Ok(ERR_INVALID_INPUT_FILE);
+    };
+    let text = match netlist::export_loaded(&loaded, job.format) {
+        Err(messages) => {
             out.err(&messages);
             return Ok(ERR_UNKNOWN);
         }
-        Ok(Ok(text)) => text,
+        Ok(text) => text,
     };
     let out_path = output_path(&job.base, &job.filename, "", extension);
     let text = if job.format == SchNetlistFormat::KicadXml { text } else { text_mode(text) };

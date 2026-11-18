@@ -4,6 +4,43 @@ This file defines what "full parity with KiCad 10" means for Kelvin, and it reco
 
 The orchestrator uses this file to brief port streams and to report progress. The `parity` research stream wrote the lists on 2026-11-17. The `parity-ledger` stream set the status, stream and note of every row on 2026-11-17 from the progress files, gave every former unassigned row a stream, and ran a second pass at 20:16 on the same day. The method, the counts and the checks are in [docs/progress/parity-ledger.md](progress/parity-ledger.md). The extraction scripts for the lists are not in the repository. Run the extraction again to refresh the counts after a KiCad update. Run the ledger step again after each merge: it is step 1 of the section `parity-ledger` in [docs/briefs/wave5.md](briefs/wave5.md).
 
+## Weighted progress
+
+The count of rows misleads: a property row and the interactive router are one row each. Since 2026-11-18 each row of the files `parity/01` to `parity/13` has a size and a surface, and `cargo xtask parity <date>` computes the table below from the row files and writes it here.
+
+<!-- weighted:begin -->
+State of the row files on 2026-11-18, computed by `cargo xtask parity 2026-11-18`.
+
+| Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| engine | 1496 | 3189 | 32.5 % | 43.6 % | 39.4 % |
+| app | 803 | 1951 | 0.0 % | 7.4 % | 0.0 % |
+| **both** | 2299 | 5140 | 20.2 % | 29.9 % | 25.7 % |
+
+| Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| kicad-cli commands | 42 | 126 | 4.8 % | 26.2 % | 4.8 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 0.0 % | 3.1 % | 0.0 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 7.0 % | 21.1 % | 9.7 % |
+| Actions: shared framework | 189 | 218 | 0.0 % | 5.0 % | 0.0 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 0.0 % | 0.0 % | 0.0 % |
+| Design rule checks | 186 | 275 | 28.7 % | 33.6 % | 27.4 % |
+| Electrical rule checks | 79 | 135 | 77.0 % | 88.5 % | 75.9 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 9.2 % | 25.6 % | 13.5 % |
+| Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
+| Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 92.5 % | 96.2 % | 92.5 % |
+| Dialogs and panels | 258 | 763 | 0.0 % | 0.0 % | 0.0 % |
+| Other programs and services | 190 | 637 | 0.0 % | 9.3 % | 0.0 % |
+| Core libraries and engines | 137 | 653 | 36.0 % | 61.9 % | 41.6 % |
+<!-- weighted:end -->
+
+- **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.
+- **Weighted done.** The weight of the `done` rows divided by the weight of all rows. The second number adds half of the weight of the `partial` rows. The status rules are unchanged: `done` needs code on `dev` and a gate number or a test.
+- **Surface.** `engine` is the headless part: files, model, commands, checks, output, the CLI and the API. `app` is the interactive program: canvas, painters, tools, panels, dialogs and viewers. Areas 01, 06 to 10 and 13 are `engine`, except the rule editor panels in 06 and the painters, the tool framework, the rendering layer, snapping, the ratsnest display, cross-probing and the net navigator in 13. Area 11 is `app`. An action row (02 to 05) follows its stream: a UI stream (`app-wire`, `app-tools`, `ui-*`, `setup-panels`, `project-manager`, `drc-rule-editor`, `sch-scene-2`, `3d-viewer`, `gerbview-ui`, `drawing-sheet-editor`, `calculator-ui`, `dialogs-*`) makes it `app`; a tool-loop row is `app`. Area 12 is set per row: viewers, panels, choosers and the simulator plots are `app`; the IPC API, jobs, models and services are `engine`.
+- **Size rules.** Property rows, action-table rows, violation codes, rule constraints, rule functions, IPC API commands and job types are S. A `kicad-cli` command, a test provider, an ERC test and an item type are M (the container items BOARD, FOOTPRINT, PAD, ZONE, SCHEMATIC, SCH_SYMBOL, LIB_SYMBOL and SCH_SHEET are L). A dialog or panel is S with at most 6 controls, M with 7 to 25, and L above that; the large dialogs (pad, footprint and symbol properties, the fields table, plot, DRC, ERC, the simulation model, the pin table, zones, the stackup, the library tables, and the choosers) are L. Formats, programs and core libraries are M unless set by hand.
+- **Sizes set by hand.** XL: the board and schematic file formats; the Altium, Eagle, CADSTAR, PADS, Allegro and EasyEDA Pro importers; STEP and the 3D mesh exports; the 3D viewer renderers, geometry builder and model loaders; the ngspice device models and the simulator plots; the IPC API server; Clipper2; the outline font; connectivity; the zone filler; the connection graph; both painters; the git core; the tool framework; the rendering layer; the router world, the shove and walkaround engine, and the differential-pair router. L: the other importers, plotters and fab writers, the netlist and BOM engines, undo and redo, teardrops, length tuning, and the rows of the same class in files 08, 12 and 13. Tool loops in the action files: L for the route, drag, move, length-tuning, wire, selection and zone tools; M for each other placement or drawing tool and for each geometry or batch operation.
+- **Change a size or a surface** in its row file, then run the command again.
+
 ## How the lists were made
 
 | List | Method |
@@ -47,6 +84,8 @@ Each count is a number of feature rows. State of the streams: 20:16 on 2026-11-1
 | **Total** | | **2299** | **588** | **297** | **1063** | **351** | **25.6 %** |
 
 Before the 20:16 pass the totals were done 228, partial 561, not done 1510 (in progress 821, not started 689). After it they are done 588, partial 297, not done 1414 (in progress 1063, not started 351).
+
+On 2026-11-18 seven rows changed status for the merges since that pass (Eagle board import, import report, VRML export, `PCB_BARCODE`, zone filler, git core, local history): done 590, partial 301, in progress 1057, not started 351. The table above is not recomputed; the section "Weighted progress" is current.
 
 The action areas hold 892 rows (893 in the generated table; `docs/progress/actions.md` explains the difference). The dialog area holds 258 rows. One capability can appear in several areas. A Gerber export is a `kicad-cli` command, an action, a dialog and a format. The totals count rows, not distinct capabilities. The per-stream table counts a row once for each stream that it names.
 

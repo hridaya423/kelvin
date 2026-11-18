@@ -156,3 +156,11 @@ Totals: done 228 to 588 (9.9 % to 25.6 %), partial 561 to 297, not done (in prog
 6. Update the counts in `docs/parity.md` and in this file. Check that no row is `unassigned` and that every stream in the table has a brief.
 7. When `ui-checks`, `generators`, or another waiting stream starts, change its state in the stream table and move its rows from `not started` to `in progress`.
 8. Repeat the DRC counts for 301 boards when a stream reports the marker counts.
+
+## Weighted ledger (2026-11-18)
+
+The orchestrator added the columns Size and Surface to every row of `docs/parity/01` to `13` and the command `cargo xtask parity <date>` (`xtask/src/parity.rs`). The command reads the row files, computes the weighted and unweighted numbers per surface and per area, and replaces the text between the markers `weighted:begin` and `weighted:end` in `docs/parity.md`. The rules for sizes and surfaces are in `docs/parity.md`, section "Weighted progress". The first assignment came from a script that applied those rules; it is not in the repository, because the row files are now the source: change a size or a surface in its row.
+
+First result: engine 32.5 % done (43.6 % with half of partial), app 0.0 % (7.4 %), both 20.2 % (29.9 %). Seven rows changed status in the same run (listed in `docs/parity.md` below the summary table).
+
+A later run must do this after each group of merges: set the status and note of the rows that the merged progress files prove, then run `cargo xtask parity <date>`, then copy the three surface numbers to `progress.md`. A tool-loop action row (size M or L, surface `app`) is `done` only when the interactive tool works in the app, not when the engine command exists.

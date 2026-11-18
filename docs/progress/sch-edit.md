@@ -2,6 +2,27 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Slice 4 (2026-11-18, lane `schematic`, round 1): the clipboard
+
+Done in slice 4 (source-derived tests in `core/sch_clipboard_tests.rs`, 6 cases, because `kicad-cli` has no clipboard):
+
+- The query `clipboard.copy`: `doCopy` with `SCH_IO_KICAD_SEXPR::Format` of a selection for the clipboard (`sch::write_selection`, `SaveContext::clipboard`). A selected group brings all its members; the cached library symbols of the selected symbols come first; each symbol keeps every instance, orphaned ones too, with its path made relative to the current sheet by `KIID_PATH::MakeRelativeTo` (a path shorter than the sheet's becomes empty, as in KiCad), and shows the reference and unit of the current sheet. The text is prettified with `COMPACT_TEXT_PROPERTIES`. Cut is `clipboard.copy` then `item.delete`.
+- `clipboard.paste` (`common.Interactive.paste`, `pasteSpecial`): `SCH_EDITOR_CONTROL::Paste` with `updatePastedSymbol`, `updatePastedSheet`, `ChoosePasteLibSymbol` (the clipboard's library symbol before the document's, issues 21401 and 22162), the Paste Special modes and `forceRemoveAnnotations`, the unique sheet names, the recursion test (`SCH_SHEET_LIST::TestForRecursion`), the page numbers and virtual pages of pasted sheets, the annotation of the pasted symbols (`ReannotateDuplicates` for unique references, `ReannotateByOptions` otherwise, power symbols always), `UpdateAllScreenReferences`, `prunePastedSymbolInstances`, and `SCH_SCREENS::PruneOrphanedSymbolInstances` and `PruneOrphanedSheetInstances`. Text that does not read as schematic items becomes one text at the origin. The library symbol of a pasted symbol joins the screen's cache as `SCH_SCREEN::Append` does (a renamed entry when the name holds another symbol). With `at`, the items move as the move tool's first step moves pasted items: the reference point (`SCH_SELECTION::GetTopLeftItem`, a group's first member) lands on `at`.
+- `item.duplicate` (`common.Interactive.duplicate`): `Duplicate`, a copy into the local clipboard and a paste whose reference point is the connection point nearest the pointer (a symbol's position included; without connection points, the corners, ends, and positions), as `Paste` picks it for the duplicate action.
+- core-fuzz: a clipboard arm (a paste of a copy of random items with a random mode, a paste of plain text, a duplicate) and a `text.increment` arm.
+- `sch::annotate::sort_by_reference_only` ports `SCH_REFERENCE_LIST::SortByReferenceOnly`; `sch_create::sheet_file_screen` is the screen lookup and `InitSheet` of `sheet.add`, which paste shares.
+
+Decisions:
+
+- KiCad walks the clipboard screen and each pasted sheet's screen in R-tree order and its selection in pointer order. The port takes the clipboard's item order, the screen's item order, and, for a copy, the file order (type, then uuid). The order matters only for ties: the annotation sorts its lists first.
+- A pasted sheet whose file the schematic does not hold and that exists on disk is refused, as `sheet.add` refuses it: `LoadSheetFromFile` is not ported. A file that does not exist gets a new empty screen, as `InitSheet` does after the failed load. A cut sheet's screen stays in the schematic's screens, so a paste after `item.delete` finds it, as KiCad finds it in the supplementary clipboard.
+- A pasted sheet that would contain itself is left out without a message; KiCad shows one and pastes the rest.
+- A symbol that keeps its uuid in KiCad (keep or remove mode, no reference in use) gets a new one when the design already holds the uuid, because the engine allows one owner per identifier; its pins get new ones too.
+- `MigrateSimModels` of the clipboard screen is not run: it is open with the sim scope. The question for a long text (`m_MaxPastedTextLength`) is not asked.
+- The move after a paste is a plain offset. The move tool's end (junctions, overlapping wires, cleanup) is the open "move without drag" row.
+- The app's keymap takes the first command that names an action: `item.add` names `common.Interactive.paste` and `board_item.duplicate` names `common.Interactive.duplicate`. A schematic canvas must route Ctrl+V and Ctrl+D to `clipboard.paste` and `item.duplicate` (orchestrator, app crate).
+- Copy as Text (`GetSelectedItemsAsText`) is open: it needs the shown text of each item kind.
+
 ## Slice 3 (2026-11-18, lane `schematic`, round 1)
 
 The stream continues in lane `schematic` (`docs/briefs/lane-schematic.md`) on branch `t3/schematic-lane-port`, build directory `C:/kelvin-build/target-schematic`. Slice 2 below is merged in the lane base.
@@ -216,6 +237,9 @@ Counts on 2026-11-17, in slice 2: 46 commands edit a schematic (4 generic comman
 | `symbol.swap_unit_labels` | core/sch_swap_labels.rs | `eeschema.InteractiveEdit.swapUnitLabels` (slice 3) |
 | `sheet.autoplace_pins` | core/sch_sheet.rs | `eeschema.InteractiveDrawing.autoplaceAllSheetPins` (slice 3) |
 | `sheet.sync_pin`, query `sheet.pin_sync` | core/sch_sheet.rs | `eeschema.InteractiveDrawing.syncSheetPins`, `syncAllSheetsPins` (slice 3; the dialog's lists and template buttons) |
+| query `clipboard.copy` | core/sch_clipboard.rs | `common.Interactive.copy`; with `item.delete`, `common.Interactive.cut` (slice 4) |
+| `clipboard.paste` | core/sch_clipboard.rs | `common.Interactive.paste`, `pasteSpecial` (slice 4) |
+| `item.duplicate` | core/sch_clipboard.rs | `common.Interactive.duplicate` (slice 4) |
 | `symbol.set_fields` | core/sch_fields.rs | `eeschema.EditorControl.editSymbolFields` (cell edits of the table's rows by reference; variants and the BOM export are not ported) |
 | `symbol.add_field`, `symbol.rename_field`, `symbol.remove_field` | core/sch_fields.rs | none: the Add Field, Rename Field, and Remove Field buttons of the dialog that `editSymbolFields` opens |
 | `symbol.update` | core/sch_change_symbols.rs | `eeschema.InteractiveEdit.updateSymbols`, `updateSymbol`, `changeSymbols`, `changeSymbol` |
@@ -244,7 +268,7 @@ The 13 actions of the sch-edit rows without a command, with the reason:
 
 The 72 actions of the unassigned rows without a command, in groups:
 
-- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins`, `swapPinLabels`, `swapUnitLabels`; `autoplaceFields` (the manual algorithm needs the other items' boxes); `changeSymbols`, `updateSymbols`, `changeSymbol`, `updateSymbol`; `toText`, `toTextBox` (and the text and text box sources of the label conversions); `autoplaceAllSheetPins`, `syncSheetPins`, `syncAllSheetsPins`; `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `assignFootprints`, `importFPAssignments`, `editSymbolLibraryLinks`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins` (slice 3 decision: off by default in KiCad); `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `editSymbolLibraryLinks`; `copyAsText`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.

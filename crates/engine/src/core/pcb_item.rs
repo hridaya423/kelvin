@@ -360,7 +360,12 @@ pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<Stri
 /// The item as the board writer writes it, without the indentation of the board. A group or a generator without
 /// members writes nothing.
 pub fn write_item(board: &Board, item: BoardRef) -> String {
-    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
+    write_item_with_nets(board, &board.nets, item)
+}
+
+/// `write_item` with a net list that extends the board's, for an item whose nets the board does not have yet.
+pub fn write_item_with_nets(board: &Board, nets: &[String], item: BoardRef) -> String {
+    let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), nets);
     out.board_layers = Some(board.enabled_layers);
     let cu_stack = board.enabled_layers.cu_stack();
     out.print("(kicad_pcb");

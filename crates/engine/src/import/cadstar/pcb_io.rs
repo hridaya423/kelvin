@@ -11,7 +11,8 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::text::{RenderCache, Text};
-use crate::pcb::text_polygons::{attributes, draw_rotation, shown_text};
+use crate::pcb::text_polygons::{attributes, draw_rotation};
+use crate::pcb::text_vars::shown_text;
 
 use super::archive::{IoError, Log, Result, Severity};
 use super::pcb_loader::{default_layer_mapping_callback, CadstarPcbArchiveLoader};

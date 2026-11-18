@@ -19,7 +19,8 @@ use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::polyline::{LineChain, ShapeArc};
 use crate::pcb::shape::{EdaShape, PolySet};
 use crate::pcb::text::{RenderCache, Text};
-use crate::pcb::text_polygons::{attributes, knockout_text_margin, shown_text};
+use crate::pcb::text_polygons::{attributes, knockout_text_margin};
+use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::ANGLE_0;
 
 /// A kimath chain as the board model holds it, with its arcs.

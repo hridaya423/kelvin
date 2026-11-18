@@ -271,11 +271,6 @@ impl<'a> WrlProc<'a> {
         }
     }
 
-    pub fn read_sf_color(&mut self) -> Option<[f32; 3]> {
-        let color = self.read_sf_vec3f()?;
-        color.iter().all(|c| (0.0..=1.0).contains(c)).then_some(color)
-    }
-
     pub fn read_sf_float(&mut self) -> Option<f32> {
         if !self.skip_comments() {
             return None;
@@ -303,19 +298,6 @@ impl<'a> WrlProc<'a> {
             *value = parse_float(&self.read_glob()?)?;
         }
         Some(rotation)
-    }
-
-    pub fn read_sf_vec2f(&mut self) -> Option<[f32; 2]> {
-        if !self.skip_comments() {
-            return None;
-        }
-        let mut vector = [0.0; 2];
-        for value in &mut vector {
-            let glob = self.read_glob()?;
-            self.pop_comma()?;
-            *value = parse_float(&glob)?;
-        }
-        Some(vector)
     }
 
     pub fn read_sf_vec3f(&mut self) -> Option<[f32; 3]> {
@@ -407,24 +389,8 @@ impl<'a> WrlProc<'a> {
         Some(list)
     }
 
-    pub fn read_mf_color(&mut self) -> Option<Vec<[f32; 3]>> {
-        self.read_mf(Self::read_sf_color)
-    }
-
-    pub fn read_mf_float(&mut self) -> Option<Vec<f32>> {
-        self.read_mf(Self::read_sf_float)
-    }
-
     pub fn read_mf_int(&mut self) -> Option<Vec<i32>> {
         self.read_mf(Self::read_sf_int)
-    }
-
-    pub fn read_mf_rotation(&mut self) -> Option<Vec<[f32; 4]>> {
-        self.read_mf(Self::read_sf_rotation)
-    }
-
-    pub fn read_mf_vec2f(&mut self) -> Option<Vec<[f32; 2]>> {
-        self.read_mf(Self::read_sf_vec2f)
     }
 
     pub fn read_mf_vec3f(&mut self) -> Option<Vec<[f32; 3]>> {
@@ -454,7 +420,6 @@ fn parse_float(text: &str) -> Option<f32> {
     }
     text.parse::<f32>().ok()
 }
-
 
 /// `std::stringstream << std::hex >> int`: the leading hexadecimal digits after `0x`, 0 when there are none.
 fn parse_hex(text: &str) -> i32 {

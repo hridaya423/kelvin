@@ -18,7 +18,7 @@ use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::pad::{Pad, PadAttrib, PadProp};
+use crate::pcb::pad::PadProp;
 use crate::pcb::setup::{is_prm_specified, Stackup, StackupItemType};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::{mm_to_iu, IU_PER_MM};

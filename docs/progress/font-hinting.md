@@ -20,6 +20,12 @@ Done:
 - A 10.0 file in "Calibri" (installed) whose first cache vertex was moved by 0.05 mm: `kicad-cli` writes the regenerated vertex, not the stored one.
 - The only corpus files with `(render_cache` are the five boards below (search of `demos` and `qa/data`).
 - A likely cause: the `EDA_TEXT` copy constructor resets the cache (`common/eda_text.cpp:131`). The exact copy in the load path was not traced; the behaviour was measured.
+- Traced in lane `output`, round 1: the parser itself drops every board cache it reads. `parsePCB_TEXT` calls
+  `SetVisible( true )` on a board text after its cache, and `parsePCB_TEXT_effects` ends with `SetTextAngle` on a
+  footprint text or field (`pcb_io_kicad_sexpr_parser.cpp:4071`); `EDA_TEXT::SetTextAngle` calls `ClearRenderCache`
+  without a condition (`common/eda_text.cpp:258`). The board plotter therefore draws fresh glyphs for every text
+  (`plot/brditems_text.rs`, `42808521`); with that, tinytapeout-demo's "Liberation Mono" footprint text plots as
+  `kicad-cli` plots it.
 
 ## Why jetson (Lato) still differs
 

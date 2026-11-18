@@ -715,7 +715,7 @@ fn handle_layer_switch(
                 let world = router.get_world();
                 let item = world.item(other_end_item);
                 let other_end_is_through = other_end_layers == all_copper_layers
-                    || (item.has_hole() && item.hole().is_some_and(|hole| world.item(hole).layers() == all_copper_layers));
+                    || (item.has_hole() && item.hole().is_some_and(|hole| hole.layers() == all_copper_layers));
                 if other_end_is_through {
                     if current_layer == pair_bottom {
                         pair_top

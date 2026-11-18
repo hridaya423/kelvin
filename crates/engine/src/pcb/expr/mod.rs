@@ -92,6 +92,8 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    /// The first index in `board.tracks` of the items that carry `ROUTER_TRANSIENT`: the router's rule dummies.
+    transient_tracks_from: usize,
 }
 
 pub struct ExprState {

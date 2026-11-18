@@ -75,6 +75,8 @@ mod pcb_corner_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]
+mod route_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vcs_tests;

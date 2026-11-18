@@ -1,0 +1,269 @@
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text};
+use rune_kit::glyphs;
+
+use super::files::{Files, activate};
+use super::new::{button, pane};
+use super::{Pane, Prompt, Recent};
+use crate::shell::chrome::{caps, face, glide, hovered, pill, surface};
+use crate::shell::keymap::Action;
+use crate::shell::{List, State, icons};
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const SIDE_W: f32 = 360.0;
+const RECENT_H: f32 = 44.0;
+const MAX_W: f32 = 1120.0;
+
+fn action_row(s: &State, action: Action, glyph: &'static Icon, c: &Colors) -> El {
+    let name = s.keymap.binding(action).name.trim_end_matches("...").to_owned();
+    row().key(format!("action-{action:?}"))
+        .h(space::ROW_H + 4.0)
+        .px(space::ROW_PAD)
+        .gap(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.active)
+        .motion(motion::FAST)
+        .role("button")
+        .label(name.clone())
+        .on_press(move |s: &mut State| s.run(action))
+        .child(icon(glyph, 16.0).color(c.ink_muted))
+        .child(text(name).font(ty::LABEL_STRONG).color(c.ink))
+        .child(spacer())
+        .child(caps(c, &s.keymap.caps(action)))
+}
+
+fn recent_row(s: &State, i: usize, c: &Colors) -> El {
+    let r: &Recent = &s.manager.recent[i];
+    let file = r.file.clone();
+    let current = s.manager.files.as_ref().is_some_and(|f| f.project == r.file);
+    let ink = if r.exists { c.ink } else { c.ink_muted };
+    let title = row().gap(8.0).items_center().child(text(r.name.clone()).font(ty::LABEL_STRONG).color(ink).truncate().shrink()).children(
+        (!r.exists).then(|| text("Missing").font(ty::MICRO).color(c.warning)).into_iter().chain(current.then(|| text("Open").font(ty::MICRO).color(c.ink_muted))),
+    );
+    col().key(format!("recent-{}", r.file.display()))
+        .h(RECENT_H)
+        .px(space::ROW_PAD)
+        .justify_center()
+        .gap(2.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(r.name.clone())
+        .on_press(move |s: &mut State| super::open(s, &file, false))
+        .child(title)
+        .child(text(r.folder.clone()).font(ty::MICRO).color(c.ink_muted).truncate())
+}
+
+fn side(s: &State, height: f32) -> El {
+    let c = &s.theme.c;
+    let count = s.manager.recent.len();
+    let actions = col()
+        .key("manager-actions")
+        .padding(4.0)
+        .child(action_row(s, Action::NewProject, &icons::ADD, c))
+        .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
+        .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c));
+    let recent = if count == 0 {
+        col().px(12.0)
+            .py(8.0)
+            .gap(4.0)
+            .child(text("No recent projects").font(ty::LABEL).color(c.ink))
+            .child(text("Projects you open or create appear here.").font(ty::LABEL).color(c.ink_muted).wrap())
+    } else {
+        let rows = col().key("recent").growth(GrowthSpec::default()).virtual_rows(
+            count,
+            RECENT_H,
+            |s: &State, i| format!("recent-{}", s.manager.recent[i].file.display()).into(),
+            |s: &State, i| recent_row(s, i, &s.theme.c),
+        );
+        col().px(4.0).pb(4.0).child(glide(List::Recent, hovered(s, List::Recent), RECENT_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).shrink()
+    };
+    surface(c)
+        .key("manager-side")
+        .w(SIDE_W)
+        .max_h(height)
+        .clip_rounded(radius::PANEL)
+        .child(actions)
+        .child(el().h(0.5).mx(12.0).fill(c.rule))
+        .child(row().h(space::ROW_H).px(12.0).mt(6.0).items_center().child(text("Recent projects").font(ty::MICRO).color(c.ink_muted)))
+        .child(recent)
+}
+
+fn kind_icon(kind: kelvin_engine::project::tree::FileKind, open: bool) -> &'static Icon {
+    use kelvin_engine::project::tree::FileKind as K;
+    match kind {
+        K::Directory if open => &glyphs::FOLDER_OPEN,
+        K::Directory => &glyphs::FOLDER,
+        K::JsonProject | K::LegacyProject => &icons::MARK,
+        K::SexprSchematic | K::LegacySchematic => &icons::SHEETS,
+        K::SexprPcb | K::LegacyPcb => &icons::LAYERS,
+        K::SexprSymbolLibFile | K::SchematicLibfile | K::FootprintFile => &icons::PART,
+        K::Net | K::NetSpice | K::CmpLink => &icons::NET,
+        K::Html | K::Txt | K::Md | K::Report | K::Csv | K::FpPlace => &glyphs::FILE_TEXT,
+        K::Pdf | K::Svg => &glyphs::FILE_IMAGE,
+        K::DesignRules | K::JobsetFile | K::DrawingSheet => &glyphs::FILE_CODE,
+        _ => &glyphs::FILE,
+    }
+}
+
+fn file_row(files: &Files, i: usize, c: &Colors) -> El {
+    let r = &files.rows[i];
+    let dir = r.item.kind == kelvin_engine::project::tree::FileKind::Directory;
+    let chevron = if dir { icon(if r.open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted) } else { el().size(12.0, 12.0) };
+    let strong = r.item.root_file && !dir;
+    let path = r.item.path.clone();
+    row().key(format!("file-{}", r.item.path.display()))
+        .h(space::ROW_H)
+        .pl(space::ROW_PAD + r.depth as f32 * 16.0)
+        .pr(space::ROW_PAD)
+        .gap(6.0)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .role("treeitem")
+        .label(r.item.name.clone())
+        .on_press(move |s: &mut State| activate(s, &path))
+        .child(chevron)
+        .child(icon(kind_icon(r.item.kind, r.open), 14.0).color(if strong { c.ink } else { c.ink_muted }))
+        .child(text(r.item.name.clone()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().shrink())
+}
+
+fn files_pane(s: &State, files: &Files, height: f32) -> El {
+    let c = &s.theme.c;
+    let count = files.rows.len();
+    let header = row()
+        .h(space::CONTROL + 8.0)
+        .pl(16.0)
+        .pr(8.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(icon(&icons::MARK, 16.0).color(c.ink))
+        .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate()))
+        .child(spacer())
+        .child(button("files-editor", "Open editor", true, c).on_press(|s: &mut State| s.manager.shown = false))
+        .child(button("files-browse", "Browse", false, c).help(s.keymap.binding(Action::BrowseProject).name.clone()).on_press(|s: &mut State| s.run(Action::BrowseProject)))
+        .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
+        .child(button("files-close", "Close", false, c).help(s.keymap.binding(Action::CloseProject).name.clone()).on_press(|s: &mut State| s.run(Action::CloseProject)));
+    let body = if !files.exists {
+        col().padding(16.0).child(text("The project file is missing.").font(ty::BODY).color(c.ink_muted))
+    } else if count == 0 {
+        col().padding(16.0).child(text("This folder holds no file that KiCad lists.").font(ty::BODY).color(c.ink_muted))
+    } else {
+        let rows = col().key("file-rows").growth(GrowthSpec::default()).virtual_rows(
+            count,
+            space::ROW_H,
+            |s: &State, i| s.manager.files.as_ref().map(|f| format!("file-{}", f.rows[i].item.path.display())).unwrap_or_default().into(),
+            |s: &State, i| match &s.manager.files {
+                Some(files) => file_row(files, i, &s.theme.c),
+                None => el(),
+            },
+        );
+        col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).grow(1.0)
+    };
+    face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
+}
+
+fn main_pane(s: &State, height: f32) -> El {
+    let c = &s.theme.c;
+    let inner = match (s.manager.pane, &s.manager.files) {
+        (Pane::Files, Some(files)) => files_pane(s, files, height),
+        _ => pane(s, height),
+    };
+    surface(c).key("manager-main").grow(1.0).shrink().h(height).clip_rounded(radius::PANEL).child(inner)
+}
+
+fn prompt_card(s: &State, p: &Prompt) -> El {
+    let c = &s.theme.c;
+    let (title, body, buttons): (String, String, Vec<El>) = match p {
+        Prompt::Locked { file, user, host } => (
+            "File Open Warning".into(),
+            format!(
+                "Project '{}' is already open by '{user}' at '{host}'.\n\nInterleaved saves may produce very unexpected results.",
+                file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            ),
+            vec![
+                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-anyway", "Open Anyway", true, c).on_press(|s: &mut State| {
+                    if let Some(Prompt::Locked { file, .. }) = s.manager.prompt.take() {
+                        super::open(s, &file, true);
+                    }
+                }),
+            ],
+        ),
+        Prompt::Overwrite { files, .. } => (
+            "Confirm".into(),
+            format!("Similar files already exist in the destination folder.\n\nOverwriting files:\n{}", files.join("\n")),
+            vec![
+                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-overwrite", "Overwrite", true, c).on_press(|s: &mut State| super::new::create(s, true)),
+            ],
+        ),
+        Prompt::Missing { file } => (
+            "Project Not Found".into(),
+            format!("Cannot open project file '{file}'.\nIt may have been moved or deleted."),
+            vec![
+                button("prompt-forget", "Remove from Recent", false, c).on_press(|s: &mut State| {
+                    if let Some(Prompt::Missing { file }) = s.manager.prompt.take() {
+                        let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": file }));
+                        s.manager.load_recent();
+                    }
+                }),
+                button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None),
+            ],
+        ),
+        Prompt::Failed { title, message } => (title.clone(), message.clone(), vec![button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None)]),
+    };
+    let card = col()
+        .key("prompt")
+        .w(440.0)
+        .padding(20.0)
+        .gap(12.0)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .role("alertdialog")
+        .label(title.clone())
+        .child(text(title).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(body).font(ty::BODY).color(c.ink_muted).wrap())
+        .child(row().mt(8.0).gap(8.0).justify_end().children(buttons));
+    el().key("prompt-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(c.scrim)
+        .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+        .modal_tx(true, |s: &mut State, tx| {
+            tx.instant();
+            s.manager.prompt = None;
+        })
+        .center()
+        .child(card.transition(motion::rise(motion::MODERATE, motion::FAST_EXIT, 8.0)))
+}
+
+/// The project manager over the editor: actions and recent projects, then the new-project pane or the project's files.
+pub fn view(s: &State, window: [f32; 2]) -> El {
+    let e = space::EDGE;
+    let top = e + space::CONTROL + 8.0;
+    let height = (window[1] - top - space::STATUS_H - e * 2.0).clamp(360.0, 720.0);
+    let body = row().w_full().max_w(MAX_W).gap(12.0).items_start().child(side(s, height)).child(main_pane(s, height));
+    el().key("manager")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
+        .px(e)
+        .pt(top + ((window[1] - top - space::STATUS_H - height) * 0.35).max(0.0))
+        .justify_center()
+        .items_start()
+        .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
+        .child(body)
+}
+
+/// The manager's question over the whole window.
+pub fn prompt(s: &State) -> Option<El> {
+    s.manager.prompt.as_ref().map(|p| prompt_card(s, p))
+}
+
+/// The window's identity before a project opens: the mark and the name, without the editor's view switch.
+pub fn identity(s: &State) -> El {
+    let c = &s.theme.c;
+    pill(c).key("identity").px(12.0).gap(10.0).child(icon(&icons::MARK, 16.0).color(c.ink)).child(text("Kelvin").font(ty::LABEL_STRONG).color(c.ink))
+}

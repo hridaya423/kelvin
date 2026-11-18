@@ -1,4 +1,5 @@
 mod setup;
+mod project_manager;
 mod shell;
 mod theme;
 

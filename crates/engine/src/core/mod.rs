@@ -33,6 +33,8 @@ mod pcb_track;
 mod pcb_zone_create;
 pub mod pcb_item;
 pub mod pcb_transform;
+pub mod project;
+mod project_pcm;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
@@ -87,6 +89,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
+pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command, vcs_command};
 

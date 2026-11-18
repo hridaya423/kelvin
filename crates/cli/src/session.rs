@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES, args, vcs_command as run_vcs_command};
+use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -74,7 +74,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
     let tools: Vec<Tool<Remote>> = tools()
         .into_iter()
-        .filter(|tool| tool.name != "open" && tool.name != "render")
+        .filter(|tool| tool.name != "open" && tool.name != "render" && !PROJECT_OPS.iter().any(|def| tool_name(def.name) == tool.name))
         .map(|tool| {
             let review = if edits.contains(&tool.name) { " In an attached session the change is a proposal: the call returns when the user accepts or rejects it." } else { "" };
             Tool { description: format!("{}{review}", tool.description), name: tool.name, input_schema: tool.input_schema, call: forward }
@@ -174,6 +174,7 @@ pub fn tools() -> Vec<Tool<Session>> {
     tools.extend(QUERIES.iter().chain(VCS_QUERIES).map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(VCS_COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), vcs_command)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
+    tools.extend(PROJECT_OPS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), project)));
     tools
 }
 
@@ -242,4 +243,9 @@ fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput,
 fn vcs_command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let def = VCS_COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("Git command tools come from VCS_COMMANDS");
     output(run_vcs_command(session.engine.as_ref(), def.name, &args).map_err(|error| error.to_string())?)
+}
+
+fn project(_: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    let def = PROJECT_OPS.iter().find(|def| tool_name(def.name) == tool).expect("project tools come from PROJECT_OPS");
+    output(project_op(def.name, &args).map_err(|error| error.to_string())?)
 }

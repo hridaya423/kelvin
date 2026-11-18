@@ -51,6 +51,31 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    ViewGerber,
+    GerbOpenAutodetected,
+    GerbOpenGerber,
+    GerbOpenDrill,
+    GerbToggleLayers,
+    GerbClearLayer,
+    GerbClearAll,
+    GerbReload,
+    GerbHighlightClear,
+    GerbHighlightNet,
+    GerbHighlightComponent,
+    GerbHighlightAttribute,
+    GerbHighlightDCode,
+    GerbLayerNext,
+    GerbLayerPrev,
+    GerbMoveUp,
+    GerbMoveDown,
+    GerbNegative,
+    GerbSortX2,
+    GerbSortExtension,
+    GerbMeasure,
+    GerbShowDCodes,
+    GerbExportToPcbnew,
+    GerbForceOpacity,
+    GerbXor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,6 +83,7 @@ pub enum Scope {
     Everywhere,
     Board,
     Schematic,
+    Gerber,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -133,6 +159,31 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::ViewGerber, "kicad.Control.viewGerbers", "", "View", Scope::Everywhere, "mod+3"),
+    Row(Action::GerbOpenAutodetected, "gerbview.Control.openAutodetected", "", "File", Scope::Gerber, "mod+o"),
+    Row(Action::GerbOpenGerber, "gerbview.Control.openGerber", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbOpenDrill, "gerbview.Control.openDrillFile", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbToggleLayers, "gerbview.Control.toggleLayerManager", "", "View", Scope::Gerber, "alt+l"),
+    Row(Action::GerbClearLayer, "gerbview.Control.clearLayer", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbClearAll, "gerbview.Control.clearAllLayers", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbReload, "gerbview.Control.reloadAllLayers", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbHighlightClear, "gerbview.Control.highlightClear", "", "Inspect", Scope::Gerber, "shift+backquote"),
+    Row(Action::GerbHighlightNet, "gerbview.Control.highlightNet", "", "Inspect", Scope::Gerber, "backquote"),
+    Row(Action::GerbHighlightComponent, "gerbview.Control.highlightComponent", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbHighlightAttribute, "gerbview.Control.highlightAttribute", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbHighlightDCode, "gerbview.Control.highlightDCode", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbLayerNext, "gerbview.Control.layerNext", "", "Layers", Scope::Gerber, "pagedown"),
+    Row(Action::GerbLayerPrev, "gerbview.Control.layerPrev", "", "Layers", Scope::Gerber, "pageup"),
+    Row(Action::GerbMoveUp, "gerbview.Control.moveLayerUp", "", "Layers", Scope::Gerber, "plus"),
+    Row(Action::GerbMoveDown, "gerbview.Control.moveLayerDown", "", "Layers", Scope::Gerber, "minus"),
+    Row(Action::GerbNegative, "gerbview.Control.negativeObjectDisplay", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbSortX2, "kelvin.Gerber.sortX2", "Sort Layers if X2 Mode", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbSortExtension, "kelvin.Gerber.sortExtension", "Sort Layers by File Extension", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbMeasure, "common.Interactive.measureTool", "", "Inspect", Scope::Gerber, "mod+shift+m"),
+    Row(Action::GerbShowDCodes, "gerbview.Inspection.showDCodes", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbExportToPcbnew, "gerbview.Control.exportToPcbnew", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbForceOpacity, "gerbview.Control.toggleForceOpacityMode", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbXor, "gerbview.Control.toggleXORMode", "", "View", Scope::Gerber, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -248,14 +299,10 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    pub fn action(&self, ev: &KeyEvent, tx: &Tx, schematic: bool) -> Option<Action> {
+    pub fn action(&self, ev: &KeyEvent, tx: &Tx, view: Scope) -> Option<Action> {
         self.binds
             .iter()
-            .filter(|b| match b.scope {
-                Scope::Everywhere => true,
-                Scope::Board => !schematic,
-                Scope::Schematic => schematic,
-            })
+            .filter(|b| b.scope == Scope::Everywhere || b.scope == view)
             .find(|b| b.keys.matches_tx(ev, tx))
             .map(|b| b.action)
     }

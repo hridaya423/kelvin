@@ -165,7 +165,7 @@ impl Bitmap {
 }
 
 #[derive(Debug)]
-enum Geo {
+pub enum Geo {
     Disc { c: P, r: f64 },
     Capsule { a: P, b: P, r: f64 },
     Polygon(Vec<P>),
@@ -176,7 +176,7 @@ enum Geo {
 }
 
 impl Geo {
-    fn bounds(&self) -> Bounds {
+    pub fn bounds(&self) -> Bounds {
         match self {
             Geo::Disc { c, r } => Bounds { min_x: c[0] - r, min_y: c[1] - r, max_x: c[0] + r, max_y: c[1] + r },
             Geo::Capsule { a, b, r } => Bounds::of_points(&[*a, *b]).grown(*r),
@@ -513,7 +513,7 @@ impl GerberImage {
         Scene { items, negative: self.image_negative, bounds }
     }
 
-    fn prepare(&self, item: &DrawItem) -> Option<Geo> {
+    pub fn prepare(&self, item: &DrawItem) -> Option<Geo> {
         let params = self.params_of(item);
         let map = |point: V2| -> P {
             let mapped = self.ab_position(&params, point);
@@ -624,7 +624,7 @@ impl GerberImage {
     }
 }
 
-fn rectangle_stroke(start: V2, end: V2, size: V2) -> Vec<V2> {
+pub(super) fn rectangle_stroke(start: V2, end: V2, size: V2) -> Vec<V2> {
     let (mut start, mut end) = (start, end);
     if start.x > end.x {
         std::mem::swap(&mut start, &mut end);

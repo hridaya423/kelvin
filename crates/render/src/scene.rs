@@ -19,6 +19,12 @@ pub struct LayerStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayerId(pub u32);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Knockout {
+    pub group: u32,
+    pub clear: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u32);
 
@@ -101,6 +107,8 @@ pub(crate) struct Layer {
     pub(crate) tris: Pool<GpuTri>,
     pub(crate) images: Vec<PlacedImage>,
     pub(crate) images_dirty: bool,
+    pub(crate) knockout: Option<Knockout>,
+    pub(crate) diff: bool,
 }
 
 #[derive(Clone)]
@@ -126,8 +134,20 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false });
         LayerId(self.layers.len() as u32 - 1)
+    }
+
+    /// Layers that follow each other in the draw order with the same group compose as one mask in the colour of the
+    /// group's dark layers: a clear layer removes the coverage of the group's layers drawn before it, and leaves the
+    /// layers under the group as they are.
+    pub fn set_layer_knockout(&mut self, layer: LayerId, knockout: Option<Knockout>) {
+        self.layers[layer.0 as usize].knockout = knockout;
+    }
+
+    /// A difference layer composes as the absolute difference of its colour and the picture under it.
+    pub fn set_layer_diff(&mut self, layer: LayerId, diff: bool) {
+        self.layers[layer.0 as usize].diff = diff;
     }
 
     /// Bottom to top. Layers left out of the list draw after it, in creation order.

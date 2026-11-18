@@ -16,6 +16,8 @@ use crate::pcb::shape::PolySet;
 use crate::pcb::text::{EdaText, FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation};
 use crate::pcb::text_vars::shown_text;
+use crate::pcb::textbox::TextBox;
+use crate::pcb::textbox_geom::textbox_shape_to_polygon;
 use crate::pcb::trigo::{rotate_point_about, EdaAngle};
 use crate::pcb::units::ki_round;
 use crate::pcb::item::Drawing;
@@ -203,17 +205,28 @@ impl BrdItemsPlotter<'_> {
         let board = self.board;
         let shown = shown_text(board, footprint.map(|i| &board.footprints[i]), text, 0);
         let rotation = draw_rotation(&text.base, footprint.is_some());
-        self.plot_shown_text(text, &shown, rotation, keeps_cache, layer, is_knockout, strikeout);
+        self.plot_shown_text(text, None, &shown, rotation, keeps_cache, layer, is_knockout, strikeout);
     }
 
     /// `PlotText` after `GetShownText` and `GetDrawRotation`, which differ between a `PCB_TEXT` and a `PCB_TEXTBOX`.
-    pub fn plot_shown_text(&mut self, text: &Text, shown: &str, rotation: EdaAngle, keeps_cache: bool, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn plot_shown_text(
+        &mut self,
+        text: &Text,
+        knockout_box: Option<&TextBox>,
+        shown: &str,
+        rotation: EdaAngle,
+        keeps_cache: bool,
+        layer: PcbLayerId,
+        is_knockout: bool,
+        strikeout: bool,
+    ) {
         let board = self.board;
         let max_error = board.design.max_error;
         let eda = &text.base;
         let font = draw_font(eda);
         let shown = shown.to_string();
-        if shown.is_empty() || !self.layer_mask.contains(layer) {
+        if shown.is_empty() && knockout_box.is_none() || !self.layer_mask.contains(layer) {
             return;
         }
         let mut gbr_metadata = GbrMetadata::default();
@@ -230,7 +243,16 @@ impl BrdItemsPlotter<'_> {
         let format = self.format;
         let md = metadata(format, &gbr_metadata);
         if is_knockout {
-            let mut final_poly = text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside);
+            let mut final_poly = match knockout_box {
+                Some(textbox) => {
+                    let text_shape = text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside);
+                    let mut box_poly = ShapePolySet::new();
+                    textbox_shape_to_polygon(textbox, &mut box_poly, 0, max_error, ErrorLoc::Inside);
+                    box_poly.boolean_subtract(&text_shape);
+                    box_poly
+                }
+                None => text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside),
+            };
             final_poly.fracture(true);
             for ii in 0..final_poly.outline_count() {
                 self.out.p().plot_poly_chain(final_poly.coutline(ii), FillT::FilledShape, 0, md);

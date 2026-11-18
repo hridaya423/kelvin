@@ -1,9 +1,13 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_textbox.cpp (GetDrawPos) and common/eda_shape.cpp (GetCornersInSequence).
+// Port of KiCad 10.0.8 pcbnew/pcb_textbox.cpp (GetDrawPos, TransformShapeToPolygon) and common/eda_shape.cpp
+// (GetCornersInSequence).
 
+use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
+use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
 use super::board::Board;
-use super::shape::EdaShape;
+use super::shape::{EdaShape, ShapeType};
 use super::text::{HAlign, VAlign};
 use super::textbox::TextBox;
 use super::trigo::{rotate_point, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_90};
@@ -96,4 +100,27 @@ pub fn textbox_draw_pos(board: &Board, textbox: &TextBox, is_flipped: bool) -> V
         VAlign::Center => {}
     }
     anchor + rotate_point(offset, text.angle)
+}
+
+/// `PCB_TEXTBOX::TransformShapeToPolygon`: the box as a filled shape, with the border strokes when the border is on.
+pub fn textbox_shape_to_polygon(textbox: &TextBox, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
+    let width = textbox.shape.width() + 2 * clearance;
+    let (points, closed) = match textbox.shape.shape {
+        ShapeType::Rectangle => (textbox.shape.rect_corners().to_vec(), true),
+        ShapeType::Poly => match textbox.shape.poly.first().and_then(|polygon| polygon.first()) {
+            Some(outline) => (outline.points.clone(), outline.closed),
+            None => (Vec::new(), false),
+        },
+        _ => return,
+    };
+    buffer.new_outline();
+    for &point in &points {
+        buffer.append(point, -1, -1);
+    }
+    if textbox.border_enabled && width > 0 {
+        let segment_count = if closed { points.len() } else { points.len().saturating_sub(1) };
+        for ii in 0..segment_count {
+            transform_oval_to_polygon(buffer, points[ii], points[(ii + 1) % points.len()], width, max_error, error_loc, 0);
+        }
+    }
 }

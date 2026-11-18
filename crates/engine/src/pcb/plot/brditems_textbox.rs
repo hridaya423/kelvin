@@ -28,12 +28,10 @@ impl BrdItemsPlotter<'_> {
 
     /// `PlotText` of a text box or a table cell, with its shown text.
     pub(super) fn plot_textbox_text(&mut self, textbox: &TextBox, shown: &str) {
-        if textbox.knockout {
-            todo!("PlotText of a knockout text box needs PCB_TEXTBOX::TransformTextToPolySet");
-        }
         let mut text = Text { base: textbox.text.clone(), layer: textbox.layer, knockout: false, locked: textbox.locked, uuid: textbox.uuid };
         text.base.pos = textbox_draw_pos(self.board, textbox, false);
         text.base.multiline = true;
-        self.plot_shown_text(&text, shown, textbox.text.angle, false, textbox.layer, false, false);
+        let knockout_box = textbox.knockout.then_some(textbox);
+        self.plot_shown_text(&text, knockout_box, shown, textbox.text.angle, false, textbox.layer, textbox.knockout, false);
     }
 }

@@ -158,11 +158,16 @@ impl<'b> PcbnewRuleResolver<'b> {
         self.board.nets.iter().position(|n| n == name).map_or(NetHandle::NULL, |code| super::net_handle(code as i32))
     }
 
+    /// `isCopper`. A parent that the board does not hold is a track or via that `AddItem` made in this session, on
+    /// its copper layer.
     fn is_copper(&self, item: Option<ItemRef<'_>>) -> bool {
         let Some(item) = item else { return false };
         match item.parent() {
             None => true,
-            Some(parent) => self.board_id(Some(parent)).is_some_and(|id| is_on_copper_layer(self.board, id)),
+            Some(parent) => match self.board_id(Some(parent)) {
+                Some(id) => is_on_copper_layer(self.board, id),
+                None => PcbLayerId(parent.layer).is_copper(),
+            },
         }
     }
 

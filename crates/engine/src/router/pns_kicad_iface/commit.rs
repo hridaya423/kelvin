@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_KICAD_IFACE::AddItem, createBoardItem, RemoveItem,
-// UpdateItem, modifyBoardItem and Commit), as changes for the caller's transaction.
+// UpdateItem, modifyBoardItem and Commit), as changes for the caller's transaction, and of
+// pcbnew/tools/generator_tool_pns_proxy.cpp (PNS_KICAD_IFACE_GENERATOR).
 
 use std::collections::BTreeMap;
 
@@ -9,7 +10,7 @@ use crate::pcb::expr::item::ItemId as BoardId;
 use crate::pcb::layer::{PcbLayerId, F_CU, UNDEFINED_LAYER};
 use crate::pcb::padstack::{PostMachiningMode, UnconnectedLayerMode as PcbUnconnectedLayerMode};
 use crate::pcb::track::{BoardTrack, Track, Via as PcbVia, ViaType as PcbViaType};
-use crate::router::pns_item::{ItemRef, ARC_T, MK_LOCKED, SEGMENT_T, SOLID_T, VIA_T};
+use crate::router::pns_item::{BoardItemKind, BoardItemRef, ItemRef, ARC_T, MK_LOCKED, SEGMENT_T, SOLID_T, VIA_T};
 use crate::router::pns_via::{PadDrillPostMachiningMode, UnconnectedLayerMode, Via, ViaType};
 
 use super::{net_code, KicadIface};
@@ -33,6 +34,40 @@ pub struct BoardChanges {
     pending: Vec<BoardChange>,
     fp_offsets: BTreeMap<Kiid, (V2, V2)>,
     pub(super) committed: Vec<Vec<BoardChange>>,
+}
+
+/// The board items that one `Commit` of `PNS_KICAD_IFACE_GENERATOR` closed: `GENERATOR_PNS_CHANGES`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GeneratorChangeSet {
+    pub added: Vec<Kiid>,
+    pub removed: Vec<Kiid>,
+}
+
+/// `PNS_KICAD_IFACE_GENERATOR`'s `m_changes` and `m_createdItems`: the change sets, the last one open, and every
+/// board item that the session made, by uuid.
+#[derive(Debug, PartialEq)]
+pub struct GeneratorChanges {
+    pub sets: Vec<GeneratorChangeSet>,
+    pub created: BTreeMap<Kiid, BoardTrack>,
+}
+
+impl Default for GeneratorChanges {
+    fn default() -> GeneratorChanges {
+        GeneratorChanges { sets: vec![GeneratorChangeSet::default()], created: BTreeMap::new() }
+    }
+}
+
+fn insert_once(set: &mut Vec<Kiid>, uuid: Kiid) {
+    if !set.contains(&uuid) {
+        set.push(uuid);
+    }
+}
+
+fn track_uuid(item: &BoardTrack) -> Kiid {
+    match item {
+        BoardTrack::Track(track) => track.uuid,
+        BoardTrack::Via(via) => via.uuid,
+    }
 }
 
 fn board_via_type(via_type: ViaType) -> PcbViaType {
@@ -178,11 +213,33 @@ impl KicadIface<'_> {
         Some(new_item)
     }
 
-    /// `PNS_KICAD_IFACE::AddItem`.
-    pub(super) fn record_add(&self, item: ItemRef<'_>) {
-        let Some(new_item) = self.create_board_item(item) else { return };
+    /// The parent that `AddItem` gives the router item: the new board item.
+    fn created_parent(&self, new_item: &BoardTrack) -> BoardItemRef {
+        match new_item {
+            BoardTrack::Track(track) => {
+                let mut parent = self.parent_ref(track.uuid, BoardItemKind::Other, track.layer, Some(track.net));
+                parent.has_solder_mask = track.has_solder_mask;
+                parent.local_solder_mask_margin = track.local_solder_mask_margin;
+                parent
+            }
+            BoardTrack::Via(via) => self.parent_ref(via.uuid, BoardItemKind::Other, via.top_layer(), Some(via.net)),
+        }
+    }
+
+    /// `PNS_KICAD_IFACE::AddItem`, or `PNS_KICAD_IFACE_GENERATOR::AddItem`, which keeps the item out of the commit.
+    pub(super) fn record_add(&self, item: ItemRef<'_>) -> Option<BoardItemRef> {
+        let new_item = self.create_board_item(item)?;
+        let parent = self.created_parent(&new_item);
+        if let Some(generator) = &self.generator {
+            let mut generator = generator.borrow_mut();
+            let uuid = track_uuid(&new_item);
+            generator.created.insert(uuid, new_item);
+            insert_once(&mut generator.sets.last_mut().expect("a generator session has an open change set").added, uuid);
+            return Some(parent);
+        }
         let group = item.base().source_item.and_then(|source| self.parent_group(source.uuid));
         self.changes.borrow_mut().pending.push(BoardChange::Add { item: new_item, group });
+        Some(parent)
     }
 
     /// `PNS_KICAD_IFACE::RemoveItem`.
@@ -191,6 +248,11 @@ impl KicadIface<'_> {
         if item.kind() == SOLID_T && matches!(self.board_id(parent.uuid), Some(BoardId::Pad { .. })) {
             let pos = item.as_solid().expect("a solid item is a solid").pos;
             self.changes.borrow_mut().fp_offsets.entry(parent.uuid).or_default().0 = pos;
+            return;
+        }
+        if let Some(generator) = &self.generator {
+            let mut generator = generator.borrow_mut();
+            insert_once(&mut generator.sets.last_mut().expect("a generator session has an open change set").removed, parent.uuid);
             return;
         }
         self.changes.borrow_mut().pending.push(BoardChange::Remove(parent.uuid));
@@ -230,6 +292,10 @@ impl KicadIface<'_> {
 
     /// `PNS_KICAD_IFACE::Commit`: the footprint moves of the pad offsets, then the staged changes.
     pub(super) fn record_commit(&self) {
+        if let Some(generator) = &self.generator {
+            generator.borrow_mut().sets.push(GeneratorChangeSet::default());
+            return;
+        }
         let mut changes = self.changes.borrow_mut();
         let mut commit = Vec::new();
         for (pad_uuid, (old, new)) in std::mem::take(&mut changes.fp_offsets) {

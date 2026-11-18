@@ -80,7 +80,7 @@ fn simple_from_outline(poly: &ShapePolySet, index: i32) -> ShapeSimple {
 }
 
 impl KicadIface<'_> {
-    fn parent_ref(&self, uuid: Kiid, kind: BoardItemKind, layer: PcbLayerId, net: Option<i32>) -> BoardItemRef {
+    pub(super) fn parent_ref(&self, uuid: Kiid, kind: BoardItemKind, layer: PcbLayerId, net: Option<i32>) -> BoardItemRef {
         BoardItemRef { uuid, kind, layer: layer.0, net: net.map(net_handle), has_solder_mask: false, local_solder_mask_margin: None }
     }
 

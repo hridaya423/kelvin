@@ -35,7 +35,7 @@ use super::pns_sizes_settings::SizesSettings;
 use super::pns_solid::Solid;
 use super::pns_topology_dp::TuningBoardItems;
 
-pub use commit::{BoardChange, BoardChanges};
+pub use commit::{BoardChange, BoardChanges, GeneratorChangeSet, GeneratorChanges};
 pub use length::{length_board, tuning_board_items};
 pub use rule_resolver::PcbnewRuleResolver;
 pub use rules::{BoardRules, DummyKind, DummyUpdate, RuleItem, ToolItem};
@@ -123,6 +123,7 @@ pub struct KicadIface<'b> {
     generator_members: BTreeSet<Kiid>,
     size_choice: RefCell<SizeChoice>,
     changes: RefCell<BoardChanges>,
+    generator: Option<RefCell<GeneratorChanges>>,
 }
 
 impl<'b> KicadIface<'b> {
@@ -156,7 +157,29 @@ impl<'b> KicadIface<'b> {
             generator_members: board.generators.iter().flat_map(|g| g.members.iter().copied()).collect(),
             size_choice: RefCell::new(SizeChoice::new(project, use_connected_track_width)),
             changes: RefCell::default(),
+            generator: None,
         })
+    }
+
+    /// The adapter of `GENERATOR_TOOL_PNS_PROXY`: `PNS_KICAD_IFACE_GENERATOR`, which records the board items of each
+    /// commit apart instead of staging them, while the generator `in_edit` holds `IN_EDIT`, so that the sync leaves
+    /// its members unlocked.
+    pub fn into_generator(mut self, in_edit: Kiid) -> KicadIface<'b> {
+        let members = self.board.generators.iter().filter(|g| g.uuid != in_edit).flat_map(|g| g.members.iter().copied());
+        self.generator_members = members.collect();
+        self.generator = Some(RefCell::default());
+        self
+    }
+
+    /// `GENERATOR_TOOL_PNS_PROXY::GetRouterChanges` and `ItemCreatedBySession`, for an adapter made by
+    /// `into_generator`.
+    pub fn generator_changes(&self) -> std::cell::Ref<'_, GeneratorChanges> {
+        self.generator.as_ref().expect("a generator adapter").borrow()
+    }
+
+    /// `GENERATOR_TOOL_PNS_PROXY::ClearRouterChanges`.
+    pub fn clear_generator_changes(&self) {
+        *self.generator.as_ref().expect("a generator adapter").borrow_mut() = GeneratorChanges::default();
     }
 
     /// The board editor's choice of track, via and differential-pair sizes, which `ImportSizes` reads.
@@ -225,8 +248,8 @@ impl RouterIface for KicadIface<'_> {
         self.sync(world, node);
     }
 
-    fn add_item(&self, item: ItemRef<'_>) {
-        self.record_add(item);
+    fn add_item(&self, item: ItemRef<'_>) -> Option<BoardItemRef> {
+        self.record_add(item)
     }
 
     fn update_item(&self, item: ItemRef<'_>) {

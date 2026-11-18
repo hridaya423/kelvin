@@ -38,7 +38,8 @@ use super::pns_topology_dp::TuningBoardItems;
 pub use commit::{BoardChange, BoardChanges};
 pub use length::{length_board, tuning_board_items};
 pub use rule_resolver::PcbnewRuleResolver;
-pub use rules::{BoardRules, DummyKind, DummyUpdate, RuleItem};
+pub use rules::{BoardRules, DummyKind, DummyUpdate, RuleItem, ToolItem};
+pub use sizes::{DiffPairSize, SizeChoice, ViaSize};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KicadIfaceError {
@@ -120,8 +121,7 @@ pub struct KicadIface<'b> {
     project_net_classes: Vec<ProjectNetClass>,
     net_class_names: Vec<String>,
     generator_members: BTreeSet<Kiid>,
-    use_connected_track_width: bool,
-    custom_track_width: Cell<Option<i32>>,
+    size_choice: RefCell<SizeChoice>,
     changes: RefCell<BoardChanges>,
 }
 
@@ -154,16 +154,14 @@ impl<'b> KicadIface<'b> {
             project_net_classes: project.map(|p| p.net_settings().classes.clone()).unwrap_or_default(),
             net_class_names,
             generator_members: board.generators.iter().flat_map(|g| g.members.iter().copied()).collect(),
-            use_connected_track_width,
-            custom_track_width: Cell::new(None),
+            size_choice: RefCell::new(SizeChoice::new(project, use_connected_track_width)),
             changes: RefCell::default(),
         })
     }
 
-    /// The custom track width of the board editor's track width dialog: `UseCustomTrackViaSize`,
-    /// `SetCustomTrackWidth` and `m_TempOverrideTrackWidth`, which `ImportSizes` reads.
-    pub fn set_custom_track_width(&self, width: Option<i32>) {
-        self.custom_track_width.set(width);
+    /// The board editor's choice of track, via and differential-pair sizes, which `ImportSizes` reads.
+    pub fn size_choice(&self) -> std::cell::RefMut<'_, SizeChoice> {
+        self.size_choice.borrow_mut()
     }
 
     pub fn set_start_layer_from_pns(&self, layer: i32) {

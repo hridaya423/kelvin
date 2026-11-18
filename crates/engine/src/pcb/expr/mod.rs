@@ -107,6 +107,7 @@ pub struct ExprState {
     memo: RefCell<memo::FunctionMemo>,
     courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    transient_tracks_from: usize,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -138,7 +139,18 @@ impl<'a> ExprBoard<'a> {
             memo: RefCell::default(),
             courtyard_index: OnceCell::new(),
             items_by_uuid: OnceCell::new(),
+            transient_tracks_from: usize::MAX,
         }
+    }
+
+    /// Marks the tracks from `index` on as `ROUTER_TRANSIENT`: the rule functions do not cache their results.
+    pub fn set_transient_tracks_from(&mut self, index: usize) {
+        self.transient_tracks_from = index;
+    }
+
+    /// `GetFlags() & ROUTER_TRANSIENT`.
+    pub fn is_transient(&self, item: ItemId) -> bool {
+        matches!(item, ItemId::Track(index) if index as usize >= self.transient_tracks_from)
     }
 
     /// The owned part of the board state, without its borrows, so that a caller can change items in place (the
@@ -158,6 +170,7 @@ impl<'a> ExprBoard<'a> {
             memo: self.memo,
             courtyard_index: self.courtyard_index,
             items_by_uuid: self.items_by_uuid,
+            transient_tracks_from: self.transient_tracks_from,
         }
     }
 
@@ -185,6 +198,7 @@ impl<'a> ExprBoard<'a> {
             memo: state.memo,
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
+            transient_tracks_from: state.transient_tracks_from,
         }
     }
 

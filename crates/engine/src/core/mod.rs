@@ -36,6 +36,7 @@ mod pcb_track;
 mod pcb_zone_create;
 pub mod pcb_item;
 mod pcb_route;
+mod route_steps;
 pub mod pcb_transform;
 pub mod queries;
 pub mod sch_align;
@@ -96,6 +97,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
 pub use queries::{QUERIES, QueryDef, find_query};
+pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command, vcs_command};
 
 use commit::{Picker, diff, put_data_in_previous_state};
@@ -261,11 +263,12 @@ struct Entry {
     pickers: Vec<Picker>,
 }
 
-/// One open project. Every change goes through `apply_batch`, `undo`, or `redo`.
+/// One open project. Every change goes through `apply_batch`, `undo`, `redo`, or a routing session step.
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
     pub project: Option<Project>,
+    route: route_steps::RouteSession,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     revision: u64,
@@ -340,6 +343,7 @@ impl Engine {
         Ok(Engine {
             design,
             project,
+            route: route_steps::RouteSession::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -380,8 +384,10 @@ impl Engine {
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
-    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
+    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before. A route in progress
+    /// ends first, as an edit tool that activates ends KiCad's routing tool: its fixed part is committed.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
+        self.end_route();
         let (pickers, output) = self.run(&tx.calls)?;
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
@@ -408,12 +414,14 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
+        self.end_route();
         let entry = self.undo.pop()?;
         let applied = self.restore(entry, "Undo", false);
         Some(applied)
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
+        self.end_route();
         let entry = self.redo.pop()?;
         let applied = self.restore(entry, "Redo", true);
         Some(applied)
@@ -439,6 +447,60 @@ impl Engine {
             written.push(path);
         }
         Ok(written)
+    }
+
+    /// Runs one step of the routing session. The session holds the routing tool over the board; a step that ends a
+    /// route commits the route as one undo entry, labelled as KiCad labels it.
+    pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
+        let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+        let args = Args::parse(def.args, args)?;
+        if self.route.tool.is_none() {
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone())?);
+        }
+        let tool = self.route.tool.as_mut().expect("the tool was made above");
+        let note = (def.run)(tool, self.design.pcb(), &args)?;
+        let status = tool.status();
+        let changes = tool.take_changes();
+        let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
+        Ok(RouteStep {
+            applied,
+            routing: status.routing,
+            layer: self.design.pcb().layer_name(status.active_layer).to_string(),
+            start: [status.start.x, status.start.y],
+            end: [status.end.x, status.end.y],
+            note,
+        })
+    }
+
+    /// Ends a route in progress as `route.cancel` does, and drops the routing tool, whose board is about to change.
+    fn end_route(&mut self) {
+        let Some(tool) = self.route.tool.as_mut() else { return };
+        if tool.routing_in_progress() {
+            tool.cancel();
+        }
+        let changes = tool.take_changes();
+        self.route.drop_tool();
+        if !changes.is_empty() {
+            self.commit_route(changes).expect("the router's changes name items of the board it was made from");
+        }
+    }
+
+    /// `PNS_KICAD_IFACE::Commit`: the router's changes as one undo entry. The board changes, so the routing tool
+    /// goes, as KiCad syncs its world after `TA_MODEL_CHANGE`.
+    fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
+        self.route.drop_tool();
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
+        if let Err(error) = pcb_route::apply(&mut commit, changes) {
+            commit.revert();
+            return Err(error);
+        }
+        let (pickers, output) = commit.finish();
+        let label = "Routing".to_string();
+        let diff = diff(&self.design, &pickers);
+        self.record(&pickers);
+        self.undo.push(Entry { label: label.clone(), author: Author::Human, pickers });
+        self.redo.clear();
+        Ok(Applied { revision: self.revision, description: label, diff, output })
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {

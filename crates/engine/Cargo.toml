@@ -11,3 +11,4 @@ rustybuzz.workspace = true
 fontdb.workspace = true
 miniz_oxide = "0.8"
 regex.workspace = true
+self_cell = "1.2"

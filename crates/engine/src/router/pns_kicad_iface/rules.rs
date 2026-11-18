@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (the board's DRC engine as PNS_PCBNEW_RULE_RESOLVER reads it,
-// with m_dummyTracks, m_dummyArcs and m_dummyVias).
+// with m_dummyTracks, m_dummyArcs and m_dummyVias), and of the local dummyTrack, dummyTrackB and dummyVia that
+// pcbnew/router/router_tool.cpp passes to the DRC engine.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -15,7 +16,7 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::expr::{ExprBoard, ExprState};
 use crate::pcb::layer::{PcbLayerId, F_CU};
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::track::{BoardTrack, Track, Via};
+use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 use crate::project::project_file::ProjectFile;
 use crate::kiid::Kiid;
 
@@ -37,6 +38,14 @@ pub struct DummyUpdate {
     pub start: V2,
     pub end: Option<V2>,
     pub width: Option<i32>,
+}
+
+/// A fresh item of `ROUTER_TOOL` for a rule query: `PCB_TRACK dummyTrack( board() )` with a layer, a net and both ends
+/// at `pos`, or `PCB_VIA dummyVia( board() )` with a type, a layer pair and a net. A net of -1 is no net.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ToolItem {
+    Track { layer: PcbLayerId, net: i32, pos: V2 },
+    Via { via_type: ViaType, top: PcbLayerId, bottom: PcbLayerId, net: i32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,7 +105,11 @@ impl BoardRules {
         for _ in 0..2 {
             board.tracks.push(BoardTrack::Via(Via::new()));
         }
+        board.tracks.push(BoardTrack::Track(dummy_track()));
+        board.tracks.push(BoardTrack::Track(dummy_track()));
+        board.tracks.push(BoardTrack::Via(Via::new()));
         let mut expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
+        expr.set_transient_tracks_from(first_dummy);
         let classes = combined_component_classes(&expr, &ComponentClassSettings::load(project));
         expr.set_component_classes(classes);
         let (engine, _) = DrcEngine::new(&expr, rules_path);
@@ -165,6 +178,30 @@ impl BoardRules {
                 ItemId::Track(slot as u32)
             }
         }
+    }
+
+    fn set_tool_item(&self, slot: usize, item: ToolItem) -> ItemId {
+        let slot = self.first_dummy + 6 + slot;
+        let copper_count = self.board.borrow().copper_layer_count;
+        self.board.borrow_mut().tracks[slot] = match item {
+            ToolItem::Track { layer, net, pos } => BoardTrack::Track(Track { layer, net, start: pos, end: pos, ..dummy_track() }),
+            ToolItem::Via { via_type, top, bottom, net } => {
+                let mut via = Via { via_type, net, ..Via::new() };
+                via.padstack.drill.start = top;
+                via.padstack.drill.end = bottom;
+                via.sanitize_layers(copper_count);
+                BoardTrack::Via(via)
+            }
+        };
+        ItemId::Track(slot as u32)
+    }
+
+    /// `DRC_ENGINE::EvalRules` of `ROUTER_TOOL` on its fresh dummies: `a` in the first slot of its kind, `b` in the
+    /// second track slot.
+    pub fn eval_tool(&self, ty: DrcConstraintType, a: ToolItem, b: Option<ToolItem>, layer: PcbLayerId) -> Constraint {
+        let a = self.set_tool_item(if matches!(a, ToolItem::Via { .. }) { 2 } else { 0 }, a);
+        let b = b.map(|b| self.set_tool_item(1, b));
+        self.with(|expr| self.engine.eval_rules(expr, ty, Some(a), b, layer))
     }
 
     /// `DRC_ENGINE::EvalRules` after the dummies among `a` and `b` take their values.

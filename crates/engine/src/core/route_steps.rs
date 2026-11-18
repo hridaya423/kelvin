@@ -1,25 +1,66 @@
-// Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (the events of ROUTER_TOOL::performRouting, onLayerCommand and
-// onViaCommand) as the steps of a routing session.
+// Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (the events of ROUTER_TOOL::MainLoop and performRouting,
+// onLayerCommand, onViaCommand, handlePnSCornerModeChange, the track and via size menu, and CustomTrackWidthDialog)
+// as the steps of a routing session.
 
+use serde::Serialize;
+
+use crate::geom::direction45::CornerMode;
 use crate::pcb::board::Board;
-use crate::router::pns_item::NetHandle;
-use crate::router::pns_kicad_iface::net_handle;
+use crate::router::pns_kicad_iface::SizeChoice;
 use crate::router::pns_via::ViaType;
-use crate::router::router_tool_session::{LayerEvent, RouterTool};
+use crate::router::router_tool::{LayerEvent, RouterTool};
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::pcb_route::{copper_layer, mode, point, refusal};
-use super::CommandError;
+use super::pcb_route::{copper_layer, mode, net, point, refusal, size};
+use super::{Applied, CommandError};
 
 /// One step of a routing session. A step changes the session; the step that ends a route commits it as one
-/// transaction.
+/// transaction. The result of a step is a short note for the caller, such as the point where the head stopped.
 pub struct StepDef {
     pub name: &'static str,
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
     pub kicad_actions: &'static [&'static str],
-    pub(super) run: fn(&mut RouterTool, &Board, &Args) -> Result<(), CommandError>,
+    pub(super) run: fn(&mut RouterTool, &Board, &Args) -> Result<Option<String>, CommandError>,
+}
+
+/// The routing session of an engine: the tool over the board as it was at the last change, and the size choice that
+/// outlives a tool. Like KiCad's `SyncWorld` after `TA_MODEL_CHANGE`, any change of the design drops the tool, and the
+/// next step makes a new one.
+#[derive(Default)]
+pub(super) struct RouteSession {
+    pub(super) tool: Option<RouterTool>,
+    pub(super) size_choice: Option<SizeChoice>,
+}
+
+impl std::fmt::Debug for RouteSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RouteSession").field("tool", &self.tool.is_some()).field("size_choice", &self.size_choice).finish()
+    }
+}
+
+impl RouteSession {
+    /// Drops the tool and keeps its size choice.
+    pub(super) fn drop_tool(&mut self) {
+        if let Some(tool) = self.tool.take() {
+            self.size_choice = Some(tool.size_choice());
+        }
+    }
+}
+
+/// What a step returns: the transaction when the step committed a route, whether a route is still in progress, the
+/// active layer, the start and end of the head, and the step's note.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RouteStep {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Applied>,
+    pub routing: bool,
+    pub layer: String,
+    pub start: [i32; 2],
+    pub end: [i32; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 const AT: ArgDef = ArgDef::new("at", ArgKind::Point, "The mouse position, [x, y] in nanometres.").required();
@@ -31,15 +72,23 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         description: "Starts a route at `at`, as a click with the routing tool does: on the pad, via or track there, \
                       else at the point. The head follows route.move until route.fix ends the route on an item of its \
                       net, or route.finish or route.cancel ends it. Nothing changes on the board until the route ends; \
-                      then the fixed part is one transaction.",
+                      then the fixed part is one transaction. Sizes given here act as the custom track and via size.",
         args: &[
             AT,
             ArgDef::new("net", ArgKind::Text, "A net name: only an item of this net starts the route."),
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
-            ArgDef::new("width", ArgKind::Integer, "A custom track width in nanometres, as the track and via size dialog sets it."),
             ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("via", ArgKind::Bool, "Start with a through via, as the via key pressed before the click does.").default("false"),
+            ArgDef::new("width", ArgKind::Integer, "A custom track width in nanometres."),
+            ArgDef::new("via_diameter", ArgKind::Integer, "A custom via diameter in nanometres."),
+            ArgDef::new("via_drill", ArgKind::Integer, "A custom via drill in nanometres."),
         ],
-        kicad_actions: &["pcbnew.InteractiveRouter.SingleTrack"],
+        kicad_actions: &[
+            "pcbnew.InteractiveRouter.SingleTrack",
+            "pcbnew.InteractiveRouter.WalkaroundMode",
+            "pcbnew.InteractiveRouter.ShoveMode",
+            "pcbnew.InteractiveRouter.HighlightMode",
+        ],
         run: start,
     },
     StepDef {
@@ -50,7 +99,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &[],
         run: |tool, _, args| {
             tool.move_to(point(args, "at")?);
-            Ok(())
+            Ok(None)
         },
     },
     StepDef {
@@ -62,7 +111,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &[],
         run: |tool, _, args| {
             tool.fix(point(args, "at")?);
-            Ok(())
+            Ok(None)
         },
     },
     StepDef {
@@ -73,7 +122,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &["common.Interactive.finish"],
         run: |tool, _, _| {
             tool.finish();
-            Ok(())
+            Ok(None)
         },
     },
     StepDef {
@@ -81,22 +130,40 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         title: "Cancel the route",
         description: "Ends the route and drops the head, as the escape key does. The part that route.fix fixed is committed.",
         args: &[],
-        kicad_actions: &["common.Interactive.cancel"],
+        kicad_actions: &["common.Interactive.cancel", "pcbnew.InteractiveRouter.CancelCurrentItem"],
         run: |tool, _, _| {
             tool.cancel();
-            Ok(())
+            Ok(None)
         },
+    },
+    StepDef {
+        name: "route.attempt_finish",
+        title: "Route to the other end",
+        description: "Lets the head follow the ratsnest line to the nearest unrouted item of its net. When it gets \
+                      there, the route ends and is committed; else the head stays, and the note names the point it reached.",
+        args: &[],
+        kicad_actions: &["pcbnew.InteractiveRouter.AttemptFinish"],
+        run: |tool, _, _| match tool.attempt_finish() {
+            Ok(_) => Ok(None),
+            Err(failure) => Ok(Some(format!("{}: the head reached [{}, {}]", failure.reason, failure.at.x, failure.at.y))),
+        },
+    },
+    StepDef {
+        name: "route.continue_from_end",
+        title: "Continue from the other end",
+        description: "Commits the fixed part, then starts a new route at the nearest unrouted item of the net that runs \
+                      back toward the end of the head.",
+        args: &[],
+        kicad_actions: &["pcbnew.InteractiveRouter.ContinueFromEnd"],
+        run: |tool, _, _| tool.continue_from_end().map(|()| None).map_err(refusal),
     },
     StepDef {
         name: "route.undo_segment",
         title: "Undo the last segment",
-        description: "Makes the last fixed segment part of the head again.",
+        description: "Makes the last fixed segment part of the head again. The note names the point the head starts from.",
         args: &[],
         kicad_actions: &["pcbnew.InteractiveRouter.UndoLastSegment"],
-        run: |tool, _, _| {
-            tool.undo_segment();
-            Ok(())
-        },
+        run: |tool, _, _| Ok(tool.undo_segment().map(|p| format!("the head starts at [{}, {}]", p.x, p.y))),
     },
     StepDef {
         name: "route.flip_posture",
@@ -106,26 +173,66 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &["pcbnew.InteractiveRouter.SwitchPosture"],
         run: |tool, _, _| {
             tool.flip_posture();
-            Ok(())
+            Ok(None)
+        },
+    },
+    StepDef {
+        name: "route.corner_mode",
+        title: "Track corner mode",
+        description: "Sets the corner of the head: mitered or rounded, 45 or 90 degrees, or the next mode in that order.",
+        args: &[ArgDef::new("mode", ArgKind::Text, "The corner mode.").default("\"next\"").values(&[
+            "next",
+            "mitered_45",
+            "rounded_45",
+            "mitered_90",
+            "rounded_90",
+        ])],
+        kicad_actions: &[
+            "pcbnew.InteractiveRouter.SwitchRoundingToNext",
+            "pcbnew.InteractiveRouter.SwitchRounding45",
+            "pcbnew.InteractiveRouter.SwitchRoundingArc45",
+            "pcbnew.InteractiveRouter.SwitchRounding90",
+            "pcbnew.InteractiveRouter.SwitchRoundingArc90",
+        ],
+        run: |tool, _, args| {
+            tool.set_corner_mode(match args.text("mode") {
+                "mitered_45" => Some(CornerMode::Mitered45),
+                "rounded_45" => Some(CornerMode::Rounded45),
+                "mitered_90" => Some(CornerMode::Mitered90),
+                "rounded_90" => Some(CornerMode::Rounded90),
+                _ => None,
+            });
+            Ok(None)
         },
     },
     StepDef {
         name: "route.switch_layer",
         title: "Switch layer",
-        description: "Moves the head to another copper layer; when the head cannot change layer where it starts, it ends \
-                      in a through via to that layer.",
-        args: &[ArgDef::new("layer", ArgKind::Text, "The copper layer, such as B.Cu.").required()],
-        kicad_actions: &["pcbnew.Control.layerTop", "pcbnew.Control.layerBottom"],
+        description: "Moves the head to another copper layer: the named one, or the next, the previous, or the other \
+                      layer of the route layer pair. When the head cannot change layer where it is, it ends in a through \
+                      via to that layer. Without a route in progress, it sets the layer of the next route.",
+        args: &[
+            ArgDef::new("layer", ArgKind::Text, "The copper layer, such as B.Cu."),
+            ArgDef::new("direction", ArgKind::Text, "Without a layer: the layer to go to.").default("\"toggle\"").values(&["next", "prev", "toggle"]),
+        ],
+        kicad_actions: &["pcbnew.Control.layerTop", "pcbnew.Control.layerBottom", "pcbnew.Control.layerNext", "pcbnew.Control.layerPrev", "pcbnew.Control.layerToggle"],
         run: |tool, board, args| {
-            tool.layer_event(LayerEvent::Direct(copper_layer(board, args.text("layer"))?));
-            Ok(())
+            let event = match args.opt_text("layer") {
+                Some(name) => LayerEvent::Direct(copper_layer(board, name)?),
+                None => match args.text("direction") {
+                    "next" => LayerEvent::Next,
+                    "prev" => LayerEvent::Prev,
+                    _ => LayerEvent::Toggle,
+                },
+            };
+            tool.layer_event(event).map(|()| None).map_err(refusal)
         },
     },
     StepDef {
         name: "route.place_via",
         title: "Place a via",
         description: "Ends the head in a via, or removes the via that ends it. Without a layer, a through via goes to \
-                      the layer of the nearest unrouted item of the net, else to the other side.",
+                      the layer of the nearest unrouted item of the net, else to the other layer of the pair.",
         args: &[
             ArgDef::new("type", ArgKind::Text, "The via type.").default("\"through\"").values(&["through", "blind", "micro"]),
             ArgDef::new("layer", ArgKind::Text, "The layer the via goes to."),
@@ -140,39 +247,84 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         ],
         run: place_via,
     },
+    StepDef {
+        name: "route.set_sizes",
+        title: "Track and via sizes",
+        description: "Chooses the track and via sizes, as the size menu of the routing tool does: `custom` with the \
+                      given sizes, `auto` for the width of the starting track, `net_class` for the net class values, or \
+                      `list` with an index into the project's track width and via size lists. A route in progress takes \
+                      them at once; the choice stays for the next routes.",
+        args: &[
+            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list"]),
+            ArgDef::new("width", ArgKind::Integer, "With custom: the track width in nanometres."),
+            ArgDef::new("via_diameter", ArgKind::Integer, "With custom: the via diameter in nanometres."),
+            ArgDef::new("via_drill", ArgKind::Integer, "With custom: the via drill in nanometres."),
+            ArgDef::new("track_width_index", ArgKind::Integer, "With list: the index in the track width list; 0 is the net class."),
+            ArgDef::new("via_size_index", ArgKind::Integer, "With list: the index in the via size list; 0 is the net class."),
+        ],
+        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged"],
+        run: set_sizes,
+    },
 ];
 
 pub fn find_route_step(name: &str) -> Option<&'static StepDef> {
     ROUTE_STEPS.iter().find(|def| def.name == name)
 }
 
-fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<(), CommandError> {
+fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
     let at = point(args, "at")?;
     let layer = copper_layer(board, args.text("layer"))?;
-    let net = match args.opt_text("net") {
-        Some(name) => net_handle(
-            board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("the board has no net {name:?}")))?,
-        ),
-        None => NetHandle::NULL,
-    };
-    let width = match args.opt_int("width") {
-        Some(width) => {
-            Some(i32::try_from(width).ok().filter(|&w| w > 0).ok_or_else(|| CommandError::argument("width", format!("{width} is not a track width")))?)
-        }
-        None => None,
-    };
-    tool.set_custom_track_width(width);
+    let net = net(board, args.opt_text("net"))?;
+    let (width, via_diameter, via_drill) = (size(args, "width")?, size(args, "via_diameter")?, size(args, "via_drill")?);
+    if tool.routing_in_progress() {
+        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
+    }
     tool.set_mode(mode(args.text("mode")));
-    tool.start(at, net, layer).map_err(refusal)
+    tool.set_active_layer(layer);
+    if args.bool("via") {
+        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(refusal)?;
+    }
+    tool.start(at, net).map_err(refusal)?;
+    if width.is_some() || via_diameter.is_some() || via_drill.is_some() {
+        tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
+    }
+    Ok(None)
 }
 
-fn place_via(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<(), CommandError> {
+fn place_via(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
     let via_type = match args.text("type") {
         "blind" => ViaType::Blind,
         "micro" => ViaType::Microvia,
         _ => ViaType::Through,
     };
     let select_layer = args.opt_text("layer").map(|name| copper_layer(board, name)).transpose()?;
-    tool.layer_event(LayerEvent::Via { via_type, select_layer });
-    Ok(())
+    tool.layer_event(LayerEvent::Via { via_type, select_layer }).map(|()| None).map_err(refusal)
+}
+
+fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let index = |name: &str| -> Result<Option<usize>, CommandError> {
+        args.opt_int(name)
+            .map(|value| usize::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is not an index"))))
+            .transpose()
+    };
+    match args.text("choice") {
+        "custom" => {
+            let (width, via_diameter, via_drill) = (size(args, "width")?, size(args, "via_diameter")?, size(args, "via_drill")?);
+            tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
+        }
+        "auto" => tool.change_sizes(SizeChoice::use_auto_width),
+        "net_class" => tool.change_sizes(SizeChoice::use_net_class_values),
+        _ => {
+            let (track_width, via_size) = (index("track_width_index")?, index("via_size_index")?);
+            tool.change_sizes(|choice| {
+                if let Some(index) = track_width {
+                    choice.choose_track_width(index);
+                }
+                if let Some(index) = via_size {
+                    choice.choose_via_size(index);
+                }
+            });
+        }
+    }
+    Ok(None)
 }

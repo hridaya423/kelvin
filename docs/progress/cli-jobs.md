@@ -22,6 +22,10 @@ Masked in the byte compare:
 - The line `- Date: ` of the board statistics report (KiCad writes `dd-mm-yyyy`, Kelvin writes `yyyy-mm-dd`).
 - Random identifiers (`<UUID>`): the temporary directory of a destination is named by one. The temporary directory itself is `<TEMP>`: `kicad-cli` ignores `TMP` and uses `%LOCALAPPDATA%\Temp`.
 - A zip archive compares by entry name and entry bytes, not by its own bytes (dates and compression differ).
+- Plot outputs (added by lane `output`, round 1): the Gerber lines `TF.CreationDate,` (X2 and X1 forms) and
+  `G04 Created by KiCad (`, the `"CreationDate": ` line of the `.gbrjob`, the SVG line `<title>SVG Image created as `
+  (it holds the date), the PostScript line `%%CreationDate: `. A PDF compares as the dump of its objects with inflated
+  streams and the `/CreationDate` masked (`plot::pdf_text`, the comparison of `plot-compare`): the compressors differ.
 
 Results are in the section "Numbers" of this file.
 

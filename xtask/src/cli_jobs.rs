@@ -114,6 +114,51 @@ const JOBS: &[JobSpec] = &[
     JobSpec { words: &["sch", "export", "ps"], source: Source::Sch, sets: &[("default", &["-o", "ps/"]), ("bw-no-sheet", &["-b", "-e", "-o", "ps/", "--pages", "1"]), ("missing-input", &["-o", "ps/"])] },
     JobSpec { words: &["sch", "export", "dxf"], source: Source::Sch, sets: &[("default", &["-o", "dxf/"]), ("bw-no-sheet", &["-b", "-e", "-o", "dxf/", "--pages", "1"]), ("missing-input", &["-o", "dxf/"])] },
     JobSpec { words: &["sch", "export", "pdf"], source: Source::Sch, sets: &[("default", &["-o", "out/test.pdf"]), ("bw-no-sheet", &["-b", "-e", "-o", "out/test.pdf", "--pages", "1"]), ("missing-input", &["-o", "out/test.pdf"])] },
+    JobSpec {
+        words: &["pcb", "export", "gerbers"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["-o", "gerbers/"]),
+            ("no-x2-common", &["--no-x2", "--no-netlist", "--no-protel-ext", "-l", "F.Cu,B.Cu,F.SilkS", "--cl", "Edge.Cuts", "-o", "gerbers/"]),
+            ("missing-input", &["-o", "gerbers/"]),
+        ],
+    },
+    JobSpec {
+        words: &["pcb", "export", "svg"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "svg/test.svg"]),
+            ("multi-bw-no-sheet", &["--mode-multi", "-b", "--exclude-drawing-sheet", "-l", "F.Cu,B.Cu,F.SilkS", "-o", "svg/"]),
+            ("missing-input", &["-l", "F.Cu", "-o", "svg/test.svg"]),
+        ],
+    },
+    JobSpec {
+        words: &["pcb", "export", "pdf"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "out/test.pdf"]),
+            ("separate", &["--mode-separate", "-l", "F.Cu,B.Cu", "-o", "pdf/"]),
+            ("missing-input", &["-l", "F.Cu", "-o", "out/test.pdf"]),
+        ],
+    },
+    JobSpec {
+        words: &["pcb", "export", "dxf"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "dxf/test.dxf"]),
+            ("multi-mm", &["--mode-multi", "--ou", "mm", "-l", "F.Cu,B.Cu", "-o", "dxf/"]),
+            ("missing-input", &["-l", "F.Cu", "-o", "dxf/test.dxf"]),
+        ],
+    },
+    JobSpec {
+        words: &["pcb", "export", "ps"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "ps/test.ps"]),
+            ("multi", &["--mode-multi", "-l", "F.Cu,B.Cu", "-o", "ps/"]),
+            ("missing-input", &["-l", "F.Cu", "-o", "ps/test.ps"]),
+        ],
+    },
 ];
 
 const PCB_PROJECTS: [&str; 10] =
@@ -536,6 +581,11 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("ERC report date", "ERC report ("),
     ("drill file date", "; DRILL file "),
     ("position file date", "### Footprint positions - created on "),
+    ("Gerber creation date", "TF.CreationDate,"),
+    ("Gerber creation date", "G04 Created by KiCad ("),
+    ("Gerber job file date", "\"CreationDate\": "),
+    ("SVG title date", "<title>SVG Image created as "),
+    ("PostScript date", "%%CreationDate: "),
 ];
 
 /// The run directories differ in their last name; this name stands for both, in every spelling of a path separator.
@@ -601,6 +651,13 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         }
         return listing;
     }
+    let pdf;
+    let bytes = if path.ends_with(".pdf") {
+        pdf = crate::plot::pdf_text(bytes);
+        pdf.as_bytes()
+    } else {
+        bytes
+    };
     let Ok(text) = std::str::from_utf8(bytes) else { return bytes.to_vec() };
     let text = if masks.crlf_as_lf { text.replace("\r\n", "\n") } else { text.to_string() };
     let mut lines: Vec<String> = Vec::new();

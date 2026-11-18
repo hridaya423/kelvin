@@ -115,7 +115,19 @@ pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance:
     if font.is_outline() {
         for glyph in outline_glyphs(eda, &font, shown, rotation) {
             match glyph {
-                DrawnGlyph::Outline(poly) => text_shape.append_set(&poly),
+                DrawnGlyph::Outline(mut poly) => {
+                    poly.cache_triangulation(false, false);
+                    for ii in 0..poly.triangulated_poly_count() {
+                        let polygon = poly.triangulated_polygon(ii as i32);
+                        for jj in 0..polygon.get_triangle_count() {
+                            let (a, b, c) = polygon.get_triangle(jj);
+                            text_shape.new_outline();
+                            for point in [a, b, c] {
+                                text_shape.append(point, -1, -1);
+                            }
+                        }
+                    }
+                }
                 DrawnGlyph::Stroke(segments) => {
                     for (a, b) in segments {
                         transform_oval_to_polygon(&mut text_shape, a, b, pen_width, max_error, error_loc, 0);

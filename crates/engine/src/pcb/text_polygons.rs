@@ -59,6 +59,9 @@ pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
 }
 
 fn append_outline(buffer: &mut ShapePolySet, points: &[V2]) {
+    if points.len() < 3 {
+        return;
+    }
     let outline = buffer.new_outline();
     for &p in points {
         buffer.append(p, outline, -1);

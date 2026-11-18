@@ -119,7 +119,7 @@ impl Zone {
     pub fn new() -> Zone {
         let min_thickness = mm_to_iu(0.25);
         Zone {
-            net: -1,
+            net: 0,
             locked: false,
             layers: Lset::EMPTY,
             uuid: Kiid::random(),

@@ -9,8 +9,9 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 ## State
 
 - Round: 1.
-- Scope in work: pcb-edit slice 2 (point editing, graphic expansion, two panics fixed); its 2,000-sequence oracle runs on head `c17bfe6`. router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
-- Written while the oracle holds the one process slot, committed and not yet built: zones (knockouts of text boxes, tables, targets, barcodes, their DRC bounding boxes; `zone.auto_assign_priorities` with six KiCad QA tests) and sync (`kelvin pcb update`, `xtask sync-compare` no-op part).
+- pcb-edit slice 2 is reported (point editing, graphic expansion, lasso selection, barcode hit tests, two panics fixed; the 2,000-sequence oracle). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
+- Built and tested, not yet gated: zones (knockouts of text boxes, tables, targets, barcodes, their DRC bounding boxes; `zone.auto_assign_priorities` with six KiCad QA tests), sync (`kelvin pcb update`, `xtask sync-compare` no-op part), footprint-editor (`xtask fp-edit-oracle`).
+- Drafted in the scratchpad, not in the tree: `board.swap_pad_nets` and `board.swap_gate_nets` (`edit_tool_move_fct.cpp`).
 
 ## Step 0
 
@@ -31,9 +32,9 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. When the oracle ends: record its numbers in `docs/progress/pcb-edit.md`; build the tests and fix the unbuilt zones and sync code; run the tests.
-2. `git merge dev-next`, the tests again, then report pcb-edit slice 2.
-3. Release build; `xtask zones-compare` (teardrops and knockouts) and `xtask sync-compare`; record and report the zones and sync slices.
+1. Release build of xtask; `xtask zones-compare` (teardrops and knockouts) and `xtask sync-compare`; record and report the zones and sync slices.
+2. `xtask fp-edit-oracle 1 10`; record and report footprint-editor; then the swap commands into `core/pcb_swap_nets.rs` with their tests.
+3. The kept-connectivity difference: `item.move` of a filled zone off a pad on `issue25521_zone_names` (oracle #1005, one call) leaves the pad joined to the zone in the kept connectivity, while a fresh build splits them.
 
 ## Last report
 

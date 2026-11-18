@@ -21,7 +21,8 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::PadShape;
 use crate::pcb::shape::{poly_set_vertices, ShapeType};
 use crate::pcb::text::{FieldId, Text};
-use crate::pcb::text_polygons::{attributes, shown_text};
+use crate::pcb::text_polygons::attributes;
+use crate::pcb::text_vars::field_shown_text;
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::trigo::{calc_arc_center, rotate_point, EdaAngle, ANGLE_0};
 use crate::pcb::units::{ki_round, IU_PER_MILS};
@@ -682,7 +683,7 @@ impl GencadExporter<'_> {
                     escape_string(&base.text)
                 );
                 let item = TextItem {
-                    shown_text: shown_text(self.board, Some(footprint), &field.text, 0),
+                    shown_text: field_shown_text(self.board, footprint, field, 0),
                     draw_pos: base.pos,
                     attributes: attributes(base, base.angle),
                 };

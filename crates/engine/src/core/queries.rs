@@ -6,7 +6,8 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use crate::sim::simulator::queries as sim;
+use super::{CommandError, Engine, item_properties, library, listing, pcb_item, sch_annotate, sch_cvpcb, sch_fields, sch_find, sch_grid, sch_item, variants};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -96,12 +97,87 @@ pub static QUERIES: &[QueryDef] = &[
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
+    sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
+    sch_cvpcb::FOOTPRINT_CANDIDATES,
+    sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
+    QueryDef {
+        name: "library.list",
+        title: "List libraries",
+        description: "Lists the symbol or footprint libraries of the project and of the user as the library tables merge \
+                      them (the project table wins a nickname; nested tables are expanded), with each library's type, \
+                      resolved path, scope, and whether it is disabled, hidden, or on disk.",
+        args: library::LIST_ARGS,
+        run: library::list,
+    },
+    QueryDef {
+        name: "library.items",
+        title: "List library items",
+        description: "Lists the symbols or footprints of one library in natural name order, with the description, \
+                      keywords, and the counts a chooser shows, one page at a time. A library loads on first use and \
+                      loads again when its file changed.",
+        args: library::ITEMS_ARGS,
+        run: library::items,
+    },
+    QueryDef {
+        name: "library.item",
+        title: "Show library item",
+        description: "Returns one library symbol (fields, description, keywords, datasheet, footprint filters, units, \
+                      and every pin) or one library footprint (description, keywords, attributes, pads, layers, and \
+                      3D model names).",
+        args: library::ITEM_ARGS,
+        run: library::item,
+    },
+    QueryDef {
+        name: "library.search",
+        title: "Search libraries",
+        description: "Searches the symbol or footprint libraries that a chooser lists with KiCad's ranking: every word \
+                      must match, an exact name first, then the score (library id 16, name 8, keywords and library name \
+                      4, description 1, doubled when a match starts the text). A footprint search can keep only the \
+                      footprints that one symbol's footprint filters and pin count allow.",
+        args: library::SEARCH_ARGS,
+        run: library::search,
+    },
     QueryDef {
         name: "item.properties",
         title: "Show properties",
         description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item_properties_query,
+    },
+    QueryDef {
+        name: "sim.run",
+        title: "Run simulation",
+        description: "Exports the schematic as KiCad's simulator does, runs ngspice, and returns the analysis, the current \
+                      plot with its vectors, the signals that sim.trace takes, the operating points of an .op analysis, \
+                      the integrated noise of a .noise analysis, the netlist, and the ngspice log.",
+        args: &sim::SIM_ARGS,
+        run: sim::sim_run,
+    },
+    QueryDef {
+        name: "sim.signals",
+        title: "List simulation signals",
+        description: "Runs the simulation and lists its signals as KiCad's simulator offers them: voltages first, an AC \
+                      signal as gain and phase.",
+        args: &sim::SIM_ARGS,
+        run: sim::sim_signals,
+    },
+    QueryDef {
+        name: "sim.trace",
+        title: "Simulation trace",
+        description: "Runs the simulation and returns one signal as x and y values: time, frequency, or the sweep on x; \
+                      volts, amperes, watts, or radians on y. A two-source DC sweep gives the number of sweeps.",
+        args: &sim::TRACE_ARGS,
+        run: sim::sim_trace,
+    },
+    QueryDef {
+        name: "sim.workbook",
+        title: "Simulation workbook",
+        description: "Returns the simulator's workbook: each analysis tab with its command, netlist options, traces and \
+                      measurements, the user-defined signals, and the workbook text as KiCad saves it. With run, each \
+                      tab runs in ngspice and returns its trace data, measurement values, cursor values and log; the \
+                      saved text then holds what the run changed (deleted traces, measurement units).",
+        args: &sim::WORKBOOK_ARGS,
+        run: sim::sim_workbook,
     },
     QueryDef {
         name: "nets",
@@ -136,6 +212,28 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    super::sch_connection::CONNECTION_EXPAND,
+    QueryDef {
+        name: "variants",
+        title: "Show design variants",
+        description: "Returns the design variants of the schematic and of the board: the names (the schematic's in \
+                      KiCad's menu order, the board's in file order), each description, and the current variant (empty \
+                      for the default).",
+        args: &[],
+        run: variants::variants,
+    },
+    QueryDef {
+        name: "variant.item",
+        title: "Show item in a variant",
+        description: "Returns a symbol, sheet, or footprint as one design variant gives it: DNP and the exclusions, and the \
+                      text of each field. An empty variant gives the item's own values.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the default variant.").default("\"\""),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance; the first path that shows the item's sheet by default."),
+        ],
+        run: variants::variant_item,
+    },
     super::pcb_select::SELECT_BOX,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,
@@ -146,6 +244,11 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::symbol_edit::LIB_SYMBOL_TEXT,
+    super::symbol_edit::LIB_SYMBOL_ITEMS,
+    super::design_block::LIBRARIES,
+    super::design_block::LIST,
+    super::design_block::INFO,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
@@ -156,7 +259,7 @@ pub fn find_query(name: &str) -> Option<&'static QueryDef> {
 fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
-        DocId::Board => 1,
+        DocId::Board | DocId::SymbolLib(_) => 1,
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -232,6 +335,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 label: pcb_item::label(item, design.pcb()),
             })
             .collect(),
+        DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
     };
     let kind = args.opt_text("kind");
     let area = args.opt_box("box");
@@ -283,6 +387,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = pcb_item::write_item(design.pcb(), item);
             (item.kind(), text, pcb_item::label(item, design.pcb()), pcb_item::position(item))
         }
+        DocId::SymbolLib(_) => unreachable!("find_one finds only items of screens and the board"),
     };
     let mut entry = json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "label": label, "text": text });
     if let Some((x, y)) = position.map(|at| nanometres(doc, at)) {

@@ -6,6 +6,7 @@ use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, res
 use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::symbol::Symbol;
+use crate::sch::variants::Attribute;
 
 use super::design::Design;
 
@@ -120,14 +121,41 @@ impl<'a> Design<'a> {
                 .and_then(|lib| lib.field(FieldId::Description))
                 .map_or(String::new(), |f| self.path_text(&f.text.text, sheet, depth + 1)),
             "SYMBOL_KEYWORDS" => self.lib_symbol(screen, symbol).map_or(String::new(), |lib| lib.keywords.clone()),
-            "EXCLUDE_FROM_BOM" => flag(self.excluded_from_bom(sheet) || symbol.excluded_from_bom, "Excluded from BOM"),
-            "EXCLUDE_FROM_BOARD" => flag(self.excluded_from_board(sheet) || symbol.excluded_from_board, "Excluded from board"),
-            "EXCLUDE_FROM_SIM" => flag(self.excluded_from_sim(sheet) || symbol.excluded_from_sim, "Excluded from simulation"),
-            "DNP" => flag(self.dnp(sheet) || symbol.dnp, "DNP"),
+            "EXCLUDE_FROM_BOM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBom), "Excluded from BOM"),
+            "EXCLUDE_FROM_BOARD" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBoard), "Excluded from board"),
+            "EXCLUDE_FROM_SIM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromSim), "Excluded from simulation"),
+            "DNP" => flag(self.symbol_flag(symbol, sheet, Attribute::Dnp), "DNP"),
             _ => return self.resolve_path_var(sheet, token, depth + 1),
         };
         *token = value;
         true
+    }
+
+    /// `aPath->GetDNP( variant ) || ResolveDNP( aPath, variant )` and the exclusions, for the current variant.
+    fn symbol_flag(&self, symbol: &Symbol, sheet: usize, attribute: Attribute) -> bool {
+        let variant = self.schematic.variants.get_current_variant();
+        self.path_flag(sheet, attribute) || symbol.get_attribute(attribute, Some(&self.sheets[sheet].path), variant)
+    }
+
+    /// `SCH_SHEET_PATH::GetDNP( variant )` and the exclusions, for the current variant.
+    fn path_flag(&self, sheet: usize, attribute: Attribute) -> bool {
+        let variant = self.schematic.variants.get_current_variant();
+        if !variant.is_empty() {
+            return self.schematic.sheet_path_attribute(&self.sheets[sheet].path, attribute, variant);
+        }
+        match attribute {
+            Attribute::Dnp => self.dnp(sheet),
+            Attribute::ExcludedFromBom => self.excluded_from_bom(sheet),
+            Attribute::ExcludedFromSim => self.excluded_from_sim(sheet),
+            Attribute::ExcludedFromBoard => self.excluded_from_board(sheet),
+            Attribute::ExcludedFromPosFiles => false,
+        }
+    }
+
+    /// The sheet's part of `SCH_SHEET::ResolveTextVar`: its own flag joins the path's, because the sheet looks its
+    /// instance up by its own path and finds none.
+    fn sheet_flag(&self, sheet: usize, attribute: Attribute) -> bool {
+        self.path_flag(sheet, attribute) || self.last_sheet(sheet).is_some_and(|item| item.get_attribute(attribute, None, ""))
     }
 
     /// `SCH_SHEET::ResolveTextVar` for the last sheet of a path, then its ancestors, then `SCHEMATIC::ResolveTextVar`.
@@ -170,10 +198,10 @@ impl<'a> Design<'a> {
             "#" => self.sheets[sheet].page_number.clone(),
             "##" => self.sheets.len().to_string(),
             "SHEETPATH" => self.path_human_readable(sheet, false, false),
-            "EXCLUDE_FROM_BOM" => flag(self.excluded_from_bom(sheet), "Excluded from BOM"),
-            "EXCLUDE_FROM_BOARD" => flag(self.excluded_from_board(sheet), "Excluded from board"),
-            "EXCLUDE_FROM_SIM" => flag(self.excluded_from_sim(sheet), "Excluded from simulation"),
-            "DNP" => flag(self.dnp(sheet), "DNP"),
+            "EXCLUDE_FROM_BOM" => flag(self.sheet_flag(sheet, Attribute::ExcludedFromBom), "Excluded from BOM"),
+            "EXCLUDE_FROM_BOARD" => flag(self.sheet_flag(sheet, Attribute::ExcludedFromBoard), "Excluded from board"),
+            "EXCLUDE_FROM_SIM" => flag(self.sheet_flag(sheet, Attribute::ExcludedFromSim), "Excluded from simulation"),
+            "DNP" => flag(self.sheet_flag(sheet, Attribute::Dnp), "DNP"),
             _ => return false,
         };
         *token = value;
@@ -187,7 +215,8 @@ impl<'a> Design<'a> {
             "FILENAME" => root.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
             "FILEPATH" => root.to_string_lossy().into_owned(),
             "PROJECTNAME" => self.schematic.project_name.clone(),
-            "VARIANTNAME" | "VARIANT" | "VARIANT_DESC" => String::new(),
+            "VARIANTNAME" | "VARIANT" => self.schematic.variants.current.clone(),
+            "VARIANT_DESC" => self.schematic.variants.get_variant_description(&self.schematic.variants.current).to_string(),
             _ => return self.resolve_project_var(token),
         };
         *token = value;

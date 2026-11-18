@@ -21,7 +21,7 @@ pub struct FootprintVariant {
 }
 
 /// `wxString::CmpNoCase`.
-fn cmp_no_case(a: &str, b: &str) -> Ordering {
+pub fn cmp_no_case(a: &str, b: &str) -> Ordering {
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
     a.chars().map(lower).cmp(b.chars().map(lower))
 }

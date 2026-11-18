@@ -1,6 +1,8 @@
-// Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (updateDataStoreSymbolField, SetValue, and ApplyData without a
-// variant, for rows of one reference) over the list that eeschema/dialogs/dialog_symbol_fields_table.cpp fills with
-// SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER ), and the drawing.field_names parameter of
+// Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (updateDataStoreSymbolField, SetValue, AddColumn,
+// RemoveColumn, RenameColumn, and ApplyData without a variant) over the list and the columns that
+// eeschema/dialogs/dialog_symbol_fields_table.cpp fills (LoadFieldNames, OnAddField, OnRemoveField, OnRenameField,
+// with SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER )), FieldNamesAreDuplicates
+// (common/template_fieldnames.cpp), and the drawing.field_names parameter of
 // eeschema/schematic_settings.cpp with TEMPLATES::AddTemplateFieldName (common/template_fieldnames.cpp).
 
 use std::collections::BTreeMap;
@@ -40,6 +42,47 @@ pub(super) const SYMBOL_SET_FIELDS: CommandDef = CommandDef {
     .required()],
     kicad_actions: &["eeschema.EditorControl.editSymbolFields"],
     run: symbol_set_fields,
+};
+
+pub(super) const SYMBOL_ADD_FIELD: CommandDef = CommandDef {
+    name: "symbol.add_field",
+    title: "Add symbol field",
+    description: "Adds a field column to the symbol fields table and applies the table, as KiCad's Add Field button \
+                  and OK do: every symbol of the table that lacks the field gets it, empty, at the symbol's position, \
+                  at the angle of the reference, hidden unless a field name template of the project shows it. An empty \
+                  name, or a name that a column has already (in any case for a mandatory field), is refused. A \
+                  generated name such as ${FOO} adds no field. Power symbols are not in the table.",
+    args: &[ArgDef::new("name", ArgKind::Text, "The field name.").required()],
+    kicad_actions: &[],
+    run: symbol_add_field,
+};
+
+pub(super) const SYMBOL_RENAME_FIELD: CommandDef = CommandDef {
+    name: "symbol.rename_field",
+    title: "Rename symbol field",
+    description: "Renames a field column of the symbol fields table and applies the table, as KiCad's Rename Field \
+                  button and OK do: each symbol of the table whose column text is not empty gets a new field with the \
+                  new name and the text, placed as symbol.add_field places one, and loses its public fields of the old \
+                  name, with their positions and visibility. The text of a generated column such as ${QUANTITY} is its \
+                  name; a generated new name such as ${DNP} sets the attribute, and others add no field. Mandatory \
+                  fields are not renamed. An empty new name, or one that a column has already, is refused.",
+    args: &[
+        ArgDef::new("from", ArgKind::Text, "The column's field name.").required(),
+        ArgDef::new("to", ArgKind::Text, "The new field name.").required(),
+    ],
+    kicad_actions: &[],
+    run: symbol_rename_field,
+};
+
+pub(super) const SYMBOL_REMOVE_FIELD: CommandDef = CommandDef {
+    name: "symbol.remove_field",
+    title: "Remove symbol field",
+    description: "Removes a field column of the symbol fields table and applies the table, as KiCad's Remove Field \
+                  button and OK do: every symbol of the table loses its public fields of that name. Mandatory fields \
+                  are not removed, and a name that is not a column is refused.",
+    args: &[ArgDef::new("name", ArgKind::Text, "The column's field name.").required()],
+    kicad_actions: &[],
+    run: symbol_remove_field,
 };
 
 pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
@@ -120,7 +163,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         };
         let mut symbol = current.clone();
         for (name, value) in &fields {
-            apply_data(design, &mut symbol, name, value);
+            apply_data(design, &mut symbol, name, value, false);
         }
         if symbol != *current {
             commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
@@ -129,8 +172,9 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-/// The body of `ApplyData`'s loop for one field of one symbol.
-fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str) {
+/// The body of `ApplyData`'s loop for one field of one symbol. A column that the user added creates its field
+/// without a value.
+fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, user_added: bool) {
     let enable = value == "1";
     match name {
         "${DNP}" => symbol.dnp = enable,
@@ -138,6 +182,7 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str) {
         "${EXCLUDE_FROM_BOM}" => symbol.excluded_from_bom = enable,
         "${EXCLUDE_FROM_POS_FILES}" => symbol.excluded_from_pos_files = enable,
         "${EXCLUDE_FROM_SIM}" => symbol.excluded_from_sim = enable,
+        _ if is_generated_field(name) => {}
         _ => {
             let mut index = symbol.fields.iter().position(|field| field.display_name() == name);
             if let Some(found) = index
@@ -148,22 +193,147 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str) {
                 }
                 symbol.fields[found].private = false;
             }
-            if index.is_none() && !value.is_empty() {
-                let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
-                let size = design.drawing.default_text_size;
-                field.text.size.x = size;
-                field.text.size.y = size;
-                field.text.angle = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map_or(0.0, |field| field.text.angle);
-                field.text.visible =
-                    design.drawing.template_field_names.iter().find(|(template, _)| template == name).is_some_and(|&(_, visible)| visible);
-                field.text.pos = symbol.position;
-                symbol.fields.push(field);
+            if index.is_none() && (!value.is_empty() || user_added) {
+                symbol.fields.push(new_field(design, symbol, name));
                 index = Some(symbol.fields.len() - 1);
             }
             let Some(index) = index else { return };
             symbol.fields[index].set_text(&convert_refs_to_kiids(design, value));
         }
     }
+}
+
+/// The field that `ApplyData` creates: at the symbol's position, at the angle of the reference, hidden unless a field
+/// name template shows it.
+fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
+    let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
+    let size = design.drawing.default_text_size;
+    field.text.size.x = size;
+    field.text.size.y = size;
+    field.text.angle = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map_or(0.0, |field| field.text.angle);
+    field.text.visible = design.drawing.template_field_names.iter().find(|(template, _)| template == name).is_some_and(|&(_, visible)| visible);
+    field.text.pos = symbol.position;
+    field
+}
+
+/// `FieldNamesAreDuplicates`: equal names, or two spellings of a mandatory field's name.
+fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
+    lhs == rhs
+        || (lhs.to_lowercase() == rhs.to_lowercase() && MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == lhs.to_lowercase()))
+}
+
+fn is_mandatory_name(name: &str) -> bool {
+    MANDATORY_FIELDS.iter().any(|id| field_names_are_duplicates(name, &id.canonical_name()))
+}
+
+/// The columns of `DIALOG_SYMBOL_FIELDS_TABLE::LoadFieldNames`: the mandatory fields, the quantity and the item number,
+/// the public user fields of the table's symbols, and the field name templates.
+fn columns(design: &Design, symbols: &[(usize, Kiid)]) -> Vec<String> {
+    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name()).collect();
+    names.push("${QUANTITY}".to_string());
+    names.push("${ITEM_NUMBER}".to_string());
+    let mut user = std::collections::BTreeSet::new();
+    for &(screen, id) in symbols {
+        user.extend(table_symbol(design, screen, id).fields.iter().filter(|field| !field.id.is_mandatory() && !field.private).map(|field| field.name.clone()));
+    }
+    names.extend(user);
+    names.extend(design.drawing.template_field_names.iter().map(|(name, _)| name.clone()));
+    names
+}
+
+fn table_symbol(design: &Design, screen: usize, id: Kiid) -> &Symbol {
+    let Some(SchItem::Symbol(symbol)) = design.screen(DocId::Screen(screen)).items.iter().find(|item| item.uuid() == id) else {
+        unreachable!("the fields table lists symbols of the design")
+    };
+    symbol
+}
+
+/// Each symbol of the table once, in table order.
+fn table_symbols(design: &Design) -> Vec<(usize, Kiid)> {
+    let mut symbols = Vec::new();
+    for row in symbol_list(design) {
+        if !symbols.contains(&(row.screen, row.symbol)) {
+            symbols.push((row.screen, row.symbol));
+        }
+    }
+    symbols
+}
+
+/// Applies `edit` to every symbol of the table, as `ApplyData` after a column change.
+fn apply_columns(commit: &mut Commit, edit: impl Fn(&Design, &mut Symbol)) -> Result<(), CommandError> {
+    for (screen, id) in table_symbols(commit.design()) {
+        let design = commit.design();
+        let current = table_symbol(design, screen, id);
+        let mut symbol = current.clone();
+        edit(design, &mut symbol);
+        if symbol != *current {
+            commit.modify(DocId::Screen(screen), id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
+        }
+    }
+    Ok(())
+}
+
+fn existing_column(design: &Design, arg: &str, name: &str) -> Result<(), CommandError> {
+    if is_mandatory_name(name) {
+        return Err(CommandError::Refused(format!("{name} is a mandatory field")));
+    }
+    if !columns(design, &table_symbols(design)).iter().any(|column| field_names_are_duplicates(column, name)) {
+        return Err(CommandError::argument(arg, format!("no column of the fields table is named {name}")));
+    }
+    Ok(())
+}
+
+fn new_column(design: &Design, arg: &str, name: &str) -> Result<(), CommandError> {
+    if name.is_empty() {
+        return Err(CommandError::argument(arg, "the field needs a name".to_string()));
+    }
+    if columns(design, &table_symbols(design)).iter().any(|column| field_names_are_duplicates(column, name)) {
+        return Err(CommandError::Refused(format!("the fields table already has a column {name}")));
+    }
+    Ok(())
+}
+
+/// `updateDataStoreSymbolField` for a column that is not an attribute: the text that the table holds for the symbol.
+fn store_value(symbol: &Symbol, name: &str) -> String {
+    match symbol.fields.iter().find(|field| field.display_name() == name) {
+        Some(field) if field.private => String::new(),
+        Some(field) => field.text.text.clone(),
+        None if is_generated_field(name) => name.to_string(),
+        None => String::new(),
+    }
+}
+
+/// `OnAddField`, `AddColumn` with a column that the user added, and `ApplyData`.
+fn symbol_add_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let name = args.text("name");
+    new_column(commit.design(), "name", name)?;
+    apply_columns(commit, |design, symbol| {
+        let value = store_value(symbol, name);
+        apply_data(design, symbol, name, &value, true);
+    })
+}
+
+/// `OnRenameField`, `RenameColumn`, and `ApplyData`: the column's text moves to the new name, and the fields of the
+/// old name go.
+fn symbol_rename_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (from, to) = (args.text("from"), args.text("to"));
+    existing_column(commit.design(), "from", from)?;
+    if from == to {
+        return Ok(());
+    }
+    new_column(commit.design(), "to", to)?;
+    apply_columns(commit, |design, symbol| {
+        let value = store_value(symbol, from);
+        apply_data(design, symbol, to, &value, false);
+        symbol.fields.retain(|field| field.id.is_mandatory() || field.private || field.name != from);
+    })
+}
+
+/// `OnRemoveField`, `RemoveColumn`, and `ApplyData`: the public fields of the name go.
+fn symbol_remove_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let name = args.text("name");
+    existing_column(commit.design(), "name", name)?;
+    apply_columns(commit, |_, symbol| symbol.fields.retain(|field| field.id.is_mandatory() || field.private || field.name != name))
 }
 
 fn symbol_fields(engine: &Engine, _args: &Args) -> Result<Value, CommandError> {

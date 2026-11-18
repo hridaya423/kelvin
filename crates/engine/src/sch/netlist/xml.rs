@@ -512,11 +512,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     /// `NETLIST_EXPORTER_XML::makeVariants`.
     fn make_variants(&self) -> XNode {
         let mut variants = XNode::new("variants", "");
-        let descriptions = self.n.variant_descriptions();
         for name in self.n.variant_names() {
             let xvariant = variants.add(XNode::new("variant", ""));
-            xvariant.attr("name", &name);
-            if let Some(description) = descriptions.get(&name).filter(|d| !d.is_empty()) {
+            xvariant.attr("name", name);
+            let description = self.n.variant_description(name);
+            if !description.is_empty() {
                 xvariant.attr("description", description);
             }
         }

@@ -15,7 +15,8 @@ use super::layer::*;
 use super::pad::Pad;
 use super::point::Point;
 use super::text::{FieldId, Text};
-use super::text_polygons::{attributes, draw_rotation, knockout_text_margin, shown_text};
+use super::text_polygons::{attributes, draw_rotation, knockout_text_margin};
+use super::text_vars::shown_text;
 use super::track::BoardTrack;
 use super::trigo::ANGLE_0;
 

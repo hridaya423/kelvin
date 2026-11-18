@@ -152,7 +152,7 @@ fn do_delete(commit: &mut Commit, doc: DocId, targets: &[Deletable]) -> Result<(
 
 /// `SCH_SCREEN::GetItem( aPosition, 0, SCH_JUNCTION_T )`: the first junction whose circle holds the point, in item
 /// order where KiCad visits the R-tree.
-fn junction_at(design: &Design, doc: DocId, point: V2) -> Option<Kiid> {
+pub(super) fn junction_at(design: &Design, doc: DocId, point: V2) -> Option<Kiid> {
     design.screen(doc).items.iter().find_map(|item| {
         let SchItem::Junction(junction) = item else { return None };
         let radius = i64::from(junction_radius(junction, &design.drawing));

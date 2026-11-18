@@ -1,0 +1,164 @@
+// Port of KiCad 10.0.8 common/netlist_reader/netlist.h, netlist.cpp (COMPONENT, NETLIST::SortByReference,
+// FormatCvpcbNetlist) and common/netlist_reader/kicad_netlist_reader.cpp (parseComponent and parseLibPartList), and of
+// cvpcb/cvpcb_mainframe.cpp (readSchematicNetlist).
+
+use crate::sch::lib_symbol::str_num_cmp_ignore_case;
+use crate::sch::std_sort;
+use crate::sexpr::{self, List};
+
+use super::LibId;
+
+/// `COMPONENT` as cvpcb uses it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Component {
+    pub reference: String,
+    pub value: String,
+    pub fpid: LibId,
+    /// The footprint that a `.cmp` file gives where the netlist gives another.
+    pub alt_fpid: LibId,
+    pub library: String,
+    pub name: String,
+    pub footprint_filters: Vec<String>,
+    pub pin_count: i32,
+    pub path: String,
+    pub kiids: Vec<String>,
+}
+
+impl Component {
+    /// `COMPONENT::IsLibSource`.
+    fn is_lib_source(&self, library: &str, name: &str) -> bool {
+        library == self.library && name == self.name
+    }
+}
+
+/// `NETLIST`: the components that the schematic's netlist lists, one for each reference.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Netlist {
+    pub components: Vec<Component>,
+}
+
+impl Netlist {
+    /// `readSchematicNetlist`: `KICAD_NETLIST_READER::LoadNetlist`, the `$noname` footprint removed, then the components
+    /// sorted by reference.
+    pub fn read(text: &str) -> Result<Netlist, String> {
+        let root = sexpr::parse(text).map_err(|error| format!("Error loading schematic.\n{error}"))?;
+        let mut netlist = Netlist::default();
+        for section in root.children() {
+            match section.name() {
+                "components" => {
+                    for comp in section.children().filter(|child| child.name() == "comp") {
+                        netlist.components.push(parse_component(comp)?);
+                    }
+                }
+                "libparts" => {
+                    for part in section.children().filter(|child| child.name() == "libpart") {
+                        netlist.assign_lib_part(part);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for component in &mut netlist.components {
+            if component.fpid.item == "$noname" {
+                component.fpid = LibId::default();
+            }
+        }
+        std_sort::sort_by(&mut netlist.components, |a, b| str_num_cmp_ignore_case(&a.reference, &b.reference).is_lt());
+        Ok(netlist)
+    }
+
+    /// `parseLibPartList`: the footprint filters and the pin count go to every component that has the part as its
+    /// source, or one of its aliases.
+    fn assign_lib_part(&mut self, part: &List) {
+        let text = |name: &str| part.child(name).and_then(|child| child.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_default();
+        let (library, part_name) = (text("lib"), text("part"));
+        let filters: Vec<String> = part
+            .child("footprints")
+            .map(|footprints| footprints.children().filter(|fp| fp.name() == "fp").filter_map(|fp| fp.atom(0)).map(|atom| atom.text().into_owned()).collect())
+            .unwrap_or_default();
+        let aliases: Vec<String> = part
+            .child("aliases")
+            .map(|aliases| aliases.children().filter(|alias| alias.name() == "alias").filter_map(|alias| alias.atom(0)).map(|atom| atom.text().into_owned()).collect())
+            .unwrap_or_default();
+        let pin_count = part.child("pins").map_or(0, |pins| pins.children().filter(|pin| pin.name() == "pin").count()) as i32;
+        for component in &mut self.components {
+            let matches = component.is_lib_source(&library, &part_name) || aliases.iter().any(|alias| component.is_lib_source(&library, alias));
+            if matches {
+                component.footprint_filters = filters.clone();
+                component.pin_count = pin_count;
+            }
+        }
+    }
+
+    pub fn any_footprints_linked(&self) -> bool {
+        self.components.iter().any(|component| !component.fpid.is_empty())
+    }
+
+    /// `FormatCvpcbNetlist`: the reference and the footprint of each component.
+    pub fn format_cvpcb_netlist(&self) -> String {
+        let quote = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
+        let mut out = String::from("(cvpcb_netlist\n");
+        for component in &self.components {
+            out.push_str(&format!("  (ref {} (fpid {})\n  )\n", quote(&component.reference), quote(&component.fpid.format())));
+        }
+        out.push_str(")\n");
+        out
+    }
+}
+
+fn parse_component(comp: &List) -> Result<Component, String> {
+    let atom = |list: &List| list.atom(0).map(|atom| atom.text().into_owned()).unwrap_or_default();
+    let mut component = Component::default();
+    let mut footprint = String::new();
+    for child in comp.children() {
+        match child.name() {
+            "ref" => component.reference = atom(child),
+            "value" => component.value = atom(child),
+            "footprint" => footprint = atom(child),
+            "libsource" => {
+                for part in child.children() {
+                    match part.name() {
+                        "lib" => component.library = atom(part),
+                        "part" => component.name = atom(part),
+                        _ => {}
+                    }
+                }
+            }
+            "sheetpath" => component.path = child.child("tstamps").map(atom).unwrap_or_default(),
+            "tstamps" => component.kiids = child.args().iter().filter_map(|node| node.as_atom()).map(|atom| atom.text().into_owned()).collect(),
+            _ => {}
+        }
+    }
+    if !footprint.is_empty() {
+        component.fpid = LibId::parse(&footprint, true).map_err(|offset| format!("Invalid footprint ID at offset {offset} of {footprint:?}"))?;
+    }
+    Ok(component)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NETLIST: &str = r#"(export (version "E")
+  (components
+    (comp (ref "R10") (value "10k") (footprint "") (libsource (lib "Device") (part "R") (description "x"))
+      (sheetpath (names "/") (tstamps "/")) (tstamps "a1"))
+    (comp (ref "R2") (value "1k") (footprint "Resistor_SMD:R_0805") (libsource (lib "Device") (part "R"))
+      (sheetpath (names "/") (tstamps "/")) (tstamps "a2"))
+    (comp (ref "U1") (value "x") (footprint "$noname") (libsource (lib "Device") (part "Q")) (tstamps "a3")))
+  (libparts
+    (libpart (lib "Device") (part "R") (footprints (fp "R_*") (fp "R_Axial*"))
+      (pins (pin (num "1") (name "~") (type "passive")) (pin (num "2") (name "~") (type "passive"))))))"#;
+
+    #[test]
+    fn components_sort_by_reference_and_take_their_library_part() {
+        let netlist = Netlist::read(NETLIST).unwrap();
+        let refs: Vec<&str> = netlist.components.iter().map(|c| c.reference.as_str()).collect();
+        assert_eq!(refs, ["R2", "R10", "U1"]);
+        assert_eq!(netlist.components[0].pin_count, 2);
+        assert_eq!(netlist.components[0].footprint_filters, ["R_*", "R_Axial*"]);
+        assert_eq!(netlist.components[0].fpid.format(), "Resistor_SMD:R_0805");
+        assert!(netlist.components[2].fpid.is_empty());
+        assert_eq!(netlist.components[2].pin_count, 0);
+    }
+}

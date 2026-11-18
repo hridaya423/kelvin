@@ -23,8 +23,9 @@ fn reports(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// The kinds of report rows whose changes `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` does not check: it compares
 /// references, values, footprint links, the DNP and BOM attributes, the fields and the pad nets, and nothing else.
-/// An added net changes no pad by itself. Each kind here was seen on a corpus board without parity violations.
-const UNCHECKED: [&str; 6] = ["update_sheetname", "update_sheetfile", "update_units", "exclude_from_pos_files", "blank", "add_net"];
+/// An added net, or a removed unused one, changes no pad. Each kind here was seen on a corpus board without parity violations.
+const UNCHECKED: [&str; 7] =
+    ["update_sheetname", "update_sheetfile", "update_units", "exclude_from_pos_files", "blank", "add_net", "remove_net"];
 
 enum Outcome {
     NoOp,

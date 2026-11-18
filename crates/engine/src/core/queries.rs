@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, library, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item, variants};
+use super::{CommandError, Engine, item_properties, library, listing, pcb_item, sch_annotate, sch_cvpcb, sch_fields, sch_find, sch_grid, sch_item, variants};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -96,6 +96,9 @@ pub static QUERIES: &[QueryDef] = &[
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
+    sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
+    sch_cvpcb::FOOTPRINT_CANDIDATES,
+    sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
     QueryDef {
         name: "library.list",
         title: "List libraries",

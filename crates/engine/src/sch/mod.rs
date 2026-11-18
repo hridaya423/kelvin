@@ -9,6 +9,7 @@ pub mod autoplace_fields;
 pub mod bounding_box;
 pub mod common;
 pub mod connectivity;
+pub mod cvpcb;
 pub mod eeschema_helpers;
 pub mod embedded;
 pub mod erc;

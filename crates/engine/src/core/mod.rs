@@ -41,6 +41,7 @@ pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_connection;
 pub mod sch_create;
+pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
 pub mod sch_draw;

@@ -11,7 +11,7 @@ mod keymap;
 mod layers_panel;
 pub mod model;
 mod open;
-mod palette;
+pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;
@@ -43,7 +43,6 @@ use checks::Checker;
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Place, Units, length};
 use open::{Look, Opened, Opening};
-use palette::Target;
 use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
 use sheets::Sheets;
 use toasts::Toast;
@@ -127,6 +126,7 @@ pub struct State {
     waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
+    pub palette: palette::Session,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -211,6 +211,7 @@ impl State {
             waker: None,
             pending: None,
             first_frame: false,
+            palette: palette::Session::default(),
         }
     }
 }
@@ -541,20 +542,6 @@ impl State {
         }
     }
 
-    fn activate_hit(&mut self, tx: &mut Tx) {
-        let Some(hit) = palette::hits(self).into_iter().nth(self.ui.palette_index) else { return };
-        self.ui.palette_open = false;
-        match hit.target {
-            Target::Command(a) => self.run(a),
-            Target::Part(index) => self.travel_to_component(index, true),
-            Target::Violation(id) => {
-                self.travel_to_violation(id);
-                tx.scroll_into_view(checks::row_key(id));
-            }
-            Target::Net(code) => self.travel_to_net(code),
-        }
-    }
-
     /// Selects the component and frames it: on its sheet in the schematic view.
     fn travel_to_component(&mut self, index: usize, animate: bool) {
         let Some(component) = self.doc.components.get(index) else { return };
@@ -650,6 +637,7 @@ impl State {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
+                self.palette.form = None;
             }
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
@@ -755,6 +743,7 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::RunDrc => self.run_drc(),
+            Action::Hotkeys => palette::hotkeys::open(self),
         }
     }
 
@@ -921,6 +910,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
 }
 
 fn select_first_component(s: &mut State) {
@@ -982,4 +972,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         s.run(Action::RunDrc);
     }),
+    ("palette-recent", palette::scenes::recent),
+    ("palette-engine", palette::scenes::engine),
+    ("palette-disabled", palette::scenes::disabled),
+    ("palette-form", palette::scenes::form),
+    ("palette-form-error", palette::scenes::form_error),
+    ("palette-form-missing", palette::scenes::form_missing),
+    ("palette-form-failed", palette::scenes::form_failed),
+    ("hotkeys", palette::hotkeys::scene),
+    ("hotkeys-conflict", palette::hotkeys::scene_conflict),
+    ("hotkeys-capture", palette::hotkeys::scene_capture),
+    ("hotkeys-changed", palette::hotkeys::scene_changed),
+    ("context-menu", palette::scenes::context_menu),
+    ("context-grid", palette::scenes::context_grid),
+    ("palette-menus", palette::scenes::menus),
+    ("palette-menus-search", palette::scenes::menus_search),
 ];

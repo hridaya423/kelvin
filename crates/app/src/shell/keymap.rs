@@ -1,3 +1,5 @@
+pub mod editor;
+
 use std::collections::HashMap;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
@@ -52,6 +54,7 @@ pub enum Action {
     RejectProposal,
     SwitchKeymap,
     RunDrc,
+    Hotkeys,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,6 +81,8 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
+    /// The KiCad action name, or the `kelvin.` name.
+    pub id: &'static str,
     /// The engine command that the action runs, if any.
     pub command: Option<&'static str>,
     pub name: String,
@@ -135,11 +140,25 @@ const ROWS: &[Row] = &[
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
     Row(Action::RunDrc, "pcbnew.DRCTool.runDRC", "", "Inspect", Scope::Everywhere, ""),
+    Row(Action::Hotkeys, "common.SuiteControl.listHotKeys", "", "General", Scope::Everywhere, "mod+f1"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
 fn command_of(id: &str) -> Option<&'static str> {
     kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
+}
+
+/// The view where an engine command applies: the editor of its KiCad actions, or both when it has actions of both
+/// editors or none.
+pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
+    let all = |app: &str| !def.kicad_actions.is_empty() && def.kicad_actions.iter().all(|id| id.starts_with(app));
+    if all("pcbnew.") {
+        Scope::Board
+    } else if all("eeschema.") {
+        Scope::Schematic
+    } else {
+        Scope::Everywhere
+    }
 }
 
 /// A KiCad key code (`wxKeyCode` with the `MD_` modifier bits) as a Rune chord, or `None` for a key Rune has no name
@@ -212,6 +231,13 @@ fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     keys
 }
 
+/// The keycaps of a KiCad action's default hotkey, for a menu item that has no row here.
+pub fn kicad_caps(name: &str) -> Vec<String> {
+    let platform = KeyPlatform::current();
+    let Some(chord) = find_action(name).and_then(|a| kicad_chord(a.get_default_hot_key())) else { return Vec::new() };
+    Keybind::new(&chord).chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
+}
+
 pub struct Keymap {
     pub preset: Preset,
     pub binds: Vec<Binding>,
@@ -235,7 +261,7 @@ impl Keymap {
                     let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
                     keys = Keybind::new(&spec);
                 }
-                Binding { action, command: command_of(id), name, group, scope, keys }
+                Binding { action, id, command: command_of(id), name, group, scope, keys }
             })
             .collect();
         Keymap { preset, binds }
@@ -284,5 +310,34 @@ mod tests {
             assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
         }
         Keymap::new(Preset::KiCad);
+    }
+
+    /// `HOTKEY_STORE::CheckKeyConflicts`: two rows that one view shows conflict on a shared key, unless both are
+    /// context actions of different tools.
+    #[test]
+    fn no_two_rows_of_one_view_share_a_key() {
+        use kelvin_engine::action::ActionScope;
+        for preset in [Preset::Kelvin, Preset::KiCad] {
+            let keymap = Keymap::new(preset);
+            for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+                for schematic in [false, true] {
+                    let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope == Scope::Everywhere || (b.scope == Scope::Schematic) == schematic).collect();
+                    for (i, a) in shown.iter().enumerate() {
+                        for b in &shown[i + 1..] {
+                            let tool = |x: &Binding| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()));
+                            if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
+                                && ta != tb
+                            {
+                                continue;
+                            }
+                            for chord in a.keys.chords_on(platform) {
+                                let clash = b.keys.chords_on(platform).iter().any(|other| other.to_string() == chord.to_string());
+                                assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, schematic {schematic})", a.name, b.name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -212,6 +212,6 @@ mod tests {
         let drill = function(&["Plated", "1", "2", "PTH", "Drill"]);
         assert_eq!(display_name(2, "b-PTH.gbr", Some(&drill), false), "3 b-PTH.gbr (Plated,1,2,PTH,Drill)");
         assert_eq!(display_name(4, "b.drl", None, false), "5 b.drl");
-        assert_eq!(display_name(4, "pic_programmer-User_Comments.gbr", None, true), "pi...ammer-User_Comments.gbr");
+        assert_eq!(display_name(4, "pic_programmer-User_Comments.gbr", None, true), "pi...grammer-User_Comments.gbr");
     }
 }

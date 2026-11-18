@@ -12,7 +12,7 @@ use super::super::item::{
 };
 use super::super::layer::{Lset, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
-use super::super::text_polygons::shown_text;
+use super::super::text_vars::shown_text;
 use super::code::DrcCode;
 use super::describe::item_position;
 use super::provider::DrcRun;

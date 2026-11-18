@@ -142,7 +142,8 @@ impl<'a> ExprBoard<'a> {
     }
 
     /// The owned part of the board state, without its borrows, so that a caller can change items in place (the
-    /// router's dummy items) and put the same caches back over the board with `with_state`.
+    /// router's dummy items) or append items (teardrop zones) and put the same caches back over the board with
+    /// `with_state`. The board must hold the items it held then, at the same indices.
     pub fn into_state(self) -> ExprState {
         ExprState {
             net_classes: self.net_classes,

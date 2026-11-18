@@ -38,6 +38,7 @@ use super::layer::{Lset, PcbLayerId};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
 use super::polyline::{LineChain, SHAPE_IS_PT};
+use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneFill};
 
@@ -68,8 +69,9 @@ pub struct FillReport {
     pub unported_knockouts: usize,
 }
 
-/// `ZONE_FILLER_TOOL::FillAllZones`: every zone of the board, not the footprint zones.
+/// `ZONE_FILLER_TOOL::FillAllZones`: the teardrops built again, then every zone of the board, not the footprint zones.
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
+    update_teardrops(board, rules);
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill(board, rules, &zones)
 }
@@ -245,7 +247,7 @@ fn hash_of(poly: &ShapePolySet) -> u128 {
 }
 
 /// The rule view of the board that the filler evaluates its constraints with.
-fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> ExprBoard<'a> {
+pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> ExprBoard<'a> {
     let mut expr = ExprBoard::new(board, rules.design, rules.net_settings, connectivity);
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(rules.project));
     expr.set_component_classes(classes);

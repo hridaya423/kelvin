@@ -12,7 +12,8 @@ Brief: `docs/briefs/zones.md`.
 
 ## Public API
 
-- `kelvin_engine::pcb::zone_fill::fill_all_zones(&mut Board, &FillRules) -> FillReport`: `ZONE_FILLER_TOOL::FillAllZones` without teardrops (yet).
+- `kelvin_engine::pcb::zone_fill::fill_all_zones(&mut Board, &FillRules) -> FillReport`: `ZONE_FILLER_TOOL::FillAllZones`: `update_teardrops`, then `fill` of every board zone.
+- `kelvin_engine::pcb::teardrop::update_teardrops(&mut Board, &FillRules)`: `TEARDROP_MANAGER::UpdateTeardrops( commit, nullptr, nullptr, true )`. Removes every teardrop zone and builds them again at the end of `board.zones`, with KiCad's uuids (`KIID::Combine` of track and anchor, `Increment` per slot) and priorities.
 - `fill(&mut Board, &FillRules, zones: &[u32])`: `ZONE_FILLER::Fill` on board zones by index.
 - `fill_board_zones(&mut Board, path)`: the rules read next to the board file (`.kicad_pro`, `.kicad_dru`, `.kicad_prl`).
 - `FillRules { design, net_settings, project, rules_path, prototype_zone_fill }`, `FillReport { refill_converged, unported_knockouts }`, `higher_priority`, `MAX_REFILL_ITERATIONS`.
@@ -26,6 +27,7 @@ Brief: `docs/briefs/zones.md`.
 - Oracle: 132 of 158 boards done (1411 s of KiCad time); the 26 largest remain (resume: `zones-oracle` skips boards with a `.time`).
 - `zones-compare` matches zones by uuid, because KiCad's writer saves zones sorted, and compares island marks with `ZONE::IsIsland` (every outline of a zone without a net is an island).
 - Fixes found by the compare, outside `zone_fill/`: `board_outline.rs`/`board_bbox.rs` infer the outline of a board without Edge.Cuts from the footprint boxes too (`board_polygon_outlines_inferred`; the island removal outside the board used an empty outline and deleted every fill); `pcb/net_settings.rs` reads a netclass assignment written as one string, as nlohmann iterates a JSON string once (`issue23339_zone_layer_rules`, a schema 4 file).
+- Teardrops (2026-11-17, evening): `pcb/teardrop/` ports `teardrop.cpp` (`mod.rs`) and `teardrop_utils.cpp` (`utils.rs`, `polygon.rs`). Outside the stream's paths, small additions: `Kiid::combine`/`increment`, `Pad::hit_test_on_layer`, `BoardDesignSettings::teardrop_track` (read from `teardrop_options` and `teardrop_parameters`), `ExprBoard::into_caches`/`with_caches` (the rule view follows the board as teardrop zones are appended, without rebuilding courtyards). `zones-compare` pairs teardrop zones by their sorted place (KiCad saves them without a uuid) and compares outlines and priorities too. `zone.fill` removes the old teardrop zones and adds the new ones by uuid.
 - Surprise for the orchestrator: `project/project_file.rs:394` reads `netclass_assignments` with the same array-only rule, so a schema 4 project with string assignments loses them on the schematic side too. Not in this stream's paths; not changed.
 
 ## Gate numbers
@@ -56,3 +58,11 @@ Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in 
 
 - `SetIsIsland` marks keep the indices they had before later deletions in the same pass; `SetFilledPolysList` does not clear the island marks; the outside-board island deletion does not renumber them.
 - `TRACK_KNOCKOUT_KEY` ignores an arc's middle point, so an arc and a segment with the same ends and width deduplicate.
+- `computeChordThroughShape` projects with `( hit.p - extStart ).Dot( dir )`, which converts the unit vector `dir` to `VECTOR2I` (toward zero): only an axis-parallel track gets real projections; for any other track the chord test keeps the teardrop. The port does the same (`dir_as_int`).
+- `SHAPE_POLY_SET::Append` drops a point equal to the one before it, so a teardrop outline loses repeated corners.
+
+## Known gaps
+
+- `ExprBoard::effective_shape` gives `SHAPE_NULL` for text, so copper text does not stop a teardrop in `collidesWithOtherNets` (KiCad indexes the text shape).
+- A teardrop mask whose expanded outline splits into several polygons keeps only the first polygon in `Zone::outline` (KiCad's writer saves only the first; the in-memory fill of KiCad uses all).
+- `BOARD_COMMIT::Push` updates stale teardrops after every edit (`RemoveTeardrops` and `UpdateTeardrops` with dirty lists); the port has only the full rebuild.

@@ -54,6 +54,7 @@ pub mod shape_geom;
 pub mod sort;
 pub mod table;
 pub mod target;
+pub mod teardrop;
 pub mod text;
 pub mod text_polygons;
 pub mod textbox;

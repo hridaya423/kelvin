@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use serde_json::json;
 
 use crate::pcb::connectivity::ConnectivityData;
@@ -19,11 +21,13 @@ fn edges(data: &ConnectivityData) -> Vec<Edge> {
     edges
 }
 
-/// An engine on a private copy of a corpus board.
+/// An engine on a private copy of a corpus board, one copy per call, since tests on the same board run in parallel.
 fn corpus_board(relative: &str) -> Engine {
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let source = Path::new(&reference).join("kicad").join(relative);
-    let dir = std::env::temp_dir().join(format!("kelvin-connectivity-{}-{}", std::process::id(), source.file_stem().unwrap().to_string_lossy()));
+    let copy = COPIES.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kelvin-connectivity-{}-{copy}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(source.file_name().unwrap());
     std::fs::copy(&source, &file).unwrap();

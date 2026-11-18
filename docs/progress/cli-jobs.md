@@ -22,6 +22,9 @@ Masked in the byte compare:
 - The line `- Date: ` of the board statistics report (KiCad writes `dd-mm-yyyy`, Kelvin writes `yyyy-mm-dd`).
 - Random identifiers (`<UUID>`): the temporary directory of a destination is named by one. The temporary directory itself is `<TEMP>`: `kicad-cli` ignores `TMP` and uses `%LOCALAPPDATA%\Temp`.
 - A zip archive compares by entry name and entry bytes, not by its own bytes (dates and compression differ).
+- Line ends (lane `output`, round 1): every case except the four `upgrade` jobs reads CRLF as LF, as the fab-export and
+  board-plot gates do. `kicad-cli` on Windows writes its exports in text mode (CRLF); Kelvin writes LF (decision in
+  `fab-export.md`). The upgrade writer converts (`jobs::upgrade::text_mode`), so those cases keep the byte compare.
 - Plot outputs (added by lane `output`, round 1): the Gerber lines `TF.CreationDate,` (X2 and X1 forms) and
   `G04 Created by KiCad (`, the `"CreationDate": ` line of the `.gbrjob`, the SVG line `<title>SVG Image created as `
   (it holds the date), the PostScript line `%%CreationDate: `. A PDF compares as the dump of its objects with inflated

@@ -638,9 +638,9 @@ fn without_clock(text: &str) -> String {
     text.split('\n').map(|line| if is_clock(line) { &line[10..] } else { line }).collect::<Vec<_>>().join("\n")
 }
 
-/// What the compare of one case leaves out: the lines it counted, and whether it reads CRLF as LF. The fab outputs of
-/// Kelvin end lines with LF where `kicad-cli` on Windows writes CRLF (docs/progress/fab-export.md); the jobset cases
-/// compare them as the fab-export gate does.
+/// What the compare of one case leaves out: the lines it counted, and whether it reads CRLF as LF. The exporters of
+/// Kelvin end lines with LF where `kicad-cli` on Windows writes CRLF (docs/progress/fab-export.md, board-plot.md); every
+/// case but an upgrade compares them as the fab-export gate does. The upgrade writer converts, so its bytes must match.
 #[derive(Default)]
 struct Masks {
     counts: BTreeMap<String, usize>,
@@ -803,7 +803,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
             continue;
         };
         let _ = fs::remove_dir_all(&work);
-        masks.crlf_as_lf = case.jobset.is_some();
+        masks.crlf_as_lf = !case.job.ends_with("upgrade");
         let differences = compare(&kicad_run, &kelvin_run, &mut masks);
         let tally = tallies.entry(case.job.clone()).or_default();
         if differences.is_empty() {

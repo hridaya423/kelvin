@@ -48,6 +48,11 @@ fn named_edges(board: &crate::pcb::board::Board, data: &ConnectivityData) -> Vec
     edges
 }
 
+fn fresh_edges(engine: &Engine) -> Vec<Edge> {
+    let mut board = engine.design().pcb().clone();
+    edges(&ConnectivityData::build(&mut board))
+}
+
 fn assert_kept_equals_fresh(engine: &Engine) {
     let kept = edges(engine.design().connectivity().unwrap());
     let mut board = engine.design().pcb().clone();
@@ -66,13 +71,19 @@ fn a_zone_moved_off_a_pad_leaves_it_unconnected() {
     assert_kept_equals_fresh(&engine);
 }
 
-/// `pcb-edit-oracle` #1005: the zone `bigger` alone, moved off pad 2 of C1 so that its fill overlaps the zone
-/// `smaller`.
+/// `pcb-edit-oracle` #1005: the zone `bigger` alone, moved off pad 2 of C1 so that its fill overlaps the zones
+/// `smaller` and the board-wide one. `CN_LIST::Add( ZONE* )` gives the re-added zone its outline points as anchors,
+/// and `CN_CONNECTIVITY_ALGO::Build` gives a loaded zone none. So the kept ratsnest line of the pad ends at the
+/// nearest vertex of a zone that the moved zone touches, and a load's line goes to pad 2 of C2 and ends at the
+/// nearest vertex of `smaller`.
 #[test]
-fn a_zone_moved_onto_another_zone_leaves_the_pad_unconnected() {
+fn a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give() {
     let mut engine = corpus_board("qa/data/pcbnew/issue25521_zone_names.kicad_pcb");
     let ids = ["abb342e1-416d-4767-957a-5c7bd8834c2c"];
     let moved = Call { command: "item.move".to_string(), args: json!({ "ids": ids, "dx": 6_350_000, "dy": -1_270_000 }) };
     engine.apply_batch(&[moved]).unwrap();
-    assert_kept_equals_fresh(&engine);
+    let vcc = (1, (122_000_000, 100_000_000), (132_000_000, 100_000_000));
+    let kept = edges(engine.design().connectivity().unwrap());
+    assert_eq!(kept, [vcc, (2, (118_000_000, 100_000_000), (120_000_000, 100_098_543))]);
+    assert_eq!(fresh_edges(&engine), [vcc, (2, (118_000_000, 100_000_000), (126_092_292, 99_874_999))]);
 }

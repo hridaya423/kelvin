@@ -54,6 +54,15 @@ KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_
 
 The branch ended with the commit "WIP: uncommitted work at the stop of 2026-11-17". It held `drc/tests_clearance.rs` (9 ports of KiCad tests for the providers of this part: copper graphics, physical clearance not inflated by conditional rules, arc-arc edge clearance, issue23469, issue24355, starved thermal, solder mask bridging, NPTH mask bridge, multi netclasses), `pub(super)` on the helpers of `drc/tests.rs`, and the state rows above. Kept as written: it built, and the 9 tests pass on the lane base.
 
+## KiCad tests ported (lane round 1)
+
+`drc/tests_clearance.rs`: copper graphics, physical clearance not inflated by conditional rules, arc-arc edge clearance, issue23469, issue24355, starved thermal, solder mask bridging, NPTH mask bridge, multi netclasses, `DRCIssue24211BothCustomRulesFire`, issue24264 (rule severity `exclusion` marks the marker excluded in both report formats), custom rule severities. `drc/tests.rs`: `DRCFalseNegativeRegressions` (23 boards), `DRCZoneFalsePositiveRegressions`, `DRCTeardropOverCopperField`, `DRCHoleToHoleReportsRuleValue`. Each refills the zones where KiCad's test does (`DrcBoard::refill_zones`). All pass.
+
+Fixes that these tests found:
+
+- `report.rs`: a marker whose violated rule has severity `exclusion` is reported as excluded, with its comment key (`MARKER_BASE::IsTreatedAsExcluded`). Before, only user exclusions were.
+- `board_bbox.rs` `arc_bbox`: the four quadrant points add the radius in wrapping `i32`, as KiCad's `int` does; the port computed all four points eagerly and a near-straight arc overflowed in the debug build.
+
 ## Remaining
 
 - `malformed_courtyard`: needs the error handler of `ConvertOutlineToPolygon` (`board_outline.rs`, another stream's file). Malformed courtyards are skipped and not reported.
@@ -61,7 +70,7 @@ The branch ended with the commit "WIP: uncommitted work at the stop of 2026-11-1
 - Effective shapes of text boxes, tables, dimensions and barcodes: still `SHAPE_NULL`.
 - `solder_mask`: `GetSolderMaskExpansion` with custom `solder_mask_expansion` rules is evaluated for the clearance terms, but track effective shapes on mask layers still use the expansion without rules.
 - copper_clearance time on `demos/jetson-agx-thor-baseboard` in release: not measured yet.
-- KiCad tests that reach these providers (drc-engine.md, "Need part 2"): not ported yet.
+- KiCad tests not ported yet: `test_drc_courtyard_invalid.cpp` and `test_drc_courtyard_overlap.cpp` (boards built in code), `test_footprint_courtyard_chaining.cpp`, `test_footprint_courtyard_index.cpp`, `test_drc_solder_mask_expansion.cpp`, `test_solder_mask_bridge_all_tracks.cpp`, `test_solder_mask_track_to_pad.cpp`, `test_drc_silk_rule_area_issue24177.cpp` (board built in code). `test_drc_violation_layers_issue24941.cpp` tests `DRC_ITEM::GetViolationLayers`, which only the DRC dialog calls: it belongs to ui-checks.
 
 ## Shared code touched
 

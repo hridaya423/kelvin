@@ -51,6 +51,7 @@ pub mod sch_fields;
 pub mod sch_find;
 pub mod sch_grid;
 pub mod sch_item;
+pub mod sch_justify;
 pub mod sch_label;
 pub mod sch_point_editor;
 pub mod sch_properties;
@@ -337,6 +338,8 @@ impl Engine {
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
+            design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
+                .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             let tracker = &mut design.refdes_tracker;
             tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
             tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());

@@ -8,6 +8,7 @@ use crate::library::{LibraryKind, LibraryManager, SymbolLibrary};
 use crate::pcb::board::{Board, BoardVariant};
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::refdes_tracker::RefDesTracker;
@@ -152,6 +153,8 @@ pub struct Design {
     pub drawing: DrawingSettings,
     /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
+    /// The schematic's drawing sheet, whose margins bound the manual field placement.
+    pub drawing_sheet: DrawingSheet,
     /// The symbol libraries that the symbol editor has opened, in the order it opened them.
     pub libraries: Vec<LibraryDoc>,
 }
@@ -184,6 +187,7 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
         }
     }

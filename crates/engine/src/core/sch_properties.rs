@@ -286,7 +286,7 @@ fn convert_path_to_file_uri(project_dir: &std::path::Path, text: &str) -> Result
     })
 }
 
-fn field_parent(item: &SchItem) -> Option<FieldParent> {
+pub(super) fn field_parent(item: &SchItem) -> Option<FieldParent> {
     match item {
         SchItem::Symbol(_) => Some(FieldParent::Symbol),
         SchItem::Sheet(_) => Some(FieldParent::Sheet),
@@ -296,7 +296,15 @@ fn field_parent(item: &SchItem) -> Option<FieldParent> {
     }
 }
 
-fn fields_mut(item: &mut SchItem) -> &mut Vec<Field> {
+/// The field that a command names: a symbol's by its shown name, another item's by its canonical name.
+pub(super) fn field_index(item: &mut SchItem, parent: FieldParent, name: &str) -> Option<usize> {
+    fields_mut(item).iter().position(|field| match parent {
+        FieldParent::Symbol => field.display_name() == name,
+        _ => field.canonical_name(parent) == name,
+    })
+}
+
+pub(super) fn fields_mut(item: &mut SchItem) -> &mut Vec<Field> {
     match item {
         SchItem::Symbol(symbol) => &mut symbol.fields,
         SchItem::Sheet(sheet) => &mut sheet.fields,
@@ -320,11 +328,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol, sheet, or label")));
     };
     let name = args.text("field");
-    let index = fields_mut(&mut item).iter().position(|field| match parent {
-        FieldParent::Symbol => field.display_name() == name,
-        _ => field.canonical_name(parent) == name,
-    });
-    let Some(index) = index else {
+    let Some(index) = field_index(&mut item, parent, name) else {
         return Err(CommandError::argument("field", format!("{id} has no field named {name:?}")));
     };
     let field_id = fields_mut(&mut item)[index].id;

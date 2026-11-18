@@ -239,6 +239,7 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     )
     .unwrap();
     let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    assert_eq!(sync_texts(&engine), (vec!["C".to_string()], vec!["A".to_string(), "B".to_string()], vec![]));
     run(&mut engine, "sheet.autoplace_pins", json!({ "id": A }));
     let sheet = items(&engine)
         .into_iter()
@@ -256,4 +257,13 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     assert_eq!(sheet.size.y, 127_000);
     let mut engine = engine;
     assert!(engine.apply_batch(&[Call { command: "sheet.autoplace_pins".to_string(), args: json!({ "id": A }) }]).is_err());
+    run(&mut engine, "sheet.sync_pin", json!({ "id": A, "pin": PIN_1, "label": B, "template": "pin" }));
+    assert_eq!(sync_texts(&engine), (vec!["A".to_string(), "C".to_string()], vec![], vec!["B".to_string()]));
+}
+
+/// The texts of the matched pairs, the unmatched labels, and the unmatched pins of the sheet `A`.
+fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
+    let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();
+    (texts("matched"), texts("labels"), texts("pins"))
 }

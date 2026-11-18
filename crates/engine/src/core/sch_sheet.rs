@@ -1,13 +1,17 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (EditPageNumber for a selected sheet, CleanupSheetPins), with
 // SCH_SHEET_PATH::SetPageNumber (eeschema/sch_sheet_path.cpp) and SCH_SHEET::HasUndefinedPins and CleanupSheet
-// (eeschema/sch_sheet.cpp), and eeschema/tools/sch_drawing_tools.cpp (AutoPlaceAllSheetPins, importHierLabels,
-// createNewSheetPinFromLabel).
+// (eeschema/sch_sheet.cpp), eeschema/tools/sch_drawing_tools.cpp (AutoPlaceAllSheetPins, importHierLabels,
+// createNewSheetPinFromLabel), and eeschema/sync_sheet_pin/panel_sync_sheet_pins.cpp (UpdateForms, GenericSync).
+
+use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
 use crate::sch::common::KiidPath;
 use crate::sch::format::mils_to_iu;
+use crate::sch::label_shape_token;
+use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::label::{Label, LabelKind, LabelShape};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
@@ -18,6 +22,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
+use super::queries::QueryDef;
+use super::Engine;
 use super::sch_properties::current_sheet;
 
 pub(super) const SHEET_SET_PAGE_NUMBER: CommandDef = CommandDef {
@@ -54,10 +60,39 @@ pub(super) const SHEET_AUTOPLACE_PINS: CommandDef = CommandDef {
     run: sheet_autoplace_pins,
 };
 
+pub(super) const SHEET_PIN_SYNC: QueryDef = QueryDef {
+    name: "sheet.pin_sync",
+    title: "Sheet pins and hierarchical labels",
+    description: "Lists what KiCad's Sync Sheet Pins dialog shows for a sheet: the pairs of a hierarchical label in the \
+                  sheet's schematic and a sheet pin with the same text and shape, the labels without such a pin (one \
+                  per text, in natural order without case), and the pins without such a label, in pin order.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The sheet.").required()],
+    run: sheet_pin_sync,
+};
+
+pub(super) const SHEET_SYNC_PIN: CommandDef = CommandDef {
+    name: "sheet.sync_pin",
+    title: "Synchronize a sheet pin and a hierarchical label",
+    description: "Gives a sheet pin the text and shape of a hierarchical label in the sheet's schematic, or the label \
+                  the pin's, as the two template buttons of KiCad's Sync Sheet Pins dialog do.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The sheet.").required(),
+        ArgDef::new("pin", ArgKind::Id, "The sheet pin.").required(),
+        ArgDef::new("label", ArgKind::Id, "The hierarchical label.").required(),
+        ArgDef::new("template", ArgKind::Text, "Which item the other one copies.").values(&["label", "pin"]).required(),
+    ],
+    kicad_actions: &["eeschema.InteractiveDrawing.syncSheetPins", "eeschema.InteractiveDrawing.syncAllSheetsPins"],
+    run: sheet_sync_pin,
+};
+
 fn sheet_of<'a>(commit: &'a Commit, id: Kiid) -> Result<(DocId, &'a Sheet), CommandError> {
-    let doc = commit.find(id)?;
+    sheet_in(commit.design(), id)
+}
+
+fn sheet_in(design: &Design, id: Kiid) -> Result<(DocId, &Sheet), CommandError> {
+    let (doc, _) = design.find_one(id)?;
     let found = match doc {
-        DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
+        DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
         DocId::Board | DocId::SymbolLib(_) => None,
     };
     match found {
@@ -108,19 +143,80 @@ fn sheet_screen<'a>(design: &'a Design, doc: DocId, id: Kiid) -> Result<&'a Scre
         .ok_or_else(|| CommandError::Refused("the sheet's schematic is not loaded".to_string()))
 }
 
+fn hier_labels(screen: &Screen) -> impl Iterator<Item = &Label> {
+    screen.items.iter().filter_map(|item| match item {
+        SchItem::Label(label) if label.kind == LabelKind::Hierarchical => Some(label),
+        _ => None,
+    })
+}
+
+/// `PANEL_SYNC_SHEET_PINS::UpdateForms`.
+fn sheet_pin_sync(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    let id = args.id("id");
+    let (doc, sheet) = sheet_in(design, id)?;
+    let screen = sheet_screen(design, doc, id)?;
+    let mut labels: Vec<&Label> = Vec::new();
+    for label in hier_labels(screen) {
+        if !labels.iter().any(|known| known.text.text == label.text.text) {
+            labels.push(label);
+        }
+    }
+    std_sort::sort_by(&mut labels, |a, b| str_num_cmp_ignore_case(&a.text.text, &b.text.text).is_lt());
+    let mut pins: Vec<&SheetPin> = sheet.pins.iter().collect();
+    let mut matched = Vec::new();
+    let mut unmatched = Vec::new();
+    for label in labels {
+        match pins.iter().position(|pin| pin.text.text == label.text.text && pin.shape == label.shape) {
+            Some(index) => {
+                let pin = pins.remove(index);
+                matched.push(json!({ "label": label.uuid.to_string(), "pin": pin.uuid.to_string(), "text": label.text.text }));
+            }
+            None => unmatched.push(json!({ "id": label.uuid.to_string(), "text": label.text.text, "shape": label_shape_token(label.shape) })),
+        }
+    }
+    let pins: Vec<Value> =
+        pins.iter().map(|pin| json!({ "id": pin.uuid.to_string(), "text": pin.text.text, "shape": label_shape_token(pin.shape) })).collect();
+    Ok(json!({ "matched": matched, "labels": unmatched, "pins": pins }))
+}
+
+/// `PANEL_SYNC_SHEET_PINS::GenericSync`.
+fn sheet_sync_pin(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let (doc, sheet) = sheet_of(commit, id)?;
+    let pin_id = args.id("pin");
+    let pin = sheet.pins.iter().find(|pin| pin.uuid == pin_id).ok_or_else(|| CommandError::argument("pin", format!("{pin_id} is not a pin of the sheet")))?;
+    let label_id = args.id("label");
+    let label = hier_labels(sheet_screen(commit.design(), doc, id)?)
+        .find(|label| label.uuid == label_id)
+        .ok_or_else(|| CommandError::argument("label", format!("{label_id} is not a hierarchical label of the sheet's schematic")))?;
+    if args.text("template") == "label" {
+        let (text, shape) = (label.text.text.clone(), label.shape);
+        return commit.modify(doc, id, |item| {
+            let Item::Sch(SchItem::Sheet(sheet)) = item else { return };
+            if let Some(pin) = sheet.pins.iter_mut().find(|pin| pin.uuid == pin_id) {
+                pin.text.text = text;
+                pin.shape = shape;
+            }
+        });
+    }
+    let (text, shape) = (pin.text.text.clone(), pin.shape);
+    let label_doc = commit.find(label_id)?;
+    commit.modify(label_doc, label_id, |item| {
+        if let Item::Sch(SchItem::Label(label)) = item {
+            label.text.text = text;
+            label.shape = shape;
+        }
+    })
+}
+
 /// `SCH_DRAWING_TOOLS::AutoPlaceAllSheetPins`.
 fn sheet_autoplace_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, sheet) = sheet_of(commit, id)?;
     let design = commit.design();
-    let labels: Vec<&Label> = sheet_screen(design, doc, id)?
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Label(label) if label.kind == LabelKind::Hierarchical && !sheet.pins.iter().any(|pin| pin.text.text == label.text.text) => Some(label),
-            _ => None,
-        })
-        .collect();
+    let labels: Vec<&Label> =
+        hier_labels(sheet_screen(design, doc, id)?).filter(|label| !sheet.pins.iter().any(|pin| pin.text.text == label.text.text)).collect();
     if labels.is_empty() {
         return Err(CommandError::Refused("No new hierarchical labels found.".to_string()));
     }

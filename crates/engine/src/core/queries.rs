@@ -213,6 +213,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: listing::history,
     },
     super::sch_connection::CONNECTION_EXPAND,
+    super::sch_sheet::SHEET_PIN_SYNC,
     QueryDef {
         name: "variants",
         title: "Show design variants",

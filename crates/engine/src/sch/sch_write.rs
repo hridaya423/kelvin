@@ -364,7 +364,7 @@ fn save_bitmap(w: &mut Writer, bitmap: &Bitmap) {
     w.close();
 }
 
-fn label_shape_token(shape: LabelShape) -> &'static str {
+pub fn label_shape_token(shape: LabelShape) -> &'static str {
     match shape {
         LabelShape::Input => "input",
         LabelShape::Output => "output",

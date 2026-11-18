@@ -211,3 +211,81 @@ impl Assignments {
         (0..self.netlist.components.len()).filter(|&index| missing(&self.netlist.components[index])).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn netlist(components: &[(&str, &str, &str, &[&str])]) -> Netlist {
+        let components = components
+            .iter()
+            .enumerate()
+            .map(|(index, (reference, value, footprint, filters))| Component {
+                reference: reference.to_string(),
+                value: value.to_string(),
+                fpid: LibId::parse(footprint, true).unwrap(),
+                footprint_filters: filters.iter().map(|filter| filter.to_string()).collect(),
+                kiids: vec![format!("id{index}")],
+                ..Component::default()
+            })
+            .collect();
+        Netlist { components }
+    }
+
+    fn equivalence(value: &str, footprint: &str) -> FootprintEquivalence {
+        FootprintEquivalence { component_value: value.to_string(), footprint_fpid: footprint.to_string() }
+    }
+
+    #[test]
+    fn an_association_is_one_undo_entry_and_undo_restores_it() {
+        let mut assignments = Assignments::new(netlist(&[("R1", "10k", "", &[]), ("R2", "10k", "", &[])]), FootprintList::read(&[]));
+        assignments.associate_footprint(&Association::new(0, "Lib:A"), true, true).unwrap();
+        assignments.associate_footprint(&Association::new(1, "Lib:A"), false, true).unwrap();
+        assert_eq!(assignments.netlist.components[1].fpid.format(), "Lib:A");
+        assignments.undo_association();
+        assert!(assignments.netlist.components.iter().all(|component| component.fpid.is_empty()));
+        assignments.redo_association();
+        assert!(assignments.netlist.components.iter().all(|component| component.fpid.format() == "Lib:A"));
+        assert!(assignments.associate_footprint(&Association::new(0, "NoLibrary"), true, true).is_err());
+    }
+
+    #[test]
+    fn without_libraries_no_equivalence_assigns_anything() {
+        let mut assignments = Assignments::new(netlist(&[("R1", "10k", "", &[])]), FootprintList::read(&[]));
+        let result = assignments.automatic_footprint_matching(vec![equivalence("10k", "Lib:A")]);
+        assert!(result.associated.is_empty());
+        assert_eq!(result.errors, ["Component R1: footprint Lib:A not found in any of the project footprint libraries."]);
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    #[test]
+    fn a_footprint_filter_chooses_among_equivalent_footprints() {
+        let dir = std::env::temp_dir().join("kelvin-cvpcb-test").join("L.pretty");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["C_0603", "CP_Radial"] {
+            std::fs::write(dir.join(format!("{name}.kicad_mod")), "").unwrap();
+        }
+        let libraries = [("L".to_string(), "KiCad".to_string(), dir)];
+        let component = |reference: &str, filters: &[&str], id: &str| Component {
+            reference: reference.to_string(),
+            value: "1u".to_string(),
+            footprint_filters: filters.iter().map(|filter| filter.to_string()).collect(),
+            kiids: vec![id.to_string()],
+            ..Component::default()
+        };
+        let netlist = Netlist { components: vec![component("C1", &[], "a"), component("C2", &["CP_*"], "b"), component("C3", &["X*"], "c")] };
+        let mut assignments = Assignments::new(netlist, FootprintList::read(&libraries));
+        let equivalences = vec![
+            FootprintEquivalence { component_value: "1U".to_string(), footprint_fpid: "L:C_0603".to_string() },
+            FootprintEquivalence { component_value: "1U".to_string(), footprint_fpid: "L:CP_Radial".to_string() },
+        ];
+        let result = assignments.automatic_footprint_matching(equivalences);
+        let given: Vec<String> = assignments.netlist.components.iter().map(|component| component.fpid.format()).collect();
+        assert_eq!(given, ["L:C_0603", "L:CP_Radial", "L:C_0603"]);
+        assert_eq!(result.associated, [0, 1, 2]);
+    }
+}

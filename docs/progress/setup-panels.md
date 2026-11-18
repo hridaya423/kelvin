@@ -8,8 +8,8 @@ Stream brief: `docs/briefs/ui.md`, section `setup-panels`. Branch `t3/implement-
 
 Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress (lane `shell` since
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
-Layers, Custom Rules and the text, graphics and dimension part of Defaults are in the app. The physical stackup, Board
-Finish, the zone part of Defaults, Zone Hatch Offsets, Tuning Profiles and Embedded Files are not. Slice 3 is not
+Layers, Physical Stackup, Board Finish, Custom Rules and the text, graphics and dimension part of Defaults are in the
+app. The zone part of Defaults, Zone Hatch Offsets, Tuning Profiles and Embedded Files are not. Slice 3 is not
 started.
 
 ### Done
@@ -28,8 +28,15 @@ started.
   - Slice 1: `text_variables.set`, `net_classes.set`, `drc_severities.set`, `erc_severities.set`, `constraints.set`,
     `predefined_sizes.set`.
   - Slice 2: `teardrops.set`, `tuning_patterns.set`, `mask_paste.set`, `board_formatting.set`,
-    `component_classes.set`, `custom_rules.set`, `board_layers.set`, `board_defaults.set`; the query
-    `custom_rules.check`.
+    `component_classes.set`, `custom_rules.set`, `board_layers.set`, `board_defaults.set`, `board_stackup.set`,
+    `board_finish.set`; the query `custom_rules.check`.
+  - `board_stackup.set` (`core/setup/stackup.rs`): the query returns KiCad's 32-copper-layer stackup of the panel
+    (`BuildDefaultStackupList( nullptr, count )` holding the board's items) with an enabled flag per item. The command
+    takes the copper count, impedance control and item entries, checks each sublayer with KiCad's messages, keeps the
+    enabled items, sums the board thickness, and sets `m_HasStackup`. A new copper count changes the enabled layers
+    as `PANEL_SETUP_LAYERS::transferDataFromWindow` does.
+  - A change of the enabled layers (`board_layers.set` or `board_stackup.set`) gives each pad with a hole on copper
+    every inner copper layer, as KiCad does.
   - `board_defaults.set` (`core/setup/defaults.rs`) writes the `defaults` section of the project file with the limits
     and messages of `PANEL_SETUP_TEXT_AND_GRAPHICS::TransferDataFromWindow` and the choice ranges of
     `PANEL_SETUP_DIMENSIONS`. Lengths are stored as `PARAM_SCALED` stores them (`iu / 1e6`).
@@ -38,7 +45,13 @@ started.
 - App module `crates/app/src/setup/`: `mod.rs` (dialog, page tree, OK as one transaction, Cancel, page errors),
   `import.rs`, `fields.rs` (`UNIT_BINDER` lengths, spin numbers, `MARGIN_OFFSET_BINDER`, unitless ratios), and one
   file per page: `text_variables.rs`, `net_classes.rs`, `severities.rs`, `constraints.rs`, `sizes.rs`, `teardrops.rs`,
-  `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`, `layers.rs`, `rules.rs`, `defaults.rs`.
+  `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`, `layers.rs`, `rules.rs`, `defaults.rs`,
+  `stackup.rs`, `finish.rs`.
+- Physical Stackup: the copper layer choice (a new count recomputes the dielectric thicknesses for the old board
+  thickness, as `onCopperLayersSelCount` does), impedance control, the row grid (icon, layer, core or prepreg, material
+  with KiCad's material list, thickness, lock, colour with KiCad's colour list, epsilon R, loss tangent), Add and
+  Remove Dielectric Layer with KiCad's list labels, the board thickness from the stackup, and Adjust Dielectric
+  Thickness with KiCad's prompt and messages.
 - Custom Rules: the editor fills the page in the monospace face. "Check rule syntax" lists the parser's messages, and
   the page compiles the rules when it opens on an existing file, as `TransferDataToWindow` runs `OnCompile`.
 - Defaults: the layer class grid (line thickness, text width, height and thickness, italic, keep upright) and the
@@ -54,7 +67,11 @@ started.
   - Custom Rules: the syntax check does not yet expand text variables, convert cross references, or run
     `checkPlausibility`. Cancel does not ask "Discard changes to custom rules?". There is no syntax colouring, no line
     number margin and no "Syntax help" window.
-  - Physical Stackup with impedance fields, and Board Finish; the copper layer count lives there.
+  - Physical Stackup: "User defined" colour does not open the colour picker (it keeps the row's colour or KiCad's
+    default user colour); Export to Clipboard (`BuildStackupReport`) is not done; the material list is a menu, not
+    `DIALOG_DIELECTRIC_MATERIAL`, and it does not add the materials that the stackup already uses. Board Editor Layers
+    does not follow a copper count changed on Physical Stackup until the dialog opens again
+    (`SyncCopperLayers`). The layers that a change enables are not made visible (`SetVisibleLayers`).
   - Defaults: the zone part (it embeds `PANEL_ZONE_PROPERTIES`, which dialogs-pcb ports for the zone dialog; the page
     waits for that port). Zone Hatch Offsets. Tuning Profiles and Embedded Files.
   - Snapshots of the remaining slice-2 pages; the bench again.
@@ -103,8 +120,10 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
 - Board Editor Layers refuses to disable a layer that still holds items, and names those layers. KiCad asks, deletes
   the items, and clears the undo list; Kelvin keeps every change undoable. Copper layers change only on the Physical
   Stackup page, as in KiCad.
-- Board Finish comes with the Physical Stackup slice: both pages write the board's `stackup` section, and Board
-  Finish reads the stackup descriptor that the stackup page fills.
+- Board Finish on a board without a stackup section writes the stackup that KiCad holds for the board, so that the
+  finish reaches the file. KiCad keeps the finish in memory only, unless the Physical Stackup page was opened in the
+  same dialog (its `TransferDataFromWindow` sets `m_HasStackup`).
+- A copper count that removes a layer with items is refused, as on Board Editor Layers.
 
 ## Gate numbers
 
@@ -130,8 +149,9 @@ the toast, the history entry). They are taken again on the merged head.
 19 rows. Done: Board Setup..., Schematic Setup..., Setup constraints, Setup tracks and vias, Setup netclasses (without
 "Import colors from schematic" in the board editor), Text variables, Setup mask and paste, Setup formatting (board),
 Assign component classes, Setup rules, Setup layers, Setup text and graphics. In progress: Setup defaults (the zone
-part is open). Open: Assign Netclass..., Dielectric Material Characteristics, Setup formatting (schematic), Setup
-buses, Template fieldnames, Configure Paths, Embedded files.
+part is open), Dielectric Material Characteristics (a menu of KiCad's materials; the materials that the stackup uses
+are not listed). Open: Assign Netclass..., Setup formatting (schematic), Setup buses, Template fieldnames, Configure
+Paths, Embedded files.
 
 ## Notes
 

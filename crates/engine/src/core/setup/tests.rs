@@ -368,7 +368,7 @@ fn board_finish_writes_the_stackup_keywords() {
 fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "hatch") else { return };
     let page = engine.query("setup", &json!({ "page": "zone_hatch_offsets" })).unwrap();
-    assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "F.Cu", "offset": null }, { "layer": "B.Cu", "name": "B.Cu", "offset": null }] }));
+    assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "top_layer", "offset": null }, { "layer": "B.Cu", "name": "bottom_layer", "offset": null }] }));
     apply(&mut engine, "zone_hatch_offsets.set", json!({ "layers": [{ "layer": "B.Cu", "offset": [100_000, -250_000] }] }));
     engine.save().unwrap();
     let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();

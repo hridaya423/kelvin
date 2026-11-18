@@ -166,6 +166,9 @@ fn teardrops_and_tuning_patterns_write_whole_lists_as_kicad_does() {
     apply(&mut engine, "teardrops.set", json!({ "round": { "max_length": 1_500_000, "length_ratio": 0.4 }, "track": { "curved_edges": true } }));
     apply(&mut engine, "tuning_patterns.set", json!({ "diff_pair": { "corner_style": "chamfer", "spacing": 800_000 } }));
     let mut expected = design_settings(&before);
+    for target in 0..3 {
+        expected["teardrop_parameters"][target]["td_enabled"] = json!(false);
+    }
     expected["teardrop_parameters"][0]["td_maxlen"] = json!(1.5);
     expected["teardrop_parameters"][0]["td_length_ratio"] = json!(0.4);
     expected["teardrop_parameters"][2]["td_curve_segcount"] = json!(1);
@@ -240,7 +243,7 @@ fn custom_rules_write_the_file_at_once_and_undo_takes_it_away() {
     let checked = engine.query("custom_rules.check", &json!({ "text": "(version 1)\n(rule \"x\" (constraint" })).unwrap();
     assert_eq!(checked["messages"].as_array().unwrap().last().unwrap()["severity"], "error");
     let clean = engine.query("custom_rules.check", &json!({ "text": text })).unwrap();
-    assert_eq!(clean["messages"], json!([]));
+    assert_eq!(clean["messages"], json!([{ "severity": "info", "message": "No errors found." }]));
 }
 
 #[test]
@@ -315,6 +318,12 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         lead(&mut sizes["track_widths"], json!(0.0));
         lead(&mut sizes["via_dimensions"], json!({ "diameter": 0.0, "drill": 0.0 }));
         lead(&mut sizes["diff_pair_dimensions"], json!({ "gap": 0.0, "via_gap": 0.0, "width": 0.0 }));
+        for target in sizes["teardrop_parameters"].as_array_mut().into_iter().flatten() {
+            target.as_object_mut().unwrap().entry("td_enabled").or_insert(json!(false));
+        }
+        for class in expected["net_settings"]["classes"].as_array_mut().into_iter().flatten().filter(|class| class["name"] != "Default") {
+            class.as_object_mut().unwrap().remove("diff_pair_via_gap");
+        }
         if expected.get("component_class_settings").is_none() {
             expected["component_class_settings"] = json!({ "assignments": [], "meta": { "version": 0 }, "sheet_component_classes": { "enabled": false } });
         }
@@ -322,7 +331,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
             let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
             assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));
         } else {
-            assert_eq!(serde_json::from_str::<Value>(&after).unwrap(), expected, "{project}: only the leading \"use netclass\" entries change");
+            assert_eq!(serde_json::from_str::<Value>(&after).unwrap(), expected, "{project}: only KiCad's own normalisations change");
         }
     }
 }

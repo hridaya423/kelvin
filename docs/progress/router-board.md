@@ -56,6 +56,15 @@ Slice 1. The route oracle ran on head `fd95163` (dev-next merged at `e1fa265`), 
   - Broken: `One-Air-Max` net `/RX_CE` (17 items removed). DRC: 0 added violations, 1 added unconnected item: two fill islands of the `GND` zone on F.Cu, B.Cu and GND. Both pads are on B.Cu. The original route went to F.Cu through two vias; the router's single-click route stays on B.Cu (16 segments, x 97 to 112 mm) and its path cuts the refilled `GND` pour on B.Cu in two. The route itself is clean; KiCad's router does not look at zone connectivity either. A route with vias needs the session's `route.place_via` (slice 2).
 - `cargo xtask pns-regressions`: 2 of 4 pass (`simple_shove1`, `backspace1`); `simple_drag_shove1` and `via_drag_walkaround1` fail, with the same results as before the board adapter changed. Their cause is not studied yet.
 
+Slice 2. Release build of `249b540` in `C:/kelvin-build/target-board`, on 2026-11-18 at 21:14.
+
+- `cargo xtask pns-regressions`: 2 of 4 (`simple_shove1`, `backspace1`), strict check 0 of 4. Same events, statuses and first differences as slice 1.
+- `cargo xtask route-oracle 1 1`, the same 10 boards and nets: attempted 10, completed 9, failed 0, broken 1.
+  - Completed (route time in release): `ecc83-pp` 5 ms, `sonde xilinx` 76 ms, `video` 106 ms, `pic_programmer` 56 ms, `interf_u` 15 ms, `multichannel_mixer` 18 ms, `StickHub` 24 ms, `CM5_MINIMA_3` 79 ms, `kit-dev-coldfire-xilinx_5213` `Net-(U203-R2OUT)` 53 ms. Each: undo and redo exact, `kicad-cli pcb upgrade --force` keeps the saved file, 0 added violations and 0 added unconnected items in `kicad-cli pcb drc --refill-zones`.
+  - `CM5_MINIMA_3` passes now: its DRC ran to the end alone, as slice 1 asked. The whole run took 75 s.
+  - Broken: `One-Air-Max` `/RX_CE`, the zone split of slice 1 (added unconnected +1). `board.route` still makes a one-click route on B.Cu. The session steps can now place the vias of the original route (`route.place_via`); the one-call command does not.
+- Tests: `core/route_tests.rs` 7 of 7. Whole suite (debug) after the merge of `dev-next` `ad61fa4`: 1,220 run, 1,219 passed; the one failure is a file race in a schematic test (`docs/progress/lane-board.md`, last report).
+
 ## Slice 2: the routing session
 
 Done (2026-11-18, lane `board`):

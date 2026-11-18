@@ -9,7 +9,7 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 ## State
 
 - Round: 1.
-- Scope in work: router-board (slice 2: code and tests done; gates `pns-regressions` and `route-oracle` running).
+- Scope in work: pcb-edit (the 2,000-sequence oracle of slice 1, then slice 2). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
 
 ## Step 0
 
@@ -30,10 +30,16 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. router-board slice 2: gates `pns-regressions` (release, expect 2/4) and `route-oracle 1 1` (release, 10 demo boards), then `git merge dev-next`, tests, slice report.
-2. pcb-edit: the oracle of slice 1 (it was at board 7 of 30).
+1. pcb-edit: release build of the merged head, then `xtask pcb-edit-oracle 1 2000` (about 80 minutes); record the numbers in `docs/progress/pcb-edit.md`.
+2. pcb-edit slice 2 while the oracle runs: the open rows of `docs/parity.md` with stream `pcb-edit`, in the order of "What remains" in `docs/progress/pcb-edit.md`.
 3. zones: teardrops in `zones-compare` (the 11 boards).
 
 ## Last report
+
+router-board slice 2, 2026-11-18: tested head `130feab` after `git merge dev-next` (`ad61fa4`, the schematic lane base; 47 conflict hunks in 12 files, two merge fixes).
+
+- Gates (release of `249b540`): `pns-regressions` 2 of 4, strict 0 of 4 (unchanged). `route-oracle 1 1`: attempted 10, completed 9, failed 0, broken 1 (`One-Air-Max` `/RX_CE`, the known zone split).
+- Tests (debug, merged head): 1,220 run, 1,219 passed, 1 failed. The failure is `core::sch_connection::tests::a_junction_ends_the_first_stage_and_the_pin_stage_passes_it` (lane `schematic`): its two tests write the same file `kelvin-sch-connection-<pid>/t.kicad_sch` from parallel threads, and one read an empty file (`NoRootList` at offset 0). Alone, the module passes 2 of 2. Before the merge: 1,072 passed, 0 failed.
+- Needs of other lanes: lane `shell`, scope `actions`: 13 router-local actions of `router_tool.cpp` are missing from `action::table` (list in `docs/progress/router-board.md`, slice 2 decisions). Lane `schematic`: the test race above.
 
 Lane base, 2026-11-18: head `43175f2` (the six merges, then `dev-next` `1ce6cb6`, documents only). `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` (debug) on `21e5673` (same code): 1,065 passed, 0 failed, 0 warnings (engine library 1,013; engine integration 12, 12, 6, 3; cli 14, 1, MCP 1; xtask 3).

@@ -1,12 +1,17 @@
-//! `cargo xtask model3d-compare [vrml|vrml-inline] [filter]`: Kelvin's 3D exports against `kicad-cli` on demo boards whose
-//! footprint 3D models are removed.
+//! `cargo xtask model3d-compare <format> [filter]`: Kelvin's 3D exports against `kicad-cli`.
 //!
-//! Each board is copied to `$KELVIN_ORACLE/3d-model/<name>/` without its `(model ...)` blocks, because kicad-cli
-//! spends minutes loading models. kicad-cli runs once per board and its output is kept; Kelvin runs through the same
-//! command line. The two VRML files are parsed and compared per material: the multiset of vertices that the
+//! The formats `vrml` and `vrml-inline` use demo boards whose footprint 3D models are removed, because kicad-cli
+//! spends minutes loading the stock models. Each board is copied to `$KELVIN_ORACLE/3d-model/<name>/` without its
+//! `(model ...)` blocks. The formats `vrml-models`, `vrml-models-inline` and `vrml-models-relative` use the demo boards
+//! with VRML models in their project directories: the copy in `$KELVIN_ORACLE/3d-model-models/<name>/` keeps those
+//! model blocks and the model files, and drops the other models.
+//!
+//! kicad-cli runs once per board and format, and its output is kept; Kelvin runs through the same command line. The two
+//! VRML files are parsed and compared per material, with the transforms applied: the multiset of vertices that the
 //! triangles use, and the number of triangles. Two coordinates are equal when they differ by at most one unit in the
 //! eighth significant digit of the larger one, the precision of the VRML text: at most 2.54 nm for a coordinate under
-//! 100 units (254 mm). The report also counts files that are byte-identical.
+//! 100 units (254 mm). The report also counts files that are byte-identical. In a linked-file format, the model
+//! directory is emptied before Kelvin runs, and each model file that Kelvin writes there must equal its source.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -27,11 +32,34 @@ const BOARDS: &[&str] = &[
     "multichannel/multichannel_mixer.kicad_pcb",
 ];
 
+const MODEL_BOARDS: &[&str] = &[
+    "ecc83/ecc83-pp_v2.kicad_pcb",
+    "ecc83/ecc83-pp.kicad_pcb",
+    "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
+    "pic_programmer/pic_programmer.kicad_pcb",
+    "video/video.kicad_pcb",
+];
+
+const FORMATS: &[(&str, &[&str])] = &[
+    ("vrml", &["--units", "mm"]),
+    ("vrml-inline", &["--units", "mm", "--models-dir", "shapes3D"]),
+    ("vrml-models", &["--units", "mm"]),
+    ("vrml-models-inline", &["--units", "mm", "--models-dir", "shapes3D"]),
+    ("vrml-models-relative", &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
+];
+
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The board text without its `(model ...)` blocks: each block from the start of its line to the end of the line of
-/// its closing parenthesis.
-fn strip_models(text: &str) -> String {
+/// The file name of a model block that the models formats keep: a VRML file in the project directory.
+fn project_vrml_model(block: &str) -> Option<&str> {
+    let name = block.strip_prefix("(model \"${KIPRJMOD}/")?.split('"').next()?;
+    let lower = name.to_lowercase();
+    (lower.ends_with(".wrl") || lower.ends_with(".wrz")).then_some(name)
+}
+
+/// The board text without the `(model ...)` blocks that `keep` refuses: each block from the start of its line to the
+/// end of the line of its closing parenthesis. `keep` receives the text from the start of the block.
+fn strip_models(text: &str, keep: impl Fn(&str) -> bool) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
@@ -57,6 +85,10 @@ fn strip_models(text: &str) -> String {
             i += 1;
         }
         let mut end = i + 1;
+        if keep(&text[start..]) {
+            search = end;
+            continue;
+        }
         if block_start == line_start {
             if let Some(newline) = text[end..].find('\n').filter(|&n| text[end..end + n].trim().is_empty()) {
                 end += newline + 1;
@@ -70,14 +102,20 @@ fn strip_models(text: &str) -> String {
     out
 }
 
-/// Copies the board without models and its project files into a private directory. Returns the board copy.
-fn prepare(board: &Path, work: &Path) -> PathBuf {
+/// Copies the board and its project files into a private directory. The copy has no models, or with `models` only its
+/// project VRML models, whose files are copied too. Returns the board copy.
+fn prepare(board: &Path, work: &Path, models: bool) -> PathBuf {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     fs::create_dir_all(work).expect("create the work directory");
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {
         let text = fs::read_to_string(board).expect("read the board");
-        fs::write(&copy, strip_models(&text)).expect("write the board copy");
+        fs::write(&copy, strip_models(&text, |block| models && project_vrml_model(block).is_some())).expect("write the board copy");
+        for name in project_vrml_names(&text).into_iter().filter(|_| models) {
+            let target = work.join(&name);
+            fs::create_dir_all(target.parent().expect("a model file has a directory")).expect("create a model directory");
+            fs::copy(board.with_file_name(&name), &target).expect("copy a model file");
+        }
         for ext in ["kicad_pro", "kicad_prl"] {
             let source = board.with_file_name(format!("{stem}.{ext}"));
             if source.exists() {
@@ -86,6 +124,13 @@ fn prepare(board: &Path, work: &Path) -> PathBuf {
         }
     }
     copy
+}
+
+fn project_vrml_names(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = text.match_indices("(model ").filter_map(|(at, _)| project_vrml_model(&text[at..])).map(str::to_owned).collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn run_with_timeout(command: &mut Command) -> Option<i32> {
@@ -264,6 +309,66 @@ fn numbers(value: &Value) -> Vec<f64> {
     }
 }
 
+type Affine = [[f64; 4]; 3];
+
+const IDENTITY: Affine = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
+fn multiply(a: &Affine, b: &Affine) -> Affine {
+    let mut m = [[0.0; 4]; 3];
+    for (r, row) in m.iter_mut().enumerate() {
+        for (c, value) in row.iter_mut().enumerate() {
+            *value = (0..3).map(|k| a[r][k] * b[k][c]).sum::<f64>() + if c == 3 { a[r][3] } else { 0.0 };
+        }
+    }
+    m
+}
+
+fn translation(v: &[f64]) -> Affine {
+    [[1.0, 0.0, 0.0, v[0]], [0.0, 1.0, 0.0, v[1]], [0.0, 0.0, 1.0, v[2]]]
+}
+
+fn scaling(v: &[f64]) -> Affine {
+    [[v[0], 0.0, 0.0, 0.0], [0.0, v[1], 0.0, 0.0], [0.0, 0.0, v[2], 0.0]]
+}
+
+fn rotation(axis_angle: &[f64]) -> Affine {
+    let length = (axis_angle[0].powi(2) + axis_angle[1].powi(2) + axis_angle[2].powi(2)).sqrt();
+    if length == 0.0 {
+        return IDENTITY;
+    }
+    let (x, y, z) = (axis_angle[0] / length, axis_angle[1] / length, axis_angle[2] / length);
+    let (s, c) = axis_angle[3].sin_cos();
+    let t = 1.0 - c;
+    [
+        [t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0.0],
+        [t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0.0],
+        [t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0.0],
+    ]
+}
+
+/// The matrix of a VRML 2 `Transform`: T x C x R x SR x S x -SR x -C.
+fn transform_matrix(node: &Node) -> Affine {
+    let get = |name: &str, default: &[f64]| field(node, name).map(numbers).filter(|v| !v.is_empty()).unwrap_or(default.to_vec());
+    let center = get("center", &[0.0; 3]);
+    let orientation = get("scaleOrientation", &[0.0, 0.0, 1.0, 0.0]);
+    let inverse_orientation = [orientation[0], orientation[1], orientation[2], -orientation[3]];
+    [
+        translation(&get("translation", &[0.0; 3])),
+        translation(&center),
+        rotation(&get("rotation", &[0.0, 0.0, 1.0, 0.0])),
+        rotation(&orientation),
+        scaling(&get("scale", &[1.0; 3])),
+        rotation(&inverse_orientation),
+        translation(&[-center[0], -center[1], -center[2]]),
+    ]
+    .iter()
+    .fold(IDENTITY, |m, step| multiply(&m, step))
+}
+
+fn apply(m: &Affine, p: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
+}
+
 /// The geometry of a file per material key, with the material values as the key.
 fn geometry(text: &str) -> BTreeMap<String, MaterialGeometry> {
     let mut parser = Parser { tokens: tokenize(text), at: 0, nodes: Vec::new(), defs: HashMap::new() };
@@ -272,15 +377,16 @@ fn geometry(text: &str) -> BTreeMap<String, MaterialGeometry> {
         roots.push(parser.node());
     }
     let mut result: BTreeMap<String, MaterialGeometry> = BTreeMap::new();
-    let mut pending = roots;
-    while let Some(index) = pending.pop() {
+    let mut pending: Vec<(usize, Affine)> = roots.into_iter().map(|root| (root, IDENTITY)).collect();
+    while let Some((index, matrix)) = pending.pop() {
         let node = parser.nodes[index].clone();
         match node.kind.as_str() {
             "Transform" | "Group" => {
+                let matrix = if node.kind == "Transform" { multiply(&matrix, &transform_matrix(&node)) } else { matrix };
                 if let Some(Value::List(children)) = field(&node, "children") {
-                    pending.extend(children.iter().filter_map(|c| if let Value::Node(i) = c { Some(*i) } else { None }));
+                    pending.extend(children.iter().filter_map(|c| if let Value::Node(i) = c { Some((*i, matrix)) } else { None }));
                 } else if let Some(Value::Node(child)) = field(&node, "children") {
-                    pending.push(*child);
+                    pending.push((*child, matrix));
                 }
             }
             "Shape" => {
@@ -305,7 +411,7 @@ fn geometry(text: &str) -> BTreeMap<String, MaterialGeometry> {
                     entry.triangles += 1;
                     for &i in polygon {
                         let i = i as usize * 3;
-                        entry.vertices.push([points[i], points[i + 1], points[i + 2]]);
+                        entry.vertices.push(apply(&matrix, [points[i], points[i + 1], points[i + 2]]));
                     }
                 }
             }
@@ -379,6 +485,21 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
+/// The model files of the linked-file output that are missing or differ from their source.
+fn linked_file_differences(copy: &Path, work: &Path) -> Vec<String> {
+    let text = fs::read_to_string(copy).expect("read the board copy");
+    let mut differences = Vec::new();
+    for name in project_vrml_names(&text) {
+        let source = work.join(&name);
+        let stem = source.file_stem().expect("a model file has a name").to_string_lossy().into_owned();
+        let written = work.join("shapes3D").join(format!("{stem}.wrl"));
+        if fs::read(&source).ok() != fs::read(&written).ok() {
+            differences.push(format!("model file {} differs from {name}", written.display()));
+        }
+    }
+    differences
+}
+
 /// The text without the `WorldInfo` title of the inline output, which names the output file.
 fn without_title(text: &str) -> String {
     text.lines().filter(|line| !line.starts_with("  title \"")).collect::<Vec<_>>().join("\n")
@@ -390,25 +511,25 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         [format] => (*format, None),
         [format, filter, ..] => (*format, Some(*filter)),
     };
-    let options: &[&str] = match format {
-        "vrml" => &["--units", "mm"],
-        "vrml-inline" => &["--units", "mm", "--models-dir", "shapes3D"],
-        _ => {
-            eprintln!("model3d-compare: the formats are: vrml, vrml-inline");
-            return ExitCode::FAILURE;
-        }
+    let Some(&(_, options)) = FORMATS.iter().find(|(name, _)| *name == format) else {
+        let names: Vec<&str> = FORMATS.iter().map(|(name, _)| *name).collect();
+        eprintln!("model3d-compare: the formats are: {}", names.join(", "));
+        return ExitCode::FAILURE;
     };
+    let models = format.starts_with("vrml-models");
+    let linked = options.contains(&"--models-dir");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-model");
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"))
+        .join(if models { "3d-model-models" } else { "3d-model" });
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut identical, mut equal, mut failed) = (0, 0, 0, Vec::new());
-    for relative in BOARDS.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
+    for relative in (if models { MODEL_BOARDS } else { BOARDS }).iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
         let board = demos.join(relative);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work);
-        let suffix = if format == "vrml" { "" } else { "-inline" };
+        let copy = prepare(&board, &work, models);
+        let suffix = &format["vrml".len()..];
         let expected_path = work.join(format!("kicad{suffix}.wrl"));
         if !expected_path.exists() {
             let started = Instant::now();
@@ -419,6 +540,9 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         }
         let actual_path = work.join(format!("kelvin{suffix}.wrl"));
         let _ = fs::remove_file(&actual_path);
+        if linked {
+            let _ = fs::remove_dir_all(work.join("shapes3D"));
+        }
         let started = Instant::now();
         let argv: Vec<String> = ["kelvin", "pcb", "export", "vrml"]
             .iter()
@@ -437,7 +561,10 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         if same_bytes {
             identical += 1;
         }
-        let differences = compare_vrml(&expected, &actual);
+        let mut differences = compare_vrml(&expected, &actual);
+        if linked {
+            differences.extend(linked_file_differences(&copy, &work));
+        }
         if differences.is_empty() {
             equal += 1;
             println!("{stem}: equal{} (Kelvin {seconds:.1} s)", if same_bytes { ", byte-identical" } else { "" });
@@ -463,6 +590,28 @@ mod tests {
     #[test]
     fn strips_model_blocks() {
         let text = "(footprint \"A\"\n\t(pad \"1\")\n\t(model \"x (1).wrl\"\n\t\t(offset\n\t\t\t(xyz 0 0 0)\n\t\t)\n\t)\n)\n";
-        assert_eq!(strip_models(text), "(footprint \"A\"\n\t(pad \"1\")\n)\n");
+        assert_eq!(strip_models(text, |_| false), "(footprint \"A\"\n\t(pad \"1\")\n)\n");
+    }
+
+    #[test]
+    fn keeps_project_vrml_models() {
+        let text = "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n\t(model \"${KICAD10_3DMODEL_DIR}/b.step\"\n\t)\n)\n";
+        let kept = strip_models(text, |block| project_vrml_model(block).is_some());
+        assert_eq!(kept, "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n)\n");
+        assert_eq!(project_vrml_names(text), ["m/a.wrl"]);
+    }
+
+    #[test]
+    fn transform_matrix_rotates_about_the_centre() {
+        let node = Node {
+            kind: "Transform".into(),
+            fields: vec![
+                ("center".into(), Value::Words(vec!["1".into(), "0".into(), "0".into()])),
+                ("rotation".into(), Value::Words(vec!["0".into(), "0".into(), "1".into(), std::f64::consts::FRAC_PI_2.to_string()])),
+                ("translation".into(), Value::Words(vec!["0".into(), "0".into(), "5".into()])),
+            ],
+        };
+        let p = apply(&transform_matrix(&node), [2.0, 0.0, 0.0]);
+        assert!(close(p, [1.0, 1.0, 5.0]), "{p:?}");
     }
 }

@@ -9,7 +9,7 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 ## State
 
 - Round: 1.
-- Scope in work: router-board (slice 2).
+- Scope in work: router-board (slice 2: code and tests done; gates `pns-regressions` and `route-oracle` running).
 
 ## Step 0
 
@@ -30,7 +30,7 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. router-board slice 2: the routing session (`router_tool_session.rs`, `core/route_steps.rs`).
+1. router-board slice 2: gates `pns-regressions` (release, expect 2/4) and `route-oracle 1 1` (release, 10 demo boards), then `git merge dev-next`, tests, slice report.
 2. pcb-edit: the oracle of slice 1 (it was at board 7 of 30).
 3. zones: teardrops in `zones-compare` (the 11 boards).
 

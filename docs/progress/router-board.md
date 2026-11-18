@@ -1,6 +1,6 @@
 # router-board progress
 
-Branch `t3/route-board-track`. Build directory `C:/kelvin-build/target-router-board` (orchestrator, 19:08 on 2026-11-17; the old one, `D:/kelvin/target-router-tuning`, stays for the orchestrator to remove). Brief `docs/briefs/router-board.md`. The branch merges `dev-next`.
+Lane `board` since 2026-11-18 (branch `t3/board-lane-port`, build directory `C:/kelvin-build/target-board`, lane index `docs/progress/lane-board.md`). Slice 1 was done on `t3/route-board-track`. Brief `docs/briefs/router-board.md`.
 
 ## Slice 1: one routed track on a real board
 
@@ -42,7 +42,7 @@ API for the generators and app-tools streams (slice 1):
 - A route: `router.start_routing(p, start_item, pns_layer)`, `router.move_to(p, end_item)`, `router.fix_route(p, end_item, force_finish, force_commit)`, `router.commit_routing()`, `router.stop_routing()`. The tool steps around them: `pns_tool_base::pick_single_item` and `snap_to_item`. `router_tool::route_between(&mut router, &iface, from, to, net, layer)` does one click-to-click route with KiCad's `prepareInteractive` and `updateEndItem`.
 - Commit: `iface.take_commits()` returns the `BoardChange`s of each `Commit` (add with group, remove, modify, footprint move). `core::pcb_route::apply` stages them in a `core::Commit`, so one command is one transaction and one undo entry.
 - Command: `board.route { from, to, net, layer, width, mode }`.
-- Next slice: `router_tool_session.rs` (`RouterTool::start`, `move_to`, `fix`, `finish`, `cancel`, `undo_segment`, `layer_event`) and `core/route_steps.rs` (`route.start` and the other steps). Both are drafts and are not compiled yet.
+- Slice 2 replaced `router_tool::route_between` by `RouterTool` (below).
 
 ## Gates
 
@@ -56,26 +56,40 @@ Slice 1. The route oracle ran on head `fd95163` (dev-next merged at `e1fa265`), 
   - Broken: `One-Air-Max` net `/RX_CE` (17 items removed). DRC: 0 added violations, 1 added unconnected item: two fill islands of the `GND` zone on F.Cu, B.Cu and GND. Both pads are on B.Cu. The original route went to F.Cu through two vias; the router's single-click route stays on B.Cu (16 segments, x 97 to 112 mm) and its path cuts the refilled `GND` pour on B.Cu in two. The route itself is clean; KiCad's router does not look at zone connectivity either. A route with vias needs the session's `route.place_via` (slice 2).
 - `cargo xtask pns-regressions`: 2 of 4 pass (`simple_shove1`, `backspace1`); `simple_drag_shove1` and `via_drag_walkaround1` fail, with the same results as before the board adapter changed. Their cause is not studied yet.
 
-## Slice 2 plan: the routing session
+## Slice 2: the routing session
 
-Decided from KiCad 10.0.8 `router_tool.cpp`, `pns_tool_base.cpp`, `pns_router.cpp` and `pns_line_placer.cpp`, and `docs/progress/engine-core.md`:
+Done (2026-11-18, lane `board`):
 
-- A session lives in `Engine`, beside the undo log, as `Option<RouteSession>`. It is not design state: it is not in `Design`, not in an undo entry, and not saved. `Commit` cannot reach it, so the session steps are a third table next to `COMMANDS` and `QUERIES` (`ROUTE_STEPS`, run by `Engine::route_step`); `kelvin mcp` lists it as it lists the other two.
-- The session owns its board copy, its `BoardRules`, its `KicadIface` and its `Router`. The router borrows the interface and the interface borrows the board and the rules, so the session is self-referential. Plan: the `self_cell` crate (Apache-2.0, no dependencies), in two levels (board and rules → interface; interface cell → router). The standard library has no safe way to do this in a few lines.
-- KiCad keeps one router per board and calls `SyncWorld` again after an undo, a redo or a model change (`TA_UNDO_REDO_POST`, `TA_MODEL_CHANGE`). Kelvin: `apply_batch`, `undo` and `redo` drop the session's world; the next session step syncs a new one. A change while a route is live ends the route first, as KiCad's `IsActivate` ends it.
-- Surprise, with evidence: the brief says that `route.fix` and `route.finish` make one transaction each. KiCad 10 commits to the board once per route, not per fix: `LINE_PLACER::FixRoute` adds the fixed segments to the router's node only (`pns_line_placer.cpp` 1664-1760), and `ROUTER_TOOL::performRouting` calls `m_router->CommitRouting()` once after its event loop (`router_tool.cpp` 1695). The port follows KiCad: `route.fix` that does not reach the end changes only the session; the fix that reaches the end, `route.finish`, and `route.cancel` make the one transaction. A cancel commits the fixed part and drops the head, as KiCad's escape key does (the loop breaks, then `CommitRouting`).
-- Draft: `crates/engine/src/router/router_tool_session.rs` (`RouterTool`: `start`, `move_to`, `fix`, `finish`, `cancel`, `undo_segment`, `flip_posture`, `layer_event` with `handleLayerSwitch`, `route_between` on top of them). It is not in the module tree yet. To finish it: `BoardRules::eval_tool` with three fresh rule items after the six dummies (KiCad's local `PCB_TRACK dummyTrack`, `dummyTrackB` and `PCB_VIA dummyVia`, reset to the constructor's values at each query: width 0.2 mm, via `Via::new()` with the type and layer pair); `KicadIface::uses_net_class_track` and `uses_net_class_via` (no custom width: `m_trackWidthIndex` 0 and `m_useCustomTrackVia` false); `current_via_size` and `current_via_drill` (`GetCurrentViaSize`: with a custom width, the custom via of `BOARD_DESIGN_SETTINGS`' constructor, 0.5 mm and 0.3 mm, `DEFAULT_VIASMINSIZE` and `DEFAULT_MINTHROUGHDRILL`; else the default net class); then move it over `router_tool.rs` and make `board.route` use it.
-- `AddItem` gives the router item its new board parent (KiCad's `aItem->SetParent( boardItem )`), so that a later shove in the same session removes the board item. `RouterIface::add_item` returns the new board item reference and `commit_routing` writes it into the world item. A router item whose parent is not in the session's board copy evaluates its rules on a dummy item, as an item without a parent does.
+- `router/router_tool.rs` is `ROUTER_TOOL` without its event loop. `RouterTool` owns a copy of the board, its `BoardRules`, its `KicadIface` and its `Router` in two `self_cell` levels (crate `self_cell` 1.2, Apache-2.0): the router borrows the interface, which borrows the board and the rules. One method per event: `start` (`updateStartItem`, then `performRouting` up to the loop, with a via armed before the click), `move_to`, `fix`, `finish`, `cancel`, `attempt_finish` (`routerAttemptFinish`, `ROUTER::Finish`), `continue_from_end`, `undo_segment`, `flip_posture`, `set_corner_mode` (`handlePnSCornerModeChange`), `layer_event` (`onLayerCommand`, `onViaCommand`, `handleLayerSwitch` with `layerNext`, `layerPrev`, `layerToggle`, the direct layers and the six via commands; without a route, the idle handling of `MainLoop`), `change_sizes` (the size menu or `CustomTrackWidthDialog`, then `onTrackViaSizeChanged`), `route_to` (a move and a click, for the one-call command), `status`, `take_changes`.
+- `KicadIface` holds a `SizeChoice` (`pns_kicad_iface/sizes.rs`). It has the size lists of `BOARD_DESIGN_SETTINGS` from the project, the chosen indices, the custom track, via and differential-pair sizes, `m_UseConnectedTrackWidth` and `m_TempOverrideTrackWidth`. Its methods are `UseNetClassTrack`, `UseNetClassVia`, `UseNetClassDiffPair`, `GetCurrentTrackWidth`, `GetCurrentViaSize`, `GetCurrentViaDrill`, `GetCurrentDiffPair*`, `SetTrackWidthIndex`, `SetViaSizeIndex` and the menu actions. `ImportSizes` now follows KiCad exactly. The inherited width needs `!m_TempOverrideTrackWidth`. The net-class width needs `UseNetClassTrack`, and the net-class via needs `UseNetClassVia`. The differential pair reads `UseNetClassDiffPair`, else the current pair sizes. Slice 1 had approximated the custom width with a gate on the inherited width.
+- `BoardRules::eval_tool` with `ToolItem` ports the local `dummyTrack`, `dummyTrackB` and `dummyVia` of `updateSizesAfterRouterEvent` and `handleLayerSwitch`. They are three fresh slots after the six resolver dummies.
+- `ROUTER_TRANSIENT`: KiCad's rule functions `intersectsCourtyard`, `intersectsArea`, `intersectsKeepout` and `enclosedByArea` neither read nor write their caches for a router dummy. The port cached them by `ItemId`, so a dummy that moved could get an old result. Now `ExprBoard::set_transient_tracks_from` marks the dummy slots, and the four functions skip their caches for them, as KiCad does. This fixes slice 1.
+- `core/route_steps.rs` holds the table `ROUTE_STEPS`: `route.start`, `route.move`, `route.fix`, `route.finish`, `route.cancel`, `route.attempt_finish`, `route.continue_from_end`, `route.undo_segment`, `route.flip_posture`, `route.corner_mode`, `route.switch_layer`, `route.place_via` and `route.set_sizes`. `Engine::route_step(name, args) -> RouteStep` runs them. `RouteStep` holds `applied` (when the step committed a route), `routing`, `layer`, `start`, `end` and `note`. `kelvin mcp` lists each step as a tool (`route_start` and so on).
+- `board.route` runs on `RouterTool`: start, then the custom width as KiCad's dialog sets it during the route, then `route_to`.
+- Tests in `core/route_tests.rs` (7):
+  - a route that a fix on the end pad commits as one undo entry labelled "Routing";
+  - a through via placed toward the unrouted pad on B.Cu;
+  - a cancel that commits the fixed part;
+  - an undone segment, then a cancel that commits nothing;
+  - an edit during a route that first commits the fixed part;
+  - a custom width;
+  - the step table.
+
+Decisions:
+
+- The session lives in `Engine` (`route: RouteSession`), beside the undo log. It is not design state: it is not in `Design`, not in an undo entry, and not saved. The first step makes the tool. Every change of the design drops it: a committed route, `apply`, `undo` and `redo`. The next step makes a new one. This is KiCad's behaviour: `BOARD_COMMIT::Push` posts `TA_MODEL_CHANGE`, and `MainLoop` calls `SyncWorld` on it. The size choice outlives the tool, as `BOARD_DESIGN_SETTINGS` outlives KiCad's router.
+- KiCad commits to the board once per route, not once per fix. `LINE_PLACER::FixRoute` adds to the router's node only, and `performRouting` calls `CommitRouting` once after its loop. So a `route.fix` short of the end changes only the session. Each of these makes the one transaction: the fix that ends the route, `route.finish`, `route.cancel`, and a `route.attempt_finish` that reaches the end. The brief said one transaction per fix; the port follows KiCad.
+- A change of the design while a route is in progress first ends the route as `route.cancel` does. The fixed part is committed as its own undo entry, and then the change runs. KiCad ends the routing loop on `IsActivate` and commits. `undo` and `redo` act the same way. KiCad blocks undo and redo during a route (`UndoRedoBlock`) and maps the undo key to `routerUndoLastSegment`; here that is `route.undo_segment`.
+- `route.start` with `width`, `via_diameter` or `via_drill` acts as `CustomTrackWidthDialog` during the route. `prepareInteractive` clears `m_TempOverrideTrackWidth`, so a custom size chosen before the click loses to the inherited width when the automatic width is on; the dialog during the route wins. An agent that names a width wants that width.
+- The router-local actions of `router_tool.cpp` are not in `action::table`: the actions stream parsed eight files, and `router_tool.cpp` was not one of them. The 13 missing names are `pcbnew.InteractiveRouter.PlaceVia`, `PlaceBlindVia`, `PlaceMicroVia`, `SelLayerAndPlaceVia`, `SelLayerAndPlaceBlindVia`, `SelLayerAndPlaceMicroVia`, `CustomTrackViaSize`, `SwitchPosture`, `SwitchRoundingToNext`, `SwitchRounding45`, `SwitchRounding90`, `SwitchRoundingArc45` and `SwitchRoundingArc90`. The steps name them anyway. The table needs these 13 rows; they belong to lane `shell`, scope `actions`.
 
 ## Remaining
 
-1. Session commands (`route.start`, `route.move`, `route.fix`, `route.switch_layer`, `route.undo_segment`, `route.finish`, `route.cancel`) as planned above, then drag, differential pair, tuning.
+1. Drag (`performDragging`, `InlineDrag`, `COMPONENT_DRAGGER`), differential-pair and tuning sessions.
 2. `route` without `to` (follow the rat line, `ROUTER::Finish`), `route.diff_pair`, `tune.length`, `drag`.
-3. The rest of `router_tool.cpp`, `pns_tool_base.cpp`, `length_tuner_tool.cpp` (layer switch with vias, `breakTrack`, `InlineDrag`, `RouteSelected`, posture and corner modes, `GRID_HELPER` snapping).
+3. The rest of `router_tool.cpp`, `pns_tool_base.cpp` and `length_tuner_tool.cpp`: `breakTrack`, `RouteSelected`, `GRID_HELPER` snapping, the router settings dialog.
 4. Tuning pattern generator (`pcb/generators/`).
-5. Preview data for app-tools.
+5. Preview data for app-tools: the head, the shoved items and the collision markers as shapes.
 6. QA cases, world sync check on 19 boards, core-fuzz with the one-call commands, speed on jetson-agx-thor-baseboard, parity rows of `docs/parity/14-unassigned.md`.
 7. Dimensions, tables and barcodes on copper layers in `SyncWorld`.
 8. `length.rs` still takes a pad's flashed layers as its padstack layer set and its polygon from F.Cu only (unchanged from router-tuning).
-9. A custom width changes only the track width; KiCad's dialog sets the custom via size too.
-10. The `pcb-edit` stream's `board.add_track` calls `pns_kicad_iface::get_effective_net_class`, which this branch deletes; its replacement is `pcb::net_settings::NetSettings::effective_net_class`.

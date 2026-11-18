@@ -17,6 +17,13 @@ Render: `build_drawing_sheet_scene` draws the page limits and each draw item and
 
 App (slice 1): `kelvin-app file.kicad_wks` shows the page, selection by click, shift click and marquee, the design tree (virtual rows), the properties panel with the Item, Options and Page tabs, undo, redo, save, delete, select all, zoom to fit and to selection.
 
+## Views lane base (2026-11-18)
+
+Merged into lane `views`. The branch ended with a WIP commit that held the edit mode (tokens shown unexpanded, scene
+`ds-keywords`) and the append view (Options tab, scene `ds-append`). Both build on the lane head; the lane kept them.
+The two scenes were judged on the lane head (`D:/kelvin/snaps/drawing-sheet-editor/base-ds-keywords.png`,
+`base-ds-append.png`).
+
 ## Remains
 
 - Slice 2: place tools (line, rectangle, text, image), move and resize on the canvas, preview modes (edit mode with tokens unexpanded), append a sheet file, colours. The canvas tools wait for app-tools slice 1 on `dev-next`.

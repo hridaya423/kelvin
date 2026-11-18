@@ -4,7 +4,16 @@ Branch `t3/gerbview-ui`. Build directory `C:/kelvin-build/target-gerbview-ui`, r
 
 ## State
 
-Slice 1 is in progress: the code is written and committed; the first build runs.
+Slice 1 is built and merged into lane `views` (branch `t3/views-lane-implementation`, 2026-11-18). The lane base fixed
+two faults that the merged head showed:
+
+- A job file and a zip archive loaded only their first file: the slot loop took `filter_map(..).next()`, which stops
+  at the first file. `Gerbview::add_all` now adds every file and returns the first slot.
+- The D code list panicked ("virtualize needs growth"): its virtual rows now carry `GrowthSpec::default()`.
+
+Snapshots `D:/kelvin/snaps/gerbview-ui/base-*.png` (pic_programmer X2 set, its job file and the merged drill file) were
+written and judged on the lane head. The job file on the command line clears the layers that were loaded before it and
+loads its own list, so the list shows 21 layers.
 
 ## Code map
 

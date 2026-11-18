@@ -76,4 +76,13 @@ Slice 1: every item below is written, built and committed; tests, gate and pictu
 
 ## Gate numbers
 
-Before (merged head 2dbc8fa, `D:/kelvin/oracle/sch-scene-2/gate-before.txt`): running.
+`SCH_SCENE_ORACLE=D:/kelvin/oracle/sch-scene-2 cargo xtask sch-scene-compare` (debug):
+
+- Before (merged head 2dbc8fa, `D:/kelvin/oracle/sch-scene-2/gate-before.txt`): passed 48, failed 0.
+- Lane `views` base (2026-11-18, `D:/kelvin/oracle/sch-scene-2/gate-lane-base.txt`): passed 48, failed 0. Every row
+  equals the before run.
+- The stream's own after-run (`gate-after.txt`) showed 6 cases with "no raster (kelvin false)": the Kelvin raster of the
+  last six sheets was not written. The lane base run writes all 48, so that was a failed tool run, not a scene fault.
+
+The stream branch ended with one WIP commit that held only this progress file; the lane kept it and wrote the numbers
+above.

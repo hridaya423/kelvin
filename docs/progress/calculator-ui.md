@@ -1,6 +1,6 @@
 # calculator-ui progress
 
-Last: Slice 1 panels and the nine transmission-line pages are done and snapshotted. Slice 2 code is written and committed but not built: regulator data file, list dialogs, settings load and store.
+Last: Slice 1 panels and the nine transmission-line pages are done and snapshotted. Slice 2 code (regulator data file, list dialogs, settings load and store) builds on lane `views` (2026-11-18); the app tests pass there. The lane base gave each pick button (`...`) the title of its list as its help text; the field `title` of `Row::Pick` was not read before.
 Next: Build `kelvin-app`, fix compile errors, run the tests (`cargo test --release -j 4 --no-fail-fast -p kelvin-app -p kelvin-engine -p kelvin-cli`), snapshot the regulators page and its three dialogs, then merge `dev-next` and report slice 2.
 First command on resume: `export TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARGET_DIR=C:/kelvin-build/target-calculator-ui KICAD_CLI=D:/KiCad/bin/kicad-cli.exe; cargo build --release -j 4 -p kelvin-app`
 

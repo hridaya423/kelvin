@@ -6,7 +6,7 @@ Brief: `docs/briefs/lane-schematic.md`. Branch `t3/schematic-lane-port`. Build d
 
 Step 0 is done (lane base, 2026-11-18). The eight old branches are merged in the brief's order: library, sch-edit, text-vars, variants, symbol-editor, footprint-assignment, design-blocks, sim; then `dev-next` (`e13d6933`, documents only). Tests at the last code commit `715fe5a`: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,193 passed, 0 failed. The app crate was not built (the lane builds the engine, the CLI, and xtask); no app code matches `DocId` exhaustively or builds a struct that the merges changed.
 
-Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope in work: variants.
+Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope variants: the gate and four fixes reported at `6251fe96` (gate numbers in `docs/progress/variants.md`). Scope in work: symbol-editor.
 
 
 ## Step 0: what each WIP commit held
@@ -26,10 +26,10 @@ Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `do
 
 ## Next three steps
 
-1. variants: run `cargo xtask variants` on a clean drive (the run of 2026-11-17 failed on a write-protected drive), port `test_variant_field_text_vars.cpp`, make `item.set_attribute` set the current variant's attribute; report.
-2. symbol-editor: the engine commands that `docs/progress/symbol-editor.md` lists as open; report.
-3. footprint-assignment: replace the temporary footprint listing by the library API; report.
+1. symbol-editor: the engine commands that `docs/progress/symbol-editor.md` lists as open; report.
+2. footprint-assignment: replace the temporary footprint listing by the library API (`docs/progress/footprint-assignment.md`); report.
+3. design-blocks: engine slice and gate (record the pcbnew Python oracle decision in `docs/progress/design-blocks.md`); report.
 
 ## Last report
 
-Round 1, scope text-vars, head `ccbdb8a3`: `text-vars sch` 433 files, 104,492 of 104,492 KiCad texts matched, 4 Kelvin only (2 legacy SPICE fields for scope sim, 2 texts of a symbol that KiCad's plot leaves out of a shared KiCad 8 sheet, for the plot owner); `text-vars pcb` 35 boards, 11,299 of 11,299 matched, 0 different. New: label operating points and net tokens. Tests 1,209 passed and 1 failed: two connection tests raced on one temporary file; fixed, the module's 2 tests pass.
+Round 1, scope variants, head `6251fe96`: `cargo xtask variants` equal 250, different 0, kicad failed 0; pending 14 board SVG cases (board-plot) and 30 BOM cases (cli-jobs), where Kelvin's CLI has no command yet. Fixes: the plot's load-time R-tree measures the default variant; the gate's board SVG case; `item.set_attribute` takes the current variant; `test_variant_field_text_vars` ported. Tests 1,210 passed, 0 failed, then the variant text test (module 6 of 6).

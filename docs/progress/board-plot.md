@@ -203,3 +203,12 @@ Commits `5edfbecb` to `af138e97`:
 Total 3,522 files equal, 8 different. Before the round (`80003e8`): 13 different per Gerber case, 12 SVG, 21 PDF.
 37 of 39 boards are equal in every case. jetson differs in User_Eco1 and User_Eco2 only: skrifa's TrueType
 interpreter and FreeType 2.13.3 hint Lato one 26.6 unit apart (`docs/progress/font-hinting.md`).
+
+Gerber cases again on the build of `af138e97` (the `.gbrjob` clearances from the DRC engine,
+`D:/kelvin/board-plot/lane/o6-gerbers.txt`): gerbers-x2 774 equal, 2 different; gerbers-nox2 774 and 2; drill-origin
+55 and 0; subtract-mask 57 and 0; common-edge 8 and 0; kicad-ext 44 and 0. The two left are jetson User_Eco1 and
+User_Eco2.
+
+Second comparison (gate 3), `fab-compare` (rasterised per layer function, independent of the byte compare) on the same
+build, x2 and nox2 on the 19 demo boards (`D:/kelvin/board-plot/lane/fabcmp-o6.txt`): 752 layer pairs, 748 equal,
+4 failing, 0 unmatched. The 4 are jetson User_Eco1 and User_Eco2 in both cases.

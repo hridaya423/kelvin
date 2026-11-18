@@ -103,13 +103,16 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1: board-plot gates with `PlotBarCode` (`5edfbecb`), then the fab-export gates.
+Round 1: board-plot gate done (3,522 equal, 8 different; then vme-wren fixed). fab-compare second opinion running on the
+build of `af138e97` (`D:/kelvin/board-plot/lane/fabcmp-o6.txt`). `--check-zones` committed (`25330d15`), not built.
 
 ## Next three steps
 
-1. `board-plot-compare` on all cases (demos and QA boards), the fab-compare second opinion; Gerber slice report.
-2. fab-export gates (`D:/kelvin/fab-export/tools/compare-lane.sh <exe> o1 drill pos ipcd356 gencad stats ipc2581 odb`).
-3. barcode: `pcb-scene-compare` on `api_kitchen_sink` and `issue24525` with a snapshot per barcode kind, judged by eye.
+1. Build `25330d15` (release xtask); compare `kicad-cli pcb export gerbers --check-zones` with Kelvin on the private copy
+   `D:/kelvin/board-plot/lane/checkzones/pic_programmer`.
+2. fab-export gates (`D:/kelvin/fab-export/tools/compare-lane.sh <exe> o2 drill pos ipcd356 gencad stats ipc2581 odb`).
+3. `git merge dev-next`, the tests, the board-plot slice report; then barcode `pcb-scene-compare` (needs the release
+   `pcb_snap` example of `kelvin-render`).
 
 ## Last report
 

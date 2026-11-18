@@ -18,7 +18,7 @@ Not run yet. The brief's gate is the symbol editor's: each command's saved file 
 
 ## Remaining, in order
 
-1. The gate: an `xtask` driver that runs scripted and random sequences of the slice 1 commands on stock and corpus footprints, saves, and runs `kicad-cli fp upgrade` on private copies (one kicad-cli at a time, with a timeout).
+1. The gate: `cargo xtask fp-edit-oracle [seed] [stride]` (`xtask/src/fp_edit.rs`, written 2026-11-18, not yet run): every `stride`-th footprint (default 10) of ten stock libraries, copied into a private project under `KELVIN_ORACLE/fp-edit`, gets 1 to 6 random slice 1 edits (place, renumber, move, rotate, flip, mirror, duplicate, delete, push, copy and apply pad settings), is saved, and must equal `kicad-cli fp upgrade --force -o` of the saved library.
 2. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.
 3. Slice 2 (the editor view, the pad properties dialog with its preview, footprint properties) waits for slice 1 of `app-tools` (lane `shell`) on `dev-next`; the orchestrator says when.
 4. Slice 3: footprint viewer and chooser queries, the microwave shapes (`pcbnew/microwave/`), the image converter (`bitmap2component`: port the potrace tracing or use a GPL-compatible crate, and record the choice), and what replaces the Python footprint wizards.

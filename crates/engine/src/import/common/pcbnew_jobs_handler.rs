@@ -26,8 +26,29 @@ pub struct ImportPlugin {
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
-    pub load_board: fn(&Path, &mut WxLog) -> Result<Board, String>,
+    pub load_board: fn(&Path, &mut WxLog) -> Result<Board, LoadError>,
 }
+
+/// How `LoadBoard` ends without a board.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LoadError {
+    /// An `IO_ERROR`, which `JobImport` reports.
+    Io(String),
+    /// `LoadBoard` returns `nullptr`.
+    NoBoard,
+    /// A `std::exception` that leaves `JobImport`: `PGM_BASE::HandleException` logs it, and `kicad-cli` exits with -1.
+    Unhandled(UnhandledException),
+}
+
+/// The `typeid( e ).name()` and `e.what()` of a `std::exception`, as MSVC names them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnhandledException {
+    pub class: &'static str,
+    pub what: &'static str,
+}
+
+/// What `KICAD_CLI_APP::OnRun` returns after `HandleException`.
+const EXIT_UNHANDLED_EXCEPTION: i32 = -1;
 
 /// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
 /// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
@@ -39,31 +60,31 @@ pub const PLUGINS: &[ImportPlugin] = &[
         format: ImportFormat::Auto,
         name: "Legacy",
         can_read_board: kicad_legacy::board::can_read_board,
-        load_board: kicad_legacy::board::load_board_file,
+        load_board: |path, log| kicad_legacy::board::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Altium,
         name: "Altium Designer",
         can_read_board: altium::designer::can_read_board,
-        load_board: altium::designer::load_board_for_job,
+        load_board: |path, log| altium::designer::load_board_for_job(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Cadstar,
         name: cadstar::pcb_io::FORMAT_NAME,
         can_read_board: cadstar::pcb_io::can_read_board,
-        load_board: cadstar::pcb_io::load_board,
+        load_board: |path, log| cadstar::pcb_io::load_board(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Eagle,
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
-        load_board: eagle::pcb_io_eagle::load_board,
+        load_board: |path, log| eagle::pcb_io_eagle::load_board(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "EasyEDA / JLCEDA Std",
         can_read_board: easyeda::pcb::can_read_board,
-        load_board: easyeda::pcb::load_board_for_job,
+        load_board: |path, log| easyeda::pcb::load_board_for_job(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
@@ -75,7 +96,7 @@ pub const PLUGINS: &[ImportPlugin] = &[
         format: ImportFormat::Pcad,
         name: "P-Cad",
         can_read_board: pcad::can_read_board,
-        load_board: pcad::load_board_file,
+        load_board: |path, log| pcad::load_board_file(path, log).map_err(LoadError::Io),
     },
 ];
 
@@ -182,13 +203,21 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     reporter.report(format!("Importing '{}' using {} format...\n", job.input_file, plugin.name), Severity::Info);
     let mut log = WxLog::default();
     let loaded = (plugin.load_board)(Path::new(&job.input_file), &mut log);
+    if let Err(LoadError::Unhandled(exception)) = &loaded {
+        log.error(&format!("Unhandled exception class: {}  what: {}", exception.class, exception.what));
+    }
     report_log(log, reporter);
     let board = match loaded {
         Ok(board) => board,
-        Err(error) => {
+        Err(LoadError::Io(error)) => {
             reporter.report(format!("Error during import: {error}\n"), Severity::Error);
             return ERR_UNKNOWN;
         }
+        Err(LoadError::NoBoard) => {
+            reporter.report("Failed to load board\n".to_string(), Severity::Error);
+            return ERR_INVALID_INPUT_FILE;
+        }
+        Err(LoadError::Unhandled(_)) => return EXIT_UNHANDLED_EXCEPTION,
     };
     if let Err(error) = fs::write(&output_path, crate::pcb::write_board(&board)) {
         reporter.report(format!("Error during import: {error}\n"), Severity::Error);

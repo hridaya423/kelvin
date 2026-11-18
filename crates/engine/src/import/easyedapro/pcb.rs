@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::import::common::render_cache::fill_render_caches;
+use crate::import::common::pcbnew_jobs_handler::{LoadError, UnhandledException};
 use crate::import::common::wx_log::WxLog;
 use crate::import::easyeda::IoError;
 use crate::pcb::board::Board;
@@ -162,17 +163,20 @@ fn base64(text: &str) -> String {
 
 /// `PCB_IO_EASYEDAPRO::LoadBoard` as `JobImport` calls it. The messages of the `LOAD_INFO_REPORTER` scope reach
 /// `wxLogMessage` with their severity prefix.
-pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, LoadError> {
     let mut load_info = Vec::new();
     let result = load_board(path, &mut load_info);
     for message in &load_info {
         log.message(message);
     }
     result.map_err(|failure| match failure {
-        LoadFailure::Io(error) => error.0,
-        other => format!("{other:?}"),
+        LoadFailure::Io(error) => LoadError::Io(error.0),
+        LoadFailure::NoBoard => LoadError::NoBoard,
+        LoadFailure::ChooserNotSet => LoadError::Unhandled(BAD_FUNCTION_CALL),
     })
 }
+
+const BAD_FUNCTION_CALL: UnhandledException = UnhandledException { class: "class std::bad_function_call", what: "bad function call" };
 
 /// `PCB_IO_EASYEDAPRO::LoadBoard`. `load_info` receives what the `LOAD_INFO_REPORTER` scope and `wxLog` print.
 pub fn load_board(path: &Path, load_info: &mut Vec<String>) -> Result<Board, LoadFailure> {

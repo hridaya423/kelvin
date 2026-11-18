@@ -153,6 +153,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub erc: Option<checks::ErcRun>,
     pub checks_ran: bool,
+    pub calculator: Option<crate::calculator::Calculator>,
     connecting: Option<Receiver<Connected>>,
     waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -177,8 +178,9 @@ fn empty_canvas() -> Canvas {
 
 pub fn init() -> State {
     let args = rune::tooling::Args::parse();
-    let path = rune::extra_args().first().map(PathBuf::from);
+    let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
+    s.calculator = calculator;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
@@ -250,6 +252,7 @@ impl State {
             agents: attach::Agents::default(),
             erc: None,
             checks_ran: false,
+            calculator: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -770,6 +773,10 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
+            Action::ShowCalculator => {
+                self.ui.palette_open = false;
+                self.calculator = self.calculator.is_none().then(|| crate::calculator::Calculator::new(None, false));
+            }
             gerber => self.run_gerbview(gerber),
         }
     }
@@ -814,6 +821,15 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(calculator) = s.calculator.as_mut() {
+        if ev.key != rune::Key::Escape {
+            return false;
+        }
+        if calculator.menu.take().is_none() && !calculator.standalone {
+            s.calculator = None;
+        }
+        return true;
+    }
     if s.ds.is_some() {
         return drawing_sheet_editor::on_key(s, ev, tx);
     }
@@ -953,6 +969,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }
 

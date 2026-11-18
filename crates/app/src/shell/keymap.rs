@@ -81,6 +81,7 @@ pub enum Action {
     DsNormalMode,
     DsEditMode,
     DsAppend,
+    ShowCalculator,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -195,6 +196,7 @@ const ROWS: &[Row] = &[
     Row(Action::DsNormalMode, "plEditor.EditorControl.LayoutNormalMode", "", "View", Scope::DrawingSheet, ""),
     Row(Action::DsEditMode, "plEditor.EditorControl.LayoutEditMode", "", "View", Scope::DrawingSheet, ""),
     Row(Action::DsAppend, "plEditor.InteractiveEdit.appendWorksheet", "", "File", Scope::DrawingSheet, ""),
+    Row(Action::ShowCalculator, "common.Control.showCalculatorTools", "", "General", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, drawing_sheet, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use super::{CommandError, Engine, calc, drawing_sheet, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -140,6 +140,127 @@ pub static QUERIES: &[QueryDef] = &[
     drawing_sheet::QUERY_ITEM,
     drawing_sheet::QUERY_SETTINGS,
     drawing_sheet::QUERY_PREVIEW,
+    QueryDef {
+        name: "calc.regulator",
+        title: "Regulator calculator",
+        description: "Calculates the resistors or the output voltage of an adjustable regulator with a divider, with the \
+                      tolerance of the resistors and of the reference voltage, as KiCad's Regulators calculator does.",
+        args: calc::INPUTS,
+        run: calc::regulator,
+    },
+    QueryDef {
+        name: "calc.resistor_combination",
+        title: "Resistor combinations",
+        description: "Finds the combination of two, three, and four resistors of an E series that is nearest to a target \
+                      resistance, as KiCad's Resistor Calculator does.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::resistor_combination,
+    },
+    QueryDef {
+        name: "calc.spacing_ipc2221",
+        title: "IPC-2221 spacing",
+        description: "Returns the minimum conductor spacing in metres for a voltage, for each of the seven cases of \
+                      IPC-2221 table 6-1, as KiCad's Electrical Spacing calculator does.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::spacing_ipc2221,
+    },
+    QueryDef {
+        name: "calc.spacing_iec60664",
+        title: "IEC 60664 spacing",
+        description: "Returns the clearance, creepage, and minimum groove width in millimetres of IEC 60664-1 for a \
+                      pollution degree, material group, insulation type, field, altitude, and voltages. With the inputs \
+                      overvoltage_category and rated_voltage_v it returns the rated impulse withstand voltage instead.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::spacing_iec60664,
+    },
+    QueryDef {
+        name: "calc.via_size",
+        title: "Via size calculator",
+        description: "Calculates the resistance, voltage drop, power loss, ampacity, thermal resistance, capacitance, rise \
+                      time degradation, inductance, and reactance of a via, as KiCad's Via Size calculator does.",
+        args: calc::INPUTS,
+        run: calc::via_size,
+    },
+    QueryDef {
+        name: "calc.track_width",
+        title: "Track width calculator",
+        description: "Calculates the track width for a current, or the current for a track width, on external and internal \
+                      layers by the IPC-2221 formula, with resistance, voltage drop, and power loss.",
+        args: calc::INPUTS,
+        run: calc::track_width,
+    },
+    QueryDef {
+        name: "calc.fusing_current",
+        title: "Fusing current calculator",
+        description: "Solves the adiabatic fusing equation of a copper track for its width, thickness, current, or time to \
+                      fuse, as KiCad's Fusing Current calculator does.",
+        args: calc::INPUTS,
+        run: calc::fusing_current,
+    },
+    QueryDef {
+        name: "calc.cable_size",
+        title: "Cable size calculator",
+        description: "Calculates the diameter, area, linear resistance, ampacity, DC resistance, voltage drop, and \
+                      dissipated power of a wire, from its diameter, area, resistance, or current density.",
+        args: calc::INPUTS,
+        run: calc::cable_size,
+    },
+    QueryDef {
+        name: "calc.wavelength",
+        title: "Wavelength calculator",
+        description: "Calculates frequency, period, wavelength in vacuum and in a medium, and the speed in the medium from \
+                      one of them and the relative permittivity and permeability.",
+        args: calc::INPUTS,
+        run: calc::wavelength,
+    },
+    QueryDef {
+        name: "calc.attenuator",
+        title: "RF attenuator calculator",
+        description: "Calculates the resistors of a pi, tee, bridge, or splitter attenuator for an attenuation and two \
+                      impedances.",
+        args: calc::INPUTS,
+        run: calc::attenuator,
+    },
+    QueryDef {
+        name: "calc.transline",
+        title: "Transmission line calculator",
+        description: "Analyses or synthesizes a microstrip, coupled microstrip, stripline, coupled stripline, coplanar, \
+                      grounded coplanar, twisted pair, coax, or rectangular waveguide line, as KiCad's Transmission Lines \
+                      calculator does. A synthesis that did not converge says so and returns the last values.",
+        args: calc::TRANSLINE,
+        run: calc::transline,
+    },
+    QueryDef {
+        name: "calc.eseries",
+        title: "E series values",
+        description: "Lists the values of an E series in one decade, as KiCad's E-Series memo does.",
+        args: calc::ESERIES,
+        run: calc::eseries,
+    },
+    QueryDef {
+        name: "calc.color_code",
+        title: "Resistor colour code",
+        description: "Decodes the colour bands of a resistor into a resistance and a tolerance.",
+        args: calc::BANDS,
+        run: calc::color_code,
+    },
+    QueryDef {
+        name: "calc.board_class",
+        title: "Board classes",
+        description: "Lists the minimum line width, clearance, and hole ratios of the six board classes of KiCad's Board \
+                      Classes memo.",
+        args: &[],
+        run: calc::board_class,
+    },
+    QueryDef {
+        name: "calc.galvanic_corrosion",
+        title: "Galvanic corrosion",
+        description: "Returns the electrode potentials of the metals of KiCad's Galvanic Corrosion memo and the table of \
+                      potential differences with the verdict of each pair, for a threshold in millivolts (the input \
+                      threshold_mv).",
+        args: calc::INPUTS,
+        run: calc::galvanic_corrosion,
+    },
     super::pcb_select::SELECT_BOX,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,

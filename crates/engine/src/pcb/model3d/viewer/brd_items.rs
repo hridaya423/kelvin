@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_canvas/create_3Dgraphic_brd_items.cpp.
 
-use crate::font::get_font;
-use crate::font::glyph::{Glyph, Polygon};
-use crate::font::layout::Metrics;
+use crate::font::glyph::Polygon;
+use crate::font::{get_font, Glyph, Metrics};
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
@@ -205,7 +204,7 @@ impl BoardAdapter<'_> {
         let center = calc_arc_center(arc.start, mid, arc.end);
         let radius = center.distance(arc.start).min(f64::from(i32::MAX) / 2.0);
         let degenerated = radius >= f64::from(i32::MAX) / 2.0
-            || ((mid - arc.start).euclidean_norm() < 5.0 && (mid - arc.end).euclidean_norm() < 5.0);
+            || ((mid - arc.start).euclidean_norm() < 5 && (mid - arc.end).euclidean_norm() < 5);
         if degenerated {
             let segment = Track { mid: None, ..arc.clone() };
             self.create_track_with_margin(&BoardTrack::Track(segment), container, layer, margin);

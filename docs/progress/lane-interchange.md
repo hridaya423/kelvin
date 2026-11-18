@@ -33,7 +33,7 @@ Round 1, scope: import-cadstar-pads.
 
 ## Next three steps
 
-1. import-cadstar-pads slice 2: the CADSTAR schematic archive and parts library (`eeschema/sch_io/cadstar/`, `common/io/cadstar/cadstar_parts_lib_*`); find the gate (no `kicad-cli` route for a schematic import), then PADS.
+1. import-cadstar-pads slice 2: part A (parts library parser) is done; part B, the schematic archive parser (`cadstar_sch_archive_parser.cpp`); part C, the loader, the plugin, the gate (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2"); then PADS.
 2. ipc-api: the next open row of `docs/progress/ipc-api.md`.
 3. vcs: the next open row of `docs/progress/vcs.md` (UI under rule 13).
 

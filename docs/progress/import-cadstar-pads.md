@@ -19,6 +19,25 @@ Branch `t3/import-cadstar-pads`. Build directory `C:/kelvin-build/target-import-
 - tests (`cargo test -p kelvin-engine -p kelvin-cli -p xtask`): 977 passed, 1 failed. The failure is `geom::tests::test_poly_triangulation::performance_regression`, a timing assertion that failed under machine load ("size 500 scale 196.8") and passes when run alone. This stream does not touch that code.
 - `import-compare eagle` after the harness changes: equal 4 of 4.
 
+## Slice 2 (CADSTAR schematic and parts library), in progress
+
+Lane `interchange` (`docs/progress/lane-interchange.md`) since 2026-11-18: branch `t3/interchange-lane-port`, build directory `C:/kelvin-build/target-interchange`.
+
+Corpus: `qa/data/eeschema/io/cadstar/` holds one schematic archive (`issue14447_arc_connection.csa`) and two parts libraries (`dummycadstarlib.lib`, `dummycadstarlibwithheader.lib`, 100 parts each).
+
+Parts:
+- A, done: the parts library (`common/io/cadstar/cadstar_parts_lib_model.h`, `cadstar_parts_lib_grammar.h`, `cadstar_parts_lib_parser.cpp`) in `import/cadstar/parts_lib_model.rs` and `parts_lib_parser.rs`. The QA tests `CheckHeader`, `ReadFile` and `ReadContent` of `test_cadstar_parts_parser.cpp` are ported in `parts_lib_tests.rs` and pass (3 of 3). `AnalyzeGrammar` runs PEGTL's own grammar analysis and has no port.
+- B: the schematic archive parser (`eeschema/sch_io/cadstar/cadstar_sch_archive_parser.cpp`, 1,280 lines).
+- C: the loader (`cadstar_sch_archive_loader.cpp`, 3,457 lines) and the plugin (`sch_io_cadstar_archive.cpp`). The QA test `test_issue14447_arc_connection.cpp` (`ParseConnectionWithArc`).
+
+Gate plan. `kicad-cli` imports no schematic. The schematic gets the gate of the Eagle and EasyEDA schematics: Kelvin's import re-reads and re-saves byte-identical, `kicad-cli sch upgrade --force` re-saves it byte-identical, and the item counts match the source. The parts libraries get `kicad-cli sym upgrade <lib> --output <dir>`: `SCH_IO_CADSTAR_ARCHIVE::ensureLoadedLibrary` takes the first `.csa` file of the library's folder when no `<lib>.csa` or `symbol.csa` exists, so the corpus libraries load with `issue14447_arc_connection.csa`.
+
+Decisions of part A:
+- PEGTL is replaced by a small PEG matcher in `parts_lib_parser.rs`, not by a free-form parser. KiCad's actions change the parser state as soon as a sub-rule matches, and PEGTL does not undo them when an enclosing rule fails. Some states depend on that (for example, a failed `SYMBOL_ENTRY` attempt on a hidden-pin line leaves its name in the current symbol, and a `READONLY` match of a failed attribute line stays set). The matcher keeps that timing; rules inside `not_at` run no action, as in PEGTL.
+- `helperStringToLong` reads into a `long`, which is 32 bits with MSVC, and `operator>>` stores `LONG_MAX` on overflow. The port saturates at `i32::MAX`.
+- The parsed strings are the file's bytes as UTF-8, lossy. Every delimiter of the grammar is ASCII, so a segment never splits a UTF-8 sequence.
+- `readCadstarHelper` prints a parse error on `std::cerr`. `read_content` returns that text with the model, which holds the parts read before the error. The name in a `must` error message follows PEGTL's `demangle`; no corpus file or test reaches it.
+
 ## Done
 
 - CADSTAR PCB: the archive parser (`archive*.rs`, `pcb_parser.rs`, `pcb_layout.rs`), the board loader (`pcb_loader.rs` for the stackup, layers, rules and getters, plus `pcb_loader_draw.rs`, `pcb_loader_layout.rs`, `pcb_loader_footprints.rs`, `pcb_loader_nets.rs`), and the plugin entry `pcb_io.rs`.
@@ -33,7 +52,7 @@ Branch `t3/import-cadstar-pads`. Build directory `C:/kelvin-build/target-import-
 ## Remaining
 
 - Split the files over 1,000 lines: `archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`.
-- Slice 2: CADSTAR schematic archive and parts library (`eeschema/sch_io/cadstar/`, `common/io/cadstar/cadstar_parts_lib_*`). The parts-library grammar is PEGTL (625 lines) and is to become a hand-written parser.
+- Slice 2: CADSTAR schematic archive and parts library, parts B and C (see "Slice 2").
 - Slice 3: PADS board, ASCII and binary (`pcbnew/pcb_io/pads/`, 10.8k lines), and PADS Logic schematic (`eeschema/sch_io/pads/`, 6.5k lines).
 
 ## Decisions

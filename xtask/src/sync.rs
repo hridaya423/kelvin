@@ -22,9 +22,9 @@ fn reports(dir: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// The kinds of report rows whose changes `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` does not check: it compares
-/// references, values, footprint links, the DNP and BOM attributes, the fields and the nets, and nothing else. Each
-/// kind here was seen on a corpus board without parity violations.
-const UNCHECKED: [&str; 5] = ["update_sheetname", "update_sheetfile", "update_units", "exclude_from_pos_files", "blank"];
+/// references, values, footprint links, the DNP and BOM attributes, the fields and the pad nets, and nothing else.
+/// An added net changes no pad by itself. Each kind here was seen on a corpus board without parity violations.
+const UNCHECKED: [&str; 6] = ["update_sheetname", "update_sheetfile", "update_units", "exclude_from_pos_files", "blank", "add_net"];
 
 enum Outcome {
     NoOp,
@@ -74,10 +74,18 @@ fn update(board: &Path) -> Outcome {
         let kind = row["kind"].as_str().unwrap_or_default();
         let uuid = row["uuid"].as_str().unwrap_or_default();
         let blank_datasheet = kind == "update_fields" && compared_fields(&before, uuid).is_some_and(|old| Some(old) == compared_fields(after, uuid));
-        if !UNCHECKED.contains(&kind) && !blank_datasheet {
+        let unconnected = |side: &str| row[side].as_str().is_some_and(|net| net.starts_with("unconnected-"));
+        let renamed_unconnected = kind == "reconnect_pad" && unconnected("old") && unconnected("new");
+        if !UNCHECKED.contains(&kind) && !blank_datasheet && !renamed_unconnected {
             return Outcome::Changed(format!("{kind} {:?}: {}", row["reference"].as_str().unwrap_or_default(), row["message"].as_str().unwrap_or_default()));
         }
-        let shown = if blank_datasheet { "update_fields (a blank datasheet)" } else { kind };
+        let shown = if blank_datasheet {
+            "update_fields (a blank datasheet)"
+        } else if renamed_unconnected {
+            "reconnect_pad (an unconnected- name)"
+        } else {
+            kind
+        };
         *kinds.entry(shown.to_string()).or_default() += 1;
     }
     if !applied.diff.added.is_empty() || !applied.diff.removed.is_empty() {

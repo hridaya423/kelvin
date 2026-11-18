@@ -419,9 +419,14 @@ fn tab_content(s: &State) -> Vec<El> {
                         .child(text("Set to default").font(ty::LABEL_STRONG).color(c.ink)),
                 ),
             );
+            rows.extend(append_rows(s));
             rows
         }
-        Tab::Page => field_rows(s, Tab::Page, None),
+        Tab::Page => {
+            let mut rows = vec![mode_row(s)];
+            rows.extend(field_rows(s, Tab::Page, None));
+            rows
+        }
     }
 }
 
@@ -544,4 +549,58 @@ pub fn type_into(s: &mut State, tab: Tab, name: &str, text: &str) {
 pub fn open_choice(s: &mut State, tab: Tab, name: &str) {
     let Some(i) = rows_mut(s, tab).fields.iter().position(|f| f.row.name == name) else { return };
     s.ds.as_mut().expect("the editor is open").open_choice = Some((tab, i));
+}
+
+fn mode_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let on = s.ds.as_ref().is_some_and(|ed| ed.edit_mode);
+    row().key("ds-mode-row")
+        .min_h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .child(text("Show keywords").font(ty::LABEL).color(c.ink_muted).w(LABEL_W))
+        .child(
+            el().key("ds-edit-mode")
+                .cursor(Cursor::Pointer)
+                .label("Show the texts as written, with their keywords")
+                .help("Show each text as written in the file, with its keyword tokens, instead of the preview data.")
+                .on_press(move |s: &mut State| s.run(if on { Action::DsNormalMode } else { Action::DsEditMode }))
+                .child(toggle(on, c)),
+        )
+}
+
+fn append_rows(s: &State) -> Vec<El> {
+    let c = &s.theme.c;
+    let ed = s.ds.as_ref().expect("the panel shows in the editor");
+    let input = text_input(&ed.append_path, ty::FIGURE)
+        .key("ds-append-path")
+        .label("Drawing sheet file to append")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .color(c.ink)
+        .placeholder("Path of a .kicad_wks file", c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(|s: &mut State| &mut s.ds.as_mut().expect("the editor is open").append_path))
+        .on_submit(|s: &mut State, tx| {
+            tx.instant();
+            super::append_sheet(s);
+        });
+    vec![
+        group_label(c, "Append a drawing sheet"),
+        row().px(space::ROW_PAD).py(4.0).child(well(c).child(input)),
+        row().px(space::ROW_PAD).py(4.0).child(
+            row().key("ds-append")
+                .h(space::ROW_H)
+                .px(12.0)
+                .items_center()
+                .radius(radius::ROW)
+                .fill(c.hover)
+                .cursor(Cursor::Pointer)
+                .help("Add the items of the file to the end of this drawing sheet.")
+                .on_press(|s: &mut State| super::append_sheet(s))
+                .child(text("Append").font(ty::LABEL_STRONG).color(c.ink)),
+        ),
+    ]
 }

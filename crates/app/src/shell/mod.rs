@@ -729,7 +729,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
-            Action::DsInspector | Action::DsPreviewSettings => {}
+            Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
         }
     }
 
@@ -969,6 +969,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ds-options", |s| drawing_sheet_editor::scene(s, "options")),
     ("ds-page", |s| drawing_sheet_editor::scene(s, "page")),
     ("ds-light", |s| drawing_sheet_editor::scene(s, "palette")),
+    ("ds-keywords", |s| drawing_sheet_editor::scene(s, "keywords")),
+    ("ds-append", |s| drawing_sheet_editor::scene(s, "append")),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;

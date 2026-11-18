@@ -21,6 +21,7 @@ pub fn build(s: &State) -> DrawingSheetScene {
     context.default_pen_width = DEFAULT_PEN_WIDTH;
     context.kicad_version = Some("10.0.8".to_string());
     context.clock = Clock::utc_now();
+    context.edit_mode = s.ds.as_ref().is_some_and(|ed| ed.edit_mode);
     let items = build_draw_items(&state.sheet, &state.page, &state.title_block, &context);
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let color = |layer: i32| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone()).expect("the theme colours every layer");

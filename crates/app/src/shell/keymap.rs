@@ -53,6 +53,9 @@ pub enum Action {
     SwitchKeymap,
     DsInspector,
     DsPreviewSettings,
+    DsNormalMode,
+    DsEditMode,
+    DsAppend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -138,6 +141,9 @@ const ROWS: &[Row] = &[
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
     Row(Action::DsInspector, "plEditor.EditorControl.ShowInspector", "", "View", Scope::DrawingSheet, ""),
     Row(Action::DsPreviewSettings, "plEditor.EditorControl.PreviewSettings", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsNormalMode, "plEditor.EditorControl.LayoutNormalMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsEditMode, "plEditor.EditorControl.LayoutEditMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsAppend, "plEditor.InteractiveEdit.appendWorksheet", "", "File", Scope::DrawingSheet, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

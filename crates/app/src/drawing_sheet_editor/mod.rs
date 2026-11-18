@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{Call, CommandError, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_render::sch::DsHandle;
-use rune::{Cx, Drag, El, KeyEvent, Phase, Tx, el};
+use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el};
 use serde_json::{Value, json};
 
 use super::{Action, Opening, SHEET, State, palette, space, toasts};
@@ -38,6 +38,9 @@ pub struct Editor {
     pub failure: Option<(Tab, String, String)>,
     /// Whether the panels were fitted to the size of the window once.
     pub laid_out: bool,
+    /// The view of the texts: as written with their tokens, or expanded with the preview data.
+    pub edit_mode: bool,
+    pub append_path: TextEdit,
 }
 
 /// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
@@ -58,6 +61,8 @@ pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
         open_choice: None,
         failure: None,
         laid_out: false,
+        edit_mode: false,
+        append_path: TextEdit::new(""),
     });
     s.opening = Opening::Ready;
     rebuild(s);
@@ -270,10 +275,32 @@ pub fn run(s: &mut State, action: Action) -> bool {
             ed.inspector_open = true;
             ed.tab = Tab::Page;
         }
+        Action::DsNormalMode | Action::DsEditMode => set_edit_mode(s, action == Action::DsEditMode),
+        Action::DsAppend => {
+            let ed = editor(s);
+            ed.inspector_open = true;
+            ed.tab = Tab::Options;
+        }
         Action::ToggleHierarchy | Action::ToggleLayers | Action::ToggleChecks | Action::RunErc | Action::ViewBoard | Action::ViewSchematic => {}
         _ => return false,
     }
     true
+}
+
+fn set_edit_mode(s: &mut State, on: bool) {
+    editor(s).edit_mode = on;
+    rebuild(s);
+}
+
+/// `PL_EDITOR_FRAME::OnAppendDrawingSheet`: appends the file that the path field names.
+fn append_sheet(s: &mut State) {
+    let path = editor(s).append_path.text.trim().to_owned();
+    if path.is_empty() {
+        return;
+    }
+    if apply(s, vec![call("ds_sheet.append", json!({ "file": path }))], None) {
+        editor(s).append_path = TextEdit::new("");
+    }
 }
 
 fn save(s: &mut State) {
@@ -300,6 +327,13 @@ pub fn scene(s: &mut State, name: &str) {
             run(s, Action::DsPreviewSettings);
         }
         "options" => editor(s).tab = Tab::Options,
+        "keywords" => {
+            run(s, Action::DsEditMode);
+            run(s, Action::DsPreviewSettings);
+        }
+        "append" => {
+            run(s, Action::DsAppend);
+        }
         "all" => {
             run(s, Action::SelectAll);
         }

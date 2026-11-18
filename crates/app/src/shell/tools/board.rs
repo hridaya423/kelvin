@@ -141,15 +141,12 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     let t0 = std::time::Instant::now();
     let found_handles = scene.hit_test(at, reach);
     let t1 = std::time::Instant::now();
-    let mut td = 0.0;
-    for h in found_handles {
+    let td = 0.0;
+    for (h, distance) in found_handles {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(pcb, board, f)) {
             continue;
         }
-        let tq = std::time::Instant::now();
-        let distance = scene.distance(h, at);
-        td += tq.elapsed().as_secs_f64() * 1e3;
         if selects_alone(board, item) {
             add(&mut hits, item, distance, &[h]);
         }

@@ -56,6 +56,11 @@ pub(crate) fn tri_hit(tri: &GpuTri, at: V2) -> bool {
     !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
 }
 
+/// The box that holds both boxes.
+pub(crate) fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
+    (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
+}
+
 /// The box that the primitive covers.
 pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
     let grow = |a: [i32; 2], b: [i32; 2], r: i32| {
@@ -122,29 +127,33 @@ pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
 const MAX_CELLS_PER_SIDE: i64 = 512;
 const BIG_ITEM_CELLS: i64 = 256;
 
-/// A uniform grid over the boxes of a scene's handles, so that a point query tests only the handles whose boxes lie
-/// near it. Entries can be stale after a handle changes; the exact test of the primitives decides.
+/// One entry of the hit index: a handle and the number of one chunk of its primitives or triangles.
+pub(crate) type Entry = (u32, u32);
+
+/// A uniform grid over the boxes of the chunks of a scene's handles, so that a point query tests only the primitives
+/// that lie near it, also inside a large zone fill. Entries can be stale after a handle changes; the exact test of the
+/// primitives decides.
 pub(crate) struct HitIndex {
     origin: [i64; 2],
     cell: i64,
     dims: [i64; 2],
-    cells: Vec<Vec<u32>>,
-    big: Vec<u32>,
+    cells: Vec<Vec<Entry>>,
+    big: Vec<Entry>,
     built: usize,
     added: usize,
 }
 
 impl HitIndex {
-    pub(crate) fn build(boxes: Vec<(u32, (V2, V2))>) -> HitIndex {
-        let (lo, hi) = boxes.iter().map(|&(_, b)| b).reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))).unwrap_or((V2::ZERO, V2::ZERO));
+    pub(crate) fn build(boxes: Vec<(Entry, (V2, V2))>) -> HitIndex {
+        let (lo, hi) = boxes.iter().map(|&(_, b)| b).reduce(join).unwrap_or((V2::ZERO, V2::ZERO));
         let span = (i64::from(hi.x) - i64::from(lo.x)).max(i64::from(hi.y) - i64::from(lo.y)).max(1);
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
         let cell = (span / side).max(1) + 1;
         let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
         let cells = vec![Vec::new(); (dims[0] * dims[1]) as usize];
         let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells, big: Vec::new(), built: boxes.len(), added: 0 };
-        for (id, b) in boxes {
-            index.place(id, b);
+        for (entry, b) in boxes {
+            index.place(entry, b);
         }
         index
     }
@@ -156,27 +165,27 @@ impl HitIndex {
 
     /// Adds a box after the build; false once the added boxes outnumber the built ones, so that the caller builds the
     /// index again without the stale entries.
-    pub(crate) fn add(&mut self, id: u32, b: (V2, V2)) -> bool {
-        self.place(id, b);
+    pub(crate) fn add(&mut self, entry: Entry, b: (V2, V2)) -> bool {
+        self.place(entry, b);
         self.added += 1;
         self.added <= self.built.max(1024)
     }
 
-    fn place(&mut self, id: u32, (lo, hi): (V2, V2)) {
+    fn place(&mut self, entry: Entry, (lo, hi): (V2, V2)) {
         let (a, b) = self.range(lo, hi);
         if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
-            self.big.push(id);
+            self.big.push(entry);
             return;
         }
         for y in a[1]..=b[1] {
             for x in a[0]..=b[0] {
-                self.cells[(y * self.dims[0] + x) as usize].push(id);
+                self.cells[(y * self.dims[0] + x) as usize].push(entry);
             }
         }
     }
 
-    /// The handles whose boxes may meet `lo`..`hi`, each once.
-    pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<u32> {
+    /// The entries whose boxes may meet `lo`..`hi`, each once, in order.
+    pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
         let (a, b) = self.range(lo, hi);
         let mut out = self.big.clone();
         for y in a[1]..=b[1] {

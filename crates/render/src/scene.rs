@@ -5,7 +5,12 @@ use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
 
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
-use crate::hit::{self, HitIndex};
+use crate::hit::{self, HitIndex, join};
+
+/// The number of primitives, or of triangles, in one entry of the hit index.
+const CHUNK: usize = 32;
+/// The bit of a chunk number that names the handle's triangles instead of its primitives.
+const TRIS: u32 = 1 << 31;
 
 pub type Rgb = [f32; 3];
 
@@ -109,6 +114,7 @@ struct Slot {
     layer: u32,
     prims: Range<u32>,
     tris: Range<u32>,
+    bounds: Option<(V2, V2)>,
 }
 
 impl Scene {
@@ -170,7 +176,7 @@ impl Scene {
         let id = match self.free_slots.pop() {
             Some(id) => id,
             None => {
-                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0 });
+                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
                 let id = self.slots.len() as u32 - 1;
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
@@ -182,10 +188,10 @@ impl Scene {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
-        self.slots[id as usize] = Slot { layer: layer.0, prims, tris };
+        self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
         self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
-        self.index_handle(id);
+        self.place_box(id);
         Handle(id)
     }
 
@@ -206,23 +212,50 @@ impl Scene {
         let target = &mut self.layers[slot.layer as usize];
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
-        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris };
+        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
         self.place_image(slot.layer, handle.0, Some(shape));
-        self.index_handle(handle.0);
+        self.place_box(handle.0);
     }
 
-    /// Adds the handle's new box to the index; the index is dropped, to be built again, once its stale entries
-    /// outnumber the entries it was built with.
-    fn index_handle(&mut self, id: u32) {
+    /// Records the box of the handle's new primitives and adds their chunks to the index; the index is dropped, to be
+    /// built again, once its stale entries outnumber the entries it was built with.
+    fn place_box(&mut self, id: u32) {
+        let (prims, tris) = self.elements(id);
+        self.slots[id as usize].bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
         if self.index.get().is_none() {
             return;
         }
-        let Some(b) = self.bounds(Handle(id)) else { return };
+        let chunks = self.chunk_boxes(id);
         if let Some(index) = self.index.get_mut()
-            && !index.add(id, b)
+            && !chunks.into_iter().all(|(chunk, b)| index.add((id, chunk), b))
         {
             self.index.take();
         }
+    }
+
+    fn elements(&self, id: u32) -> (&[GpuPrim], &[GpuTri]) {
+        let slot = &self.slots[id as usize];
+        let layer = &self.layers[slot.layer as usize];
+        (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
+    }
+
+    /// Each chunk of the handle's primitives and of its triangles, with the box that it covers.
+    fn chunk_boxes(&self, id: u32) -> Vec<(u32, (V2, V2))> {
+        let (prims, tris) = self.elements(id);
+        let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
+        let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
+        prims.chain(tris).collect()
+    }
+
+    /// The primitives or the triangles of one chunk of the handle; none for a chunk that a change of the handle left
+    /// behind.
+    fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
+        let (prims, tris) = self.elements(id);
+        let part = |len: usize, k: u32| {
+            let start = (k as usize * CHUNK).min(len);
+            start..(start + CHUNK).min(len)
+        };
+        if chunk & TRIS == 0 { (&prims[part(prims.len(), chunk)], &[]) } else { (&[], &tris[part(tris.len(), chunk & !TRIS)]) }
     }
 
     pub fn remove(&mut self, handle: Handle) {
@@ -231,7 +264,7 @@ impl Scene {
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
         self.place_image(slot.layer, handle.0, None);
-        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
+        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.write_emphasis(handle.0, Emphasis::Normal);
         self.free_slots.push(handle.0);
     }
@@ -269,11 +302,11 @@ impl Scene {
             placed.max += by;
             layer.images_dirty = true;
         }
-        self.index_handle(handle.0);
+        self.place_box(handle.0);
     }
 
     fn index(&self) -> &HitIndex {
-        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).filter_map(|id| Some((id, self.bounds(Handle(id))?))).collect()))
+        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).flat_map(|id| self.chunk_boxes(id).into_iter().map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 
     /// Builds the hit index now, so that the first hit test after a load does not wait for it.
@@ -281,17 +314,29 @@ impl Scene {
         self.index();
     }
 
-    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it.
-    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<Handle> {
-        let (lo, hi) = (V2::new(at.x.saturating_sub(slop), at.y.saturating_sub(slop)), V2::new(at.x.saturating_add(slop), at.y.saturating_add(slop)));
+    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it, each with the distance
+    /// from `at` to the area that its primitives cover: 0 inside it.
+    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
+        let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
+        let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
-        let hit = |slot: &Slot| {
-            let layer = &self.layers[slot.layer as usize];
-            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
-            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
-            layer.style.visible && (prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at)))
-        };
-        self.index().query(lo, hi).into_iter().filter(|&id| hit(&self.slots[id as usize])).map(Handle).collect()
+        let mut found: Vec<(Handle, bool, f64)> = Vec::new();
+        for (id, chunk) in self.index().query(lo, hi) {
+            if !self.layers[self.slots[id as usize].layer as usize].style.visible {
+                continue;
+            }
+            let (prims, tris) = self.chunk(id, chunk);
+            let hit = prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at));
+            let distance = prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))).fold(f64::INFINITY, f64::min);
+            match found.last_mut() {
+                Some((handle, was, nearest)) if handle.0 == id => {
+                    *was |= hit;
+                    *nearest = nearest.min(distance);
+                }
+                _ => found.push((Handle(id), hit, distance)),
+            }
+        }
+        found.into_iter().filter(|&(_, hit, _)| hit).map(|(handle, _, distance)| (handle, distance)).collect()
     }
 
     /// The handles on visible layers whose boxes meet `lo`..`hi`.
@@ -300,28 +345,14 @@ impl Scene {
             let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
             visible && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
         };
-        self.index().query(lo, hi).into_iter().filter(|&id| meets(id)).map(Handle).collect()
-    }
-
-    /// The distance from `at` to the area that the handle's primitives cover: 0 inside it.
-    pub fn distance(&self, handle: Handle, at: V2) -> f64 {
-        let slot = &self.slots[handle.0 as usize];
-        let layer = &self.layers[slot.layer as usize];
-        let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
-        if tris.iter().any(|t| hit::tri_hit(t, at)) {
-            return 0.0;
-        }
-        let prims = layer.prims.items[slot.prims.start as usize..slot.prims.end as usize].iter().map(|p| hit::prim_distance(p, at));
-        prims.chain(tris.iter().map(|t| hit::tri_distance(t, at))).fold(f64::INFINITY, f64::min)
+        let mut ids: Vec<u32> = self.index().query(lo, hi).into_iter().map(|(id, _)| id).collect();
+        ids.dedup();
+        ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
     /// The box that the handle's primitives cover, or `None` for a handle without primitives.
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
-        let slot = &self.slots[handle.0 as usize];
-        let layer = &self.layers[slot.layer as usize];
-        let prims = layer.prims.items[slot.prims.start as usize..slot.prims.end as usize].iter().map(hit::prim_bounds);
-        let tris = layer.tris.items[slot.tris.start as usize..slot.tris.end as usize].iter().map(hit::tri_bounds);
-        prims.chain(tris).reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y))))
+        self.slots[handle.0 as usize].bounds
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {

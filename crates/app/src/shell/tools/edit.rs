@@ -42,7 +42,7 @@ pub struct Move {
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
     let moving: HashSet<Handle> = editor(s).moving(s).handles.into_iter().collect();
     let margin = (GRIP_MARGIN * per_point(s)).round() as i32;
-    s.canvases[editor(s).canvas()].scene.hit_test(world(s, point), margin).iter().any(|h| moving.contains(h))
+    s.canvases[editor(s).canvas()].scene.hit_test(world(s, point), margin).iter().any(|(h, _)| moving.contains(h))
 }
 
 /// Starts the move tool: `RequestSelection` takes the item under the pointer when nothing is selected, and drops what

@@ -134,9 +134,8 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     let grid = s.grid() as f64 / SheetEditor.nm_per_iu();
     let threshold = pixel_threshold.round().max((grid * std::f64::consts::SQRT_2 / 2.0).round());
     let mut hits: Vec<Hit> = Vec::new();
-    for h in scene.hit_test(at, threshold as i32) {
+    for (h, distance) in scene.hit_test(at, threshold as i32) {
         let Some(index) = sheets.item_of(h) else { continue };
-        let distance = scene.distance(h, at);
         match hits.iter_mut().find(|hit| hit.index == index) {
             Some(hit) => hit.distance = hit.distance.min(distance),
             None => hits.push(Hit { index, distance, bounds: (at, at) }),

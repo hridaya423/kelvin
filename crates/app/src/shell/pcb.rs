@@ -267,7 +267,7 @@ impl Pcb {
 
     /// What `of` gives for the smallest item, among those it gives a value for, whose primitives pass within `slop`.
     fn smallest_at<T>(&self, scene: &Scene, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
-        let mut items: Vec<ItemId> = scene.hit_test(at, slop).into_iter().filter_map(|h| self.builder.item_of(h)).collect();
+        let mut items: Vec<ItemId> = scene.hit_test(at, slop).into_iter().filter_map(|(h, _)| self.builder.item_of(h)).collect();
         items.sort();
         items.dedup();
         items

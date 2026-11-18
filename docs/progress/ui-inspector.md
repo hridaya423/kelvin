@@ -34,11 +34,26 @@ Shared files, appended only: `model.rs` (the `PropValue::Layer` variant, the `Pr
 | Layers with the layer colours | written: the board's enabled layers in `UIOrder`, copper only where `updateLists` says so, swatches from the shell palette |
 | Mixed writes to every item | written: one transaction with one `item.set` per item |
 | A refused value shows KiCad's message at the row | written: the front item's validator, `"%s: %s"`, limits in user units |
-| The last row scrolls into view | written: whole-row list height, `virtual_rows` in a scroll viewport; to check in a strip |
-| Gate test | written, not run |
-| Snapshots | not taken |
+| The last row scrolls into view | done: whole-row list height, `virtual_rows` in a scroll viewport; strip `last-row` ends on the via's last row, "Max Width Ratio", whole |
+| Gate test | passes: 20 properties of 9 item kinds give the same file bytes and the same modified documents through the inspector and through `item.set` (`gate.rs`, 56 s) |
+| Snapshots | taken, judged by eye; list below |
 
-Not built yet: compiling, the gate run, the snapshots, the strips, the bench.
+Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (see "For properties-2 and engine-core").
+
+## Slice 2: the panel rules, field tables, stack rows, keyboard, undo
+
+| Item | State |
+| --- | --- |
+| Hidden rows (`IsHiddenFromPropertiesManager`, `IsHiddenFromDesignEditors`) | done in slice 1 (`props::groups`) |
+| Available rows (`IsAvailableFor`, `AvailableWhen`) | done in slice 1: `properties::get` answers `NotAvailable` |
+| Read-only rows (`IsWriteableFor`, read-only for the whole selection when one item refuses) | done in slice 1 |
+| Order: groups of the first type, then the new groups of the other types; rows by display order | done in slice 1 |
+| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | to do |
+| Field rows: footprint, symbol and sheet fields in "Fields" | to do: read-only (see "For properties-2 and engine-core") |
+| Via stack rows (tenting, covering, plugging, capping, filling, backdrill, post-machining) | shown from the registrations; see `strip-last-row.png` |
+| Pad and pad stack rows | blocked: the engine cannot address a pad |
+| Keyboard travel: Tab, Shift+Tab, Enter, Escape restores | done in slice 1; `strip-tab-travel.png`, `strip-refused.png` |
+| One undo step per edit, one for a mixed edit | done for one item (`strip-edit-width.png`); a test for the mixed edit to do |
 
 ## Decisions
 
@@ -55,13 +70,38 @@ Not built yet: compiling, the gate run, the snapshots, the strips, the bench.
 
 - A length past the `int` range wraps, as KiCad's `long` (32 bits on Windows) and its `int` setter wrap it: "5000 mm" for a track width writes 705.032704 mm. KiCad gives the track width no validator, so it does the same.
 - `PCB_VIA` masks "Width", "Start X" and the other track rows, so a track and a via share only "Locked" and "Net".
+- KiCad takes the group and row order of a mixed selection from the first type of a `std::set<TYPE_ID>`, that is the smallest `typeid::hash_code`, which differs between compilers. Kelvin takes the type of the first selected item.
+- After Tab, the old and the new field show together for under 0.2 s. This is Rune's element cross-fade, not a second draft.
 
 ## For properties-2 and engine-core
 
-- `item.set` addresses top-level items only. Pads, footprint fields and symbol pins are not reachable, so the pad snapshot and the field tables wait for it (slice 2).
+- `item.set` addresses top-level items only: `Design::find_one` answers `InsideItem` for a pad, a footprint field or a symbol pin, and the `item` query refuses them too. `describe_selection` asks the `item` query, so a selected pad shows no inspector. The pad rows, the pad snapshots (idle and edit) and the editing of pad rows wait for an engine address of an item inside a footprint.
+- KiCad's panels add one property per field name at run time (`PCB_FOOTPRINT_FIELD_PROPERTY`, `SCH_SYMBOL_FIELD_PROPERTY`, `SCH_SHEET_FIELD_PROPERTY`): the getter reads the field's text, and the setter sets it or adds a user field with that name. `item.set` has no such property. Slice 2 therefore shows these rows read-only, with that reason. `field.set` does not stand in for them: it also changes the other units of an annotated symbol, stores `${REF:FIELD}` by identifier and refuses file paths, and the panel setter does none of these.
 - The engine's validators keep their limits in internal units; the inspector formats them in user units for the message.
 - A KiCad 5 project gives a footprint the time stamp of its symbol (`video`: footprint `00000000-0000-0000-0000-0000269c6109` and its symbol in `bus_pci.kicad_sch`). `Design::find_one` then answers `AmbiguousItem`, so the `item` query and `item.set` refuse the footprint, and `describe_selection` shows no inspector for it. The scenes and the gate test pick a footprint whose id no symbol shares. `item.set` needs a way to name the document.
 
 ## Snapshots
 
-None yet.
+All in `D:/kelvin/snaps/ui-inspector/`, on `video`, 1440×900 points. `snap.sh` and `strip.sh` in `D:/kelvin/ui-inspector/` write them; the scripts are in `D:/kelvin/ui-inspector/scripts/`.
+
+| File | Shows |
+| --- | --- |
+| `video-inspect-<kind>-1x.png` | The panel idle, for track, via, footprint, zone, dimension, text, symbol, label, sheet, and mixed (two tracks of different widths) |
+| `video-inspect-<kind>-edit-1x.png` | The same in edit: track and mixed "Width" field, via "Net" list, footprint "Keywords" (read-only, the reason as help), zone "Fill Mode" list, dimension "Units" list, text "Text" field, symbol "Value" field, label "Color" picker, sheet "Background Color" picker |
+| `video-inspect-error-1x.png` | Zone "Clearance" refused at -1: red border, "Clearance: Value must be greater than or equal to 0 mm" under the row |
+| `strip-edit-width.png` | Track width: the field, "0.2 + 0.1", Enter, the canvas and history update, Ctrl+Z restores with "Undone Edit Properties" |
+| `strip-refused.png` | Zone clearance -1: the message wraps in the panel and scrolls into view; Escape restores 0.4 mm and the focus ring returns to the row |
+| `strip-net-list.png` | Track net: the list opens on the current net, "gnd" filters to GND, Down and Enter set it |
+| `strip-tab-travel.png` | Tab moves Width → Start X → Start Y, Shift+Tab moves back, Escape restores. At the frame of a key press the old and the new field cross-fade for under 0.2 s |
+| `strip-last-row.png` | Via: eight wheel steps scroll the list to its last row, which shows whole |
+
+## Bench
+
+`scripts/bench.json` on `jetson-agx-thor-baseboard`, 1,100 frames at 120 fps, `--scale 0.5`, commit `3606b88`. The app is the same on the merged head `c47829e`: dev-next changes no file in `crates/app`. Other streams loaded the machine during both runs.
+
+| GPU | Frame CPU p50 / p95 | Layout nodes | Scene GPU p50 / p95 |
+| --- | --- | --- | --- |
+| RTX 4070 Ti (`WGPU_ADAPTER_NAME`) | 23.8 / 60.1 ms | 547 | 12.9 / 20.6 ms |
+| UHD 770 (the default, lowest power) | 47.2 / 200.3 ms | 547 | 50.8 / 83.7 ms |
+
+app-wire's run before its virtual checks list had 18,392 layout nodes and frame CPU p50 24.7 ms on the RTX 4070 Ti. The scene GPU time is render work of the `canvas` and `pcb-scene` streams.

@@ -217,7 +217,7 @@ fn board_cases(variants: &[String]) -> Vec<Case> {
         }
         let mut args: Vec<String> = ["pcb", "export", "svg", "--layers", "F.Fab,F.SilkS", "--mode-single"].into_iter().map(String::from).collect();
         args.extend(selected);
-        args.extend(["-o".to_string(), "{out}".to_string(), "{in}".to_string()]);
+        args.extend(["-o".to_string(), "{out}/board.svg".to_string(), "{in}".to_string()]);
         cases.push(Case { name: format!("{}/svg-fab", slug(variant)), args, output: Output::Dir("svg"), pending: Some("board-plot") });
     }
     cases

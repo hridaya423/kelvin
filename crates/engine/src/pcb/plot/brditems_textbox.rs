@@ -34,7 +34,7 @@ impl BrdItemsPlotter<'_> {
     pub(super) fn plot_textbox_text(&mut self, textbox: &TextBox, shown: &str) {
         let text = textbox_text(self.board, textbox);
         let knockout_box = textbox.knockout.then_some(textbox);
-        self.plot_shown_text(&text, knockout_box, shown, textbox.text.angle, false, textbox.layer, textbox.knockout, false);
+        self.plot_shown_text(&text, knockout_box, shown, textbox.text.angle, textbox.layer, textbox.knockout, false);
     }
 }
 
@@ -49,7 +49,7 @@ fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
 /// `PCB_TEXTBOX::TransformTextToPolySet` with no clearance and `ERROR_INSIDE`, for a text box or a table cell with its
 /// shown text.
 pub(super) fn textbox_text_to_poly_set(board: &Board, textbox: &TextBox, shown: &str, max_error: i32) -> ShapePolySet {
-    let text_shape = text_to_poly_set(&textbox_text(board, textbox), false, shown, textbox.text.angle, 0, max_error, ErrorLoc::Inside);
+    let text_shape = text_to_poly_set(&textbox_text(board, textbox), shown, textbox.text.angle, 0, max_error, ErrorLoc::Inside);
     if !textbox.knockout {
         return text_shape;
     }

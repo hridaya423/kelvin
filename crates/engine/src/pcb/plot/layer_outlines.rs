@@ -100,7 +100,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
         match item {
             Drawing::Text(text) if text.layer == layer => {
                 let shown = shown_text(board, Some(footprint), text, 0);
-                buffer.append_set(&text_to_poly_set(text, true, &shown, draw_rotation(&text.base, true), 0, error, error_loc));
+                buffer.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, true), 0, error, error_loc));
             }
             Drawing::Shape(shape) if shape.layer == layer => {
                 if shape.base.is_hatched_fill() {
@@ -124,7 +124,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
     for field in &footprint.fields {
         if field.text.layer == layer && field.text.base.visible {
             let shown = shown_text(board, Some(footprint), &field.text, 0);
-            buffer.append_set(&text_to_poly_set(&field.text, true, &shown, draw_rotation(&field.text.base, true), 0, error, error_loc));
+            buffer.append_set(&text_to_poly_set(&field.text, &shown, draw_rotation(&field.text.base, true), 0, error, error_loc));
         }
     }
 }
@@ -133,7 +133,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
 fn dimension_to_poly_set(ctx: &PlotBoard, dim: &Dimension, buffer: &mut ShapePolySet, error: i32, error_loc: ErrorLoc) {
     dimension_to_polygon(ctx.board, None, dim, buffer, 0, error, error_loc);
     let shown = shown_text(ctx.board, None, &dim.text, 0);
-    buffer.append_set(&text_to_poly_set(&dim.text, false, &shown, draw_rotation(&dim.text.base, false), 0, error, error_loc));
+    buffer.append_set(&text_to_poly_set(&dim.text, &shown, draw_rotation(&dim.text.base, false), 0, error, error_loc));
 }
 
 /// `BOARD::ConvertBrdLayerToPolygonalContours`.
@@ -171,7 +171,7 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(outlines, 0, max_error, ErrorLoc::Inside, false),
             Drawing::Text(text) => {
                 let shown = shown_text(board, None, text, 0);
-                outlines.append_set(&text_to_poly_set(text, false, &shown, draw_rotation(&text.base, false), 0, max_error, ErrorLoc::Inside));
+                outlines.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, false), 0, max_error, ErrorLoc::Inside));
             }
             Drawing::Dimension(dim) => dimension_to_poly_set(ctx, dim, outlines, max_error, ErrorLoc::Inside),
             Drawing::TextBox(textbox) => {

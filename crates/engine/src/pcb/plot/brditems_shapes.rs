@@ -37,7 +37,7 @@ impl BrdItemsPlotter<'_> {
     pub fn plot_board_graphic_item(&mut self, item: &Drawing) {
         match item {
             Drawing::Shape(shape) => self.plot_shape(shape, None),
-            Drawing::Text(text) => self.plot_text(text, false, None, text.layer, text.knockout, false),
+            Drawing::Text(text) => self.plot_text(text, None, text.layer, text.knockout, false),
             Drawing::Dimension(dim) => {
                 self.out.p().set_text_mode(PlotTextMode::Stroke);
                 self.plot_dimension(dim, None);
@@ -59,7 +59,7 @@ impl BrdItemsPlotter<'_> {
         }
         let color = self.opts.colors.get_color(layer.0);
         self.out.p().set_color(&if color != crate::settings::color4d::Color4d::WHITE { color } else { super::brditems::light_gray() });
-        self.plot_text(&dim.text, false, footprint, layer, false, false);
+        self.plot_text(&dim.text, footprint, layer, false, false);
         let mut temp_item = Shape::new(ShapeType::Segment);
         temp_item.base.stroke = Stroke::new(dim.line_thickness, LineStyle::Solid);
         temp_item.set_layer(layer);

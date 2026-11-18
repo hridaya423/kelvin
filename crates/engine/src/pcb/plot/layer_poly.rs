@@ -73,9 +73,9 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
         let shown = shown_text(board, Some(footprint), text, 0);
         let rotation = draw_rotation(&text.base, true);
         if inflate != 0 {
-            exact_polys.append_set(&text_to_poly_set(text, true, &shown, rotation, 0, max_error, ErrorLoc::Outside));
+            exact_polys.append_set(&text_to_poly_set(text, &shown, rotation, 0, max_error, ErrorLoc::Outside));
         }
-        result.append_set(&text_to_poly_set(text, true, &shown, rotation, inflate, max_error, ErrorLoc::Outside));
+        result.append_set(&text_to_poly_set(text, &shown, rotation, inflate, max_error, ErrorLoc::Outside));
     };
     {
         let _disabler = DisableArcRadiusCorrection::new();
@@ -138,9 +138,9 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
                     let shown = shown_text(board, None, text, 0);
                     let rotation = draw_rotation(&text.base, false);
                     if inflate != 0 {
-                        exact_polys.append_set(&text_to_poly_set(text, false, &shown, rotation, 0, max_error, ErrorLoc::Outside));
+                        exact_polys.append_set(&text_to_poly_set(text, &shown, rotation, 0, max_error, ErrorLoc::Outside));
                     }
-                    result.append_set(&text_to_poly_set(text, false, &shown, rotation, inflate, max_error, ErrorLoc::Outside));
+                    result.append_set(&text_to_poly_set(text, &shown, rotation, inflate, max_error, ErrorLoc::Outside));
                 }
                 _ => {
                     if inflate != 0 {

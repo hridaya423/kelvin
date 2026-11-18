@@ -103,19 +103,19 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1: board-plot done (gate 3,522 equal and 8 different, then vme-wren fixed; fab-compare 748 of 752 layer pairs;
-`--check-zones` 6 of 6 files on pic_programmer). ODB++ `--check-zones`, knockout text boxes and barcodes (`d78c1418`).
-cli-jobs: the board plot jobs are in the gate (`39a98778`), not run yet. fab-export gates running on the build of
-`d78c1418` (`D:/kelvin/fab-export/compare-o2-*.log`).
+Round 1: board-plot and fab-export slices reported (`70aa5037`). Next scope: barcode.
 
 ## Next three steps
 
-1. Record the fab-export gate numbers in `docs/progress/fab-export.md`; fix what the lane can.
-2. `git merge dev-next`, the tests, the board-plot and fab-export slice reports.
-3. barcode: build the release `pcb_snap` example, `pcb-scene-compare api_kitchen_sink` and `issue24525`, judge the
-   snapshots; then cli-jobs `cli-jobs-compare` on the board plot jobs.
+1. barcode: `pcb-roundtrip` and `render-cache-compare` on the build of `d78c1418`; `cargo test --release -p kelvin-render`
+   (builds the release `pcb_snap` example); `pcb-scene-compare api_kitchen_sink` and `issue24525`; judge the snapshots.
+2. cli-jobs: `cli-jobs-compare` on the board plot jobs (`39a98778`) and on the jobs with no oracle yet.
+3. font-hinting: report `render-cache-compare`; plot-2 remainders (tree order on 8 qa roots, legacy SPICE fields).
 
 ## Last report
 
-plot-2 slice, 2026-11-18: head `bf000b86`, 1,209 tests passed on `8eb26653`, `dev-next` `ad61fa49` merged. Gates in
-`docs/progress/plot.md` ("Gates after the `dev-next` merge").
+board-plot and fab-export slices, 2026-11-18: head `70aa5037` (tested), `dev-next` `ad61fa49` already merged.
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,209 passed, 0 failed. Gates:
+`docs/progress/board-plot.md` and `docs/progress/fab-export.md`, sections "Output lane, round 1".
+
+Earlier: plot-2 slice, head `bf000b86`, 1,209 tests passed on `8eb26653`.

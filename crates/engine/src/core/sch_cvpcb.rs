@@ -132,12 +132,10 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
 }
 
 fn footprint_list(design: &Design) -> FootprintList {
-    FootprintList::read(&enabled_footprint_libraries(design))
-}
-
-fn enabled_footprint_libraries(design: &Design) -> Vec<(String, String, PathBuf)> {
-    let rows = design.library_manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
-    rows.map(|row| (row.nickname.clone(), row.library_type.clone(), row.path.clone())).collect()
+    let manager = &design.library_manager;
+    let rows = manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
+    let libraries: Vec<_> = rows.map(|row| manager.footprint_library(&row.nickname).map_err(|error| error.to_string())).collect();
+    FootprintList::read(&libraries)
 }
 
 fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignments, CommandError> {

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/symbol_editor_control.cpp (AddSymbol, CutCopyDelete, DuplicateSymbol,
-// RenameSymbol, FlattenSymbol) and eeschema/tools/sch_inspection_tool.cpp (CheckSymbol) with eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary,
-// CopySymbolToClipboard, DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with
-// SYMBOL_LIBRARY_MANAGER::addLibrary.
+// RenameSymbol, FlattenSymbol) and eeschema/tools/sch_inspection_tool.cpp (CheckSymbol) with
+// eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary, CopySymbolToClipboard,
+// DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with SYMBOL_LIBRARY_MANAGER::addLibrary.
 
 mod draw;
 mod edit;

@@ -264,12 +264,23 @@ mod library_tests {
 
     #[test]
     fn a_footprint_filter_chooses_among_equivalent_footprints() {
-        let dir = std::env::temp_dir().join("kelvin-cvpcb-test").join("L.pretty");
+        let dir = std::env::temp_dir().join(format!("kelvin-cvpcb-test-{}", std::process::id())).join("L.pretty");
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["C_0603", "CP_Radial"] {
-            std::fs::write(dir.join(format!("{name}.kicad_mod")), "").unwrap();
+            let text = format!("(footprint \"{name}\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\"))\n");
+            std::fs::write(dir.join(format!("{name}.kicad_mod")), text).unwrap();
         }
-        let libraries = [("L".to_string(), "KiCad".to_string(), dir)];
+        let row = crate::library::tables::LibraryRow {
+            nickname: "L".to_string(),
+            library_type: "KiCad".to_string(),
+            uri: dir.to_string_lossy().into_owned(),
+            path: dir,
+            options: String::new(),
+            description: String::new(),
+            disabled: false,
+            hidden: false,
+        };
+        let libraries = [crate::library::footprint::FootprintLibrary::load(&row).map(std::sync::Arc::new).map_err(|error| error.to_string())];
         let component = |reference: &str, filters: &[&str], id: &str| Component {
             reference: reference.to_string(),
             value: "1u".to_string(),

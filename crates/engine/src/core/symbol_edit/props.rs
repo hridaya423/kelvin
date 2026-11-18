@@ -318,14 +318,15 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let symbol = &mut edit.symbol;
     let name = args.text("field");
     let inherited = flat.fields.iter().find(|field| field.display_name() == name).cloned();
-    let owned_before = field_index(symbol, name).is_some();
-    let index = match field_index(symbol, name) {
+    let existing = field_index(symbol, name);
+    let owned_before = existing.is_some();
+    let index = match existing {
         Some(index) => index,
         None => {
             let field = match inherited.clone().filter(|_| symbol.is_derived) {
                 Some(field) => field,
                 None => {
-                    let mut field = Field::new(FieldId::User, name, crate::sch::field::next_field_ordinal(&symbol.fields));
+                    let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
                     field.text.size = V2::new(mils_to_iu(50.0), mils_to_iu(50.0));
                     field.text.visible = false;
                     field

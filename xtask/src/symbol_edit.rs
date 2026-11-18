@@ -146,13 +146,16 @@ fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {
     Ok(pro)
 }
 
-/// KiCad's writer on Kelvin's file: `kicad-cli sym upgrade --force` re-saves it.
+/// KiCad's writer on Kelvin's file: `kicad-cli sym upgrade --force` re-saves it, with Windows line ends, which the
+/// comparison drops as the other upgrade gates do.
 fn kicad_resave(file: &Path, out: &Path) -> Result<String, String> {
     let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
     let mut command = Command::new(cli);
     command.args(["sym", "upgrade", "--force", "-o"]).arg(out).arg(file);
     match run_captured(&mut command, &out.with_extension("log"), Duration::from_secs(300)) {
-        Some((true, _)) => fs::read_to_string(out).map_err(|error| format!("{}: {error}", out.display())),
+        Some((true, _)) => fs::read_to_string(out).map(|text| text.replace("
+", "
+")).map_err(|error| format!("{}: {error}", out.display())),
         Some((false, log)) => Err(format!("kicad-cli failed: {}", log.trim())),
         None => Err("kicad-cli did not finish in 300 s".to_string()),
     }

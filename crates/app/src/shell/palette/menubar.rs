@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp and eeschema/menubar.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
 
 use kelvin_engine::action::find_action;
+use kelvin_render::pcb::HighContrastMode;
 
+use super::super::keymap::Action;
 use super::super::{State, View};
 use super::menu::target_of;
 use super::{Group, Hit, Target, disabled, fuzzy};
@@ -506,6 +508,56 @@ pub const SCHEMATIC: &[Menu] = &[
     HELP,
 ];
 
+/// The items that the menu bars add with `ACTION_MENU::CHECK`.
+const CHECKS: &[&str] = &[
+    "common.Control.showProperties",
+    "common.Interactive.search",
+    "pcbnew.Control.showLayersManager",
+    "pcbnew.Control.showNetInspector",
+    "pcbnew.PcbDesignBlockControl.showDesignBlockPanel",
+    "pcbnew.Control.zoneDisplayEnable",
+    "pcbnew.Control.zoneDisplayOutlines",
+    "pcbnew.Control.zoneDisplayDisable",
+    "pcbnew.Control.zoneDisplayTesselation",
+    "pcbnew.Control.padDisplayMode",
+    "pcbnew.Control.viaDisplayMode",
+    "pcbnew.Control.trackDisplayMode",
+    "pcbnew.Control.graphicOutlines",
+    "pcbnew.Control.textOutlines",
+    "common.Control.highContrastMode",
+    "pcbnew.Control.flipBoard",
+    "eeschema.EditorControl.setExcludeFromSimulation",
+    "eeschema.EditorControl.setExcludeFromBOM",
+    "eeschema.EditorControl.setExcludeFromBoard",
+    "eeschema.EditorControl.setExcludeFromPosFiles",
+    "eeschema.EditorControl.setDNP",
+    "eeschema.EditorTool.showHierarchy",
+    "eeschema.EditorControl.showNetNavigator",
+    "eeschema.RemoteSymbols.showPanel",
+    "eeschema.EditorControl.showHiddenPins",
+    "eeschema.EditorControl.showHiddenFields",
+    "eeschema.EditorControl.showDirectiveLabels",
+    "eeschema.EditorControl.showERCErrors",
+    "eeschema.EditorControl.showERCWarnings",
+    "eeschema.EditorControl.showERCExclusions",
+    "eeschema.EditorControl.markSimExclusions",
+    "eeschema.EditorControl.showOperatingPointVoltages",
+    "eeschema.EditorControl.showOperatingPointCurrents",
+    "eeschema.EditorControl.togglePinAltIcons",
+];
+
+/// The check mark of a handled `CHECK` item, from the condition that the frame registers for it.
+fn checked(s: &State, action: Action) -> Option<bool> {
+    match action {
+        Action::ToggleInspector => Some(s.ui.inspector_open),
+        Action::ToggleLayers => Some(s.ui.layers_open),
+        Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
+        Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
+        Action::FlipBoard => Some(s.appearance.flipped),
+        _ => None,
+    }
+}
+
 pub fn bar(s: &State) -> &'static [Menu] {
     if s.ui.view == View::Schematic { SCHEMATIC } else { BOARD }
 }
@@ -531,7 +583,12 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
-        let meta = if matches!(target, Target::Menu(_)) { String::new() } else { disabled.unwrap_or_default().to_owned() };
+        let meta = match (&target, disabled) {
+            (Target::Menu(_), _) => String::new(),
+            (_, Some(reason)) => reason.to_owned(),
+            (Target::Command(action), None) if CHECKS.contains(&name) => checked(s, *action).map_or_else(String::new, |on| if on { "On" } else { "Off" }.to_owned()),
+            (_, None) => String::new(),
+        };
         hits.push(Hit { target, label, matched, meta, score, disabled });
     }
 }
@@ -562,6 +619,16 @@ mod tests {
                 Sep | Close | Language => {}
             }
         }
+    }
+
+    #[test]
+    fn every_check_item_is_on_a_menu_bar() {
+        let mut all = Vec::new();
+        for bar in [BOARD, SCHEMATIC] {
+            bar.iter().for_each(|menu| names(menu.1, &mut all));
+        }
+        let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

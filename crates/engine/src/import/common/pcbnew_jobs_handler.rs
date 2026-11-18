@@ -16,7 +16,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, eagle, easyeda, kicad_legacy, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, kicad_legacy, pcad};
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
@@ -46,6 +46,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Altium Designer",
         can_read_board: altium::designer::can_read_board,
         load_board: altium::designer::load_board_for_job,
+    },
+    ImportPlugin {
+        format: ImportFormat::Cadstar,
+        name: cadstar::pcb_io::FORMAT_NAME,
+        can_read_board: cadstar::pcb_io::can_read_board,
+        load_board: cadstar::pcb_io::load_board,
     },
     ImportPlugin {
         format: ImportFormat::Eagle,

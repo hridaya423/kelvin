@@ -10,10 +10,11 @@
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
 //! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF. A `wxLog` message
 //! starts with the time of the run, which the comparison masks.
-//! Group members are uuids, so only their count is compared. A render cache is compared by its text and angle: its
-//! glyph points come from the font engine, which the `font-hinting` stream compares.
-//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`); one that `kicad-cli` reaches only by
-//! detection runs with `--format auto`.
+//! A random (version 4) uuid inside a string is masked; a uuid that an importer derives from its source is compared.
+//! Group members are sorted. Render caches come from two font rasterisers: the comparison keeps their text, angle
+//! and polygon sizes, and their points must agree within `RENDER_CACHE_TOLERANCE` millimetres.
+//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`) or by its `--format` value; one that
+//! `kicad-cli` reaches only by detection runs with `--format auto`.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -22,8 +23,9 @@ use std::time::Duration;
 use std::{env, fs};
 
 use kelvin_engine::import::common::eeschema_jobs_handler::SYMBOL_LIBRARY_PLUGINS;
-use kelvin_engine::import::common::pcbnew_jobs_handler::{LIBRARY_PLUGINS, PLUGINS};
-use kelvin_engine::sexpr::{self, Node};
+use kelvin_engine::import::common::pcbnew_jobs_handler::{ImportPlugin, LIBRARY_PLUGINS, PLUGINS};
+use kelvin_engine::jobs::ImportFormat;
+use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
@@ -34,6 +36,7 @@ const SYMBOL_LIBRARY: &str = "lib.kicad_sym";
 const RULES_FILE: &str = "rules.kicad_dru";
 const INPUT_TOKEN: &str = "<input>";
 const OUTPUT_TOKEN: &str = "<output>";
+const RENDER_CACHE_TOLERANCE: f64 = 0.025;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -47,7 +50,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
         eprintln!("usage: cargo xtask import-compare <format> [filter]");
         return ExitCode::FAILURE;
     };
-    let Some(plugin) = PLUGINS.iter().find(|p| slug(p.name) == slug(format)) else {
+    let named = |p: &&ImportPlugin| {
+        slug(p.name) == slug(format) || (p.format != ImportFormat::Auto && p.format.json_value().as_str() == Some(*format))
+    };
+    let Some(plugin) = PLUGINS.iter().find(named) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
@@ -270,6 +276,7 @@ fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<S
                 found.push("report.json differs".to_string());
             }
             let (theirs, mine) = (read_text(&oracle.join(BOARD)), read_text(&ours.join(BOARD)));
+            found.extend(render_cache_differences(&theirs, &mine));
             compare_canonical("board", &canonical_children(&theirs), &canonical_children(&mine), diff_dir, &mut found);
         }
         Kind::Library => {
@@ -370,15 +377,16 @@ fn canonical_children(text: &str) -> Vec<String> {
 fn canonical(node: &Node) -> String {
     match node {
         Node::Atom(atom) if atom.quoted => format!("\"{}\"", mask_uuid4(atom.raw)),
-        Node::Atom(atom) => atom.raw.to_string(),
+        Node::Atom(atom) => mask_uuid4(atom.raw),
         Node::List(list) if matches!(list.name(), "uuid" | "tstamp") => format!("({} *)", list.name()),
-        Node::List(list) if list.name() == "members" => format!("(members{})", " *".repeat(list.args().len())),
         Node::List(list) if list.name() == "render_cache" => {
-            format!("(render_cache {})", list.args().iter().take(2).map(canonical).collect::<Vec<_>>().join(" "))
+            let (head, polygons) = render_cache(list);
+            let sizes: Vec<usize> = polygons.iter().map(Vec::len).collect();
+            format!("(render_cache {head} {sizes:?})")
         }
         Node::List(list) => {
             let mut items: Vec<String> = list.args().iter().map(canonical).collect();
-            if matches!(list.name(), "footprint" | "members") {
+            if matches!(list.name(), "footprint" | "group" | "members") {
                 items.sort();
             }
             format!("({} {})", list.name(), items.join(" "))
@@ -408,4 +416,56 @@ fn mask_uuid4(text: &str) -> String {
         }
     }
     out
+}
+
+type RenderCache = (String, Vec<Vec<(f64, f64)>>);
+
+fn render_cache(list: &List) -> RenderCache {
+    let head: Vec<String> = list.args().iter().take(2).map(canonical).collect();
+    let mut polygons = Vec::new();
+    for polygon in list.children().filter(|c| c.name() == "polygon") {
+        let mut points = Vec::new();
+        for xy in polygon.children().filter(|c| c.name() == "pts").flat_map(List::children) {
+            if let (Some(x), Some(y)) = (xy.atom(0).and_then(|a| a.f64()), xy.atom(1).and_then(|a| a.f64())) {
+                points.push((x, y));
+            }
+        }
+        polygons.push(points);
+    }
+    (head.join(" "), polygons)
+}
+
+fn collect_render_caches(list: &List, caches: &mut Vec<RenderCache>) {
+    for child in list.children() {
+        if child.name() == "render_cache" {
+            caches.push(render_cache(child));
+        } else {
+            collect_render_caches(child, caches);
+        }
+    }
+}
+
+/// The render caches of both boards, paired in the order of their text, angle and first point, must agree within
+/// `RENDER_CACHE_TOLERANCE`. The board comparison has already checked their text and polygon sizes.
+fn render_cache_differences(theirs: &str, mine: &str) -> Vec<String> {
+    let caches = |text: &str| {
+        let mut caches = Vec::new();
+        if let Ok(root) = sexpr::parse(text) {
+            collect_render_caches(&root, &mut caches);
+        }
+        let first = |c: &RenderCache| c.1.first().and_then(|p| p.first()).map_or((0, 0), |p| ((p.0 * 10.0).round() as i64, (p.1 * 10.0).round() as i64));
+        caches.sort_by(|a, b| a.0.cmp(&b.0).then(first(a).cmp(&first(b))));
+        caches
+    };
+    let (theirs, mine) = (caches(theirs), caches(mine));
+    let mut largest = 0.0f64;
+    for (a, b) in theirs.iter().zip(&mine) {
+        for (p, q) in a.1.iter().flatten().zip(b.1.iter().flatten()) {
+            largest = largest.max((p.0 - q.0).abs()).max((p.1 - q.1).abs());
+        }
+    }
+    if largest > RENDER_CACHE_TOLERANCE {
+        return vec![format!("render caches: a point differs by {largest:.4} mm, more than {RENDER_CACHE_TOLERANCE} mm")];
+    }
+    Vec::new()
 }

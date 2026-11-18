@@ -16,6 +16,7 @@ mod drawing_sheet;
 mod erc;
 mod import_misc;
 mod import_compare;
+mod import_qa_cadstar;
 mod legacy_lib;
 mod project;
 mod fab;
@@ -86,6 +87,7 @@ fn main() -> ExitCode {
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["import-qa-cadstar"] => import_qa_cadstar::run(),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),

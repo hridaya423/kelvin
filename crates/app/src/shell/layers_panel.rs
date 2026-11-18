@@ -1,3 +1,7 @@
+pub mod appearance;
+mod objects;
+
+use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
@@ -6,9 +10,14 @@ use super::keymap::Action;
 use super::model::{LayerId, LayerRow};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
+use appearance::Tab;
+use objects::{OBJECT_SETTINGS, SPACER_H, object_row};
+
+pub use appearance::{Appearance, save_local};
 
 pub const WIDTH: f32 = 240.0;
 const SECTION_W: f32 = 22.0;
+const CHOICE_W: f32 = WIDTH - 8.0 - 16.0;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
     let e = el().size(10.0, 10.0).radius(3.0);
@@ -86,46 +95,129 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .child(eye)
 }
 
-fn disclosure(s: &State, open: bool) -> El {
+fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
     let c = &s.theme.c;
-    let count = s.doc.layers.len() - s.doc.stackup;
-    row().key("technical")
+    row().key(key.to_owned())
         .h(space::ROW_H)
         .pl(8.0)
         .pr(8.0)
         .gap(8.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut State| s.ui.technical_open = !s.ui.technical_open)
-        .child(text("Technical").font(ty::LABEL).color(c.ink_muted))
-        .child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted.alpha(0.7)))
+        .on_press(toggle)
+        .child(text(title.to_owned()).font(ty::LABEL).color(c.ink_muted))
+        .children(count.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted.alpha(0.7))))
         .child(spacer())
         .child(icon(&glyphs::CHEVRON_DOWN, 16.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST))
 }
 
+/// Three choices in one track, with one mark that glides to the chosen one.
+fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chosen: usize, pick: fn(&mut State, usize)) -> El {
+    let c = &s.theme.c;
+    let cell = CHOICE_W / labels.len() as f32;
+    let mark = el().key(format!("{key}-mark")).pin(Some(chosen as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::FAST);
+    let cells = labels.into_iter().enumerate().map(|(i, (label, tip))| {
+        el().key(format!("{key}-{i}"))
+            .w(cell)
+            .h_full()
+            .center()
+            .cursor(Cursor::Pointer)
+            .help(tip)
+            .on_press(move |s: &mut State| pick(s, i))
+            .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, i == chosen, if i == chosen { c.ink } else { c.ink_muted }))
+    });
+    row().key(key.to_owned()).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
+}
+
+fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {
+    let c = &s.theme.c;
+    let mark = el().size(14.0, 14.0)
+        .center()
+        .radius(4.0)
+        .border(1.0, if on { c.ink } else { c.ink_muted })
+        .fill(if on { c.ink } else { Color::TRANSPARENT })
+        .motion(motion::FAST)
+        .child(icon(&glyphs::CHECK_SMALL, 12.0).color(c.panel).opacity(if on { 1.0 } else { 0.0 }).opacity_motion(motion::flip(on)));
+    row().key(key.to_owned())
+        .h(space::ROW_H)
+        .px(8.0)
+        .gap(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .on_press(press)
+        .child(mark)
+        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
+        .child(spacer())
+        .child(caps(c, &keys))
+}
+
+/// `Layer Display Options`: how inactive layers draw, flip board view, and the layer colours.
+fn display_options(s: &State) -> Vec<El> {
+    let c = &s.theme.c;
+    let chosen = match s.appearance.high_contrast {
+        HighContrastMode::Normal => 0,
+        HighContrastMode::Dimmed => 1,
+        HighContrastMode::Hidden => 2,
+    };
+    let modes = [
+        ("Normal", "Inactive layers will be shown in full color"),
+        ("Dim", "Inactive layers will be dimmed"),
+        ("Hide", "Inactive layers will be hidden"),
+    ];
+    let label = row().key("inactive-label").h(space::ROW_H).px(8.0).items_center().gap(8.0)
+        .child(text("Inactive layers").font(ty::LABEL).color(c.ink_muted))
+        .child(spacer())
+        .child(caps(c, &s.keymap.caps(Action::HighContrastCycle)));
+    let palette = row().key("layer-colors")
+        .h(space::ROW_H)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .help("Cycle layer colours")
+        .help_keys(s.keymap.caps(Action::CycleLayerColors))
+        .on_press(|s: &mut State| s.run(Action::CycleLayerColors))
+        .child(text("Layer colours").font(ty::LABEL).color(c.ink))
+        .child(spacer())
+        .child(text(s.ui.layer_colors.name()).font(ty::LABEL).color(c.ink_muted));
+    vec![
+        label,
+        row().px(8.0).pb(4.0).child(choice(s, "inactive", modes, chosen, |s, i| {
+            s.appearance.high_contrast = appearance::mode_from_index(i as i64);
+            s.show_appearance();
+        })),
+        check_row(s, "flip-board", "Flip board view", s.appearance.flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
+        palette,
+    ]
+}
+
+fn tab(s: &State, which: Tab, label: &str) -> El {
+    let c = &s.theme.c;
+    let on = s.appearance.tab == which;
+    el().key(format!("tab-{label}"))
+        .h(space::ROW_H)
+        .px(8.0)
+        .center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .on_press(move |s: &mut State| s.appearance.tab = which)
+        .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
+}
+
 fn header(s: &State) -> El {
     let c = &s.theme.c;
-    let palette = s.ui.layer_colors;
     row().h(space::CONTROL)
-        .pl(12.0)
+        .pl(4.0)
         .pr(4.0)
         .items_center()
-        .gap(6.0)
-        .child(text("Layers").font(ty::LABEL_STRONG).color(c.ink))
+        .gap(2.0)
+        .child(tab(s, Tab::Layers, "Layers"))
+        .child(tab(s, Tab::Objects, "Objects"))
         .child(spacer())
-        .child(
-            row().key("layer-colors")
-                .h(space::ROW_H)
-                .px(8.0)
-                .items_center()
-                .radius(radius::ROW)
-                .cursor(Cursor::Pointer)
-                .hover(c.hover)
-                .help("Cycle layer colours")
-                .help_keys(s.keymap.caps(Action::CycleLayerColors))
-                .on_press(|s: &mut State| s.run(Action::CycleLayerColors))
-                .child(text(palette.name()).font(ty::LABEL).color(c.ink_muted)),
-        )
         .child(
             icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
                 .help("Hide Layers")
@@ -134,20 +226,50 @@ fn header(s: &State) -> El {
         )
 }
 
-pub fn view(s: &State, room: f32) -> El {
+fn layer_rows(s: &State, hover: Option<usize>) -> El {
     let c = &s.theme.c;
-    let hover = hovered(s, List::Layers);
     let stackup = s.doc.stackup;
     let mut rows: Vec<El> = s.doc.layers[..stackup].iter().enumerate().map(|(i, l)| layer_row(s, l, i, hover == Some(i))).collect();
     if stackup < s.doc.layers.len() {
-        rows.push(disclosure(s, s.ui.technical_open));
+        let count = s.doc.layers.len() - stackup;
+        rows.push(disclosure(s, "technical", "Technical", Some(count), s.ui.technical_open, |s| s.ui.technical_open = !s.ui.technical_open));
     }
     if s.ui.technical_open {
         rows.extend(s.doc.layers[stackup..].iter().enumerate().map(|(i, l)| layer_row(s, l, stackup + i, hover == Some(stackup + 1 + i))));
     }
+    let count = rows.len();
+    let options = disclosure(s, "display-options", "Layer Display Options", None, s.appearance.options_open, |s| {
+        s.appearance.options_open = !s.appearance.options_open
+    });
+    col().child(glide(List::Layers, hover, space::ROW_H, count, rows, c))
+        .child(options)
+        .children(s.appearance.options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))))
+}
+
+fn object_rows(s: &State) -> El {
+    col().children(OBJECT_SETTINGS.iter().map(|o| match o {
+        Some(o) => object_row(s, o),
+        None => el().h(SPACER_H),
+    }))
+}
+
+pub fn view(s: &State, room: f32) -> El {
+    let c = &s.theme.c;
+    let hover = hovered(s, List::Layers);
+    let (body, rows_h) = match s.appearance.tab {
+        Tab::Layers => {
+            let shown = s.doc.stackup + usize::from(s.doc.stackup < s.doc.layers.len()) + if s.ui.technical_open { s.doc.layers.len() - s.doc.stackup } else { 0 };
+            let options = if s.appearance.options_open { 4.0 * space::ROW_H + 4.0 } else { 0.0 };
+            (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H + options)
+        }
+        Tab::Objects => {
+            let spacers = OBJECT_SETTINGS.iter().filter(|o| o.is_none()).count();
+            (object_rows(s), (OBJECT_SETTINGS.len() - spacers) as f32 * space::ROW_H + spacers as f32 * SPACER_H)
+        }
+    };
     let room = room - space::CONTROL;
-    let tall = rows.len() as f32 * space::ROW_H + 4.0 > room;
-    let list = col().px(4.0).pb(4.0).child(glide(List::Layers, hover, space::ROW_H, rows.len(), rows, c));
+    let tall = rows_h + 4.0 > room;
+    let list = col().key(if s.appearance.tab == Tab::Layers { "layers-list" } else { "objects-list" }).px(4.0).pb(4.0).child(body);
     let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("layers")
@@ -180,3 +302,43 @@ pub fn collapsed(s: &State) -> El {
         )
 }
 
+impl State {
+    /// Shows the panel's appearance options on the board.
+    pub fn show_appearance(&mut self) {
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let a = &self.appearance;
+        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast);
+    }
+
+    /// `PCB_CONTROL::HighContrastMode`: normal and dimmed.
+    pub fn toggle_high_contrast(&mut self) {
+        let normal = self.appearance.high_contrast == HighContrastMode::Normal;
+        self.appearance.high_contrast = if normal { HighContrastMode::Dimmed } else { HighContrastMode::Normal };
+        self.show_appearance();
+    }
+
+    /// `PCB_CONTROL::HighContrastModeCycle`, with the hotkey feedback as a toast.
+    pub fn cycle_high_contrast(&mut self) {
+        self.appearance.high_contrast = match self.appearance.high_contrast {
+            HighContrastMode::Normal => HighContrastMode::Dimmed,
+            HighContrastMode::Dimmed => HighContrastMode::Hidden,
+            HighContrastMode::Hidden => HighContrastMode::Normal,
+        };
+        self.show_appearance();
+        let name = match self.appearance.high_contrast {
+            HighContrastMode::Normal => "Normal",
+            HighContrastMode::Dimmed => "Dimmed",
+            HighContrastMode::Hidden => "Hidden",
+        };
+        self.toast("Inactive layers", name, false);
+    }
+
+    /// `PCB_CONTROL::FlipPcbView`. The view keeps showing the same part of the board.
+    pub fn flip_board(&mut self) {
+        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        self.appearance.flipped = !self.appearance.flipped;
+        let canvas = &mut self.canvases[super::BOARD];
+        pcb.flip(&mut canvas.scene, board, self.appearance.flipped);
+        canvas.center[0] = -canvas.center[0];
+    }
+}

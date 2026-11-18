@@ -14,7 +14,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
+use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -39,6 +39,7 @@ pub struct Pcb {
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
     ratsnest: LayerId,
+    edges: Vec<UnconnectedEdge>,
     /// The scene layers of `MARKER_LAYERS`.
     marker_layers: [LayerId; 3],
     markers: Vec<(V2, Severity)>,
@@ -86,16 +87,17 @@ impl Pcb {
         let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
+        let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
-        let ratsnest = scene.add_layer(view_layer_style(&builder, LAYER_RATSNEST));
-        let marker_layers = MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(&builder, layer)));
+        let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
         let pcb = Pcb {
             builder,
             inputs,
             highlighted: Vec::new(),
             ratsnest,
+            edges: Vec::new(),
             marker_layers,
             markers: Vec::new(),
             marker_shapes: Vec::new(),
@@ -120,12 +122,19 @@ impl Pcb {
         let zoom = self.builder.pixels_per_nm() * 25.4e6 / POINTS_PER_INCH;
         let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
         let [shadow, warning, error] = self.marker_layers;
+        let side = self.side();
         for &(at, severity) in &self.markers {
-            let outline: Vec<V2> = MARKER_SHAPE.iter().map(|&(x, y)| at + V2::new(x * scale, y * scale)).collect();
+            let outline: Vec<V2> = MARKER_SHAPE.iter().map(|&(x, y)| side(at + V2::new(x * scale, y * scale))).collect();
             let fill = if severity == Severity::Error { error } else { warning };
             self.marker_shapes.push(scene.insert(shadow, &Shape::Polyline { points: outline.clone(), width: scale }));
             self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
         }
+    }
+
+    /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.
+    fn side(&self) -> impl Fn(V2) -> V2 {
+        let flipped = self.builder.view().flipped;
+        move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p }
     }
 
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
@@ -139,8 +148,14 @@ impl Pcb {
                 b.update_item(board, inputs, item);
             }
         });
-        for edge in connected.edges.iter().filter(|e| e.visible) {
-            draw_ratsnest_edge(scene, self.ratsnest, edge.source_pos, edge.target_pos);
+        self.edges = connected.edges;
+        self.draw_ratsnest(scene);
+    }
+
+    fn draw_ratsnest(&self, scene: &mut Scene) {
+        let side = self.side();
+        for edge in self.edges.iter().filter(|e| e.visible) {
+            draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos));
         }
     }
 
@@ -174,13 +189,45 @@ impl Pcb {
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, active, b.view().high_contrast);
             if b.view().palette != palette {
-                b.set_palette(palette);
+                b.set_palette(palette, None);
             }
         });
+        self.style_view_layers(scene);
+    }
+
+    fn style_view_layers(&self, scene: &mut Scene) {
         scene.set_layer_style(self.ratsnest, view_layer_style(&self.builder, LAYER_RATSNEST));
         for (id, layer) in self.marker_layers.into_iter().zip(MARKER_LAYERS) {
             scene.set_layer_style(id, view_layer_style(&self.builder, layer));
         }
+    }
+
+    /// The layers panel's options: hidden objects, per-type opacity, and how inactive layers draw.
+    pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode) {
+        self.with(scene, |b, inputs| {
+            let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
+            b.set_visibility(board, inputs, visibility);
+            b.set_active_layer(board, inputs, b.view().active_layer, mode);
+            if b.view().opacity != opacity {
+                b.set_opacity(opacity);
+            }
+        });
+        self.style_view_layers(scene);
+    }
+
+    /// `PCB_BASE_FRAME::SetDisplayOptions` with `m_FlipBoardView` changed: the scene and the ratsnest drawn mirrored.
+    pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {
+        let view = ViewOptions { flipped, ..self.builder.view().clone() };
+        let dim = scene.dim_normal;
+        self.with(scene, |b, inputs| b.set_view(board, inputs, view));
+        scene.dim_normal = dim;
+        let (lo, hi) = self.extent;
+        self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
+        self.footprint_boxes.take();
+        (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
+        self.marker_shapes.clear();
+        self.draw_ratsnest(scene);
+        self.draw_markers(scene);
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -266,6 +313,12 @@ fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
     let c = builder.settings().layer_color(layer);
     let visible = builder.view().visibility.is_view_layer_visible(layer);
     LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
+}
+
+/// The view layers that the app draws above the board items: the ratsnest, then `MARKER_LAYERS`.
+fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 3]) {
+    let ratsnest = scene.add_layer(view_layer_style(builder, LAYER_RATSNEST));
+    (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
 }
 
 /// One line of the static ratsnest, or `drawCross` where the two ends meet.

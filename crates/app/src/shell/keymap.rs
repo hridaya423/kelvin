@@ -62,6 +62,9 @@ pub enum Action {
     SelectNet,
     SelectionFilter,
     Move,
+    HighContrastToggle,
+    HighContrastCycle,
+    FlipBoard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -155,6 +158,9 @@ const ROWS: &[Row] = &[
     Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
     Row(Action::SelectionFilter, "kelvin.Shell.selectionFilter", "Hide or show the selection filter", "Select", Scope::Everywhere, "alt+f"),
     Row(Action::Move, "pcbnew.InteractiveMove.move", "", "Edit", Scope::Everywhere, "m"),
+    Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::Board, ""),
+    Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::Board, "h"),
+    Row(Action::FlipBoard, "pcbnew.Control.flipBoard", "", "View", Scope::Board, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

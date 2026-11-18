@@ -86,6 +86,11 @@ impl RenderSettings {
             Palette::KiCadClassic => classic_theme().into_iter().collect(),
             Palette::Kelvin => kelvin::theme(),
         };
+        RenderSettings::load(palette, &theme)
+    }
+
+    /// `LoadColors` for a colour theme; `palette` sets the painter rules of its family.
+    pub fn load(palette: Palette, theme: &HashMap<i32, Color4d>) -> RenderSettings {
         let get = |l: i32| theme.get(&l).cloned().unwrap_or(Color4d::UNSPECIFIED);
         let mut colors = HashMap::new();
         let background = get(LAYER_PCB_BACKGROUND);

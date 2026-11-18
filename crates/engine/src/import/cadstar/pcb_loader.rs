@@ -17,7 +17,7 @@ use crate::pcb::units::mm_to_iu;
 use super::archive::{IoError, Result};
 use super::archive_items::AttributeValue;
 use super::archive_parts::Part;
-use super::archive_parser::{HatchCode, LineCode, RouteCode, TextCode};
+use super::archive_parser::{HatchCode, LineCode, TextCode};
 use super::pcb_parser::*;
 
 pub(super) const DEFAULT_TRACK_WIDTH: i32 = 200_000;
@@ -593,10 +593,6 @@ impl CadstarPcbArchiveLoader {
 
     pub(super) fn get_part(&self, id: &str) -> Part {
         self.a.parts.part_definitions.get(id).cloned().unwrap_or_default()
-    }
-
-    pub(super) fn get_route_code(&self, id: &str) -> RouteCode {
-        self.a.assignments.codedefs.base.route_codes.get(id).cloned().unwrap_or_default()
     }
 
     pub(super) fn get_hatch_code(&self, id: &str) -> HatchCode {

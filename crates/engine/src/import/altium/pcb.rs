@@ -13,7 +13,6 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::polyline::{LineChain, ShapeArc};
 use crate::pcb::shape::{PolySet, ShapeType};
 use crate::pcb::track::BoardTrack;
 use crate::core::pcb_item::{move_drawing, move_footprint, move_zone};

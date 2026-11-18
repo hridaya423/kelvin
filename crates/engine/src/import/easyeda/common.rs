@@ -4,10 +4,9 @@
 
 use regex::Regex;
 
-use crate::font::{get_font, Glyph, Metrics, TextItem};
+use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
-use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2L;
 use crate::pcb::board::Board;
@@ -15,9 +14,8 @@ use crate::pcb::connectivity::items::zone_bbox;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{Lset, PcbLayerId};
-use crate::pcb::polyline::{LineChain, ShapeArc};
 use crate::pcb::shape::{EdaShape, PolySet};
-use crate::pcb::text::{RenderCache, Text};
+use crate::pcb::text::Text;
 use crate::pcb::text_polygons::{attributes, knockout_text_margin};
 use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::ANGLE_0;

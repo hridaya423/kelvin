@@ -6,8 +6,7 @@ section `sch-scene-2`.
 
 ## State
 
-Slice 1 in progress: every item below is written and committed; the build, the tests, the gate and the pictures are not
-yet run on it.
+Slice 1: every item below is written, built and committed; tests, gate and pictures are below.
 
 ## Done (code)
 
@@ -38,6 +37,9 @@ yet run on it.
 - Show hidden fields (`text.rs`): a hidden field draws in `LAYER_HIDDEN` when `show_hidden_fields` is set.
 - Selection shadows: a text box's shadow border is its pen width, as `getLineWidth` adds the shadow width only for
   `g_ScaledSelectionTypes`.
+- Intersheet references draw in the global label colour: `RENDER_SETTINGS::GetLayerColor` maps
+  `LAYER_INTERSHEET_REFS` to `LAYER_GLOBLABEL` (no theme has a colour for it). Before, a reference on a net without a
+  class colour drew white.
 - `crates/render/examples/sch_snap.rs`: flags `--nets --hop --netclass-highlight --highlight --select --brighten --op
   --marker --hidden-fields --hidden-pins --intersheet-refs`.
 - `xtask/src/sch_scene.rs`: the oracle directory comes from `SCH_SCENE_ORACLE` (default `D:/kelvin/oracle/sch-scene`).
@@ -52,9 +54,25 @@ yet run on it.
 - Intersheet reference format: without a project value each setting takes the value-initialised
   `EESCHEMA_SETTINGS::m_Drawing` member: own page false, short false, empty prefix and suffix.
 
+- Hop-overs are a painter-only look: `SCH_LINE::Plot` never calls `BuildWireWithHopShape`, so `kicad-cli sch export
+  svg` shows plain crossings and the image gate cannot see hops. The pictures are judged against the painter code
+  (`sch_painter.cpp` 1915-1960). The painter's index walk over the wire shape also draws one zero-length segment at
+  each hop start; its round cap lies under the wire, so the port leaves it out.
+- Low contrast at fit zoom: no painter change. KiCad's painter widths are world widths; the 1-pixel floor is GAL's
+  `SetMinLineWidth`, which app-wire put into the line pipeline (commit c099bb0 on `t3/kelvin-app-wire`). The painter's
+  `line_width` and `shadow_width` were checked against `getLineWidth` and `getShadowWidth`.
+- `SchRenderSettings::layer_color` still falls back to white for a layer without a colour, where KiCad gives
+  `COLOR4D::UNSPECIFIED` for an unthemed schematic layer and black for others. Changing it changes the black and white
+  gate for unthemed layers, so it waits for a case that shows it.
+
 ## Remains
 
-- Build, tests, gate before and after, pictures.
+- Group boxes: `draw( SCH_GROUP )` on `LAYER_SCHEMATIC_ANCHOR` needs the bounding box of every member item outside
+  `PlotContext`; it is a selection affordance, so it waits for the selection tools of the app.
+- Label net tokens and `INTERSHEET_REFS`: move to the engine resolvers when text-vars merges.
+- Label tokens that need more than the graph gives now: the rule-area tokens of directive labels and the
+  cross-reference tokens (`${REF:FIELD}` through a label).
+- Hop-over order: KiCad visits candidate lines in R-tree order; this port uses screen order.
 
 ## Gate numbers
 

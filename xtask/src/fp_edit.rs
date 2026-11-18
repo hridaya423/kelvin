@@ -107,7 +107,8 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
     let _ = fs::remove_dir_all(dir);
     let library = dir.join("test.pretty");
     fs::create_dir_all(&library).map_err(|e| e.to_string())?;
-    fs::copy(source, library.join(format!("{name}.kicad_mod"))).map_err(|e| e.to_string())?;
+    let text = fs::read(source).map_err(|e| e.to_string())?;
+    fs::write(library.join(format!("{name}.kicad_mod")), text).map_err(|e| e.to_string())?;
     fs::write(dir.join("p.kicad_pro"), "{}").map_err(|e| e.to_string())?;
     let table = "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))";
     fs::write(dir.join("fp-lib-table"), table).map_err(|e| e.to_string())?;

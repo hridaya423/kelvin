@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp (the schematic subset),
+// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp and include/render_settings.h (the schematic subset),
 // eeschema/schematic_settings.cpp (the drawing values a painter reads) and the eeschema appearance and selection
 // settings that eeschema/sch_painter.cpp reads through eeconfig().
 
@@ -147,6 +147,10 @@ pub struct SchRenderSettings {
     pub show_hidden_pins: bool,
     pub show_hidden_fields: bool,
     pub show_directive_labels: bool,
+    /// The visibility of `LAYER_ERC_ERR`, `LAYER_ERC_WARN` and `LAYER_ERC_EXCLUSION`.
+    pub show_erc_errors: bool,
+    pub show_erc_warnings: bool,
+    pub show_erc_exclusions: bool,
     pub show_page_limits: bool,
     pub mark_sim_exclusions: bool,
     pub draw_selected_children: bool,
@@ -185,6 +189,9 @@ impl SchRenderSettings {
             show_hidden_pins: false,
             show_hidden_fields: false,
             show_directive_labels: true,
+            show_erc_errors: true,
+            show_erc_warnings: true,
+            show_erc_exclusions: false,
             show_page_limits: true,
             mark_sim_exclusions: true,
             draw_selected_children: true,
@@ -215,6 +222,7 @@ impl SchRenderSettings {
     }
 
     pub fn layer_color(&self, layer: i32) -> Color4d {
+        let layer = if layer == LAYER_INTERSHEET_REFS { LAYER_GLOBLABEL } else { layer };
         self.layer_colors.get(&layer).cloned().unwrap_or(Color4d::WHITE)
     }
 

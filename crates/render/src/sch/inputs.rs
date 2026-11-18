@@ -5,8 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::common::LineStyle;
+use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::settings::color4d::Color4d;
 
+use super::markers::ErcMarker;
 use super::settings::SchematicSettings;
 
 /// The schematic values of a net class.
@@ -24,15 +26,31 @@ pub struct ItemState {
     pub brightened: bool,
 }
 
-/// What the connection graph knows. Without it every item takes the default net class, no text is on a bus, and
-/// intersheet references are empty.
+/// The net of a label, for the `NET_NAME`, `SHORT_NET_NAME` and `NET_CLASS` text variables.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct LabelNet {
+    pub name: String,
+    pub short_name: String,
+    pub class: String,
+}
+
+/// What the connection graph and the simulator know. Without it every item takes the default net class, no text is
+/// on a bus, intersheet references and net names are empty, and no operating point is shown.
 #[derive(Clone, Debug)]
 pub struct Connectivity {
     pub default_net: NetStyle,
     pub nets: HashMap<Kiid, NetStyle>,
     pub on_bus: HashSet<Kiid>,
     pub intersheet_refs: HashMap<Kiid, String>,
+    pub label_nets: HashMap<Kiid, LabelNet>,
+    /// `SCH_LINE::GetOperatingPoint` and `SCH_PIN::GetOperatingPoint` by line or pin.
+    pub operating_points: HashMap<Kiid, String>,
+    /// The ERC markers of the shown sheet.
+    pub markers: Vec<ErcMarker>,
     pub states: HashMap<Kiid, ItemState>,
+    /// The flags of single fields, by owner and field: KiCad brightens the reference and value of a highlighted power
+    /// symbol, not the symbol.
+    pub field_states: HashMap<(Kiid, FieldId), ItemState>,
 }
 
 impl Connectivity {
@@ -47,7 +65,11 @@ impl Connectivity {
             nets: HashMap::new(),
             on_bus: HashSet::new(),
             intersheet_refs: HashMap::new(),
+            label_nets: HashMap::new(),
+            operating_points: HashMap::new(),
+            markers: Vec::new(),
             states: HashMap::new(),
+            field_states: HashMap::new(),
         }
     }
 

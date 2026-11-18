@@ -14,4 +14,8 @@ pub mod pcb_loader_draw;
 pub mod pcb_loader_footprints;
 pub mod pcb_loader_layout;
 pub mod pcb_loader_nets;
+pub mod parts_lib_model;
+pub mod parts_lib_parser;
+#[cfg(test)]
+mod parts_lib_tests;
 pub mod pcb_parser;

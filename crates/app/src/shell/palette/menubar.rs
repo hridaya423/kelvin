@@ -508,7 +508,8 @@ pub const SCHEMATIC: &[Menu] = &[
     HELP,
 ];
 
-/// The items that the menu bars add with `ACTION_MENU::CHECK`.
+/// The items that the menu bars add with `ACTION_MENU::CHECK`, without the two zone modes that only the advanced setting
+/// `m_ExtraZoneDisplayModes` shows.
 const CHECKS: &[&str] = &[
     "common.Control.showProperties",
     "common.Interactive.search",
@@ -516,9 +517,7 @@ const CHECKS: &[&str] = &[
     "pcbnew.Control.showNetInspector",
     "pcbnew.PcbDesignBlockControl.showDesignBlockPanel",
     "pcbnew.Control.zoneDisplayEnable",
-    "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayDisable",
-    "pcbnew.Control.zoneDisplayTesselation",
     "pcbnew.Control.padDisplayMode",
     "pcbnew.Control.viaDisplayMode",
     "pcbnew.Control.trackDisplayMode",

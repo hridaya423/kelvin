@@ -79,7 +79,7 @@ Done:
 - A length field is detected from the description ("nanometre") or from an integer array schema. The engine has no length kind.
 - The hotkey editor edits KiCad's table (every action of `ACTIONS`), because the gate compares its file with KiCad's. The Kelvin preset keeps its own keys; the editor's changes act under the KiCad preset.
 - The canvas menus show only entries whose action has a handler here; the others hide, as an entry with a false condition does. The Zoom submenu and the board Transform submenu are left out until their actions have handlers.
-- The menu bars assume what a stock KiCad 10.0.8 Windows build under the project manager shows: `Kiface().IsSingle()` false (no New, Open, Open Recent, Save As; Close in place of Quit), the `ADVANCED_CFG` defaults (no extra zone display modes, no netlist export, design blocks on, generators off, incremental connectivity on), scripting and the IPC API present. Check states of `CHECK` items are not shown. "Set Language" is one disabled row: KiCad's list of languages has no use with one language.
+- The menu bars assume what a stock KiCad 10.0.8 Windows build under the project manager shows: `Kiface().IsSingle()` false (no New, Open, Open Recent, Save As; Close in place of Quit), the `ADVANCED_CFG` defaults (no extra zone display modes, no netlist export, design blocks on, generators off, incremental connectivity on), scripting and the IPC API present. A `CHECK` item whose action has a handler shows its state as "On" or "Off" in the row's note, from the condition that KiCad's frame registers for it (panel open, high contrast, flip); `menubar::tests::every_check_item_is_on_a_menu_bar` keeps the list of check items in step with the tree (lane `shell`, 2026-11-18). "Set Language" is one disabled row: KiCad's list of languages has no use with one language.
 - Separators of the menu bar are not palette rows; the order of the items is KiCad's.
 
 ## Gates
@@ -123,5 +123,4 @@ Design audit (`design-slop`, audit mode) on the pictures above: no slop pattern.
 ## Remains
 
 - Context menus on panel rows. The panels whose KiCad counterparts have context menus belong to other streams: the checks list (ui-checks slice 2 owns its right-click actions), the layers panel (ui-layers slice 2), the inspector (ui-inspector). The hierarchy pane's KiCad menu (`HIERARCHY_PANE::onRightClick`: Edit Page Number, Rename, Delete Top-Level Sheet, New Top-Level Sheet, Expand All, Collapse All) has no engine command except `sheet.set_page_number`, which works on the current sheet path only, not on a clicked row. The canvas menu (`palette::menu`) takes rows and a point, so a panel can open one with its own rows.
-- Check states of `CHECK` items in the menu tree.
 - `docs/parity/14-unassigned.md` has no row for ui-palette.

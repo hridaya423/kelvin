@@ -22,6 +22,7 @@ use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
+use super::super::item_bbox::{table_bbox, target_bbox};
 use super::super::item_polygons::geom_angle;
 use super::super::layer::{PcbLayerId, B_CRTYD, F_CRTYD, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
@@ -230,6 +231,9 @@ impl ExprBoard<'_> {
             ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), &field.text),
             ItemRef::PcbTextBox(textbox) => shape_bbox(&textbox.shape, self.design.max_error),
             ItemRef::PcbTableCell(cell) => shape_bbox(&cell.textbox.shape, self.design.max_error),
+            ItemRef::PcbTable(table) => table_bbox(table, self.design.max_error),
+            ItemRef::Target(target) => target_bbox(target),
+            ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
             _ => Box2I::default(),
         }

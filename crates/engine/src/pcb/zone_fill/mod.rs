@@ -61,8 +61,8 @@ pub struct FillRules<'a> {
 }
 
 /// What a fill reports besides the new fills. `refill_converged` is `false` when the iterative refill stopped at its
-/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of text
-/// boxes, tables, targets, barcodes and dimensions that the port leaves out.
+/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of
+/// dimensions, whose lines and arrows the engine does not build, that the port leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,

@@ -2,6 +2,8 @@
 // kicad-cli, wxLogStderr writes each message to stderr behind the local time ("%X", which is HH:MM:SS), and an error
 // gets the prefix "Error: ".
 
+use crate::pcb::export::Severity;
+
 /// The lines that an importer logs, already formatted as kicad-cli prints them.
 #[derive(Debug, Default)]
 pub struct WxLog {
@@ -22,6 +24,15 @@ impl WxLog {
     /// `wxLogError`.
     pub fn error(&mut self, text: &str) {
         self.lines.push(format!("{}: Error: {text}\n", timestamp()));
+    }
+
+    /// `WXLOG_REPORTER::Report`, the default reporter of a `PCB_IO` plugin. `wxLogInfo` prints as `wxLogMessage` does.
+    pub fn report(&mut self, text: &str, severity: Severity) {
+        match severity {
+            Severity::Error => self.error(text),
+            Severity::Warning => self.warning(text),
+            Severity::Info | Severity::Action => self.message(text),
+        }
     }
 }
 

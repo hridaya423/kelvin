@@ -42,7 +42,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         eprintln!("usage: cargo xtask import-compare <format> [filter]");
         return ExitCode::FAILURE;
     };
-    let Some(plugin) = PLUGINS.iter().find(|p| p.name.eq_ignore_ascii_case(format)) else {
+    let Some(plugin) = PLUGINS.iter().find(|p| p.format.json_value().as_str() == Some(*format)) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
@@ -162,23 +162,7 @@ fn mask_paths(text: &str, input: &Path, output: &Path) -> String {
         let shown = path.to_string_lossy().into_owned();
         text = text.replace(&shown, token).replace(&shown.replace('/', "\\"), token);
     }
-    mask_log_times(&text)
-}
-
-/// Replaces the `HH:MM:SS: ` stamp that wxLog puts before each logged line.
-fn mask_log_times(text: &str) -> String {
-    text.split_inclusive('\n')
-        .map(|line| {
-            let stamp = line.as_bytes().get(..10).is_some_and(|b| {
-                b.iter().enumerate().all(|(i, c)| match i {
-                    2 | 5 | 8 => *c == b':',
-                    9 => *c == b' ',
-                    _ => c.is_ascii_digit(),
-                })
-            });
-            if stamp { format!("<time>: {}", &line[10..]) } else { line.to_string() }
-        })
-        .collect()
+    text
 }
 
 fn store_outputs(kind: Kind, out: &Path, input: &Path, code: i32, stdout: &str, stderr: &str) {
@@ -374,15 +358,39 @@ fn canonical_children(text: &str) -> Vec<String> {
 
 fn canonical(node: &Node) -> String {
     match node {
-        Node::Atom(atom) if atom.quoted => format!("\"{}\"", atom.raw),
+        Node::Atom(atom) if atom.quoted => format!("\"{}\"", mask_uuid4(atom.raw)),
         Node::Atom(atom) => atom.raw.to_string(),
         Node::List(list) if matches!(list.name(), "uuid" | "tstamp") => format!("({} *)", list.name()),
         Node::List(list) => {
             let mut items: Vec<String> = list.args().iter().map(canonical).collect();
-            if list.name() == "footprint" {
+            if matches!(list.name(), "footprint" | "members") {
                 items.sort();
             }
             format!("({} {})", list.name(), items.join(" "))
         }
     }
+}
+
+/// Masks each random (version 4) uuid inside a string, such as the first part of a footprint path or a generator
+/// member. A uuid that an importer derives from its source keeps its value.
+fn mask_uuid4(text: &str) -> String {
+    let is_uuid4 = |w: &[u8]| {
+        w.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+            && w[14] == b'4'
+            && matches!(w[19].to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
+    };
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if index + 36 <= bytes.len() && is_uuid4(&bytes[index..index + 36]) {
+            out.push_str("<uuid4>");
+            index += 36;
+        } else {
+            let ch = text[index..].chars().next().expect("index is on a char boundary");
+            out.push(ch);
+            index += ch.len_utf8();
+        }
+    }
+    out
 }

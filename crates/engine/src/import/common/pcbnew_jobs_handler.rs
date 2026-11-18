@@ -16,11 +16,11 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{eagle, kicad_legacy, pcad};
+use super::super::{altium, eagle, kicad_legacy, pcad};
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
-/// A `PCB_IO` plugin that reads a foreign board.
+/// A `PCB_IO` plugin that reads a foreign board. `load_board` sends the plugin's `wxLog` messages to its log.
 pub struct ImportPlugin {
     pub format: ImportFormat,
     pub name: &'static str,
@@ -39,6 +39,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Legacy",
         can_read_board: kicad_legacy::board::can_read_board,
         load_board: kicad_legacy::board::load_board_file,
+    },
+    ImportPlugin {
+        format: ImportFormat::Altium,
+        name: "Altium Designer",
+        can_read_board: altium::designer::can_read_board,
+        load_board: altium::designer::load_board_for_job,
     },
     ImportPlugin {
         format: ImportFormat::Eagle,
@@ -134,7 +140,7 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `PCBNEW_JOBS_HANDLER::JobImport`.
+/// `PCBNEW_JOBS_HANDLER::JobImport`. The plugin's `wxLog` messages leave `kicad-cli` on the error stream.
 fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     let plugin = if job.format == ImportFormat::Auto {
         PLUGINS.iter().find(|p| (p.can_read_board)(Path::new(&job.input_file)))

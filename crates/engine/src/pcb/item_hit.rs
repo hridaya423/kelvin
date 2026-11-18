@@ -208,8 +208,7 @@ pub fn text_hit_area(board: &Board, footprint: Option<&Footprint>, text: &Text, 
     box_hit(&area.rect, &text_bbox(board, footprint, text), area, accuracy)
 }
 
-/// `HitTest` of a drawing for a point. `None` for a dimension, a barcode and a reference image, whose geometry is
-/// not ported.
+/// `HitTest` of a drawing for a point. `None` for a dimension and a reference image, whose geometry is not ported.
 pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, position: V2, accuracy: i32) -> Option<bool> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -220,7 +219,8 @@ pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: 
             let radius = accuracy + target.size / 2;
             (position.x - target.pos.x).abs() <= radius && (position.y - target.pos.y).abs() <= radius
         }
-        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Barcode(barcode) => barcode.hit_test_point(board, footprint, position, accuracy),
+        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
     })
 }
 
@@ -231,7 +231,8 @@ pub fn drawing_hit_area(board: &Board, footprint: Option<&Footprint>, drawing: &
         Drawing::Shape(shape) => shape_hit_area(&shape.base, area, accuracy, max_error),
         Drawing::Text(text) => text_hit_area(board, footprint, text, area, accuracy),
         Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Target(_) => box_hit(&area.rect, &drawing_bbox(board, footprint, drawing)?, area, accuracy),
-        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Barcode(barcode) => barcode.hit_test_rect(board, footprint, &area.rect, area.contained, accuracy),
+        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
     })
 }
 

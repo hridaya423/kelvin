@@ -53,7 +53,7 @@ pub fn point_bbox(point: &Point) -> Box2I {
 }
 
 /// `GetBoundingBox` of a drawing on the board or in `footprint`. `None` for the kinds whose geometry is not ported:
-/// a dimension's lines and arrows, a barcode's symbol, a reference image's pixels.
+/// a dimension's lines and arrows, a reference image's pixels.
 pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Box2I> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -71,7 +71,8 @@ pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Draw
             target.pos - crate::geom::V2::new(target.size / 2, target.size / 2),
             V2L::new(i64::from(target.size), i64::from(target.size)),
         ),
-        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Barcode(barcode) => barcode.bounding_box(board, footprint),
+        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
     })
 }
 

@@ -456,7 +456,6 @@ const REASONS: &[(&str, &str)] = &[
     ("pcbnew.InteractiveEdit.duplicateIncrementPads", "the footprint editor's pad duplicate"),
     ("pcbnew.InteractiveDrawing.textbox", "the dialog grows the box to PCB_TEXTBOX::GetMinSize, which needs KIFONT::FONT::LinebreakText"),
     ("pcbnew.InteractiveDrawing.leader", "KiCad sets the leader's text in the dimension dialog right after the commit; not ported yet"),
-    ("pcbnew.InteractiveDrawing.barcode", "waits for the barcode stream's PCB_BARCODE::ComputeBarcode"),
     ("pcbnew.InteractiveDrawing.placeCharacteristics", "builds a table from the board characteristics; not ported yet"),
     ("pcbnew.InteractiveDrawing.placeStackup", "builds a table from the stackup; not ported yet"),
     ("pcbnew.InteractiveDrawing.placeImportedGraphics", "the graphics importers (DXF, SVG) are not ported"),

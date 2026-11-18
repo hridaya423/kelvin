@@ -44,7 +44,7 @@ pub(super) const SELECT_BOX: QueryDef = QueryDef {
     description: "Returns the ids that KiCad's selection tool selects with a box. window takes the items inside the box \
                   (KiCad's drag to the right), crossing the items that touch it (drag to the left). A group comes in \
                   place of its members, and pads only when nothing else is hit. The ids are sorted by position, y and \
-                  then x. untested lists items whose geometry is not ported: dimensions, barcodes, reference images, \
+                  then x. untested lists items whose geometry is not ported: dimensions, reference images, \
                   and the footprints, groups and tuning patterns that hold them.",
     args: &[
         ArgDef::new("box", ArgKind::Box, "[x1, y1, x2, y2] in nanometres.").required(),

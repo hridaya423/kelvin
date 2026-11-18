@@ -9,6 +9,7 @@ use kelvin_engine::pcb::layer::{B_CU, F_CU};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::properties::Value;
 use kelvin_engine::properties::value::Rgba;
+use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value as Json, json};
 
@@ -134,4 +135,28 @@ fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
             assert!(inspector.design().render(doc) == kelvin.design().render(doc), "{}: the files differ", case.property);
         }
     }
+}
+
+#[test]
+fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
+    if !path.exists() {
+        return;
+    }
+    let engine = Engine::open(path).unwrap();
+    let schematic = engine.design().schematic.as_ref().unwrap();
+    let label = |items: &[SchItem], kind: LabelKind| items.iter().find(|i| matches!(i, SchItem::Label(l) if l.kind == kind)).map(SchItem::uuid);
+    let (screen, global, directive) = schematic
+        .screens
+        .iter()
+        .enumerate()
+        .find_map(|(k, s)| Some((k, label(&s.screen.items, LabelKind::Global)?, label(&s.screen.items, LabelKind::Directive)?)))
+        .unwrap();
+    let sheet = schematic.hierarchy.iter().find(|h| h.screen == screen).unwrap();
+    let shows_shape = |ids: &[Kiid]| {
+        props::groups(&props::screen_items(&schematic.screens[screen].screen, ids, &sheet.path), None).iter().flat_map(|g| &g.props).any(|p| p.name == "Shape")
+    };
+    assert!(shows_shape(&[global]));
+    assert!(shows_shape(&[directive]));
+    assert!(!shows_shape(&[global, directive]));
 }

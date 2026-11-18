@@ -48,7 +48,7 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 | Available rows (`IsAvailableFor`, `AvailableWhen`) | done in slice 1: `properties::get` answers `NotAvailable` |
 | Read-only rows (`IsWriteableFor`, read-only for the whole selection when one item refuses) | done in slice 1 |
 | Order: groups of the first type, then the new groups of the other types; rows by display order | done in slice 1 |
-| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | to do |
+| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a global and a directive label share "Shape" with other lists) |
 | Field rows: footprint, symbol and sheet fields in "Fields" | to do: read-only (see "For properties-2 and engine-core") |
 | Via stack rows (tenting, covering, plugging, capping, filling, backdrill, post-machining) | shown from the registrations; see `strip-last-row.png` |
 | Pad and pad stack rows | blocked: the engine cannot address a pad |

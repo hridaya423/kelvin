@@ -161,13 +161,13 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
         .collect()
 }
 
-/// `extractValueAndWritability`: none when an item does not offer the property, mixed when the items differ. The
-/// engine value comes with it when every item has it.
+/// `extractValueAndWritability`: none when an item does not offer the property or offers other choices, mixed when
+/// the items differ. The engine value comes with it when every item has it.
 fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
     for picked in items {
         let own = properties::find(picked.item.kind(), prop.name)?;
-        if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) {
+        if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) || choices(own.prop) != choices(prop) {
             return None;
         }
         match properties::get(&picked.cx(), &picked.item, prop.name) {
@@ -180,6 +180,16 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<
     let value = common?;
     let cx = items[0].cx();
     Some((shown(prop, value.clone(), &cx, board, board.is_none()), Some(value)))
+}
+
+/// `PROPERTY_BASE::GetChoices`. A footprint's layer is the same `PCB_LAYER_ID` enum as any other layer; the panel
+/// narrows its list later, in `updateLists`.
+fn choices(prop: &Prop) -> Option<Choices> {
+    match prop.kind {
+        ValueKind::Enum(Choices::FootprintLayers) => Some(Choices::AllLayers),
+        ValueKind::Enum(choices) => Some(choices),
+        _ => None,
+    }
 }
 
 /// How every selected item takes a new value: read-only when one of them refuses it, as `IsWriteableFor` and the

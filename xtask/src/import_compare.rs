@@ -7,8 +7,13 @@
 //! file, byte for byte. Its results are kept under the library's path with `.sym` appended.
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
-//! The comparison therefore masks uuids and compares the children of a board and of each footprint as multisets.
-//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF.
+//! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
+//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF. A `wxLog` message
+//! starts with the time of the run, which the comparison masks.
+//! Group members are uuids, so only their count is compared. A render cache is compared by its text and angle: its
+//! glyph points come from the font engine, which the `font-hinting` stream compares.
+//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`); one that `kicad-cli` reaches only by
+//! detection runs with `--format auto`.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -42,13 +47,14 @@ pub fn compare(args: &[&str]) -> ExitCode {
         eprintln!("usage: cargo xtask import-compare <format> [filter]");
         return ExitCode::FAILURE;
     };
-    let Some(plugin) = PLUGINS.iter().find(|p| p.format.json_value().as_str() == Some(*format)) else {
+    let Some(plugin) = PLUGINS.iter().find(|p| slug(p.name) == slug(format)) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
+    let format = &slug(plugin.name);
     let library = LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
     let symbol_library = SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
-    let cli_format = plugin.format.json_value().as_str().expect("an import format is a name").to_string();
+    let cli_format = plugin.format.json_value().as_str().expect("a format has a name").to_string();
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
@@ -103,6 +109,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("FAIL {failure}");
     }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// A plugin name as a command argument and a directory name: its letters and digits, in lower case.
+fn slug(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
@@ -361,6 +372,10 @@ fn canonical(node: &Node) -> String {
         Node::Atom(atom) if atom.quoted => format!("\"{}\"", mask_uuid4(atom.raw)),
         Node::Atom(atom) => atom.raw.to_string(),
         Node::List(list) if matches!(list.name(), "uuid" | "tstamp") => format!("({} *)", list.name()),
+        Node::List(list) if list.name() == "members" => format!("(members{})", " *".repeat(list.args().len())),
+        Node::List(list) if list.name() == "render_cache" => {
+            format!("(render_cache {})", list.args().iter().take(2).map(canonical).collect::<Vec<_>>().join(" "))
+        }
         Node::List(list) => {
             let mut items: Vec<String> = list.args().iter().map(canonical).collect();
             if matches!(list.name(), "footprint" | "members") {

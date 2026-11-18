@@ -471,7 +471,7 @@ fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
 }
 
 /// `FOOTPRINT::SetOrientation`: every child turns about the footprint's position.
-pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
+pub(crate) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
     footprint.orient.normalize180();

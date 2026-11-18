@@ -16,12 +16,13 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, eagle, kicad_legacy, pcad};
+use super::super::{altium, eagle, easyeda, kicad_legacy, pcad};
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
 /// A `PCB_IO` plugin that reads a foreign board. `load_board` sends the plugin's `wxLog` messages to its log.
 pub struct ImportPlugin {
+    /// The `--format` that selects the plugin; `Auto` for a plugin that `kicad-cli` reaches only by detection.
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
@@ -51,6 +52,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
         load_board: eagle::pcb_io_eagle::load_board,
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "EasyEDA / JLCEDA Std",
+        can_read_board: easyeda::pcb::can_read_board,
+        load_board: easyeda::pcb::load_board_for_job,
     },
     ImportPlugin {
         format: ImportFormat::Pcad,

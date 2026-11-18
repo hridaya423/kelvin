@@ -7,7 +7,7 @@ pub mod item;
 mod label_text;
 mod labels;
 mod library;
-mod mismatch;
+pub mod mismatch;
 mod pins;
 pub mod report;
 pub mod screens;

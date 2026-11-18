@@ -3,18 +3,16 @@ use std::collections::HashSet;
 use kelvin_app::canvas::{self, Canvas, Insets};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use rune::{Align, Cursor, Drag, El, LoopSpec, Phase, PointerEvent, Tx, col, el, text};
+use rune::{Align, Cursor, El, LoopSpec, PointerEvent, Tx, col, el, text};
 use serde_json::json;
 
 use super::model::Selection;
 use super::open::Opening;
 use super::pcb::on_board;
 use super::probe;
-use super::sheets::is_sheet;
-use super::{BOARD, SHEET, State, View, hierarchy, inspector, layers_panel, props};
+use super::{BOARD, SHEET, State, View, hierarchy, inspector, layers_panel, props, tools};
 use crate::theme::{motion, radius, space, text as ty};
 
-const DRAG_SLOP: f32 = 4.0;
 const HIT_SLOP_POINTS: f64 = 4.0;
 
 pub fn canvases(s: &mut State) -> &mut [Canvas] {
@@ -25,28 +23,6 @@ fn index_of(view: View) -> usize {
     match view {
         View::Board => BOARD,
         View::Schematic => SHEET,
-    }
-}
-
-fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
-    match d.phase {
-        Phase::Down => {
-            s.ui.marquee = None;
-            tx.live_only();
-        }
-        Phase::Move if s.ui.marquee.is_some() || d.dx.hypot(d.dy) > DRAG_SLOP => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
-        Phase::Move => tx.live_only(),
-        Phase::Up => {
-            let marquee = s.ui.marquee.take();
-            if d.cancelled() {
-                return;
-            }
-            let additive = tx.mods().shift;
-            match marquee {
-                Some(rect) => s.select_box(rect, additive),
-                None => s.select_at([d.x, d.y], additive, d.clicks),
-            }
-        }
     }
 }
 
@@ -62,59 +38,6 @@ fn title_case(kind: &str) -> String {
 }
 
 impl State {
-    pub(super) fn select_at(&mut self, point: [f32; 2], additive: bool, clicks: u32) {
-        let Some(engine) = &self.engine else { return };
-        if self.agents.pending.is_some() {
-            return;
-        }
-        let canvas = &self.canvases[index_of(self.ui.view)];
-        let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
-        let at = world(canvas, point);
-        let hit = match (self.ui.view, &self.sheets, &self.pcb, &engine.design().board) {
-            (View::Schematic, Some(sheets), _, _) => sheets.item_at(&canvas.scene, at, slop),
-            (View::Board, _, Some(pcb), Some((_, board))) => pcb.item_at(&canvas.scene, board, at, slop),
-            _ => return,
-        };
-        let entered = match (hit, engine.design().schematic.as_ref(), &self.sheets) {
-            (Some(id), Some(schematic), Some(sheets)) if self.ui.view == View::Schematic && clicks >= 2 && is_sheet(schematic, sheets, id) => sheets.child(id),
-            _ => None,
-        };
-        if let Some(index) = entered {
-            self.go_to_sheet(index);
-            return;
-        }
-        let mut ids = if additive { self.selected.clone() } else { HashSet::new() };
-        if let Some(id) = hit {
-            if additive && ids.contains(&id) {
-                ids.remove(&id);
-            } else {
-                ids.insert(id);
-            }
-        }
-        self.set_selection(ids);
-        self.probe_other = true;
-    }
-
-    fn select_box(&mut self, rect: [f32; 4], additive: bool) {
-        let Some(engine) = &self.engine else { return };
-        if self.agents.pending.is_some() {
-            return;
-        }
-        let canvas = &self.canvases[index_of(self.ui.view)];
-        let (a, b) = (world(canvas, [rect[0], rect[1]]), world(canvas, [rect[2], rect[3]]));
-        let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
-        let touching = rect[2] < rect[0];
-        let found = match (self.ui.view, &self.sheets, &self.pcb, &engine.design().board) {
-            (View::Schematic, Some(sheets), _, _) => sheets.items_in(&canvas.scene, lo, hi, touching),
-            (View::Board, _, Some(pcb), Some((_, board))) => pcb.items_in(&canvas.scene, board, lo, hi, touching),
-            _ => return,
-        };
-        let mut ids = if additive { self.selected.clone() } else { HashSet::new() };
-        ids.extend(found);
-        self.set_selection(ids);
-        self.probe_other = true;
-    }
-
     /// Selects `ids` and the other half of each component they touch, so a symbol and its footprint go together.
     pub fn set_selection(&mut self, mut ids: HashSet<Kiid>) {
         for component in &self.doc.components {
@@ -277,21 +200,18 @@ impl State {
 }
 
 fn slot(index: usize) -> El {
-    canvas::slot(index, canvases, primary)
+    canvas::slot(index, canvases, tools::primary)
         .key(format!("canvas{index}"))
         .cursor(Cursor::Crosshair)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
-        .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
-            s.ui.pointer = Some([e.x, e.y]);
-            tx.live_only();
-        })
+        .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| tools::moved(s, [e.x, e.y], tx))
+        .on_secondary_press_local(tools::secondary)
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {
                 s.ui.pointer = None;
             }
             tx.live_only();
         })
-        .on_secondary_press(|s: &mut State, p, _| super::palette::menu::open(s, [p.x, p.y]))
 }
 
 fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
@@ -336,5 +256,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(s.ui.marquee.map(|m| marquee(s, m)))
+    area.children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
 }

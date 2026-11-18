@@ -248,12 +248,9 @@ pub fn rows(s: &State) -> Vec<Row> {
     evaluate(s, &if s.ui.view == View::Schematic { schematic_menu() } else { board_menu() })
 }
 
-/// A secondary press on the canvas: as `PCB_SELECTION_TOOL::Main` does, an empty selection first selects what is
-/// under the pointer, then the menu opens there.
+/// The canvas menu at `at` in window points, after the selection tool has taken the item under the pointer
+/// (`tools::secondary`).
 pub fn open(s: &mut State, at: [f32; 2]) {
-    if s.shown_selection().is_empty() {
-        s.select_at(at, false, 1);
-    }
     let rows = rows(s);
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
 }

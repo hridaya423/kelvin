@@ -58,6 +58,7 @@ pub struct BoardScene {
     pixels_per_nm: f64,
     layers: HashMap<(i32, Paint), LayerId>,
     items: HashMap<ItemId, Entry>,
+    owners: Vec<Option<ItemId>>,
     bounds: Option<(V2, V2)>,
 }
 
@@ -138,6 +139,7 @@ impl BoardScene {
             pixels_per_nm,
             layers: HashMap::new(),
             items: HashMap::new(),
+            owners: Vec::new(),
             bounds: None,
         };
         for item in board_items(board) {
@@ -177,6 +179,11 @@ impl BoardScene {
 
     pub fn handles(&self, item: ItemId) -> &[Handle] {
         self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
+    }
+
+    /// The item that painted `handle`.
+    pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
+        self.owners.get(handle.0 as usize).copied().flatten()
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
@@ -221,6 +228,7 @@ impl BoardScene {
         if let Some(old) = self.items.remove(&item) {
             for h in old.handles {
                 self.scene.remove(h);
+                self.owners[h.0 as usize] = None;
             }
         }
         self.paint(board, inputs, item);
@@ -248,7 +256,12 @@ impl BoardScene {
                 Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
             });
             let id = self.layer_for(layer, paint);
-            handles.push(self.scene.insert(id, &shape));
+            let handle = self.scene.insert(id, &shape);
+            if self.owners.len() <= handle.0 as usize {
+                self.owners.resize(handle.0 as usize + 1, None);
+            }
+            self.owners[handle.0 as usize] = Some(item);
+            handles.push(handle);
         }
         let lod_deps = if lods.1 > 0.0 { deps::ZOOM } else { 0 };
         self.items.insert(item, Entry { handles, deps: item_deps | lod_deps, lods });

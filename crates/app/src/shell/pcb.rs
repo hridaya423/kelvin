@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
@@ -20,6 +21,7 @@ use rune::Waker;
 use super::POINTS_PER_INCH;
 use super::model::{LayerRow, Severity};
 use super::sheets::{box_of, join};
+use super::tools::engine_item;
 
 const REPAINT_ZOOM_STEP: f64 = 0.05;
 /// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
@@ -43,7 +45,12 @@ pub struct Pcb {
     marker_shapes: Vec<Handle>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
+    /// Each footprint's drawn box without and with its fields, as `FOOTPRINT` caches its bounding boxes; any change of
+    /// the scene clears it.
+    pub footprint_boxes: OnceCell<Vec<FootprintBoxes>>,
 }
+
+pub type FootprintBoxes = (Option<(V2, V2)>, Option<(V2, V2)>);
 
 /// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
 /// ratsnest.
@@ -60,7 +67,7 @@ pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Co
         .name("kelvin-connectivity".into())
         .spawn(move || {
             let started = Instant::now();
-            let mut connectivity = ConnectivityData::build(&mut board);
+            let connectivity = ConnectivityData::build(&mut board);
             let inputs = Inputs::from_connectivity(&board, &connectivity);
             let edges = connectivity.unconnected_edges();
             eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());
@@ -84,7 +91,17 @@ impl Pcb {
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let ratsnest = scene.add_layer(view_layer_style(&builder, LAYER_RATSNEST));
         let marker_layers = MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(&builder, layer)));
-        let pcb = Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, marker_layers, markers: Vec::new(), marker_shapes: Vec::new(), extent };
+        let pcb = Pcb {
+            builder,
+            inputs,
+            highlighted: Vec::new(),
+            ratsnest,
+            marker_layers,
+            markers: Vec::new(),
+            marker_shapes: Vec::new(),
+            extent,
+            footprint_boxes: OnceCell::new(),
+        };
         (pcb, scene)
     }
 
@@ -114,6 +131,7 @@ impl Pcb {
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         self.inputs = connected.inputs;
+        self.footprint_boxes.take();
         let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
         let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
         self.with(scene, |b, inputs| {
@@ -142,12 +160,14 @@ impl Pcb {
         if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
             return false;
         }
+        self.footprint_boxes.take();
         self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
         self.draw_markers(scene);
         true
     }
 
     pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette) {
+        self.footprint_boxes.take();
         self.with(scene, |b, inputs| {
             let mut visibility = b.view().visibility.clone();
             visibility.layers = layers;
@@ -173,18 +193,21 @@ impl Pcb {
         self.builder.settings().layer_color(layer)
     }
 
-    /// The selected item under `at`: the smallest one whose primitives pass within `slop`. A footprint's pads, graphics
-    /// and fields select the footprint.
-    pub fn item_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<Kiid> {
-        self.smallest_at(scene, board, at, slop, |item| owner(board, item))
+    pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
+        self.builder.item_of(handle)
+    }
+
+    pub fn handles(&self, item: ItemId) -> &[Handle] {
+        self.builder.handles(item)
     }
 
     /// What `of` gives for the smallest item, among those it gives a value for, whose primitives pass within `slop`.
-    fn smallest_at<T>(&self, scene: &Scene, board: &Board, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
-        let hits: HashSet<_> = scene.hit_test(at, slop).into_iter().collect();
-        board_items(board)
+    fn smallest_at<T>(&self, scene: &Scene, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
+        let mut items: Vec<ItemId> = scene.hit_test(at, slop).into_iter().filter_map(|h| self.builder.item_of(h)).collect();
+        items.sort();
+        items.dedup();
+        items
             .into_iter()
-            .filter(|&item| self.builder.handles(item).iter().any(|h| hits.contains(h)))
             .filter_map(|item| {
                 let (lo, hi) = box_of(scene, self.builder.handles(item))?;
                 Some((i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y), of(item)?))
@@ -193,33 +216,17 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
-    /// The items whose boxes lie inside `lo`..`hi`, or touch it when `touching`.
-    pub fn items_in(&self, scene: &Scene, board: &Board, lo: V2, hi: V2, touching: bool) -> Vec<Kiid> {
-        let mut boxes: HashMap<Kiid, (V2, V2)> = HashMap::new();
-        for item in board_items(board) {
-            let (Some(id), Some(b)) = (owner(board, item), box_of(scene, self.builder.handles(item))) else { continue };
-            boxes.entry(id).and_modify(|a| *a = join(*a, b)).or_insert(b);
-        }
-        boxes
-            .into_iter()
-            .filter(|&(_, (a, b))| {
-                if touching { a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y } else { a.x >= lo.x && b.x <= hi.x && a.y >= lo.y && b.y <= hi.y }
-            })
-            .map(|(id, _)| id)
-            .collect()
-    }
-
     pub fn bounds(&self, scene: &Scene, board: &Board, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
         board_items(board)
             .into_iter()
-            .filter(|&item| owner(board, item).is_some_and(|id| ids.contains(&id)))
+            .filter(|&item| picked(board, item, ids))
             .filter_map(|item| box_of(scene, self.builder.handles(item)))
             .reduce(join)
     }
 
     /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
-        self.smallest_at(scene, board, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
+        self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
     /// The box around the items of net `code`.
@@ -233,7 +240,7 @@ impl Pcb {
         let lit: Vec<(ItemId, Emphasis)> = board_items(board)
             .into_iter()
             .filter_map(|item| {
-                if owner(board, item).is_some_and(|id| selected.contains(&id)) {
+                if picked(board, item, selected) {
                     Some((item, Emphasis::Highlight))
                 } else if net.is_some() && net_of(board, item) == net {
                     Some((item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight }))
@@ -312,6 +319,11 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
     }
 }
 
+/// Whether `ids` selects `item`: its own id, or the id of the footprint that owns it.
+fn picked(board: &Board, item: ItemId, ids: &HashSet<Kiid>) -> bool {
+    owner(board, item).is_some_and(|id| ids.contains(&id)) || engine_item(item).is_some_and(|i| ids.contains(&i.uuid(board)))
+}
+
 fn outline_box(board: &Board) -> Option<(V2, V2)> {
     board_outline_loops(board, board.design.max_error).into_iter().flatten().map(|p| (p, p)).reduce(join)
 }
@@ -328,5 +340,6 @@ pub fn on_board(board: &Board, ids: &HashSet<Kiid>) -> Vec<Kiid> {
     let tracks = board.tracks.iter().map(BoardTrack::uuid);
     let zones = board.zones.iter().map(|z| z.uuid);
     let points = board.points.iter().map(|p| p.uuid);
-    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).filter(|id| ids.contains(id)).collect()
+    let parts = board_items(board).into_iter().filter_map(engine_item).filter(|i| i.parent_footprint().is_some()).map(|i| i.uuid(board));
+    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).chain(parts).filter(|id| ids.contains(id)).collect()
 }

@@ -18,6 +18,7 @@ mod props;
 mod sheets;
 mod stage;
 mod toasts;
+mod tools;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -122,6 +123,7 @@ pub struct State {
     pub check: Option<(checks::Checker, checks::CheckRun)>,
     /// The checker whose result the checks panel shows.
     pub checked: Option<checks::Checker>,
+    pub tools: tools::Tools,
     connecting: Option<Receiver<Connected>>,
     waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -207,6 +209,7 @@ impl State {
             agents: attach::Agents::default(),
             check: None,
             checked: None,
+            tools: tools::Tools::default(),
             connecting: None,
             waker: None,
             pending: None,
@@ -649,10 +652,14 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
-            Action::ClearSelection => {
-                self.net = None;
-                self.set_selection(HashSet::new());
-            }
+            Action::ClearSelection => tools::cancel(self),
+            Action::Measure => tools::start_measure(self),
+            Action::SelectionTool => tools::selection_tool(self),
+            Action::SelectRect => tools::set_lasso_mode(self, false),
+            Action::SelectLasso => tools::set_lasso_mode(self, true),
+            Action::SelectNet => tools::select_net(self),
+            Action::SelectionFilter => tools::toggle_filter(self),
+            Action::Move => tools::start_move(self),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -667,6 +674,7 @@ impl State {
                     self.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": ids }) });
                 }
             }
+            Action::Undo if tools::moving(self) => tools::cancel(self),
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save => self.save(),
@@ -786,6 +794,9 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !s.ui.palette_open && tools::on_key(s, ev, tx) {
+        return true;
+    }
     let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
     if s.ui.palette_open && a != Action::Palette {
         return false;
@@ -808,6 +819,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
     let detailed = s.repaint_board_detail();
+    let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
             let elapsed = (now - last.2).max(0.0) as u32;
@@ -815,7 +827,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || connected || checked || called || ticked || detailed || tooled || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -909,6 +921,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .children(tools::layer(s))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
 }

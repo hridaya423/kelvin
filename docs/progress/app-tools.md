@@ -1,0 +1,90 @@
+# Stream: app-tools
+
+Branch `t3/implement-app-tools`. Build directory `C:/kelvin-build/target-app-tools` (a copy of `target-app-wire` without its incremental caches, because drive C had 61.7 GB free), release profile only, tests too. Every cargo command runs alone with `-j 4`, `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp`, and `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`. Snapshots go to `D:/kelvin/snaps/app-tools/`, scripts to `D:/kelvin/app-tools/` (`snap.sh` and `strip.sh` are copies of app-wire's with this stream's paths).
+
+Brief: `docs/briefs/ui.md`, section `app-tools`.
+
+## Plan
+
+| Slice | Content | Needs | State |
+| --- | --- | --- | --- |
+| 1 | Tool framework, selection tool on both canvases, grid and snap with the snap indicator, measure tool | nothing | code written, first build running |
+| 2 | Board tools on pcb-edit's commands | `t3/pcb-edit-commands` on `dev-next` | waits |
+| 3 | Schematic tools on sch-edit's commands | `t3/schematic-edit-commands` on `dev-next` | waits |
+| 4 | Router tools on router-board | `t3/route-board-track` on `dev-next` | waits |
+
+## Files
+
+- `crates/app/src/shell/tools/mod.rs`: the tool stack (`Tools`, `Active`), event routing from the canvas, Escape, the long-press timer and filter flash in `poll`, the overlay and the floating layer, the tool name for the status strip.
+- `tools/select.rs`: the selection tool loop for both canvases: click, Shift add, Ctrl toggle, Ctrl+Shift remove, Alt skips the heuristics (not on Windows, as KiCad), window box (left to right inside, right to left touching), lasso (clockwise inside, else touching; Backspace, Delete, Ctrl+Z drop the last point; double click closes), long press opens the menu, double click enters a sheet or opens the inspector, select net.
+- `tools/board.rs`: `PCB_SELECTION_TOOL` collector, `itemPassesFilter`, `GuessSelectionCandidates`, `hitTestDistance`, `GetCoverageArea`, area selection, `selectAllItemsOnNet` for tracks and shapes.
+- `tools/sheet.rs`: `SCH_SELECTION_TOOL` `CollectHits`, filter, `GuessSelectionCandidates`, area selection, menu descriptions.
+- `tools/clarify.rs`: the disambiguation menu of KiCad 10 (`doSelectionMenu`): 100 items, keys 1 to 9, Select All (A), Show More Choices (M), the pointed item lit on the canvas.
+- `tools/filter.rs`: the selection filter panels of both editors and `HighlightSelectionFilter`.
+- `tools/grid.rs`: `GRID_HELPER::BestSnapAnchor` subset and the snap indicator.
+- `tools/measure.rs`: `PCB_VIEWER_TOOLS::MeasureTool` and `RULER_ITEM`, `TWO_POINT_ASSISTANT` readout.
+- `crates/render/src/hit.rs`, `scene.rs`: uniform grid index for `Scene::hit_test`, `Scene::query`, `Scene::distance`.
+- `crates/render/src/pcb/mod.rs`: `BoardScene::item_of(handle)`.
+- Smallest edits in other streams' files: `shell/stage.rs` (canvas events go to the tools; the old click and box selection is gone), `shell/pcb.rs` (`item_of`, `handles`, sub-item selection in emphasis, bounds, and `on_board`; `item_at` and `items_in` removed), `shell/sheets.rs` (`item_of`; `item_at` and `items_in` removed), `shell/keymap.rs` (six `Action` variants and six rows), `shell/hud.rs` (tool name), `shell/mod.rs` (state, actions, keys, poll, layer).
+
+## Hosting the tools in another editor
+
+The symbol editor and the footprint editor host the tools through one trait, `crates/app/src/shell/tools/mod.rs`:
+
+- `tools::Editor`: `canvas()` (the index in `State::canvases`), `nm_per_iu()`, `filter_rows()` (`tools::BOARD_ROWS` or `tools::SHEET_ROWS`), `point(s, at, accuracy, mods) -> Picked` (the collector with filter and heuristics), `area(s, &Area) -> Vec<Kiid>`, `anchors(s, lo, hi, keep) -> Vec<Anchor>` (object snap), `grid_origin(s)`, `moving(s) -> Moving` (the top-level ids that `item.move` names, the scene handles that the preview shifts, the locked count).
+- Implementations: `tools::BoardEditor` (`tools/board.rs`) and `tools::SheetEditor` (`tools/sheet.rs`). The footprint editor can reuse `BoardEditor`'s functions on its own `Pcb` and canvas; the symbol editor writes its own `point` and `area` over its scene, as `sheet.rs` does.
+- `tools::editor(s)` returns the implementation for `s.ui.view`. A hosting editor adds its `View` variant there.
+- The canvas: build the slot with `canvas::slot(index, canvases, tools::primary)`, `.on_pointer_move_local(|s, e, tx| tools::moved(s, [e.x, e.y], tx))`, `.on_secondary_press_local(tools::secondary)`, and add `tools::overlay(s)` to the canvas area, as `shell/stage.rs` does. The shell already routes Escape (`tools::cancel`), keys (`tools::on_key`), `tools::poll`, `tools::layer` (menu and filter) and `tools::status`.
+- Selection state is the shell's: `State::selected` with `set_selection`, and `emphasize`, which each view must answer for its own canvas.
+- The move tool commits one `item.move` through `State::engine_call`; any document whose items `item.move` takes works.
+
+## Keys
+
+| Action | KiCad id | Kelvin key | KiCad key |
+| --- | --- | --- | --- |
+| Measure | `common.Interactive.measureTool` | Ctrl+Shift+M | from the KiCad preset |
+| Selection tool | `common.InteractiveSelection.selectionTool` | none | from the KiCad preset |
+| Rectangle / Lasso mode | `common.Interactive.selectSetRect` / `selectSetLasso` | none | from the KiCad preset |
+| Select net | `pcbnew.InteractiveSelection.SelectNet` | none | from the KiCad preset |
+| Selection filter | `kelvin.Shell.selectionFilter` | Alt+F | Alt+F |
+| Move | `pcbnew.InteractiveMove.move` (both canvases) | M | M |
+
+## Decisions
+
+- Escape follows KiCad's stack: the menu or lasso closes first, then the measure tool cancels its measurement, then leaves; then the selection clears; then the net highlight clears.
+- A pad, field, or footprint graphic selects alone (its own uuid) as KiCad does. The board emphasis and bounds treat an item as selected when its own uuid or its footprint's uuid is selected.
+- The selection filter is a floating card at the top right, toggled with Alt+F; KiCad docks it in the layers panel, which belongs to ui-layers.
+- The measure tool exists only on the board, as in KiCad; eeschema has none.
+- Right click selects the item under the pointer when nothing is selected, as KiCad's context menu does; the context menu itself is not part of this slice.
+- Move (`EDIT_TOOL::doMoveSelection`): M, or a drag that starts within 20 px of a selected item (`selectionContains`, `MOUSE_DRAG_ACTION::DRAG_SELECTED`, KiCad's default). The preview shifts the scene primitives of the moved items (`Scene::translate`); a click, or the release of the drag, commits one `item.move`; Escape and undo put the items back. With an empty selection, M takes the item under the pointer and clears it after the move (hover selection).
+- KiCad warps the pointer to the drag origin (`input.warp_mouse_on_move`, default on). Rune cannot move the pointer, so the cursor keeps the offset from the pointer to the drag origin; the drag origin then lands where KiCad's warped cursor puts it.
+- The engine moves top-level items only, so a selected pad or field moves its footprint (KiCad does this for pads, `FilterCollectorForFreePads`; a field would move alone in KiCad). Locked items stay, with KiCad's message "Selection contains locked items." (`FilterCollectorForLockedItems`; Kelvin has no override-locks setting).
+- A selection of tracks only moves; KiCad's default track drag (`TRACK_DRAG_ACTION::DRAG`) routes them with the router, which is slice 4.
+- The schematic has no object snap anchors yet (`EE_GRID_HELPER` is not ported); it snaps to the grid.
+
+## Approximations (recorded, not hidden)
+
+- Polygon areas in the heuristics use box areas; a footprint hit uses its drawn body box, not the courtyard hull.
+- Text distance comes from the scene's primitives, not from the text's own hit test.
+- Not ported: groups and entered groups, `FilterCollectorForFootprints` (matters only with a hidden footprint layer), `pruneObscured`, the courtyard preference in high contrast, snap lines and construction geometry, `PT_ON_ELEMENT`, dimension crossbar and text anchors, schematic fields and pins as separate selectable items (render/sch does not give per-field handles), select connection and expand selection (need retained connectivity in the shell), the Bezier point count in menu labels, text variables in schematic menu labels.
+
+## Measurements
+
+Hit test on `jetson-agx-thor-baseboard`, release build, machine under load from other streams:
+
+| | Point hit (shell) | `Scene::hit_test` |
+| --- | --- | --- |
+| Before (linear scan) | 750 to 1,500 ms | 160 to 690 ms |
+| After (grid index) | to measure | to measure |
+
+## Gates
+
+Not run yet.
+
+## Remaining in slice 1
+
+1. First build and its errors.
+2. After-measurement of the hit test.
+3. Tests: kelvin-app, kelvin-render, kelvin-engine, kelvin-cli.
+4. Strips per interaction on both canvases; judge by eye.
+5. Slice report on the merged `dev-next` head.

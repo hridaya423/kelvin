@@ -107,6 +107,7 @@ pub fn status(s: &State) -> El {
     let right = row()
         .gap(20.0)
         .items_center()
+        .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
         .children(s.engine.is_some().then(|| text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));

@@ -55,6 +55,13 @@ pub enum Action {
     SwitchKeymap,
     RunDrc,
     Hotkeys,
+    Measure,
+    SelectionTool,
+    SelectRect,
+    SelectLasso,
+    SelectNet,
+    SelectionFilter,
+    Move,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -141,6 +148,13 @@ const ROWS: &[Row] = &[
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
     Row(Action::RunDrc, "pcbnew.DRCTool.runDRC", "", "Inspect", Scope::Everywhere, ""),
     Row(Action::Hotkeys, "common.SuiteControl.listHotKeys", "", "General", Scope::Everywhere, "mod+f1"),
+    Row(Action::Measure, "common.Interactive.measureTool", "", "Inspect", Scope::Board, "mod+shift+m"),
+    Row(Action::SelectionTool, "common.InteractiveSelection.selectionTool", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectRect, "common.Interactive.selectSetRect", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
+    Row(Action::SelectionFilter, "kelvin.Shell.selectionFilter", "Hide or show the selection filter", "Select", Scope::Everywhere, "alt+f"),
+    Row(Action::Move, "pcbnew.InteractiveMove.move", "", "Edit", Scope::Everywhere, "m"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

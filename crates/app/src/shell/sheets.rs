@@ -82,28 +82,9 @@ impl Sheets {
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
     }
 
-    /// The item under `at`: the smallest one whose primitives pass within `slop`, else the smallest whose box holds
-    /// `at`, as KiCad selects a symbol by its body.
-    pub fn item_at(&self, scene: &Scene, at: V2, slop: i32) -> Option<Kiid> {
-        let area = |k: usize| self.bounds_of(scene, k).map_or(i128::MAX, |(lo, hi)| i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y));
-        let hits: HashSet<usize> = scene.hit_test(at, slop).iter().filter_map(|h| self.owner.get(&h.0).copied()).collect();
-        let inside = || {
-            (0..self.items.len()).filter(|&k| self.bounds_of(scene, k).is_some_and(|(lo, hi)| at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y))
-        };
-        let best = hits.into_iter().min_by_key(|&k| area(k)).or_else(|| inside().min_by_key(|&k| area(k)))?;
-        Some(self.items[best].uuid)
-    }
-
-    /// The items whose boxes lie inside `lo`..`hi`, or touch it when `touching`.
-    pub fn items_in(&self, scene: &Scene, lo: V2, hi: V2, touching: bool) -> Vec<Kiid> {
-        (0..self.items.len())
-            .filter(|&k| {
-                self.bounds_of(scene, k).is_some_and(|(a, b)| {
-                    if touching { a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y } else { a.x >= lo.x && b.x <= hi.x && a.y >= lo.y && b.y <= hi.y }
-                })
-            })
-            .map(|k| self.items[k].uuid)
-            .collect()
+    /// The index in `items` of the item that drew `handle`.
+    pub fn item_of(&self, handle: Handle) -> Option<usize> {
+        self.owner.get(&handle.0).copied()
     }
 
     pub fn bounds_of(&self, scene: &Scene, item: usize) -> Option<(V2, V2)> {

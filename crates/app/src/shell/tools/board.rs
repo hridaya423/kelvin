@@ -20,11 +20,11 @@ use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_render::pcb::{ItemId as Painted, board_items};
-use kelvin_render::{Handle, Scene};
+use kelvin_render::Handle;
 
 use super::super::model::Units;
 use super::super::pcb::{FootprintBoxes, Pcb};
-use super::super::sheets::{box_of, join};
+use super::super::sheets::box_of;
 use super::super::{BOARD, State};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};

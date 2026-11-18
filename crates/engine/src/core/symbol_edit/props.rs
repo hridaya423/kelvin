@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_lib_symbol_properties.cpp (Validate, TransferDataFromWindow,
-// OnAddField, OnDeleteField) with LIB_SYMBOL::SetBodyStyleCount, LIB_SYMBOL::HasPinNumber (eeschema/lib_symbol.cpp)
-// and UTIL::GetRefDesPrefix (common/refdes_utils.cpp).
+// OnAddField, OnDeleteField), eeschema/dialogs/dialog_update_symbol_fields.cpp (onOkButtonClicked) with
+// LIB_SYMBOL::SyncFieldsFromParent and LIB_SYMBOL::HasPinNumber (eeschema/lib_symbol.cpp), and UTIL::GetRefDesPrefix
+// (common/refdes_utils.cpp).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +10,8 @@ use crate::geom::V2;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::format::mils_to_iu;
-use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind, SymbolLib};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind};
+use crate::sch::symbol_editor::derived_symbol_names;
 use crate::sch::connectivity::design::letter_sub_reference;
 
 use super::super::args::{ArgDef, ArgKind, Args};
@@ -33,7 +35,7 @@ pub(in crate::core) const LIB_SYMBOL_SET_PROPERTIES: CommandDef = CommandDef {
         LIBRARY,
         SYMBOL,
         ArgDef::new("keywords", ArgKind::Text, "The keywords."),
-        ArgDef::new("parent", ArgKind::Text, "For a derived symbol: another root symbol of the library to derive from."),
+        ArgDef::new("parent", ArgKind::Text, "For a derived symbol: another symbol of the library, not derived from it, to derive from."),
         ArgDef::new("unit_count", ArgKind::Integer, "The number of units, 1 to 64."),
         ArgDef::new("units_interchangeable", ArgKind::Bool, "All units are interchangeable."),
         ArgDef::new("unit_names", ArgKind::Texts, "The display name of each unit from A on; an empty name shows the letter."),
@@ -83,6 +85,29 @@ pub(in crate::core) const LIB_FIELD_SET: CommandDef = CommandDef {
     run: lib_field_set,
 };
 
+pub(in crate::core) const LIB_SYMBOL_UPDATE_FIELDS: CommandDef = CommandDef {
+    name: "lib_symbol.update_fields",
+    title: "Update symbol fields",
+    description: "Updates the fields of a derived symbol from its parent, as KiCad's Update Symbol Fields dialog does: \
+                  each selected field that the parent has takes the parent's text (an empty parent text only with \
+                  reset_empty), visibility, sizes and styles, and position, as the options say; a selected field that \
+                  the parent lacks is removed with remove_extra; a selected parent field that the symbol lacks is \
+                  added as the parent has it.",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("fields", ArgKind::Texts, "The field names to update; without it, every field of the symbol and its parent."),
+        ArgDef::new("remove_extra", ArgKind::Bool, "Removes selected fields that the parent lacks.").default("false"),
+        ArgDef::new("reset_empty", ArgKind::Bool, "Takes the parent's text when it is empty.").default("false"),
+        ArgDef::new("reset_text", ArgKind::Bool, "Takes the parent's text when it is not empty.").default("true"),
+        ArgDef::new("reset_visibility", ArgKind::Bool, "Takes the parent's visibility and name visibility.").default("true"),
+        ArgDef::new("reset_effects", ArgKind::Bool, "Takes the parent's text sizes and styles.").default("true"),
+        ArgDef::new("reset_positions", ArgKind::Bool, "Takes the parent's field positions.").default("true"),
+    ],
+    kicad_actions: &["eeschema.SymbolLibraryControl.updateSymbolFields"],
+    run: lib_symbol_update_fields,
+};
+
 pub(in crate::core) const LIB_FIELD_REMOVE: CommandDef = CommandDef {
     name: "lib_field.remove",
     title: "Delete symbol field",
@@ -105,10 +130,6 @@ fn has_pin_number(symbol: &LibSymbol, number: &str) -> bool {
         LibItem::Pin(pin) => pin.number == number || expand_stacked_pin_notation(&pin.number).0.iter().any(|logical| logical == number),
         _ => false,
     })
-}
-
-fn root_symbol_names(lib: &SymbolLib) -> impl Iterator<Item = &str> {
-    lib.symbols.iter().filter(|symbol| !symbol.is_derived).map(|symbol| symbol.name.as_str())
 }
 
 fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -139,8 +160,11 @@ fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), Com
             return Err(CommandError::argument("parent", "Derived symbol must have a parent selected".to_string()));
         }
         let parent = escape_string(parent, EscapeContext::LibId);
-        if parent == symbol.name || !root_symbol_names(lib).any(|name| name == parent) {
-            return Err(CommandError::argument("parent", format!("the library has no other root symbol {parent:?}")));
+        if parent == symbol.name || lib.symbol(&parent).is_none() || derived_symbol_names(lib, &symbol.name).contains(&parent) {
+            return Err(CommandError::argument(
+                "parent",
+                format!("{parent:?} is not a symbol of the library other than {} and the symbols derived from it", symbol.name),
+            ));
         }
         symbol.parent_name = parent;
     }
@@ -362,6 +386,89 @@ fn lib_field_remove(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     };
     edit.symbol.fields.remove(index);
     renumber_user_fields(&mut edit.symbol);
+    edit.store(commit);
+    Ok(())
+}
+
+/// `EDA_TEXT::SetAttributes`: everything of the text but its string, its position and its hyperlink.
+fn set_attributes(field: &mut Field, source: &Field) {
+    let (text, pos, hyperlink) = (std::mem::take(&mut field.text.text), field.text.pos, std::mem::take(&mut field.text.hyperlink));
+    field.text = source.text.clone();
+    field.text.text = text;
+    field.text.pos = pos;
+    field.text.hyperlink = hyperlink;
+}
+
+/// `SCH_FIELD::operator<`, by which `m_drawings.sort()` orders the fields.
+fn field_order(a: &Field, b: &Field) -> std::cmp::Ordering {
+    a.id.cmp(&b.id)
+        .then_with(|| a.text.text.cmp(&b.text.text))
+        .then(a.text.pos.x.cmp(&b.text.pos.x))
+        .then(a.text.pos.y.cmp(&b.text.pos.y))
+        .then_with(|| a.display_name().cmp(&b.display_name()))
+}
+
+fn lib_symbol_update_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut edit = Edit::open(commit, args)?;
+    if !edit.symbol.is_derived {
+        return Err(CommandError::Refused(format!("symbol {} has no parent to update its fields from", edit.symbol.name)));
+    }
+    let lib = commit.design().lib(edit.doc);
+    let Some(parent) = lib.symbol(&edit.symbol.parent_name) else { return Ok(()) };
+    let flattened_parent = lib.flatten(parent);
+    let names = args.opt_texts("fields");
+    let selected = |name: &str| names.is_none_or(|names| names.iter().any(|selected| selected == name));
+    let (remove_extra, reset_empty, reset_text) = (args.bool("remove_extra"), args.bool("reset_empty"), args.bool("reset_text"));
+    let (reset_visibility, reset_effects, reset_positions) =
+        (args.bool("reset_visibility"), args.bool("reset_effects"), args.bool("reset_positions"));
+    let symbol = &mut edit.symbol;
+    let new_ordinal = symbol.next_field_ordinal();
+    let mut result: Vec<Field> = Vec::new();
+    for mut field in symbol.fields.clone() {
+        let mut copy = true;
+        if selected(&field.display_name()) {
+            let parent_field = if field.id.is_mandatory() {
+                flattened_parent.field(field.id)
+            } else {
+                flattened_parent.field_by_name(&field.display_name())
+            };
+            match parent_field {
+                Some(parent_field) => {
+                    if if parent_field.text.text.is_empty() { reset_empty } else { reset_text } {
+                        field.set_text(&parent_field.text.text);
+                    }
+                    if reset_visibility {
+                        field.text.visible = parent_field.text.visible;
+                        field.show_name = parent_field.show_name;
+                    }
+                    if reset_effects {
+                        let visible = field.text.visible;
+                        set_attributes(&mut field, parent_field);
+                        field.text.visible = visible;
+                    }
+                    if reset_positions {
+                        field.text.pos = parent_field.text.pos;
+                    }
+                }
+                None => copy = !remove_extra,
+            }
+        }
+        if copy {
+            result.push(field);
+        }
+    }
+    for parent_field in flattened_parent.ordered_fields() {
+        if !selected(&parent_field.display_name()) || symbol.field_by_name(&parent_field.display_name()).is_some() {
+            continue;
+        }
+        let mut field = Field::new(FieldId::User, &parent_field.display_name(), new_ordinal);
+        field.set_text(&parent_field.text.text);
+        set_attributes(&mut field, parent_field);
+        field.text.pos = parent_field.text.pos;
+        result.push(field);
+    }
+    result.sort_by(field_order);
+    symbol.fields = result;
     edit.store(commit);
     Ok(())
 }

@@ -321,6 +321,7 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_SYMBOL_SET_PROPERTIES,
     symbol_edit::LIB_FIELD_SET,
     symbol_edit::LIB_FIELD_REMOVE,
+    symbol_edit::LIB_SYMBOL_UPDATE_FIELDS,
     symbol_edit::LIB_SYMBOL_MOVE_ANCHOR,
     symbol_edit::LIB_PIN_ADD,
     symbol_edit::LIB_PIN_SET,

@@ -247,3 +247,37 @@ fn symbol_fields_are_added_renamed_removed_and_derived_symbols_inherit_unchanged
     apply(&mut engine, "lib_symbol.set_properties", field("Child", json!({ "parent": "Other" })));
     assert!(lib_text(&engine).contains("(extends \"Other\")"));
 }
+
+#[test]
+fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
+    let mut engine = Engine::open(&project("update")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    let on = |symbol: &str, args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!(symbol);
+        args
+    };
+    apply(&mut engine, "lib_field.set", on("Base", json!({ "field": "MPN", "text": "A1", "visible": true, "at": [254000, 0] })));
+    apply(&mut engine, "lib_field.set", on("Base", json!({ "field": "Tolerance", "text": "5%" })));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Child", "parent": "Base" }));
+    apply(&mut engine, "lib_field.set", on("Child", json!({ "field": "MPN", "text": "B2" })));
+    apply(&mut engine, "lib_field.set", on("Child", json!({ "field": "Extra", "text": "e" })));
+    assert!(refused(&mut engine, "lib_symbol.update_fields", on("Base", json!({}))).contains("no parent"));
+    apply(&mut engine, "lib_symbol.update_fields", on("Child", json!({ "fields": ["MPN", "Tolerance", "Extra"] })));
+    let fields = |engine: &Engine| -> Vec<(String, String, bool)> {
+        let mut found: Vec<(String, String, bool)> = items(engine, "Child")["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|field| !["Reference", "Value", "Footprint", "Datasheet", "Description"].contains(&field["name"].as_str().unwrap()))
+            .map(|field| (field["name"].as_str().unwrap().to_string(), field["text"].as_str().unwrap().to_string(), field["visible"].as_bool().unwrap()))
+            .collect();
+        found.sort();
+        found
+    };
+    let row = |name: &str, text: &str, visible: bool| (name.to_string(), text.to_string(), visible);
+    assert_eq!(fields(&engine), [row("Extra", "e", false), row("MPN", "A1", true), row("Tolerance", "5%", false)]);
+    apply(&mut engine, "lib_symbol.update_fields", on("Child", json!({ "remove_extra": true })));
+    assert_eq!(fields(&engine), [row("MPN", "A1", true), row("Tolerance", "5%", false)]);
+}

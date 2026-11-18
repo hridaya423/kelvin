@@ -429,8 +429,8 @@ mod tests {
         format!("({kind} (pts (xy {} {}) (xy {} {})) {style} (uuid \"{id}\"))", start.0, start.1, end.0, end.1)
     }
 
-    fn engine() -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sch-connection-{}", std::process::id()));
+    fn engine(name: &str) -> Engine {
+        let dir = std::env::temp_dir().join(format!("kelvin-sch-connection-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.kicad_sch");
         let items = [
@@ -463,14 +463,14 @@ mod tests {
 
     #[test]
     fn a_junction_ends_the_first_stage_and_the_pin_stage_passes_it() {
-        let engine = engine();
+        let engine = engine("junction");
         assert_eq!(expand(&engine, &[W1]), (json!("pin"), vec![W1.to_string(), W2.to_string(), W3.to_string(), JUNCTION.to_string()]));
         assert_eq!(expand(&engine, &[W1, W2, W3, JUNCTION]).1.len(), 4);
     }
 
     #[test]
     fn graphic_lines_follow_the_ends_that_touch() {
-        let engine = engine();
+        let engine = engine("lines");
         assert_eq!(expand(&engine, &[L2]), (json!(null), vec![L1.to_string(), L2.to_string()]));
     }
 }

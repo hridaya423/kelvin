@@ -6,9 +6,11 @@ Stream brief: `docs/briefs/ui.md`, section `setup-panels`. Branch `t3/implement-
 
 ## State
 
-Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress: teardrops, length-tuning
-patterns, solder mask and paste, formatting, component classes and custom rules are written; layers and the physical
-stackup are not. Slice 3 is not started.
+Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress (lane `shell` since
+2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
+Layers, Custom Rules and the text, graphics and dimension part of Defaults are in the app. The physical stackup, Board
+Finish, the zone part of Defaults, Zone Hatch Offsets, Tuning Profiles and Embedded Files are not. Slice 3 is not
+started.
 
 ### Done
 
@@ -26,11 +28,22 @@ stackup are not. Slice 3 is not started.
   - Slice 1: `text_variables.set`, `net_classes.set`, `drc_severities.set`, `erc_severities.set`, `constraints.set`,
     `predefined_sizes.set`.
   - Slice 2: `teardrops.set`, `tuning_patterns.set`, `mask_paste.set`, `board_formatting.set`,
-    `component_classes.set`, `custom_rules.set`; the query `custom_rules.check`.
+    `component_classes.set`, `custom_rules.set`, `board_layers.set`, `board_defaults.set`; the query
+    `custom_rules.check`.
+  - `board_defaults.set` (`core/setup/defaults.rs`) writes the `defaults` section of the project file with the limits
+    and messages of `PANEL_SETUP_TEXT_AND_GRAPHICS::TransferDataFromWindow` and the choice ranges of
+    `PANEL_SETUP_DIMENSIONS`. Lengths are stored as `PARAM_SCALED` stores them (`iu / 1e6`).
+- JSON settings paths follow nlohmann's `json_pointer` (`project/json.rs`): the key "0" on a missing node starts an
+  array, and a number indexes an array.
 - App module `crates/app/src/setup/`: `mod.rs` (dialog, page tree, OK as one transaction, Cancel, page errors),
   `import.rs`, `fields.rs` (`UNIT_BINDER` lengths, spin numbers, `MARGIN_OFFSET_BINDER`, unitless ratios), and one
   file per page: `text_variables.rs`, `net_classes.rs`, `severities.rs`, `constraints.rs`, `sizes.rs`, `teardrops.rs`,
-  `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`.
+  `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`, `layers.rs`, `rules.rs`, `defaults.rs`.
+- Custom Rules: the editor fills the page in the monospace face. "Check rule syntax" lists the parser's messages, and
+  the page compiles the rules when it opens on an existing file, as `TransferDataToWindow` runs `OnCompile`.
+- Defaults: the layer class grid (line thickness, text width, height and thickness, italic, keep upright) and the
+  dimension defaults with KiCad's choices and tooltips. A refused row truncates the text thickness of the valid rows,
+  as `TransferDataFromWindow` does, and every row's message shows at once, joined as KiCad joins them.
 - Shell: `Action::BoardSetup` (`pcbnew.EditorControl.boardSetup`) and `Action::SchematicSetup`
   (`eeschema.EditorControl.schematicSetup`) in `shell/keymap.rs`; scenes `board-setup*` and `schematic-setup*` in
   `shell/mod.rs`, which find a page by its title.
@@ -38,13 +51,13 @@ stackup are not. Slice 3 is not started.
 ### Remaining
 
 - Slice 2:
-  - Custom Rules page in the app (engine done): a text editor, "Check rule syntax", the messages list. The syntax
-    check does not yet expand text variables, convert cross references, or run `checkPlausibility`.
-  - Board Editor Layers: names and types, enabling layers, user layers. KiCad deletes the items on removed layers and
-    clears the undo list; it also gives every through-hole pad all inner copper layers when the enabled set changes.
+  - Custom Rules: the syntax check does not yet expand text variables, convert cross references, or run
+    `checkPlausibility`. Cancel does not ask "Discard changes to custom rules?". There is no syntax colouring, no line
+    number margin and no "Syntax help" window.
   - Physical Stackup with impedance fields, and Board Finish; the copper layer count lives there.
-  - Defaults (text and graphics, dimensions, zones) and Zone Hatch Offsets. Tuning Profiles and Embedded Files.
-  - Snapshots of every slice-2 page; the bench again.
+  - Defaults: the zone part (it embeds `PANEL_ZONE_PROPERTIES`, which dialogs-pcb ports for the zone dialog; the page
+    waits for that port). Zone Hatch Offsets. Tuning Profiles and Embedded Files.
+  - Snapshots of the remaining slice-2 pages; the bench again.
 - Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
   (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
 - Slice 3: schematic setup pages (formatting, field name templates, buses, annotation, pin conflict map, BOM presets),
@@ -87,6 +100,11 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
   page is written, as KiCad writes every parameter on save.
 - The board teardrop and tuning illustrations of KiCad (bitmaps) are not drawn.
 - Only `Theme::cold()` exists in this build, so "both themes" is one theme.
+- Board Editor Layers refuses to disable a layer that still holds items, and names those layers. KiCad asks, deletes
+  the items, and clears the undo list; Kelvin keeps every change undoable. Copper layers change only on the Physical
+  Stackup page, as in KiCad.
+- Board Finish comes with the Physical Stackup slice: both pages write the board's `stackup` section, and Board
+  Finish reads the stackup descriptor that the stackup page fills.
 
 ## Gate numbers
 
@@ -111,9 +129,9 @@ the toast, the history entry). They are taken again on the merged head.
 
 19 rows. Done: Board Setup..., Schematic Setup..., Setup constraints, Setup tracks and vias, Setup netclasses (without
 "Import colors from schematic" in the board editor), Text variables, Setup mask and paste, Setup formatting (board),
-Assign component classes. Engine done, page pending: Setup rules. Open: Assign Netclass..., Dielectric Material
-Characteristics, Setup defaults, Setup formatting (schematic), Setup layers, Setup text and graphics, Setup buses,
-Template fieldnames, Configure Paths, Embedded files.
+Assign component classes, Setup rules, Setup layers, Setup text and graphics. In progress: Setup defaults (the zone
+part is open). Open: Assign Netclass..., Dielectric Material Characteristics, Setup formatting (schematic), Setup
+buses, Template fieldnames, Configure Paths, Embedded files.
 
 ## Notes
 

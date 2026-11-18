@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). The scope in work is ui-layers slice 1b: the layer colour edit (`layers_panel/colors.rs`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 2: Board Editor Layers, Custom Rules and Defaults are in the app; the Defaults build, tests and snapshots run next.
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -39,6 +39,6 @@ On `39159e06` (dev-next `ad61fa49` merged): app 39 of 39, render 2 of 2. The las
 
 ## Next three steps
 
-1. ui-layers slice 1b: wire `layers_panel/colors.rs` (`LayerPalette::User`, `Appearance::{picker, user_theme}`, the swatch double click and middle click as `COLOR_SWATCH` binds them in a panel, `New Theme` in Layer Display Options, the board drawn with the theme). Every run sets `KICAD_CONFIG_HOME` and `KICAD_DOCUMENTS_HOME` under `D:/kelvin/tmp`.
-2. Run `D:/kelvin/ui-layers/theme_gate.sh` (with this lane's binary and build directory), snapshot the picker states, report slice 1b.
-3. setup-panels slice 2: wire `setup/layers.rs` and `setup/rules.rs`.
+1. setup-panels slice 2: build the app with the Defaults page (`setup/defaults.rs`, engine `board_defaults.set`), run the engine setup tests and the app tests, snapshot `board-setup-defaults` and `board-setup-rules` on jetson (`D:/kelvin/shell/snap.sh`), judge them, report.
+2. setup-panels slice 2, next pages: Physical Stackup and Board Finish (both write the board's `stackup` section), then Zone Hatch Offsets, Tuning Profiles and Embedded Files. The zone part of Defaults waits for the `PANEL_ZONE_PROPERTIES` port of dialogs-pcb.
+3. project-manager slice 2, then dialogs-pcb and dialogs-sch.

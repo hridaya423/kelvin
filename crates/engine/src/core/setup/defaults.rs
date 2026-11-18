@@ -117,27 +117,27 @@ pub fn read_defaults(file: &ProjectFile) -> Value {
     Value::Object(out)
 }
 
-/// `PANEL_SETUP_TEXT_AND_GRAPHICS::TransferDataFromWindow`: the first error of a row, as KiCad words it, with the
-/// bounds in `units`.
+/// `PANEL_SETUP_TEXT_AND_GRAPHICS::TransferDataFromWindow`: the errors of a row, as KiCad words and joins them, with
+/// the bounds in `units`.
 pub fn check_layer_class(label: &str, line: i64, text: Option<(i64, i64, i64)>, units: EdaUnits) -> Result<(), String> {
     let shown = |iu: i64| string_from_value(&PCB_IU_SCALE, units, iu as f64, true, EdaDataType::Distance);
     let (min_width, max_width) = LINE_WIDTH_RANGE;
+    let mut errors = Vec::new();
     if line < min_width || line > max_width {
-        return Err(format!("{label}: Incorrect line width.\nIt must be between {} and {}", shown(min_width), shown(max_width)));
+        errors.push(format!("{label}: Incorrect line width.\nIt must be between {} and {}", shown(min_width), shown(max_width)));
     }
-    let Some((width, height, thickness)) = text else { return Ok(()) };
-    let (min_size, max_size) = TEXT_SIZE_RANGE;
-    if width < min_size || height < min_size || width > max_size || height > max_size {
-        return Err(format!("{label}: Text size is incorrect.\nSize must be between {} and {}", shown(min_size), shown(max_size)));
+    if let Some((width, height, thickness)) = text {
+        let (min_size, max_size) = TEXT_SIZE_RANGE;
+        let max_thickness = max_width.min(width.min(height) / 4);
+        if width < min_size || height < min_size || width > max_size || height > max_size {
+            errors.push(format!("{label}: Text size is incorrect.\nSize must be between {} and {}", shown(min_size), shown(max_size)));
+        } else if thickness > max_thickness {
+            errors.push(format!("{label}: Text thickness is too large.\nIt will be truncated to {}", shown(max_thickness)));
+        } else if thickness < min_width {
+            errors.push(format!("{label}: Text thickness is too small.\nIt will be truncated to {}", shown(min_width)));
+        }
     }
-    let max_thickness = max_width.min(width.min(height) / 4);
-    if thickness > max_thickness {
-        return Err(format!("{label}: Text thickness is too large.\nIt will be truncated to {}", shown(max_thickness)));
-    }
-    if thickness < min_width {
-        return Err(format!("{label}: Text thickness is too small.\nIt will be truncated to {}", shown(min_width)));
-    }
-    Ok(())
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("\n\n")) }
 }
 
 pub const DEFAULTS: CommandDef = CommandDef {

@@ -288,6 +288,27 @@ fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
 /// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
 /// their map follows the rules of KiCad 10, and these files were written by older versions.
 #[test]
+fn board_defaults_write_kicad_keys_and_refuse_with_every_message_of_a_row() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "defaults") else { return };
+    apply(&mut engine, "board_defaults.set", json!({ "copper_line_width": 200_000, "dimension_precision": 3, "dimension_units_format": 2 }));
+    let mut expected = design_settings(&before);
+    expected["defaults"]["copper_line_width"] = json!(0.2);
+    expected["defaults"]["dimension_precision"] = json!(3);
+    expected["defaults"]["dimensions"]["units_format"] = json!(2);
+    assert_eq!(design_settings(&saved(&mut engine, &pro)), expected);
+    let call = Call { command: "board_defaults.set".to_string(), args: json!({ "silk_line_width": 1_000, "silk_text_size_h": 500 }) };
+    let error = engine.apply_batch(&[call]).unwrap_err();
+    assert_eq!(
+        error.error.to_string(),
+        "Silk Layers: Incorrect line width.
+It must be between 0.005 mm and 100 mm
+
+Silk Layers: Text size is incorrect.
+Size must be between 0.001 mm and 250 mm"
+    );
+}
+
+#[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
     let pages = [
         ("text_variables", "text_variables.set"),
@@ -299,6 +320,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("mask_paste", "mask_paste.set"),
         ("board_formatting", "board_formatting.set"),
         ("component_classes", "component_classes.set"),
+        ("board_defaults", "board_defaults.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };

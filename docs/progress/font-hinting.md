@@ -81,3 +81,10 @@ The merge keeps this branch's `outline.rs` (fake bold and italic on the raw Free
 `face_is_italic`, `is_bold`, `is_italic`, `is_fake_italic`, `get_embedding_permission` and `EmbeddingPermission`. The
 duplicate `skrifa` line of `crates/engine/Cargo.toml` is gone (the workspace dependency stays). `render-cache-compare`
 runs on the lane head in round 1.
+
+## Output lane, round 1 (2026-11-18)
+
+`render-cache-compare` on the build of `d78c1418` (`D:/kelvin/font-hinting/render-cache-o8.txt`): the same numbers as the
+table above. RoyalBlue54L-Feather 72 of 72, tinytapeout-demo 4 of 4, issue14549 6 of 6, issue22475 1 of 1 identical at
+0 nm; jetson-agx-thor-baseboard 2 of 72 identical, 43618 against 43648 vertices, largest distance 6473 nm (Lato
+hinting, above). `pcb-roundtrip` on the same build: 1 file different (jetson), was 5 before this scope.

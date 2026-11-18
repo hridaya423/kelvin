@@ -95,3 +95,15 @@ tests pass on the lane base.
 
 The barcode bounding box now also feeds `BOARD::ComputeBoundingBox` and `FOOTPRINT::GetBoundingBox`
 (`pcb/footprint_bbox.rs`): board-plot had `todo!` there, so `api_kitchen_sink` no longer panics in the board plot.
+
+## Output lane, round 1 (2026-11-18)
+
+Gates on the build of `d78c1418`:
+
+- `fab-export-compare stats`: 91 equal, 0 different on 42 boards; `api_kitchen_sink` is equal (its QR barcode now counts
+  in the copper area). Log `D:/kelvin/fab-export/compare-o2-stats.log`.
+- `pcb-roundtrip`, whole corpus (`D:/kelvin/barcode/roundtrip-o8.txt`): identical 601 (4 of them up to the heap-address
+  order), identical to the `kicad-cli` re-save only 47, rejected by both 3, different 1, error 0. The one difference is
+  a vertex of jetson's Lato render cache (font-hinting). Before (pcb-io-2 baseline): identical 597, different 5.
+- The board plot draws barcodes through `PlotBarCode` (`plot/brditems_shapes.rs`, from `Barcode::plot_polygons`), and
+  ODB++ through `PCB_BARCODE::TransformShapeToPolygon`; `api_kitchen_sink` is equal in both gates.

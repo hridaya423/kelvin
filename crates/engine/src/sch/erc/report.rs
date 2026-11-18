@@ -378,18 +378,28 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     text
 }
 
+/// The markers of each sheet of the JSON report, in `SHEETLIST_ERC_ITEMS_PROVIDER`'s order: `ERC_REPORT::GetJsonReport`
+/// puts a marker under the sheet of its main item, or under the root sheet when the item has none.
+pub fn report_sheets(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32) -> Vec<(usize, Vec<usize>)> {
+    let (filtered, _) = provider(netlist, settings, markers, severities);
+    let hierarchy = &netlist.loaded.hierarchy;
+    hierarchy
+        .iter()
+        .map(|&sheet| (sheet, filtered.iter().copied().filter(|&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet).collect()))
+        .collect()
+}
+
 /// `ERC_REPORT::WriteJsonReport`, as `nlohmann::json` prints it with an indent of 4.
 pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
     let design = netlist.design;
-    let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
     let mut describer = Describer::new(&netlist.graph, labels);
     let map = item_map(netlist);
     let mut sheets = Vec::new();
-    for &sheet in &hierarchy {
+    for (sheet, ordered) in report_sheets(netlist, settings, markers, severities) {
         let mut violations = Vec::new();
-        for &m in filtered.iter().filter(|&&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet) {
+        for m in ordered {
             let marker = &markers[m];
             let item = &marker.item;
             let mut items = Vec::new();

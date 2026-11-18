@@ -516,7 +516,7 @@ impl State {
         let mut scene = sheets.build(schematic, colors.clone());
         let path = &sheets.entries[sheets.current].path;
         let markers: Vec<(V2, model::Severity)> =
-            self.doc.violations.iter().filter(|v| matches!(&v.place, Place::Sheet(p) if p == path)).map(|v| (v.at, v.severity)).collect();
+            self.doc.violations.iter().filter(|v| v.sheets.contains(path)).map(|v| (v.at, v.severity)).collect();
         Sheets::mark(&mut scene, &markers, &colors);
         self.canvases[SHEET].scene = scene;
         self.emphasize();

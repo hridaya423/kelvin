@@ -83,12 +83,15 @@ pub struct Violation {
     pub place: Place,
     /// The marker's position, or the first item's when the violation has no marker.
     pub at: V2,
+    /// The hierarchy paths of the sheets that draw the ERC marker: every sheet of the marker's screen, or only its own
+    /// sheet when the marker is sheet-specific. Empty on the board.
+    pub sheets: Vec<String>,
 }
 
 /// The document that shows a violation.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Place {
-    /// The hierarchy path of the sheet.
+    /// The hierarchy path of the sheet that a travel to the violation shows.
     Sheet(String),
     /// The board; `marker` when a marker shows it there, as for every DRC violation except an unconnected item.
     Board { marker: bool },

@@ -12,12 +12,12 @@ use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::report::{Providers, ReportContext, SEVERITY_ERROR, SEVERITY_WARNING, effective_exclusions, resolve_exclusions};
 use kelvin_engine::pcb::drc::run::run_tests;
 use kelvin_engine::sch::eeschema_helpers::{LoadedSchematic, same_file};
-use kelvin_engine::sch::erc::describe::{IU_PER_MM, Units};
-use kelvin_engine::sch::erc::item::ErcCode;
+use kelvin_engine::sch::erc::describe::Units;
+use kelvin_engine::sch::erc::item::{ErcCode, Marker};
 use kelvin_engine::sch::erc::settings::ErcSettings;
 use kelvin_engine::sch::erc::{self, report};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
-use kelvin_engine::sch::netlist::with_loaded;
+use kelvin_engine::sch::netlist::{Netlist, with_loaded};
 use kelvin_engine::sch::project_top_level_sheets;
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Waker, col, el, row, spacer, text};
 use serde_json::Value;
@@ -107,7 +107,7 @@ pub fn spawn_drc(path: PathBuf, board: Board, waker: Option<Waker>) -> CheckRun 
 }
 
 /// One violation of a JSON report as `kicad-cli` writes it: its message and items.
-fn row_of(index: usize, v: &Value, rule: String, place: Place, at: V2) -> Violation {
+fn row_of(index: usize, v: &Value, rule: String, place: Place, at: V2, sheets: Vec<String>) -> Violation {
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let items: Vec<&Value> = v["items"].as_array().into_iter().flatten().collect();
     Violation {
@@ -119,27 +119,48 @@ fn row_of(index: usize, v: &Value, rule: String, place: Place, at: V2) -> Violat
         ids: items.iter().filter_map(|item| item["uuid"].as_str().and_then(Kiid::parse)).collect(),
         place,
         at,
+        sheets,
     }
 }
 
-/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report.
+/// Where the canvas shows one ERC marker: the sheet that a travel shows, the sheets that draw the marker, and its
+/// position.
+struct MarkerPlace {
+    travel: String,
+    sheets: Vec<String>,
+    at: V2,
+}
+
+/// The sheets of `marker` in page order: a screen's items show on each sheet of that screen, and
+/// `SCH_MARKER::ViewGetLayers` hides a sheet-specific marker on the other sheets. A travel shows the sheet of the main
+/// item when the marker shows there, else the first of them.
+fn marker_place(netlist: &Netlist, marker: &Marker) -> MarkerPlace {
+    let design = netlist.design;
+    let path = |k: usize| design.sheets[k].path.as_string();
+    let shows = |k: usize| marker.item.specific_sheet.map_or(design.sheets[k].screen == marker.screen, |specific| specific == k);
+    let sheets: Vec<String> = netlist.loaded.hierarchy.iter().copied().filter(|&k| shows(k)).map(path).collect();
+    let main = marker.item.main_sheet.filter(|&k| shows(k)).map(path);
+    let travel = main.or_else(|| sheets.first().cloned()).unwrap_or_default();
+    MarkerPlace { travel, sheets, at: marker.position }
+}
+
+/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report, each at its marker.
 fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
-    let report = with_loaded(loaded, |netlist| {
+    let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING;
+    let (report, places) = with_loaded(loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = erc::run(netlist, &settings);
-        Ok(report::json_report(netlist, &settings, &markers, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING, Units::Mm))
+        let ordered = report::report_sheets(netlist, &settings, &markers, severities).into_iter().flat_map(|(_, ordered)| ordered);
+        let places: Vec<MarkerPlace> = ordered.map(|m| marker_place(netlist, &markers[m])).collect();
+        Ok((report::json_report(netlist, &settings, &markers, severities, Units::Mm), places))
     })?;
     let report: Value = serde_json::from_str(&report).map_err(|error| error.to_string())?;
-    let iu = |v: &Value| (v.as_f64().unwrap_or_default() * IU_PER_MM).round() as i32;
+    let rows = report["sheets"].as_array().into_iter().flatten().flat_map(|sheet| sheet["violations"].as_array().into_iter().flatten());
     let mut violations = Vec::new();
-    for sheet in report["sheets"].as_array().into_iter().flatten() {
-        for v in sheet["violations"].as_array().into_iter().flatten() {
-            let key = v["type"].as_str().unwrap_or_default();
-            let rule = ErcCode::from_key(key).map_or(key, |code| code.title()).to_owned();
-            let place = Place::Sheet(sheet["uuid_path"].as_str().unwrap_or_default().to_owned());
-            let first = &v["items"][0]["pos"];
-            violations.push(row_of(violations.len(), v, rule, place, V2::new(iu(&first["x"]), iu(&first["y"]))));
-        }
+    for (v, place) in rows.zip(places) {
+        let key = v["type"].as_str().unwrap_or_default();
+        let rule = ErcCode::from_key(key).map_or(key, |code| code.title()).to_owned();
+        violations.push(row_of(violations.len(), v, rule, Place::Sheet(place.travel), place.at, place.sheets));
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);
     Ok(violations)
@@ -162,7 +183,7 @@ fn run_drc(path: &Path, board: Board) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
     for (section, list, marker) in [("violations", &providers.markers, true), ("unconnected_items", &providers.ratsnest, false)] {
         for (v, &i) in report[section].as_array().into_iter().flatten().zip(list) {
-            violations.push(row_of(violations.len(), v, found[i].code.title().to_owned(), Place::Board { marker }, found[i].position));
+            violations.push(row_of(violations.len(), v, found[i].code.title().to_owned(), Place::Board { marker }, found[i].position, Vec::new()));
         }
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);

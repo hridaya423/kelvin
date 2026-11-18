@@ -284,6 +284,10 @@ pub fn default_spoke_angle(shape: &ShapeProps) -> EdaAngle {
     }
 }
 
+pub fn is_back_layer(layer: PcbLayerId) -> bool {
+    matches!(layer, B_CU | B_ADHES | B_PASTE | B_SILKS | B_MASK | B_CRTYD | B_FAB)
+}
+
 pub fn is_front_layer(layer: PcbLayerId) -> bool {
     matches!(layer, F_CU | F_ADHES | F_PASTE | F_SILKS | F_MASK | F_CRTYD | F_FAB)
 }

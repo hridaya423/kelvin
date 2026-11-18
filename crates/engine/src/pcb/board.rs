@@ -53,6 +53,7 @@ pub struct Board {
     pub zones: Vec<Zone>,
     pub groups: Vec<Group>,
     pub generators: Vec<Generator>,
+    pub project_text_vars: BTreeMap<String, String>,
     pub legacy: LegacySettings,
 }
 
@@ -99,6 +100,7 @@ impl Default for Board {
             zones: Vec::new(),
             groups: Vec::new(),
             generators: Vec::new(),
+            project_text_vars: BTreeMap::new(),
             legacy: LegacySettings::default(),
         }
     }

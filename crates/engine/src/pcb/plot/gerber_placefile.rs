@@ -7,7 +7,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::export::board_statistics_report::courtyard_cache;
+use crate::pcb::footprint_courtyard::courtyard_cache;
 use crate::pcb::export::DateTime;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::text::FieldId;

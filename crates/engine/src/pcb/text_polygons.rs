@@ -12,7 +12,8 @@ use crate::kiid::Kiid;
 
 use super::board::Board;
 use super::footprint::Footprint;
-use super::item_polygons::geom_angle;
+use super::layer::PcbLayerId;
+use super::shape_geom::geom_angle;
 use super::text::{EdaText, FieldId, HAlign, Text, VAlign};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
@@ -75,6 +76,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|n| (1..=9).contains(n))
             .map(|n| title_block.comments[n - 1].clone())
+            .or_else(|| board.project_text_vars.get(name).cloned())
             .or_else(|| board.properties.get(name).cloned()),
     };
     match value {
@@ -88,9 +90,26 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
 
 /// `PCB_TEXT::GetShownText( true, aDepth )`.
 pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
+    restore_escaped_markers(&resolved_text(board, footprint, text.layer, &text.base.text, depth, &|_| false))
+}
+
+/// The text-variable resolution that `PCB_TEXT::GetShownText` and `PCB_TEXTBOX::GetShownText` share, before the
+/// escape markers become `${` and `@{` again.
+/// `item_resolver` answers the item's own tokens first, as a table cell's `ROW`, `COL` and `ADDR`.
+pub fn resolved_text(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    layer: PcbLayerId,
+    text: &str,
+    depth: i32,
+    item_resolver: &dyn Fn(&mut String) -> bool,
+) -> String {
     let resolver = |token: &mut String| -> bool {
+        if item_resolver(token) {
+            return true;
+        }
         if token == "LAYER" {
-            *token = board.layer_name(text.layer);
+            *token = board.layer_name(layer);
             return true;
         }
         if let Some(footprint) = footprint {
@@ -100,12 +119,12 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
         }
         board_resolve(board, token, depth + 1)
     };
-    let mut shown = unescape_string(&text.base.text);
+    let mut shown = unescape_string(text);
     if shown.contains("${") || shown.contains("@{") {
         let mut depth = depth;
         shown = resolve_text_vars(&shown, Some(&resolver), &mut depth);
     }
-    restore_escaped_markers(&shown)
+    shown
 }
 
 /// `PCB_TEXT::GetDrawRotation`.
@@ -271,4 +290,36 @@ pub fn text_to_polygon(
         rendered
     };
     build_bounding_hull(buffer, &poly, clearance, rotation, draw_pos);
+}
+
+/// `PCB_TEXT::TransformTextToPolySet`.
+pub fn text_to_poly_set(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    text: &Text,
+    buffer: &mut ShapePolySet,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) {
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    let mut text_shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
+    text_shape.simplify();
+    if text.knockout {
+        let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
+        let mut final_poly = ShapePolySet::new();
+        build_bounding_hull(&mut final_poly, &text_shape, margin + clearance, rotation, text.base.pos);
+        final_poly.boolean_subtract(&text_shape);
+        buffer.append_set(&final_poly);
+    } else {
+        let mut clearance = clearance;
+        if clearance > 0 || error_loc == ErrorLoc::Outside {
+            if error_loc == ErrorLoc::Outside {
+                clearance += max_error;
+            }
+            text_shape.inflate(clearance, CornerStrategy::RoundAllCorners, max_error, false);
+        }
+        buffer.append_set(&text_shape);
+    }
 }

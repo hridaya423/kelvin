@@ -4,16 +4,20 @@
 
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
+use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2L;
 use crate::geom::V2;
 use crate::project::local_settings::LocalSettings;
+use crate::sch::bounding_box::png_size;
+use crate::sch::items::{base64_decode, png_ppi};
 use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 use crate::settings::layer_settings_utils::render_layer_from_visibility_string;
 
 use super::board::Board;
-use super::board_bbox::{board_track_bbox, shape_bbox, zone_bbox};
+use super::board_bbox::zone_bbox;
 use super::dimension::Dimension;
 use super::footprint::Footprint;
+use super::image::ReferenceImage;
 use super::item::Drawing;
 use super::item_polygons::geom_angle;
 use super::layer::*;
@@ -143,11 +147,13 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
             }
         }
         let item_box = match item {
-            Drawing::Shape(shape) => shape_bbox(&shape.base, max_error),
+            Drawing::Shape(shape) => shape.base.bounding_box(max_error),
             Drawing::Dimension(dim) => dimension_bbox(board, Some(footprint), dim),
-            Drawing::TextBox(textbox) => shape_bbox(&textbox.shape, max_error),
+            Drawing::TextBox(textbox) => textbox.shape.bounding_box(max_error),
             Drawing::Table(table) => table_bbox(table, max_error),
-            _ => todo!("GetBoundingBox of a footprint barcode or target"),
+            Drawing::Barcode(barcode) => barcode.bounding_box(board, Some(footprint)),
+            Drawing::Target(target) => target_bbox(target),
+            Drawing::Text(_) | Drawing::ReferenceImage(_) => unreachable!("footprint texts and images are skipped above"),
         };
         bbox.merge(&item_box);
     }
@@ -194,7 +200,7 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
 fn table_bbox(table: &Table, max_error: i32) -> Box2I {
     let mut bbox = Box2I::default();
     for cell in &table.cells {
-        bbox.merge(&shape_bbox(&cell.textbox.shape, max_error));
+        bbox.merge(&cell.textbox.shape.bounding_box(max_error));
     }
     bbox
 }
@@ -202,6 +208,16 @@ fn table_bbox(table: &Table, max_error: i32) -> Box2I {
 /// `PCB_TARGET::GetBoundingBox`.
 fn target_bbox(target: &Target) -> Box2I {
     Box2I::new(V2::new(target.pos.x - target.size / 2, target.pos.y - target.size / 2), V2L::new(target.size as i64, target.size as i64))
+}
+
+/// `PCB_REFERENCE_IMAGE::GetBoundingBox`: `BITMAP_BASE::GetSize` with the pixel size of `updatePixelSizeInIU`, centred
+/// on the position. An image that is not a PNG has no size.
+fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
+    let data = base64_decode(&image.data).unwrap_or_default();
+    let pixels = png_size(&data).unwrap_or(V2::ZERO);
+    let scaling = 25_400_000.0 / png_ppi(&data) as f64 * image.scale;
+    let size = V2L::new(ki_round(pixels.x as f64 * scaling) as i64, ki_round(pixels.y as f64 * scaling) as i64);
+    Box2I::by_center(image.pos, size)
 }
 
 /// `BOARD::ComputeBoundingBox` on a board that is not a footprint holder.
@@ -223,13 +239,14 @@ pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_e
             continue;
         }
         let item_box = match item {
-            Drawing::Shape(shape) => shape_bbox(&shape.base, max_error),
+            Drawing::Shape(shape) => shape.base.bounding_box(max_error),
             Drawing::Text(text) => pcb_text_bbox(board, None, text),
             Drawing::Dimension(dim) => dimension_bbox(board, None, dim),
             Drawing::Target(target) => target_bbox(target),
-            Drawing::TextBox(textbox) => shape_bbox(&textbox.shape, max_error),
+            Drawing::TextBox(textbox) => textbox.shape.bounding_box(max_error),
             Drawing::Table(table) => table_bbox(table, max_error),
-            _ => todo!("GetBoundingBox of a board barcode or reference image"),
+            Drawing::Barcode(barcode) => barcode.bounding_box(board, None),
+            Drawing::ReferenceImage(image) => reference_image_bbox(image),
         };
         bbox.merge(&item_box);
     }
@@ -238,7 +255,7 @@ pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_e
             for item in &footprint.drawings {
                 if let Drawing::Shape(shape) = item {
                     if shape.layer == EDGE_CUTS {
-                        bbox.merge(&shape_bbox(&shape.base, max_error));
+                        bbox.merge(&shape.base.bounding_box(max_error));
                     }
                 }
             }
@@ -253,7 +270,10 @@ pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_e
                 BoardTrack::Track(track) => track.layer_set(),
             };
             if layers.and(visible).any() {
-                bbox.merge(&board_track_bbox(track));
+                bbox.merge(&match track {
+                    BoardTrack::Via(via) => via.bounding_box(),
+                    BoardTrack::Track(track) => track.bounding_box(board),
+                });
             }
         }
         for zone in &board.zones {

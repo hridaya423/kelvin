@@ -1,10 +1,9 @@
-// Port of KiCad 10.0.8 pcbnew/pad.cpp (Compare, FlashLayer) and pcbnew/padstack.cpp (Compare of the padstack and
+// Port of KiCad 10.0.8 pcbnew/pad.cpp (Compare) and pcbnew/padstack.cpp (Compare of the padstack and
 // its property groups).
 
 use std::cmp::Ordering;
 
-use crate::pcb::layer::*;
-use crate::pcb::pad::{Pad, PadAttrib, ZoneLayerOverride};
+use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::*;
 use crate::pcb::units::ki_round;
 
@@ -213,47 +212,4 @@ fn attribute_index(attribute: PadAttrib) -> i32 {
 pub fn pad_compare(a: &Pad, b: &Pad) -> i32 {
     test!(attribute_index(a.attribute), attribute_index(b.attribute));
     padstack_compare(&a.padstack, &b.padstack)
-}
-
-/// `PAD::FlashLayer( aLayer, false )`. A plated pad that removes unconnected layers asks `CONNECTIVITY_DATA`
-/// whether the layer has a connection; Kelvin answers yes.
-pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
-    let padstack = &pad.padstack;
-    if !padstack.layer_set.contains(layer) {
-        return false;
-    }
-    let shape = &padstack.copper_layer(layer).shape;
-    let drill = &padstack.drill;
-    if pad.attribute == PadAttrib::Npth && layer.is_copper() {
-        let centred = shape.offset.x == 0 && shape.offset.y == 0;
-        if shape.shape == PadShape::Circle && drill.shape == DrillShape::Circle {
-            if centred && drill.size.x >= shape.size.x {
-                return false;
-            }
-        } else if shape.shape == PadShape::Oval && drill.shape == DrillShape::Oblong && centred && drill.size.x >= shape.size.x && drill.size.y >= shape.size.y {
-            return false;
-        }
-    }
-    if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
-        return true;
-    }
-    let board_layer = if Lset::of(&[F_SILKS, F_MASK, F_PASTE, F_ADHES]).contains(layer) {
-        F_CU
-    } else if Lset::of(&[B_SILKS, B_MASK, B_PASTE, B_ADHES]).contains(layer) {
-        B_CU
-    } else {
-        layer
-    };
-    if pad.attribute == PadAttrib::Pth && board_layer.is_copper() {
-        match padstack.unconnected_layer_mode {
-            UnconnectedLayerMode::KeepAll => return true,
-            UnconnectedLayerMode::StartEndOnly => return board_layer == drill.start || board_layer == drill.end,
-            UnconnectedLayerMode::RemoveExceptStartAndEnd if board_layer.is_external_copper() => return true,
-            _ => {}
-        }
-        if pad.zone_layer_overrides.get(&layer) == Some(&ZoneLayerOverride::ForceFlashed) {
-            return true;
-        }
-    }
-    true
 }

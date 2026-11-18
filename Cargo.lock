@@ -1462,6 +1462,7 @@ dependencies = [
 name = "kelvin-engine"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "fontdb",
  "miniz_oxide 0.8.9",
  "regex",

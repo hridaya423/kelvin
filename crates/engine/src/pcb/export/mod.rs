@@ -1,11 +1,15 @@
 // Port of KiCad 10.0.8 common/build_version.cpp (GetBuildVersion) and common/string_utils.cpp (GetISO8601CurrentDateTime).
 
+pub mod archive;
 pub mod board_statistics_report;
 pub mod export_d356;
 pub mod export_gencad_writer;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;
+pub mod hash_eda;
+pub mod ipc2581;
+pub mod odb;
 pub mod jobs;
 pub mod pad_compare;
 pub mod place_file_exporter;
@@ -18,6 +22,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The text KiCad writes for `GetBuildVersion()`: the KiCad release this port follows, marked as Kelvin's.
 pub const BUILD_VERSION: &str = "10.0.8-kelvin";
+
+/// `GetMajorMinorPatchVersion()` of the KiCad release this port follows.
+pub const MAJOR_MINOR_PATCH_VERSION: &str = "10.0.8";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportError {

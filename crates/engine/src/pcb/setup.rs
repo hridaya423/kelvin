@@ -324,6 +324,7 @@ impl Parser<'_> {
                 }
                 "max_error" => {
                     design.max_error = self.parse_board_units(&key)?;
+                    self.board_mut().legacy.design_settings_loaded = true;
                     self.need_right()?;
                 }
                 "pcbplotparams" => {

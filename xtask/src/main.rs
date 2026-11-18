@@ -56,6 +56,7 @@ fn main() -> ExitCode {
         ["fp-svg-compare", rest @ ..] => fp_svg::compare(rest),
         ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
         ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
+        ["fab-export-canon", file] => fab_export::print_normalized(file),
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),

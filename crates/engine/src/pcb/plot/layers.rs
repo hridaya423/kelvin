@@ -9,7 +9,7 @@ use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::export::board_statistics_report::courtyard;
+use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::item_polygons::{geom_angle, merge_primitives_as_polygon, pad_round_rect_corner_radius, pad_to_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};

@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::ANGLE_360;
 use crate::geom::roundrect::RoundRect;
 use crate::geom::seg::Seg;
@@ -16,10 +15,10 @@ use crate::geom::vector2d::lexicographical_compare;
 use crate::geom::V2;
 
 use super::board::Board;
-use super::board_bbox::{board_edges_bbox, board_physical_bbox};
+use super::board_bbox::board_edges_bbox;
 use super::footprint::Footprint;
+use super::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use super::item::Drawing;
-use super::item_polygons::{bezier_points, pad_effective_polygon, poly_outlines, rect_corners, shape_center, shape_radius, shape_width};
 use super::layer::EDGE_CUTS;
 use super::shape::{EdaShape, ShapeType};
 use super::units::mm_to_iu;
@@ -49,7 +48,9 @@ fn is_copper_outside(footprint: &Footprint, shape: &ShapePolySet, max_error: i32
         for layer in pad.padstack.unique_layers() {
             let mut poly = shape.clone_drop_triangulation();
             poly.clear_arcs();
-            poly.boolean_intersection(&pad_effective_polygon(pad, layer, max_error, ErrorLoc::Inside));
+            let mut pad_poly = ShapePolySet::new();
+            pad.transform_shape_to_polygon(&mut pad_poly, layer, 0, max_error, ErrorLoc::Inside, max_error);
+            poly.boolean_intersection(&pad_poly);
             if poly.outline_count() == 0 {
                 return true;
             }
@@ -61,16 +62,16 @@ fn is_copper_outside(footprint: &Footprint, shape: &ShapePolySet, max_error: i32
 fn process_closed_shape(shape: &EdaShape, contour: &mut ShapeLineChain, error_max: i32, max_error: i32) {
     match shape.shape {
         ShapeType::Poly => {
-            for outline in poly_outlines(shape) {
-                for &pt in outline.cpoints() {
+            for outline in shape.poly.iter().filter_map(|polygon| polygon.first()) {
+                for &pt in &outline.points {
                     contour.append(pt, false);
                 }
             }
             contour.set_closed(true);
         }
         ShapeType::Circle => {
-            let center = shape_center(shape);
-            let start = V2::new(center.x + shape_radius(shape), center.y);
+            let center = shape.shape_center(max_error);
+            let start = V2::new(center.x + shape.radius(), center.y);
             contour.append_arc_with_error(&ShapeArc::from_center(center, start, ANGLE_360, 0), error_max);
             contour.set_closed(true);
             contour.clear_arcs();
@@ -84,7 +85,7 @@ fn process_closed_shape(shape: &EdaShape, contour: &mut ShapeLineChain, error_ma
             contour.set_closed(true);
         }
         ShapeType::Rectangle => {
-            for pt in rect_corners(shape) {
+            for pt in shape.rect_corners() {
                 contour.append(pt, false);
             }
             contour.set_closed(true);
@@ -118,7 +119,7 @@ fn process_shape_segment(shape: &EdaShape, contour: &mut ShapeLineChain, prev_pt
         ShapeType::Bezier => {
             let (next, reverse) =
                 if closer_to_first(*prev_pt, shape.start, shape.end) { (shape.end, false) } else { (shape.start, true) };
-            let mut points = bezier_points(shape, error_max);
+            let mut points = shape.bezier_points(error_max);
             if reverse {
                 points.reverse();
             }
@@ -255,7 +256,7 @@ pub fn convert_outline_to_polygon(
         let graphic = next_seed;
         consumed[graphic] = true;
         let mut contour = ShapeLineChain::new();
-        contour.set_width(shape_width(shapes[graphic]));
+        contour.set_width(shapes[graphic].width());
         if matches!(shapes[graphic].shape, ShapeType::Poly | ShapeType::Circle | ShapeType::Rectangle) {
             process_closed_shape(shapes[graphic], &mut contour, error_max, max_error);
         } else {
@@ -387,12 +388,11 @@ fn edge_shapes(drawings: &[Drawing]) -> Vec<&EdaShape> {
         .collect()
 }
 
-/// The rectangle `BuildBoardPolygonOutlines` infers when the board has no valid outline. `None` where it needs the
-/// bounding box of a footprint and `footprint_bbox` is `None`.
-fn inferred_outline(board: &Board, footprint_bbox: Option<&dyn Fn(usize) -> Box2I>) -> Option<ShapePolySet> {
+/// The rectangle `BuildBoardPolygonOutlines` infers when the board has no valid outline.
+fn inferred_outline(board: &Board) -> ShapePolySet {
     let mut bbox = board_edges_bbox(board);
     if bbox.width() == 0 || bbox.height() == 0 {
-        bbox = board_physical_bbox(board, footprint_bbox)?;
+        bbox = compute_bounding_box(board, &BoardVisibility::default(), false, true);
     }
     if bbox.width() == 0 || bbox.height() == 0 {
         bbox.inflate_by(mm_to_iu(1.0));
@@ -403,17 +403,11 @@ fn inferred_outline(board: &Board, footprint_bbox: Option<&dyn Fn(usize) -> Box2
     for corner in [origin, V2::new(origin.x, end.y), end, V2::new(end.x, origin.y)] {
         outline.append(corner, index, -1);
     }
-    Some(outline)
+    outline
 }
 
-/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons. `footprint_bbox` gives the footprint boxes that an
-/// inferred outline needs.
-fn build_board_polygon_outlines(
-    board: &Board,
-    outlines: &mut ShapePolySet,
-    infer_outline_if_necessary: bool,
-    footprint_bbox: Option<&dyn Fn(usize) -> Box2I>,
-) -> bool {
+/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons.
+fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet, infer_outline_if_necessary: bool) -> bool {
     let error_max = board.design.max_error;
     let chaining_epsilon = mm_to_iu(DEFAULT_CHAINING_EPSILON_MM);
     let mut fp_holes = ShapePolySet::new();
@@ -440,28 +434,17 @@ fn build_board_polygon_outlines(
         success = convert_outline_to_polygon(&seg_list, outlines, error_max, error_max, chaining_epsilon);
     }
     if (!success || outlines.outline_count() == 0) && infer_outline_if_necessary {
-        if let Some(inferred) = inferred_outline(board, footprint_bbox) {
-            *outlines = inferred;
-        }
+        *outlines = inferred_outline(board);
     }
     fp_holes.simplify();
     outlines.boolean_subtract(&fp_holes);
     success
 }
 
-/// `BOARD::GetBoardPolygonOutlines`. An inferred outline is not built for a board with footprints.
+/// `BOARD::GetBoardPolygonOutlines`.
 pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -> (bool, ShapePolySet) {
     let mut outlines = ShapePolySet::new();
-    let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary, None);
-    outlines.simplify();
-    (success, outlines)
-}
-
-/// `BOARD::GetBoardPolygonOutlines( aOutlines, true )`, with `FOOTPRINT::GetBoundingBox( true )` by footprint index
-/// for the inferred outline.
-pub fn board_polygon_outlines_inferred(board: &Board, footprint_bbox: &dyn Fn(usize) -> Box2I) -> (bool, ShapePolySet) {
-    let mut outlines = ShapePolySet::new();
-    let success = build_board_polygon_outlines(board, &mut outlines, true, Some(footprint_bbox));
+    let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary);
     outlines.simplify();
     (success, outlines)
 }

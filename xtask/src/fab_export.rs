@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -14,6 +14,14 @@ struct Case {
     args: &'static [&'static str],
     output: Output,
     reuse: Option<&'static str>,
+    expect: Expect,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Expect {
+    Output,
+    Refusal,
+    MissingBoard,
 }
 
 #[derive(Clone, Copy)]
@@ -24,13 +32,23 @@ enum Output {
 }
 
 const fn case(command: &'static str, name: &'static str, args: &'static [&'static str], output: Output) -> Case {
-    Case { command, name, args, output, reuse: None }
+    Case { command, name, args, output, reuse: None, expect: Expect::Output }
 }
 
+const fn refused(command: &'static str, name: &'static str, args: &'static [&'static str], output: Output) -> Case {
+    Case { command, name, args, output, reuse: None, expect: Expect::Refusal }
+}
+
+const fn missing(command: &'static str, output: Output) -> Case {
+    Case { command, name: "missing-board", args: &[], output, reuse: None, expect: Expect::MissingBoard }
+}
+
+const REFUSAL_BOARD: &str = "qa-cli_basic_test_basic_test";
+
 const CASES: &[Case] = &[
-    Case { command: "drill", name: "merged", args: &[], output: Output::Dir, reuse: Some("drill-merged") },
-    Case { command: "drill", name: "separate", args: &["--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-separate") },
-    Case { command: "drill", name: "gerber", args: &["--format", "gerber", "--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-gerber") },
+    Case { command: "drill", name: "merged", args: &[], output: Output::Dir, reuse: Some("drill-merged"), expect: Expect::Output },
+    Case { command: "drill", name: "separate", args: &["--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-separate"), expect: Expect::Output },
+    Case { command: "drill", name: "gerber", args: &["--format", "gerber", "--excellon-separate-th"], output: Output::Dir, reuse: Some("drill-gerber"), expect: Expect::Output },
     case("drill", "inch-lz-route-report", &["-u", "in", "--excellon-zeros-format", "suppressleading", "--excellon-oval-format", "route", "--generate-report"], Output::Dir),
     case("drill", "tz-mirror-plot-separate-report", &["--excellon-zeros-format", "suppresstrailing", "--excellon-mirror-y", "--drill-origin", "plot", "--excellon-separate-th", "--generate-report"], Output::Dir),
     case("drill", "inch-keep-minheader", &["-u", "in", "--excellon-zeros-format", "keep", "--excellon-min-header"], Output::Dir),
@@ -52,6 +70,34 @@ const CASES: &[Case] = &[
     case("odb", "default", &[], Output::File("zip")),
     case("odb", "none-inch-p4", &["--compression", "none", "--units", "in", "--precision", "4"], Output::Tree("odb")),
     case("odb", "tgz", &["--compression", "tgz"], Output::File("tgz")),
+    refused("drill", "bad-format", &["--format", "svg"], Output::Dir),
+    refused("drill", "bad-units", &["-u", "cm"], Output::Dir),
+    refused("drill", "bad-zeros", &["--excellon-zeros-format", "none"], Output::Dir),
+    refused("drill", "bad-oval", &["--excellon-oval-format", "slot"], Output::Dir),
+    refused("drill", "bad-map", &["--generate-map", "--map-format", "png"], Output::Dir),
+    refused("drill", "bad-origin", &["--drill-origin", "grid"], Output::Dir),
+    refused("drill", "bad-precision", &["--format", "gerber", "--gerber-precision", "7"], Output::Dir),
+    refused("drill", "unknown-option", &["--frobnicate"], Output::Dir),
+    missing("drill", Output::Dir),
+    refused("pos", "bad-format", &["--format", "xml"], Output::File("pos")),
+    refused("pos", "bad-units", &["--units", "cm"], Output::File("pos")),
+    refused("pos", "bad-side", &["--side", "top"], Output::File("pos")),
+    refused("pos", "gerber-both", &["--format", "gerber", "--side", "both"], Output::File("gbr")),
+    missing("pos", Output::File("pos")),
+    refused("ipcd356", "unknown-option", &["--units", "mm"], Output::File("d356")),
+    missing("ipcd356", Output::File("d356")),
+    refused("gencad", "unknown-option", &["--units", "mm"], Output::File("cad")),
+    missing("gencad", Output::File("cad")),
+    refused("stats", "bad-format", &["--format", "xml"], Output::File("rpt")),
+    refused("stats", "bad-units", &["--units", "cm"], Output::File("rpt")),
+    missing("stats", Output::File("rpt")),
+    refused("ipc2581", "bad-version", &["--version", "D"], Output::File("xml")),
+    refused("ipc2581", "bad-units", &["--units", "cm"], Output::File("xml")),
+    refused("ipc2581", "bad-precision", &["--precision", "six"], Output::File("xml")),
+    missing("ipc2581", Output::File("xml")),
+    refused("odb", "bad-compression", &["--compression", "rar"], Output::File("zip")),
+    refused("odb", "bad-units", &["--units", "cm"], Output::File("zip")),
+    missing("odb", Output::File("zip")),
 ];
 
 const QA_BOARDS: &[&str] = &[
@@ -138,6 +184,18 @@ pub(crate) fn private_copy(board: &Board) -> PathBuf {
     target
 }
 
+fn applies(case: &Case, board: &Board) -> bool {
+    case.expect == Expect::Output || board.key == REFUSAL_BOARD
+}
+
+fn input_of(board: &Board, case: &Case) -> PathBuf {
+    let input = private_copy(board);
+    match case.expect {
+        Expect::MissingBoard => input.with_file_name("missing.kicad_pcb"),
+        Expect::Output | Expect::Refusal => input,
+    }
+}
+
 fn output_argument(case: &Case, out: &Path, stem: &str) -> PathBuf {
     match case.output {
         Output::Dir => {
@@ -178,7 +236,7 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     }
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create oracle directory");
-    let input = private_copy(board);
+    let input = input_of(board, case);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
     let mut command = Command::new(cli);
@@ -220,10 +278,32 @@ pub(crate) fn oracle_exit_code(dir: &Path) -> Option<i32> {
     done.lines().next().and_then(|line| line.trim().parse().ok())
 }
 
+fn oracle_streams(dir: &Path) -> (String, String) {
+    let done = fs::read_to_string(dir.join(".done")).unwrap_or_default();
+    let after_code = done.split_once("\n--- stdout\n").map_or("", |(_, rest)| rest);
+    let (stdout, stderr) = after_code.split_once("--- stderr\n").unwrap_or((after_code, ""));
+    (stdout.to_string(), stderr.to_string())
+}
+
+fn compare_refusal(expected: &Path, outcome: &kelvin_cli::cli::Outcome) -> Vec<String> {
+    let mut problems = Vec::new();
+    let code = oracle_exit_code(expected);
+    if code != Some(outcome.code) {
+        problems.push(format!("exit code: kicad {code:?} kelvin {}", outcome.code));
+    }
+    let (stdout, stderr) = oracle_streams(expected);
+    for (stream, kicad, kelvin) in [("stdout", &stdout, &outcome.stdout), ("stderr", &stderr, &outcome.stderr)] {
+        if kicad.replace("\r\n", "\n") != *kelvin {
+            problems.push(format!("{stream}: kicad {kicad:?} kelvin {kelvin:?}"));
+        }
+    }
+    problems
+}
+
 pub fn oracle(args: &[&str]) -> ExitCode {
     let (cases, boards) = selected(args);
     for board in &boards {
-        for case in &cases {
+        for case in cases.iter().filter(|case| applies(case, board)) {
             run_oracle(board, case);
         }
     }
@@ -247,17 +327,17 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
         }
     }
     for board in &boards {
-        for case in &cases {
+        for case in cases.iter().filter(|case| applies(case, board)) {
             let expected = run_oracle(board, case);
             let tally = &mut tallies.iter_mut().find(|(c, _)| *c == case.command).expect("each command has a tally").1;
             let label = format!("{} {}-{}", board.key, case.command, case.name);
-            if oracle_exit_code(&expected) != Some(0) {
+            if case.expect == Expect::Output && oracle_exit_code(&expected) != Some(0) {
                 tally.kicad_failed += 1;
                 println!("KICAD-FAILED {label}");
                 continue;
             }
             let actual = kelvin_root().join("kelvin").join(&board.key).join(format!("{}-{}", case.command, case.name));
-            let input = private_copy(board);
+            let input = input_of(board, case);
             let _ = fs::remove_dir_all(&actual);
             fs::create_dir_all(&actual).expect("create kelvin output directory");
             let mut argv = vec!["kicad-cli".to_string()];
@@ -267,6 +347,16 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
             let elapsed = started.elapsed().as_secs_f64();
             let problems = match outcome {
                 Err(_) => vec!["kelvin panicked".to_string()],
+                Ok(outcome) if case.expect != Expect::Output => {
+                    let mut problems = compare_refusal(&expected, &outcome);
+                    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
+                    files_under(&expected, &expected, &mut left);
+                    files_under(&actual, &actual, &mut right);
+                    if left != right {
+                        problems.push(format!("files: kicad {left:?} kelvin {right:?}"));
+                    }
+                    problems
+                }
                 Ok(outcome) if outcome.code != 0 => vec![format!("kelvin exit {}: {}", outcome.code, outcome.stderr.trim_end())],
                 Ok(_) => compare_trees(&expected, &actual, case, &[&input.parent().expect("a file has a parent").to_path_buf(), &expected, &actual]),
             };
@@ -349,6 +439,12 @@ pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -
     if a == b {
         return None;
     }
+    if name.ends_with(".zip") {
+        return compare_archives(name, kelvin_engine::pcb::export::archive::unzip(a), kelvin_engine::pcb::export::archive::unzip(b), paths);
+    }
+    if name.ends_with(".tgz") {
+        return compare_archives(name, kelvin_engine::pcb::export::archive::untgz(a), kelvin_engine::pcb::export::archive::untgz(b), paths);
+    }
     let (left, right) = (normalize(a, paths), normalize(b, paths));
     if left == right {
         return None;
@@ -359,6 +455,237 @@ pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -
     Some(format!("{name}: line {}: kicad `{}` kelvin `{}` ({} vs {} lines)", index + 1, shown(&left_lines), shown(&right_lines), left_lines.len(), right_lines.len()))
 }
 
+/// Compares two archives entry by entry, in order, as `compare_file` compares files.
+fn compare_archives(
+    name: &str,
+    left: Option<Vec<(String, Vec<u8>)>>,
+    right: Option<Vec<(String, Vec<u8>)>>,
+    paths: &[&PathBuf],
+) -> Option<String> {
+    let (Some(left), Some(right)) = (left, right) else { return Some(format!("{name}: an archive does not read")) };
+    let names = |entries: &[(String, Vec<u8>)]| entries.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    if names(&left) != names(&right) {
+        return Some(format!("{name}: entries {:?} vs {:?}", names(&left), names(&right)));
+    }
+    left.iter().zip(&right).find_map(|((entry, a), (_, b))| compare_file(&format!("{name}/{entry}"), a, b, paths))
+}
+
+/// An element of an indented XML text: its lines up to its first child, its children, and its closing line.
+struct XmlBlock<'a> {
+    head: &'a str,
+    children: Vec<XmlBlock<'a>>,
+    tail: Option<&'a str>,
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+fn parse_blocks<'a>(lines: &[&'a str], at: &mut usize, indent: usize) -> Vec<XmlBlock<'a>> {
+    let mut blocks = Vec::new();
+    while *at < lines.len() && indent_of(lines[*at]) == indent && !lines[*at].trim_start().starts_with("</") {
+        let head = lines[*at];
+        *at += 1;
+        let children = parse_blocks(lines, at, indent + 2);
+        let tail = (*at < lines.len() && indent_of(lines[*at]) == indent && lines[*at].trim_start().starts_with("</")).then(|| {
+            *at += 1;
+            lines[*at - 1]
+        });
+        blocks.push(XmlBlock { head, children, tail });
+    }
+    blocks
+}
+
+fn write_blocks(blocks: &[XmlBlock], out: &mut String) {
+    for block in blocks {
+        out.push_str(block.head);
+        out.push('\n');
+        let sorted = ["<Set", "<LayerFeature", "<Avl ", "<LogisticHeader", "<Step ", "<DictionaryUser", "<DictionaryStandard", "<DictionaryLineDesc"].iter().any(|tag| block.head.trim_start().starts_with(tag));
+        if sorted {
+            let mut texts: Vec<String> = block.children.iter().map(|child| {
+                let mut text = String::new();
+                write_blocks(std::slice::from_ref(child), &mut text);
+                text
+            }).collect();
+            texts.sort();
+            texts.iter().for_each(|text| out.push_str(text));
+        } else {
+            write_blocks(&block.children, out);
+        }
+        if let Some(tail) = block.tail {
+            out.push_str(tail);
+            out.push('\n');
+        }
+    }
+}
+
+/// The dictionary ids that KiCad numbers in the order it meets the items.
+const IPC2581_NUMBERED_IDS: [&str; 13] =
+    ["PADSTACK", "LINE", "CIRCLE", "RECT", "OVAL", "ROUNDRECT", "RECTCHAMFERED", "TRAPEZOID", "CUSTOM", "UCIRCLE", "URECT", "UPOLY", "VENDOR"];
+
+/// Replaces the number of each `"<ID>_<n>"` attribute value with `#`.
+fn mask_numbered_ids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        out.push_str(&rest[..=start]);
+        rest = &rest[start + 1..];
+        let end = rest.find('"').unwrap_or(rest.len());
+        let value = &rest[..end];
+        let masked = value.rsplit_once('_').filter(|(prefix, number)| {
+            IPC2581_NUMBERED_IDS.contains(prefix) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        });
+        let random_reference = value.strip_prefix("NOREF_").is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        match masked {
+            Some((prefix, _)) => {
+                out.push_str(prefix);
+                out.push_str("_#");
+            }
+            None if random_reference => out.push_str("NOREF_#"),
+            None => out.push_str(value),
+        }
+        out.push_str(&rest[end..(end + 1).min(rest.len())]);
+        rest = &rest[(end + 1).min(rest.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `hash_fp_item` with `REL_COORD` turns a footprint rectangle back by the footprint's rotation, so a footprint
+/// placed at 0° and at 90° gives one `URECT` entry, whose width and height come from the footprint met first in
+/// heap-address order. This writes the smaller of the two as the width.
+fn unoriented_rectangle(line: &str) -> String {
+    let attribute = |name: &str| line.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string());
+    let (Some(width), Some(height)) = (attribute("width"), attribute("height")) else { return line.to_string() };
+    if !line.trim_start().starts_with("<RectRound ") || width.parse::<f64>().ok() <= height.parse::<f64>().ok() {
+        return line.to_string();
+    }
+    line.replacen(&format!(" width=\"{width}\""), &format!(" width=\"{height}\""), 1)
+        .replacen(&format!(" height=\"{height}\""), &format!(" height=\"{width}\""), 1)
+}
+
+/// KiCad's IPC-2581 writer meets the footprints in heap-address order when it writes the layer features: that order
+/// sets the pads of a net, the sets of a layer, the AVL items, the vendors, and the numbers of the dictionary entries
+/// that it meets first there. This masks those numbers and sorts the children of those elements, so that only their
+/// content counts.
+fn canonical_ipc2581(text: &str) -> String {
+    let text = mask_numbered_ids(text);
+    let oriented: Vec<String> = text.lines().scan("", |previous, line| {
+        let out = if previous.trim() == "<UserSpecial>" { unoriented_rectangle(line) } else { line.to_string() };
+        *previous = line;
+        Some(out)
+    }).collect();
+    let lines: Vec<&str> = oriented.iter().map(String::as_str).collect();
+    let mut at = 1;
+    let blocks = parse_blocks(&lines, &mut at, 0);
+    let mut out = format!("{}\n", lines[0]);
+    write_blocks(&blocks, &mut out);
+    for line in &lines[at..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// The values of these ODB++ attributes are numbers of the file's text strings.
+const ODB_TEXT_ATTRIBUTES: [&str; 3] = [".string", ".geometry", ".net_name"];
+
+/// KiCad's ODB++ writer sorts a net's items by the heap address of their footprints, so the order of a layer's
+/// features, and the numbers of its symbols, attribute names and texts, which follow their first use, change from
+/// run to run. This writes each symbol, attribute name and text in place of its number and sorts the features.
+fn canonical_odb_features(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut symbols, mut names, mut texts) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let mut header = Vec::new();
+    let mut records: Vec<String> = Vec::new();
+    let mut in_features = false;
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        index += 1;
+        if !in_features {
+            if line == "#Layer features" {
+                in_features = true;
+                index += 1;
+            } else if let Some((n, name)) = line.strip_prefix('$').and_then(|rest| rest.split_once(' ')) {
+                symbols.insert(n.to_string(), name.to_string());
+            } else if let Some((n, name)) = line.strip_prefix('@').and_then(|rest| rest.split_once(' ')) {
+                names.insert(n.to_string(), name.to_string());
+            } else if let Some((n, value)) = line.strip_prefix('&').and_then(|rest| rest.split_once(' ')) {
+                texts.insert(n.to_string(), value.to_string());
+            } else if !line.starts_with('#') && !line.is_empty() {
+                header.push(line.to_string());
+            }
+            continue;
+        }
+        let mut record = line.to_string();
+        if line.starts_with("S ") {
+            while index < lines.len() {
+                record.push('\n');
+                record.push_str(lines[index]);
+                index += 1;
+                if lines[index - 1] == "SE" {
+                    break;
+                }
+            }
+        }
+        let (first, rest) = record.split_once('\n').unwrap_or((record.as_str(), ""));
+        let (body, attributes) = first.split_once(" ;").unwrap_or((first.trim_end(), ""));
+        let mut tokens: Vec<String> = body.split(' ').map(str::to_string).collect();
+        let symbol_at = match tokens.first().map(String::as_str) {
+            Some("L") => Some(5),
+            Some("A") => Some(7),
+            Some("P") => Some(3),
+            _ => None,
+        };
+        if let Some(token) = symbol_at.and_then(|at| tokens.get_mut(at)) {
+            *token = format!("${}", symbols.get(token.as_str()).cloned().unwrap_or_else(|| token.clone()));
+        }
+        let mut resolved: Vec<String> = attributes
+            .split(',')
+            .filter(|attribute| !attribute.is_empty())
+            .map(|attribute| {
+                let (id, value) = attribute.split_once('=').unwrap_or((attribute, ""));
+                let name = names.get(id).cloned().unwrap_or_else(|| id.to_string());
+                let value = if ODB_TEXT_ATTRIBUTES.contains(&name.as_str()) { texts.get(value).cloned().unwrap_or_default() } else { value.to_string() };
+                format!("{name}={value}")
+            })
+            .collect();
+        resolved.sort();
+        let mut canonical = format!("{} ;{}", tokens.join(" "), resolved.join(","));
+        if !rest.is_empty() {
+            canonical.push('\n');
+            canonical.push_str(rest);
+        }
+        records.push(canonical);
+    }
+    records.sort();
+    let mut symbol_names: Vec<&String> = symbols.values().collect();
+    symbol_names.sort();
+    let mut out = header.join("\n");
+    out.push_str("\n#symbols\n");
+    for name in symbol_names {
+        out.push_str(name);
+        out.push('\n');
+    }
+    out.push_str("#features\n");
+    for record in records {
+        out.push_str(&record);
+        out.push('\n');
+    }
+    out
+}
+
+/// The feature numbers of ODB++ `FID` records follow KiCad's address-ordered features; see `canonical_odb_features`.
+fn mask_odb_feature_ids(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| match line.strip_prefix("FID ").and_then(|rest| rest.rsplit_once(' ')) {
+            Some((head, _)) => format!("FID {head} #\n"),
+            None => line.to_string(),
+        })
+        .collect()
+}
+
 /// Line ends become LF; dates, the tool version and the private paths become placeholders.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
@@ -366,12 +693,23 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         text = replace_path(&text, &path.to_string_lossy());
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    if text.starts_with("<?xml") && text.contains("\n<IPC-2581 ") {
+        text = canonical_ipc2581(&text);
+    }
+    if text.starts_with("UNITS=") && text.contains("\n#Num Features\n") {
+        text = canonical_odb_features(&text);
+    }
+    if text.contains("\nHDR KiCad EDA ") {
+        text = mask_odb_feature_ids(&text);
+    }
     let gencad = text.starts_with("$HEADER\nGENCAD");
     text = text
         .split_inclusive('\n')
         .map(|line| {
             if line.starts_with("- Date: ") {
                 "- Date: <DATE>\n"
+            } else if line.starts_with("CREATION_DATE=") || line.starts_with("SAVE_DATE=") {
+                "ODB_DATE=<DATE>\n"
             } else if gencad && line.starts_with("PART \"") {
                 "PART <VALUE OF ONE FOOTPRINT, CHOSEN BY HEAP ADDRESS IN KICAD>\n"
             } else if gencad && line.starts_with("PACKAGE \"") {
@@ -426,4 +764,18 @@ fn mask_dates(text: &str) -> String {
         index += character.len_utf8();
     }
     out
+}
+
+/// `fab-export-canon <file>`: the text that the gate compares for the file.
+pub fn print_normalized(file: &str) -> ExitCode {
+    match fs::read(file) {
+        Ok(bytes) => {
+            print!("{}", normalize(&bytes, &[]));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{file}: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

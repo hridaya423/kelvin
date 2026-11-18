@@ -1,14 +1,18 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (the fabrication export jobs), common/jobs/job.cpp
 // (GetFullOutputPath) and common/paths.cpp (EnsurePathExists).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
-    StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
+    DrillFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
+    ExportPcbStats, Job, OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::build_connectivity;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::project::project_file::ProjectFile;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
@@ -16,8 +20,10 @@ use super::gendrill_writer_base::ZerosFmt;
 use super::board_statistics_report::{board_statistics, BoardStatisticsOptions, Units};
 use super::export_d356::Ipc356dWriter;
 use super::export_gencad_writer::{write_gencad, GencadOptions};
+use super::ipc2581::{write_ipc2581, Ipc2581Options};
+use super::odb::write_odb;
 use super::place_file_exporter::PlaceFileExporter;
-use super::{BoardFile, Reporter, Severity};
+use super::{archive, BoardFile, DateTime, Reporter, Severity};
 
 pub const OK: i32 = 0;
 pub const ERR_UNKNOWN: i32 = 2;
@@ -38,6 +44,8 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
+        Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),
+        Job::ExportPcbOdb(job) => job_export_odb(job, &mut reporter),
         Job::ExportPcb3d(job) if job.format == Export3dFormat::Vrml => super::vrml::job_export_vrml(job, &mut reporter),
         _ => return None,
     };
@@ -48,16 +56,55 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     let loaded = fs::read(file)
-        .map_err(|error| error.to_string())
+        .map_err(|_| format!("Unable to open {path} for reading."))
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {
-        Ok(board) => Some((board, BoardFile::new(&absolute(file)))),
+        Ok(mut board) => {
+            board.project_text_vars = project_text_vars(file);
+            load_project_design_settings(&mut board, file);
+            Some((board, BoardFile::new(&absolute(file))))
+        }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
             None
         }
     }
+}
+
+/// `BOARD::SetProject`. Of the design settings, the exporters use only `max_error`.
+fn load_project_design_settings(board: &mut Board, board_path: &Path) {
+    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
+}
+
+/// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else
+/// a legacy `.pro` through `PROJECT_FILE::MigrateFromLegacy`.
+fn project_text_vars(board_path: &Path) -> BTreeMap<String, String> {
+    if let Ok(text) = fs::read_to_string(board_path.with_extension("kicad_pro")) {
+        return ProjectFile::parse(&text).map(|file| file.text_variables()).unwrap_or_default();
+    }
+    fs::read_to_string(board_path.with_extension("pro")).map(|text| legacy_text_vars(&text)).unwrap_or_default()
+}
+
+fn legacy_text_vars(text: &str) -> BTreeMap<String, String> {
+    let mut entries = BTreeMap::new();
+    let mut in_section = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_section = line == "[text_variables]";
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_section) {
+            entries.insert(key.trim().to_string(), value.trim().to_string());
+        }
+    }
+    let mut vars = BTreeMap::new();
+    for index in 1.. {
+        let Some(entry) = entries.get(&index.to_string()) else { break };
+        if let [name, value] = entry.split(':').collect::<Vec<_>>()[..] {
+            vars.insert(name.to_string(), value.to_string());
+        }
+    }
+    vars
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -159,7 +206,8 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
     let options = GencadOptions {
         flip_bottom_pads: job.flip_bottom_pads,
         use_unique_pins: job.use_unique_pins,
@@ -172,11 +220,116 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if fs::write(&out_path, write_gencad(&board, &board_file, &options)).is_err() {
+    if fs::write(&out_path, write_gencad(&mut board, &connectivity, &board_file, &options)).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
     reporter.report("Successfully created genCAD file\n", Severity::Info);
+    OK
+}
+
+/// The BOM revision that `DIALOG_EXPORT_2581::GenerateFile` passes: the job's, else the project's IPC-2581 BOM
+/// revision, else its schematic revision.
+fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
+    if !job.bom_rev.is_empty() {
+        return job.bom_rev.clone();
+    }
+    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let setting = |key: &str| {
+        project.as_ref().and_then(|p| p.get(&format!("board.ipc2581.{key}"))).and_then(|v| v.as_str()).unwrap_or_default().to_string()
+    };
+    let bom_rev = setting("bom_rev");
+    if bom_rev.is_empty() { setting("sch_revision") } else { bom_rev }
+}
+
+/// `JobExportIpc2581` with `DIALOG_EXPORT_2581::GenerateFile`.
+fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
+    let out_path = output_file_path(&job.base, &board_file, if job.compress { "zip" } else { "xml" });
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let options = Ipc2581Options {
+        units: job.units,
+        precision: job.precision,
+        version: job.version,
+        oem_ref: job.col_internal_id.clone(),
+        mpn: job.col_mfg_pn.clone(),
+        mfg: job.col_mfg.clone(),
+        dist: job.col_dist.clone(),
+        distpn: job.col_dist_pn.clone(),
+        bom_rev: ipc2581_bom_rev(job, &board_file),
+    };
+    let now = DateTime::now();
+    let (xml, messages) = write_ipc2581(&board, &connectivity, &board_file.name(), &options, &now);
+    reporter.messages.extend(messages.messages);
+    let bytes = if job.compress {
+        let entry = out_path.with_extension("xml");
+        let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        archive::zip(&[(&entry_name, xml.as_bytes())], &now)
+    } else {
+        xml.into_bytes()
+    };
+    if fs::write(&out_path, bytes).is_err() {
+        reporter.report(
+            format!(
+                "Error generating IPC-2581 file '{}'.\nFailed to rename temporary file '{}.",
+                out_path.to_string_lossy(),
+                out_path.to_string_lossy()
+            ),
+            Severity::Error,
+        );
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `JobExportOdb` with `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles`. The zones are not refilled before the export:
+/// no zone filler is ported.
+fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let connectivity = build_connectivity(&mut board);
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        base.working_output_path = match job.compression_mode {
+            OdbCompression::None => "odb".into(),
+            OdbCompression::Zip => format!("{}-odb.zip", board_file.name()),
+            OdbCompression::Tgz => format!("{}-odb.tgz", board_file.name()),
+        };
+    }
+    let out_path = full_output_path(&base);
+    let single_file = job.compression_mode != OdbCompression::None;
+    if !ensure_path_exists(&out_path, single_file) {
+        reporter.report(format!("Cannot create output directory '{}'.", out_path.to_string_lossy()), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    let now = DateTime::now();
+    let tree = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
+    let entries = tree.walk_order();
+    let written = match job.compression_mode {
+        OdbCompression::None => entries.iter().all(|(path, data)| match data {
+            None => fs::create_dir_all(out_path.join(path)).is_ok(),
+            Some(data) => fs::write(out_path.join(path), data).is_ok(),
+        }),
+        OdbCompression::Zip => {
+            let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
+            fs::write(&out_path, archive::zip(&list, &now)).is_ok()
+        }
+        OdbCompression::Tgz => {
+            let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();
+            let list: Vec<(&str, &[u8])> = names.iter().zip(&entries).map(|(name, (_, data))| (name.as_str(), data.unwrap_or_default())).collect();
+            let mtime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            fs::write(&out_path, archive::tgz(&list, mtime)).is_ok()
+        }
+    };
+    if !written {
+        reporter.report(format!("Error generating ODBPP files '{}'.", out_path.to_string_lossy()), Severity::Error);
+    }
+    if reporter.messages.iter().any(|(severity, _)| *severity == Severity::Error) {
+        return ERR_UNKNOWN;
+    }
     OK
 }
 

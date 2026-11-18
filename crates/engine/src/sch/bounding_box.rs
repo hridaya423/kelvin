@@ -787,7 +787,7 @@ pub fn bus_entry_bbox(entry: &BusEntry, settings: &DrawingSettings) -> Box2I {
 }
 
 /// The pixel size of a PNG from its `IHDR` chunk; other images give none.
-fn png_size(data: &[u8]) -> Option<V2> {
+pub(crate) fn png_size(data: &[u8]) -> Option<V2> {
     if data.len() < 24 || &data[12..16] != b"IHDR" {
         return None;
     }

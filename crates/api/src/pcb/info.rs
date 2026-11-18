@@ -1,6 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleGetNets, handleGetItemsByNet, parseRequestedItemTypes,
-// handleGetBoardEnabledLayers, handleGetBoardOrigin, handleGetBoardLayerName, handleGetBoardLayerByName) and
-// BOARD::GetLayerID of pcbnew/board.cpp.
+// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleGetNets, handleGetItemsByNet, handleGetItemsByNetClass,
+// parseRequestedItemTypes, handleGetBoardEnabledLayers, handleGetBoardOrigin, handleGetBoardLayerName,
+// handleGetBoardLayerByName) and BOARD::GetLayerID of pcbnew/board.cpp.
 
 use std::collections::BTreeSet;
 
@@ -10,6 +10,9 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
+use kelvin_engine::pcb::net_settings::NetSettings;
+use kelvin_engine::sch::connectivity::graph::wx_cmp;
+use prost_types::Any;
 
 use super::{board, validate_document_internal, ItemRef, PcbHandler};
 use crate::board::{pack_layer_set, BoardCtx};
@@ -18,8 +21,8 @@ use crate::kiapi::board::commands as bc;
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
-use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
-use crate::server::{bad_request, status, unhandled};
+use crate::kiapi::common::ApiResponseStatus;
+use crate::server::{bad_request, unhandled};
 use crate::utils::pack_vector2;
 
 /// `API_HANDLER_EDITOR::validateDocument`.
@@ -65,6 +68,54 @@ fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
     }
 }
 
+/// The nets as `NETINFO_LIST` iterates them: by name, one net for each name.
+fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
+    let mut nets: Vec<(i32, &str)> = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.as_str())).collect();
+    nets.sort_by(|a, b| wx_cmp(a.1, b.1));
+    nets.dedup_by(|a, b| a.1 == b.1);
+    nets
+}
+
+/// The settings that give `NETINFO_ITEM::GetNetClass`: `SynchronizeNetsAndNetClasses` sets each net's effective net
+/// class from the project's net settings.
+fn net_settings(engine: &Engine, board: &Board) -> NetSettings {
+    NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy)
+}
+
+/// Whether the effective net class of `net` is one of `classes`, as `ContainsNetclassWithName` matches them.
+fn in_net_classes(settings: &NetSettings, net: &str, classes: &BTreeSet<String>) -> bool {
+    let nc = settings.effective_net_class(net);
+    classes.iter().any(|class| nc.contains_netclass_with_name(class))
+}
+
+/// `parseRequestedItemTypes` with the default of the net requests: pads, vias, tracks, arcs, shapes and zones.
+fn net_item_types(types: &[i32]) -> Result<Vec<i32>, ApiResponseStatus> {
+    let mut parsed = parse_requested_item_types(types);
+    if !types.is_empty() && parsed.is_empty() {
+        return Err(bad_request("none of the requested types are valid for a Board object"));
+    }
+    if types.is_empty() {
+        parsed = vec![KicadT::PcbPad, KicadT::PcbVia, KicadT::PcbTrace, KicadT::PcbArc, KicadT::PcbShape, KicadT::PcbZone];
+    }
+    Ok(parsed.into_iter().filter_map(connectivity_type).collect())
+}
+
+/// `GetNetItems` of each net code in turn, each item once.
+fn net_items(engine: &Engine, ctx: &BoardCtx, board: &Board, codes: impl Iterator<Item = i32>, types: &[i32]) -> Vec<Any> {
+    let data = engine.design().connectivity().expect("a loaded board has connectivity data");
+    let mut inserted: BTreeSet<Kiid> = BTreeSet::new();
+    let mut items = Vec::new();
+    for code in codes {
+        for item in data.net_items(code, types) {
+            let item = connected_item(board, item);
+            if inserted.insert(item_uuid(item)) {
+                items.push(item.pack(ctx));
+            }
+        }
+    }
+    items
+}
+
 /// `BOARD::GetLayerID`: a layer's canonical or user name, then the standard names.
 fn get_layer_id(board: &Board, name: &str) -> PcbLayerId {
     if let Some(index) = board.layers.iter().position(|layer| layer.name == name || layer.user_name == name) {
@@ -74,18 +125,16 @@ fn get_layer_id(board: &Board, name: &str) -> PcbLayerId {
 }
 
 impl PcbHandler {
-    /// `handleGetNets`. A net class filter needs each net's effective net class, which this port does not resolve yet.
+    /// `handleGetNets`: the nets in name order, those of the filter's net classes when it names any.
     pub(super) fn handle_get_nets(&self, engine: &Engine, request: &bc::GetNets) -> Result<bc::NetsResponse, ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
-        if !request.netclass_filter.is_empty() {
-            return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin does not filter nets by net class yet"));
-        }
         let (_, board) = board(engine);
-        let nets = board
-            .nets
-            .iter()
-            .enumerate()
-            .map(|(code, name)| bt::Net { code: Some(bt::NetCode { value: code as i32 }), name: name.clone() })
+        let filter: BTreeSet<String> = request.netclass_filter.iter().cloned().collect();
+        let settings = (!filter.is_empty()).then(|| net_settings(engine, board));
+        let nets = nets_by_name(board)
+            .into_iter()
+            .filter(|(_, name)| settings.as_ref().is_none_or(|settings| in_net_classes(settings, name, &filter)))
+            .map(|(code, name)| bt::Net { code: Some(bt::NetCode { value: code }), name: name.to_string() })
             .collect();
         Ok(bc::NetsResponse { nets })
     }
@@ -95,29 +144,34 @@ impl PcbHandler {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
         }
-        let mut types = parse_requested_item_types(&request.types);
-        let filter_by_type = !request.types.is_empty();
-        if filter_by_type && types.is_empty() {
-            return Err(bad_request("none of the requested types are valid for a Board object"));
-        }
-        if !filter_by_type {
-            types = vec![KicadT::PcbPad, KicadT::PcbVia, KicadT::PcbTrace, KicadT::PcbArc, KicadT::PcbShape, KicadT::PcbZone];
-        }
-        let types: Vec<i32> = types.into_iter().filter_map(connectivity_type).collect();
+        let types = net_item_types(&request.types)?;
         let (_, board) = board(engine);
-        let data = engine.design().connectivity().expect("a loaded board has connectivity data");
         let ctx = BoardCtx::new(board, self.board_uuid);
-        let mut inserted: BTreeSet<Kiid> = BTreeSet::new();
-        let mut items = Vec::new();
-        for net in &request.nets {
-            let Some(code) = board.nets.iter().position(|name| *name == net.name) else { continue };
-            for item in data.net_items(code as i32, &types) {
-                let item = connected_item(board, item);
-                if inserted.insert(item_uuid(item)) {
-                    items.push(item.pack(&ctx));
-                }
-            }
+        let codes = request.nets.iter().filter_map(|net| board.nets.iter().position(|name| *name == net.name).map(|code| code as i32));
+        let items = net_items(engine, &ctx, board, codes, &types);
+        Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
+    }
+
+    /// `handleGetItemsByNetClass`: the connected items of the nets in name order, of those whose effective net class
+    /// is a requested one when the request names any.
+    pub(super) fn handle_get_items_by_net_class(
+        &self,
+        engine: &Engine,
+        request: &bc::GetItemsByNetClass,
+    ) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
         }
+        let types = net_item_types(&request.types)?;
+        let (_, board) = board(engine);
+        let classes: BTreeSet<String> = request.net_classes.iter().cloned().collect();
+        let settings = net_settings(engine, board);
+        let ctx = BoardCtx::new(board, self.board_uuid);
+        let codes = nets_by_name(board)
+            .into_iter()
+            .filter(|(_, name)| classes.is_empty() || in_net_classes(&settings, name, &classes))
+            .map(|(code, _)| code);
+        let items = net_items(engine, &ctx, board, codes, &types);
         Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
     }
 

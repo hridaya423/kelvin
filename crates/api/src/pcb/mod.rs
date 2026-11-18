@@ -47,7 +47,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.InteractiveMoveItems",
     "kiapi.board.commands.FlipItems",
     "kiapi.board.commands.GetConnectedItems",
-    "kiapi.board.commands.GetItemsByNetClass",
     "kiapi.board.commands.GetNetClassForNets",
     "kiapi.board.commands.RefillZones",
     "kiapi.common.commands.SaveDocumentToString",
@@ -101,6 +100,9 @@ impl PcbHandler {
             "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
+            "kiapi.board.commands.GetItemsByNetClass" => {
+                run(request, |_, request: bc::GetItemsByNetClass| self.handle_get_items_by_net_class(engine, &request))
+            }
             "kiapi.board.commands.GetBoardEnabledLayers" => {
                 run(request, |_, request: bc::GetBoardEnabledLayers| self.handle_get_board_enabled_layers(engine, &request))
             }

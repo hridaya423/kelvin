@@ -318,6 +318,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::DEFAULTS,
     super::setup::STACKUP,
     super::setup::FINISH,
+    super::setup::HATCH_OFFSETS,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::LIB_SYMBOL_CREATE,
     symbol_edit::LIB_SYMBOL_DELETE,

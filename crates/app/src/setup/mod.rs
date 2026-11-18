@@ -7,6 +7,7 @@ mod defaults;
 mod fields;
 mod finish;
 mod formatting;
+mod hatch;
 mod import;
 mod layers;
 mod mask_paste;
@@ -71,6 +72,7 @@ pub enum Body {
     Defaults(defaults::Draft),
     Stackup(stackup::Draft),
     Finish(finish::Draft),
+    Hatch(hatch::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -157,6 +159,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Board Stackup", "Physical Stackup", "board_stackup", "Board layers and physical stackup", "board_stackup.set"),
             ("Board Stackup", "Board Finish", "board_finish", "Board layers and physical stackup", "board_finish.set"),
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
+            ("Board Stackup", "Zone Hatch Offsets", "zone_hatch_offsets", "Board layers and physical stackup", "zone_hatch_offsets.set"),
             ("Text & Graphics", "Defaults", "board_defaults", "Text & graphics default properties", "board_defaults.set"),
             ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
@@ -194,6 +197,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "board_defaults" => Body::Defaults(defaults::Draft::load(value, units)),
         "board_stackup" => Body::Stackup(stackup::Draft::load(value, units)),
         "board_finish" => Body::Finish(finish::Draft::load(value)),
+        "zone_hatch_offsets" => Body::Hatch(hatch::Draft::load(value, units)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -216,6 +220,7 @@ impl Body {
             Body::Defaults(d) => d.args(units),
             Body::Stackup(d) => d.args(units),
             Body::Finish(d) => Ok(d.args()),
+            Body::Hatch(d) => Ok(d.args(units)),
         }
     }
 }
@@ -465,6 +470,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Defaults(draft) => draft.view(s, k, fault, d.units, layer),
         Body::Stackup(draft) => draft.view(s, k, fault, d.units, layer),
         Body::Finish(draft) => draft.view(s, k, layer),
+        Body::Hatch(draft) => draft.view(s, k, d.units),
     };
     col()
         .key(format!("setup-body-{}", d.current))

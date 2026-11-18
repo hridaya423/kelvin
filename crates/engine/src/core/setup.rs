@@ -5,6 +5,7 @@
 mod board_rules;
 mod component_classes;
 mod defaults;
+mod hatch;
 mod layers;
 mod net_classes;
 mod rules;
@@ -34,6 +35,7 @@ use super::{CommandError, Engine};
 pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
+pub use hatch::HATCH_OFFSETS;
 pub use layers::LAYERS;
 pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, STACKUP};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
@@ -253,6 +255,7 @@ pub const PAGES: &[&str] = &[
     "board_defaults",
     "board_stackup",
     "board_finish",
+    "zone_hatch_offsets",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -295,6 +298,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
         "board_defaults" => defaults::read_defaults(file),
         "board_stackup" => stackup::read_stackup(board),
         "board_finish" => stackup::read_finish(board),
+        "zone_hatch_offsets" => hatch::read_hatch_offsets(board),
         "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })

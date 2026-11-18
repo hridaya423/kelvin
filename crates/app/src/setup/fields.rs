@@ -35,6 +35,10 @@ impl Length {
         Length { edit: TextEdit::new(&shown), shown, value }
     }
 
+    pub fn changed(&self) -> bool {
+        self.edit.text != self.shown
+    }
+
     /// `UNIT_BINDER::GetValue`: the evaluated text in the user's units; None for an empty field.
     pub fn get(&self, units: EdaUnits) -> Option<i64> {
         let typed = self.edit.text.trim();

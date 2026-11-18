@@ -365,6 +365,19 @@ fn board_finish_writes_the_stackup_keywords() {
 }
 
 #[test]
+fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "hatch") else { return };
+    let page = engine.query("setup", &json!({ "page": "zone_hatch_offsets" })).unwrap();
+    assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "F.Cu", "offset": null }, { "layer": "B.Cu", "name": "B.Cu", "offset": null }] }));
+    apply(&mut engine, "zone_hatch_offsets.set", json!({ "layers": [{ "layer": "B.Cu", "offset": [100_000, -250_000] }] }));
+    engine.save().unwrap();
+    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let start = pcb.find("(zone_defaults").expect("the board has zone_defaults");
+    let section = &pcb[start..start + pcb[start..].find("(pcbplotparams").unwrap()];
+    assert!(section.contains("(layer \"B.Cu\")") && section.contains("0.1 -0.25") && !section.contains("F.Cu"), "{section}");
+}
+
+#[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
     let pages = [
         ("text_variables", "text_variables.set"),
@@ -379,6 +392,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_defaults", "board_defaults.set"),
         ("board_stackup", "board_stackup.set"),
         ("board_finish", "board_finish.set"),
+        ("zone_hatch_offsets", "zone_hatch_offsets.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };

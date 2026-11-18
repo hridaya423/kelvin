@@ -173,6 +173,7 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    super::sch_connection::CONNECTION_EXPAND,
     super::pcb_select::SELECT_BOX,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,

@@ -37,8 +37,12 @@ pub mod pcb_transform;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
+pub mod sch_bus;
+pub mod sch_change_symbols;
+pub mod sch_connection;
 pub mod sch_create;
 pub mod sch_delete;
+pub mod sch_drag;
 pub mod sch_draw;
 pub mod sch_edit;
 pub mod sch_fields;
@@ -46,6 +50,7 @@ pub mod sch_find;
 pub mod sch_grid;
 pub mod sch_item;
 pub mod sch_label;
+pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
@@ -420,8 +425,15 @@ impl Engine {
         Some(applied)
     }
 
-    /// Writes each document that a change touched since the last save, and returns the files written.
+    /// Writes each document that a change touched since the last save, and returns the files written. A schematic
+    /// whose root file has an old format saves every screen, as `SCH_EDIT_FRAME::SaveProject` does for one, so that
+    /// the load's migration reaches the files.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        if let Some(schematic) = &self.design.schematic
+            && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
+        {
+            self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
+        }
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
             let path = self.design.file(doc).to_path_buf();

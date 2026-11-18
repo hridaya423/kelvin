@@ -26,12 +26,6 @@ const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 const POINTER_ORDERED_ITEMS: [&str; 4] =
     ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
 
-/// The open Edge.Cuts shapes. `TestBoardOutlinesGraphicItems` chains them from a `std::set<PCB_SHAPE*>` and names a
-/// crossing chain by its first shape, the one with the lowest heap address; the gap in the message follows that
-/// shape. Three kicad-cli runs on qa/data/pcbnew/issue24078 named each of the three curves of its slot once. The gate
-/// compares such a self-intersecting marker without its gap and by the number of items.
-const OPEN_EDGE_SHAPES: [&str; 3] = ["Segment on Edge.Cuts", "Arc on Edge.Cuts", "Curve on Edge.Cuts"];
-
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -64,20 +58,13 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     if HASH_ORDERED_ITEMS.contains(&ty.as_str()) || random_uuid {
         items.sort_by_key(Value::to_string);
     }
-    let mut description = marker["description"].as_str().unwrap_or_default();
-    let chained_crossing = ty == "invalid_outline"
-        && description.contains("(self-intersecting)")
-        && items.iter().any(|item| OPEN_EDGE_SHAPES.contains(&item[0].as_str().unwrap_or_default()));
-    if chained_crossing {
-        description = description.split(" (gap ").next().unwrap_or_default();
-    }
-    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) || chained_crossing {
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) {
         items = vec![Value::from(items.len())];
     }
     let key = serde_json::json!([
         ty,
         marker["severity"],
-        description,
+        marker["description"],
         marker.get("excluded").and_then(Value::as_bool).unwrap_or(false),
         items
     ]);
@@ -187,6 +174,35 @@ fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<
     paired_theirs.len()
 }
 
+/// The markers of the other kicad-cli runs of a board, stored under `<oracle>/drc-runs/<board path>/` where KiCad's own
+/// result changes between runs because it follows heap addresses.
+fn other_runs(dir: &Path, types: &BTreeSet<String>, stored: &HashSet<&str>) -> Vec<BTreeMap<String, usize>> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| serde_json::from_str::<Value>(&fs::read_to_string(entry.path()).ok()?).ok())
+        .map(|run| markers(&run, types, stored))
+        .collect()
+}
+
+/// Pairs an extra marker of ours that another KiCad run holds with a missing marker of the same type that another
+/// KiCad run lacks: both are outcomes of KiCad itself. Returns the number of pairs.
+fn pair_run_variance(runs: &[BTreeMap<String, usize>], extra: &mut Vec<String>, missing: &mut Vec<String>) -> usize {
+    let mut pairs = 0;
+    extra.retain(|ours| {
+        let paired = missing.iter().position(|theirs| {
+            type_of(theirs) == type_of(ours)
+                && runs.iter().any(|run| run.contains_key(ours))
+                && runs.iter().any(|run| !run.contains_key(theirs))
+        });
+        let Some(at) = paired else { return true };
+        missing.remove(at);
+        pairs += 1;
+        false
+    });
+    pairs
+}
+
 /// The types that KiCad reports from a thread pool, with their error limits. When both reports reach the limit,
 /// KiCad's thread order chose which markers fill it, so the gate compares the count only.
 const THREADED_LIMITS: [(&str, usize); 8] = [
@@ -254,7 +270,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
             filter = Some(arg);
         }
     }
-    let (mut boards, mut missing, mut errors, mut ties, mut capped) = (Vec::new(), 0, Vec::new(), 0, 0);
+    let runs_root = oracle_root.with_file_name("drc-runs");
+    let (mut boards, mut missing, mut errors, mut ties, mut capped, mut variance) = (Vec::new(), 0, Vec::new(), 0, 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
     let mut copied = None;
     for path in super::corpus(&["kicad_pcb"]) {
@@ -310,6 +327,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let (mut extra, mut absent) = one_sided(&ours, &theirs);
         ties += pair_co_located_ties(&path, &mut extra, &mut absent);
         capped += drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
+        if !extra.is_empty() && !absent.is_empty() {
+            let runs = other_runs(&runs_root.join(relative).with_extension(""), &types, &stored);
+            variance += pair_run_variance(&runs, &mut extra, &mut absent);
+        }
         let differences =
             extra.iter().map(|key| format!("extra   {key}")).chain(absent.iter().map(|key| format!("missing {key}"))).collect();
         boards.push(Board { shown, differences });
@@ -318,6 +339,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     println!("boards: equal {}, different {}, no oracle {missing}, errors {}", boards.len() - different.len(), different.len(), errors.len());
     println!("unconnected items paired as co-located ties: {ties}");
     println!("threaded types at their error limit, compared by count: {capped}");
+    println!("markers paired with another stored KiCad run: {variance}");
     println!("{:<40} {:>8} {:>8}", "type", "ours", "kicad");
     for ty in &types {
         let (a, b) = (ours_by_type.get(ty).copied().unwrap_or(0), theirs_by_type.get(ty).copied().unwrap_or(0));

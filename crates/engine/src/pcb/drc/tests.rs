@@ -21,21 +21,21 @@ use super::report::Violation;
 use super::run::run_tests;
 
 /// `KI_TEST::LoadBoard`: a board of `qa/data/pcbnew` with its project.
-fn qa_board(name: &str) -> DrcBoard {
+pub(super) fn qa_board(name: &str) -> DrcBoard {
     let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
     let path = root.join("kicad/qa/data/pcbnew").join(format!("{name}.kicad_pcb"));
     DrcBoard::load(&path).unwrap_or_else(|error| panic!("{name}: {error}"))
 }
 
 /// `RunTests( EDA_UNITS::MM, true, false )`: every marker that reaches the violation handler.
-fn run(drc: &mut DrcBoard) -> Vec<Violation> {
+pub(super) fn run(drc: &mut DrcBoard) -> Vec<Violation> {
     drc.rebuild_connectivity();
     let board = drc.expr_board();
     let engine = drc.engine(&board);
     run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false })
 }
 
-fn ignore(drc: &mut DrcBoard, codes: &[DrcCode]) {
+pub(super) fn ignore(drc: &mut DrcBoard, codes: &[DrcCode]) {
     for &code in codes {
         drc.design.set_severity(code, Severity::Ignore);
     }

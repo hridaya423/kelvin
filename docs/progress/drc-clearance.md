@@ -41,8 +41,8 @@ Counts over the 301 oracle JSONs in `D:/kelvin/oracle/drc/` (violations, boards)
 | hole_to_hole | `hole_to_hole.rs` | written, built; gate pending |
 | courtyard_clearance | `courtyard_clearance.rs` | written, built; malformed courtyards not reported (see Remaining) |
 | silk_clearance | `silk_clearance.rs` | written, built; gate pending |
-| solder_mask | `solder_mask.rs` | written, registered, not yet built |
-| zone_connections | `zone_connections.rs` | written, registered, not yet built |
+| solder_mask | `solder_mask.rs` | written, built; gate pending |
+| zone_connections | `zone_connections.rs` | written, built; gate pending |
 
 Gate command (release; one run lasts about 30 minutes):
 
@@ -64,6 +64,9 @@ KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_
 - `pcb/text_polygons.rs`: `effective_text_shape` (`EDA_TEXT::GetEffectiveTextShape`), `text_to_poly_set` (`PCB_TEXT::TransformTextToPolySet`), `text_effective_shape` (`PCB_TEXT::GetEffectiveShape`).
 - `pcb/text_polygons.rs`: `text_to_poly_set` takes the clearance and the error location.
 - `pcb/drc/item_props.rs`: `has_hole`.
+- `properties/acc_pcb.rs`: the getter of ZONE's `Layer` property (`ZONE::GetLayer`: the layer of a one-layer zone, else `UNDEFINED_LAYER`). It was missing, so `A.Layer`/`B.Layer` of a zone was undefined in rule conditions, and the jetson rule `(A.Layer == B.Layer)` never matched (357 missing clearance markers). The setter (`ZONE::SetLayer`) is not ported: it needs `Zone::set_layer_set`, which is private.
+- `pcb/drc/cache.rs`: `DrcCaches::zone_bbox`, the zone boxes computed once (`BOARD::m_ZoneBBoxCache`).
+- `xtask/src/drc.rs`: a type that KiCad reports from its thread pool (copper clearance, solder mask, zone connections) and that both reports hold at its error limit is compared by count: KiCad's thread order chose which markers fill the limit. The summary line counts these types. `qa/data/pcbnew/vme-wren` is such a board (499 clearance, 199 hole clearance).
 - `xtask/src/drc.rs`: a report that is not JSON is an error line, not a panic; each process writes its own report file (`report-<pid>.json`). The drc-misc stream's gate and this one wrote the same `report.json` before.
 - `pcb/drc/geometry.rs`: `ExprBoard::effective_shape` gives the text shape for texts and fields (it gave `SHAPE_NULL`). Text boxes, tables, dimensions and barcodes still give `SHAPE_NULL`.
 
@@ -75,3 +78,5 @@ KICAD_CLI=D:/KiCad/bin/kicad-cli.exe TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_
 - Solder mask: KiCad assigns an aperture its first net from thread order; the port visits the items in board order. The deferred report pass lists every item of the aperture, so the reported set depends little on that order.
 - Solder mask: the full mask polygon is built only when the minimum web width is positive, the only case that reads it.
 - Zone connections: `GetConnectedItems( pad, EXCLUDE_ZONES )` is a walk over the built connectivity (same net, no zones); the connectivity API's version needs a mutable board.
+- Zone-to-zone clearance: KiCad scans every segment pair of two fills on its thread pool and stops at the first pair under the clearance. The port asks an R-tree of the second fill's segments for the segments within the clearance of each reference segment and tests them in KiCad's order. A segment outside that box cannot stop the scan, so the result is the same.
+- Machine memory: on 2026-11-17 near 20:45 the gate died with "memory allocation of 1048576 bytes failed" on vme-wren while other programs (a text-to-CAD app, a 33-process Python pool) held about 61 GB of commit. A rerun of vme-wren alone peaked at 654 MB.

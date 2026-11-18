@@ -61,3 +61,14 @@ fn a_zone_moved_off_a_pad_leaves_it_unconnected() {
     engine.apply_batch(&[moved]).unwrap();
     assert_kept_equals_fresh(&engine);
 }
+
+/// `pcb-edit-oracle` #1005: the zone `bigger` alone, moved off pad 2 of C1 so that its fill overlaps the zone
+/// `smaller`.
+#[test]
+fn a_zone_moved_onto_another_zone_leaves_the_pad_unconnected() {
+    let mut engine = corpus_board("qa/data/pcbnew/issue25521_zone_names.kicad_pcb");
+    let ids = ["abb342e1-416d-4767-957a-5c7bd8834c2c"];
+    let moved = Call { command: "item.move".to_string(), args: json!({ "ids": ids, "dx": 6_350_000, "dy": -1_270_000 }) };
+    engine.apply_batch(&[moved]).unwrap();
+    assert_kept_equals_fresh(&engine);
+}

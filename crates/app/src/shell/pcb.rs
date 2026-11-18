@@ -27,7 +27,7 @@ const REPAINT_ZOOM_STEP: f64 = 0.05;
 /// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
 const CROSS_SIZE: i32 = 200_000;
 /// `MarkerShapeCorners` of common/marker_base.cpp, in units of the marker scale.
-const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
+pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
 /// `SCALING_FACTOR` of pcbnew/pcb_marker.cpp: 0.1625 mm.
 const MARKER_SCALE_NM: f64 = 162_500.0;
 const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];

@@ -8,10 +8,16 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::screen::Screen;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_WARN};
 use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetNets, SheetScene, build_sheet_scene, sheet_nets};
-use kelvin_render::{Emphasis, Handle, Scene};
+use kelvin_render::{Emphasis, Handle, LayerStyle, Scene, Shape};
+
+use super::model::Severity;
+use super::pcb::MARKER_SHAPE;
 
 const FIT_PIXELS: f64 = 1400.0;
+/// `SCALING_FACTOR` of eeschema/sch_marker.cpp: 0.15 mm in schematic units.
+const MARKER_SCALE_IU: i32 = 1_500;
 
 /// One sheet of the hierarchy as the navigator lists it.
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -66,6 +72,23 @@ impl Sheets {
         self.page_size = built.page_size;
         self.backgrounds = built.backgrounds;
         built.scene
+    }
+
+    /// `SCH_PAINTER::draw( SCH_MARKER* )`: KiCad's marker shape at `SCH_MARKER`'s fixed scale, filled in the colour of
+    /// `LAYER_ERC_ERR` or `LAYER_ERC_WARN`, on layers above the sheet's items.
+    pub fn mark(scene: &mut Scene, markers: &[(V2, Severity)], colors: &[(i32, Color4d)]) {
+        if markers.is_empty() {
+            return;
+        }
+        let mut layer = |id: i32| {
+            let c = colors.iter().find(|(layer, _)| *layer == id).map_or(Color4d::UNSPECIFIED, |(_, c)| c.clone());
+            scene.add_layer(LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible: true })
+        };
+        let (warning, error) = (layer(LAYER_ERC_WARN), layer(LAYER_ERC_ERR));
+        for &(at, severity) in markers {
+            let outline = MARKER_SHAPE.iter().map(|&(x, y)| at + V2::new(x * MARKER_SCALE_IU, y * MARKER_SCALE_IU)).collect();
+            scene.insert(if severity == Severity::Error { error } else { warning }, &Shape::Polygon { outline, holes: Vec::new() });
+        }
     }
 
     /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene.

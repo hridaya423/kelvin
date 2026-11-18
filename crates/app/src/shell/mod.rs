@@ -398,6 +398,7 @@ impl State {
                 self.ui.selected_violation = None;
                 self.checked = Some(checker);
                 self.mark_board();
+                self.rebuild_sheet();
             }
             Err(message) => self.toast("Not checked", message, false),
         }
@@ -511,7 +512,13 @@ impl State {
         }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c));
+        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
+        let mut scene = sheets.build(schematic, colors.clone());
+        let path = &sheets.entries[sheets.current].path;
+        let markers: Vec<(V2, model::Severity)> =
+            self.doc.violations.iter().filter(|v| matches!(&v.place, Place::Sheet(p) if p == path)).map(|v| (v.at, v.severity)).collect();
+        Sheets::mark(&mut scene, &markers, &colors);
+        self.canvases[SHEET].scene = scene;
         self.emphasize();
     }
 

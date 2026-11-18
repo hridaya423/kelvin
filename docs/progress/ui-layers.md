@@ -64,7 +64,28 @@ which is why the visibility change comes last.
 eyes, rows, tabs, the inactive-layer choice, drags on the sliders, then mod+S) on pic_programmer, video and ecc83-pp,
 starting once from KiCad's default `.kicad_prl` and once without one, and compares both files byte for byte.
 
-Result: not run yet.
+Result: 12 equal, 0 different (3 projects × 2 starts × `.kicad_prl` and `.kicad_pro`), on the slice head and again on
+the merged `dev-next` head `4970fc8`.
+
+## Snapshots
+
+All in `D:/kelvin/snaps/ui-layers/`, judged by eye. Scripts in `D:/kelvin/ui-layers/scripts/`, runners `shot.sh` and
+`strip.sh`, `slice1.sh` for the whole set.
+
+- `layers-default`, `objects` (Objects tab, defaults), `objects-mixed` (objects hidden, opacities changed, Footprint
+  Text meta rule), `objects-narrow` (1024×600: the list scrolls), `objects-2x` (scale 2).
+- `options-none`, `options-dim`, `options-hide` (inactive layers with B.Cu active), `flip` (flipped board).
+- `strip-objects`, `strip-options` (royalblue54L-feather copy): slider drags, eyes, dim, hide, H back to Normal with the
+  toast, flip and flip back.
+- `gate-*` (the panel state at each gate save), `bench-jetson`.
+
+## Bench
+
+`scripts/bench.json` (app-wire's) on jetson-agx-thor-baseboard, 300 frames at 30 fps, scale 1, slice head: frame CPU
+p50 67.2 ms, p95 1,970.6 ms. Drive D was saturated by other streams in this run: the engine took 22.4 s to open, the
+board scene 23.7 s and the slowest frame 85 s, so the p95 measures the load stalls. app-wire's earlier run on an idle
+machine gave p50 24.7 ms and p95 34.5 ms. The panel builds at most its 25 object rows or the layer rows;
+the board scene changes only when a panel control changes an appearance value, and then restyles once.
 
 ## Decisions
 
@@ -77,5 +98,6 @@ Result: not run yet.
 
 ## Remains
 
-- Layer colour edit with the theme written as KiCad writes it.
-- Snapshots, strips, the bench, tests on the merged head.
+- Layer colour edit with the theme written as KiCad writes it (slice 1b, in progress: `layers_panel/colors.rs`, gate
+  `D:/kelvin/ui-layers/theme_gate.sh`).
+- Slices 2 and 3.

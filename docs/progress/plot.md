@@ -477,8 +477,13 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   `RAMS` page has only `SIM4X32` symbols), `UpdateSymbolInstanceData` (the video references equal the parsed ones),
   `SetLegacySymbolInstanceData` (it adds instances only), `loadHierarchy` (no re-insert), `SCHEMATIC::CleanUp` (no
   schematic holder in `kicad-cli`, and the commit is never pushed), the junction size at parse time (`Prj()` is the
-  loaded project). Next step: dump Kelvin's tree after each load step for the `RESOLVER` screen, and test one step at a
-  time against KiCad's order.
+  loaded project). Measured on 36c45a0 with temporary switches in `ScreenTree` (not committed): skipping or changing any
+  one load step (either `UpdateLocalLibSymbolLinks`, `FixupEmbeddedData`, the load-time `UpdateAllScreenReferences`, its
+  current sheet, the plotter's updates) leaves the `RESOLVER` order wrong: 354 to 363 mismatched positions in every
+  variant. So no single step is the cause; the item boxes or the insert sequence differ from the first insert. Also
+  checked: `SCH_SHAPE::GetPenWidth` is the stroke width, as in Kelvin; `GetRef` without an instance on the path returns
+  the field text without a unit suffix, as in Kelvin. Next step: compare each item's box at the parse-time insert with
+  KiCad's `GetBoundingBox` for the item types of `RESOLVER`, starting with the 95 symbols and their fields.
 - Legacy SPICE fields: `MigrateSimModels` came with `dev` (`crates/engine/src/sim/migrate.rs`), and the 8 kicadsexpr
   netlist differences of these files are closed at 012f5b5. The plots are not measured on the merged head. Files:
   `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`, `potentiometers` (`Different` at 3cdea26),

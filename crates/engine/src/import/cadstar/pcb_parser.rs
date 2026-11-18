@@ -351,13 +351,6 @@ impl Default for CadstarPadShape {
     }
 }
 
-/// `CheckNoNextNodes` on the first child of `parent`.
-fn check_no_next_nodes(parent: &XNode, log: &mut Log) {
-    if let Some(next) = parent.children.get(1) {
-        log.warn_unknown_node(&next.name, &parent.name);
-    }
-}
-
 impl CadstarPadShape {
     pub fn is_pad_shape(node: Option<&XNode>) -> bool {
         node.is_some_and(|n| {
@@ -397,7 +390,7 @@ impl CadstarPadShape {
                 } else {
                     ctx.log.warn_unknown_node(&child.name, &node.name);
                 }
-                check_no_next_nodes(node, &mut ctx.log);
+                check_no_next_nodes(node, 0, &mut ctx.log);
             }
         }
         self.size = attr_long(node, 0)?;
@@ -418,7 +411,7 @@ fn parse_shape_reassign(node: &XNode, ctx: &mut ParserContext) -> Result<(String
         ctx.log.warn_unknown_node(shape_node.map_or("(empty)", |n| n.name.as_str()), &node.name);
     }
     if shape_node.is_some() {
-        check_no_next_nodes(node, &mut ctx.log);
+        check_no_next_nodes(node, 0, &mut ctx.log);
     }
     Ok((layer_id, shape))
 }
@@ -663,7 +656,7 @@ impl CodeDefsPcb {
                         } else {
                             ctx.log.warn_unknown_node(&child.name, &location);
                         }
-                        check_no_next_nodes(c, &mut ctx.log);
+                        check_no_next_nodes(c, 0, &mut ctx.log);
                     }
                     insert_first(&mut self.layer_pairs, pair.id.clone(), pair);
                 }

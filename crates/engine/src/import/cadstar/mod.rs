@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/io/cadstar/ and pcbnew/pcb_io/cadstar/.
+// Port of KiCad 10.0.8 common/io/cadstar/, pcbnew/pcb_io/cadstar/ and eeschema/sch_io/cadstar/.
 
 pub mod archive;
 pub mod archive_items;
@@ -19,3 +19,5 @@ pub mod pcb_loader_footprints;
 pub mod pcb_loader_layout;
 pub mod pcb_loader_nets;
 pub mod pcb_parser;
+pub mod sch_parser;
+pub mod sch_schematic;

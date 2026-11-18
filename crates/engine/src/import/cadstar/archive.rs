@@ -209,6 +209,13 @@ pub fn check_no_child_nodes(node: &XNode, log: &mut Log) {
     }
 }
 
+/// `CheckNoNextNodes` on child `index` of `parent`.
+pub fn check_no_next_nodes(parent: &XNode, index: usize, log: &mut Log) {
+    if let Some(next) = parent.children.get(index + 1) {
+        log.warn_unknown_node(&next.name, &parent.name);
+    }
+}
+
 pub fn get_number_of_child_nodes(node: &XNode) -> i64 {
     node.children.len() as i64
 }

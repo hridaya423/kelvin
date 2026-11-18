@@ -625,7 +625,7 @@ impl State {
             Ok(applied) => {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
-                self.toast(applied.description, format!("{count} items changed."), true);
+                self.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
                 self.refresh(board);
             }
             Err(error) => self.toast("Not done", error.error.to_string(), false),

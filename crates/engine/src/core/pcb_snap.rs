@@ -60,7 +60,7 @@ pub(super) const SNAP: QueryDef = QueryDef {
                   held to the visible grid while the grid is used, less a hysteresis of 5 pixels. Intersections of \
                   lines and tracks are anchors that KiCad offers only after the user hovers over both items, so a \
                   nearest intersection snaps nothing. untested lists items in range whose geometry is not ported \
-                  (dimensions, barcodes, reference images, and footprints and groups that hold them).",
+                  (dimensions, reference images, and footprints and groups that hold them).",
     args: &[
         ArgDef::new("point", ArgKind::Point, "The cursor, [x, y] in nanometres.").required(),
         ArgDef::new("layers", ArgKind::Json, "The layer names whose items attract: the active layer, or the layers of the items that move.")
@@ -256,12 +256,17 @@ impl<'a> Snapper<'a> {
                     self.pad_anchors(pad, view);
                 }
             }
-            View::Drawing(_, drawing) => match drawing {
+            View::Drawing(footprint, drawing) => match drawing {
                 Drawing::Shape(shape) if self.magnetic.graphics => self.shape_anchors(&shape.base, view),
                 Drawing::TextBox(text_box) if self.magnetic.graphics => self.shape_anchors(&text_box.shape, view),
                 Drawing::Table(table) if self.magnetic.graphics => self.table_anchors(table, view),
                 Drawing::Target(target) => self.anchor(target.pos, view, PT_CENTER),
-                Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => self.untested.push(view.uuid()),
+                Drawing::Barcode(barcode) if self.magnetic.graphics => {
+                    let bbox = barcode.assemble(self.board, footprint).symbol_poly.bbox(0);
+                    self.anchor(barcode.pos, view, PT_CENTER);
+                    self.rect_anchors(bbox.origin(), bbox.end(), view);
+                }
+                Drawing::Dimension(_) | Drawing::ReferenceImage(_) => self.untested.push(view.uuid()),
                 _ => {}
             },
             View::Track(BoardTrack::Track(track)) => {

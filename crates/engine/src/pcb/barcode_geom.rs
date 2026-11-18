@@ -18,7 +18,7 @@ use super::footprint_flip::{flip_layer, side_specific_mask};
 use super::item_polygons::geom_angle;
 use super::layer::{LayerType, PcbLayerId, UNDEFINED_LAYER};
 use super::text::Text;
-use super::text_polygons::{shown_text, text_to_poly_set};
+use super::text_polygons::{shown_text, text_inside_poly_set};
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_0, ANGLE_180};
 use super::units::mm_to_iu;
 
@@ -126,7 +126,7 @@ impl Barcode {
 
         let mut text_poly = ShapePolySet::new();
         if self.show_text && symbol_poly.outline_count() != 0 {
-            let mut shape = text_to_poly_set(&text.base, &shown, ANGLE_0, max_error);
+            let mut shape = text_inside_poly_set(&text.base, &shown, ANGLE_0, max_error);
             if shape.outline_count() != 0 {
                 let text_bbox = shape.bbox(0);
                 let symbol_bbox = symbol_poly.bbox(0);

@@ -189,7 +189,7 @@ fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32
 }
 
 /// `PCB_TEXT::TransformTextToPolySet` for text that is not a knockout, with no clearance and `ERROR_INSIDE`.
-pub fn text_to_poly_set(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32) -> ShapePolySet {
+pub fn text_inside_poly_set(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32) -> ShapePolySet {
     let mut shape = rendered_text(text, shown, rotation, max_error, ErrorLoc::Inside);
     shape.simplify();
     shape

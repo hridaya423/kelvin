@@ -53,7 +53,12 @@ pub fn export_file(file: &Path, format: SchNetlistFormat) -> Result<String, Stri
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
 pub fn export_python_bom(file: &Path) -> Result<String, String> {
-    with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
+    with_netlist(file, python_bom)
+}
+
+/// The XML netlist that `JobExportPythonBom` writes.
+pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
+    Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml())
 }
 
 /// The netlist text of a schematic that `LoadSchematic` left in memory.

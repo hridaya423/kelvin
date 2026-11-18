@@ -43,7 +43,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     let shown = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let mut selected: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let mut identical_files: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-    let mut sch_skipped = 0;
+    let mut sch_skipped = Vec::new();
     for path in super::corpus(&["kicad_sch"]) {
         if filter.is_some_and(|f| !shown(&path).contains(f)) {
             continue;
@@ -61,7 +61,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         });
         match owner {
             Some(owner) => selected.entry(owner).or_default().push(path),
-            None => sch_skipped += 1,
+            None => sch_skipped.push(shown(&path)),
         }
     }
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
@@ -114,7 +114,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     }
 
     for (kind, tally, not_fuzzed) in [
-        ("schematics", &schematics, format!("{sch_skipped} current-format files not saved identical")),
+        ("schematics", &schematics, format!("{} current-format files not saved identical", sch_skipped.len())),
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
@@ -132,7 +132,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     for name in &order_dependent {
         println!("ORDER {name}");
     }
-    for path in &board_skipped {
+    for path in sch_skipped.iter().chain(&board_skipped) {
         println!("SKIP {path}");
     }
     let failures: Vec<&String> = schematics.failures.iter().chain(&boards.failures).collect();

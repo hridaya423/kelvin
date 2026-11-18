@@ -37,9 +37,14 @@ fn squared_distance(a: V2, b: V2) -> i64 {
     dx * dx + dy * dy
 }
 
+/// `SHAPE_POLY_SET::CIterateSegments()`: the segments of every outline, without the holes.
 fn poly_segments(poly: &ShapePolySet) -> Vec<Seg> {
-    let chain = poly.coutline(0);
-    (0..chain.segment_count()).map(|index| chain.segment(index)).collect()
+    (0..poly.outline_count())
+        .flat_map(|outline| {
+            let chain = poly.coutline(outline);
+            (0..chain.segment_count()).map(|index| chain.segment(index)).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn seg_poly_intersection(poly: &ShapePolySet, seg: &Seg, from_a: bool) -> Option<V2> {

@@ -9,6 +9,7 @@ use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::dimension::Dimension;
+use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
@@ -18,7 +19,6 @@ use crate::plot::{FillT, PlotTextMode};
 
 use super::brditems::{metadata, BrdItemsPlotter};
 use super::brditems_text::poly_set;
-use super::dimension_shapes::{dimension_shapes, DimShape};
 use super::stroke::stroke;
 
 /// `PCB_SHAPE::GetSolderMaskExpansion`, without custom rules.
@@ -64,10 +64,10 @@ impl BrdItemsPlotter<'_> {
         let board = self.board;
         for shape in dimension_shapes(board, footprint.map(|i| &board.footprints[i]), dim) {
             match shape {
-                DimShape::Segment(a, b) => {
+                DimShape::Segment(seg) => {
                     temp_item.base.shape = ShapeType::Segment;
-                    temp_item.base.start = a;
-                    temp_item.base.end = b;
+                    temp_item.base.start = seg.a;
+                    temp_item.base.end = seg.b;
                 }
                 DimShape::Circle(center, radius) => {
                     temp_item.base.shape = ShapeType::Circle;

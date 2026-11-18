@@ -146,58 +146,6 @@ fn lset_color(plot_opt: &PlotParams, layer: PcbLayerId) -> Color4d {
     plot_opt.colors.get_color(layer.0)
 }
 
-/// `PAD::GetSolderMaskExpansion`, without custom rules.
-pub fn pad_solder_mask_expansion(pad: &Pad, footprint_margin: Option<i32>, board: &Board, layer: PcbLayerId) -> i32 {
-    if !pad.padstack.layer_set.and(Lset::all_cu()).any() {
-        return 0;
-    }
-    let mask_layer = if crate::pcb::padstack::is_front_layer(layer) {
-        F_MASK
-    } else if layer.is_back() {
-        B_MASK
-    } else {
-        return 0;
-    };
-    let margin = pad.padstack.solder_mask_margin.or(footprint_margin).unwrap_or(board.design.solder_mask_expansion);
-    let cu_layer = if mask_layer == B_MASK { B_CU } else { F_CU };
-    let size = pad.padstack.copper_layer(cu_layer).shape.size;
-    let mut margin_value = margin;
-    if margin_value < 0 {
-        let minsize = -size.x.min(size.y) / 2;
-        if margin_value < minsize {
-            margin_value = minsize;
-        }
-    }
-    margin_value
-}
-
-/// `PAD::GetSolderPasteMargin`, without custom rules.
-pub fn pad_solder_paste_margin(pad: &Pad, fp_margin: Option<i32>, fp_ratio: Option<f64>, board: &Board, layer: PcbLayerId) -> V2 {
-    if !pad.padstack.layer_set.and(Lset::all_cu()).any() {
-        return V2::default();
-    }
-    let paste_layer = if crate::pcb::padstack::is_front_layer(layer) {
-        F_PASTE
-    } else if layer.is_back() {
-        B_PASTE
-    } else {
-        return V2::default();
-    };
-    let margin = pad.padstack.solder_paste_margin.or(fp_margin).unwrap_or(board.design.solder_paste_margin);
-    let mratio = pad.padstack.solder_paste_margin_ratio.or(fp_ratio).unwrap_or(board.design.solder_paste_margin_ratio);
-    let cu_layer = if paste_layer == B_PASTE { B_CU } else { F_CU };
-    let pad_size = pad.padstack.copper_layer(cu_layer).shape.size;
-    let mut pad_margin = V2::new(
-        margin + crate::geom::util::ki_round(pad_size.x as f64 * mratio),
-        margin + crate::geom::util::ki_round(pad_size.y as f64 * mratio),
-    );
-    if pad.padstack.copper_layer(paste_layer).shape.shape != PadShape::Custom {
-        pad_margin.x = pad_margin.x.max(-pad_size.x / 2);
-        pad_margin.y = pad_margin.y.max(-pad_size.y / 2);
-    }
-    pad_margin
-}
-
 /// `PAD::DeletePrimitivesList` then `PAD::AddPrimitivePoly( aLayer, aPoly, 0, true )`.
 fn replace_primitives_with_poly(pad: &mut Pad, layer: PcbLayerId, poly: &ShapePolySet) {
     for props in pad.padstack.copper_props.values_mut() {
@@ -253,11 +201,11 @@ fn plot_pad_layer(
         width_adj = itemplotter.fine_width_adj();
     }
     if on_solder_mask_layer {
-        let m = pad_solder_mask_expansion(board_pad, fp.solder_mask_margin, board, layer);
+        let m = board_pad.solder_mask_expansion(board, Some(fp), layer);
         margin = V2::new(m, m);
     }
     if on_solder_paste_layer {
-        margin = pad_solder_paste_margin(board_pad, fp.solder_paste_margin, fp.solder_paste_margin_ratio, board, layer);
+        margin = board_pad.solder_paste_margin(board, Some(fp), layer);
     }
     let mask_clearance = margin.x;
     let same_xy_clearance = margin.x == margin.y;

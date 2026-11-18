@@ -346,9 +346,9 @@ impl Odb<'_> {
                 for (index, cell) in table.cells.iter().enumerate() {
                     self.add_textbox_text(features, &cell.textbox, cell_shown_text(self.board, footprint, table, index, 0));
                 }
-                for (start, end, width) in draw_borders(self.board, table) {
-                    if width > 0 {
-                        features.add_feature_line(start, end, width as i64);
+                for (start, end, stroke) in draw_borders(self.board, table) {
+                    if stroke.width > 0 {
+                        features.add_feature_line(start, end, stroke.width as i64);
                     }
                 }
             }

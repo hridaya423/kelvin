@@ -15,13 +15,12 @@ use crate::settings::layer_settings_utils::render_layer_from_visibility_string;
 
 use super::board::Board;
 use super::board_bbox::zone_bbox;
-use super::dimension::Dimension;
+use super::dimension_geom::dimension_bbox;
 use super::footprint::Footprint;
 use super::image::ReferenceImage;
 use super::item::Drawing;
 use super::item_polygons::geom_angle;
 use super::layer::*;
-use super::plot::dimension_shapes::{dimension_shapes, DimShape};
 use super::text::{FieldId, Text};
 use super::table::Table;
 use super::target::Target;
@@ -92,32 +91,6 @@ pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) 
         rect = rect.bounding_box_rotated(base.pos, geom_angle(angle));
     }
     rect
-}
-
-/// `PCB_DIMENSION_BASE::GetBoundingBox`.
-fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimension) -> Box2I {
-    let base = &dim.text.base;
-    let item = TextItem { shown_text: shown_text(board, footprint, &dim.text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
-    let font_box = item.text_box(-1, &Metrics::DEFAULT);
-    let text_box = Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height));
-    let (mut xmin, mut xmax, mut ymin, mut ymax) = (text_box.x(), text_box.right(), text_box.y(), text_box.bottom());
-    for shape in dimension_shapes(board, footprint, dim) {
-        let mut shape_box = match shape {
-            DimShape::Segment(a, b) => Box2I::by_corners(a, b),
-            DimShape::Circle(center, radius) => Box2I::by_corners(center - V2::new(radius, radius), center + V2::new(radius, radius)),
-        };
-        shape_box.inflate_by(dim.line_thickness / 2);
-        xmin = xmin.min(shape_box.origin().x);
-        xmax = xmax.max(shape_box.end().x);
-        ymin = ymin.min(shape_box.origin().y);
-        ymax = ymax.max(shape_box.end().y);
-    }
-    let mut bbox = text_box;
-    bbox.set_x(xmin);
-    bbox.set_y(ymin);
-    bbox.set_width(xmax as i64 - xmin as i64 + 1);
-    bbox.set_height(ymax as i64 - ymin as i64 + 1);
-    bbox
 }
 
 /// `FOOTPRINT::GetBoundingBox( aIncludeText )` on a board that is not a footprint holder.

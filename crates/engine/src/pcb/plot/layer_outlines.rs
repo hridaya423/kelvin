@@ -9,6 +9,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::dimension::Dimension;
+use crate::pcb::dimension_geom::dimension_to_polygon;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::{geom_angle, pad_shape_pos, pad_to_polygon};
@@ -22,8 +23,7 @@ use crate::plot::USE_DEFAULT_LINE_WIDTH;
 
 use super::brditems::BoardPlotter;
 use super::brditems_text::text_to_poly_set;
-use super::dimension_shapes::{dimension_shapes, DimShape};
-use super::layers::{pad_solder_mask_expansion, pad_solder_paste_margin, seq_stackup_for_plotting, PlotBoard};
+use super::layers::{seq_stackup_for_plotting, PlotBoard};
 use super::params::{PlotParams, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
@@ -60,11 +60,11 @@ pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffe
         let mut pad_clearance = V2::new(clearance, clearance);
         match layer {
             F_MASK | B_MASK => {
-                let expansion = pad_solder_mask_expansion(pad, footprint.solder_mask_margin, board, layer);
+                let expansion = pad.solder_mask_expansion(board, Some(footprint), layer);
                 pad_clearance = pad_clearance + V2::new(expansion, expansion);
             }
             F_PASTE | B_PASTE => {
-                pad_clearance = pad_clearance + pad_solder_paste_margin(pad, footprint.solder_paste_margin, footprint.solder_paste_margin_ratio, board, layer);
+                pad_clearance = pad_clearance + pad.solder_paste_margin(board, Some(footprint), layer);
             }
             _ => {}
         }
@@ -116,12 +116,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
 
 /// `PCB_DIMENSION_BASE::TransformShapeToPolygon` and `TransformTextToPolySet`.
 fn dimension_to_poly_set(ctx: &PlotBoard, dim: &Dimension, buffer: &mut ShapePolySet, error: i32, error_loc: ErrorLoc) {
-    for shape in dimension_shapes(ctx.board, None, dim) {
-        match shape {
-            DimShape::Circle(center, radius) => transform_circle_to_polygon(buffer, center, radius + dim.line_thickness / 2, error, error_loc),
-            DimShape::Segment(a, b) => transform_oval_to_polygon(buffer, a, b, dim.line_thickness, error, error_loc, 0),
-        }
-    }
+    dimension_to_polygon(ctx.board, None, dim, buffer, 0, error, error_loc);
     let shown = shown_text(ctx.board, None, &dim.text, 0);
     buffer.append_set(&text_to_poly_set(&dim.text, false, &shown, draw_rotation(&dim.text.base, false), 0, error, error_loc));
 }

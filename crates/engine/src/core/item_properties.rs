@@ -26,6 +26,10 @@ fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
             let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
             Surroundings::of_screen(part, path)
         }
+        (DocId::Footprint(_), item) => {
+            let board = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+            Surroundings::of_board(&board, Vec::new(), item.uuid())
+        }
         (_, item) => Surroundings::of_board(design.pcb(), Vec::new(), item.uuid()),
     }
 }
@@ -77,7 +81,7 @@ fn with_item<R>(item: &mut Item, surroundings: &Surroundings, run: impl FnOnce(&
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
-        DocId::Board => 1,
+        DocId::Board | DocId::Footprint(_) => 1,
     }
 }
 

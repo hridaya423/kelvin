@@ -53,7 +53,7 @@ fn type_name(fp: &Footprint) -> &'static str {
 }
 
 /// `FOOTPRINT::CheckFootprintAttributes`.
-fn check_footprint_attributes(fp: &Footprint) -> Option<String> {
+pub(crate) fn check_footprint_attributes(fp: &Footprint) -> Option<String> {
     let likely = likely_attribute(fp) & (FP_SMD | FP_THROUGH_HOLE);
     let set = fp.attributes & (FP_SMD | FP_THROUGH_HOLE);
     if set == 0 || likely == 0 || set == likely {
@@ -169,7 +169,7 @@ fn padstack(errors: &mut Vec<(DrcCode, String)>, msg: &str) {
 }
 
 /// `PAD::CheckPad` with `aForPadProperties` false.
-fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, String)> {
+pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, String)> {
     let mut errors = Vec::new();
     let pad: &Pad = &run.board.board.footprints[footprint as usize].pads[index as usize];
     for layer in pad.padstack.unique_layers() {
@@ -231,7 +231,7 @@ fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, String)>
 
 /// `FOOTPRINT::CheckNetTiePadGroups`. Every key of the map is a distinct pad number, so the duplicate test never
 /// fires; KiCad behaves the same.
-fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
+pub(crate) fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
     let mut errors = Vec::new();
     let mut pad_numbers = BTreeSet::new();
     for number in super::item_props::map_pad_numbers_to_net_tie_groups(fp).into_keys() {

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
@@ -20,6 +21,40 @@ use super::{CommandError, pcb_commit, sch_item};
 pub enum DocId {
     Screen(usize),
     Board,
+    /// A footprint of a library, open in the footprint editor: `Design::library_footprints[index]`.
+    Footprint(usize),
+}
+
+/// A library footprint open for editing. The footprint is the document's one item, as KiCad's footprint editor holds
+/// one footprint on its board and stages the whole footprint for every change of a child. Without a footprint the
+/// document is closed and out of `documents`.
+#[derive(Debug, Clone)]
+pub struct LibraryFootprint {
+    pub target: LibraryTarget,
+    pub footprint: Option<Footprint>,
+    /// The file that holds the footprint on disk and the footprint as it was read or last saved. A save writes the
+    /// footprint when it differs, and removes the file when the footprint left the library or was renamed.
+    pub on_disk: Option<(PathBuf, Footprint)>,
+}
+
+impl LibraryFootprint {
+    pub fn file(&self) -> PathBuf {
+        self.target.dir.join(format!("{}.kicad_mod", self.target.name))
+    }
+
+    pub fn lib_id(&self) -> String {
+        format!("{}:{}", self.target.nickname, self.target.name)
+    }
+}
+
+/// Where a library footprint document saves: the library nickname, the footprint name, the library directory, and
+/// whether the footprint stays in the library (false after a delete from the library).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryTarget {
+    pub nickname: String,
+    pub name: String,
+    pub dir: PathBuf,
+    pub in_library: bool,
 }
 
 /// The list of a document that holds an item. A screen has one list; a board has one per item family.
@@ -125,6 +160,11 @@ pub struct Design {
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
     connectivity: Option<ConnectivityData>,
+    /// The library footprints that were opened for editing. An entry stays when its footprint goes, so that undo
+    /// finds it again.
+    pub library_footprints: Vec<LibraryFootprint>,
+    /// The footprint editor's settings and master pad. Undo leaves them, as KiCad's undo leaves the frame's.
+    pub footprint_editor: crate::pcb::footprint_editor::EditorState,
     /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
     pub footprint_libraries: Vec<(String, String, PathBuf)>,
     /// The symbol libraries of the project's tables by nickname, the project table first.
@@ -164,6 +204,8 @@ impl Design {
             board,
             sheet_links,
             connectivity,
+            library_footprints: Vec::new(),
+            footprint_editor: Default::default(),
             footprint_libraries: Vec::new(),
             symbol_libraries: Vec::new(),
             symbol_lib_cache: BTreeMap::new(),
@@ -197,6 +239,8 @@ impl Design {
         if self.board.is_some() {
             documents.push(DocId::Board);
         }
+        let open = self.library_footprints.iter().enumerate().filter(|(_, entry)| entry.footprint.is_some());
+        documents.extend(open.map(|(index, _)| DocId::Footprint(index)));
         documents
     }
 
@@ -204,11 +248,16 @@ impl Design {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].file,
             DocId::Board => &self.board.as_ref().expect("the board document belongs to a loaded board").0,
+            DocId::Footprint(_) => panic!("a library footprint names its file through LibraryFootprint::file"),
         }
     }
 
-    /// The document's file relative to the project directory, with `/` between the parts.
+    /// The document's file relative to the project directory, with `/` between the parts; a library footprint by its
+    /// library identifier, `Nickname:Name`.
     pub fn name(&self, doc: DocId) -> String {
+        if let DocId::Footprint(index) = doc {
+            return self.library_footprints[index].lib_id();
+        }
         let file = self.file(doc);
         file.strip_prefix(&self.dir).unwrap_or(file).to_string_lossy().replace('\\', "/")
     }
@@ -225,7 +274,69 @@ impl Design {
                 crate::sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index))
             }
             DocId::Board => crate::pcb::write_board(self.pcb()),
+            DocId::Footprint(_) => crate::pcb::write_footprint(self.footprint(doc)),
         }
+    }
+
+    pub fn library_footprint(&self, doc: DocId) -> &LibraryFootprint {
+        match doc {
+            DocId::Footprint(index) => &self.library_footprints[index],
+            _ => panic!("{doc:?} is not a library footprint"),
+        }
+    }
+
+    /// The footprint of a library footprint document.
+    pub fn footprint(&self, doc: DocId) -> &Footprint {
+        self.library_footprint(doc).footprint.as_ref().expect("an open library footprint document holds its footprint")
+    }
+
+    /// Adds an entry for a library footprint without its footprint, which keeps it out of `documents` until a commit
+    /// adds the footprint.
+    pub(super) fn push_library_footprint(&mut self, entry: LibraryFootprint) -> usize {
+        self.library_footprints.push(entry);
+        self.library_footprints.len() - 1
+    }
+
+    /// Gives a library footprint document another target, and returns the one it had.
+    pub(super) fn swap_library_target(&mut self, index: usize, target: LibraryTarget) -> LibraryTarget {
+        std::mem::replace(&mut self.library_footprints[index].target, target)
+    }
+
+    /// The save of a library footprint document: `FP_CACHE::Save` of its file when the footprint differs from the
+    /// file on disk, and the removal of the file that it was read from when it was renamed or left the library.
+    /// Returns the files written.
+    pub(super) fn save_library_footprint(&mut self, index: usize) -> std::io::Result<Vec<PathBuf>> {
+        let entry = &self.library_footprints[index];
+        let target = entry.file();
+        let in_library = entry.target.in_library;
+        let mut written = Vec::new();
+        if let Some(footprint) = entry.footprint.as_ref().filter(|_| in_library)
+            && entry.on_disk.as_ref().is_none_or(|(file, saved)| *file != target || saved != footprint)
+        {
+            super::write_replacing(&target, &crate::pcb::write_footprint(footprint))?;
+            written.push(target.clone());
+        }
+        let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());
+        let keep = in_library && (entry.footprint.is_none() || entry.on_disk.as_ref().is_none_or(|(file, _)| same_file(file)));
+        let same = |a: &Path, b: &Path| a == b || (cfg!(windows) && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase());
+        let claimed = |file: &Path| {
+            self.library_footprints.iter().enumerate().any(|(other, entry)| {
+                other != index && entry.footprint.is_some() && entry.target.in_library && same(&entry.file(), file)
+            })
+        };
+        if let Some((file, _)) = entry.on_disk.as_ref().filter(|_| !keep)
+            && file.is_file()
+            && !claimed(file)
+        {
+            std::fs::remove_file(file)?;
+        }
+        let entry = &mut self.library_footprints[index];
+        if !in_library {
+            entry.on_disk = None;
+        } else if let Some(footprint) = &entry.footprint {
+            entry.on_disk = Some((target, footprint.clone()));
+        }
+        Ok(written)
     }
 
     pub fn schematic(&self) -> &Schematic {
@@ -243,14 +354,14 @@ impl Design {
     pub fn screen(&self, doc: DocId) -> &Screen {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].screen,
-            DocId::Board => panic!("the board is not a screen"),
+            DocId::Board | DocId::Footprint(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
     fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
-            DocId::Board => panic!("the board is not a screen"),
+            DocId::Board | DocId::Footprint(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
@@ -279,6 +390,7 @@ impl Design {
                 .map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid(), sch_item::kind(item)))
                 .collect(),
             DocId::Board => self.board_items().map(|(slot, item)| (slot, item.uuid(), item.kind())).collect(),
+            DocId::Footprint(_) => vec![(FOOTPRINT_SLOT, self.footprint(doc).uuid, "footprint")],
         }
     }
 
@@ -299,6 +411,7 @@ impl Design {
                 Box::new(self.screen(doc).items.iter().enumerate().map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid())))
             }
             DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
+            DocId::Footprint(_) => Box::new(std::iter::once((FOOTPRINT_SLOT, self.footprint(doc).uuid))),
         }
     }
 
@@ -321,6 +434,7 @@ impl Design {
         self.documents().into_iter().find_map(|doc| match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
             DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
+            DocId::Footprint(_) => holder(pcb_item::ids(BoardRef::Footprint(self.footprint(doc)))),
         })
     }
 
@@ -345,6 +459,7 @@ impl Design {
                     List::Screen => panic!("a board has no screen list"),
                 })
             }
+            DocId::Footprint(_) => Item::Board(BoardItem::Footprint(self.footprint(doc).clone())),
         }
     }
 
@@ -366,6 +481,8 @@ impl Design {
                 }
             }
             (DocId::Screen(_), _) => panic!("a screen holds only schematic items"),
+            (DocId::Footprint(index), List::Footprints) => usize::from(self.library_footprints[index].footprint.is_some()),
+            (DocId::Footprint(_), _) => panic!("a library footprint document holds only its footprint"),
         };
         Slot { list, index }
     }
@@ -416,6 +533,11 @@ impl Design {
                     pcb_commit::inserted(data, board, Slot { list, index }, len);
                 }
             }
+            (DocId::Footprint(index), Item::Board(BoardItem::Footprint(footprint))) => {
+                let entry = &mut self.library_footprints[index];
+                assert!(entry.footprint.is_none(), "a library footprint document holds one footprint");
+                entry.footprint = Some(footprint);
+            }
             _ => panic!("an item goes into a document of its own format"),
         }
     }
@@ -441,6 +563,9 @@ impl Design {
                     List::Screen => panic!("a board has no screen list"),
                 })
             }
+            DocId::Footprint(index) => Item::Board(BoardItem::Footprint(
+                self.library_footprints[index].footprint.take().expect("a library footprint document holds its footprint"),
+            )),
         }
     }
 
@@ -468,6 +593,10 @@ impl Design {
                 }
                 old
             }
+            (DocId::Footprint(index), Item::Board(BoardItem::Footprint(footprint))) => {
+                let held = self.library_footprints[index].footprint.as_mut().expect("a library footprint document holds its footprint");
+                Item::Board(BoardItem::Footprint(std::mem::replace(held, footprint)))
+            }
             _ => panic!("an item goes into a document of its own format"),
         }
     }
@@ -476,6 +605,7 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.len(),
             DocId::Board => self.board_items().count(),
+            DocId::Footprint(_) => 1,
         }
     }
 
@@ -496,6 +626,7 @@ impl Design {
                 let generators = board.generators.iter().map(|generator| (generator.uuid, &generator.members));
                 groups.chain(generators).find(|(_, members)| members.contains(&id)).map(|(uuid, _)| uuid)
             }
+            DocId::Footprint(_) => None,
         }
     }
 
@@ -503,7 +634,7 @@ impl Design {
     pub fn offset(&self, doc: DocId, dx: i64, dy: i64) -> Result<V2, CommandError> {
         let unit = match doc {
             DocId::Screen(_) => 100,
-            DocId::Board => 1,
+            DocId::Board | DocId::Footprint(_) => 1,
         };
         let convert = |value: i64, name: &str| {
             if value % unit != 0 {
@@ -520,6 +651,9 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
             DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+            DocId::Footprint(index) => {
+                self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).collect()
+            }
         }
     }
 
@@ -558,7 +692,7 @@ impl Design {
     }
 
     pub(super) fn update_pins(&mut self, doc: DocId, index: usize) {
-        if doc == DocId::Board {
+        if !matches!(doc, DocId::Screen(_)) {
             return;
         }
         let screen = self.screen_mut(doc);
@@ -618,6 +752,9 @@ impl Design {
         schematic.refresh_hierarchy();
     }
 }
+
+/// The slot of a library footprint document's one item.
+const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };
 
 fn link(parent: usize, sheet: &Sheet) -> SheetLink {
     SheetLink { parent, uuid: sheet.uuid, file_name: sheet.file_name().to_string() }

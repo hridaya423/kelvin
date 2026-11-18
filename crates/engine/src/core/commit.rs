@@ -6,7 +6,10 @@ use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
-use super::design::{Design, DocId, Item, Slot};
+use crate::pcb::footprint::Footprint;
+
+use super::design::{Design, DocId, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
@@ -21,6 +24,10 @@ pub(super) enum Picker {
     BoardVariants { other: Vec<crate::pcb::board::BoardVariant> },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    /// The other library target of a library footprint document.
+    Target { index: usize, other: LibraryTarget },
+    /// The other master pad of the footprint editor, from a command on the library footprint `index`.
+    PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
 }
 
 impl Picker {
@@ -29,6 +36,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
             Picker::Nets { .. } | Picker::BoardVariants { .. } => DocId::Board,
             Picker::Screen { index, .. } => DocId::Screen(*index),
+            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => DocId::Footprint(*index),
         }
     }
 
@@ -36,7 +44,12 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::Screen { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. } => None,
         }
     }
 
@@ -44,7 +57,12 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::Screen { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. } => None,
         }
     }
 
@@ -66,6 +84,10 @@ impl Picker {
                 Picker::BoardVariants { other: std::mem::replace(&mut design.pcb_mut().variants, other) }
             }
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
+            Picker::PadMaster { index, other } => {
+                Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
+            }
         }
     }
 }
@@ -291,9 +313,40 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::BoardVariants { .. } | Picker::Screen { .. } => None,
+                Picker::LibSymbol { .. }
+                | Picker::Nets { .. }
+                | Picker::BoardVariants { .. }
+                | Picker::Screen { .. }
+                | Picker::Target { .. }
+                | Picker::PadMaster { .. } => None,
             })
             .collect()
+    }
+
+    /// Opens a library footprint as a new document. Undo closes the document again.
+    pub fn open_library_footprint(&mut self, target: LibraryTarget, footprint: Footprint, on_disk: Option<(PathBuf, Footprint)>) -> Result<DocId, CommandError> {
+        let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk });
+        let doc = DocId::Footprint(index);
+        self.add(doc, Item::Board(BoardItem::Footprint(footprint)))?;
+        Ok(doc)
+    }
+
+    /// Sets the footprint editor's master pad from a command on the library footprint `doc`.
+    pub fn set_pad_master(&mut self, doc: DocId, pad: crate::pcb::pad::Pad) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.footprint_editor.pad_master != pad {
+            let other = Box::new(std::mem::replace(&mut self.design.footprint_editor.pad_master, pad));
+            self.pickers.push(Picker::PadMaster { index, other });
+        }
+    }
+
+    /// Gives a library footprint document another library, name or library presence.
+    pub fn set_library_target(&mut self, doc: DocId, target: LibraryTarget) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.library_footprints[index].target != target {
+            let other = self.design.swap_library_target(index, target);
+            self.pickers.push(Picker::Target { index, other });
+        }
     }
 
     /// Adds an empty screen for a sheet file that the schematic does not hold yet, as `SCH_EDIT_FRAME::InitSheet`
@@ -355,6 +408,7 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
             .or_insert((before, after, kind));
     }
     let mut diff = Diff::default();
+    super::footprint_edit::child_changes(design, pickers, &mut diff);
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };
         match (before, after) {

@@ -193,7 +193,7 @@ fn set_text_pos(text: &mut EdaText, pos: V2) {
 }
 
 /// `PCB_TEXT::Rotate`.
-fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
+pub(super) fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
     let text = &mut text.base;
     let (pos, turned) = (rotate_point_about(text.pos, centre, angle), (text.angle + angle).normalized());
     set_text_pos(text, pos);
@@ -215,7 +215,7 @@ pub(super) fn keep_upright(text: &mut Text) {
 }
 
 /// `PCB_TEXT::Flip`.
-fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, context: &FlipContext) {
+pub(super) fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, context: &FlipContext) {
     let base = &mut text.base;
     let (pos, angle) = (base.pos, base.angle);
     match direction {
@@ -235,7 +235,7 @@ fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, context: &Fl
 }
 
 /// `PCB_TEXT::Mirror`: the position and the justification are mirrored, not the text.
-fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection) {
+pub(super) fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection) {
     let text = &mut text.base;
     let pos = text.pos;
     match direction {
@@ -255,7 +255,7 @@ fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection) {
 }
 
 /// `EDA_SHAPE::flip`.
-fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDirection) {
+pub(super) fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDirection) {
     match shape.shape {
         ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => {
             mirror(&mut shape.start, centre, direction);
@@ -400,7 +400,7 @@ fn mirror_dimension(dimension: &mut Dimension, centre: V2, direction: FlipDirect
 }
 
 /// `PAD::Flip` inside `FOOTPRINT::Flip`, where the footprint's orientation is 0.
-fn flip_pad(pad: &mut Pad, centre: V2, direction: FlipDirection, context: &FlipContext) {
+pub(super) fn flip_pad(pad: &mut Pad, centre: V2, direction: FlipDirection, context: &FlipContext) {
     mirror(&mut pad.pos, centre, direction);
     let padstack = &mut pad.padstack;
     for layer in padstack.for_each_unique_layer() {

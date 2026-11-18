@@ -16,7 +16,7 @@ pub struct QueryDef {
     pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
 }
 
-/// The kinds of schematic and board item, each once.
+/// The kinds of schematic and board item and of library footprint child, each once.
 pub const ITEM_KINDS: &[&str] = &[
     "symbol",
     "sheet",
@@ -57,6 +57,16 @@ pub const ITEM_KINDS: &[&str] = &[
     "via",
     "zone",
     "generated",
+    "property",
+    "pad",
+    "fp_line",
+    "fp_rect",
+    "fp_arc",
+    "fp_circle",
+    "fp_poly",
+    "fp_curve",
+    "fp_text",
+    "fp_text_box",
 ];
 
 pub static QUERIES: &[QueryDef] = &[
@@ -147,6 +157,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::footprint_edit::CHECK,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {
@@ -157,7 +168,7 @@ pub fn find_query(name: &str) -> Option<&'static QueryDef> {
 fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
-        DocId::Board => 1,
+        DocId::Board | DocId::Footprint(_) => 1,
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -174,7 +185,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": if doc == DocId::Board { "board" } else { "schematic" },
+                "kind": match doc { DocId::Board => "board", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic" },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -233,6 +244,13 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 label: pcb_item::label(item, design.pcb()),
             })
             .collect(),
+        DocId::Footprint(_) => super::footprint_edit::children(design.footprint(doc))
+            .into_iter()
+            .map(|(id, child)| {
+                let (position, label) = super::footprint_edit::child_position_and_label(child);
+                Listed { id: id.to_string(), kind: super::footprint_edit::child_kind(child), position, label }
+            })
+            .collect(),
     };
     let kind = args.opt_text("kind");
     let area = args.opt_box("box");
@@ -284,6 +302,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = pcb_item::write_item(design.pcb(), item);
             (item.kind(), text, pcb_item::label(item, design.pcb()), pcb_item::position(item))
         }
+        DocId::Footprint(_) => ("footprint", design.render(doc), design.name(doc), Some(design.footprint(doc).pos)),
     };
     let mut entry = json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "label": label, "text": text });
     if let Some((x, y)) = position.map(|at| nanometres(doc, at)) {

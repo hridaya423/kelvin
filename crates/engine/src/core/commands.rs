@@ -182,6 +182,30 @@ pub static COMMANDS: &[CommandDef] = &[
         run: zone_fill,
     },
     sync::UPDATE_FROM_SCHEMATIC,
+    super::footprint_edit::NEW,
+    super::footprint_edit::EDIT,
+    super::footprint_edit::CLOSE,
+    super::footprint_edit::SAVE_AS,
+    super::footprint_edit::RENAME,
+    super::footprint_edit::DUPLICATE,
+    super::footprint_edit::DELETE,
+    super::footprint_edit::PASTE,
+    super::footprint_edit::IMPORT,
+    super::footprint_edit::REVERT,
+    super::footprint_edit::SET_PROPERTIES,
+    super::footprint_edit::ITEM_ADD,
+    super::footprint_edit::ITEM_REPLACE,
+    super::footprint_edit::ITEM_DELETE,
+    super::footprint_edit::ITEM_MOVE,
+    super::footprint_edit::ITEM_ROTATE,
+    super::footprint_edit::ITEM_FLIP,
+    super::footprint_edit::ITEM_MIRROR,
+    super::footprint_edit::ITEM_DUPLICATE,
+    super::footprint_edit::PLACE_PAD,
+    super::footprint_edit::RENUMBER_PADS,
+    super::footprint_edit::COPY_PAD_SETTINGS,
+    super::footprint_edit::APPLY_PAD_SETTINGS,
+    super::footprint_edit::PUSH_PAD_SETTINGS,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {
@@ -203,6 +227,10 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
         DocId::Board => {
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
+        }
+        DocId::Footprint(_) => {
+            let footprint = super::footprint_edit::parse_footprint_text(text)?;
+            Ok(ParsedText { items: vec![Item::Board(pcb_item::BoardItem::Footprint(footprint))], lib_symbols: BTreeMap::new(), nets: None })
         }
     }
 }

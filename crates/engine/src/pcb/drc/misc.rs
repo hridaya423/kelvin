@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_misc.cpp.
 
+use crate::drawing_sheet::{build_draw_items, DrawItem, PageInfo as SheetPageInfo, PageSizeType as SheetPageSizeType, SheetContext};
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::project::env_vars::Environment;
 use crate::properties::ItemRef;
 
+use super::super::board::Board;
 use super::super::expr::item::ItemId;
 use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TARGET_T,
@@ -12,11 +14,12 @@ use super::super::item::{
 };
 use super::super::layer::{Lset, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
+use super::super::page::PageInfo;
 use super::super::text_vars::shown_text;
 use super::code::DrcCode;
 use super::describe::item_position;
 use super::provider::DrcRun;
-use super::report::Violation;
+use super::report::{MarkerLayer, Violation};
 use super::text_dims::{text_of, ITEM_TYPES};
 
 /// `s_allBasicItems`: every type but footprints and groups.
@@ -129,7 +132,30 @@ fn drc_markers(text: &str, token: &str) -> Vec<String> {
     found
 }
 
-/// `testTextVars` for the board's text items. The drawing sheet part is not ported.
+/// The `testAssertion` lambda of `testTextVars`: a marker for each `${DRC_WARNING ...}` and `${DRC_ERROR ...}` of
+/// `text`. True when the text holds one.
+fn test_assertion(run: &mut DrcRun, item: Option<ItemId>, text: &str, position: V2, layer: MarkerLayer) -> bool {
+    let mut matched = false;
+    for (token, code) in [("DRC_WARNING", DrcCode::GenericWarning), ("DRC_ERROR", DrcCode::GenericError)] {
+        for message in drc_markers(text, token) {
+            matched = true;
+            if !run.is_error_limit_exceeded(code) {
+                let uuids = item.map(|item| item.uuid(run.board.board)).into_iter().collect();
+                let mut violation = Violation::new(code, uuids, position, layer);
+                violation.message = message;
+                run.report_violation(violation);
+            }
+        }
+    }
+    matched
+}
+
+/// `wxString::Matches( "*${*}*" )`.
+fn has_unresolved_variable(text: &str) -> bool {
+    text.find("${").is_some_and(|at| text[at..].contains('}'))
+}
+
+/// `testTextVars`.
 fn test_text_vars(run: &mut DrcRun) {
     let pcb = run.board.board;
     let environment = Environment::from_process();
@@ -140,27 +166,52 @@ fn test_text_vars(run: &mut DrcRun) {
         let Some(text) = text_of(pcb, item) else { continue };
         let position = item_position(run.board, item);
         let layer = item.layer(pcb);
-        let mut matched = false;
-        for (token, code) in [("DRC_WARNING", DrcCode::GenericWarning), ("DRC_ERROR", DrcCode::GenericError)] {
-            for message in drc_markers(&text.base.text, token) {
-                matched = true;
-                if !run.is_error_limit_exceeded(code) {
-                    let mut violation = run.item(code, &[item], position, layer);
-                    violation.message = message;
-                    run.report_violation(violation);
-                }
-            }
-        }
-        if matched {
+        if test_assertion(run, Some(item), &text.base.text, position, MarkerLayer::Board(layer)) {
             continue;
         }
         let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
-        let shown = environment.expand(&shown_text(pcb, footprint, &text, 0), false);
-        if shown.find("${").is_some_and(|at| shown[at..].contains('}')) {
+        if has_unresolved_variable(&environment.expand(&shown_text(pcb, footprint, &text, 0), false)) {
             let violation = run.item(DrcCode::UnresolvedVariable, &[item], position, layer);
             run.report_violation(violation);
         }
     }
+    let state = run.state;
+    let Some(sheet) = &state.drawing_sheet else { return };
+    if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
+        return;
+    }
+    for item in build_draw_items(sheet, &sheet_page(&pcb.page), &pcb.sheet_title_block(), &sheet_context(pcb)) {
+        if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
+            break;
+        }
+        let DrawItem::Text(text) = item else { continue };
+        if !test_assertion(run, None, &text.text, text.position, MarkerLayer::DrawingSheet) && has_unresolved_variable(&text.text) {
+            let violation = Violation::new(DrcCode::UnresolvedVariable, Vec::new(), text.position, MarkerLayer::DrawingSheet);
+            run.report_violation(violation);
+        }
+    }
+}
+
+/// `DS_PROXY_VIEW_ITEM::GetPageInfo` of the board's page settings.
+fn sheet_page(page: &PageInfo) -> SheetPageInfo {
+    let page_type = SheetPageSizeType::from_name(page.type_name()).expect("every board page type is a drawing sheet page type");
+    if page_type == SheetPageSizeType::User {
+        SheetPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
+    } else {
+        SheetPageInfo::standard(page_type, page.portrait)
+    }
+}
+
+/// The `DS_DRAW_ITEM_LIST` of `testTextVars`: `FOR_ERC_DRC`, page 1 of 1, the dummy names, and the board's project.
+fn sheet_context(pcb: &Board) -> SheetContext {
+    let mut context = SheetContext::board();
+    context.file_name = "dummyFilename".into();
+    context.sheet_name = "dummySheet".into();
+    context.sheet_layer = "dummyLayer".into();
+    context.kicad_version = Some("10.0.8".into());
+    context.flags.for_erc_drc = true;
+    context.project = pcb.project.as_ref().map(|project| project.vars.clone()).unwrap_or_default();
+    context
 }
 
 /// `testAssertions`.
@@ -176,7 +227,7 @@ fn test_assertions(run: &mut DrcRun) {
         let mut failures: Vec<Violation> = Vec::new();
         run.engine.process_assertions(run.board, item, |constraint| {
             let mut violation = run.item(DrcCode::AssertionFailure, &[item], item_position(run.board, item), item.layer(pcb));
-            violation.set_error_detail(&format!("({})", constraint.name));
+            violation.set_error_detail(&format!("({})", constraint.name(run.engine)));
             violation.rule = run.violating_rule(constraint);
             failures.push(violation);
         });

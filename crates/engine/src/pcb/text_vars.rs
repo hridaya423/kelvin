@@ -59,7 +59,7 @@ impl Board {
         }
     }
 
-    fn sheet_title_block(&self) -> SheetTitleBlock {
+    pub(crate) fn sheet_title_block(&self) -> SheetTitleBlock {
         let block = &self.title_block;
         SheetTitleBlock {
             title: block.title.clone(),

@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
+use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::env_vars::Environment;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 use crate::sch::hierarchy::{load_schematic, LoadError};
@@ -180,6 +182,7 @@ impl DrcBoard {
             tuning_profile_names,
             board_uuid: Kiid::random(),
             length_calculation,
+            drawing_sheet: None,
         };
         Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
     }
@@ -240,6 +243,25 @@ pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
     })
 }
 
+/// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's
+/// default one when the project names none or the file does not load.
+fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
+    let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
+    if name.is_empty() {
+        return DrawingSheet::default_sheet();
+    }
+    let dir = absolute(board).parent().map(Path::to_path_buf).unwrap_or_default();
+    let path = dir.join(Environment::from_process().expand(&name, true));
+    let loaded = match fs::read_to_string(&path) {
+        Ok(text) => DrawingSheet::parse(&text).map_err(|error| error.to_string()),
+        Err(_) => Err("File not found.".to_string()),
+    };
+    loaded.unwrap_or_else(|message| {
+        reporter.report(format!("Error loading drawing sheet '{name}': {message}"), Severity::Error);
+        DrawingSheet::default_sheet()
+    })
+}
+
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
     let mut drc = match DrcBoard::load(input) {
@@ -249,6 +271,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_INPUT_FILE;
         }
     };
+    drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
     let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
     if base.output_path.is_empty() {

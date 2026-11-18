@@ -7,6 +7,7 @@ use crate::geom::eda_angle::EdaAngle;
 use crate::kiid::Kiid;
 use crate::geom::vector2d::V2;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::properties::units::{message_text_from_value, string_from_value};
 use crate::properties::ItemRef;
 
@@ -61,6 +62,8 @@ pub struct BoardState {
     pub board_uuid: Kiid,
     /// `BOARD::GetLengthCalculation`.
     pub length_calculation: LengthDelayCalculation,
+    /// `DRC_ENGINE::SetDrawingSheet`: the DRC job sets it, KiCad's tests do not.
+    pub drawing_sheet: Option<DrawingSheet>,
 }
 
 /// One run of the providers: the engine, the board, the caches, and the markers reported so far.

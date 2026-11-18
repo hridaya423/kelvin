@@ -124,6 +124,24 @@ fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
     files
 }
 
+/// `kelvin_cli::cli::execute` on a design of the reference tree. A job that loads a project saves the default
+/// `.kicad_prl` beside it when it has none, as `SETTINGS_MANAGER::LoadProject` does; this removes the files that the run
+/// created, so that the reference tree stays as KiCad's repository has it.
+fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outcome> {
+    let created: Vec<PathBuf> = argv
+        .iter()
+        .map(Path::new)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "kicad_sch" || extension == "kicad_pcb"))
+        .map(|design| design.with_extension("kicad_prl"))
+        .filter(|local_settings| !local_settings.exists())
+        .collect();
+    let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(argv));
+    for local_settings in created {
+        let _ = fs::remove_file(local_settings);
+    }
+    outcome
+}
+
 /// Checks that parsing a file and formatting it again gives the same bytes.
 /// A file that KiCad 9 or later did not write is counted as legacy and is not a failure.
 fn roundtrip(filter: Option<&str>) -> ExitCode {

@@ -397,7 +397,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         argv.push("-o".into());
         argv.push(if format == "pdf" { out.join(format!("{stem}.pdf")) } else { out.clone() }.to_string_lossy().into_owned());
         argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
             kelvin_failed += 1;
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
@@ -482,7 +482,7 @@ pub fn sym_compare(args: &[&str]) -> ExitCode {
         argv.push("-o".into());
         argv.push(out.to_string_lossy().into_owned());
         argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
             kelvin_failed += 1;
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));

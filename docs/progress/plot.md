@@ -499,7 +499,7 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   `test_global_promotion` (the `Sheet References` menu entry: KiCad writes it empty, Kelvin writes `[1]`).
 - Netlist: `nested_groups` (the group member order follows heap addresses) and the orcadpcb2 suffix above. The other
   formats, `spice` and `spicemodel` included, are not measured on the merged head.
-- Hop-overs, in the plot and in the painter: not ported (the `hopover` variant measures them: 101 `Different` pages).
+- Hop-overs in the painter (lane `views`): the plot has them since `675b4b9f`; `sch/line_hop.rs` is the shared part.
 - Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Unit tests not ported: the stroke and multilingual cases of
   `test_pdf_unicode_plot.cpp` (they need font files that the corpus does not have), `test_gerber_plotter.cpp`
   (board-plot stream), the JSON job test, and the in-memory multi-top-level case of
@@ -522,3 +522,65 @@ The lane `output` merged this branch (`add5a56`). Its last commit was the WIP of
 only (the measurements of the `RESOLVER` tree order above). Kept as written. `sch/netlist/mod.rs`: `dev`'s
 `with_loaded` calls this branch's `new_design`. `font/outline.rs` takes font-hinting's hinting; plot-2's PDF accessors
 stay (`docs/progress/font-hinting.md`). The gates of this scope run on the lane head in round 1.
+
+### Output lane, round 1: hop-overs and gates on the lane head (`675b4b9f`)
+
+Hop-overs (`--draw-hop-over`, `m_plotHopOver`):
+
+- `sch/line_hop.rs`: `SCH_LINE::ShouldHopOver`, `BuildWireWithHopShape` (KiCad's point list with the arc flag, sorted
+  with the MSVC `std::sort` port), and `wire_pieces`, the walk over that list that `SCH_SCREEN::Plot` and
+  `SCH_PAINTER::draw( SCH_LINE )` share. The walk keeps KiCad's zero-length segment at the start of each arc.
+- `sch/tree.rs`: `ScreenTree::overlapping( kind, box )` is `EE_RTREE::Overlapping( aType, aRect )` (it replaces
+  `overlapping_symbols`). `plot_screen` builds the plot-time tree once and passes it to `plot_order` and to the hop
+  branch. The query box is `SCH_LINE::GetBoundingBox` at plot time (`items::line_bbox`, net-class wire width).
+- `items::plot_line_with_hops`: segments are copies of the line plotted with a connectivity that holds only the default
+  net class (KiCad's copies have no connection map: default net-class width, no PDF menu), with the original's resolved
+  colour and style. Arcs are `SCH_SHAPE` arcs with the original's effective pen width, solid, on the line's layer.
+
+Gates on the lane head (`675b4b9f`, release `xtask` copied to `D:/kelvin/oracle/plot-2/xtask-o1.exe`, outputs
+`D:/kelvin/oracle/plot-2/gates/o1-*.txt`):
+
+`plot-compare <format> <variant> demos` (34 roots): SVG `default`, `nosheet`, `bw`, `nobg`, `classic`, `hopover`: 132
+Equal, 20 Pixels each; `pages`: 30 Equal, 4 Pixels. PS and DXF `default` and `nosheet`: 152 Equal. PDF `default` and
+`nosheet`: 34 Equal. 0 `Order`, 0 `Style`, 0 `Different` in every run. `hopover` was 50 Equal, 1 Pixels, 101
+Different.
+
+`plot-compare <format> default qa/data/eeschema` (113 roots):
+
+| Format | Build | Equal | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | 3cdea26 | 199 | - | 5 | 14 | 10 |
+| SVG | 675b4b9f | 202 | - | 5 | 15 | 6 |
+| PS | 675b4b9f | 202 | - | 20 | - | 6 |
+| DXF | 675b4b9f | 202 | - | 20 | - | 6 |
+| PDF | 3cdea26 | 92 | 3 | - | - | 18 |
+| PDF | 675b4b9f | 93 | 5 | - | - | 15 |
+
+SVG pages that differ: tree order (`Order` or `Style`) on `issue19646` (3 pages), `complex_hierarchy` (3),
+`test_hier_renaming` (2), `video` (7), `legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`,
+`legacy_sources`, `sources`; `Different`: `ERC_dynamic_power_symbol_test`, `issue24044`, `test_global_promotion_2`,
+`project_b`, `legacy_pot`, `potentiometers`. The PDF `Streams` gained `issue13112` and `issue13591`: the property menu
+lists `Sim.Library` where KiCad lists `Sim.Device = SPICE` (field order after `MigrateSimModels`).
+
+`netlist-compare` (241 roots, 2 KiCad failures): kicadsexpr 238 equal, 1 different (`nested_groups`); kicadxml,
+orcadpcb2, cadstar, pads, allegro, pythonbom 239 equal, 0 different. spice and spicemodel: 226 equal, 8 different,
+6 KiCad failed, 1 Kelvin failed. The 8 differences are symbol order on the tree-order files above (`issue19646`,
+`complex_hierarchy`, `video`, `legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`, `legacy_sources`,
+`sources`). The Kelvin failure is `demos/simulation/ibis`: "Invalid IBIS file `ibis_v1_1.ibs`" (the IBIS parser, outside
+this lane).
+
+`sch-roundtrip`: 689 identical, 0 different, 0 errors, 2 rejected as newer than KiCad 10.
+
+`erc-compare` on the lane head: equal 345, equal apart from KiCad's pointer order 54, different 20, Kelvin failed 0,
+oracle unreadable 0, no oracle 5. At 012f5b5 it was 357, 56, 9, with 2 without an oracle. The ERC oracle was made again
+on 2026-11-17 between 21:36 and 22:56 (file times under `D:/kelvin/oracle/erc/`), after that measurement; the 3 new
+files without an oracle are vme-wren sheets (`power-supply-3`, `pp_driver_2x`, `pp_driver_32x`). The 11 demo files that
+are now different differ in `footprint_link_issues` only in Kelvin (`interf_u`: the 2 symbols of the project library
+`interf_u`) and in `endpoint_off_grid` only in KiCad (`RoyalBlue54L-Feather`). `erc-compare` copies only the top-level
+files of a project directory into its work directory, so the project's `.pretty` folders are missing there; Kelvin on a
+private copy of `interf_u` without `interf_u.pretty` reports the same 2 messages with or without a `.kicad_prl`, and with
+the folder it reports KiCad's 22 messages (`D:/kelvin/output/erc-prl/`). This is
+the ERC gate of the checks lane (`xtask/src/erc.rs::copy_top_level`), not a change of this lane.
+
+While the gates ran, `plot-compare` created `.kicad_prl` files in `D:/kelvin/ref`; see the round-1 section of
+`docs/progress/cli-jobs.md`. They are removed, and `plot-compare` now runs through `execute_in_reference`.

@@ -58,3 +58,14 @@ kicad-cli") records. This branch had made every value of a boolean option print 
 That broke the JSON route (`sch export bom` with `sort_asc: false`) and the test
 `a_boolean_option_takes_true_and_false_from_json`. No case of `cli-jobs-compare` passes a value to `--sort-asc`, so the
 gate does not depend on the crash text.
+
+## Output lane, round 1: the `.kicad_prl` in the reference tree (2026-11-18)
+
+`open_project` writes the default `.kicad_prl` beside a loaded project, as `kicad-cli` does. The gates that run Kelvin in
+process on files of `D:/kelvin/ref` therefore wrote into the reference tree: the first `plot-compare` runs on the lane
+head created 147 `.kicad_prl` files under `D:/kelvin/ref/kicad` (2026-11-18 21:14:19 to 21:30:26, all the default text;
+KiCad's repository ignores `*.kicad_prl` and holds none). They are removed. `xtask/src/main.rs::execute_in_reference`
+runs the CLI and removes the `.kicad_prl` files that the run created beside a `.kicad_sch` or `.kicad_pcb` argument.
+`plot-compare`, `sym-compare` and `drc-compare` call it. `board-plot-compare`, `fab-export-compare` and the VRML gate run on
+private copies and need it not. `cli-jobs-compare` runs on private copies and compares the `.kicad_prl` that a job
+leaves, so it keeps `execute`.

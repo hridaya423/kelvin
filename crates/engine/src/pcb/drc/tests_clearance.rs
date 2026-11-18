@@ -2,7 +2,8 @@
 // test_drc_arc_arc_edge_clearance.cpp, test_drc_issue23469.cpp, test_drc_hole_clearance_issue24355.cpp,
 // test_drc_starved_thermal.cpp, test_solder_mask_bridging.cpp, test_drc_solder_mask_npth_bridge.cpp,
 // test_drc_multi_netclasses.cpp, test_drc_issue24211.cpp DRCIssue24211BothCustomRulesFire, test_drc_issue24264.cpp,
-// test_custom_rule_severities.cpp), for the providers of part 2.
+// test_custom_rule_severities.cpp, test_solder_mask_bridge_all_tracks.cpp, test_solder_mask_track_to_pad.cpp,
+// test_drc_solder_mask_expansion.cpp FootprintLevelSolderMaskExpansion), for the providers of part 2.
 
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
@@ -195,5 +196,85 @@ fn custom_rule_severity() {
     ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch]);
     let violations = not_excluded(&mut drc);
     assert_eq!(violations.len(), 8, "{:?}", codes(&violations));
+}
+
+const MASK_BRIDGE_IGNORES: [DrcCode; 5] = [
+    DrcCode::LibFootprintIssues,
+    DrcCode::LibFootprintMismatch,
+    DrcCode::CopperSliver,
+    DrcCode::StarvedThermal,
+    DrcCode::SilkClearance,
+];
+
+fn mask_bridges(drc: &mut DrcBoard, report_all_track_errors: bool) -> Vec<Violation> {
+    use super::provider::RunOptions;
+    use super::run::run_tests;
+    drc.rebuild_connectivity();
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors, test_footprints: false };
+    run_tests(&engine, &board, &drc.state, options).into_iter().filter(|v| v.code == DrcCode::SoldermaskBridge).collect()
+}
+
+#[test]
+fn solder_mask_bridge_all_tracks() {
+    let mut drc = qa_board("soldermask_bridge_all_tracks");
+    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
+    let violations = mask_bridges(&mut drc, true);
+    assert!(violations.len() > 5, "{} bridges", violations.len());
+    let aux: std::collections::BTreeSet<Kiid> = violations.iter().map(Violation::aux_item).filter(|&uuid| uuid != Kiid::NIL).collect();
+    assert!(aux.len() >= 4, "{} aux items", aux.len());
+}
+
+#[test]
+fn solder_mask_bridge_single_error() {
+    let mut drc = qa_board("soldermask_bridge_all_tracks");
+    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
+    let single = mask_bridges(&mut drc, false).len();
+    let all = mask_bridges(&mut drc, true).len();
+    assert!(all >= single, "single {single}, all {all}");
+}
+
+#[test]
+fn footprint_level_solder_mask_expansion_issue22751() {
+    use super::super::expr::item::ItemId;
+    use super::super::layer::F_MASK;
+    use super::provider::{DrcRun, RunOptions};
+    use super::solder_mask::solder_mask_expansion;
+    let drc = qa_board("issue22751/issue22751");
+    assert_eq!(drc.design.solder_mask_expansion, 50_000);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+    let caches = DrcCaches::generate(&engine, &board);
+    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new() };
+    let pad_one = |name: &str| {
+        let (index, footprint) = drc.board.footprints.iter().enumerate().find(|(_, fp)| fp.fpid.item == name).expect(name);
+        let pad = footprint.pads.iter().position(|pad| pad.number == "1").expect("pad 1");
+        (footprint, ItemId::Pad { footprint: index as u32, pad: pad as u32 })
+    };
+    let (with_margin, pad_with_footprint_margin) = pad_one("TestFootprint_WithSolderMaskMargin");
+    assert_eq!(with_margin.solder_mask_margin, Some(100_000));
+    let (without_margin, pad_without_margin) = pad_one("TestFootprint_NoSolderMaskMargin");
+    assert_eq!(without_margin.solder_mask_margin, None);
+    let (overridden, pad_with_own_margin) = pad_one("TestFootprint_PadOverridesSolderMaskMargin");
+    assert_eq!(overridden.solder_mask_margin, Some(100_000));
+    let expansion = |pad: ItemId| solder_mask_expansion(&run, pad, F_MASK);
+    assert_eq!(
+        (expansion(pad_with_footprint_margin), expansion(pad_without_margin), expansion(pad_with_own_margin)),
+        (100_000, 50_000, 200_000)
+    );
+}
+
+#[test]
+fn solder_mask_track_to_pad() {
+    use super::super::item::PCB_TRACE_T;
+    let mut drc = qa_board("soldermask_track_to_pad");
+    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
+    let violations = mask_bridges(&mut drc, true);
+    assert!(!violations.is_empty());
+    let items = item_map(&drc.board);
+    let is_track = |uuid: Kiid| items.get(&uuid).is_some_and(|item| item.kicad_type(&drc.board) == PCB_TRACE_T);
+    assert!(violations.iter().any(|v| is_track(v.main_item()) || is_track(v.aux_item())));
 }
 

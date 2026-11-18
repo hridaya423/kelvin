@@ -43,7 +43,7 @@ fn net_of(board: &ExprBoard, item: ItemId) -> i32 {
 }
 
 /// `GetSolderMaskExpansion` of a pad (on `layer`), a via, a track or a `PCB_SHAPE`; 0 for other items.
-fn solder_mask_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
+pub(super) fn solder_mask_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
     let board = run.board;
     let pcb = board.board;
     let has_rules = run.engine.has_rules_for_constraint_type(DrcConstraintType::SolderMaskExpansion);

@@ -248,6 +248,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::RATSNEST,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
+    super::symbol_edit::LIB_SYMBOL_CHECK,
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,

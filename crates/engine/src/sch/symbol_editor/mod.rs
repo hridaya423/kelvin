@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/symbol_editor/lib_symbol_library_manager.cpp (CreateSymbol) and the symbol name
 // rules of eeschema/symbol_library_manager.cpp and eeschema/symbol_editor/symbol_editor.cpp.
 
+pub mod checker;
 pub mod pins;
 
 use crate::font::strings::{EscapeContext, escape_string};

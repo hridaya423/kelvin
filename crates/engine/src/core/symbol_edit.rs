@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/tools/symbol_editor_control.cpp (AddSymbol, CutCopyDelete, DuplicateSymbol,
-// RenameSymbol, FlattenSymbol) with eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary,
+// RenameSymbol, FlattenSymbol) and eeschema/tools/sch_inspection_tool.cpp (CheckSymbol) with eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary,
 // CopySymbolToClipboard, DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with
 // SYMBOL_LIBRARY_MANAGER::addLibrary.
 
@@ -14,10 +14,12 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
+use crate::libeval::units::EdaUnits;
 use crate::library::LibraryKind;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
+use crate::sch::symbol_editor::checker::check_lib_symbol;
 use crate::sch::symbol_editor::{
     NewSymbolProperties, create_symbol, derived_symbol_names, dialog_symbol_name, renew_ids, symbol_name_in_use, unique_name,
 };
@@ -149,6 +151,20 @@ pub(super) const LIB_SYMBOL_ITEMS: QueryDef = QueryDef {
                   position in nanometres. Pins add number, name, type, shape, orientation, length, and visibility.",
     args: &[LIBRARY, SYMBOL],
     run: lib_symbol_items,
+};
+
+pub(super) const LIB_SYMBOL_CHECK: QueryDef = QueryDef {
+    name: "lib_symbol.check",
+    title: "Symbol checker",
+    description: "The messages of KiCad's symbol checker for a library symbol with its inheritance flattened, in                   KiCad's order and HTML markup: an empty or numbered reference prefix, duplicate pin numbers,                   power symbol rules, hidden power input pins, pins off the pin grid, and zero-size rectangles. An                   empty list is KiCad's \"No symbol issues found.\"",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("grid", ArgKind::Integer, "The canvas grid in nanometres; pins must lie on it, or on 25 mils when it is finer.")
+            .default("1270000"),
+        ArgDef::new("units", ArgKind::Text, "The units of the coordinates in the messages.").default("\"mils\"").values(&["mils", "mm", "in"]),
+    ],
+    run: lib_symbol_check,
 };
 
 /// A library symbol taken out for an edit: the command changes `symbol` and stores it back with `store`.
@@ -389,6 +405,18 @@ fn lib_symbol_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
     let mut w = Writer::new();
     crate::sch::save_symbol(&mut w, &symbol, None, None);
     Ok(json!({ "text": w.finish(FormatMode::CompactTextProperties) }))
+}
+
+fn lib_symbol_check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let lib = engine.design().library_view(args.text("library"))?;
+    let symbol = flatten(&lib, symbol_in(&lib, args.text("symbol"))?);
+    let grid = super::sch_create::to_iu("grid", args.int("grid"))?;
+    let units = match args.text("units") {
+        "mm" => EdaUnits::Mm,
+        "in" => EdaUnits::Inch,
+        _ => EdaUnits::Mils,
+    };
+    Ok(json!({ "messages": check_lib_symbol(&symbol, grid, units) }))
 }
 
 fn nm(value: i32) -> i64 {

@@ -24,7 +24,7 @@ use exporter_vrml::{BoardScene, ExporterPcbVrml, ModelOptions, VrmlOptions};
 
 /// The board as `getBoard` loads it, with its connectivity: `BOARD::SetProject` takes the maximum arc error from the
 /// project.
-fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
+pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
     let mut board = board.clone();
     board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
     let connectivity = ConnectivityData::build(&mut board);

@@ -45,7 +45,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 }
 
 /// `getBoard`.
-pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     let loaded = fs::read(file)
         .map_err(|error| error.to_string())
@@ -68,13 +68,13 @@ pub(crate) fn absolute(path: &Path) -> PathBuf {
 }
 
 /// `JOB::GetFullOutputPath` without path variable expansion, which needs the project.
-pub(crate) fn full_output_path(base: &JobBase) -> PathBuf {
+pub fn full_output_path(base: &JobBase) -> PathBuf {
     let path = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
     PathBuf::from(path.replace('\\', "/"))
 }
 
 /// `PATHS::EnsurePathExists`: for a file path, its directory.
-pub(crate) fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
+pub fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
     let dir = if path_to_file { path.parent().unwrap_or(Path::new("")) } else { path };
     dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_ok()
 }

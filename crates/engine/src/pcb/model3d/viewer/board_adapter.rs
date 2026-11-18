@@ -149,6 +149,7 @@ pub struct BoardAdapter<'a> {
     pub eco1_color: Sfvec4f,
     pub eco2_color: Sfvec4f,
     pub user_defined_layer_color: [Sfvec4f; 45],
+    pub board_editor_colors: Vec<Sfvec4f>,
 }
 
 fn to_sfvec4f(color: &Color4d) -> Sfvec4f {
@@ -201,7 +202,33 @@ impl<'a> BoardAdapter<'a> {
             eco1_color: [0.70, 0.10, 0.10, 1.0],
             eco2_color: [0.70, 0.10, 0.10, 1.0],
             user_defined_layer_color: [[0.70, 0.10, 0.10, 1.0]; 45],
+            board_editor_colors: Self::reload_color_settings(),
         }
+    }
+
+    /// `BOARD_ADAPTER::ReloadColorSettings` with the default theme.
+    fn reload_color_settings() -> Vec<Sfvec4f> {
+        let settings = create_builtin_color_settings().remove(0).values;
+        (0..PCB_LAYER_ID_COUNT).map(|layer| to_sfvec4f(&settings.get_color(layer))).collect()
+    }
+
+    /// `BOARD_ADAPTER::GetLayerColor`.
+    pub fn layer_color(&self, layer: i32) -> Sfvec4f {
+        let layer = if (LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(&layer) { map_3d_layer_to_pcb_layer(layer) } else { layer };
+        self.board_editor_colors[layer as usize]
+    }
+
+    /// `BOARD_ADAPTER::GetLayerTopZPos`.
+    pub fn layer_top_z_pos(&self, layer: PcbLayerId) -> f32 {
+        self.layer_zcoord_top.get(&layer).copied().unwrap_or(-(self.board_body_thickness_3du / 2.0))
+    }
+
+    /// `BOARD_ADAPTER::GetLayerBottomZPos`.
+    pub fn layer_bottom_z_pos(&self, layer: PcbLayerId) -> f32 {
+        self.layer_zcoord_bottom
+            .get(&layer)
+            .copied()
+            .unwrap_or(-(self.board_body_thickness_3du / 2.0) - self.back_copper_thickness_3du)
     }
 
     pub fn max_error(&self) -> i32 {

@@ -1,0 +1,194 @@
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the
+// OpenGL renderer of its 3D viewer, so the ray-tracing settings of the job are kept in the settings without effect.
+
+use std::fs;
+use std::path::Path;
+
+use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
+use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use kelvin_engine::pcb::export::vrml::loaded_board;
+use kelvin_engine::pcb::export::{Reporter, Severity};
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
+use kelvin_engine::pcb::units::mm_to_iu;
+use kelvin_engine::project::Project;
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BACKGROUND_TOP};
+use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
+use kelvin_render::model3d::{create_scene, encode_jpeg, encode_png, render_rgba};
+
+use super::common::ERR_ARGS;
+
+/// Runs a `pcb render` job. `None` for another job.
+pub fn run(job: &Job) -> Option<JobOutcome> {
+    let Job::PcbRender(job) = job else { return None };
+    let mut reporter = Reporter::default();
+    let code = job_export_render(job, &mut reporter);
+    Some(JobOutcome { code, reporter })
+}
+
+fn color(intensity: [f64; 3]) -> Color4d {
+    Color4d::new(intensity[0], intensity[1], intensity[2], 1.0)
+}
+
+/// The render settings of the job, from the defaults of `EDA_3D_VIEWER_SETTINGS`.
+fn render_settings(job: &PcbRender) -> Eda3dViewerSettings {
+    let mut cfg = Eda3dViewerSettings::default();
+    if job.appearance_preset.is_empty() {
+        cfg.render_show_footprints_not_in_posfile = true;
+        cfg.render_show_footprints_dnp = true;
+        cfg.render_show_footprints_insert = true;
+        cfg.render_show_footprints_normal = true;
+        cfg.render_show_footprints_virtual = true;
+    }
+    match job.quality {
+        RenderQuality::Basic => {
+            cfg.render_raytrace_anti_aliasing = true;
+            cfg.render_raytrace_backfloor = job.floor;
+            cfg.render_raytrace_post_processing = job.floor;
+            cfg.render_raytrace_procedural_textures = false;
+            cfg.render_raytrace_reflections = false;
+            cfg.render_raytrace_shadows = job.floor;
+            cfg.render_plated_and_bare_copper = true;
+            cfg.render_raytrace_refractions = true;
+            cfg.render_raytrace_recursivelevel_refractions = 1;
+        }
+        RenderQuality::High => {
+            cfg.render_raytrace_anti_aliasing = true;
+            cfg.render_raytrace_backfloor = true;
+            cfg.render_raytrace_post_processing = true;
+            cfg.render_raytrace_procedural_textures = true;
+            cfg.render_raytrace_reflections = true;
+            cfg.render_raytrace_shadows = true;
+            cfg.render_raytrace_refractions = true;
+            cfg.render_plated_and_bare_copper = true;
+        }
+        RenderQuality::JobSettings => {
+            cfg.render_raytrace_anti_aliasing = job.anti_alias;
+            cfg.render_raytrace_backfloor = job.floor;
+            cfg.render_raytrace_post_processing = job.post_process;
+            cfg.render_raytrace_procedural_textures = job.procedural_textures;
+        }
+        RenderQuality::User => {}
+    }
+    cfg.render_raytrace_light_color_top = color(job.light_top_intensity);
+    cfg.render_raytrace_light_color_bottom = color(job.light_bottom_intensity);
+    cfg.render_raytrace_light_color_camera = color(job.light_camera_intensity);
+    cfg.render_raytrace_light_color = vec![color(job.light_side_intensity); 8];
+    let elevation = job.light_side_elevation;
+    cfg.render_raytrace_light_elevation = vec![elevation, elevation, elevation, elevation, -elevation, -elevation, -elevation, -elevation];
+    cfg.render_raytrace_light_azimuth = vec![45, 135, 225, 315, 45, 135, 225, 315];
+    cfg.current_layer_preset = job.appearance_preset.clone();
+    cfg.use_stackup_colors = job.use_board_stackup_colors;
+    cfg
+}
+
+/// `PCBNEW_JOBS_HANDLER::JobExportRender`.
+pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
+    if job.width <= 0 || job.height <= 0 {
+        reporter.report("Invalid image dimensions", Severity::Error);
+        return ERR_ARGS;
+    }
+    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    if !job.variant.is_empty() {
+        board.current_variant = job.variant.clone();
+    }
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        let ext = match job.format {
+            RenderFormat::Jpeg => "jpg",
+            RenderFormat::Png => "png",
+        };
+        base.working_output_path = format!("{}-{}.{ext}", board_file.name(), side_index(job.side));
+    }
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
+    let (board, connectivity) = loaded_board(&board, project.as_ref().map(|project| &project.file));
+    let mut adapter = BoardAdapter::new(&board, &connectivity, render_settings(job));
+    adapter.is_board_view = false;
+    if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
+        let visible = adapter.visible_layers();
+        adapter.set_visible_layers(&visible);
+    }
+    if job.bg_style == RenderBackground::Transparent || (job.bg_style == RenderBackground::Default && job.format == RenderFormat::Png) {
+        adapter.color_overrides.insert(LAYER_3D_BACKGROUND_TOP, Color4d::new(1.0, 1.0, 1.0, 0.0));
+        adapter.color_overrides.insert(LAYER_3D_BACKGROUND_BOTTOM, Color4d::new(1.0, 1.0, 1.0, 0.0));
+    }
+    let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
+    match adapter.init_settings(&footprint_box) {
+        Ok(Some(warning)) => reporter.report(warning, Severity::Warning),
+        Ok(None) => {}
+        Err(error) => {
+            reporter.report(error.message, Severity::Error);
+            reporter.report("Error creating 3D render image\n", Severity::Error);
+            return ERR_UNKNOWN;
+        }
+    }
+    let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
+    camera.set_projection(if job.perspective { ProjectionType::Perspective } else { ProjectionType::Ortho });
+    camera.set_cur_window_size([job.width, job.height]);
+    let scene = create_scene::reload(&adapter, &mut camera);
+    let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
+    camera.view_command_t1(view_command(job.side));
+    let look_at = camera.lookat_pos_t1;
+    let pivot = [job.pivot_x as f32 * cm_to_3d, job.pivot_y as f32 * cm_to_3d, job.pivot_z as f32 * cm_to_3d];
+    camera.set_look_at_pos_t1([look_at[0] + pivot[0], look_at[1] + pivot[1], look_at[2] + pivot[2]]);
+    camera.pan_t1([job.pan_x as f32, job.pan_y as f32, job.pan_z as f32]);
+    camera.zoom_t1(job.zoom as f32);
+    camera.rotate_x_t1(deg2rad(job.rotation_x) as f32);
+    camera.rotate_y_t1(deg2rad(job.rotation_y) as f32);
+    camera.rotate_z_t1(deg2rad(job.rotation_z) as f32);
+    camera.interpolate(1.0);
+    camera.set_t0_and_t1_current_t();
+    camera.parameters_changed();
+    let size = (job.width as u32, job.height as u32);
+    let rgba = render_rgba(&adapter, &scene, &camera, size);
+    let bytes = match job.format {
+        RenderFormat::Png => encode_png(&rgba, size),
+        RenderFormat::Jpeg => encode_jpeg(&rgba, size, 90),
+    };
+    if write(&out_path, &bytes) {
+        reporter.report("Successfully created 3D render image\n", Severity::Info);
+        OK
+    } else {
+        reporter.report("Error creating 3D render image\n", Severity::Error);
+        ERR_UNKNOWN
+    }
+}
+
+/// `DEG2RAD`.
+fn deg2rad(deg: f64) -> f64 {
+    deg * std::f64::consts::PI / 180.0
+}
+
+fn write(path: &Path, bytes: &[u8]) -> bool {
+    fs::write(path, bytes).is_ok()
+}
+
+/// `static_cast<int>( JOB_PCB_RENDER::SIDE )`.
+fn side_index(side: RenderSide) -> i32 {
+    match side {
+        RenderSide::Top => 0,
+        RenderSide::Bottom => 1,
+        RenderSide::Left => 2,
+        RenderSide::Right => 3,
+        RenderSide::Front => 4,
+        RenderSide::Back => 5,
+    }
+}
+
+fn view_command(side: RenderSide) -> View3dType {
+    match side {
+        RenderSide::Top => View3dType::Top,
+        RenderSide::Bottom => View3dType::Bottom,
+        RenderSide::Left => View3dType::Left,
+        RenderSide::Right => View3dType::Right,
+        RenderSide::Front => View3dType::Front,
+        RenderSide::Back => View3dType::Back,
+    }
+}

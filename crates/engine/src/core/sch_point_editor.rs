@@ -43,7 +43,7 @@ fn corners(commit: &Commit, id: Kiid) -> Result<(DocId, Vec<crate::geom::V2>, bo
     let doc = commit.find(id)?;
     let found = match doc {
         DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board => None,
+        DocId::Board | DocId::SymbolLib(_) => None,
     };
     match found {
         Some(SchItem::Shape(shape)) if shape.kind == ShapeKind::Poly => Ok((doc, shape.points.clone(), false)),

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SetAttribute, editFieldText), with CollectOtherUnits
 // (eeschema/sch_collectors.cpp), SCH_SYMBOL::IsAnnotated, SetFieldText and SetRef (eeschema/sch_symbol.cpp), the
-// attribute getters and setters of SCH_SYMBOL, SCH_SHEET and SCH_RULE_AREA for the default variant,
+// attribute getters and setters of SCH_SYMBOL, SCH_SHEET and SCH_RULE_AREA with the current variant,
 // DIALOG_FIELD_PROPERTIES::UpdateField (eeschema/dialogs/dialog_field_properties.cpp), SCHEMATIC::ConvertRefsToKIIDs
 // (eeschema/schematic.cpp), and the path test of ConvertPathToFileUri (common/string_utils.cpp).
 
@@ -13,6 +13,7 @@ use crate::sch::hierarchy::SheetPath;
 use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
+use crate::sch::variants::Attribute;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -28,7 +29,9 @@ pub(super) const ITEM_SET_ATTRIBUTE: CommandDef = CommandDef {
     description: "Sets or clears do-not-populate or an exclusion on symbols, sheets, and rule areas, as KiCad's \
                   attribute toggles do. The other units of an annotated symbol follow it on every sheet. Without a \
                   value, the attribute is set when one of the items lacks it, and cleared otherwise. The exclusion \
-                  from position files takes symbols only. Variants are not edited: the attribute is the default one.",
+                  from position files takes symbols only. When a variant is current, symbols and sheets change that \
+                  variant on the sheet path that the document is edited on (a sheet's board exclusion has no \
+                  variant); rule areas have no variants.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, and rule areas.").required(),
         ArgDef::new("attribute", ArgKind::Text, "The attribute.").values(ATTRIBUTES).required(),
@@ -149,18 +152,32 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
             unique.push(pair);
         }
     }
+    let variant_attribute = Attribute::from_name(attribute).expect("the argument takes the attribute names");
+    let sheet = unique.first().and_then(|&(doc, _)| current_sheet(design, doc)).map(|sheet| sheet.path.clone());
+    let variant = design.schematic().variants.get_current_variant().to_string();
     let lacks = |&(doc, id): &(DocId, Kiid)| {
-        let mut item = design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned();
-        item.as_mut().and_then(|item| flag(item, attribute).map(|value| !*value)).unwrap_or(false)
+        let Some(mut item) = design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned() else { return false };
+        match &item {
+            SchItem::Symbol(symbol) => !symbol.get_attribute(variant_attribute, sheet.as_ref(), &variant),
+            SchItem::Sheet(sch_sheet) => !sch_sheet.get_attribute(variant_attribute, sheet.as_ref(), &variant),
+            _ => flag(&mut item, attribute).is_some_and(|value| !*value),
+        }
     };
     let new_state = args.opt_bool("value").unwrap_or_else(|| unique.iter().any(lacks));
     for (doc, id) in unique {
-        commit.modify(doc, id, |item| {
-            if let Item::Sch(item) = item
-                && let Some(value) = flag(item, attribute)
-            {
-                *value = new_state;
+        commit.modify(doc, id, |item| match item {
+            Item::Sch(SchItem::Symbol(symbol)) => {
+                symbol.set_attribute(variant_attribute, new_state, sheet.as_ref(), &variant);
             }
+            Item::Sch(SchItem::Sheet(sch_sheet)) => {
+                sch_sheet.set_attribute(variant_attribute, new_state, sheet.as_ref(), &variant);
+            }
+            Item::Sch(other) => {
+                if let Some(value) = flag(other, attribute) {
+                    *value = new_state;
+                }
+            }
+            _ => {}
         })?;
     }
     Ok(())

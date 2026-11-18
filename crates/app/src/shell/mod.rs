@@ -72,7 +72,6 @@ pub enum View {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum List {
     Layers,
-    Inspector,
     Checks,
     Sheets,
     Palette,
@@ -99,6 +98,7 @@ pub struct Ui {
     pub pointer: Option<[f32; 2]>,
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
+    pub inspect: inspector::Draft,
 }
 
 pub struct State {
@@ -194,6 +194,7 @@ impl State {
                 pointer: None,
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
+                inspect: inspector::Draft::default(),
             },
             doc: Document::default(),
             engine: None,
@@ -827,7 +828,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || tooled || before != s.ui.toasts.len()
+    let inspected = s.commit_blurred(tx);
+    opened || connected || checked || called || ticked || detailed || tooled || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -924,6 +926,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(tools::layer(s))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
+        .children(inspector::overlay(s))
 }
 
 fn select_first_component(s: &mut State) {
@@ -1000,4 +1003,25 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("inspect-track", |s| inspector::scene(s, "track", false)),
+    ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
+    ("inspect-via", |s| inspector::scene(s, "via", false)),
+    ("inspect-via-edit", |s| inspector::scene(s, "via", true)),
+    ("inspect-footprint", |s| inspector::scene(s, "footprint", false)),
+    ("inspect-footprint-edit", |s| inspector::scene(s, "footprint", true)),
+    ("inspect-zone", |s| inspector::scene(s, "zone", false)),
+    ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
+    ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),
+    ("inspect-dimension-edit", |s| inspector::scene(s, "dimension", true)),
+    ("inspect-text", |s| inspector::scene(s, "text", false)),
+    ("inspect-text-edit", |s| inspector::scene(s, "text", true)),
+    ("inspect-symbol", |s| inspector::scene(s, "symbol", false)),
+    ("inspect-symbol-edit", |s| inspector::scene(s, "symbol", true)),
+    ("inspect-label", |s| inspector::scene(s, "label", false)),
+    ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
+    ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
+    ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
+    ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
+    ("inspect-error", |s| inspector::scene(s, "error", true)),
 ];

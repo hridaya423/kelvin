@@ -1,26 +1,58 @@
-// Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (GenerateLayerPoly, PlotSolderMaskLayer, PlotClippedSilkLayer).
+// Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (GenerateLayerPoly, PlotSolderMaskLayer, PlotClippedSilkLayer) with
+// pcbnew/pcb_table.cpp (TransformShapeToPolySet).
 
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::geometry_utils::DisableArcRadiusCorrection;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::pcb::dimension_geom::dimension_to_polygon;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::text_vars::shown_text;
 use crate::pcb::track::BoardTrack;
+use crate::plot::render_settings::RenderSettings;
 
 use super::brditems::BoardPlotter;
 use super::brditems_text::text_to_poly_set;
-use super::layer_outlines::{track_to_polygon, transform_pads_to_poly_set};
+use super::layer_outlines::{table_graphic_items_to_poly_set, track_to_polygon, transform_pads_to_poly_set};
 use super::layers::{plot_layer, plot_poly_set, PlotBoard};
 use super::params::PlotParams;
+
+/// `TransformShapeToPolySet` of a board or footprint item other than a text, with `ERROR_OUTSIDE`.
+fn item_to_poly_set(ctx: &PlotBoard, item: &Drawing, footprint: Option<&Footprint>, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, settings: Option<&RenderSettings>) {
+    let board = ctx.board;
+    let max_error = board.design.max_error;
+    match item {
+        Drawing::Shape(shape) => {
+            if shape.base.is_hatched_fill() {
+                todo!("PCB_SHAPE::TransformShapeToPolySet with hatching");
+            }
+            shape.base.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false);
+        }
+        Drawing::TextBox(textbox) => textbox.shape.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false),
+        Drawing::Table(table) if clearance <= 0 => table_graphic_items_to_poly_set(ctx, table, footprint, buffer, max_error, ErrorLoc::Outside, settings),
+        Drawing::Table(table) => {
+            let mut tmp = ShapePolySet::new();
+            table_graphic_items_to_poly_set(ctx, table, footprint, &mut tmp, max_error, ErrorLoc::Outside, settings);
+            tmp.inflate(clearance, CornerStrategy::ChamferAllCorners, max_error, false);
+            buffer.append_set(&tmp);
+        }
+        Drawing::Barcode(barcode) => barcode.transform_shape_to_polygon(board, footprint, buffer, layer, clearance, max_error, ErrorLoc::Outside),
+        Drawing::Dimension(dim) => dimension_to_polygon(board, footprint, dim, buffer, clearance, max_error, ErrorLoc::Outside),
+        Drawing::Target(_) => todo!("PCB_TARGET::TransformShapeToPolygon on a silk or mask layer"),
+        Drawing::ReferenceImage(_) => {}
+        Drawing::Text(_) => unreachable!("a text goes through TransformTextToPolySet"),
+    }
+}
 
 /// `GenerateLayerPoly`.
 fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerId, plot_fp_text: bool, plot_references: bool, plot_values: bool) -> ShapePolySet {
     let board = ctx.board;
     let max_error = board.design.max_error;
+    let settings = out.p().render_settings().clone();
     let mut result = ShapePolySet::new();
     let mut inflate = 0;
     if layer == F_MASK || layer == B_MASK {
@@ -75,16 +107,12 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
                 out.plotted_footprints.insert(fp_index);
                 match item {
                     Drawing::Text(text) => handle_fp_text_item(text, fp_index, &mut result, &mut exact_polys),
-                    Drawing::Shape(shape) => {
-                        if shape.base.is_hatched_fill() {
-                            todo!("PCB_SHAPE::TransformShapeToPolySet with hatching");
-                        }
+                    _ => {
                         if inflate != 0 {
-                            shape.base.transform_shape_to_polygon(&mut exact_polys, 0, max_error, ErrorLoc::Outside, false);
+                            item_to_poly_set(ctx, item, Some(footprint), &mut exact_polys, layer, 0, None);
                         }
-                        shape.base.transform_shape_to_polygon(&mut result, inflate, max_error, ErrorLoc::Outside, false);
+                        item_to_poly_set(ctx, item, Some(footprint), &mut result, layer, inflate, None);
                     }
-                    _ => todo!("GenerateLayerPoly for a footprint dimension, text box, table or barcode on a mask layer"),
                 }
             }
         }
@@ -114,16 +142,12 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
                     }
                     result.append_set(&text_to_poly_set(text, false, &shown, rotation, inflate, max_error, ErrorLoc::Outside));
                 }
-                Drawing::Shape(shape) => {
-                    if shape.base.is_hatched_fill() {
-                        todo!("PCB_SHAPE::TransformShapeToPolySet with hatching");
-                    }
+                _ => {
                     if inflate != 0 {
-                        shape.base.transform_shape_to_polygon(&mut exact_polys, 0, max_error, ErrorLoc::Outside, false);
+                        item_to_poly_set(ctx, item, None, &mut exact_polys, layer, 0, Some(&settings));
                     }
-                    shape.base.transform_shape_to_polygon(&mut result, inflate, max_error, ErrorLoc::Outside, false);
+                    item_to_poly_set(ctx, item, None, &mut result, layer, inflate, Some(&settings));
                 }
-                _ => todo!("GenerateLayerPoly for a board dimension, text box, table, barcode or target on a mask layer"),
             }
         }
         for zone in &board.zones {

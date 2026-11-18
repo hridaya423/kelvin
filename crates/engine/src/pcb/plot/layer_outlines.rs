@@ -1,10 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (PlotLayerOutlines) with pcbnew/board.cpp
 // (ConvertBrdLayerToPolygonalContours), pcbnew/footprint.cpp (TransformPadsToPolySet, TransformFPShapesToPolySet),
-// pcbnew/pcb_track.cpp (PCB_TRACK::TransformShapeToPolygon) and pcbnew/pcb_dimension.cpp
-// (PCB_DIMENSION_BASE::TransformShapeToPolygon).
+// pcbnew/pcb_track.cpp (PCB_TRACK::TransformShapeToPolygon), pcbnew/pcb_dimension.cpp
+// (PCB_DIMENSION_BASE::TransformShapeToPolygon) and pcbnew/pcb_table.cpp (TransformGraphicItemsToPolySet).
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
-use crate::geom::shape::ErrorLoc;
+use crate::geom::shape::{ErrorLoc, Shape as GeomShape};
+use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::board_connected_item::ItemRef;
@@ -14,18 +15,24 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::{geom_angle, pad_shape_pos, pad_to_polygon};
 use crate::pcb::text_polygons::draw_rotation;
-use crate::pcb::text_vars::shown_text;
+use crate::pcb::shape::LineStyle;
+use crate::pcb::table::Table;
+use crate::pcb::table_geom::draw_borders;
+use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_text};
 use crate::pcb::layer::*;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::track_geom::is_solder_mask_layer;
 use crate::plot::plotter::FillT;
+use crate::plot::render_settings::RenderSettings;
 use crate::plot::USE_DEFAULT_LINE_WIDTH;
 
 use super::brditems::BoardPlotter;
 use super::brditems_text::text_to_poly_set;
+use super::brditems_textbox::textbox_text_to_poly_set;
 use super::layers::{seq_stackup_for_plotting, PlotBoard};
 use super::params::{PlotParams, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};
+use super::stroke::stroke;
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
 
@@ -101,8 +108,15 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
                 }
                 shape.base.transform_shape_to_polygon(buffer, 0, error, error_loc, false);
             }
-            Drawing::TextBox(_) | Drawing::Barcode(_) if item.layer() == layer => {
-                todo!("TransformFPShapesToPolySet for a text box or a barcode")
+            Drawing::TextBox(textbox) if textbox.layer == layer => {
+                if textbox.border_enabled {
+                    textbox.shape.transform_shape_to_polygon(buffer, 0, error, error_loc, false);
+                }
+                let shown = textbox_shown_text(board, Some(footprint), textbox, 0);
+                buffer.append_set(&textbox_text_to_poly_set(board, textbox, &shown, error));
+            }
+            Drawing::Barcode(barcode) if barcode.layer == layer => {
+                barcode.transform_shape_to_polygon(board, Some(footprint), buffer, layer, 0, error, error_loc);
             }
             _ => {}
         }
@@ -123,7 +137,7 @@ fn dimension_to_poly_set(ctx: &PlotBoard, dim: &Dimension, buffer: &mut ShapePol
 }
 
 /// `BOARD::ConvertBrdLayerToPolygonalContours`.
-pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerId, outlines: &mut ShapePolySet) {
+pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerId, outlines: &mut ShapePolySet, settings: &RenderSettings) {
     let board = ctx.board;
     let max_error = board.design.max_error;
     for track in &board.tracks {
@@ -160,11 +174,48 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
                 outlines.append_set(&text_to_poly_set(text, false, &shown, draw_rotation(&text.base, false), 0, max_error, ErrorLoc::Inside));
             }
             Drawing::Dimension(dim) => dimension_to_poly_set(ctx, dim, outlines, max_error, ErrorLoc::Inside),
-            Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Barcode(_) => {
-                todo!("ConvertBrdLayerToPolygonalContours for a text box, a table or a barcode")
+            Drawing::TextBox(textbox) => {
+                textbox.shape.transform_shape_to_polygon(outlines, 0, max_error, ErrorLoc::Inside, false);
+                let shown = textbox_shown_text(board, None, textbox, 0);
+                outlines.append_set(&textbox_text_to_poly_set(board, textbox, &shown, max_error));
             }
+            Drawing::Table(table) => table_graphic_items_to_poly_set(ctx, table, None, outlines, max_error, ErrorLoc::Inside, Some(settings)),
+            Drawing::Barcode(barcode) => barcode.transform_shape_to_polygon(board, None, outlines, layer, 0, max_error, ErrorLoc::Inside),
             Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
+    }
+}
+
+/// `PCB_TABLE::TransformGraphicItemsToPolySet`.
+pub(super) fn table_graphic_items_to_poly_set(
+    ctx: &PlotBoard,
+    table: &Table,
+    footprint: Option<&Footprint>,
+    buffer: &mut ShapePolySet,
+    max_error: i32,
+    error_loc: ErrorLoc,
+    settings: Option<&RenderSettings>,
+) {
+    let board = ctx.board;
+    for (a, b, line) in draw_borders(board, table) {
+        let width = line.width;
+        match settings.filter(|_| !matches!(line.style, LineStyle::Default | LineStyle::Solid)) {
+            None => transform_oval_to_polygon(buffer, a, b, width, max_error, error_loc, 0),
+            Some(settings) => {
+                let segment = GeomShape::Segment(ShapeSegment::new(a, b, 0));
+                stroke(&segment, line.style, width, settings, &mut |p, q| {
+                    if p == q {
+                        transform_circle_to_polygon(buffer, p, width / 2, max_error, error_loc);
+                    } else {
+                        transform_oval_to_polygon(buffer, p + V2::new(1, 1), q, width, max_error, error_loc, 0);
+                    }
+                });
+            }
+        }
+    }
+    for (index, cell) in table.cells.iter().enumerate() {
+        let shown = table_cell_shown_text(board, footprint, table, index, 0);
+        buffer.append_set(&textbox_text_to_poly_set(board, &cell.textbox, &shown, max_error));
     }
 }
 
@@ -173,9 +224,10 @@ pub fn plot_layer_outlines(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     let board = ctx.board;
     let small_drill = (SMALL_DRILL_MARK_SIZE_MM * 1e6).round() as i32;
     let mut outlines = ShapePolySet::new();
+    let settings = out.p().render_settings().clone();
     for layer in layer_mask.seq_of(&seq_stackup_for_plotting(layer_mask)) {
         outlines.remove_all_contours();
-        convert_brd_layer_to_polygonal_contours(ctx, layer, &mut outlines);
+        convert_brd_layer_to_polygonal_contours(ctx, layer, &mut outlines, &settings);
         outlines.simplify();
         for ii in 0..outlines.outline_count() {
             for kk in 0..=outlines.hole_count(ii) {

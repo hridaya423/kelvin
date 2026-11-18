@@ -17,7 +17,6 @@ use crate::pcb::text::{EdaText, FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation};
 use crate::pcb::text_vars::shown_text;
 use crate::pcb::textbox::TextBox;
-use crate::pcb::textbox_geom::textbox_shape_to_polygon;
 use crate::pcb::trigo::{rotate_point_about, EdaAngle};
 use crate::pcb::units::ki_round;
 use crate::pcb::item::Drawing;
@@ -25,6 +24,7 @@ use crate::plot::gerber_metadata::{GbrApertureAttrib, GbrMetadata};
 use crate::plot::FillT;
 
 use super::brditems::{metadata, BrdItemsPlotter};
+use super::brditems_textbox::textbox_text_to_poly_set;
 
 const ARC_LOW_DEF: i32 = 25_400;
 
@@ -74,24 +74,29 @@ pub fn draw_font(text: &EdaText) -> Font {
     get_font(&text.font_name, text.bold, text.italic, &[])
 }
 
-/// The glyph polygon sets that `CALLBACK_GAL::DrawGlyphs` draws for an outline-font text: the render cache when it
-/// matches, else `GetLinesAsGlyphs`. Stroke glyphs come back as segments.
+/// A glyph as `CALLBACK_GAL::DrawGlyph` hands it on: an outline glyph to the polygon callback, a stroke glyph to the
+/// stroke callback one segment at a time.
+enum DrawnGlyph {
+    Outline(ShapePolySet),
+    Stroke(Vec<(V2, V2)>),
+}
+
+/// The glyphs that `CALLBACK_GAL::DrawGlyphs` draws for an outline-font text, in order: the render cache when it
+/// matches, else `GetLinesAsGlyphs`.
 /// `keeps_cache` is false for a board text and a dimension text: KiCad's parser calls `SetVisible( true )` on them
 /// after the render cache, and that clears the cache.
-fn outline_glyphs(text: &EdaText, keeps_cache: bool, font: &Font, shown: &str, rotation: EdaAngle) -> (Vec<ShapePolySet>, Vec<(V2, V2)>) {
+fn outline_glyphs(text: &EdaText, keeps_cache: bool, font: &Font, shown: &str, rotation: EdaAngle) -> Vec<DrawnGlyph> {
     let cache = text.render_cache.as_ref().filter(|_| keeps_cache);
     if let Some(cache) = cache.filter(|c| c.text == shown && c.angle == rotation && !c.glyphs.is_empty()) {
-        return (cache.glyphs.iter().map(poly_set).collect(), Vec::new());
+        return cache.glyphs.iter().map(|glyph| DrawnGlyph::Outline(poly_set(glyph))).collect();
     }
-    let mut polys = Vec::new();
-    let mut segments = Vec::new();
-    for glyph in font.get_lines_as_glyphs(shown, text.pos, &attributes(text, rotation), &Metrics::DEFAULT) {
-        match &glyph {
-            Glyph::Outline(outline) => polys.push(glyph_poly_set(outline)),
-            Glyph::Stroke(_) => segments.extend(glyph.stroke_segments().iter().map(|s| (s.start, s.end))),
-        }
-    }
-    (polys, segments)
+    font.get_lines_as_glyphs(shown, text.pos, &attributes(text, rotation), &Metrics::DEFAULT)
+        .iter()
+        .map(|glyph| match glyph {
+            Glyph::Outline(outline) => DrawnGlyph::Outline(glyph_poly_set(outline)),
+            Glyph::Stroke(_) => DrawnGlyph::Stroke(glyph.stroke_segments().iter().map(|s| (s.start, s.end)).collect()),
+        })
+        .collect()
 }
 
 /// `PCB_TEXT::TransformTextToPolySet` with no clearance.
@@ -101,12 +106,15 @@ pub fn text_to_poly_set(text: &Text, keeps_cache: bool, shown: &str, rotation: E
     let pen_width = eda.effective_pen_width();
     let mut text_shape = ShapePolySet::new();
     if font.is_outline() {
-        let (polys, segments) = outline_glyphs(eda, keeps_cache, &font, shown, rotation);
-        for poly in polys {
-            text_shape.append_set(&poly);
-        }
-        for (a, b) in segments {
-            transform_oval_to_polygon(&mut text_shape, a, b, pen_width, max_error, error_loc, 0);
+        for glyph in outline_glyphs(eda, keeps_cache, &font, shown, rotation) {
+            match glyph {
+                DrawnGlyph::Outline(poly) => text_shape.append_set(&poly),
+                DrawnGlyph::Stroke(segments) => {
+                    for (a, b) in segments {
+                        transform_oval_to_polygon(&mut text_shape, a, b, pen_width, max_error, error_loc, 0);
+                    }
+                }
+            }
         }
     } else {
         for glyph in font.draw(shown, eda.pos, V2::ZERO, &attributes(eda, rotation), &Metrics::DEFAULT) {
@@ -244,13 +252,7 @@ impl BrdItemsPlotter<'_> {
         let md = metadata(format, &gbr_metadata);
         if is_knockout {
             let mut final_poly = match knockout_box {
-                Some(textbox) => {
-                    let text_shape = text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside);
-                    let mut box_poly = ShapePolySet::new();
-                    textbox_shape_to_polygon(textbox, &mut box_poly, 0, max_error, ErrorLoc::Inside);
-                    box_poly.boolean_subtract(&text_shape);
-                    box_poly
-                }
+                Some(textbox) => textbox_text_to_poly_set(board, textbox, &shown, max_error),
                 None => text_to_poly_set(text, keeps_cache, &shown, rotation, 0, max_error, ErrorLoc::Inside),
             };
             final_poly.fracture(true);
@@ -258,16 +260,21 @@ impl BrdItemsPlotter<'_> {
                 self.out.p().plot_poly_chain(final_poly.coutline(ii), FillT::FilledShape, 0, md);
             }
         } else if font.is_outline() && !board.embedded_fonts {
-            let (polys, segments) = outline_glyphs(eda, keeps_cache, &font, &shown, rotation);
-            for (a, b) in segments {
-                self.out.p().thick_segment(a, b, attrs.stroke_width, md);
-            }
-            for mut glyph in polys {
-                if glyph.has_holes() {
-                    glyph.fracture(true);
-                }
-                for ii in 0..glyph.outline_count() {
-                    self.out.p().plot_poly_chain(glyph.coutline(ii), FillT::FilledShape, 0, md);
+            for glyph in outline_glyphs(eda, keeps_cache, &font, &shown, rotation) {
+                match glyph {
+                    DrawnGlyph::Stroke(segments) => {
+                        for (a, b) in segments {
+                            self.out.p().thick_segment(a, b, attrs.stroke_width, md);
+                        }
+                    }
+                    DrawnGlyph::Outline(mut poly) => {
+                        if poly.has_holes() {
+                            poly.fracture(true);
+                        }
+                        for ii in 0..poly.outline_count() {
+                            self.out.p().plot_poly_chain(poly.coutline(ii), FillT::FilledShape, 0, md);
+                        }
+                    }
                 }
             }
         } else if eda.multiline {

@@ -64,8 +64,11 @@ fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> bool {
 
 /// One ERC violation without uuids, which a legacy file does not store: sheet path, type, severity, description, and
 /// the description and position of each item. A violation of a type whose items KiCad picks by heap address keeps
-/// only the number of its items.
+/// only the number of its items. A violation of a type whose items KiCad picks by the lowest uuid among the items of
+/// one name (`TestSameLocalGlobalLabel`) keeps no position: the legacy reader gives each label and pin a random uuid.
 type Violation = (String, String, String, String, Vec<(String, String, String)>);
+
+const LOWEST_UUID_TYPES: [&str; 1] = ["same_local_global_label"];
 
 fn violations(report: &str) -> Vec<Violation> {
     let report: serde_json::Value = serde_json::from_str(report).unwrap_or_default();
@@ -77,8 +80,11 @@ fn violations(report: &str) -> Vec<Violation> {
         .flat_map(|sheet| {
             sheet["violations"].as_array().into_iter().flatten().map(move |v| {
                 let items = v["items"].as_array().into_iter().flatten();
-                let items = if crate::erc::POINTER_ORDER_TYPES.contains(&v["type"].as_str().unwrap_or_default()) {
+                let kind = v["type"].as_str().unwrap_or_default();
+                let items = if crate::erc::POINTER_ORDER_TYPES.contains(&kind) {
                     vec![(format!("{} items", items.count()), String::new(), String::new())]
+                } else if LOWEST_UUID_TYPES.contains(&kind) {
+                    items.map(|item| (text(&item["description"]), String::new(), String::new())).collect()
                 } else {
                     items.map(|item| (text(&item["description"]), item["pos"]["x"].to_string(), item["pos"]["y"].to_string())).collect()
                 };

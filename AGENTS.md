@@ -54,6 +54,8 @@ Four gates replace a broad unit-test suite. Add a unit test only for logic that 
 3. Fab output gets a second, independent comparison.
 4. UI and render changes: write a PNG with `--snap`, open it, and judge it by eye.
 
+Each change in `crates/app` or in a render scene must meet `docs/design-bar.md`, and its report lists the snapshot files that the agent judged.
+
 The corpus is `D:/kelvin/ref/kicad/demos` and `D:/kelvin/ref/kicad/qa/data`.
 
 Report a gate result with its real numbers. If a gate fails, say so and list what fails.

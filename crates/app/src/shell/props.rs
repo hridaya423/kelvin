@@ -213,7 +213,7 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
 fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
     for picked in items {
-        let own = properties::find(picked.item.kind(), prop.name)?;
+        let own = properties::find_for(&picked.cx(), &picked.item, prop.name)?;
         if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) || choices(own.prop) != choices(prop) {
             return None;
         }

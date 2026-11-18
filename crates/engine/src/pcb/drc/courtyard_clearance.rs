@@ -10,6 +10,7 @@ use super::super::layer::{PcbLayerId, B_CRTYD, B_CU, F_CRTYD, F_CU, UNDEFINED_LA
 use super::super::pad::{PadAttrib, PadProp};
 use super::code::DrcCode;
 use super::engine::Constraint;
+use super::geometry::Courtyard;
 use super::item_props::has_hole;
 use super::provider::DrcRun;
 
@@ -31,6 +32,14 @@ fn test_footprint_courtyard_definitions(run: &mut DrcRun) {
     for (index, fp) in board.board.footprints.iter().enumerate() {
         let courtyard = &board.courtyards[index];
         if courtyard.is_malformed() {
+            if run.is_error_limit_exceeded(DrcCode::MalformedCourtyard) {
+                continue;
+            }
+            for error in Courtyard::outline_errors(fp, board.design.max_error) {
+                let mut violation = run.item(DrcCode::MalformedCourtyard, &[ItemId::Footprint(index as u32)], error.point, UNDEFINED_LAYER);
+                violation.set_error_detail(&error.message);
+                run.report_violation(violation);
+            }
             continue;
         }
         if courtyard.front.outline_count() == 0 && courtyard.back.outline_count() == 0 {

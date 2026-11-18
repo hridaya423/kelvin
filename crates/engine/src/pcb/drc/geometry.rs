@@ -17,7 +17,7 @@ use crate::properties::ItemRef;
 use super::super::board::Board;
 use super::super::board_bbox::shape_bbox;
 use super::super::board_connected_item::ItemRef as ConnRef;
-use super::super::board_outline::convert_outline_to_polygon;
+use super::super::board_outline::{convert_outline_reporting, convert_outline_to_polygon, OutlineError};
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
@@ -45,22 +45,23 @@ pub struct Courtyard {
     pub malformed_back: bool,
 }
 
+fn courtyard_shapes(footprint: &Footprint, layer: PcbLayerId) -> Vec<&EdaShape> {
+    footprint
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Courtyard {
     /// `FOOTPRINT::BuildCourtyardCaches`.
     pub fn build(footprint: &Footprint, board_max_error: i32) -> Courtyard {
         let mut courtyard = Courtyard::default();
-        let shapes_on = |layer: PcbLayerId| -> Vec<&EdaShape> {
-            footprint
-                .drawings
-                .iter()
-                .filter_map(|drawing| match drawing {
-                    Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
-                    _ => None,
-                })
-                .collect()
-        };
-        let front = shapes_on(F_CRTYD);
-        let back = shapes_on(B_CRTYD);
+        let front = courtyard_shapes(footprint, F_CRTYD);
+        let back = courtyard_shapes(footprint, B_CRTYD);
         if front.is_empty() && back.is_empty() {
             return courtyard;
         }
@@ -87,6 +88,19 @@ impl Courtyard {
 
     pub fn is_malformed(&self) -> bool {
         self.malformed_front || self.malformed_back
+    }
+
+    /// The reports of `FOOTPRINT::BuildCourtyardCaches( aErrorHandler )`, front then back. A conversion that fails
+    /// without a handler fails with one too, so the courtyard stays as `build` made it.
+    pub fn outline_errors(footprint: &Footprint, board_max_error: i32) -> Vec<OutlineError<usize>> {
+        let mut errors = Vec::new();
+        let mut report = |error: OutlineError<usize>| errors.push(error);
+        for layer in [F_CRTYD, B_CRTYD] {
+            let shapes = courtyard_shapes(footprint, layer);
+            let mut poly = ShapePolySet::new();
+            convert_outline_reporting(&shapes, &mut poly, mm_to_iu(0.005), board_max_error, mm_to_iu(0.02), true, Some(&mut report));
+        }
+        errors
     }
 }
 

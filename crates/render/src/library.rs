@@ -60,6 +60,7 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
     let schematic_settings = SchematicSettings::default();
     let connectivity = Connectivity::defaults(&schematic_settings);
     let mut settings = SchRenderSettings::editor(&schematic_settings);
+    settings.show_page_limits = false;
     let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     let (min, max) = first.bounds?;
     let camera = Camera::fit(min, max, size, margin_px);

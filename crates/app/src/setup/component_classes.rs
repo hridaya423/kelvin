@@ -5,7 +5,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, K
 use serde_json::{Value, json};
 
 use super::fields::input;
-use super::{Body, Fault, body_mut, dialog};
+use super::{Body, Fault, body_mut, dialog, toggle_menu};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, radius, text as ty};
 
@@ -203,7 +203,3 @@ fn condition_row(c: &Colors, k: &Kit, condition: &Condition, i: usize, j: usize)
     line.child(spacer()).child(remove)
 }
 
-fn toggle_menu(s: &mut State, key: &str) {
-    let d = dialog(s);
-    d.menu = if d.menu.as_deref() == Some(key) { None } else { Some(key.to_owned()) };
-}

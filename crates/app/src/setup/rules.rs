@@ -1,15 +1,15 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/panel_setup_rules.cpp.
 
 use kelvin_engine::core::Engine;
-use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, TextArea};
+use rune::{El, ScrollSpec, TextEdit, col, row, text, text_input};
+use rune_kit::{Button, ButtonVariant, Kit};
 use serde_json::{Value, json};
 
 use super::{Body, body_mut};
 use crate::shell::State;
-use crate::theme::text as ty;
+use crate::theme::{radius, text as ty};
 
-const EDITOR_ROWS: usize = 18;
+const EDITOR_H: f32 = 400.0;
 
 pub struct Draft {
     edit: TextEdit,
@@ -45,7 +45,24 @@ impl Draft {
 
     pub fn view(&self, s: &State, k: &Kit) -> El {
         let c = &s.theme.c;
-        let editor = TextArea::new(&self.edit).label("Custom rules").rows(EDITOR_ROWS).on_edit(|s: &mut State| &mut draft(s).edit).build(k);
+        let editor = col()
+            .key("rules-editor")
+            .w_full()
+            .h(EDITOR_H)
+            .padding(8.0)
+            .radius(radius::TIP)
+            .fill(c.well)
+            .border(1.0, c.edge)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                text_input(&self.edit, ty::MONO)
+                    .key("custom-rules")
+                    .label("Custom rules")
+                    .w_full()
+                    .color(c.ink)
+                    .caret(c.accent, c.accent_wash)
+                    .on_edit(|s: &mut State| &mut draft(s).edit),
+            );
         let messages = self.messages.iter().map(|(error, message)| text(message.clone()).font(ty::LABEL).color(if *error { c.error } else { c.ink_muted }));
         col()
             .gap(12.0)

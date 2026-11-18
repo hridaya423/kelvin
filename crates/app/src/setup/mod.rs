@@ -3,6 +3,7 @@
 
 mod component_classes;
 mod constraints;
+mod defaults;
 mod fields;
 mod formatting;
 mod import;
@@ -65,6 +66,7 @@ pub enum Body {
     ComponentClasses(component_classes::Draft),
     Layers(layers::Draft),
     Rules(rules::Draft),
+    Defaults(defaults::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -131,6 +133,11 @@ pub fn body(s: &State) -> &Body {
     &d.pages[d.current].body
 }
 
+pub fn toggle_menu(s: &mut State, key: &str) {
+    let d = dialog(s);
+    d.menu = if d.menu.as_deref() == Some(key) { None } else { Some(key.to_owned()) };
+}
+
 pub fn body_mut(s: &mut State) -> &mut Body {
     let d = dialog(s);
     &mut d.pages[d.current].body
@@ -144,6 +151,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
         Kind::Board => vec![
             ("Board Stackup", "Board Editor Layers", "board_layers", "Board layers and physical stackup", "board_layers.set"),
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
+            ("Text & Graphics", "Defaults", "board_defaults", "Text & graphics default properties", "board_defaults.set"),
             ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
             ("Design Rules", "Constraints", "constraints", "Design rule constraints", "constraints.set"),
@@ -177,6 +185,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "component_classes" => Body::ComponentClasses(component_classes::Draft::load(value)),
         "board_layers" => Body::Layers(layers::Draft::load(value)),
         "custom_rules" => Body::Rules(rules::Draft::load(value)),
+        "board_defaults" => Body::Defaults(defaults::Draft::load(value, units)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -196,6 +205,7 @@ impl Body {
             Body::ComponentClasses(d) => Ok(d.args()),
             Body::Layers(d) => Ok(d.args()),
             Body::Rules(d) => Ok(d.args()),
+            Body::Defaults(d) => d.args(units),
         }
     }
 }
@@ -214,7 +224,7 @@ impl Page {
         if self.loaded.as_ref() == Some(&args) {
             return Ok(None);
         }
-        if let (Body::Constraints(_) | Body::MaskPaste(_) | Body::Formatting(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
+        if let (Body::Constraints(_) | Body::MaskPaste(_) | Body::Formatting(_) | Body::Defaults(_), Some(Value::Object(loaded)), Value::Object(fields)) = (&self.body, &self.loaded, &mut args) {
             fields.retain(|key, value| loaded.get(key) != Some(value));
         }
         Ok(Some(Call { command: self.command.to_owned(), args }))
@@ -256,6 +266,7 @@ impl State {
         let Some(d) = self.setup.as_mut() else { return };
         let mut calls = Vec::new();
         let mut pages = Vec::new();
+        let mut failed = None;
         for (index, page) in d.pages.iter().enumerate() {
             match page.call(d.units) {
                 Ok(Some(call)) => {
@@ -263,12 +274,19 @@ impl State {
                     pages.push(index);
                 }
                 Ok(None) => {}
-                Err((field, message)) => {
-                    d.current = index;
-                    d.fault = Some(Fault { page: index, field, message });
-                    return;
+                Err(error) => {
+                    failed = Some((index, error));
+                    break;
                 }
             }
+        }
+        if let Some((index, (field, message))) = failed {
+            if let Body::Defaults(draft) = &mut d.pages[index].body {
+                draft.truncate_thickness(d.units);
+            }
+            d.current = index;
+            d.fault = Some(Fault { page: index, field, message });
+            return;
         }
         let label = d.kind.title().to_owned();
         if calls.is_empty() {
@@ -434,6 +452,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::ComponentClasses(draft) => draft.view(s, k, fault, layer),
         Body::Layers(draft) => draft.view(s, k, fault, layer),
         Body::Rules(draft) => draft.view(s, k),
+        Body::Defaults(draft) => draft.view(s, k, fault, d.units, layer),
     };
     col()
         .key(format!("setup-body-{}", d.current))

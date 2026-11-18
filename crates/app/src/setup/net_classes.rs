@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Select
 use serde_json::{Value, json};
 
 use super::fields::{INPUT_W, Length, input, labelled_at, units_label};
-use super::{Body, Fault, body_mut, dialog};
+use super::{Body, Fault, body_mut, dialog, toggle_menu};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, radius, space, text as ty};
 
@@ -366,10 +366,6 @@ fn dialog_menu(s: &State) -> Option<&str> {
     s.setup.as_ref().and_then(|d| d.menu.as_deref())
 }
 
-fn toggle_menu(s: &mut State, key: &str) {
-    let d = dialog(s);
-    d.menu = if d.menu.as_deref() == Some(key) { None } else { Some(key.to_owned()) };
-}
 
 /// A colour cell: the class colour, or a crossed swatch for KiCad's unspecified colour.
 fn swatch(c: &Colors, css: &str) -> El {

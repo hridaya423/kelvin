@@ -4,6 +4,7 @@
 
 mod board_rules;
 mod component_classes;
+mod defaults;
 mod layers;
 mod net_classes;
 mod rules;
@@ -31,6 +32,7 @@ use super::{CommandError, Engine};
 
 pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
+pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
 pub use layers::LAYERS;
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
@@ -246,6 +248,7 @@ pub const PAGES: &[&str] = &[
     "component_classes",
     "custom_rules",
     "board_layers",
+    "board_defaults",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -285,6 +288,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
         "board_formatting" => board_rules::read_formatting(file, board),
         "component_classes" => component_classes::read_component_classes(file),
         "board_layers" => layers::read_layers(board),
+        "board_defaults" => defaults::read_defaults(file),
         "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })

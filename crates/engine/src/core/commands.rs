@@ -315,6 +315,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::COMPONENT_CLASSES,
     super::setup::CUSTOM_RULES,
     super::setup::LAYERS,
+    super::setup::DEFAULTS,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::LIB_SYMBOL_CREATE,
     symbol_edit::LIB_SYMBOL_DELETE,

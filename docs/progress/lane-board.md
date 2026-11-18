@@ -8,8 +8,8 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 
 ## State
 
-- Round: 0 (step 0, the merge of the old branches).
-- Scope in work: none yet.
+- Round: 1.
+- Scope in work: router-board (slice 2).
 
 ## Step 0
 
@@ -26,12 +26,14 @@ Merged into the lane branch with `git merge --no-ff`, in the brief's order:
 
 The WIP commit `3851ba8` of sync ("uncommitted work at the stop of 2026-11-17") removed the write-only counter `new_footprints_count` of the netlist updater and its unused getter. Kept: nothing read the counter. KiCad reads `m_newFootprintsCount` in one place, `m_commit.Push( ..., m_newFootprintsCount ? ZONE_FILL_OP : 0 )`, to refill zones after an update that added footprints; Kelvin's `Commit` has no such flag. Recorded in `docs/progress/sync.md` under "Remains".
 
+The merged head built at once: no compile error and no warning, so no merge fix was needed.
+
 ## Next three steps
 
-1. Build the merged head, fix what the merges broke, run the tests, commit, report "lane base".
-2. router-board slice 2: the routing session (`router_tool_session.rs`, `core/route_steps.rs`).
-3. pcb-edit: the oracle of slice 1 (it was at board 7 of 30).
+1. router-board slice 2: the routing session (`router_tool_session.rs`, `core/route_steps.rs`).
+2. pcb-edit: the oracle of slice 1 (it was at board 7 of 30).
+3. zones: teardrops in `zones-compare` (the 11 boards).
 
 ## Last report
 
-None yet.
+Lane base, 2026-11-18: head `43175f2` (the six merges, then `dev-next` `1ce6cb6`, documents only). `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` (debug) on `21e5673` (same code): 1,065 passed, 0 failed, 0 warnings (engine library 1,013; engine integration 12, 12, 6, 3; cli 14, 1, MCP 1; xtask 3).

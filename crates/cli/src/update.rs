@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{Call, DocId, Engine};
 use serde_json::{Map, Value};
 
 use crate::cli::Outcome;
@@ -25,7 +25,8 @@ fn failure(code: i32, message: String) -> Outcome {
     Outcome { code, stdout: String::new(), stderr: format!("{message}\n") }
 }
 
-/// `kelvin pcb update`: Update PCB from Schematic on the board's project, saved in place unless `--dry-run`.
+/// `kelvin pcb update`: Update PCB from Schematic on the board's project. Unless `--dry-run`, the board is saved in
+/// place, as pcbnew saves it after the update; the schematic is not written.
 pub fn run(args: &[String]) -> Outcome {
     let mut board = None;
     let mut options = Map::new();
@@ -54,13 +55,16 @@ pub fn run(args: &[String]) -> Outcome {
     for row in applied.output[0]["report"].as_array().into_iter().flatten() {
         let severity = row["severity"].as_str().unwrap_or_default();
         errors |= severity == "error";
-        stdout.push_str(&format!("{severity}: {}\n", row["message"].as_str().unwrap_or_default()));
-    }
-    if !dry_run {
-        match engine.save() {
-            Ok(written) => written.iter().for_each(|path| stdout.push_str(&format!("Saved {}\n", path.display()))),
-            Err(error) => return Outcome { code: 1, stdout, stderr: format!("{error}\n") },
+        match row["message"].as_str().unwrap_or_default() {
+            "" => stdout.push('\n'),
+            message => stdout.push_str(&format!("{severity}: {message}\n")),
         }
+    }
+    if !dry_run && engine.modified().contains(&DocId::Board) {
+        if let Err(error) = std::fs::write(board, engine.design().render(DocId::Board)) {
+            return Outcome { code: 1, stdout, stderr: format!("{board}: {error}\n") };
+        }
+        stdout.push_str(&format!("Saved {board}\n"));
     }
     Outcome { code: i32::from(errors), stdout, stderr: String::new() }
 }

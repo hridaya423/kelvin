@@ -449,10 +449,10 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             match below(3) {
                 0 if !sheets.is_empty() => {
                     let sheet = &sheets[below(sheets.len())];
-                    if below(2) == 0 {
-                        vec![call("sheet.set_page_number", json!({ "id": sheet, "page": format!("{}", 2 + below(20)) }))]
-                    } else {
-                        vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
+                    match below(3) {
+                        0 => vec![call("sheet.set_page_number", json!({ "id": sheet, "page": format!("{}", 2 + below(20)) }))],
+                        1 => vec![call("sheet.cleanup_pins", json!({ "id": sheet }))],
+                        _ => vec![call("sheet.autoplace_pins", json!({ "id": sheet }))],
                     }
                 }
                 1 if below(2) == 0 => {

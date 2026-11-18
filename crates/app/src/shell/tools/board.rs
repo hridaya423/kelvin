@@ -16,6 +16,7 @@ use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
+use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::Handle;
@@ -93,6 +94,15 @@ fn footprint_shown(pcb: &Pcb, board: &Board, f: usize) -> bool {
 /// `Selectable` for a footprint child outside the footprint editor: only fields, pads and text select on their own.
 fn selects_alone(board: &Board, item: ItemId) -> bool {
     item.parent_footprint().is_none() || matches!(item.kicad_type(board), PCB_FIELD_T | PCB_PAD_T | PCB_TEXT_T)
+}
+
+/// The KiCad type name (`EDA_ITEM::GetTypeDesc`) and `GetItemDescription` of `id` when it names a footprint child,
+/// which the engine's `item` query does not take.
+pub fn child_description(s: &State, id: Kiid) -> Option<(String, String)> {
+    let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return None };
+    let child = pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
+    let kind = KICAD_T.iter().find(|&&(t, _)| t == child.kicad_type(board)).map_or("", |&(_, name)| name);
+    Some((kind.to_owned(), item_description(board, child, units(s))))
 }
 
 fn units(s: &State) -> EdaUnits {

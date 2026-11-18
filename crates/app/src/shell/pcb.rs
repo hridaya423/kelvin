@@ -280,6 +280,11 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
+    /// The painted items that a selection of `id` lights.
+    pub fn painted(&self, id: &Kiid) -> &[ItemId] {
+        self.picks.get(id).map_or(&[], |(_, items)| items)
+    }
+
     fn picked<'a>(&'a self, ids: &'a HashSet<Kiid>) -> impl Iterator<Item = ItemId> + 'a {
         ids.iter().filter_map(|id| self.picks.get(id)).flat_map(|(_, items)| items.iter().copied())
     }

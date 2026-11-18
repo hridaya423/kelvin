@@ -42,6 +42,7 @@ fn on_board(board: &Board, schematic: Option<&Schematic>, kind: &str) -> Vec<Kii
         "track" => first.map(|t| t.0).into_iter().collect(),
         "via" => via(board).into_iter().collect(),
         "footprint" => lone_footprint(board, schematic).into_iter().collect(),
+        "pad" => board.footprints.iter().find_map(|f| f.pads.first()).map(|p| p.uuid).into_iter().collect(),
         "zone" | "error" => board.zones.first().map(|z| z.uuid).into_iter().collect(),
         "dimension" => drawing(board, |d| matches!(d, Drawing::Dimension(_))).into_iter().collect(),
         "text" => drawing(board, |d| matches!(d, Drawing::Text(_))).into_iter().collect(),

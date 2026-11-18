@@ -239,47 +239,57 @@ impl KicadIface<'_> {
         connectivity: &ConnectivityData,
         board_item: BoardItemIndex,
     ) -> LengthDelayCalculationItem<'a> {
-        let board = self.board;
-        let net_class = self.net_class_of_net(board.item_net(board_item));
-        let mut item = LengthDelayCalculationItem::default();
-
-        match board.item(board_item) {
-            BoardItem::Via(via) => {
-                item.set_via(items.vias.get(&via.uuid).expect("every board via has a length record"));
-                item.calculate_via_layers(board.enabled_layers, |layer| {
-                    connectivity.is_connected_on_layer(board, board_item, layer, &[PCB_TRACE_T, PCB_ARC_T])
-                });
-                item.set_effective_net_class(net_class);
-            }
-            BoardItem::Track(track) => {
-                let chain = match track.mid {
-                    Some(mid) => ShapeLineChain::from_arc(&ShapeArc::new(track.start, mid, track.end, track.width), false, None),
-                    None => ShapeLineChain::from_points(&[track.start, track.end], false),
-                };
-                item.set_line(chain);
-                item.set_layers(track.layer, UNDEFINED_LAYER);
-                item.set_effective_net_class(net_class);
-            }
-            BoardItem::Pad(pad) => {
-                item.set_pad(items.pads.get(&pad.uuid).expect("every board pad has a length record"));
-
-                let mut first_layer = UNDEFINED_LAYER;
-                let mut second_layer = UNDEFINED_LAYER;
-
-                for layer in pad.padstack.layer_set.cu_stack() {
-                    if first_layer == UNDEFINED_LAYER {
-                        first_layer = layer;
-                    } else {
-                        second_layer = layer;
-                    }
-                }
-
-                item.set_layers(first_layer, second_layer);
-                item.set_effective_net_class(net_class);
-            }
-            BoardItem::Zone(_) | BoardItem::Shape(_) => {}
-        }
-
-        item
+        let net_class = self.net_class_of_net(self.board.item_net(board_item));
+        length_calculation_item(self.board, items, connectivity, board_item, net_class)
     }
+}
+
+/// `LENGTH_DELAY_CALCULATION::GetLengthCalculationItem`.
+pub fn length_calculation_item<'a>(
+    board: &Board,
+    items: &'a TuningBoardItems,
+    connectivity: &ConnectivityData,
+    board_item: BoardItemIndex,
+    net_class: Option<&'a ProjectNetClass>,
+) -> LengthDelayCalculationItem<'a> {
+    let mut item = LengthDelayCalculationItem::default();
+
+    match board.item(board_item) {
+        BoardItem::Via(via) => {
+            item.set_via(items.vias.get(&via.uuid).expect("every board via has a length record"));
+            item.calculate_via_layers(board.enabled_layers, |layer| {
+                connectivity.is_connected_on_layer(board, board_item, layer, &[PCB_TRACE_T, PCB_ARC_T])
+            });
+            item.set_effective_net_class(net_class);
+        }
+        BoardItem::Track(track) => {
+            let chain = match track.mid {
+                Some(mid) => ShapeLineChain::from_arc(&ShapeArc::new(track.start, mid, track.end, track.width), false, None),
+                None => ShapeLineChain::from_points(&[track.start, track.end], false),
+            };
+            item.set_line(chain);
+            item.set_layers(track.layer, UNDEFINED_LAYER);
+            item.set_effective_net_class(net_class);
+        }
+        BoardItem::Pad(pad) => {
+            item.set_pad(items.pads.get(&pad.uuid).expect("every board pad has a length record"));
+
+            let mut first_layer = UNDEFINED_LAYER;
+            let mut second_layer = UNDEFINED_LAYER;
+
+            for layer in pad.padstack.layer_set.cu_stack() {
+                if first_layer == UNDEFINED_LAYER {
+                    first_layer = layer;
+                } else {
+                    second_layer = layer;
+                }
+            }
+
+            item.set_layers(first_layer, second_layer);
+            item.set_effective_net_class(net_class);
+        }
+        BoardItem::Zone(_) | BoardItem::Shape(_) => {}
+    }
+
+    item
 }

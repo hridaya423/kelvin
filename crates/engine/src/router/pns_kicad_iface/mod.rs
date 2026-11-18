@@ -49,7 +49,7 @@ use super::pns_topology_dp::TuningBoardItems;
 use super::pns_via::{UnconnectedLayerMode, Via, ViaType};
 
 pub use drc_engine::{DesignSettings, DrcEngine, EvalItem, ItemType, NetClass};
-pub use length::{length_board, tuning_board_items};
+pub use length::{length_board, length_calculation_item, tuning_board_items};
 pub use net_settings::get_effective_net_class;
 pub use rule_resolver::{net_code, net_handle, ParentItem, PcbnewRuleResolver};
 

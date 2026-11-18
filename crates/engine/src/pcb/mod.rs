@@ -35,6 +35,7 @@ pub mod lexer;
 pub mod model3d;
 pub mod net_settings;
 pub mod netclass;
+pub mod netlist_reader;
 pub mod out;
 pub mod overbar;
 pub mod pad;

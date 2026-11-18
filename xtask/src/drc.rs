@@ -12,6 +12,13 @@ use super::connectivity::{anchors, end_match, Match, Ours, Theirs};
 
 const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parity"];
 
+/// The types whose item order KiCad takes from a hash set of item pointers.
+const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
+
+/// The types whose items KiCad picks from equal-length paths in a graph that its thread pool builds: two runs of
+/// kicad-cli on one board can name different items. The gate compares the number of items only.
+const RACE_CHOSEN_ITEMS: [&str; 1] = ["creepage"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -26,7 +33,7 @@ fn stored_uuids(source: &str) -> HashSet<&str> {
 /// description, position and uuid. A uuid that is random per load is left out.
 fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
-    let items: Vec<Value> = marker["items"]
+    let mut items: Vec<Value> = marker["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -39,6 +46,12 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
             serde_json::json!([description, item["pos"]["x"], item["pos"]["y"], uuid])
         })
         .collect();
+    if HASH_ORDERED_ITEMS.contains(&ty.as_str()) {
+        items.sort_by_key(Value::to_string);
+    }
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) {
+        items = vec![Value::from(items.len())];
+    }
     let key = serde_json::json!([
         ty,
         marker["severity"],
@@ -182,8 +195,27 @@ fn drop_capped_threaded(
     capped.len()
 }
 
-/// Runs the engine's `pcb drc` on every corpus board that has a stored kicad-cli report, and compares the markers
-/// of the ported types as multisets.
+/// The files of the board's directory copied to `work`, as `xtask oracle` copied them for kicad-cli: subdirectories
+/// such as footprint libraries and sub-sheet folders stay behind. The engine writes nothing there, so the copy of
+/// the previous board serves while the directory stays the same. Returns the copied board.
+fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> PathBuf {
+    let project_dir = board.parent().expect("a file has a parent");
+    if copied.as_deref() != Some(project_dir) {
+        let _ = fs::remove_dir_all(work);
+        fs::create_dir_all(work).expect("create the work directory");
+        for entry in fs::read_dir(project_dir).expect("read the project directory").flatten() {
+            let path = entry.path();
+            if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+                fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
+            }
+        }
+        *copied = Some(project_dir.to_path_buf());
+    }
+    work.join(board.file_name().expect("a board file has a name"))
+}
+
+/// Runs the engine's `pcb drc` on a private copy of every corpus board that has a stored kicad-cli report, and
+/// compares the markers of the ported types as multisets.
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
@@ -202,6 +234,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     let (mut boards, mut missing, mut errors, mut ties, mut capped) = (Vec::new(), 0, Vec::new(), 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
+    let mut copied = None;
     for path in super::corpus(&["kicad_pcb"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -215,10 +248,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
         let out = out_dir.join(format!("report-{}.json", std::process::id()));
         let _ = fs::remove_file(&out);
+        let board = private_copy(&path, &out_dir.join("work"), &mut copied);
         let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
             .into_iter()
             .map(str::to_string)
-            .chain([out.to_string_lossy().into_owned(), path.to_string_lossy().into_owned()])
+            .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
             .collect();
         let started = Instant::now();
         let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));

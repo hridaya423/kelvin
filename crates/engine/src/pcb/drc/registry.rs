@@ -5,8 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connectivity, copper_clearance, courtyard_clearance, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, physical_clearance, silk_clearance, solder_mask, text_dims, text_mirroring, track_angle, track_segment_length,
-    track_width, via_diameter, zone_connections,
+    annular_width, connection_width, connectivity, copper_clearance, courtyard_clearance, creepage, diff_pair_coupling, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, library_parity, matched_length, misc, physical_clearance, schematic_parity, silk_clearance, sliver_checker, solder_mask, text_dims, text_mirroring, track_angle, track_segment_length, track_width, via_diameter, zone_connections,
 };
 
 /// A registered provider: its name, the function, and the codes it reports. `run` is `None` until its stream
@@ -20,13 +19,13 @@ pub struct ProviderEntry {
 pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "annular_width", run: Some(annular_width::run), codes: &[AnnularWidth] },
     ProviderEntry { name: "disallow", run: Some(disallow::run), codes: &[AllowedItems, TextOnEdgecuts] },
-    ProviderEntry { name: "creepage", run: None, codes: &[Creepage] },
+    ProviderEntry { name: "creepage", run: Some(creepage::run), codes: &[Creepage] },
     ProviderEntry {
         name: "connectivity",
         run: Some(connectivity::run),
         codes: &[DanglingTrack, DanglingVia, TrackOnPostMachinedLayer, TrackNotCenteredOnVia, IsolatedCopper, UnconnectedItems],
     },
-    ProviderEntry { name: "connection_width", run: None, codes: &[ConnectionWidth] },
+    ProviderEntry { name: "connection_width", run: Some(connection_width::run), codes: &[ConnectionWidth] },
     ProviderEntry {
         name: "copper_clearance",
         run: Some(copper_clearance::run),
@@ -46,15 +45,15 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     },
     ProviderEntry { name: "hole_to_hole", run: Some(hole_to_hole::run), codes: &[DrilledHolesColocated, DrilledHolesTooClose] },
     ProviderEntry { name: "hole_size", run: Some(hole_size::run), codes: &[DrillOutOfRange, MicroviaDrillOutOfRange] },
-    ProviderEntry { name: "library_parity", run: None, codes: &[LibFootprintIssues, LibFootprintMismatch] },
+    ProviderEntry { name: "library_parity", run: Some(library_parity::run), codes: &[LibFootprintIssues, LibFootprintMismatch] },
     ProviderEntry {
         name: "schematic_parity",
-        run: None,
+        run: Some(schematic_parity::run),
         codes: &[DuplicateFootprint, ExtraFootprint, FootprintFilters, MissingFootprint, NetConflict, SchematicFieldsParity, SchematicParity],
     },
     ProviderEntry {
         name: "misc",
-        run: None,
+        run: Some(misc::run),
         codes: &[AssertionFailure, DisabledLayerItem, GenericError, GenericWarning, InvalidOutline, MissingTuningProfile, UnresolvedVariable],
     },
     ProviderEntry { name: "text_dims", run: Some(text_dims::run), codes: &[TextHeight, TextThickness] },
@@ -65,13 +64,13 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry { name: "via_diameter", run: Some(via_diameter::run), codes: &[ViaDiameter] },
     ProviderEntry { name: "solder_mask", run: Some(solder_mask::run), codes: &[SilkMaskClearance, SoldermaskBridge] },
     ProviderEntry { name: "silk_clearance", run: Some(silk_clearance::run), codes: &[SilkClearance, SilkMaskClearance] },
-    ProviderEntry { name: "matched_length", run: None, codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange] },
+    ProviderEntry { name: "matched_length", run: Some(matched_length::run), codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange] },
     ProviderEntry {
         name: "diff_pair_coupling",
-        run: None,
+        run: Some(diff_pair_coupling::run),
         codes: &[DiffPairGapOutOfRange, DiffPairUncoupledLengthTooLong, ViaCountOutOfRange],
     },
-    ProviderEntry { name: "sliver_checker", run: None, codes: &[CopperSliver] },
+    ProviderEntry { name: "sliver_checker", run: Some(sliver_checker::run), codes: &[CopperSliver] },
     ProviderEntry { name: "text_mirroring", run: Some(text_mirroring::run), codes: &[MirroredTextOnFrontLayer, NonmirroredTextOnBackLayer] },
 ];
 

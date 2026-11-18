@@ -1,9 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider.cpp (forEachGeometryItem, isInvisibleText, formatMsg,
 // reportViolation) and the violation path of pcbnew/drc/drc_engine.cpp (ReportViolation).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::eda_angle::EdaAngle;
+use crate::kiid::Kiid;
 use crate::geom::vector2d::V2;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
 use crate::properties::units::{message_text_from_value, string_from_value};
@@ -19,10 +20,13 @@ use super::super::item::{
     PCB_TARGET_T, PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
 use super::super::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use super::super::length_delay::length_delay_calculation::LengthDelayCalculation;
+use super::super::netlist_reader::Netlist;
 use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
 use super::code::DrcCode;
 use super::engine::{Constraint, DrcEngine};
+use super::library_parity::FootprintLibraries;
 use super::report::{MarkerLayer, Violation, ViolatingRule};
 
 /// `unityScale`.
@@ -47,6 +51,16 @@ pub struct BoardState {
     pub isolated_islands: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>,
     pub unconnected: Vec<UnconnectedEdge>,
     pub visible_layers: Lset,
+    /// `DRC_ENGINE::SetSchematicNetlist`.
+    pub netlist: Option<Netlist>,
+    /// `PROJECT_PCB::FootprintLibAdapter` of the board's project.
+    pub footprint_libraries: FootprintLibraries,
+    /// The non-empty names of the project's tuning profiles.
+    pub tuning_profile_names: BTreeSet<String>,
+    /// The board's `m_Uuid`, which KiCad gives a board at each load.
+    pub board_uuid: Kiid,
+    /// `BOARD::GetLengthCalculation`.
+    pub length_calculation: LengthDelayCalculation,
 }
 
 /// One run of the providers: the engine, the board, the caches, and the markers reported so far.

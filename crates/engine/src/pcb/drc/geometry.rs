@@ -11,7 +11,7 @@ use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
-use crate::geom::vector2d::V2L;
+use crate::geom::vector2d::{V2, V2L};
 use crate::properties::ItemRef;
 
 use super::super::board::Board;
@@ -23,7 +23,7 @@ use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
 use super::super::item_polygons::geom_angle;
-use super::super::layer::{PcbLayerId, B_CRTYD, F_CRTYD, UNDEFINED_LAYER};
+use super::super::layer::{PcbLayerId, B_CRTYD, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, F_CRTYD, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
@@ -217,7 +217,7 @@ impl ExprBoard<'_> {
         let board = self.board;
         match item {
             ItemId::Pad { footprint, pad } => return self.pad_shapes(footprint, pad).bbox,
-            ItemId::Footprint(index) => return self.footprint_bbox(index as usize),
+            ItemId::Footprint(index) => return self.footprint_bbox(index as usize, true),
             _ => {}
         }
         match item.view(board) {
@@ -234,13 +234,19 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// `FOOTPRINT::GetBoundingBox( true )`, with every layer visible.
-    fn footprint_bbox(&self, index: usize) -> Box2I {
+    /// `FOOTPRINT::GetCenter`: the centre of `GetBoundingBox( false )`.
+    pub fn footprint_center(&self, index: usize) -> V2 {
+        self.footprint_bbox(index, false).center()
+    }
+
+    /// `FOOTPRINT::GetBoundingBox( aIncludeText )`, with every layer visible.
+    fn footprint_bbox(&self, index: usize, include_text: bool) -> Box2I {
         let board = self.board;
         let fp = &board.footprints[index];
         let mut bbox = Box2I::new(fp.pos, V2L::new(0, 0));
         bbox.inflate_by(mm_to_iu(0.25));
         let mut texts: Vec<&Text> = Vec::new();
+        let sided = !include_text && fp.side() != UNDEFINED_LAYER;
         for (d, drawing) in fp.drawings.iter().enumerate() {
             let item = ItemId::FpDrawing { footprint: index as u32, drawing: d as u32 };
             let layer = item.layer(board);
@@ -253,6 +259,8 @@ impl ExprBoard<'_> {
                     texts.push(text);
                     continue;
                 }
+                Drawing::Dimension(_) if sided => continue,
+                _ if sided && matches!(layer, CMTS_USER | DWGS_USER | ECO1_USER | ECO2_USER) => continue,
                 _ => {}
             }
             bbox.merge(&self.bounding_box(item));
@@ -273,6 +281,9 @@ impl ExprBoard<'_> {
             bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
         }
         let no_draw_items = fp.drawings.is_empty() && fp.pads.is_empty() && fp.zones.is_empty();
+        if !include_text && !no_draw_items {
+            return bbox;
+        }
         let is_field = |text: &Text| fp.fields.iter().any(|field| std::ptr::eq(&field.text, text));
         for text in texts {
             if fp.private_layers.contains(text.layer) {

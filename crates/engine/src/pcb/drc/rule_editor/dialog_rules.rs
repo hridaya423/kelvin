@@ -47,22 +47,25 @@ pub struct RuleNode {
 
 /// `DIALOG_DRC_RULE_EDITOR::LoadExistingRules`: the rule nodes of the loaded entries.
 pub fn load_existing_rules(entries: Vec<LoadedPanelEntry>) -> Vec<RuleNode> {
-    entries
-        .into_iter()
-        .filter(|entry| RULE_TREE_CONSTRAINTS.contains(&entry.panel_type))
-        .filter_map(|entry| {
-            let mut data = entry.constraint_data?;
-            data.base.original_rule_text = entry.original_rule_text;
-            data.base.was_edited = entry.was_edited;
-            data.base.original_entry_count = entry.original_entry_count;
-            data.base.layer_source = entry.layer_source;
-            if !data.base.layer_source.is_empty() {
-                data.base.layers = (0..PCB_LAYER_ID_COUNT).filter(|&layer| entry.layer_condition.contains(layer)).map(PcbLayerId).collect();
-            }
-            data.base.severity = entry.severity;
-            Some(RuleNode { panel_type: entry.panel_type, data })
-        })
-        .collect()
+    entries.into_iter().filter(|entry| RULE_TREE_CONSTRAINTS.contains(&entry.panel_type)).filter_map(rule_node).collect()
+}
+
+/// `load_existing_rules` without dropping the rules whose panel has no node in KiCad's tree.
+pub fn load_rules_kept(entries: Vec<LoadedPanelEntry>) -> Vec<RuleNode> {
+    entries.into_iter().filter_map(rule_node).collect()
+}
+
+fn rule_node(entry: LoadedPanelEntry) -> Option<RuleNode> {
+    let mut data = entry.constraint_data?;
+    data.base.original_rule_text = entry.original_rule_text;
+    data.base.was_edited = entry.was_edited;
+    data.base.original_entry_count = entry.original_entry_count;
+    data.base.layer_source = entry.layer_source;
+    if !data.base.layer_source.is_empty() {
+        data.base.layers = (0..PCB_LAYER_ID_COUNT).filter(|&layer| entry.layer_condition.contains(layer)).map(PcbLayerId).collect();
+    }
+    data.base.severity = entry.severity;
+    Some(RuleNode { panel_type: entry.panel_type, data })
 }
 
 /// The entries that `DIALOG_DRC_RULE_EDITOR::SaveRulesToFile` gives the saver. A new rule that was never saved is

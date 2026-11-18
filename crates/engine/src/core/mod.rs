@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+mod drc_rules;
 mod item_effects;
 mod item_properties;
 pub mod listing;
@@ -260,6 +261,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     load_errors: Vec<String>,
+    drc_rules_modified: bool,
 }
 
 impl Engine {
@@ -311,6 +313,7 @@ impl Engine {
         let mut design = Design::new(dir, schematic, board);
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.footprint_libraries = footprint_libraries(project.as_ref(), &mut load_errors);
+        design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
@@ -335,6 +338,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             load_errors,
+            drc_rules_modified: false,
         })
     }
 
@@ -422,7 +426,22 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
+            let written_rules = match &self.design.drc_rules {
+                Some(text) => write_replacing(&path, text),
+                None if path.exists() => std::fs::remove_file(&path),
+                None => Ok(()),
+            };
+            written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
+            self.drc_rules_modified = false;
+            written.push(path);
+        }
         Ok(written)
+    }
+
+    /// Whether a change touched the board's custom rules file since the last save.
+    pub fn drc_rules_modified(&self) -> bool {
+        self.drc_rules_modified
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
@@ -462,7 +481,8 @@ impl Engine {
 
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
-        self.modified.extend(pickers.iter().map(Picker::doc));
+        self.modified.extend(pickers.iter().filter(|picker| !picker.is_drc_rules()).map(Picker::doc));
+        self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
     }
 }
 

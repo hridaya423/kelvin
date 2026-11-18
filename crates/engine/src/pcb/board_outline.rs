@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::ANGLE_360;
+use crate::geom::nanoflann::KdTree2;
 use crate::geom::roundrect::RoundRect;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
@@ -327,24 +328,16 @@ pub fn convert_outline_to_polygon(
 fn report_gap(
     shapes: &[&EdaShape],
     endpoints: &[(V2, usize)],
+    tree: &KdTree2,
     pt: V2,
     error_max: i32,
     reported: &mut BTreeSet<(usize, usize)>,
     report: &mut dyn FnMut(OutlineError<usize>),
 ) {
-    let mut nearest: Vec<(f64, usize)> = endpoints
-        .iter()
-        .enumerate()
-        .map(|(index, (end, _))| {
-            let (dx, dy) = (end.x as f64 - pt.x as f64, end.y as f64 - pt.y as f64);
-            (dx * dx + dy * dy, index)
-        })
-        .collect();
-    nearest.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    nearest.truncate(8);
-    let Some(&(_, first)) = nearest.first() else { return };
+    let nearest = tree.knn_search([pt.x as f64, pt.y as f64], 8);
+    let Some(&(first, _)) = nearest.first() else { return };
     let shape_a = endpoints[first].1;
-    let shape_b = nearest.iter().map(|&(_, index)| endpoints[index].1).find(|&shape| shape != shape_a).unwrap_or(shape_a);
+    let shape_b = nearest.iter().map(|&(index, _)| endpoints[index].1).find(|&shape| shape != shape_a).unwrap_or(shape_a);
     if !reported.insert((shape_a.min(shape_b), shape_a.max(shape_b))) {
         return;
     }
@@ -376,6 +369,7 @@ pub fn convert_outline_reporting(
     let endpoints: Vec<(V2, usize)> = shapes.iter().enumerate().flat_map(|(i, s)| [(s.start, i), (s.end, i)]).collect();
     let mut owners = Owners::new();
     let mut reported_gaps = BTreeSet::new();
+    let mut tree = None;
     let mut consumed = vec![false; shapes.len()];
     let mut contours: Vec<ShapeLineChain> = Vec::new();
     let mut next_seed = 0;
@@ -464,9 +458,10 @@ pub fn convert_outline_reporting(
                 }
                 contour.set_closed(true);
             } else if let Some(report) = handler.as_mut() {
+                let tree = tree.get_or_insert_with(|| KdTree2::new(endpoints.iter().map(|(pt, _)| [pt.x as f64, pt.y as f64]).collect()));
                 let (first_pt, last_pt) = (contour.cpoint(0), contour.clast_point());
-                report_gap(shapes, &endpoints, first_pt, error_max, &mut reported_gaps, &mut **report);
-                report_gap(shapes, &endpoints, last_pt, error_max, &mut reported_gaps, &mut **report);
+                report_gap(shapes, &endpoints, tree, first_pt, error_max, &mut reported_gaps, &mut **report);
+                report_gap(shapes, &endpoints, tree, last_pt, error_max, &mut reported_gaps, &mut **report);
             }
         }
         contours.push(contour);

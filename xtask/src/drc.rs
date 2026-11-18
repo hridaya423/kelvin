@@ -20,6 +20,12 @@ const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 /// mask bridge names the item that first claims an aperture or an item pair. The gate compares the number of items only.
 const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 
+/// The types that name the first items of a `std::set<BOARD_CONNECTED_ITEM*>`: their order is the order of heap
+/// addresses. Two runs of kicad-cli on demos/vme-wren named different items for four of six uncoupled diff pairs.
+/// The gate compares the number of items only.
+const POINTER_ORDERED_ITEMS: [&str; 4] =
+    ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -31,7 +37,8 @@ fn stored_uuids(source: &str) -> HashSet<&str> {
 }
 
 /// One marker of a report as the gate compares it: type, severity, description, excluded flag, and each item's
-/// description, position and uuid. A uuid that is random per load is left out.
+/// description, position and uuid. A uuid that is random per load is left out, and the items of its marker are
+/// sorted: the clearance and silk providers order a pair by `m_Uuid`.
 fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
     let mut items: Vec<Value> = marker["items"]
@@ -47,10 +54,11 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
             serde_json::json!([description, item["pos"]["x"], item["pos"]["y"], uuid])
         })
         .collect();
-    if HASH_ORDERED_ITEMS.contains(&ty.as_str()) {
+    let random_uuid = items.iter().any(|item| item[3].is_null());
+    if HASH_ORDERED_ITEMS.contains(&ty.as_str()) || random_uuid {
         items.sort_by_key(Value::to_string);
     }
-    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) {
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) {
         items = vec![Value::from(items.len())];
     }
     let key = serde_json::json!([

@@ -9,8 +9,9 @@
 //! fields that the corpus models do not use, `Inline` nodes, a `.wrz` file, a `PROTO` that stops KiCad's reader), the
 //! corpus file
 //! `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (line sets, `Group`), and the kicad-cli linked-file export of
-//! the board with its own models (a top-level scale, `Inline` nodes with relative urls). The copy is in
-//! `$KELVIN_ORACLE/3d-model-nodes/ecc83-pp_v2/`.
+//! the board with its own models (a top-level scale, `Inline` nodes with relative urls). In the copy, the second
+//! through-hole footprint is marked "do not populate" and the third has no footprint type, for the format
+//! `vrml-nodes-filtered` (`--no-dnp --no-unspecified`). The copy is in `$KELVIN_ORACLE/3d-model-nodes/ecc83-pp_v2/`.
 //!
 //! kicad-cli runs once per board and format, and its output is kept; Kelvin runs through the same command line. The two
 //! VRML files are parsed and compared per material, with the transforms applied: the multiset of vertices that the
@@ -72,6 +73,7 @@ const FORMATS: &[(&str, Models, &[&str])] = &[
     ("vrml-models-relative", Models::Project, &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
     ("vrml-nodes", Models::Nodes, &["--units", "mm"]),
     ("vrml-nodes-inline", Models::Nodes, LINKED),
+    ("vrml-nodes-filtered", Models::Nodes, &["--units", "mm", "--no-dnp", "--no-unspecified"]),
 ];
 
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -146,6 +148,25 @@ fn rename_models(text: &str, names: &[&str]) -> String {
     out
 }
 
+/// The board text with its second `(attr through_hole)` marked "do not populate" and its third without a footprint type.
+fn mark_footprints(text: &str) -> String {
+    const ATTR: &str = "(attr through_hole)";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    for n in 0.. {
+        let Some(at) = rest.find(ATTR) else { break };
+        out.push_str(&rest[..at]);
+        out.push_str(match n {
+            1 => "(attr through_hole dnp)",
+            2 => "(attr exclude_from_bom)",
+            _ => ATTR,
+        });
+        rest = &rest[at + ATTR.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The model files of the nodes formats: the fixtures, the corpus line-set model, and the kicad-cli linked-file export
 /// of the board with its project models, with relative urls.
 fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
@@ -174,7 +195,7 @@ fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -
         let text = fs::read_to_string(board).expect("read the board");
         let project = models == Models::Project;
         let board_text = match models {
-            Models::Nodes => rename_models(&text, NODE_MODELS),
+            Models::Nodes => mark_footprints(&rename_models(&text, NODE_MODELS)),
             _ => strip_models(&text, |block| project && project_vrml_model(block).is_some()),
         };
         if models == Models::Nodes {
@@ -696,6 +717,8 @@ mod tests {
         assert_eq!(rename_models(text, &["x.wrl"]), text.replace("${KIPRJMOD}/m/a.wrl", "${KIPRJMOD}/x.wrl").replace("${KICAD10_3DMODEL_DIR}/b.step", "${KIPRJMOD}/x.wrl"));
         assert_eq!(kept, "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n)\n");
         assert_eq!(project_vrml_names(text), ["m/a.wrl"]);
+        let marked = mark_footprints("(attr through_hole) (attr through_hole) (attr through_hole) (attr through_hole)");
+        assert_eq!(marked, "(attr through_hole) (attr through_hole dnp) (attr exclude_from_bom) (attr through_hole)");
     }
 
     #[test]

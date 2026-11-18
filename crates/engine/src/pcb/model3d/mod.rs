@@ -7,6 +7,7 @@ pub mod sg;
 mod sg_cache;
 #[cfg(test)]
 mod tests;
+pub mod viewer;
 pub mod vrml;
 
 use serde_json::{json, Value};

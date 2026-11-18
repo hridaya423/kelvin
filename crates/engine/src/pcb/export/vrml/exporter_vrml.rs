@@ -118,7 +118,7 @@ fn rgb(r: u8, g: u8, b: u8, a: f64) -> Color4d {
     Color4d::new(f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0, a)
 }
 
-fn silkscreen_colors() -> Vec<(&'static str, Color4d)> {
+pub(crate) fn silkscreen_colors() -> Vec<(&'static str, Color4d)> {
     vec![
         ("Not specified", rgb(245, 245, 245, 1.0)),
         ("Green", rgb(20, 51, 36, 1.0)),
@@ -131,7 +131,7 @@ fn silkscreen_colors() -> Vec<(&'static str, Color4d)> {
     ]
 }
 
-fn mask_colors() -> Vec<(&'static str, Color4d)> {
+pub(crate) fn mask_colors() -> Vec<(&'static str, Color4d)> {
     vec![
         ("Not specified", rgb(20, 51, 36, 0.83)),
         ("Green", rgb(20, 51, 36, 0.83)),
@@ -152,7 +152,7 @@ fn mask_colors() -> Vec<(&'static str, Color4d)> {
     ]
 }
 
-fn finish_colors() -> Vec<(&'static str, Color4d)> {
+pub(crate) fn finish_colors() -> Vec<(&'static str, Color4d)> {
     vec![
         ("Copper", rgb(184, 115, 50, 1.0)),
         ("Gold", rgb(178, 156, 0, 1.0)),
@@ -161,7 +161,7 @@ fn finish_colors() -> Vec<(&'static str, Color4d)> {
     ]
 }
 
-fn board_colors() -> Vec<(&'static str, Color4d)> {
+pub(crate) fn board_colors() -> Vec<(&'static str, Color4d)> {
     vec![
         ("FR4 natural, dark", rgb(51, 43, 22, 0.83)),
         ("FR4 natural", rgb(109, 116, 75, 0.83)),
@@ -175,7 +175,7 @@ fn board_colors() -> Vec<(&'static str, Color4d)> {
     ]
 }
 
-fn find_color(name: &str, set: &[(&'static str, Color4d)]) -> Color4d {
+pub(crate) fn find_color(name: &str, set: &[(&'static str, Color4d)]) -> Color4d {
     if name.starts_with('#') {
         return Color4d::from_string(name);
     }

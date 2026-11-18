@@ -38,6 +38,7 @@ pub struct BoardDesignSettings {
     pub min_silk_text_thickness: i32,
     pub min_groove_width: i32,
     pub max_error: i32,
+    pub silk_line_width: i32,
     pub solder_mask_to_copper_clearance: i32,
     pub zone_keep_external_fillets: bool,
     pub solder_mask_expansion: i32,
@@ -109,6 +110,7 @@ impl BoardDesignSettings {
             min_silk_text_thickness: mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8),
             min_groove_width: 0,
             max_error: design.max_error,
+            silk_line_width: mm_to_iu(0.1),
             solder_mask_to_copper_clearance: 0,
             zone_keep_external_fillets: false,
             solder_mask_expansion: design.solder_mask_expansion,
@@ -212,6 +214,10 @@ impl BoardDesignSettings {
         self.min_silk_text_thickness = scaled("min_text_thickness", self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
         self.copper_edge_clearance = scaled("min_copper_edge_clearance", self.copper_edge_clearance, mm_to_iu(0.5), -0.01, 25.0);
         self.max_error = scaled("max_error", self.max_error, ARC_HIGH_DEF, 0.0001, 1.0);
+        if let Some(value) = json.get("defaults").and_then(|d| d.get("silk_line_width")).and_then(Value::as_f64) {
+            let value = ki_round(value * IU_PER_MM);
+            self.silk_line_width = if (1..=mm_to_iu(100.0)).contains(&value) { value } else { mm_to_iu(0.1) };
+        }
         self.solder_mask_to_copper_clearance = scaled("solder_mask_to_copper_clearance", self.solder_mask_to_copper_clearance, 0, 0.0, 25.0);
         if let Some(value) = json.get("zones_allow_external_fillets").and_then(Value::as_bool) {
             self.zone_keep_external_fillets = value;

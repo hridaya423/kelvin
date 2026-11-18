@@ -79,7 +79,7 @@ pub fn pad_solder_paste_margin(board: &Board, footprint: &Footprint, pad: &Pad, 
 }
 
 /// `FOOTPRINT::TransformPadsToPolySet` for one board layer.
-fn transform_pads_to_poly_set(
+pub(crate) fn transform_pads_to_poly_set(
     board: &Board,
     connectivity: &ConnectivityData,
     fp_index: usize,

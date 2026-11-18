@@ -8,7 +8,6 @@ use serde_json::json;
 
 use super::model::Selection;
 use super::open::Opening;
-use super::pcb::on_board;
 use super::probe;
 use super::{BOARD, SHEET, State, View, hierarchy, inspector, layers_panel, props, tools};
 use crate::theme::{motion, radius, space, text as ty};
@@ -100,10 +99,9 @@ impl State {
     }
 
     pub fn shown_selection(&self) -> Vec<Kiid> {
-        let board = self.engine.as_ref().and_then(|e| e.design().board.as_ref());
-        match (self.ui.view, &self.sheets, board) {
+        match (self.ui.view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
-            (View::Board, _, Some((_, board))) => on_board(board, &self.selected),
+            (View::Board, _, Some(pcb)) => pcb.on_board(&self.selected),
             _ => Vec::new(),
         }
     }
@@ -142,10 +140,9 @@ impl State {
     }
 
     pub fn selection_bounds(&self) -> Option<(V2, V2)> {
-        let board = self.engine.as_ref().and_then(|e| e.design().board.as_ref());
-        match (self.ui.view, &self.sheets, &self.pcb, board) {
-            (View::Schematic, Some(sheets), _, _) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
-            (View::Board, _, Some(pcb), Some((_, board))) => pcb.bounds(&self.canvases[BOARD].scene, board, &self.selected),
+        match (self.ui.view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
+            (View::Board, _, Some(pcb)) => pcb.bounds(&self.canvases[BOARD].scene, &self.selected),
             _ => None,
         }
     }

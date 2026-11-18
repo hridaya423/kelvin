@@ -1,14 +1,15 @@
-use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
@@ -46,12 +47,12 @@ pub struct Pcb {
     marker_shapes: Vec<Handle>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
-    /// Each footprint's `GetBoundingBox( false )` and `GetBoundingBox( true )` in scene coordinates, as `FOOTPRINT`
-    /// caches them. Neither depends on the zoom or the layer visibility; a flip clears them.
-    pub footprint_boxes: OnceCell<Vec<FootprintBoxes>>,
+    /// Each footprint's `GetBoundingBox( false )` and `GetBoundingBox( true )` in board coordinates, as `FOOTPRINT`
+    /// caches them.
+    footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
+    /// Each id that a selection can hold, with its place in board order and the painted items that it lights.
+    picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
 }
-
-pub type FootprintBoxes = (Option<(V2, V2)>, Option<(V2, V2)>);
 
 /// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
 /// ratsnest.
@@ -92,6 +93,7 @@ impl Pcb {
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
+        scene.build_hit_index();
         let pcb = Pcb {
             builder,
             inputs,
@@ -102,7 +104,8 @@ impl Pcb {
             markers: Vec::new(),
             marker_shapes: Vec::new(),
             extent,
-            footprint_boxes: OnceCell::new(),
+            footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
+            picks: picks(board),
         };
         (pcb, scene)
     }
@@ -223,11 +226,20 @@ impl Pcb {
         scene.dim_normal = dim;
         let (lo, hi) = self.extent;
         self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
-        self.footprint_boxes.take();
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
         self.draw_ratsnest(scene);
         self.draw_markers(scene);
+        scene.build_hit_index();
+    }
+
+    /// `FOOTPRINT::GetBoundingBox( include_text )` of footprint `f`, in scene coordinates.
+    pub fn footprint_box(&self, f: usize, include_text: bool) -> Option<(V2, V2)> {
+        let (body, all) = self.footprint_boxes[f];
+        let b = if include_text { all } else { body }?;
+        let side = self.side();
+        let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
+        Some((V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y))))
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -268,12 +280,19 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
-    pub fn bounds(&self, scene: &Scene, board: &Board, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        board_items(board)
-            .into_iter()
-            .filter(|&item| picked(board, item, ids))
-            .filter_map(|item| box_of(scene, self.builder.handles(item)))
-            .reduce(join)
+    fn picked<'a>(&'a self, ids: &'a HashSet<Kiid>) -> impl Iterator<Item = ItemId> + 'a {
+        ids.iter().filter_map(|id| self.picks.get(id)).flat_map(|(_, items)| items.iter().copied())
+    }
+
+    pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
+        self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
+    }
+
+    /// The ids among `ids` that name items on the board, in board order.
+    pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
+        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.picks.get(&id)?.0, id))).collect();
+        found.sort_unstable();
+        found.into_iter().map(|(_, id)| id).collect()
     }
 
     /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
@@ -289,18 +308,12 @@ impl Pcb {
     /// Selected items and the items of the highlighted net draw bright and the rest dims; with neither, everything draws
     /// as usual. The zones of the highlighted net keep their colour, so that a plane does not turn into a pale slab.
     pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
-        let lit: Vec<(ItemId, Emphasis)> = board_items(board)
-            .into_iter()
-            .filter_map(|item| {
-                if picked(board, item, selected) {
-                    Some((item, Emphasis::Highlight))
-                } else if net.is_some() && net_of(board, item) == net {
-                    Some((item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight }))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
+        if net.is_some() {
+            let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
+            let on_net = board_items(board).into_iter().filter(|item| !picked.contains(item) && net_of(board, *item) == net);
+            lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
+        }
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
         self.with(scene, |b, _| {
@@ -377,9 +390,30 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
     }
 }
 
-/// Whether `ids` selects `item`: its own id, or the id of the footprint that owns it.
-fn picked(board: &Board, item: ItemId, ids: &HashSet<Kiid>) -> bool {
-    owner(board, item).is_some_and(|id| ids.contains(&id)) || engine_item(item).is_some_and(|i| ids.contains(&i.uuid(board)))
+/// The ids that select each painted item, its own and that of the footprint that owns it, in `on_board`'s order: the
+/// footprints, drawings, tracks, zones and points, then the footprint children.
+fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
+    let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
+    let mut add = |id: Kiid, item: Option<ItemId>| {
+        let next = picks.len();
+        picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
+    };
+    let footprints = board.footprints.iter().map(|f| f.uuid);
+    let drawings = board.drawings.iter().map(Drawing::uuid);
+    let tracks = board.tracks.iter().map(BoardTrack::uuid);
+    let zones = board.zones.iter().map(|z| z.uuid);
+    let points = board.points.iter().map(|p| p.uuid);
+    for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
+        add(id, None);
+    }
+    for item in board_items(board) {
+        let own = engine_item(item).map(|i| i.uuid(board));
+        let by = owner(board, item);
+        for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
+            add(id, Some(item));
+        }
+    }
+    picks
 }
 
 fn outline_box(board: &Board) -> Option<(V2, V2)> {
@@ -391,13 +425,3 @@ pub fn visible_layers(rows: &[LayerRow]) -> Lset {
     Lset::of(&rows.iter().filter(|l| l.visible).map(|l| PcbLayerId(i32::from(l.id.0))).collect::<Vec<_>>())
 }
 
-/// The ids among `ids` that name items on the board, in board order.
-pub fn on_board(board: &Board, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-    let footprints = board.footprints.iter().map(|f| f.uuid);
-    let drawings = board.drawings.iter().map(Drawing::uuid);
-    let tracks = board.tracks.iter().map(BoardTrack::uuid);
-    let zones = board.zones.iter().map(|z| z.uuid);
-    let points = board.points.iter().map(|p| p.uuid);
-    let parts = board_items(board).into_iter().filter_map(engine_item).filter(|i| i.parent_footprint().is_some()).map(|i| i.uuid(board));
-    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).chain(parts).filter(|id| ids.contains(id)).collect()
-}

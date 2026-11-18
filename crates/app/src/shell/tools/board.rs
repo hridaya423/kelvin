@@ -6,14 +6,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
-use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
-use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
@@ -23,7 +21,7 @@ use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::Handle;
 
 use super::super::model::Units;
-use super::super::pcb::{FootprintBoxes, Pcb};
+use super::super::pcb::Pcb;
 use super::super::sheets::box_of;
 use super::super::{BOARD, State};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
@@ -72,24 +70,6 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
         .chain((0..fp.drawings.len()).map(move |d| Painted::FpDrawing(f, d)))
         .chain((0..fp.zones.len()).map(move |z| Painted::FpZone(f, z)))
         .chain((0..fp.points.len()).map(move |p| Painted::FpPoint(f, p)))
-}
-
-/// Each footprint's box without its text (`FOOTPRINT::GetBoundingBox( false )`) and with its fields, from the boxes
-/// the scene drew.
-/// `FOOTPRINT::GetBoundingBox( false )` and `GetBoundingBox( true )` of each footprint, in scene coordinates.
-fn footprint_boxes<'a>(pcb: &'a Pcb, board: &Board) -> &'a [FootprintBoxes] {
-    pcb.footprint_boxes.get_or_init(|| {
-        let side = pcb.side();
-        let shown = |b: Box2I| {
-            let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
-            (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y)))
-        };
-        board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false).map(shown), footprint_bbox(board, fp, true).map(shown))).collect()
-    })
-}
-
-fn footprint_box(pcb: &Pcb, board: &Board, f: usize) -> Option<(V2, V2)> {
-    footprint_boxes(pcb, board).get(f).and_then(|b| b.0)
 }
 
 /// A board point or vector as the scene draws it, and back: the scene mirrors x while the board view is flipped.
@@ -179,7 +159,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let grow = |(lo, hi): (V2, V2)| (V2::new(lo.x - reach, lo.y - reach), V2::new(hi.x + reach, hi.y + reach));
     for f in (0..board.footprints.len()).filter(|&f| footprint_shown(pcb, board, f)) {
-        let Some(b) = footprint_box(pcb, board, f) else { continue };
+        let Some(b) = pcb.footprint_box(f, false) else { continue };
         let (lo, hi) = grow(b);
         if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y {
             add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
@@ -193,7 +173,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         };
         let f = f as usize;
         let fp = &board.footprints[f];
-        hit.bounds = footprint_box(pcb, board, f).unwrap_or((at, at));
+        hit.bounds = pcb.footprint_box(f, false).unwrap_or((at, at));
         let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
         hit.handles = footprint_parts(board, f).chain(fields.clone()).flat_map(|part| pcb.handles(part).iter().copied()).collect();
         let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
@@ -385,9 +365,8 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let shown = |item: Painted| box_of(scene, pcb.handles(item));
     let mut taken = Vec::new();
     let mut pads = Vec::new();
-    let boxes = footprint_boxes(pcb, board);
     for (f, fp) in board.footprints.iter().enumerate().filter(|&(f, _)| footprint_shown(pcb, board, f)) {
-        if let Some(b) = boxes.get(f).and_then(|b| b.1)
+        if let Some(b) = pcb.footprint_box(f, true)
             && area.takes(b)
             && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
         {

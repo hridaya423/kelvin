@@ -276,6 +276,11 @@ impl Scene {
         self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).filter_map(|id| Some((id, self.bounds(Handle(id))?))).collect()))
     }
 
+    /// Builds the hit index now, so that the first hit test after a load does not wait for it.
+    pub fn build_hit_index(&self) {
+        self.index();
+    }
+
     /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it.
     pub fn hit_test(&self, at: V2, slop: i32) -> Vec<Handle> {
         let (lo, hi) = (V2::new(at.x.saturating_sub(slop), at.y.saturating_sub(slop)), V2::new(at.x.saturating_add(slop), at.y.saturating_add(slop)));
@@ -302,9 +307,12 @@ impl Scene {
     pub fn distance(&self, handle: Handle, at: V2) -> f64 {
         let slot = &self.slots[handle.0 as usize];
         let layer = &self.layers[slot.layer as usize];
+        let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
+        if tris.iter().any(|t| hit::tri_hit(t, at)) {
+            return 0.0;
+        }
         let prims = layer.prims.items[slot.prims.start as usize..slot.prims.end as usize].iter().map(|p| hit::prim_distance(p, at));
-        let tris = layer.tris.items[slot.tris.start as usize..slot.tris.end as usize].iter().map(|t| hit::tri_distance(t, at));
-        prims.chain(tris).fold(f64::INFINITY, f64::min)
+        prims.chain(tris.iter().map(|t| hit::tri_distance(t, at))).fold(f64::INFINITY, f64::min)
     }
 
     /// The box that the handle's primitives cover, or `None` for a handle without primitives.

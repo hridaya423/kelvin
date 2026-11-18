@@ -42,7 +42,7 @@ fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// A PDF as text: each object in file order, with its stream inflated, the values of stream-length objects masked and the
 /// creation date masked. The cross-reference table and the trailer carry byte offsets and are dropped.
-fn pdf_text(bytes: &[u8]) -> String {
+pub(crate) fn pdf_text(bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut at = 0;
     while let Some(start) = find_bytes(bytes, b" 0 obj\n", at) {

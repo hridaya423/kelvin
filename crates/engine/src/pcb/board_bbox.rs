@@ -105,7 +105,7 @@ fn via_bbox(via: &Via) -> Box2I {
 }
 
 /// `PCB_TRACK::GetBoundingBox` and `PCB_VIA::GetBoundingBox`.
-fn board_track_bbox(track: &BoardTrack) -> Box2I {
+pub fn board_track_bbox(track: &BoardTrack) -> Box2I {
     let track = match track {
         BoardTrack::Via(via) => return via_bbox(via),
         BoardTrack::Track(track) => track,
@@ -127,7 +127,7 @@ fn board_track_bbox(track: &BoardTrack) -> Box2I {
 }
 
 /// `ZONE::GetBoundingBox`: the box of the outlines.
-fn zone_bbox(zone: &Zone) -> Box2I {
+pub fn zone_bbox(zone: &Zone) -> Box2I {
     let mut bbox = Box2I::default();
     for chain in &zone.outline {
         for &p in &chain.points {

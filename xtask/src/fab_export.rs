@@ -82,9 +82,9 @@ const QA_BOARDS: &[&str] = &[
     "pcbnew/ipc2581/whitespace-text.kicad_pcb",
 ];
 
-struct Board {
-    key: String,
-    source: PathBuf,
+pub(crate) struct Board {
+    pub(crate) key: String,
+    pub(crate) source: PathBuf,
 }
 
 fn boards() -> Vec<Board> {
@@ -101,7 +101,7 @@ fn boards() -> Vec<Board> {
     boards
 }
 
-fn oracle_root() -> PathBuf {
+pub(crate) fn oracle_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"))
 }
 
@@ -118,7 +118,7 @@ fn selected<'a>(args: &[&str]) -> (Vec<&'a Case>, Vec<Board>) {
 }
 
 /// The private copy of a board's project: the files that share the board's stem, and the library tables.
-fn private_copy(board: &Board) -> PathBuf {
+pub(crate) fn private_copy(board: &Board) -> PathBuf {
     let work = oracle_root().join("fab-export/work").join(&board.key);
     let target = work.join(board.source.file_name().expect("a board has a name"));
     if target.exists() {
@@ -196,7 +196,7 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     out
 }
 
-fn run(command: &mut Command) -> Option<i32> {
+pub(crate) fn run(command: &mut Command) -> Option<i32> {
     let mut child = command.spawn().ok()?;
     let started = Instant::now();
     loop {
@@ -212,7 +212,7 @@ fn run(command: &mut Command) -> Option<i32> {
     }
 }
 
-fn oracle_exit_code(dir: &Path) -> Option<i32> {
+pub(crate) fn oracle_exit_code(dir: &Path) -> Option<i32> {
     let done = fs::read_to_string(dir.join(".done")).ok()?;
     if done.is_empty() {
         return Some(0);
@@ -291,7 +291,7 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
     if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-fn files_under(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
+pub(crate) fn files_under(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -345,7 +345,7 @@ fn compare_holes(expected: &Path, actual: &Path) -> Vec<String> {
     problems
 }
 
-fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<String> {
+pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -> Option<String> {
     if a == b {
         return None;
     }

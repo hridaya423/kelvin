@@ -308,7 +308,17 @@ fn min_track_clearance(board: &Board) -> i32 {
 }
 
 /// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`.
-fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
+pub fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
+    courtyard_and_flag(footprint, layer).0
+}
+
+/// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`, or `None` when the `MALFORMED_*_COURTYARD` flag is set.
+pub fn courtyard_cache(footprint: &Footprint, layer: PcbLayerId) -> Option<ShapePolySet> {
+    let (polygon, well_formed) = courtyard_and_flag(footprint, layer);
+    well_formed.then_some(polygon)
+}
+
+fn courtyard_and_flag(footprint: &Footprint, layer: PcbLayerId) -> (ShapePolySet, bool) {
     let shapes: Vec<_> = footprint
         .drawings
         .iter()
@@ -319,13 +329,14 @@ fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
         .collect();
     let mut polygon = ShapePolySet::new();
     if shapes.is_empty() {
-        return polygon;
+        return (polygon, true);
     }
     let max_error = mm_to_iu(0.005);
-    if convert_outline_to_polygon(&shapes, &mut polygon, max_error, max_error, mm_to_iu(0.02)) {
+    let well_formed = convert_outline_to_polygon(&shapes, &mut polygon, max_error, max_error, mm_to_iu(0.02));
+    if well_formed {
         polygon.inflate(-max_error, CornerStrategy::ChamferAcuteCorners, max_error, false);
     }
-    polygon
+    (polygon, well_formed)
 }
 
 /// `BOARD_CONNECTED_ITEM::GetOwnClearance` for a pad without the DRC engine: the pad's or the footprint's

@@ -39,7 +39,7 @@ pub(crate) fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mu
     true
 }
 
-fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
+pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
     if let Some((reference, remainder)) = token.split_once(':') {
         let by_uuid = Kiid::parse(reference).and_then(|id| board.footprints.iter().find(|fp| fp.uuid == id));
         if let Some(footprint) = by_uuid {

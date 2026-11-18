@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::library::{LibraryKind, LibraryManager, SymbolLibrary};
 use crate::pcb::board::{Board, BoardVariant};
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
@@ -140,12 +142,8 @@ pub struct Design {
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
     connectivity: Option<ConnectivityData>,
-    /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
-    pub footprint_libraries: Vec<(String, String, PathBuf)>,
-    /// The symbol libraries of the project's tables by nickname, the project table first.
-    pub symbol_libraries: Vec<(String, PathBuf)>,
-    /// Libraries read so far. They are not part of the design: undo leaves them.
-    symbol_lib_cache: BTreeMap<PathBuf, SymbolLib>,
+    /// The library tables of the project and of the user, and the libraries read so far. Undo leaves them.
+    pub library_manager: LibraryManager,
     /// The project's annotation settings.
     pub annotation: AnnotationSettings,
     /// The designators that annotation handed out. KiCad does not undo it, so it is not part of the design either.
@@ -161,7 +159,7 @@ pub struct Design {
 impl Design {
     /// The board's connectivity is built here, as `BOARD::BuildConnectivity` after a load, and net propagation may
     /// change the nets of its tracks and vias.
-    pub fn new(dir: PathBuf, schematic: Option<Schematic>, mut board: Option<(PathBuf, Board)>) -> Design {
+    pub fn new(dir: PathBuf, schematic: Option<Schematic>, mut board: Option<(PathBuf, Board)>, library_manager: LibraryManager) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {
             for (parent, loaded) in schematic.screens.iter().enumerate() {
@@ -181,9 +179,7 @@ impl Design {
             board,
             sheet_links,
             connectivity,
-            footprint_libraries: Vec::new(),
-            symbol_libraries: Vec::new(),
-            symbol_lib_cache: BTreeMap::new(),
+            library_manager,
             annotation: AnnotationSettings::default(),
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
@@ -192,20 +188,14 @@ impl Design {
         }
     }
 
-    /// The symbol library of a nickname, read on first use.
-    pub(super) fn symbol_library(&mut self, nickname: &str) -> Result<&SymbolLib, CommandError> {
-        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
-            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
-        };
-        let path = path.clone();
-        if !self.symbol_lib_cache.contains_key(&path) {
-            let source = std::fs::read_to_string(&path)
-                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
-            let library = crate::sch::parse_symbol_lib(&source)
-                .map_err(|error| CommandError::Refused(format!("symbol library {}: {error}", path.display())))?;
-            self.symbol_lib_cache.insert(path.clone(), library);
-        }
-        Ok(&self.symbol_lib_cache[&path])
+    /// The symbol library of a nickname, read on first use and again when its file changed.
+    pub(super) fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, CommandError> {
+        self.library_manager.symbol_library(nickname).map_err(|error| CommandError::Refused(error.to_string()))
+    }
+
+    fn symbol_library_file(&self, nickname: &str) -> Result<PathBuf, CommandError> {
+        let row = self.library_manager.row(LibraryKind::Symbol, nickname).map_err(|error| CommandError::Refused(error.to_string()))?;
+        Ok(row.path.clone())
     }
 
     /// The edit buffer of a library by nickname: one that is open, or the library of the project's tables, read now.
@@ -214,11 +204,9 @@ impl Design {
         if let Some(doc) = self.library(nickname) {
             return Ok(doc);
         }
-        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
-            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
-        };
-        let lib = read_library(path)?;
-        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: path.clone(), lib, table_row: None });
+        let path = self.symbol_library_file(nickname)?;
+        let lib = read_library(&path)?;
+        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: path, lib, table_row: None });
         Ok(DocId::SymbolLib(self.libraries.len() - 1))
     }
 
@@ -233,10 +221,7 @@ impl Design {
         if let Some(doc) = self.library(nickname) {
             return Ok(std::borrow::Cow::Borrowed(self.lib(doc)));
         }
-        let Some((_, path)) = self.symbol_libraries.iter().find(|(name, _)| name == nickname) else {
-            return Err(CommandError::Refused(format!("no symbol library table of the project names the library {nickname:?}")));
-        };
-        read_library(path).map(std::borrow::Cow::Owned)
+        read_library(&self.symbol_library_file(nickname)?).map(std::borrow::Cow::Owned)
     }
 
     pub fn lib(&self, doc: DocId) -> &SymbolLib {

@@ -14,6 +14,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
+use crate::library::LibraryKind;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
@@ -197,7 +198,7 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     if nickname.is_empty() {
         return Err(CommandError::argument("path", "the file has no name".to_string()));
     }
-    if design.library(&nickname).is_some() || design.symbol_libraries.iter().any(|(name, _)| *name == nickname) {
+    if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
         return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
     }
     let Some(project) = commit.project() else {
@@ -247,11 +248,8 @@ pub(super) fn write_table_row(design: &mut Design, index: usize) -> std::io::Res
         hidden: false,
     });
     std::fs::write(&table_path, table.write())?;
-    let (nickname, file) = (doc.nickname.clone(), doc.file.clone());
     design.libraries[index].table_row = None;
-    if !design.symbol_libraries.iter().any(|(name, _)| *name == nickname) {
-        design.symbol_libraries.push((nickname, file));
-    }
+    design.library_manager.reload_tables();
     Ok(())
 }
 

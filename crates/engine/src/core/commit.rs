@@ -107,7 +107,7 @@ impl<'a> Commit<'a> {
     }
 
     /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
-    pub fn symbol_library(&mut self, nickname: &str) -> Result<&crate::sch::SymbolLib, CommandError> {
+    pub fn symbol_library(&self, nickname: &str) -> Result<std::sync::Arc<crate::library::SymbolLibrary>, CommandError> {
         self.design.symbol_library(nickname)
     }
 

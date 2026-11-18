@@ -5,8 +5,11 @@ use std::path::PathBuf;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::connectivity::build_connectivity;
-use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
 use kelvin_engine::sch::lib_symbol::LibItem;
@@ -24,8 +27,8 @@ pub struct Preview {
 }
 
 /// The symbol at the origin with the fields of the library symbol, as `SCH_SYMBOL( const LIB_SYMBOL&, ... )` copies
-/// them, without a drawing sheet. `None` when the unit and body style draw nothing.
-pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32), margin_px: f64) -> Option<Preview> {
+/// them, without a drawing sheet, framed as `fitOnDrawArea` frames it. `None` when the unit and body style draw nothing.
+pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32)) -> Option<Preview> {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib.lib_id.clone();
     symbol.unit = unit;
@@ -64,21 +67,40 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
     settings.show_page_limits = false;
     let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     let (min, max) = first.bounds?;
-    let camera = Camera::fit(min, max, size, margin_px);
+    let mut camera = Camera::fit(min, max, size, 0.0);
+    camera.pixels_per_nm /= 1.2;
     settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
     let scene = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity).scene;
     Some(Preview { scene, camera })
 }
 
-/// The footprint alone on an empty board, every layer shown. `None` when it draws nothing.
-pub fn footprint_preview(footprint: &Footprint, size: (u32, u32), margin_px: f64) -> Option<Preview> {
+/// The footprint alone on an empty board, every layer shown, framed as `fitToCurrentFootprint` frames it: the box
+/// without texts unless the footprint holds only texts, at 70 percent of the view. `None` when the box is empty.
+pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
     board.footprints.push(footprint.clone());
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
-    let first = BoardScene::build(&board, &inputs, ViewOptions::default(), 1e-4);
-    let (min, max) = first.bounds()?;
-    let camera = Camera::fit(min, max, size, margin_px);
+    let bbox = footprint_bbox(&board, &board.footprints[0], text_only(footprint))?;
+    let camera = fit(&bbox, size)?;
     let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
+}
+
+/// `FOOTPRINT::TextOnly`.
+fn text_only(footprint: &Footprint) -> bool {
+    footprint.drawings.iter().all(|drawing| {
+        let layer = drawing.layer();
+        (layer.0 >= 0 && footprint.private_layers.contains(layer)) || matches!(drawing, Drawing::Text(_))
+    })
+}
+
+/// `VIEW::SetViewport` on the box, then the scale times 0.7.
+fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {
+    if bbox.width() <= 0 || bbox.height() <= 0 {
+        return None;
+    }
+    let scale = (f64::from(size.0) / bbox.width() as f64).min(f64::from(size.1) / bbox.height() as f64);
+    let centre = bbox.centre();
+    Some(Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm: scale * 0.7 })
 }

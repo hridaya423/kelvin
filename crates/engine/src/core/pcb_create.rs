@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (PlaceFootprint), pcbnew/load_select_footprint.cpp
-// (loadFootprint), pcbnew/footprint_library_adapter.cpp (LoadFootprintWithOptionalNickname) and the footprint cache
-// of pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.cpp (FP_CACHE::Load, FootprintLoad).
+// (loadFootprint) and pcbnew/footprint_library_adapter.cpp (LoadFootprint, LoadFootprintWithOptionalNickname).
 
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
+use crate::library::footprint::FOOTPRINT_EXTENSION;
+use crate::library::{LibraryError, LibraryKind};
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::trigo::ANGLE_0;
+use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -31,31 +33,30 @@ pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     run: place_footprint,
 };
 
-/// `FP_CACHE::Load` of one footprint file: the parsed footprint with the file name as its name.
+/// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprint`: `None` when the library holds no footprint of that name.
 fn read_footprint(design: &Design, nickname: &str, name: &str) -> Result<Option<Footprint>, CommandError> {
-    let Some((_, kind, dir)) = design.footprint_libraries.iter().find(|(library, _, _)| library == nickname) else {
-        return Err(CommandError::Refused(format!("no footprint library table names the library {nickname:?}")));
-    };
-    if kind != "KiCad" {
-        return Err(CommandError::Refused(format!("library {nickname:?} is of type {kind}; only KiCad .pretty libraries are ported")));
+    let library = design.library_manager.footprint_library(nickname).map_err(|error| CommandError::Refused(error.to_string()))?;
+    match library.footprint(name) {
+        Ok(footprint) => Ok(Some(footprint)),
+        Err(LibraryError::NoSuchItem { .. }) => Ok(None),
+        Err(error) => Err(CommandError::Refused(error.to_string())),
     }
-    let file = dir.join(format!("{name}.kicad_mod"));
-    if !file.is_file() {
-        return Ok(None);
-    }
-    let source =
-        std::fs::read_to_string(&file).map_err(|error| CommandError::Refused(format!("footprint {}: {error}", file.display())))?;
-    let mut footprint =
-        crate::pcb::parse_footprint(&source).map_err(|error| CommandError::Refused(format!("footprint {}: {error}", file.display())))?;
-    footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
-    Ok(Some(footprint))
 }
 
-/// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprintWithOptionalNickname`.
+/// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprintWithOptionalNickname`: without a nickname, the first library in
+/// `GetLibraryNames` order (natural name order without case) that holds the footprint. Only an enabled `.pretty`
+/// directory that holds the file can hold it, so the other libraries are not loaded.
 fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
     let found = if id.library.is_empty() {
-        let mut nicknames: Vec<&str> = design.footprint_libraries.iter().map(|(nickname, _, _)| nickname.as_str()).collect();
-        nicknames.sort_unstable();
+        let file = format!("{}.{FOOTPRINT_EXTENSION}", id.item);
+        let mut nicknames: Vec<&str> = design
+            .library_manager
+            .rows(LibraryKind::Footprint)
+            .iter()
+            .filter(|row| !row.disabled && row.path.join(&file).is_file())
+            .map(|row| row.nickname.as_str())
+            .collect();
+        nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
         let mut found = None;
         for nickname in nicknames {
             if let Some(footprint) = read_footprint(design, nickname, &id.item)? {

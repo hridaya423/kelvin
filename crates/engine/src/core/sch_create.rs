@@ -389,9 +389,10 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
 pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
     let library = commit.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
+        .lib
         .symbol(&lib_id.item_name)
         .ok_or_else(|| CommandError::Refused(format!("library {} has no symbol {:?}", lib_id.lib_nickname, lib_id.item_name)))?;
-    let mut flat = flatten(library, symbol);
+    let mut flat = flatten(&library.lib, symbol);
     flat.lib_id = lib_id.clone();
     read_back(&lib_id.format(), flat)
 }

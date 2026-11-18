@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::jobs::SchNetlistFormat;
 use crate::kiid::Kiid;
+use crate::library::LibraryKind;
 use crate::project::Project;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
 use crate::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
@@ -131,7 +132,12 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
 }
 
 fn footprint_list(design: &Design) -> FootprintList {
-    FootprintList::read(&design.footprint_libraries)
+    FootprintList::read(&enabled_footprint_libraries(design))
+}
+
+fn enabled_footprint_libraries(design: &Design) -> Vec<(String, String, PathBuf)> {
+    let rows = design.library_manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
+    rows.map(|row| (row.nickname.clone(), row.library_type.clone(), row.path.clone())).collect()
 }
 
 fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignments, CommandError> {
@@ -195,7 +201,8 @@ fn footprint_assignments(engine: &Engine, _: &Args) -> Result<Value, CommandErro
     for info in assignments.footprints.items() {
         *counts.entry(info.nickname.as_str()).or_default() += 1;
     }
-    let mut nicknames: Vec<&str> = design.footprint_libraries.iter().map(|(nickname, _, _)| nickname.as_str()).collect();
+    let rows = design.library_manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
+    let mut nicknames: Vec<&str> = rows.map(|row| row.nickname.as_str()).collect();
     nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
     let (pinned_libraries, other_libraries): (Vec<&str>, Vec<&str>) = nicknames.into_iter().partition(|nickname| pinned.iter().any(|name| name == nickname));
     let ordered = pinned_libraries.into_iter().map(|nickname| (nickname, true)).chain(other_libraries.into_iter().map(|nickname| (nickname, false)));

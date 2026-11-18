@@ -455,7 +455,7 @@ impl SchPlotSession {
                 })
             })
             .collect();
-        (plot_order(&ctx), passes)
+        (plot_order(&ctx, &crate::sch::tree::ScreenTree::at_plot(&ctx)), passes)
     }
 
     /// `SCH_PLOTTER::plotOneSheetPS`, returning the file contents. The plotter gets the schematic's page; the

@@ -470,10 +470,9 @@ pub struct PlotOrder {
     pub junctions: Vec<usize>,
 }
 
-/// The collection and sort of `SCH_SCREEN::Plot`.
-pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
+/// The collection and sort of `SCH_SCREEN::Plot`, over the screen's tree at plot time.
+pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
     let screen = ctx.screen();
-    let tree = tree::ScreenTree::at_plot(ctx);
     let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
     for index in tree.items() {
         let item = &screen.items[index];
@@ -484,7 +483,7 @@ pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
         }
         if let SchItem::Symbol(symbol) = item {
             let bbox = bbox::item_bbox(&SchItem::Symbol(tree::plotted_symbol(symbol, ctx)), true, ctx);
-            if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
+            if tree.overlapping(bbox::SCH_SYMBOL_T, &bbox).iter().any(|&other| other != index) {
                 order.overlapping.push(index);
             }
         }
@@ -505,7 +504,8 @@ pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: b
 /// `SCH_SCREEN::Plot`.
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
     let items = &ctx.screen().items;
-    let order = plot_order(ctx);
+    let tree = tree::ScreenTree::at_plot(ctx);
+    let order = plot_order(ctx, &tree);
     for &index in &order.bitmaps {
         plot_screen_item(plotter, &items[index], true, ctx);
     }
@@ -513,7 +513,16 @@ pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
         plot_screen_item(plotter, &items[index], true, ctx);
     }
     for &index in &order.other {
-        plot_screen_item(plotter, &items[index], false, ctx);
+        match &items[index] {
+            SchItem::Line(line) if line.layer != LineLayer::Notes && ctx.opts.plot_hop_over => {
+                let overlapping = tree.overlapping(bbox::SCH_LINE_T, &items::line_bbox(line, ctx)).into_iter().filter_map(|other| match &items[other] {
+                    SchItem::Line(other) => Some(other),
+                    _ => None,
+                });
+                items::plot_line_with_hops(plotter, line, overlapping, ctx);
+            }
+            item => plot_screen_item(plotter, item, false, ctx),
+        }
     }
     for &index in &order.overlapping {
         let SchItem::Symbol(symbol) = &items[index] else { unreachable!("an overlapping item is a symbol") };

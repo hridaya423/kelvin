@@ -210,10 +210,10 @@ impl ScreenTree {
         self.tree
     }
 
-    /// `EE_RTREE::Overlapping( SCH_SYMBOL_T, aRect )`.
-    pub fn overlapping_symbols(&self, bbox: &Box2I) -> Vec<usize> {
+    /// `EE_RTREE::Overlapping( aType, aRect )`.
+    pub fn overlapping(&self, kind: i32, bbox: &Box2I) -> Vec<usize> {
         let mut out = Vec::new();
-        self.tree.search([SCH_SYMBOL_T, bbox.x(), bbox.y()], [SCH_SYMBOL_T, bbox.right(), bbox.bottom()], |index| {
+        self.tree.search([kind, bbox.x(), bbox.y()], [kind, bbox.right(), bbox.bottom()], |index| {
             out.push(index);
             true
         });

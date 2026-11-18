@@ -21,6 +21,7 @@ pub mod label;
 pub mod legacy_lib;
 mod lib_read;
 pub mod lib_symbol;
+pub mod line_hop;
 pub mod plot;
 mod lib_write;
 pub mod netlist;

@@ -14,11 +14,20 @@ Lane `board` (`docs/briefs/lane-board.md`, scope 5). Brief: `docs/briefs/ui.md`,
 
 ## Gate
 
-Not run yet. The brief's gate is the symbol editor's: each command's saved file equals KiCad's writer on scripted cases (`kicad-cli fp upgrade --force` on a private copy of the saved library leaves the file unchanged), and the checker's messages equal KiCad's where a `kicad-cli fp` command exists (none checks footprints, so the checker is held to KiCad's QA tests instead).
+The brief's gate is the symbol editor's: each command's saved file equals KiCad's writer (`kicad-cli fp upgrade --force` on a private copy of the saved library leaves the file unchanged), and the checker's messages equal KiCad's where a `kicad-cli fp` command exists (none checks footprints, so the checker is held to KiCad's QA tests instead).
+
+`cargo xtask fp-edit-oracle [seed] [stride]` (`xtask/src/fp_edit.rs`): every `stride`-th footprint (default 10) of ten stock libraries, written into a private project under `KELVIN_ORACLE/fp-edit`, gets 1 to 6 random slice 1 edits (place, renumber, move, rotate, flip, mirror, duplicate, delete, push, copy and apply pad settings; a turn of several items names a random centre), is saved, and must equal `kicad-cli fp upgrade --force -o` of the saved library. A difference that the port's own reader and writer remove is listed apart as "equal after a reload", with its first line, to be checked against KiCad's command.
+
+Lane `board`, 2026-11-18, release build in `C:/kelvin-build/target-board`:
+
+- Seed 1: footprints 273, calls 897 (0 refused), equal 265, equal after a reload 1, unchanged 7, different 0, errors 0; 120 s.
+- Seed 2: footprints 273, calls 975 (0 refused), equal 268, equal after a reload 0, unchanged 5, different 0, errors 0; 114 s.
+- The reload case, `C_Disc_D4.7mm_W2.5mm_P5.00mm` line 31: the Datasheet field flipped top-bottom (`ANGLE_180 - angle`, 180) and then left-right (`-angle`, -180). KiCad's editor keeps -180 too: `PCB_TEXT::Flip` and the writer do not normalize. The parser does: it subtracts the footprint orientation and calls `PCB_TEXT::Rotate`, which calls `Normalize180`. So KiCad's re-save writes 180.
+- Fixed in the oracle on the way: the copy of a stock footprint kept the installer's read-only flag, so the save's rename failed (`Access is denied`, all 253 saves of the first run); and the random turns of several items had no centre, so the commands refused them (166 of 897 calls).
+- "Unchanged" counts the sequences after which `Engine::save` writes no file, because the footprint document is not modified; these cases are not compared.
 
 ## Remaining, in order
 
-1. The gate: `cargo xtask fp-edit-oracle [seed] [stride]` (`xtask/src/fp_edit.rs`, written 2026-11-18, not yet run): every `stride`-th footprint (default 10) of ten stock libraries, copied into a private project under `KELVIN_ORACLE/fp-edit`, gets 1 to 6 random slice 1 edits (place, renumber, move, rotate, flip, mirror, duplicate, delete, push, copy and apply pad settings), is saved, and must equal `kicad-cli fp upgrade --force -o` of the saved library.
-2. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.
-3. Slice 2 (the editor view, the pad properties dialog with its preview, footprint properties) waits for slice 1 of `app-tools` (lane `shell`) on `dev-next`; the orchestrator says when.
-4. Slice 3: footprint viewer and chooser queries, the microwave shapes (`pcbnew/microwave/`), the image converter (`bitmap2component`: port the potrace tracing or use a GPL-compatible crate, and record the choice), and what replaces the Python footprint wizards.
+1. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.
+2. Slice 2 (the editor view, the pad properties dialog with its preview, footprint properties) waits for slice 1 of `app-tools` (lane `shell`) on `dev-next`; the orchestrator says when.
+3. Slice 3: footprint viewer and chooser queries, the microwave shapes (`pcbnew/microwave/`), the image converter (`bitmap2component`: port the potrace tracing or use a GPL-compatible crate, and record the choice), and what replaces the Python footprint wizards.

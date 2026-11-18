@@ -15,9 +15,10 @@ const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parit
 /// The types whose item order KiCad takes from a hash set of item pointers.
 const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 
-/// The types whose items KiCad picks from equal-length paths in a graph that its thread pool builds: two runs of
-/// kicad-cli on one board can name different items. The gate compares the number of items only.
-const RACE_CHOSEN_ITEMS: [&str; 1] = ["creepage"];
+/// The types whose items depend on the order in which KiCad's thread pool reaches them: two runs of kicad-cli on one
+/// board can name different items. Creepage picks among equal-length paths of a graph that the pool builds; a solder
+/// mask bridge names the item that first claims an aperture or an item pair. The gate compares the number of items only.
+const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.

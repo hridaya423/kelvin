@@ -9,33 +9,33 @@ pub type StringMap = BTreeMap<String, String>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageType {
-    #[serde(other)]
-    Invalid,
     Plugin,
     Fab,
     Library,
     Datasource,
     Colortheme,
+    #[serde(other)]
+    Invalid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PluginCategory {
-    #[serde(other)]
-    Invalid,
     General,
     Fab,
+    #[serde(other)]
+    Invalid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VersionStatus {
+    Stable = 1,
+    Testing = 2,
+    Development = 3,
+    Deprecated = 4,
     #[serde(other)]
-    Invalid,
-    Stable,
-    Testing,
-    Development,
-    Deprecated,
+    Invalid = 0,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

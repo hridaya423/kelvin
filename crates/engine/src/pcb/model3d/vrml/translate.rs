@@ -245,7 +245,7 @@ impl Translator<'_> {
         }
         let Data::Material(m) = &self.wrl.nodes[node].data else { unreachable!("a material node") };
         let mut appearance = Appearance::default();
-        let mut set = |field: &mut [f32; 3], value: [f32; 3]| {
+        let set = |field: &mut [f32; 3], value: [f32; 3]| {
             if color_in_range(value) {
                 *field = value;
             }

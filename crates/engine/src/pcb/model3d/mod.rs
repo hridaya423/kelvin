@@ -2,6 +2,7 @@
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
 pub mod placement;
+pub mod resolver;
 pub mod sg;
 #[cfg(test)]
 mod tests;

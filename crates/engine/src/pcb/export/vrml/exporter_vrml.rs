@@ -1,7 +1,10 @@
-// Port of KiCad 10.0.8 pcbnew/exporters/exporter_vrml.cpp (EXPORTER_PCB_VRML) without the footprint 3D models.
+// Port of KiCad 10.0.8 pcbnew/exporters/exporter_vrml.cpp (EXPORTER_PCB_VRML).
 
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
@@ -10,9 +13,12 @@ use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::*;
+use crate::pcb::model3d::placement::{model_offset, model_rotation};
+use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::pcb::model3d::sg::{calc_tri_norm, sg_vector, Appearance, FaceSet, Link, Scene, Shape, Transform};
+use crate::pcb::model3d::vrml::{gunzip, load_vrml};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
@@ -84,6 +90,28 @@ pub struct VrmlOptions {
     pub mm_to_wrml_unit: f64,
     pub x_ref: f64,
     pub y_ref: f64,
+}
+
+/// The footprint models of `ExportVRML_File`: how their files are found, which footprints give them, and the model
+/// directory of the linked-file output (`m_Subdir3DFpModels`, absolute).
+pub struct ModelOptions {
+    pub resolver: FilenameResolver,
+    pub footprint_libraries: Vec<(String, PathBuf)>,
+    pub include_unspecified: bool,
+    pub include_dnp: bool,
+    pub variant: String,
+    pub subdir: PathBuf,
+    pub relative_paths: bool,
+}
+
+/// `S3D_PLUGIN_MANAGER::Load3DModel` with the plugins that are ported: the VRML plugin for `.wrl` and `.wrz` files.
+fn load_3d_model(path: &Path) -> Option<Scene> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    if ext == "wrl" || ext == "wrz" { load_vrml(path) } else { None }
+}
+
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 fn rgb(r: u8, g: u8, b: u8, a: f64) -> Color4d {
@@ -251,6 +279,11 @@ pub struct ExporterPcbVrml<'a> {
     output: BoardScene,
     sg_material: [Option<usize>; 7],
     inline: Option<String>,
+    tx: f64,
+    ty: f64,
+    models: Option<&'a ModelOptions>,
+    model_cache: HashMap<PathBuf, Option<usize>>,
+    attached: HashSet<usize>,
 }
 
 impl<'a> ExporterPcbVrml<'a> {
@@ -277,7 +310,18 @@ impl<'a> ExporterPcbVrml<'a> {
             output: BoardScene::default(),
             sg_material: [None; 7],
             inline: None,
+            tx: 0.0,
+            ty: 0.0,
+            models: None,
+            model_cache: HashMap::new(),
+            attached: HashSet::new(),
         }
+    }
+
+    /// The exporter with the footprint models of `ExportVrmlFootprint`.
+    pub fn with_models(mut self, models: &'a ModelOptions) -> ExporterPcbVrml<'a> {
+        self.models = Some(models);
+        self
     }
 
     fn layer_z(&self, layer: PcbLayerId) -> f64 {
@@ -290,6 +334,8 @@ impl<'a> ExporterPcbVrml<'a> {
 
     /// `SetOffset`.
     fn set_offset(&mut self, x: f64, y: f64) {
+        self.tx = x;
+        self.ty = -y;
         for layer in [
             &mut self.holes,
             &mut self.board_3d,
@@ -478,11 +524,97 @@ impl<'a> ExporterPcbVrml<'a> {
         self.plated_holes.reset_arc_params();
     }
 
-    /// `ExportVrmlFootprint` for the pad holes.
+    /// `ExportVrmlFootprint`: the pad holes, then each shown model of the footprint.
     fn export_vrml_footprint(&mut self, footprint: &Footprint) {
         for pad in &footprint.pads {
             self.export_vrml_pad_hole(pad);
         }
+        let Some(models) = self.models else { return };
+        if !models.include_unspecified && footprint.attributes & (FP_THROUGH_HOLE | FP_SMD) == 0 {
+            return;
+        }
+        if !models.include_dnp && footprint.dnp_for_variant(&models.variant) {
+            return;
+        }
+        let base_path = models
+            .footprint_libraries
+            .iter()
+            .find(|(nickname, _)| *nickname == footprint.fpid.library)
+            .map(|(_, path)| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for model in footprint.models.iter().filter(|m| m.show) {
+            let mod3d = self.load_model(models, &model.filename, &base_path);
+            let rot = model_rotation(footprint, model);
+            let offset = model_offset(footprint, model);
+            let trans = [
+                offset[0] * self.board_to_vrml_scale + self.tx,
+                -offset[1] * self.board_to_vrml_scale - self.ty,
+                offset[2] * self.board_to_vrml_scale + self.layer_z(footprint.layer),
+            ];
+            if self.inline.is_some() {
+                self.write_linked_model(models, model, &base_path, rot, trans);
+                continue;
+            }
+            let Some(top) = mod3d else { continue };
+            let mut transform = Transform { translation: trans, scale: model.scale, ..Transform::default() };
+            if rot[3].abs() > 0.0001745 {
+                transform.rotation_axis = sg_vector(rot[0], rot[1], rot[2]);
+                transform.rotation_angle = rot[3];
+            }
+            let scene = &mut self.output.scene;
+            scene.transforms.push(transform);
+            let model_shape = scene.transforms.len() - 1;
+            scene.transforms[0].transforms.push(Link::Child(model_shape));
+            let link = if self.attached.insert(top) { Link::Child(top) } else { Link::Ref(top) };
+            scene.transforms[model_shape].transforms.push(link);
+        }
+    }
+
+    /// `S3D_CACHE::Load`: one scene graph per resolved file, put in the output scene at its first load. KiCad's
+    /// substitution of a STEP model for a missing VRML file is not ported.
+    fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
+        let full = models.resolver.resolve_path(file_name, base_path)?;
+        if let Some(&cached) = self.model_cache.get(&full) {
+            return cached;
+        }
+        let top = load_3d_model(&full).map(|scene| self.output.scene.graft(scene));
+        self.model_cache.insert(full, top);
+        top
+    }
+
+    /// The linked-file branch of `ExportVrmlFootprint`: the model file goes to the model directory, and the board
+    /// file gets a transform with an `Inline` node that names it.
+    fn write_linked_model(&mut self, models: &ModelOptions, model: &Model3d, base_path: &str, rot: [f64; 4], trans: [f64; 3]) {
+        let Some(src) = models.resolver.resolve_path(&model.filename, base_path) else { return };
+        let name = src.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let dst = models.subdir.join(format!("{name}.wrl"));
+        if modified(&src) != modified(&dst) {
+            let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let copied = match ext.as_str() {
+                "wrl" => fs::copy(&src, &dst).is_ok(),
+                "wrz" => fs::read(&src).ok().and_then(|bytes| gunzip(&bytes)).is_some_and(|text| fs::write(&dst, text).is_ok()),
+                _ => false,
+            };
+            if !copied {
+                return;
+            }
+        }
+        let g = |v: f64| general(v, PRECISION);
+        let url = if models.relative_paths {
+            let base = models.subdir.parent().unwrap_or(Path::new(""));
+            dst.strip_prefix(base).unwrap_or(&dst).to_path_buf()
+        } else {
+            dst
+        };
+        let out = self.inline.as_mut().expect("the linked-file output");
+        out.push_str("Transform {\n");
+        if rot[3].abs() > 0.0001745 {
+            let _ = writeln!(out, "  rotation {} {} {} {}", g(rot[0]), g(rot[1]), g(rot[2]), g(rot[3]));
+        }
+        let _ = writeln!(out, "  translation {} {} {}", g(trans[0]), g(trans[1]), g(trans[2]));
+        let _ = writeln!(out, "  scale {} {} {}", g(model.scale[0]), g(model.scale[1]), g(model.scale[2]));
+        let _ = write!(out, "  children [\n    Inline {{\n      url \"{}\"\n    }} ]\n", url.to_string_lossy().replace('\\', "/"));
+        out.push_str("  }\n");
     }
 
     /// `getSGColor`: one appearance for each colour, owned by the first shape that uses it.

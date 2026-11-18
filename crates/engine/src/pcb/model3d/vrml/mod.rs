@@ -11,7 +11,7 @@ use super::sg::Scene;
 use proc::{WrlProc, WrlVersion};
 
 /// The deflate stream of a gzip member (RFC 1952), as the `gzip::decompress` of `LoadVRML` reads a `.wrz` file.
-fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
+pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     const FHCRC: u8 = 2;
     const FEXTRA: u8 = 4;
     const FNAME: u8 = 8;

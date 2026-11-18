@@ -217,3 +217,6 @@ build, x2 and nox2 on the 19 demo boards (`D:/kelvin/board-plot/lane/fabcmp-o6.t
 Kelvin on private copies of pic_programmer (`D:/kelvin/board-plot/lane/checkzones/run.sh`). Two inputs: the board as
 saved, and the board with every `filled_polygon` removed, so that only the refill makes the zone regions. 6 of 6 files
 equal (top and bottom copper, `.gbrjob`; creation dates and the version text masked), stdout equal, exit codes 0.
+
+`fp-svg-compare` on the build of `d78c1418` (7 installed libraries, 3 cases, `D:/kelvin/board-plot/lane/o8-fpsvg.txt`):
+3,525 files equal, 0 different.

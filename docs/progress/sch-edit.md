@@ -2,6 +2,28 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Slice 3 (2026-11-18, lane `schematic`, round 1)
+
+The stream continues in lane `schematic` (`docs/briefs/lane-schematic.md`) on branch `t3/schematic-lane-port`, build directory `C:/kelvin-build/target-schematic`. Slice 2 below is merged in the lane base.
+
+Done in slice 3 (each with source-derived tests in `core/sch_text_tests.rs`, 8 cases, because `kicad-cli` runs none of these actions):
+
+- `label.convert` now ports all of `SCH_EDIT_TOOL::ChangeTextType` (`eeschema.InteractiveEdit.toText`, `toTextBox` added to the label kinds): texts and text boxes convert to labels and back. A label made from a text box sits at the box's text edge (the margins inside the box, `m_LabelSizeRatio` for a local, global, or hierarchical label, the spin style from the box's angle and justification), on the nearest grid point; a netclass flag made from a text or text box gets a `Netclass` field with the text; a text box made from a label or a text covers the source's box (a label's box shrunk by `GetLabelBoxExpansion`) with the new box's default margins and the 1/20 margin slop. KiCad's `BOX2::SetOrigin` then `SetEnd` quirk (the end is computed from the moved origin) is kept.
+- `text.justify` (`common.Control.leftJustify`, `centerJustify`, `rightJustify`): `SCH_EDIT_TOOL::JustifyText` for texts, text boxes, horizontal local labels, and a named field of symbols, sheets, and labels (the owner's fields are no longer autoplaced).
+- `item.autoplace_fields` (`eeschema.InteractiveEdit.autoplaceFields`, key O): `AUTOPLACE_MANUAL` for symbols, with `AUTOPLACER::getPossibleCollisions` (the R-tree boxes of the screen's items, a symbol's body and pins box and its visible fields, lines with their ends) and `getDrawableArea` (the page inside the margins of the schematic's drawing sheet, which `Engine::open` now reads into `Design::drawing_sheet`); sheets and labels place their fields as after any edit. A sheet pin stands for its sheet.
+- `pin.swap_labels` and `symbol.swap_unit_labels` (`eeschema.InteractiveEdit.swapPinLabels`, `swapUnitLabels`): `findSingleNetLabelForPin` over the connection graph (`ConnectionGraph::subgraph_for_item` ports `GetSubgraphForItem`), the cyclic swaps in selection order, and `GetSameSymbolMultiUnitSelection`. The graph is built by `sch_connection::recalculate`, which now also serves `schematic.expand_connection`; the project's bus aliases are in `Design::bus_aliases`.
+- `sheet.autoplace_pins` (`eeschema.InteractiveDrawing.autoplaceAllSheetPins`): `SCH_DRAWING_TOOLS::AutoPlaceAllSheetPins` with `importHierLabels` and `createNewSheetPinFromLabel`.
+- The query `sheet.pin_sync` and the command `sheet.sync_pin` (`eeschema.InteractiveDrawing.syncSheetPins`, `syncAllSheetsPins`): the lists of `PANEL_SYNC_SHEET_PINS::UpdateForms` and its two template buttons (`GenericSync`). The dialog's add and delete buttons are `label.add`, `sheet_pin.add`, and `item.delete`.
+- `text.increment` (`eeschema.Interactive.increment`, `incrementPrimary`, `decrementPrimary`, `incrementSecondary`, `decrementSecondary`): `SCH_TOOL_BASE::Increment` for labels and texts; `drawing_sheet::increment_string` now takes the part index of `STRING_INCREMENTER::Increment` (the index cases of `qa/tests/common/test_increment.cpp` are ported).
+- core-fuzz: the conversions take texts and text boxes, and the align arm, the swap arm, and the sheet arm share their rolls with the new commands.
+
+Decisions:
+
+- Swap Pins (`eeschema.InteractiveEdit.swapPins`) is not ported: KiCad runs it only when `input.allow_unconstrained_pin_swaps` is set, which is false by default, and the engine has no such setting.
+- The Increment of a schematic pin needs the mouse over the pin's number or name; it is not ported for the schematic editor. The symbol editor's Increment goes with scope `symbol-editor`.
+- Assign Netclass edits the project's net class patterns through `DIALOG_ASSIGN_NETCLASS`; it waits for a project-settings command.
+- Commands refuse with KiCad's info bar text where KiCad shows one and edits nothing (no single label on a pin, no new hierarchical label, mixed kinds for Increment).
+
 ## Slice 2 (2026-11-17, in progress)
 
 Slice 1 is on `dev` (`d4fd246`). Slice 2 follows the orchestrator's order of 20:12: drag, the rest of this stream's actions of `docs/parity/03-actions-sch.md`, the legacy-root save loss, bus tools, repeat, the symbol field table, change and update symbols, annotation variants, find and replace completeness.
@@ -186,7 +208,14 @@ Counts on 2026-11-17, in slice 2: 46 commands edit a schematic (4 generic comman
 | `item.align` | core/sch_align.rs | `eeschema.Align.alignLeft`, `alignCenterX`, `alignRight`, `alignTop`, `alignCenterY`, `alignBottom` |
 | `item.swap` | core/sch_swap.rs | `eeschema.InteractiveEdit.swap` |
 | `item.repeat` | core/sch_repeat.rs | `eeschema.InteractiveEdit.repeatDrawItem` (items other than sheets, tables, and groups; the items are named, where KiCad keeps the last drawn ones; a symbol moves by the offset, where KiCad moves it with the cursor) |
-| `label.convert` | core/sch_label.rs | `eeschema.InteractiveEdit.toLabel`, `toCLabel`, `toHLabel`, `toGLabel` (labels only; texts and text boxes are not converted) |
+| `label.convert` | core/sch_label.rs | `eeschema.InteractiveEdit.toLabel`, `toCLabel`, `toHLabel`, `toGLabel`, `toText`, `toTextBox` (slice 3: texts and text boxes too) |
+| `text.justify` | core/sch_justify.rs | `common.Control.leftJustify`, `centerJustify`, `rightJustify` (slice 3) |
+| `text.increment` | core/sch_increment.rs | `eeschema.Interactive.increment`, `incrementPrimary`, `decrementPrimary`, `incrementSecondary`, `decrementSecondary` (slice 3; labels and texts) |
+| `item.autoplace_fields` | core/sch_edit.rs | `eeschema.InteractiveEdit.autoplaceFields` (slice 3) |
+| `pin.swap_labels` | core/sch_swap_labels.rs | `eeschema.InteractiveEdit.swapPinLabels` (slice 3) |
+| `symbol.swap_unit_labels` | core/sch_swap_labels.rs | `eeschema.InteractiveEdit.swapUnitLabels` (slice 3) |
+| `sheet.autoplace_pins` | core/sch_sheet.rs | `eeschema.InteractiveDrawing.autoplaceAllSheetPins` (slice 3) |
+| `sheet.sync_pin`, query `sheet.pin_sync` | core/sch_sheet.rs | `eeschema.InteractiveDrawing.syncSheetPins`, `syncAllSheetsPins` (slice 3; the dialog's lists and template buttons) |
 | `symbol.set_fields` | core/sch_fields.rs | `eeschema.EditorControl.editSymbolFields` (cell edits of the table's rows by reference; variants and the BOM export are not ported) |
 | `symbol.add_field`, `symbol.rename_field`, `symbol.remove_field` | core/sch_fields.rs | none: the Add Field, Rename Field, and Remove Field buttons of the dialog that `editSymbolFields` opens |
 | `symbol.update` | core/sch_change_symbols.rs | `eeschema.InteractiveEdit.updateSymbols`, `updateSymbol`, `changeSymbols`, `changeSymbol` |

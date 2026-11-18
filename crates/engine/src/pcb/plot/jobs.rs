@@ -371,7 +371,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
     }
     let board_plot_options = &board.plot_params;
-    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref());
+    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), &loaded.connectivity);
     if job.use_board_plot_params {
         let plot_layers = board_plot_options
             .layer_selection

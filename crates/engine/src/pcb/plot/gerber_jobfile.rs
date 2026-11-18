@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/gerber_jobfile_writer.cpp.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -12,13 +11,19 @@ use crate::pcb::board_stackup::{board_stackup, build_default_stackup_list};
 use crate::pcb::export::plotter_gerber::gbr_make_project_guid_from_string;
 use crate::pcb::export::{BoardFile, DateTime, BUILD_VERSION};
 use crate::pcb::layer::*;
+use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
+use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::expr::item::ItemId;
+use crate::pcb::expr::ExprBoard;
+use crate::pcb::net_settings::NetSettings;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::setup::{is_prm_specified, Stackup, StackupItemType};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::{mm_to_iu, IU_PER_MM};
-use crate::pcb::zone::Zone;
 use crate::project::project_file::ProjectFile;
-use crate::sch::connectivity::netclass::{NetClasses, DEFAULT};
+use crate::sch::connectivity::netclass::DEFAULT;
 
 use super::json::Json;
 
@@ -28,13 +33,14 @@ pub struct GerberJobfileWriter<'a> {
     board: &'a Board,
     file: &'a BoardFile,
     project: Option<&'a ProjectFile>,
+    connectivity: &'a ConnectivityData,
     gerber_file_list: Vec<String>,
     layer_id: Vec<PcbLayerId>,
 }
 
 impl<'a> GerberJobfileWriter<'a> {
-    pub fn new(board: &'a Board, file: &'a BoardFile, project: Option<&'a ProjectFile>) -> GerberJobfileWriter<'a> {
-        GerberJobfileWriter { board, file, project, gerber_file_list: Vec::new(), layer_id: Vec::new() }
+    pub fn new(board: &'a Board, file: &'a BoardFile, project: Option<&'a ProjectFile>, connectivity: &'a ConnectivityData) -> GerberJobfileWriter<'a> {
+        GerberJobfileWriter { board, file, project, connectivity, gerber_file_list: Vec::new(), layer_id: Vec::new() }
     }
 
     pub fn add_gbr_file(&mut self, layer: PcbLayerId, filename: &str) {
@@ -178,20 +184,27 @@ impl<'a> GerberJobfileWriter<'a> {
 
     fn json_design_rules(&self) -> Json {
         let board = self.board;
-        let rules = OwnClearance::new(board, self.project);
-        let default_clearance = rules.default_class_clearance;
+        let (default_clearance, class_clearances) = class_clearances(self.project);
+        let design = BoardDesignSettings::load(self.project, board);
+        let net_settings = NetSettings::load(self.project, &board.legacy);
+        let mut expr = ExprBoard::new(board, &design, &net_settings, self.connectivity);
+        let component_classes = combined_component_classes(&expr, &ComponentClassSettings::load(self.project));
+        expr.set_component_classes(component_classes);
+        let rules_file = self.file.path.with_extension("kicad_dru");
+        let engine = DrcEngine::new(&expr, rules_file.exists().then_some(rules_file.as_path())).0;
         let mut minclearance_outer = default_clearance;
         let has_inner_layers = board.copper_layer_count > 2;
-        for &clearance in &rules.class_clearances {
+        for &clearance in &class_clearances {
             minclearance_outer = minclearance_outer.min(clearance);
         }
         let minclearance_track2track = minclearance_outer;
         let mut min_pad_clearance_outer = default_clearance;
         let mut min_pad_clearance_inner = default_clearance;
-        for footprint in &board.footprints {
-            for pad in &footprint.pads {
-                let pad_clearance = rules.pad(pad, footprint.clearance);
+        for (fp_index, footprint) in board.footprints.iter().enumerate() {
+            for (pad_index, pad) in footprint.pads.iter().enumerate() {
+                let item = ItemId::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
                 for layer in pad.padstack.layer_set.seq() {
+                    let pad_clearance = engine.cached_own_clearance(&expr, item, layer);
                     if layer == B_CU || layer == F_CU {
                         min_pad_clearance_outer = min_pad_clearance_outer.min(pad_clearance);
                     } else {
@@ -220,12 +233,12 @@ impl<'a> GerberJobfileWriter<'a> {
         }
         let mut minclearance_outer = i32::MAX;
         let mut minclearance_inner = i32::MAX;
-        for zone in &board.zones {
+        for (zone_index, zone) in board.zones.iter().enumerate() {
             if zone.is_rule_area || !zone.is_on_copper_layer() {
                 continue;
             }
-            let zone_clearance = rules.zone(zone);
             for layer in zone.layers.seq() {
+                let zone_clearance = engine.cached_own_clearance(&expr, ItemId::Zone(zone_index as u32), layer);
                 if layer == B_CU || layer == F_CU {
                     minclearance_outer = minclearance_outer.min(zone_clearance);
                 } else {
@@ -423,84 +436,20 @@ fn synchronize_with_board(stackup: &Stackup, board: &Board) -> (Stackup, bool) {
     (synced, change)
 }
 
-/// `BOARD_CONNECTED_ITEM::GetOwnClearance` through `DRC_ENGINE::EvalRules` for a board without explicit
-/// clearance rules: the item's net class clearance, raised to its local clearance and the board minimum.
-struct OwnClearance<'a> {
-    board: &'a Board,
-    classes: NetClasses,
-    clearances: BTreeMap<String, i32>,
-    default_class_clearance: i32,
-    class_clearances: Vec<i32>,
-    min_clearance: i32,
-    hole_clearance: i32,
-}
-
-impl<'a> OwnClearance<'a> {
-    fn new(board: &'a Board, project: Option<&ProjectFile>) -> OwnClearance<'a> {
-        let settings = project.map(ProjectFile::net_settings).unwrap_or_default();
-        let rules = project.map(|p| p.board_design_settings().rules).unwrap_or_default();
-        let mut label_assignments: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for (net, classes) in &settings.netclass_assignments {
-            label_assignments.entry(net.clone()).or_default().extend(classes.iter().cloned());
-        }
-        let mut clearances = BTreeMap::new();
-        let mut default_class_clearance = mm_to_iu(0.2);
-        let mut class_clearances = Vec::new();
-        for class in &settings.classes {
-            let clearance = class.clearance.map(mm_to_iu);
-            if class.name == DEFAULT {
-                if let Some(clearance) = clearance {
-                    default_class_clearance = clearance;
-                }
-            } else {
-                class_clearances.push(clearance.unwrap_or(-1));
-                if let Some(clearance) = clearance {
-                    clearances.insert(class.name.clone(), clearance);
-                }
+/// The clearance of the default net class and of each other net class of `NET_SETTINGS`, -1 for a class that sets none.
+fn class_clearances(project: Option<&ProjectFile>) -> (i32, Vec<i32>) {
+    let settings = project.map(ProjectFile::net_settings).unwrap_or_default();
+    let mut default_class_clearance = mm_to_iu(0.2);
+    let mut class_clearances = Vec::new();
+    for class in &settings.classes {
+        let clearance = class.clearance.map(mm_to_iu);
+        if class.name == DEFAULT {
+            if let Some(clearance) = clearance {
+                default_class_clearance = clearance;
             }
-        }
-        clearances.insert(DEFAULT.to_string(), default_class_clearance);
-        OwnClearance {
-            board,
-            classes: NetClasses::new(&settings, label_assignments),
-            clearances,
-            default_class_clearance,
-            class_clearances,
-            min_clearance: mm_to_iu(rules.min_clearance.unwrap_or(0.0)),
-            hole_clearance: mm_to_iu(rules.min_hole_clearance.unwrap_or(0.25)),
+        } else {
+            class_clearances.push(clearance.unwrap_or(-1));
         }
     }
-
-    fn net_class_clearance(&self, net: i32) -> i32 {
-        let net_name = usize::try_from(net).ok().and_then(|code| self.board.nets.get(code)).map(String::as_str).unwrap_or("");
-        let effective = self.classes.effective_name(net_name);
-        effective.split(',').find_map(|name| self.clearances.get(name).copied()).unwrap_or(0)
-    }
-
-    fn pad(&self, pad: &Pad, footprint_clearance: Option<i32>) -> i32 {
-        let local = pad.padstack.copper_layer(F_CU).clearance;
-        let overrides = local.or(footprint_clearance);
-        let on_copper = pad.padstack.layer_set.and(Lset::all_cu()).count() > 0;
-        if pad.attribute == PadAttrib::Npth {
-            return match overrides.filter(|&value| value != 0) {
-                Some(value) => value.max(self.hole_clearance),
-                None => self.hole_clearance,
-            };
-        }
-        if let Some(value) = overrides.filter(|&value| value != 0) {
-            return value.max(self.min_clearance);
-        }
-        let mut clearance = if on_copper { self.net_class_clearance(pad.net) } else { 0 };
-        if let Some(value) = local {
-            clearance = clearance.max(value);
-        }
-        if on_copper {
-            clearance = clearance.max(self.min_clearance);
-        }
-        clearance
-    }
-
-    fn zone(&self, zone: &Zone) -> i32 {
-        self.net_class_clearance(zone.net).max(zone.clearance).max(self.min_clearance)
-    }
+    (default_class_clearance, class_clearances)
 }

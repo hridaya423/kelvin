@@ -342,6 +342,9 @@ fn jobset_text(set: &str, has_schematic: bool) -> String {
         jobs.push(jobset_job(JOBSET_ID_ERC, "sch_erc", "", json!({ "output_filename": "erc.rpt" })));
     }
     jobs.push(jobset_job(JOBSET_ID_COPY, "special_copyfiles", "", json!({ "source": "${PROJECTNAME}.kicad_pro", "dest": "copied", "overwrite": true, "zero_copies_error": false })));
+    if set == "every-job" {
+        jobs = every_job(has_schematic);
+    }
     if set.contains("fail") {
         jobs = vec![
             jobs.remove(0),
@@ -357,8 +360,37 @@ fn jobset_text(set: &str, has_schematic: bool) -> String {
     serde_json::to_string_pretty(&file).expect("a jobset serialises")
 }
 
+/// One job of each registered type that Kelvin runs, except `pcb_export_3d` (the 3D models of this machine's KiCad are
+/// incomplete) and `pcb_render`.
+fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let layers = json!(["F.Cu", "B.Cu", "Edge.Cuts"]);
+    let mut settings = vec![
+        ("pcb_drc", json!({ "output_filename": "drc/${PROJECTNAME}.rpt" })),
+        ("pcb_export_gerbers", json!({ "output_filename": "gerbers/", "layers": layers })),
+        ("pcb_export_svg", json!({ "output_filename": "svg/", "layers": layers, "gen_mode": "multi" })),
+        ("pcb_export_pdf", json!({ "output_filename": "pdf/${PROJECTNAME}.pdf", "layers": layers })),
+        ("pcb_export_dxf", json!({ "output_filename": "dxf/", "layers": layers })),
+        ("pcb_export_ps", json!({ "output_filename": "ps/", "layers": layers })),
+        ("pcb_export_gencad", json!({ "output_filename": "cad/${PROJECTNAME}.cad" })),
+        ("pcb_export_ipcd356", json!({ "output_filename": "net/${PROJECTNAME}.d356" })),
+        ("pcb_export_ipc2581", json!({ "output_filename": "ipc/${PROJECTNAME}.xml" })),
+        ("pcb_export_odb", json!({ "output_filename": "odb/${PROJECTNAME}-odb.zip" })),
+    ];
+    if has_schematic {
+        settings.extend([
+            ("sch_export_plot_svg", json!({ "output_dir": "sch-svg/", "format": "svg" })),
+            ("sch_export_plot_pdf", json!({ "output_filename": "sch-pdf/${PROJECTNAME}.pdf", "format": "pdf" })),
+            ("sch_export_plot_ps", json!({ "output_dir": "sch-ps/", "format": "post" })),
+            ("sch_export_plot_dxf", json!({ "output_dir": "sch-dxf/", "format": "dxf" })),
+        ]);
+    }
+    settings.into_iter().enumerate().map(|(index, (kind, value))| jobset_job(&format!("c0000000-0000-4000-8000-{index:012}"), kind, "", value)).collect()
+}
+
 const JOBSET_SETS: &[(&str, &[&str])] = &[
     ("all-destinations", &[]),
+    ("every-job", &[]),
     ("archive-by-id", &["--output", JOBSET_ID_ARCHIVE]),
     ("fail-keeps-going", &[]),
     ("fail-stops", &["--stop-on-error"]),

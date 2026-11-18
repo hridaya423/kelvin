@@ -39,16 +39,26 @@ pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
 /// `LoadVRML( aFileName, true, true )` of a VRML 2 file: the model's scene graph with its top transform at
 /// `transforms[0]`, or `None` when KiCad's plugin gives no scene.
 pub fn load_vrml(path: &Path) -> Option<Scene> {
+    load(path, true, true)
+}
+
+/// `LoadVRML`. A `.wrz` file is read from its expanded copy in the temporary directory, so the relative names of its
+/// `Inline` nodes start there (`WRLPROC::GetParentDir`).
+fn load(path: &Path, use_inline: bool, apply_unit_conversion: bool) -> Option<Scene> {
     let bytes = std::fs::read(path).ok()?;
     let is_wrz = path.to_string_lossy().to_uppercase().ends_with("WRZ");
-    let bytes = if is_wrz { gunzip(&bytes)? } else { bytes };
+    let (bytes, dir) = if is_wrz {
+        (gunzip(&bytes)?, std::env::temp_dir())
+    } else {
+        (bytes, path.parent().unwrap_or(Path::new("")).to_path_buf())
+    };
     let mut proc = WrlProc::new(&bytes);
     if proc.version() != WrlVersion::V2 {
         return None;
     }
-    let mut wrl = v2::Wrl2::new(true, true);
+    let mut wrl = v2::Wrl2::new(use_inline, apply_unit_conversion);
     if !wrl.read(&mut proc) {
         return None;
     }
-    translate::translate(&wrl)
+    translate::translate(&wrl, &dir)
 }

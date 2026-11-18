@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 the TranslateToSG methods of plugins/3d/vrml/v2 (vrml2_base.cpp, vrml2_transform.cpp,
-// vrml2_switch.cpp, vrml2_shape.cpp, vrml2_appearance.cpp, vrml2_material.cpp, vrml2_faceset.cpp, vrml2_box.cpp)
-// and of the scene graph links that they make (3d-viewer/3d_cache/sg: SCENEGRAPH::addNode, SGSHAPE::addNode).
+// vrml2_switch.cpp, vrml2_shape.cpp, vrml2_appearance.cpp, vrml2_material.cpp, vrml2_faceset.cpp, vrml2_box.cpp,
+// vrml2_inline.cpp), WRL2BASE::GetInlineData, and the scene graph links that they make (3d-viewer/3d_cache/sg:
+// SCENEGRAPH::addNode, SGSHAPE::addNode).
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use super::facet::{Facet, calc_shape};
 use super::v2::{Data, FaceSetNode, NodeType, Wrl2};
@@ -18,9 +20,11 @@ enum SgNode {
 
 struct Translator<'a> {
     wrl: &'a Wrl2,
+    dir: &'a Path,
     scene: Scene,
     parent: HashMap<SgNode, usize>,
     sg_node: Vec<Option<SgNode>>,
+    inline_models: HashMap<String, Option<usize>>,
 }
 
 fn color_in_range(c: [f32; 3]) -> bool {
@@ -145,8 +149,37 @@ impl Translator<'_> {
             NodeType::Material => self.translate_material(node, parent),
             NodeType::IndexedFaceSet => self.translate_face_set(node, parent),
             NodeType::Box => self.translate_box(node, parent),
+            NodeType::Inline => self.translate_inline(node, parent),
             _ => None,
         }
+    }
+
+    /// `WRL2INLINE::TranslateToSG`: the scene graph of the first url, a child at its first use and a reference after.
+    fn translate_inline(&mut self, node: usize, parent: usize) -> Option<SgNode> {
+        let Data::Inline(url) = &self.wrl.nodes[node].data else { unreachable!("an inline node") };
+        let top = SgNode::Transform(self.inline_data(url.first()?)?);
+        let is_child = !self.parent.contains_key(&top);
+        self.add_node(parent, top, is_child).then_some(top)
+    }
+
+    /// `WRL2BASE::GetInlineData`: each url is loaded once, without its own `Inline` nodes and with the unit conversion
+    /// of this file. Environment variables in the url are not expanded.
+    fn inline_data(&mut self, name: &str) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(&top) = self.inline_models.get(name) {
+            return top;
+        }
+        let file = match name.strip_prefix("file://") {
+            Some("") => return None,
+            Some(rest) => rest,
+            None => name,
+        };
+        let path = if Path::new(file).is_relative() { self.dir.join(file) } else { Path::new(file).to_path_buf() };
+        let top = super::load(&path, false, self.wrl.apply_unit_conversion).map(|scene| self.scene.graft(scene));
+        self.inline_models.insert(name.to_owned(), top);
+        top
     }
 
     fn translate_transform(&mut self, node: usize, parent: usize) -> Option<SgNode> {
@@ -363,13 +396,20 @@ impl Translator<'_> {
 }
 
 /// `WRL2BASE::TranslateToSG( nullptr )`: the model's scene graph with its top transform at `transforms[0]`, or `None`
-/// when no node gives geometry.
-pub fn translate(wrl: &Wrl2) -> Option<Scene> {
+/// when no node gives geometry. `dir` is the directory of the file, where relative `Inline` urls start.
+pub fn translate(wrl: &Wrl2, dir: &Path) -> Option<Scene> {
     let base = &wrl.nodes[0];
     if base.children.is_empty() {
         return None;
     }
-    let mut t = Translator { wrl, scene: Scene::default(), parent: HashMap::new(), sg_node: vec![None; wrl.nodes.len()] };
+    let mut t = Translator {
+        wrl,
+        dir,
+        scene: Scene::default(),
+        parent: HashMap::new(),
+        sg_node: vec![None; wrl.nodes.len()],
+        inline_models: HashMap::new(),
+    };
     let top = t.new_transform(None);
     let mut test = false;
     for &child in &base.children {

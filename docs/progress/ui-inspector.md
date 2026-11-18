@@ -48,7 +48,7 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 | Available rows (`IsAvailableFor`, `AvailableWhen`) | done in slice 1: `properties::get` answers `NotAvailable` |
 | Read-only rows (`IsWriteableFor`, read-only for the whole selection when one item refuses) | done in slice 1 |
 | Order: groups of the first type, then the new groups of the other types; rows by display order | done in slice 1 |
-| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a hierarchical and a directive label share "Shape" with other lists) |
+| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a hierarchical and a directive label share "Shape" with other lists). Each item's row is the one available for it (`properties::find_for`), as `get` reads it |
 | Field rows: footprint, symbol and sheet fields in "Fields" | done read-only (lane `shell`, `props::field_rows`): one row per field name that the class has no property for, a footprint's "Value" first, then name order; a field that one item lacks makes the row mixed. Test `footprint_fields_show_as_rows_after_the_reference`. Editing waits for the engine (see "For properties-2 and engine-core") |
 | Via stack rows (tenting, covering, plugging, capping, filling, backdrill, post-machining) | shown from the registrations; see `strip-last-row.png` |
 | Pad and pad stack rows | blocked: the engine cannot address a pad |
@@ -71,6 +71,7 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 - A length past the `int` range wraps, as KiCad's `long` (32 bits on Windows) and its `int` setter wrap it: "5000 mm" for a track width writes 705.032704 mm. KiCad gives the track width no validator, so it does the same.
 - `PCB_VIA` masks "Width", "Start X" and the other track rows, so a track and a via share only "Locked" and "Net".
 - KiCad takes the group and row order of a mixed selection from the first type of a `std::set<TYPE_ID>`, that is the smallest `typeid::hash_code`, which differs between compilers. Kelvin takes the type of the first selected item.
+- A directive label has two "Shape" properties: its own (`FLAG_SHAPE`) and the label base's (`LABEL_SHAPE`, not available for it). KiCad's `GetProperty` returns the first of `m_allProperties`, which `rebuild` sorts by pointer, so the result depends on heap order. Kelvin takes the one available for the item, as `properties::find_for` does. A hierarchical and a directive label together hide the row either way.
 - KiCad registers a field property once per name for the whole session, so its row order depends on the selections before. Kelvin orders the field rows of each selection by name, after a footprint's "Value". The rows show a field's base text; the current variant's text waits for a current variant in the app.
 - After Tab, the old and the new field show together for under 0.2 s. This is Rune's element cross-fade, not a second draft.
 
@@ -89,6 +90,7 @@ All in `D:/kelvin/snaps/ui-inspector/`, on `video`, 1440×900 points. `snap.sh` 
 | --- | --- |
 | `video-inspect-<kind>-1x.png` | The panel idle, for track, via, footprint, zone, dimension, text, symbol, label, sheet, and mixed (two tracks of different widths) |
 | `video-inspect-<kind>-edit-1x.png` | The same in edit: track and mixed "Width" field, via "Net" list, footprint "Keywords" (read-only, the reason as help), zone "Fill Mode" list, dimension "Units" list, text "Text" field, symbol "Value" field, label "Color" picker, sheet "Background Color" picker |
+| `video-fields-inspect-footprint.png`, `video-fields-inspect-symbol.png`, `video-fields-inspect-sheet.png` | The "Fields" rows (lane `shell`): footprint C1 Reference, Value, Datasheet, Description, KiLib_Generator; symbol P8 adds Datasheet, Description, Footprint after its own field properties; sheet muxdata Sheetfile and Sheetname (KiCad shows both these and the class's "Sheet Name", which differ in name) |
 | `video-inspect-error-1x.png` | Zone "Clearance" refused at -1: red border, "Clearance: Value must be greater than or equal to 0 mm" under the row |
 | `strip-edit-width.png` | Track width: the field, "0.2 + 0.1", Enter, the canvas and history update, Ctrl+Z restores with "Undone Edit Properties" |
 | `strip-refused.png` | Zone clearance -1: the message wraps in the panel and scrolls into view; Escape restores 0.4 mm and the focus ring returns to the row |

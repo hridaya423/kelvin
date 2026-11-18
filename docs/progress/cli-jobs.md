@@ -47,3 +47,14 @@ Results are in the section "Numbers" of this file.
 - Rule areas that mark symbols DNP or excluded from the BOM: the engine keeps no flags of a rule area, so the BOM ignores them.
 - `xtask/src/sch.rs` still holds its own copy of the schematic upgrade logic (`upgrade_written`); `jobs::upgrade::upgraded_schematic` is the same logic.
 - Rows of `docs/parity/14-unassigned.md`: none names `cli-jobs` as the nearest stream. The `kicad-cli jobset run` row names `cli-mcp`; slice 3 covers it.
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`699283c`). `cli/mod.rs`: `run_job` runs the plot jobs of board-plot
+(`pcb::plot::jobs::run`) after the export jobs.
+
+Decision: `Args::boolean` takes `true` and `false` again, as `docs/progress/cli-surface.md` ("Deviations from
+kicad-cli") records. This branch had made every value of a boolean option print KiCad's `std::bad_any_cast` crash.
+That broke the JSON route (`sch export bom` with `sort_asc: false`) and the test
+`a_boolean_option_takes_true_and_false_from_json`. No case of `cli-jobs-compare` passes a value to `--sort-asc`, so the
+gate does not depend on the crash text.

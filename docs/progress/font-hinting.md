@@ -66,3 +66,12 @@ Before the stream (pcb-io-2 baseline): the five boards differed only inside outl
 | `13-core.md`: Font lookup and fontconfig | partial: alias rules of KiCad's fontconfig configuration ported; embedded fonts open |
 
 No row of `14-unassigned.md` names this stream.
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`8f065a8`) after plot-2, which had its own skrifa hinting in `font/outline.rs`.
+The merge keeps this branch's `outline.rs` (fake bold and italic on the raw FreeType points, the `Scales` of
+`char_size` and `pixels`) and adds plot-2's accessors for the PDF outline fonts: `face`, `face_is_bold`,
+`face_is_italic`, `is_bold`, `is_italic`, `is_fake_italic`, `get_embedding_permission` and `EmbeddingPermission`. The
+duplicate `skrifa` line of `crates/engine/Cargo.toml` is gone (the workspace dependency stays). `render-cache-compare`
+runs on the lane head in round 1.

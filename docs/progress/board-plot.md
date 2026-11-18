@@ -147,3 +147,20 @@ boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):
   one stays. PDF writes one segment per chain segment, so that point shows (CM5_MINIMA_3 and interf_u silk).
 - Outline-font hinting: not added. plot-2 owns the question (its progress file is not readable from this machine; the brief of
   plot-2 item 5). The residual here is the same 1 µm class that `docs/progress/font.md` describes.
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`643b3ea`) after plot-2. Changes to this scope's code in the merge:
+
+- `pcb/footprint_bbox.rs` is the one port of `FOOTPRINT::GetBoundingBox` and `BOARD::ComputeBoundingBox` in the lane.
+  It takes shape, track and via boxes from `shape_geom.rs` and `track_geom.rs` (`board_bbox::shape_bbox` and
+  `board_track_bbox` are gone). Its `todo!` arms are ported: a barcode (`Barcode::bounding_box`), a target, and
+  `PCB_REFERENCE_IMAGE::GetBoundingBox` (PNG size and PPI, `REFERENCE_IMAGE::updatePixelSizeInIU`: 25 400 000 nm per
+  inch over the PPI, times the scale). fab-export's exporters and the inferred board outline call it too.
+- `plot/gerber_placefile.rs` and `plot/layers.rs` take the courtyard from `pcb/footprint_courtyard.rs` (fab-export's
+  port, which also sets the outline width).
+- `plot/brditems_textbox.rs` takes the shape box from `EdaShape::bounding_box`.
+- The CLI runs `pcb::plot::jobs::run` inside cli-jobs' `run_job`.
+
+Duplicates with fab-export that remain for round 1: dimension shapes, text-box corners and draw position, table
+borders, pad margins, `text_to_poly_set`. The gates of this scope run on the lane head in round 1.

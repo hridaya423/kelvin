@@ -225,3 +225,25 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
   The corpus files were rewritten on 2026-11-16 at 23:13, after the baseline numbers were taken.
 
 ## Gate log
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`73dcfed`) after plot-2 and board-plot. Duplicates removed in the merge:
+
+- `pcb/board_bbox.rs` keeps `zone_bbox` and `board_edges_bbox`. `footprint_bbox` and `text_bbox` of this branch are
+  gone; the IPC-2581 and ODB++ exporters call board-plot's `footprint_bbox::footprint_bbox( board,
+  &BoardVisibility::default(), footprint, true )` and `pcb_text_bbox`. That port has no unported item kinds, so the
+  callers lost their `unwrap_or` fallbacks.
+- `board_physical_bbox` is gone. The inferred outline of `BuildBoardPolygonOutlines` calls
+  `footprint_bbox::compute_bounding_box( board, &BoardVisibility::default(), false, true )`, as KiCad calls
+  `ComputeBoundingBox( false, true )`. So a board with footprints and no outline gets an inferred outline now.
+- `export/board_statistics_report.rs::courtyard` is gone; `pcb/footprint_courtyard.rs` has `courtyard` and
+  `courtyard_cache` (the `MALFORMED_*_COURTYARD` flag), which the board plot uses.
+- The second `text_to_poly_set` in `text_polygons.rs` is gone; IPC-2581 and ODB++ pass `text.knockout` to the one
+  that stays.
+- `item_polygons.rs` stays: board-plot and barcode call it.
+
+Duplicates that remain between this scope and board-plot (round 1 of the lane): `dimension_geom.rs` and
+`plot/dimension_shapes.rs`, `textbox_geom.rs` and `plot/brditems_textbox.rs`, `table_geom.rs` and
+`plot/brditems_table.rs`, `pad_margins.rs` and the margins in `plot/layers.rs` and `export/vrml/layer_contours.rs`.
+The gates of this scope run on the lane head in round 1.

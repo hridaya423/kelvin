@@ -515,3 +515,10 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   `font::outline::EmbeddingPermission`; `OutlineFont::{face, is_bold, is_italic, is_fake_italic, face_is_bold,
   face_is_italic, get_embedding_permission}`; `plot::fmt::shortest`.
 - `sch::plot::nets::plot_connectivity` (the connection graph in the plot context).
+
+### Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`add5a56`). Its last commit was the WIP of the stop of 2026-11-17: this file
+only (the measurements of the `RESOLVER` tree order above). Kept as written. `sch/netlist/mod.rs`: `dev`'s
+`with_loaded` calls this branch's `new_design`. `font/outline.rs` takes font-hinting's hinting; plot-2's PDF accessors
+stay (`docs/progress/font-hinting.md`). The gates of this scope run on the lane head in round 1.

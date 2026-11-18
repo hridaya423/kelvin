@@ -70,3 +70,28 @@ The Rust tables are generated mechanically from the named C headers by a one-off
 - Plot polygons (`BRDITEMS_PLOTTER::PlotBarCode`): `Barcode::plot_polygons( board, footprint ) -> ShapePolySet`. The plotter draws them as a filled polygon of width 0 on `barcode.layer`. The board-plot stream calls it; the stream did not edit `crates/engine/src/pcb/plot/`.
 - Statistics: `board_statistics_report.rs` adds a `Drawing::Barcode` arm in the copper area collection (`TransformShapeToPolySet` of every child on F.Cu or B.Cu).
 - Painter: `PCB_PAINTER::draw( const PCB_BARCODE* )` in `crates/render/src/pcb/paint/barcode.rs`.
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`8b99d5f`). The last commit was the WIP of the stop of 2026-11-17. It held:
+
+- `core/pcb_barcode.rs`: the commands `board.add_barcode` (`DRAWING_TOOL::DrawBarcode` with the dialog's OK) and
+  `board.edit_barcode` (`DIALOG_BARCODE_PROPERTIES::TransferDataFromWindow`), with three tests in
+  `core/pcb_barcode_tests.rs`. Checked against `drawing_tool.cpp`: the new barcode takes the active layer, the cursor
+  position and `bds.GetTextSize( layer ).y`; the rest are the `PCB_BARCODE` constructor defaults (40 mm, QR code, level L).
+  Kept.
+- `Barcode::normalize_size` (the size rule of `SetRect`, moved out of the parser so the dialog uses it too). Kept.
+- `GetBoundingBox` and `HitTest` of a barcode in `pcb/item_bbox.rs` and `pcb/item_hit.rs`, the barcode snap anchors in
+  `core/pcb_snap.rs` (centre and the corners of the symbol box), and the descriptions of `board.select_box` and
+  `board.snap` without "barcodes" in their untested lists. Kept.
+- `core/args.rs`: `Args::opt_number`. Kept.
+- `xtask/src/pcb_edit.rs`: the reason line of `pcbnew.InteractiveDrawing.barcode` is gone, because the action is ported.
+  Kept.
+- A rename of `simplified_text_shape` to `text_inside_poly_set`. Dropped: `dev-next` named it `simplified_text_shape`.
+
+Fixed after the merge: the test `box_selection_hits_a_barcode_by_its_symbol` opened a board with an empty text, which
+`item.add` refuses. The test helper `pcb_tests::board` now skips the add for an empty text. The three barcode command
+tests pass on the lane base.
+
+The barcode bounding box now also feeds `BOARD::ComputeBoundingBox` and `FOOTPRINT::GetBoundingBox`
+(`pcb/footprint_bbox.rs`): board-plot had `todo!` there, so `api_kitchen_sink` no longer panics in the board plot.

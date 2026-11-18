@@ -9,7 +9,8 @@ use std::time::Instant;
 use std::{env, fs};
 
 use kelvin_api::board::*;
-use kelvin_api::enums::{kicad_t_to_proto, KicadT};
+use kelvin_api::enums::{kicad_t_to_proto, layer_to_proto, KicadT};
+use kelvin_api::kiapi::board::commands as bc;
 use kelvin_api::kiapi::board::types as bt;
 use kelvin_api::kiapi::common::commands as cmd;
 use kelvin_api::kiapi::common::types as ct;
@@ -17,13 +18,17 @@ use kelvin_api::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponse, ApiRe
 use kelvin_api::nng::{RequestClient, RequestServer};
 use kelvin_api::pcb::{drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
-use kelvin_api::utils::{pack_any, unpack_any};
+use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
 use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
+use kelvin_engine::pcb::net_settings::NetSettings;
+use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::zone::Zone;
 use prost::Message;
@@ -370,13 +375,16 @@ const SCRIPT_TYPES: [KicadT; 15] = [
 ];
 
 /// The served board as the server loaded it. A pad without a uuid in its file gets a new one at each load, so the
-/// expected responses are made from the server's own load.
+/// expected responses are made from the server's own load, with the items of each net code that `GetNetItems` gives
+/// there and the project's net settings.
 struct Snapshot {
     path: PathBuf,
     board: Board,
     project_name: String,
     dir: PathBuf,
     render: String,
+    net_items: Vec<Vec<ConnectedRef>>,
+    net_settings: NetSettings,
 }
 
 impl Snapshot {
@@ -387,7 +395,11 @@ impl Snapshot {
             None => path.file_stem().expect("a board file").to_string_lossy().into_owned(),
         };
         let render = engine.design().render(DocId::Board);
-        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), render }
+        let connectivity = engine.design().connectivity().expect("a loaded board has connectivity data");
+        let types = [PCB_PAD_T, PCB_VIA_T, PCB_TRACE_T, PCB_ARC_T, PCB_SHAPE_T, PCB_ZONE_T];
+        let net_items = (0..board.nets.len() as i32).map(|code| connectivity.net_items(code, &types)).collect();
+        let net_settings = NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
+        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), render, net_items, net_settings }
     }
 }
 
@@ -451,6 +463,7 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapsho
         ok(token, &items_response(by_id.into_iter().map(|item| item.pack(&ctx)).collect()))
     };
     send("GetItemsById", request("", &by_id_request), expected);
+    run_board_queries(&mut send, snapshot, &ctx, &document, token);
 
     send("unparseable request", vec![0xff, 0xff, 0xff], error(token, ApiStatusCode::AsBadRequest, "request could not be parsed"));
     send(
@@ -475,6 +488,147 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapsho
     );
     let no_types = cmd::GetItems { header, types: Vec::new() };
     send("GetItems without types", request("", &no_types), error(token, ApiStatusCode::AsBadRequest, "none of the requested types are valid for a Board object"));
+}
+
+/// The nets in the order of `NETINFO_LIST`, a map keyed by name: `wxString` compares UTF-16 code units, and the map
+/// keeps one net for each name.
+fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
+    let mut nets: Vec<(i32, &str)> = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.as_str())).collect();
+    nets.sort_by(|a, b| a.1.encode_utf16().cmp(b.1.encode_utf16()));
+    nets.dedup_by(|a, b| a.1 == b.1);
+    nets
+}
+
+fn net_message(&(code, name): &(i32, &str)) -> bt::Net {
+    bt::Net { code: Some(bt::NetCode { value: code }), name: name.to_string() }
+}
+
+fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
+    match item {
+        ConnectedRef::Pad { footprint, pad } => {
+            let footprint = &board.footprints[footprint as usize];
+            ItemRef::Pad(&footprint.pads[pad as usize], footprint)
+        }
+        ConnectedRef::Track(index) => ItemRef::Track(&board.tracks[index as usize]),
+        ConnectedRef::Zone(index) => ItemRef::Zone(&board.zones[index as usize], None),
+        ConnectedRef::Shape(index) => ItemRef::Drawing(&board.drawings[index as usize], None),
+    }
+}
+
+/// `BOARD::GetLayerID`: the first layer whose name or user name matches, then the standard names.
+fn layer_id(board: &Board, name: &str) -> PcbLayerId {
+    match board.layers.iter().position(|layer| layer.name == name || layer.user_name == name) {
+        Some(index) => PcbLayerId(index as i32),
+        None => (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).find(|layer| layer.standard_name() == name).unwrap_or(UNDEFINED_LAYER),
+    }
+}
+
+/// The board queries of `API_HANDLER_PCB`: nets, net items, net classes, layers, origins, the title block and the
+/// variants, then a request for another document.
+fn run_board_queries(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), snapshot: &Snapshot, ctx: &BoardCtx, document: &ct::DocumentSpecifier, token: &str) {
+    let board = &snapshot.board;
+    let header = Some(ct::ItemHeader { document: Some(document.clone()), container: None, field_mask: None });
+    let by_name = nets_by_name(board);
+    let get_nets = |netclass_filter: Vec<String>| request("", &bc::GetNets { board: Some(document.clone()), netclass_filter });
+    send("GetNets", get_nets(Vec::new()), ok(token, &bc::NetsResponse { nets: by_name.iter().map(net_message).collect() }));
+
+    let settings = &snapshot.net_settings;
+    let effective: Vec<NetClass> = by_name.iter().map(|(_, name)| settings.effective_net_class(name)).collect();
+    let mut classes: Vec<String> = std::iter::once(settings.default_net_class.name()).chain(settings.net_classes.keys().cloned()).collect();
+    classes.push("no such class".to_string());
+    let in_classes = |classes: &[String]| -> Vec<(i32, &str)> {
+        by_name.iter().zip(&effective).filter(|(_, nc)| classes.iter().any(|class| nc.contains_netclass_with_name(class))).map(|(net, _)| *net).collect()
+    };
+    for class in &classes {
+        let nets = in_classes(std::slice::from_ref(class)).iter().map(net_message).collect();
+        send(&format!("GetNets of net class {class}"), get_nets(vec![class.clone()]), ok(token, &bc::NetsResponse { nets }));
+    }
+    let nets = in_classes(&classes).iter().map(net_message).collect();
+    send("GetNets of every net class", get_nets(classes.clone()), ok(token, &bc::NetsResponse { nets }));
+
+    let items = |nets: &[(i32, &str)], pads_only: bool| {
+        let items = nets
+            .iter()
+            .flat_map(|(code, _)| &snapshot.net_items[*code as usize])
+            .filter(|item| !pads_only || matches!(item, ConnectedRef::Pad { .. }))
+            .map(|item| connected_item(board, *item).pack(ctx))
+            .collect();
+        items_response(items)
+    };
+    let mut by_code = by_name.clone();
+    by_code.sort();
+    let mut requested: Vec<bt::Net> = by_code.iter().map(net_message).collect();
+    requested.push(net_message(&(-1, "no such net")));
+    let by_net = |types: Vec<i32>| request("", &bc::GetItemsByNet { header: header.clone(), types, nets: requested.clone() });
+    let pad = kicad_t_to_proto(KicadT::PcbPad) as i32;
+    send("GetItemsByNet", by_net(Vec::new()), ok(token, &items(&by_code, false)));
+    send("GetItemsByNet of pads", by_net(vec![pad]), ok(token, &items(&by_code, true)));
+    send("GetItemsByNet of footprints", by_net(vec![kicad_t_to_proto(KicadT::PcbFootprint) as i32]), ok(token, &items_response(Vec::new())));
+    let no_type = error(token, ApiStatusCode::AsBadRequest, "none of the requested types are valid for a Board object");
+    send("GetItemsByNet of an unknown type", by_net(vec![ct::KiCadObjectType::KotUnknown as i32]), no_type);
+
+    let by_class = |types: Vec<i32>, net_classes: Vec<String>| request("", &bc::GetItemsByNetClass { header: header.clone(), types, net_classes });
+    send("GetItemsByNetClass", by_class(Vec::new(), Vec::new()), ok(token, &items(&by_name, false)));
+    send("GetItemsByNetClass of pads", by_class(vec![pad], Vec::new()), ok(token, &items(&by_name, true)));
+    for class in &classes {
+        let expected = items(&in_classes(std::slice::from_ref(class)), false);
+        send(&format!("GetItemsByNetClass {class}"), by_class(Vec::new(), vec![class.clone()]), ok(token, &expected));
+    }
+
+    let mut enabled = board.enabled_layers;
+    enabled.reset(RESCUE);
+    let enabled = enabled.or(Lset::all_cu_mask(board.copper_layer_count));
+    let layers = bc::BoardEnabledLayersResponse { copper_layer_count: board.copper_layer_count as u32, layers: pack_layer_set(enabled) };
+    send("GetBoardEnabledLayers", request("", &bc::GetBoardEnabledLayers { board: Some(document.clone()) }), ok(token, &layers));
+    for layer in enabled.seq() {
+        let name = board.layer_name(layer);
+        let layer_name = request("", &bc::GetBoardLayerName { board: Some(document.clone()), layer: layer_to_proto(layer) });
+        send("GetBoardLayerName", layer_name, ok(token, &bc::BoardLayerNameResponse { name: name.clone() }));
+        for name in [name, board.layers[layer.0 as usize].name.clone()] {
+            let expected = bc::BoardLayerResponse { layer: layer_to_proto(layer_id(board, &name)) };
+            send("GetBoardLayerByName", request("", &bc::GetBoardLayerByName { board: Some(document.clone()), name }), ok(token, &expected));
+        }
+    }
+    let missing = request("", &bc::GetBoardLayerByName { board: Some(document.clone()), name: "no such layer".to_string() });
+    send("GetBoardLayerByName of a missing layer", missing, ok(token, &bc::BoardLayerResponse { layer: layer_to_proto(UNDEFINED_LAYER) }));
+
+    let origin = |kind: bc::BoardOriginType| request("", &bc::GetBoardOrigin { board: Some(document.clone()), r#type: kind as i32 });
+    send("GetBoardOrigin grid", origin(bc::BoardOriginType::BotGrid), ok(token, &pack_vector2(board.design.grid_origin).unwrap_or_default()));
+    send("GetBoardOrigin drill", origin(bc::BoardOriginType::BotDrill), ok(token, &pack_vector2(board.design.aux_origin).unwrap_or_default()));
+    send("GetBoardOrigin unknown", origin(bc::BoardOriginType::BotUnknown), error(token, ApiStatusCode::AsBadRequest, "Unexpected origin type"));
+
+    let block = &board.title_block;
+    let [comment1, comment2, comment3, comment4, comment5, comment6, comment7, comment8, comment9] = block.comments.clone();
+    let title_block = ct::TitleBlockInfo {
+        title: block.title.clone(),
+        date: block.date.clone(),
+        revision: block.revision.clone(),
+        company: block.company.clone(),
+        comment1,
+        comment2,
+        comment3,
+        comment4,
+        comment5,
+        comment6,
+        comment7,
+        comment8,
+        comment9,
+    };
+    send("GetTitleBlockInfo", request("", &cmd::GetTitleBlockInfo { document: Some(document.clone()) }), ok(token, &title_block));
+    let variants = board.variants.iter().map(|variant| ct::DesignVariant { name: variant.name.clone(), description: variant.description.clone() }).collect();
+    let expected = cmd::VariantsResponse { document: Some(document.clone()), variants };
+    send("GetVariants", request("", &cmd::GetVariants { document: Some(document.clone()) }), ok(token, &expected));
+    let current = request("", &cmd::GetCurrentVariant { document: Some(document.clone()) });
+    send("GetCurrentVariant", current, ok(token, &cmd::CurrentVariantResponse { name: None }));
+
+    let Some(ct::document_specifier::Identifier::BoardFilename(file_name)) = &document.identifier else { unreachable!("a board document") };
+    let other_name = format!("other-{file_name}");
+    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename(other_name.clone())), ..document.clone() };
+    let not_open = error(token, ApiStatusCode::AsBadRequest, &format!("the requested document {other_name} is not open"));
+    send("GetNets of another document", request("", &bc::GetNets { board: Some(other.clone()), netclass_filter: Vec::new() }), not_open);
+    let in_other = Some(ct::ItemHeader { document: Some(other), container: None, field_mask: None });
+    let unhandled = error(token, ApiStatusCode::AsUnhandled, "no handler available for request of type kiapi.board.commands.GetItemsByNetClass");
+    send("GetItemsByNetClass of another document", request("", &bc::GetItemsByNetClass { header: in_other, types: Vec::new(), net_classes: Vec::new() }), unhandled);
 }
 
 fn item_ok() -> Option<cmd::ItemStatus> {

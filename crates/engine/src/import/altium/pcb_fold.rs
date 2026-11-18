@@ -113,14 +113,6 @@ fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32
     }
 }
 
-/// `EDA_SHAPE::SetPolyShape`: an outline with holes is fractured.
-fn set_poly_shape(mut poly: ShapePolySet) -> crate::pcb::shape::PolySet {
-    if (0..poly.outline_count()).any(|index| poly.hole_count(index) > 0) {
-        poly.fracture(true);
-    }
-    file_poly_set(&poly)
-}
-
 /// The `toPadFrame` lambda: a custom outline is placed at `ShapePos`.
 fn to_pad_frame(shape: &mut Shape, pad: &Pad, layer: PcbLayerId, max_error: i32) {
     shape.base.move_by(V2::default() - pad.shape_pos(layer));

@@ -412,7 +412,7 @@ pub fn parse_property_tokens(raw: &[u8], mut insert: impl FnMut(String, String))
         let value_bytes = &raw[equal + 1..stop.min(raw.len())];
         let mut value = if key.starts_with("%UTF8%") { utf8_cstr(value_bytes) } else { latin1_cstr(value_bytes) };
         if key != "PATTERN" && key != "SOURCEFOOTPRINTLIBRARY" {
-            value = value.replace('\u{ff}', " ");
+            value = value.replace('\u{ff}', "\u{a0}");
         }
         insert(key, value);
     }

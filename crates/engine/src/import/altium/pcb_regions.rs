@@ -18,7 +18,9 @@ use crate::pcb::zone::{HatchStyle, TeardropType, Zone, ZoneConnection, ZoneFill,
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::*;
 use super::parser_pcb_records::ARegion6;
-use super::pcb::{file_chain, file_poly_set, is_altium_layer_a_plane, shape_line_chain_from_altium_vertices, AltiumPcb, CopperFallback};
+use super::pcb::{
+    file_chain, file_poly_set, is_altium_layer_a_plane, set_poly_shape, shape_line_chain_from_altium_vertices, AltiumPcb, CopperFallback,
+};
 use super::pcb_primitives::add_primitive_poly;
 use super::AltiumError;
 
@@ -37,7 +39,7 @@ fn region_kind_number(kind: AltiumRegionKind) -> i32 {
 
 fn poly_shape(set: &ShapePolySet, filled: bool, stroke: Stroke) -> Shape {
     let mut shape = Shape::new(ShapeType::Poly);
-    shape.base.poly = file_poly_set(set);
+    shape.base.poly = set_poly_shape(set.clone());
     shape.base.fill = if filled { FillType::FilledShape } else { FillType::NoFill };
     shape.base.stroke = stroke;
     shape

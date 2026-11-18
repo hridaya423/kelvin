@@ -248,6 +248,13 @@ pub fn file_poly_set(set: &ShapePolySet) -> PolySet {
     set.cpolygons().iter().map(|polygon| polygon.iter().map(file_chain).collect()).collect()
 }
 
+/// `EDA_SHAPE::SetPolyShape`: an outline with holes is fractured.
+pub fn set_poly_shape(mut poly: ShapePolySet) -> PolySet {
+    if (0..poly.outline_count()).any(|index| poly.hole_count(index) > 0) {
+        poly.fracture(true);
+    }
+    file_poly_set(&poly)
+}
 
 /// `ALTIUM_PCB`.
 pub struct AltiumPcb<'a> {

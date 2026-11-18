@@ -17,6 +17,8 @@ pub mod pcb_texts;
 pub mod project_variants;
 pub mod props_utils;
 pub mod rule_transformer;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 

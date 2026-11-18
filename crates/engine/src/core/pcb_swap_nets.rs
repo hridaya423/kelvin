@@ -56,7 +56,7 @@ pub(super) const SWAP_GATE_NETS: CommandDef = CommandDef {
 
 type PadAt = (usize, usize);
 
-fn board(commit: &Commit) -> Result<&Board, CommandError> {
+fn board<'c>(commit: &'c Commit<'_>) -> Result<&'c Board, CommandError> {
     match &commit.design().board {
         Some((_, board)) => Ok(board),
         None => Err(CommandError::Refused("the project has no board".to_string())),

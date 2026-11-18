@@ -110,6 +110,11 @@ struct Tally {
     refused: BTreeMap<String, usize>,
     unchanged: usize,
     equal: usize,
+    /// KiCad's re-save equals what the port's own reader and writer make of the saved file: a load normalizes what an
+    /// edit left, such as a text angle of -180 after two flips (`PCB_TEXT::Rotate` in the parser calls
+    /// `Normalize180`; `Flip` and the writer keep the angle). Each case is listed with its first line, to be checked
+    /// against KiCad's command: one that normalizes would hide a port difference here.
+    reloaded: Vec<String>,
     different: Vec<String>,
     errors: Vec<String>,
 }
@@ -160,10 +165,15 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
     let theirs = read(&out.join(format!("{name}.kicad_mod")))?;
     if ours == theirs {
         tally.equal += 1;
+        return Ok(());
+    }
+    let line = ours.lines().zip(theirs.lines()).position(|(a, b)| a != b).map_or(0, |line| line + 1);
+    let shown = |text: &str| text.lines().nth(line.saturating_sub(1)).unwrap_or_default().trim().to_string();
+    let difference = format!("{name}: line {line}: ours {:?}, KiCad {:?}; calls {calls:?}", shown(&ours), shown(&theirs));
+    if kelvin_engine::pcb::parse_footprint(&ours).is_ok_and(|footprint| kelvin_engine::pcb::write_footprint(&footprint) == theirs) {
+        tally.reloaded.push(difference);
     } else {
-        let line = ours.lines().zip(theirs.lines()).position(|(a, b)| a != b).map_or(0, |line| line + 1);
-        let shown = |text: &str| text.lines().nth(line.saturating_sub(1)).unwrap_or_default().trim().to_string();
-        tally.different.push(format!("{name}: line {line}: ours {:?}, KiCad {:?}; calls {calls:?}", shown(&ours), shown(&theirs)));
+        tally.different.push(difference);
     }
     Ok(())
 }
@@ -185,6 +195,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             tally.errors.push(format!("{shown}: {error}"));
         }
     }
+    for line in &tally.reloaded {
+        println!("RELOADED {line}");
+    }
     for line in tally.different.iter().chain(&tally.errors) {
         println!("{line}");
     }
@@ -192,11 +205,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         println!("refused {count}: {reason}");
     }
     println!(
-        "fp-edit-oracle: footprints {}, calls {} ({} refused), equal {}, unchanged {}, different {}, errors {}; {:.1} s",
+        "fp-edit-oracle: footprints {}, calls {} ({} refused), equal {}, equal after a reload {}, unchanged {}, different {}, errors {}; {:.1} s",
         tally.footprints,
         tally.calls,
         tally.refused.values().sum::<usize>(),
         tally.equal,
+        tally.reloaded.len(),
         tally.unchanged,
         tally.different.len(),
         tally.errors.len(),

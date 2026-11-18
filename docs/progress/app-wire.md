@@ -20,9 +20,9 @@ Slice 2 (the orchestrator's messages of 19:10 and 19:43): DRC in the checks pane
 | Hidden footprint fields | not a fault: see Decisions, "F.Fab text at fit" |
 | Toast over the violation detail | fixed by flex layout (`d8ce678`): see Decisions, "The right column". Checked by eye: `strip-s2-erc.png` (the last frame has the list, the U1 detail, and the toast below it, with a gap), `s2-feather-selection-1x.png` (the whole inspector above the checks panel) |
 | Inspector cuts its last row | `ui-inspector` owns it |
-| Attach end to end | `53082d6`: a headless run listens when `KELVIN_ATTACH_PORT` is set; the check is `D:/kelvin/app-wire/attach_live.py` (the app headless with a key script, `kelvin mcp --attach` on the port, `item_move` on R1 that the scripted mod+Enter accepts); the run is next |
-| Frame time | not started |
-| Open times | not started |
+| Attach end to end | `53082d6`: a headless run listens when `KELVIN_ATTACH_PORT` is set; the check is `D:/kelvin/app-wire/attach_live.py` (the app headless with a key script, `kelvin mcp --attach` on the port, `item_move` on R1 that the scripted mod+Enter accepts). Passed on a private copy of `pic_programmer` (`D:/kelvin/oracle/app-wire/attach/`): the agent saw R1 at (78740000, 43180000), proposed `item_move` dx 2540000, the call returned revision 1 with the symbol in `diff.modified` when the script accepted, and R1 was at (81280000, 43180000). `strip-attach-live.png` and `strip-attach-live-accept.png` (the frame at 12 s: the agent pill "Probe item move", the "Proposal accepted" toast "Move items, by Probe", the history entry, R1 moved off its wire ends). The proposal waited less than one strip interval (3 s), so no frame shows the ghost; `strip-proposal` shows it |
+| Frame time | see Measurements, "Frame time" |
+| Open times | profiled, not fixed in slice 2: see Measurements, "Where the board scene time goes"; slice 3 |
 
 ## Plan and state
 
@@ -70,6 +70,28 @@ Release build of `655697f` (after the `dev` merge), second run of each board, wh
 
 After the Windows restart at 16:27 the first opens read from a cold disk cache: `Engine::open` took 1,610 ms on `pic_programmer` and 12,088 ms on `royalblue54L_feather` (it reads KiCad's stock library folders through `KICAD_CLI`), against 21 to 24 ms and 51 ms on the next runs.
 
+### Timing on this machine
+
+The processor is an i9-13900K: logical processors 0 to 15 are the 8 performance cores, 16 to 31 the 16 efficiency cores. With about 40 agent streams running, an unpinned process often runs on the efficiency cores, and the same work takes 7 to 9 times as long. Evidence (2026-11-17 21:40, processor load 21 %): simplify and earcut over jetson's zone fills took 0.13 s and 1.3 to 1.6 s on runs that the scheduler placed well, or with affinity `0xFFFF`. They took 1.0 to 1.4 s and 7 to 11 s on other unpinned runs, with the same outline checksum. Every open time above includes this noise. Measure with the affinity set (`$p.ProcessorAffinity = [IntPtr]0xFFFF` in PowerShell) and report the minimum of several runs.
+
+### Where the board scene time goes
+
+`BoardScene::update_item` on every item of jetson (2,501,538 primitives), unpinned, from the scratch profiler `D:/kelvin/app-wire/profile/scene_profile.rs`. Copy it to `crates/render/examples/` to run it. Shares of 20.7 s:
+
+| Kind | Items | Share |
+| --- | --- | --- |
+| Zone | 125 | 58 % (96 ms each) |
+| Footprint field | 11,258 | 14 % |
+| Footprint text | 3,411 | 10 % |
+| Footprint shape | 330,081 | 7 % |
+| Track | 25,386 | 4 % |
+| Pad | 4,862 | 4 % |
+| Board text | 115 | 2 % |
+
+Temporary timing (removed) located the zone cost in `Scene::insert`. Painting a zone takes under 10 ms in total. Almost all of the insert time is the encode of `Shape::Polygon` (`encode.rs` `polygon`: `simplify`, then `earcut`). Allocation costs no more than 155 ms. Zone 103 has four layers of fill, each one outline of about 82,000 points, and it takes most of the time. `D:/kelvin/app-wire/profile/zone_profile.rs` runs the same stages on the 120 fill outlines (523,351 points, 495,386 triangles): earcut is 90 % of them.
+
+For slice 3 (`crates/render`, `pcb-scene` and `canvas` streams): KiCad triangulates each fill once (`SHAPE_POLY_SET::CacheTriangulation`, with `partitionPolyIntoRegularCellGrid` for large outlines). Connectivity and the painter both use that one result. Kelvin triangulates twice: the engine for connectivity, the render crate for the scene. Two options: pass the engine's triangulation to the scene, or triangulate the zones on worker threads in item order. Connectivity: zone triangulation in `ConnectivityData::build` (`connectivity` stream); see the earlier bullet.
+
 ### Tests
 
 `cargo test -p kelvin-engine -p kelvin-render -p kelvin-cli -j 4` on `655697f` (log `D:/kelvin/app-wire/test.log`): 740 passed, 0 failed, 0 ignored. `kelvin-engine` 722 (lib 701, `font_expand_text_vars` 12, `font_kicad_tests` 6, `font_oracle` 3 in 323 s), `kelvin-cli` 16 (lib 14, main 1, `tests/mcp.rs` 1), `kelvin-render` 2.
@@ -93,7 +115,7 @@ The shared state is `shell::State` (`shell/mod.rs`). Every view reads it; every 
 | --- | --- | --- |
 | Inspector | `shell/inspector.rs` (view), `shell/props.rs` (engine properties to `PropertyGroup`) | `doc.selection`, which `State::describe_selection` (`shell/stage.rs`) fills on each selection change; `ui.inspector_open`; `ui.hover` for `List::Inspector` |
 | Layers panel | `shell/layers_panel.rs` | `doc.layers`, `doc.active_layer`, `ui.layers_open`, `ui.technical_open`, `ui.layer_colors`; layer colours through `State::layer_color`; changes go through `Action`s to `State::show_layers` |
-| Checks panel | `shell/checks.rs` (ERC thread, rows, detail, `floor`) | `doc.violations`, `ui.selected_violation`, `erc`, `checks_ran`; travel is `State::travel_to_violation` (`shell/mod.rs`) |
+| Checks panel | `shell/checks.rs`: `Checker` (`Electrical`, `Design`; `name`, `done`), `CheckRun` (the receiver of one run), `spawn_erc(LoadedSchematic, waker)` and `spawn_drc(PathBuf, Board, waker)` (one thread per run), `erc_input(&Engine)`, `run_erc` and `run_drc` (the steps of `kicad-cli sch erc` and `pcb drc` on the model in memory, through the engine's JSON report), `row_of`, `view`, `severity_mark`, `row_key`. Rows are `model::Violation` (`id`, `severity: Severity`, `rule`, `message`, `items`, `ids: Vec<Kiid>`, `place: Place`, `at: V2`); `Place::Sheet(path)` or `Place::Board { marker }` | `doc.violations`, `ui.selected_violation`, `ui.checks_open`, `check: Option<(Checker, CheckRun)>`, `checked: Option<Checker>`. In `shell/mod.rs`: `Action::RunErc` and `Action::RunDrc` call `State::run_erc` and `run_drc`, `poll` calls `take_check` (rows in, toast, `mark_board`), `travel_to_violation(id)` goes to the sheet or the board. Markers: `Pcb::mark(&mut Scene, Vec<(V2, Severity)>)` in `shell/pcb.rs` draws KiCad's marker shape on `LAYER_DRC_ERROR`, `LAYER_DRC_WARNING` and `LAYER_MARKER_SHADOWS` and redraws at each zoom step. The schematic has no ERC markers yet |
 | Palette and keymap | `shell/palette.rs` (search, rows, footer), `shell/keymap.rs` (`Action`, `COMMANDS` rows with KiCad names and keys, presets) | `ui.query`, `ui.palette_index`, `ui.palette_open`, `doc.components`, `doc.nets`, `doc.violations`, `keymap` |
 | Canvas host and overlays | `canvas/` (camera, inertia, `CanvasCompositor` that drives a `kelvin_render::Renderer` per canvas), `shell/stage.rs` (canvas slots, click and window selection, the marquee overlay, fit, cross-probe, panel insets), `shell/pcb.rs` (board scene, emphasis, connectivity, ratsnest), `shell/sheets.rs` (sheet scenes, hierarchy state), `shell/probe.rs` | `canvases`, `pcb`, `sheets`, `selected`, `net`, `ui.view`, `ui.marquee`, `ui.pointer`; panel widths from `layers_panel::WIDTH`, `hierarchy::WIDTH`, `inspector::WIDTH` |
 
@@ -177,6 +199,20 @@ Board gate (`gate.sh`): `gate-<board>-<palette>-z<level>.png` for `pic_programme
 Palette review (`board.sh`): `board-<board>-{before,after}-{fit,closeup}.png` for `pic_programmer`, `jetson-agx-thor-baseboard` and `vme-wren` (debug build, before the free-area fit).
 
 Slice 1 (release build of `655697f`, after the `dev` merge): `board-<board>-slice1-{fit,closeup}.png` for `pic_programmer`, `jetson-agx-thor-baseboard` and `vme-wren`; `schematic-pic_programmer-1x.png` and `schematic-royalblue54L_feather-1x.png` (mod+2, root sheet at fit); every `feather-<scene>-{1x,2x}.png` above; `strip-open.png` (a frame every 0.067 s: the opening notice to 0.27 s, then the canvas fades in: board-region red mean 12, 64, 99, 106 at 0.27, 0.33, 0.40, 0.47 s) and `strip-erc.png`.
+
+Slice 2 (release build of `04c8e03`, after the `dev-next` merge):
+
+| File | Shows |
+| --- | --- |
+| `s2m-feather-drc-1x.png` | the `drc` scene: 185 errors in the checks panel, a marker at each via and pad, and the "Design rules checked" toast |
+| `s2-feather-drc-crop.png` | the markers at 5x: the tip on the item, the body to the right and below (from the build of `c94de37`) |
+| `s2m-pic-drc-1x.png` | `pic_programmer`: "No violations" (KiCad's 46 warnings are library parity, not ported) |
+| `s2m-feather-checks-1x.png` | ERC: 5 errors and 199 warnings, 12 rows, the toast below the panel |
+| `s2m-feather-selection-1x.png` | H4 selected: the whole inspector above the checks panel, nothing cut |
+| `s2m-feather-default-1x.png` | the board at fit with the panels |
+| `s2m-schematic-pic_programmer-1x.png`, `s2m-schematic-royalblue54L_feather-1x.png` | the root sheet at fit, scale 2: every line at least one pixel wide |
+| `strip-s2m-erc.png` | ERC from the palette, `!` travels to a violation; the last frame has the detail above the toast with a gap |
+| `strip-attach-live.png`, `strip-attach-live-accept.png` | `kelvin mcp --attach` against the headless app: the accepted move, the toast and the history entry (build of `53082d6`) |
 
 Strips (`strip.sh`, frames every 0.4 s unless noted, 4 per row):
 

@@ -19,10 +19,19 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         SchNetlistFormat::KicadXml => "xml",
         SchNetlistFormat::Pads => "asc",
         SchNetlistFormat::Allegro => "txt",
-        SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => return Err(CliError::NotImplemented("sch export netlist --format spice")),
+        SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => "cir",
     };
-    let Some(text) = load(&job.filename, out, |file| netlist::export_file(file, job.format)) else {
-        return Ok(ERR_INVALID_INPUT_FILE);
+    let written = netlist::with_netlist(Path::new(&job.filename), |netlist| Ok(netlist.write(job.format)));
+    let text = match written {
+        Err(_) => {
+            out.err("Failed to load schematic");
+            return Ok(ERR_INVALID_INPUT_FILE);
+        }
+        Ok(Err(messages)) => {
+            out.err(&messages);
+            return Ok(ERR_UNKNOWN);
+        }
+        Ok(Ok(text)) => text,
     };
     let out_path = output_path(&job.base, &job.filename, "", extension);
     let text = if job.format == SchNetlistFormat::KicadXml { text } else { text_mode(text) };
@@ -85,10 +94,10 @@ fn load(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<Stri
 pub fn output_path(base: &JobBase, schematic: &str, suffix: &str, extension: &str) -> String {
     let configured = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
     if !configured.is_empty() {
-        return configured.replace('\\', "/");
+        return base.resolve_output_path(configured);
     }
     let stem = Path::new(schematic).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    format!("{stem}{suffix}.{extension}")
+    base.resolve_output_path(&format!("{stem}{suffix}.{extension}"))
 }
 
 /// `PATHS::EnsurePathExists` and the formatter's write; the exit code of a failure.

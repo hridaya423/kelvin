@@ -13,6 +13,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod board_plot;
 mod fp_svg;
 mod cli;
+mod cli_jobs;
 mod core;
 mod drawing_sheet;
 mod erc;
@@ -54,6 +55,7 @@ fn main() -> ExitCode {
         ["cli-parity"] => cli::parity(),
         ["board-plot-compare", rest @ ..] => board_plot::compare(rest),
         ["fp-svg-compare", rest @ ..] => fp_svg::compare(rest),
+        ["cli-jobs-compare", rest @ ..] if rest.len() <= 2 => cli_jobs::compare_all(rest),
         ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
         ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
         ["fab-export-canon", file] => fab_export::print_normalized(file),

@@ -114,10 +114,9 @@ pub(crate) fn absolute(path: &Path) -> PathBuf {
     std::env::current_dir().map_or_else(|_| path.to_path_buf(), |dir| dir.join(path))
 }
 
-/// `JOB::GetFullOutputPath` without path variable expansion, which needs the project.
+/// `JOB::GetFullOutputPath`.
 pub(crate) fn full_output_path(base: &JobBase) -> PathBuf {
-    let path = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
-    PathBuf::from(path.replace('\\', "/"))
+    PathBuf::from(base.full_output_path())
 }
 
 /// `PATHS::EnsurePathExists`: for a file path, its directory.

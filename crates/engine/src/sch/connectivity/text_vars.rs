@@ -84,7 +84,7 @@ impl<'a> Design<'a> {
 
     /// `SCH_SYMBOL::ResolveTextVar` without operating points, cross-references, template field names and the pin
     /// functions.
-    fn resolve_symbol_var(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, depth: i32) -> bool {
+    pub(crate) fn resolve_symbol_var(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, depth: i32) -> bool {
         for field in &symbol.fields {
             let name = field.display_name();
             if same_no_case(&field.text.text.replace(' ', ""), &format!("${{{name}}}")) {

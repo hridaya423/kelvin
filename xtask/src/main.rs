@@ -43,6 +43,7 @@ mod router;
 mod sim;
 mod rule_editor;
 mod text_vars;
+mod sync;
 mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -100,6 +101,7 @@ fn main() -> ExitCode {
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
+        ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),
         ["text-vars", rest @ ..] => text_vars::run(rest),

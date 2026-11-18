@@ -38,6 +38,7 @@ mod pcb_edit;
 mod pns;
 mod model3d;
 mod rule_editor;
+mod vcs;
 mod zones;
 mod api;
 
@@ -90,6 +91,7 @@ fn main() -> ExitCode {
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["import-qa-cadstar"] => import_qa_cadstar::run(),
         ["rule-editor"] => rule_editor::gate(),
+        ["vcs"] => vcs::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),

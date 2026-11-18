@@ -98,6 +98,13 @@ pub static VCS_QUERIES: &[QueryDef] = &[
         args: &[],
         run: history,
     },
+    QueryDef {
+        name: "vcs.pcb_merge",
+        title: "Board merge conflicts",
+        description: "Compares the ancestor, our, and their version of a conflicted board file by item UUID and lists the                       items that we modified and they deleted, that they modified and we deleted, and that both modified.                       KiCad stops the comparison when one board has no more items, so the items after that point are not                       compared.",
+        args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").required()],
+        run: pcb_merge,
+    },
 ];
 
 pub static VCS_COMMANDS: &[VcsCommandDef] = &[
@@ -292,13 +299,16 @@ fn repository(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         return Ok(json!({ "repository": false, "directory": engine.design().dir.to_string_lossy() }));
     };
     let user = repo.user_config();
+    let remote = repo.remote_name();
+    let remote_url = repo.git().try_run(&["remote", "get-url", &repo.remote_name_or_default()]).map(|url| url.trim().to_string()).unwrap_or_default();
     Ok(json!({
         "repository": true,
         "workdir": repo.workdir().to_string_lossy().replace('\\', "/"),
         "project_prefix": repo.prefix(),
         "branch": repo.current_branch_name(),
         "upstream": repo.upstream_shorthand(),
-        "remote": repo.remote_name(),
+        "remote": remote,
+        "remote_url": remote_url,
         "has_remote": repo.has_push_and_pull_remote(),
         "has_changes": repo.has_changed_files(),
         "has_local_commits": repo.has_local_commits(),
@@ -468,6 +478,16 @@ fn reset_to_upstream(engine: Option<&Engine>, _: &Args) -> Result<Value, Command
 fn rebase(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
     let repo = repo(project(engine)?)?;
     Ok(outcome(&repo, repo.rebase_onto_upstream()))
+}
+
+fn pcb_merge(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let merge = repo(engine)?.pcb_merge(args.text("path")).map_err(refused)?;
+    let list = |set: &std::collections::BTreeSet<crate::kiid::Kiid>| set.iter().map(|uuid| uuid.to_string()).collect::<Vec<_>>();
+    Ok(json!({
+        "we_modified_they_deleted": list(&merge.we_modified_they_deleted),
+        "they_modified_we_deleted": list(&merge.they_modified_we_deleted),
+        "both_modified": list(&merge.both_modified),
+    }))
 }
 
 fn history(engine: &Engine, _: &Args) -> Result<Value, CommandError> {

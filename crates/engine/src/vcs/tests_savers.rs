@@ -1,0 +1,303 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::history_limit::dir_size;
+use super::tests::{Temp, write};
+use super::tests_history::history_git;
+use super::*;
+
+fn project(temp: &Temp) -> PathBuf {
+    let dir = temp.path().join("board");
+    write(&dir, "board.kicad_pro", "{}\n");
+    dir
+}
+
+fn text_saver(relative: &'static str, text: &Arc<Mutex<String>>) -> Saver {
+    let text = text.clone();
+    Box::new(move |_, files| files.push(HistoryFileData { relative_path: relative.to_string(), content: text.lock().unwrap().clone().into_bytes(), ..Default::default() }))
+}
+
+fn manager(dir: &Path, config: HistoryConfig) -> HistoryManager {
+    HistoryManager::new(LocalHistory::with_config(dir, config))
+}
+
+fn commit_count(dir: &Path) -> usize {
+    history_git(dir, &["rev-list", "--count", "HEAD"]).trim().parse().unwrap()
+}
+
+#[test]
+fn the_key_of_a_project_is_its_name_and_twelve_hex_digits() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let key = project_key_suffix(&dir);
+    assert!(key.starts_with("board-") && key.len() == "board-".len() + 12 && key["board-".len()..].bytes().all(|byte| byte.is_ascii_hexdigit()), "{key}");
+    assert_eq!(project_key_suffix(temp.path()), "");
+    let config = HistoryConfig { location: BackupLocation::UserDir, user_settings: temp.path().join("user"), ..HistoryConfig::default() };
+    assert_eq!(local_history_dir(&config, &dir), temp.path().join("user").join("local_history").join(&key));
+    assert_eq!(autosave_root(&config, &dir), temp.path().join("user").join("autosave").join(&key));
+    assert_eq!(local_history_dir(&HistoryConfig::default(), &dir), dir.join(".history"));
+    assert_eq!(autosave_root(&HistoryConfig::default(), &dir), dir);
+}
+
+#[test]
+fn settings_choose_the_format_and_the_location() {
+    let config = HistoryConfig::from_settings(true, 0, 1, PathBuf::from("u"));
+    assert!(config.enabled && config.backup_enabled && config.location == BackupLocation::UserDir);
+    assert!(!HistoryConfig::from_settings(true, 1, 0, PathBuf::new()).enabled);
+    assert!(!HistoryConfig::from_settings(false, 0, 0, PathBuf::new()).enabled);
+}
+
+#[test]
+fn a_disabled_history_does_nothing_and_succeeds() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let config = HistoryConfig { enabled: false, ..HistoryConfig::default() };
+    let history = LocalHistory::with_config(&dir, config.clone());
+    assert!(history.init() && history.tag_save("pcb") && history.commit_duplicate_of_last_save("pcb", ""));
+    assert!(history.commit_snapshot(&[dir.join("board.kicad_pro")], "x"));
+    assert!(!history.commit_full_project_snapshot("x"));
+    let mut manager = manager(&dir, config);
+    manager.note_file_change(&dir.join("board.kicad_pro"));
+    manager.register_saver(1, text_saver("board.kicad_pcb", &Arc::new(Mutex::new("a".to_string()))), Default::default());
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    assert!(!dir.join(".history").exists());
+}
+
+#[test]
+fn savers_commit_their_files_and_a_manual_save_tags_and_retitles() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let text = Arc::new(Mutex::new("(kicad_pcb v1)\n".to_string()));
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.register_saver(1, text_saver("sub/board.kicad_pcb", &text), Default::default());
+    manager.register_saver(1, text_saver("ignored.kicad_pcb", &text), Default::default());
+    assert_eq!(manager.saver_count(), 1);
+
+    assert!(manager.run_registered_savers_and_commit("", ""));
+    manager.wait_for_pending_save();
+    assert_eq!(history_git(&dir, &["ls-tree", "-r", "--name-only", "HEAD"]).trim(), "sub/board.kicad_pcb");
+    assert_eq!(history_git(&dir, &["log", "-1", "--format=%s|%an|%ae"]).trim(), "Autosave|KiCad|noreply@kicad.org");
+    assert_eq!(std::fs::read_to_string(dir.join(".history/sub/board.kicad_pcb")).unwrap(), "(kicad_pcb v1)\n");
+
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    manager.wait_for_pending_save();
+    assert_eq!(commit_count(&dir), 1);
+
+    *text.lock().unwrap() = "(kicad_pcb v2)\n".to_string();
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    manager.wait_for_pending_save();
+    assert_eq!(commit_count(&dir), 2);
+
+    assert!(manager.run_registered_savers_and_commit("Saved by hand", "pcb"));
+    assert_eq!(commit_count(&dir), 2);
+    assert_eq!(history_git(&dir, &["log", "-1", "--format=%s"]).trim(), "Saved by hand");
+    assert_eq!(history_git(&dir, &["rev-parse", "refs/tags/Save_pcb_1"]), history_git(&dir, &["rev-parse", "HEAD"]));
+    assert_eq!(history_git(&dir, &["rev-parse", "refs/tags/Last_Save_pcb"]), history_git(&dir, &["rev-parse", "HEAD"]));
+}
+
+#[test]
+fn an_autosave_that_only_mirrors_the_disk_makes_no_first_commit_but_a_manual_save_does() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "board.kicad_pcb", "(kicad_pcb)\n");
+    let text = Arc::new(Mutex::new("(kicad_pcb)\n".to_string()));
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.register_saver(1, text_saver("board.kicad_pcb", &text), Default::default());
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    manager.wait_for_pending_save();
+    assert_eq!(manager.history().head_hash(), "");
+    assert!(manager.run_registered_savers_and_commit("Manual", "pcb"));
+    assert_eq!(commit_count(&dir), 1);
+}
+
+#[test]
+fn a_saver_with_an_invalid_path_or_an_expired_lifetime_is_dropped() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let mut manager = manager(&dir, HistoryConfig::default());
+    let text = Arc::new(Mutex::new("a".to_string()));
+    manager.register_saver(1, text_saver("", &text), Default::default());
+    manager.register_saver(2, text_saver("/absolute.kicad_pcb", &text), Default::default());
+    assert!(!manager.run_registered_savers_and_commit("Autosave", ""));
+    assert!(manager.history().head_hash().is_empty());
+    manager.clear_all_savers();
+    assert_eq!(manager.saver_count(), 0);
+
+    let token = Arc::new(());
+    manager.register_saver(3, text_saver("board.kicad_pcb", &text), Arc::downgrade(&token));
+    manager.register_saver(4, text_saver("board.kicad_pcb", &text), Default::default());
+    drop(token);
+    manager.run_registered_savers_and_commit("Autosave", "");
+    manager.wait_for_pending_save();
+    assert_eq!(manager.saver_count(), 1);
+    manager.unregister_saver(4);
+    assert_eq!(manager.saver_count(), 0);
+}
+
+#[test]
+fn changed_files_are_committed_as_an_autosave() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "board.kicad_pcb", "(kicad_pcb)\n");
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.note_file_change(&dir.join("board.kicad_pcb"));
+    manager.note_file_change(&dir.join("fp-info-cache"));
+    assert!(manager.commit_pending());
+    assert_eq!(history_git(&dir, &["ls-tree", "-r", "--name-only", "HEAD"]).trim(), "board.kicad_pcb");
+    assert!(manager.commit_pending());
+}
+
+#[test]
+fn autosave_files_sit_next_to_the_source_and_go_stale_when_they_differ() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let text = Arc::new(Mutex::new("(kicad_pcb autosaved)\n".to_string()));
+    let mut manager = manager(&dir, HistoryConfig::default());
+    assert!(!manager.run_registered_savers_as_autosave_files());
+    manager.register_saver(1, text_saver("sub/board.kicad_pcb", &text), Default::default());
+    assert!(manager.run_registered_savers_as_autosave_files());
+    let autosave = dir.join("sub").join("_autosave-board.kicad_pcb");
+    let source = dir.join("sub").join("board.kicad_pcb");
+    assert_eq!(std::fs::read_to_string(&autosave).unwrap(), "(kicad_pcb autosaved)\n");
+    assert_eq!(manager.find_stale_autosave_files(&["KICAD_PCB"]), [(autosave.clone(), source.clone())]);
+    assert!(manager.find_stale_autosave_files(&["kicad_sch"]).is_empty());
+    assert!(manager.find_stale_autosave_files(&[]).is_empty());
+
+    std::thread::sleep(Duration::from_millis(50));
+    write(&dir, "sub/board.kicad_pcb", "(kicad_pcb saved)\n");
+    assert!(manager.find_stale_autosave_files(&["kicad_pcb"]).is_empty());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(manager.run_registered_savers_as_autosave_files());
+    assert_eq!(manager.find_stale_autosave_files(&["kicad_pcb"]).len(), 1);
+    write(&dir, "sub/board.kicad_pcb", "(kicad_pcb autosaved)\n");
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(manager.run_registered_savers_as_autosave_files());
+    assert!(manager.find_stale_autosave_files(&["kicad_pcb"]).is_empty());
+
+    manager.remove_autosave_files_of(&[dir.join("other.kicad_pcb")]);
+    assert!(autosave.is_file());
+    manager.remove_autosave_files_of(&[source]);
+    assert!(!autosave.exists());
+    assert!(manager.run_registered_savers_as_autosave_files());
+    manager.remove_autosave_files();
+    assert!(!autosave.exists());
+    let off = HistoryConfig { backup_enabled: false, ..HistoryConfig::default() };
+    assert!(HistoryManager::new(LocalHistory::with_config(&dir, off)).run_registered_savers_as_autosave_files());
+}
+
+#[test]
+fn the_user_location_mirrors_the_project_tree_without_a_prefix() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let config = HistoryConfig { location: BackupLocation::UserDir, user_settings: temp.path().join("user"), ..HistoryConfig::default() };
+    let text = Arc::new(Mutex::new("(kicad_pcb)\n".to_string()));
+    let mut manager = manager(&dir, config.clone());
+    manager.register_saver(1, text_saver("sub/board.kicad_pcb", &text), Default::default());
+    assert!(manager.run_registered_savers_as_autosave_files());
+    let autosave = autosave_root(&config, &dir).join("sub").join("board.kicad_pcb");
+    assert!(autosave.is_file());
+    assert_eq!(manager.find_stale_autosave_files(&["kicad_pcb"]), [(autosave, dir.join("sub").join("board.kicad_pcb"))]);
+    assert!(!dir.join("sub").exists());
+}
+
+fn symlink_dir(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(target, link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    if let Err(error) = &made {
+        eprintln!("skipping: symlink creation is unsupported ({error})");
+    }
+    made.is_ok()
+}
+
+fn has_suffix(pairs: &[(PathBuf, PathBuf)], suffix: &str) -> bool {
+    pairs.iter().any(|(autosave, _)| autosave.to_string_lossy().ends_with(suffix))
+}
+
+#[test]
+fn a_self_referencing_link_does_not_stop_the_autosave_walk() {
+    let temp = Temp::new();
+    let root = temp.path().join("cycle");
+    write(&root, "_autosave-board.kicad_pcb", "x");
+    if !symlink_dir(&root, &root.join("loop")) {
+        return;
+    }
+    let pairs = collect_autosave_file_pairs(&root, &root, BackupLocation::ProjectDir);
+    assert!(has_suffix(&pairs, "_autosave-board.kicad_pcb"));
+    assert_eq!(pairs.len(), 1);
+}
+
+#[test]
+fn a_link_out_of_the_root_is_not_followed() {
+    let temp = Temp::new();
+    let root = temp.path().join("escape");
+    let outside = temp.path().join("outside");
+    write(&root, "_autosave-inside.kicad_pcb", "x");
+    write(&outside, "_autosave-outside.kicad_pcb", "x");
+    std::fs::create_dir_all(root.join("wineprefix").join("dosdevices")).unwrap();
+    if !symlink_dir(&outside, &root.join("wineprefix").join("dosdevices").join("z")) {
+        return;
+    }
+    let pairs = collect_autosave_file_pairs(&root, &root, BackupLocation::ProjectDir);
+    assert!(has_suffix(&pairs, "_autosave-inside.kicad_pcb"));
+    assert!(!has_suffix(&pairs, "_autosave-outside.kicad_pcb"));
+}
+
+#[test]
+fn the_walk_skips_the_history_and_the_backup_directories() {
+    let temp = Temp::new();
+    let root = temp.path().join("project");
+    write(&root, "_autosave-a.kicad_pcb", "x");
+    write(&root, ".history/_autosave-b.kicad_pcb", "x");
+    write(&root, "board-backups/_autosave-c.kicad_pcb", "x");
+    write(&root, "plain.kicad_pcb", "x");
+    let pairs = collect_autosave_file_pairs(&root, &root, BackupLocation::ProjectDir);
+    assert_eq!(pairs, [(root.join("_autosave-a.kicad_pcb"), root.join("a.kicad_pcb"))]);
+}
+
+fn noise(seed: u64, length: usize) -> String {
+    let mut state = seed;
+    (0..length)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            char::from_digit((state >> 60) as u32, 16).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn the_size_limit_keeps_the_newest_commits_and_the_tagged_ones() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::new(&dir);
+    for index in 0..6 {
+        write(&dir, "board.kicad_pcb", &noise(index + 1, 200_000));
+        assert!(history.commit_full_project_snapshot(&format!("snap {index}")));
+        if index == 1 {
+            assert!(history.tag_save("pcb"));
+        }
+    }
+    let head_tree = history_git(&dir, &["rev-parse", "HEAD^{tree}"]);
+    let tagged_tree = history_git(&dir, &["rev-parse", "Save_pcb_1^{tree}"]);
+    let tagged_message = history_git(&dir, &["log", "-1", "--format=%B", "Save_pcb_1"]);
+    let hist = dir.join(".history");
+    assert!(dir_size(&hist) > 400_000);
+
+    assert!(!history.enforce_size_limit(0));
+    assert!(history.enforce_size_limit(10_000_000));
+    assert_eq!(commit_count(&dir), 6);
+
+    assert!(history.enforce_size_limit(400_000));
+    assert_eq!(commit_count(&dir), 2);
+    assert!(dir_size(&hist) <= 400_000, "{} bytes", dir_size(&hist));
+    assert_eq!(history_git(&dir, &["rev-parse", "HEAD^{tree}"]), head_tree);
+    assert_eq!(history_git(&dir, &["rev-parse", "Save_pcb_1^{tree}"]), tagged_tree);
+    assert_eq!(history_git(&dir, &["rev-parse", "Last_Save_pcb^{tree}"]), tagged_tree);
+    assert_eq!(history_git(&dir, &["log", "-1", "--format=%B", "Save_pcb_1"]), tagged_message);
+    assert_eq!(history_git(&dir, &["log", "--format=%s", "HEAD"]).lines().next().unwrap(), "snap 5: 1 files changed");
+    history_git(&dir, &["fsck", "--strict"]);
+    assert!(!hist.with_file_name(".history_trim").exists() && !hist.with_file_name(".history_old").exists());
+    assert_eq!(history.snapshots().len(), 2);
+}

@@ -86,7 +86,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
             .help("Double click or middle click for color change")
             .on_press(move |s: &mut State| activate(s, id))
             .on_double_press(move |s: &mut State| s.press_swatch(i32::from(id.0)))
-            .on_middle_press(move |s: &mut State| s.press_swatch(i32::from(id.0))),
+            .on_middle_press(move |s: &mut State, _| s.press_swatch(i32::from(id.0))),
         )
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())

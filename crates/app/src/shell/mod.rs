@@ -294,9 +294,9 @@ impl State {
 
     /// Shows the layer rows on the board: visibility, the active layer, and the palette.
     pub fn show_layers(&mut self) {
+        let theme = self.board_theme();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let layers = visible_layers(&self.doc.layers);
-        let theme = self.board_theme();
         pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
         self.read_layer_alphas();
     }

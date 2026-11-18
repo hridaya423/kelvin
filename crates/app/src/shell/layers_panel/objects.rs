@@ -122,7 +122,7 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
             .motion(motion::FAST)
             .help("Left double click or middle click for color change")
             .on_double_press(move |s: &mut State| s.press_swatch(id))
-            .on_middle_press(move |s: &mut State| s.press_swatch(id))
+            .on_middle_press(move |s: &mut State, _| s.press_swatch(id))
     });
     let opacity = o.opacity.then(|| s.appearance.opacity(o.id)).flatten();
     row().key(format!("object{}", o.id))

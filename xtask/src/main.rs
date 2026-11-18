@@ -16,6 +16,7 @@ mod drawing_sheet;
 mod erc;
 mod import_compare;
 mod legacy_lib;
+mod library;
 mod project;
 mod fab;
 mod fab_export;
@@ -85,6 +86,8 @@ fn main() -> ExitCode {
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
+        ["library-load"] => library::load(),
+        ["library-search-cases"] => library::search_cases(),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

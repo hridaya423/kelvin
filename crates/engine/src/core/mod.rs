@@ -3,6 +3,7 @@ pub mod commands;
 pub mod commit;
 pub mod design;
 mod item_properties;
+pub mod library;
 pub mod listing;
 mod pcb_align;
 mod pcb_commit;
@@ -72,6 +73,7 @@ mod vcs_tests;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -79,6 +81,7 @@ use serde_json::Value;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::lexer::PcbError;
+use crate::library::LibraryManager;
 use crate::project::{Project, ProjectError};
 use crate::sch::{self, LoadError};
 
@@ -259,6 +262,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     load_errors: Vec<String>,
+    libraries: OnceLock<LibraryManager>,
 }
 
 impl Engine {
@@ -333,6 +337,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             load_errors,
+            libraries: OnceLock::new(),
         })
     }
 
@@ -344,6 +349,14 @@ impl Engine {
 
     pub fn design(&self) -> &Design {
         &self.design
+    }
+
+    /// The library tables and libraries of this project. They load on first use.
+    pub fn libraries(&self) -> &LibraryManager {
+        self.libraries.get_or_init(|| match &self.project {
+            Some(project) => LibraryManager::for_project(project),
+            None => LibraryManager::for_directory(Some(&self.design.dir)),
+        })
     }
 
     pub fn revision(&self) -> u64 {

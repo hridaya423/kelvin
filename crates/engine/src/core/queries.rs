@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use super::{CommandError, Engine, item_properties, library, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -96,6 +96,43 @@ pub static QUERIES: &[QueryDef] = &[
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
+    QueryDef {
+        name: "library.list",
+        title: "List libraries",
+        description: "Lists the symbol or footprint libraries of the project and of the user as the library tables merge \
+                      them (the project table wins a nickname; nested tables are expanded), with each library's type, \
+                      resolved path, scope, and whether it is disabled, hidden, or on disk.",
+        args: library::LIST_ARGS,
+        run: library::list,
+    },
+    QueryDef {
+        name: "library.items",
+        title: "List library items",
+        description: "Lists the symbols or footprints of one library in natural name order, with the description, \
+                      keywords, and the counts a chooser shows, one page at a time. A library loads on first use and \
+                      loads again when its file changed.",
+        args: library::ITEMS_ARGS,
+        run: library::items,
+    },
+    QueryDef {
+        name: "library.item",
+        title: "Show library item",
+        description: "Returns one library symbol (fields, description, keywords, datasheet, footprint filters, units, \
+                      and every pin) or one library footprint (description, keywords, attributes, pads, layers, and \
+                      3D model names).",
+        args: library::ITEM_ARGS,
+        run: library::item,
+    },
+    QueryDef {
+        name: "library.search",
+        title: "Search libraries",
+        description: "Searches the symbol or footprint libraries that a chooser lists with KiCad's ranking: every word \
+                      must match, an exact name first, then the score (library id 16, name 8, keywords and library name \
+                      4, description 1, doubled when a match starts the text). A footprint search can keep only the \
+                      footprints that one symbol's footprint filters and pin count allow.",
+        args: library::SEARCH_ARGS,
+        run: library::search,
+    },
     QueryDef {
         name: "item.properties",
         title: "Show properties",

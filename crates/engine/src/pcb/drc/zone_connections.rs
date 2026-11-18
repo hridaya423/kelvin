@@ -38,7 +38,7 @@ fn connected_items_without_zones(run: &DrcRun, item: ItemId) -> BTreeSet<ItemId>
     while let Some(current) = queue.pop_front() {
         for &next in items[current].connected_items() {
             let other = &items[next];
-            if other.net(pcb) != net || other.kicad_type == PCB_ZONE_T || !other.valid() {
+            if other.net() != net || other.kicad_type == PCB_ZONE_T || !other.valid() {
                 continue;
             }
             if visited.insert(next) {

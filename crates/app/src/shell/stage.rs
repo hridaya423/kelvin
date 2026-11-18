@@ -48,8 +48,15 @@ impl State {
             }
         }
         self.selected = ids;
+        let t0 = std::time::Instant::now();
+        if let Some(sheets) = &self.sheets {
+            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
+        }
+        let t1 = std::time::Instant::now();
         self.emphasize();
+        let t2 = std::time::Instant::now();
         self.doc.selection = self.describe_selection();
+        eprintln!("kelvin-timing: sheet emphasis {:.1} ms, both emphasis {:.1} ms, describe {:.1} ms", (t1 - t0).as_secs_f64() * 1e3, (t2 - t1).as_secs_f64() * 1e3, t2.elapsed().as_secs_f64() * 1e3);
     }
 
     pub fn emphasize(&mut self) {

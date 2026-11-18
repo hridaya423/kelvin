@@ -83,14 +83,15 @@ Hit test on `jetson-agx-thor-baseboard`, release build, machine under load from 
 
 The last row is 2026-11-18, on the NVIDIA adapter (`WGPU_ADAPTER_NAME=NVIDIA`), script `D:/kelvin/shell/scripts/hit_jetson.json`. The index holds 1,450,103 chunk entries (4,805,297 cell entries, cell 0.41 mm, 512 by 395 cells); 9,272 entries span more than 256 cells, 7,760 of them triangles of zone fills (earcut slivers), and a query tests only those whose box meets it. The board scene build grew from 4,210 ms to 4,520 ms on the open thread (the box of each handle and the index).
 
+Click frames on jetson (`--trace`, frame CPU of the frame that takes the click), head `72890ac6`: 26.8, 12.7, 27.7 and 18.9 ms; before this work 37.7 to 135 ms after the first click and about 300 ms for the first. The target is 8.33 ms, so the click frame does not meet it yet. The parts measured with temporary prints (removed): the collector 3.7 to 9.4 ms (hit test 1.3 to 1.9 ms, the footprint box loop over every footprint 0.7 to 1.5 ms, the footprint handles and cover 0.4 to 5.1 ms), the emphasis 0.2 to 4 ms, the description 2.8 to 4.5 ms (`props::board_items` scans every list, 2.5 ms). About 10 ms of the frame lie outside the click handler: the first layout of the inspector rows of the new selection. A click on a zone cost 89 ms in the engine `item` query, which writes the zone's fill as file text; the board view no longer calls it.
+
 ## Gates
 
 Not run yet.
 
 ## Remaining in slice 1
 
-1. First build and its errors.
-2. After-measurement of the hit test.
-3. Tests: kelvin-app, kelvin-render, kelvin-engine, kelvin-cli.
-4. Strips per interaction on both canvases; judge by eye.
-5. Slice report on the merged `dev-next` head.
+1. The click frame on jetson: 12.7 to 27.7 ms against 8.33 ms (see Measurements for the parts).
+2. Tests: kelvin-app, kelvin-render, kelvin-engine, kelvin-cli.
+3. Strips per interaction on both canvases; judge by eye.
+4. Slice report on the merged `dev-next` head.

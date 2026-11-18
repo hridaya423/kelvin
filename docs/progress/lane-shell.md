@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). The scope in work is app-wire, slice 2.
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). App-wire slice 2 is done (ERC markers on the schematic, `report_sheets`), and the ui-palette check states are done. The scope in work is app-tools slice 1: the board click path on jetson is rebuilt (hit index over chunks, boxes per handle, a uuid index in `Pcb`), and its gates remain.
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -35,6 +35,6 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 
 ## Next three steps
 
-1. app-wire slice 2: build, snapshot the ERC markers on the schematic (`checks` scene on `complex_hierarchy` and `pic_programmer`), judge them, run `scripts/bench.json` on jetson at scale 1, report the slice.
-2. ui-palette: the check states of `CHECK` items in the menu tree; then report the scope's state (its rows are partial or in progress).
-3. app-tools slice 1: the hit-test after-measurement (`scripts/hit_jetson.json`), remove the timing print in `tools/select.rs`, the move gate (`gate_move.py`), strips, report.
+1. app-tools slice 1: judge the click frames on jetson, the move gate (`gate_move.py`, needs a release `kelvin-cli`), the tool strips (`scripts/tool_*.json`), the full app and render tests, then the slice report.
+2. Merge `dev-next`, run the tests, and send the reports of app-wire slice 2, the ui-palette state, and app-tools slice 1.
+3. ui-inspector slice 2 (the panel rules, field tables, stack rows, keyboard, undo), then ui-layers slice 1b (`layers_panel/colors.rs`).

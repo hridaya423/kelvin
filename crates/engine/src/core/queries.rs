@@ -214,6 +214,7 @@ pub static QUERIES: &[QueryDef] = &[
     },
     super::sch_connection::CONNECTION_EXPAND,
     super::sch_sheet::SHEET_PIN_SYNC,
+    super::sch_clipboard::CLIPBOARD_COPY,
     QueryDef {
         name: "variants",
         title: "Show design variants",

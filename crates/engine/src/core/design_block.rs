@@ -4,7 +4,7 @@
 // library listing of common/design_block_info.cpp.
 
 mod pcb;
-mod sch;
+pub(super) mod sch;
 #[cfg(test)]
 mod tests;
 

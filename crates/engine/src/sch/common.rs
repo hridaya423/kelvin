@@ -304,6 +304,18 @@ impl KiidPath {
     pub fn as_string(&self) -> String {
         self.0.iter().map(|step| format!("/{step}")).collect()
     }
+
+    /// `MakeRelativeTo`: the steps after `base` when the path starts with it, the path itself when it does not, and
+    /// an empty path when `base` is longer.
+    pub fn make_relative_to(&self, base: &KiidPath) -> KiidPath {
+        if base.0.len() > self.0.len() {
+            return KiidPath::default();
+        }
+        match self.0.strip_prefix(base.0.as_slice()) {
+            Some(rest) => KiidPath(rest.to_vec()),
+            None => self.clone(),
+        }
+    }
 }
 
 /// `KIID( const std::string& )`: text that is not an identifier becomes a random one.

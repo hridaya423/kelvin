@@ -262,6 +262,7 @@ fn block_screen_text(design: &Design, screen: &Screen) -> String {
         sheet_paths: schematic.hierarchy.iter().map(|path| path.path.clone()).collect(),
         root_page: None,
         embedded: None,
+        clipboard: None,
     };
     write_screen(screen, &ctx)
 }
@@ -383,9 +384,9 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, doc: DocId,
     Ok(())
 }
 
-/// `UniqueGroupName`.
-fn unique_group_name(design: &Design, doc: DocId, base: &str) -> String {
-    let existing: BTreeSet<String> = design
+/// The names of the groups on a screen.
+pub(in crate::core) fn group_names(design: &Design, doc: DocId) -> BTreeSet<String> {
+    design
         .screen(doc)
         .items
         .iter()
@@ -393,7 +394,11 @@ fn unique_group_name(design: &Design, doc: DocId, base: &str) -> String {
             SchItem::Group(group) => Some(group.name.clone()),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// `UniqueGroupName` against the group names of the screen.
+pub(in crate::core) fn unique_group_name(existing: &BTreeSet<String>, base: &str) -> String {
     if !existing.contains(base) {
         return base.to_string();
     }
@@ -556,7 +561,7 @@ pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placem
     }
     let mut selected = top.clone();
     if placement.place_as_group && !top.is_empty() {
-        let name = unique_group_name(commit.design(), doc, &block.lib_id.item_name);
+        let name = unique_group_name(&group_names(commit.design(), doc), &block.lib_id.item_name);
         let group = Group { name, uuid: Kiid::random(), design_block: Some(block.lib_id.clone()), members: top };
         selected = vec![group.uuid];
         commit.add(doc, Item::Sch(SchItem::Group(group)))?;

@@ -96,6 +96,7 @@ impl Schematic {
             sheet_paths: self.hierarchy.iter().map(|path| path.path.clone()).collect(),
             root_page: if top_level_sheet { self.screens[screen].screen.root_page.clone() } else { None },
             embedded: (self.top_levels[0].screen == screen).then(|| (self.embedded_fonts, self.embedded_files.clone())),
+            clipboard: None,
         }
     }
 
@@ -308,7 +309,8 @@ fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_
     }
 }
 
-fn sort_by_page_numbers(list: &mut [SheetPath]) {
+/// `SCH_SHEET_LIST::SortByPageNumbers`, which numbers the virtual pages again.
+pub fn sort_by_page_numbers(list: &mut [SheetPath]) {
     list.sort_by(|a, b| {
         compare_page_num(&a.page_number, &b.page_number).then(a.virtual_page_number.cmp(&b.virtual_page_number))
     });

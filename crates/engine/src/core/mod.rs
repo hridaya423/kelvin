@@ -36,6 +36,7 @@ mod pcb_draw;
 mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
+mod pcb_zone_manager;
 pub mod pcb_item;
 mod pcb_route;
 mod route_steps;

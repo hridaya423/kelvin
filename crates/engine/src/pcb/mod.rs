@@ -69,6 +69,7 @@ pub mod units;
 pub mod variants;
 pub mod zone;
 pub mod zone_fill;
+pub mod zone_utils;
 
 use crate::sexpr::FormatMode;
 

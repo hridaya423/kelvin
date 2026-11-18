@@ -309,6 +309,7 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
         run: zone_fill,
     },
+    super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     sync::UPDATE_FROM_SCHEMATIC,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,

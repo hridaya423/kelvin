@@ -9,6 +9,7 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::*;
 
+use crate::pcb::shape_bounds;
 use crate::scene::{Handle, LayerId, LayerStyle, Scene, Shape};
 
 use super::context::SheetContext;
@@ -86,6 +87,7 @@ pub struct SheetScene {
     pub page_size: V2,
     /// The item primitives on KiCad's background layers, which `getRenderColor` does not brighten for a selected item.
     pub backgrounds: HashSet<Handle>,
+    pub bounds: Option<(V2, V2)>,
 }
 
 pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
@@ -113,6 +115,11 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     }
     painter.draw_drawing_sheet(&mut prims);
 
+    let bounds = prims
+        .iter()
+        .filter(|prim| prim.item != DRAWING_SHEET_ITEM)
+        .map(|prim| shape_bounds(&prim.shape))
+        .reduce(|(lo, hi), (a, b)| (V2::new(lo.x.min(a.x), lo.y.min(a.y)), V2::new(hi.x.max(b.x), hi.y.max(b.y))));
     let background = settings.background();
     let mut scene = Scene::new([background.r as f32, background.g as f32, background.b as f32]);
     let mut layer_of: HashMap<(i32, [u32; 4], bool), LayerId> = HashMap::new();
@@ -144,7 +151,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         }
     }
     let page_size = sheet.page_size();
-    SheetScene { scene, items, drawing_sheet, page_size, backgrounds }
+    SheetScene { scene, items, drawing_sheet, page_size, backgrounds, bounds }
 }
 
 impl Painter<'_> {

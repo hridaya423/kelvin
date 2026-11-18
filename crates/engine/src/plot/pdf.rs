@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::font::layout::Placement;
 use crate::font::markup::{self, Node, NodeKind};
+use crate::font::outline::{EmbeddingPermission, OutlineFont};
 use crate::font::{Angle, Font, Metrics, TextAttributes, TextStyle};
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
@@ -16,10 +17,11 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{f6, general};
+use super::fmt::{f6, general, shortest};
+use super::pdf_outline_font::{PdfOutlineFontManager, PdfOutlineFontRun};
 use super::pdf_stroke_font::{PDF_STROKE_FONT_X_OFFSET, PDF_STROKE_FONT_Y_OFFSET, PdfStrokeFontManager};
 use super::plotter::{FillT, HAlign, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec, VAlign, clamp_to_i32};
-use super::ps::compute_text_parameters;
+use super::ps::{TextParameters, compute_text_parameters};
 use super::pslike::{self, PsLike};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
@@ -101,6 +103,7 @@ pub struct PdfPlotter {
     pub(super) outline_nodes: Vec<OutlineNode>,
     pub(super) total_outline_nodes: i32,
     pub(super) stroke_fonts: PdfStrokeFontManager,
+    pub(super) outline_fonts: PdfOutlineFontManager,
 }
 
 /// `PDF_PLOTTER::encodeDoubleForPlotter`.
@@ -229,6 +232,7 @@ impl PdfPlotter {
             outline_nodes: Vec::new(),
             total_outline_nodes: 0,
             stroke_fonts: PdfStrokeFontManager::default(),
+            outline_fonts: PdfOutlineFontManager::default(),
         }
     }
 
@@ -299,7 +303,15 @@ impl PdfPlotter {
         if size.x == 0 || size.y == 0 {
             return;
         }
+        let evaluated = crate::text_eval::evaluate_expressions(text);
+        let text: &str = &evaluated;
         let font = font.unwrap_or_else(|| crate::font::get_font(&self.base.render_settings.default_font, false, false, &[]));
+        if let Font::Outline(outline) = &font
+            && !matches!(outline.get_embedding_permission(), EmbeddingPermission::Installable | EmbeddingPermission::Editable)
+        {
+            self.phantom_outline_text(pos, color, text, orient, size, h_justify, v_justify, width, italic, bold, &font, metrics);
+            return;
+        }
         self.set_color(color);
         self.set_current_line_width(width, None);
         let t_size = V2::new(size.x.abs(), size.y.abs());
@@ -395,7 +407,13 @@ impl PdfPlotter {
         }
         let params = compute_text_parameters(&self.base, ink_pos, word, ctx.orient, size, ctx.mirrored, HAlign::Left, VAlign::Bottom, ctx.width, italic);
         let next_pos = position + advance(word);
-        if ctx.font.is_outline() {
+        if let Font::Outline(font) = ctx.font {
+            let want_italic = italic || style.italic();
+            let want_bold = bold || style.bold();
+            let runs = self.outline_fonts.encode_string(word, font, want_italic, want_bold);
+            if !runs.is_empty() {
+                self.write_outline_runs(&runs, font, size, style, want_italic, want_bold, &params, ctx);
+            }
             return next_pos;
         }
         let units: Vec<u16> = word.encode_utf16().collect();
@@ -438,6 +456,122 @@ impl PdfPlotter {
         s.push_str("ET\nQ\n");
         self.base.write(&s);
         next_pos
+    }
+
+    /// The outline-font branch of `PDF_PLOTTER::renderWord`.
+    #[allow(clippy::too_many_arguments)]
+    fn write_outline_runs(&mut self, runs: &[PdfOutlineFontRun], font: &OutlineFont, size: V2, style: TextStyle, want_italic: bool, want_bold: bool, params: &TextParameters, ctx: &WordContext) {
+        let alignment_multiplier = match ctx.v_justify {
+            VAlign::Center => 2.0,
+            VAlign::Top => 4.0,
+            VAlign::Bottom => 1.0,
+        };
+        let mut line_height = self.base.user_to_device_size_v(size).y;
+        if style.subscript() || style.superscript() {
+            line_height /= font.super_sub_size_multiplier();
+        }
+        let baseline_adjustment = line_height * 0.17 * alignment_multiplier;
+        let [ctm_a, ctm_b, ctm_c, ctm_d, ctm_e, ctm_f] = params.ctm;
+        let angle_rad = ctx.orient.as_radians();
+        let adjusted_ctm_e = ctm_e - baseline_adjustment * angle_rad.sin();
+        let adjusted_ctm_f = ctm_f + baseline_adjustment * angle_rad.cos();
+        let (mut syn_a, mut syn_b, mut syn_c, mut syn_d) = (ctm_a, ctm_b, ctm_c, ctm_d);
+        let real_italic_face = font.is_italic() && !font.is_fake_italic();
+        let mut applied_tilt = None;
+        if want_italic && !real_italic_face {
+            let tilt = if params.widening_factor < 0.0 { -ITALIC_TILT } else { ITALIC_TILT };
+            syn_c = ctm_c + tilt * syn_a;
+            syn_d = ctm_d + tilt * syn_b;
+            applied_tilt = Some(tilt);
+        }
+        if want_bold && !font.is_bold() {
+            syn_a *= 1.03;
+            syn_b *= 1.03;
+        }
+        let mut s = String::new();
+        if let Some(tilt) = applied_tilt {
+            s.push_str(&format!("% syn-italic tilt={} a={} b={} c={} d={}\n", shortest(tilt), shortest(syn_a), shortest(syn_b), shortest(syn_c), shortest(syn_d)));
+        }
+        s.push_str(&format!(
+            "q {} {} {} {} {} {} cm BT 0 Tr {} Tz ",
+            f6(syn_a),
+            f6(syn_b),
+            f6(syn_c),
+            f6(syn_d),
+            f6(adjusted_ctm_e),
+            f6(adjusted_ctm_f),
+            encode_double(params.widening_factor * 100.0)
+        ));
+        for run in runs {
+            s.push_str(&format!("{} {} Tf <", self.outline_fonts.subset(run.subset).resource_name(), encode_double(params.height_factor)));
+            for cid in &run.cids {
+                s.push_str(&format!("{cid:04X}"));
+            }
+            s.push_str("> Tj ");
+        }
+        s.push_str("ET\nQ\n");
+        self.base.write(&s);
+    }
+
+    /// The branch of `PDF_PLOTTER::Text` for an outline font that may not be embedded: invisible text for search, and
+    /// the glyphs drawn by `PLOTTER::Text`.
+    #[allow(clippy::too_many_arguments)]
+    fn phantom_outline_text(&mut self, pos: V2, color: &Color4d, text: &str, orient: EdaAngle, size: V2, h_justify: HAlign, v_justify: VAlign, width: i32, italic: bool, bold: bool, font: &Font, metrics: &Metrics) {
+        let font_name = match (italic, bold) {
+            (true, true) => "/KicadFontBI",
+            (true, false) => "/KicadFontI",
+            (false, true) => "/KicadFontB",
+            (false, false) => "/KicadFont",
+        };
+        let t_size = V2::new(size.x.abs(), size.y.abs());
+        let mirrored = size.x < 0;
+        self.set_color(color);
+        self.set_current_line_width(width, None);
+        let mut full_box = font.string_boundary_limits(text, t_size, width, bold, italic, metrics);
+        if mirrored {
+            full_box.x = -full_box.x;
+        }
+        let box_x = rotated(V2::new(full_box.x, 0), orient);
+        let box_y = rotated(V2::new(0, full_box.y), orient);
+        let mut word_pos = pos;
+        match h_justify {
+            HAlign::Center => word_pos = word_pos - box_x / 2.0,
+            HAlign::Right => word_pos = word_pos - box_x,
+            HAlign::Left => {}
+        }
+        match v_justify {
+            VAlign::Center => word_pos = word_pos + box_y / 2.0,
+            VAlign::Top => word_pos = word_pos + box_y,
+            VAlign::Bottom => {}
+        }
+        for word in space_tokens(text) {
+            let params = compute_text_parameters(&self.base, word_pos, &word, orient, t_size, mirrored, HAlign::Left, VAlign::Bottom, width, italic);
+            let mut bbox = V2::new(font.string_boundary_limits(&word, t_size, width, bold, italic, metrics).x, 0);
+            if mirrored {
+                bbox.x = -bbox.x;
+            }
+            word_pos = word_pos + rotated(bbox, orient);
+            if word.trim().is_empty() {
+                continue;
+            }
+            let [a, b, c, d, e, f] = params.ctm;
+            let s = format!(
+                "q {} {} {} {} {} {} cm BT {} {} Tf 3 Tr {} Tz {} Tj ET\nQ\n",
+                f6(a),
+                f6(b),
+                f6(c),
+                f6(d),
+                f6(e),
+                f6(f),
+                font_name,
+                general(params.height_factor, 6),
+                general(params.widening_factor * 100.0, 6),
+                encode_string(&word)
+            );
+            self.base.write(&s);
+        }
+        let spec = TextSpec { orient, size, h_justify, v_justify, pen_width: width, italic, bold, multiline: true, font: Some(font.clone()), metrics };
+        super::plotter::base_text(self, pos, color, text, &spec, None);
     }
 
     /// `PDF_PLOTTER::renderMarkupNode`.

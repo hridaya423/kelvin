@@ -250,7 +250,7 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    pub(super) fn connected_items(&self, item: ItemId, sheet: usize) -> Vec<ItemId> {
+    pub fn connected_items(&self, item: ItemId, sheet: usize) -> Vec<ItemId> {
         self.connected.get(&(item, sheet)).cloned().unwrap_or_default()
     }
 

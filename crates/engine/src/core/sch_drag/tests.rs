@@ -1,0 +1,147 @@
+// Cases for SCH_MOVE_TOOL's DRAG mode, derived from eeschema/tools/sch_move_tool.cpp of KiCad 10.0.8, which no gate
+// reaches because kicad-cli has no drag.
+
+use serde_json::json;
+
+use crate::geom::V2;
+use crate::sch::screen::SchItem;
+
+use super::super::{Call, Engine};
+
+const G: i32 = 12_700;
+const W1: &str = "cccccccc-0000-4000-8000-000000000001";
+const W2: &str = "cccccccc-0000-4000-8000-000000000002";
+const W3: &str = "cccccccc-0000-4000-8000-000000000003";
+const NC: &str = "cccccccc-0000-4000-8000-000000000004";
+const LABEL: &str = "cccccccc-0000-4000-8000-000000000005";
+const JUNCTION: &str = "cccccccc-0000-4000-8000-000000000006";
+
+fn mm(iu: i32) -> f64 {
+    f64::from(iu) / 10_000.0
+}
+
+fn engine(name: &str, items: &[String]) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-drag-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n",
+            items.join(" ")
+        ),
+    )
+    .unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn wire(id: &str, start: (i32, i32), end: (i32, i32)) -> String {
+    format!(
+        "(wire (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))",
+        mm(start.0 * G),
+        mm(start.1 * G),
+        mm(end.0 * G),
+        mm(end.1 * G)
+    )
+}
+
+fn drag(engine: &mut Engine, ids: &[&str], dx: i32, dy: i32) {
+    let args = json!({ "ids": ids, "dx": i64::from(dx * G) * 100, "dy": i64::from(dy * G) * 100 });
+    engine.apply_batch(&[Call { command: "item.drag".to_string(), args }]).unwrap();
+}
+
+fn items(engine: &Engine) -> Vec<SchItem> {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.clone()
+}
+
+/// The wires in grid units, each with its ends in order, sorted.
+fn wires(engine: &Engine) -> Vec<((i32, i32), (i32, i32))> {
+    let grid = |p: V2| (p.x / G, p.y / G);
+    let mut found: Vec<_> = items(engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Line(line) => Some((grid(line.start), grid(line.end))),
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn line_ends(engine: &Engine, id: &str) -> ((i32, i32), (i32, i32)) {
+    let grid = |p: V2| (p.x / G, p.y / G);
+    items(engine)
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Line(line) if line.uuid.to_string() == id => Some((grid(line.start), grid(line.end))),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn wire_to_a_no_connect_bends() {
+    let no_connect = format!("(no_connect (at {} {}) (uuid \"{NC}\"))", mm(4 * G), mm(4 * G));
+    let mut engine = engine("bend", &[wire(W1, (0, 0), (4, 0)), wire(W2, (4, 0), (4, 4)), no_connect]);
+    drag(&mut engine, &[W1], 2, 0);
+    assert_eq!(line_ends(&engine, W1), ((2, 0), (6, 0)));
+    assert_eq!(line_ends(&engine, W2), ((6, 0), (6, 1)));
+    assert_eq!(wires(&engine), vec![((2, 0), (6, 0)), ((4, 1), (4, 4)), ((6, 0), (6, 1)), ((6, 1), (4, 1))]);
+    assert!(!items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
+}
+
+#[test]
+fn wire_in_the_move_direction_slides() {
+    let mut engine = engine("slide", &[wire(W1, (0, 0), (4, 0)), wire(W2, (4, 0), (4, 4)), wire(W3, (4, 4), (8, 4))]);
+    drag(&mut engine, &[W1], 2, 0);
+    assert_eq!(wires(&engine), vec![((2, 0), (6, 0)), ((6, 0), (6, 4)), ((6, 4), (8, 4))]);
+    assert_eq!(line_ends(&engine, W3), ((6, 4), (8, 4)));
+}
+
+fn split(engine: &mut Engine, command: &str, at: (i32, i32), dx: i32, dy: i32) {
+    let nm = |grid: i32| i64::from(grid * G) * 100;
+    let args = json!({ "ids": [W1], "at": [nm(at.0), nm(at.1)], "dx": nm(dx), "dy": nm(dy) });
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
+#[test]
+fn break_moves_the_corner() {
+    let mut engine = engine("break", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.break", (2, 0), 0, 2);
+    assert_eq!(line_ends(&engine, W1), ((0, 0), (2, 2)));
+    assert_eq!(wires(&engine), vec![((0, 0), (2, 2)), ((2, 2), (4, 0))]);
+}
+
+#[test]
+fn break_in_place_merges_again() {
+    let mut engine = engine("break-zero", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.break", (2, 0), 0, 0);
+    assert_eq!(wires(&engine), vec![((0, 0), (4, 0))]);
+}
+
+#[test]
+fn slice_leaves_a_gap() {
+    let mut engine = engine("slice", &[wire(W1, (0, 0), (4, 0))]);
+    split(&mut engine, "wire.slice", (2, 0), -1, 0);
+    assert_eq!(wires(&engine), vec![((0, 0), (1, 0)), ((2, 0), (4, 0))]);
+}
+
+#[test]
+fn label_off_a_junction_gets_a_wire() {
+    let label = format!("(label \"N1\" (at {} 0 0) (effects (font (size 1.27 1.27))) (uuid \"{LABEL}\"))", mm(4 * G));
+    let junction = format!("(junction (at {} 0) (diameter 0) (color 0 0 0 0) (uuid \"{JUNCTION}\"))", mm(4 * G));
+    let mut engine = engine("label", &[label, junction]);
+    drag(&mut engine, &[LABEL], 2, 0);
+    assert_eq!(wires(&engine), vec![((6, 0), (4, 0))]);
+    let labels: Vec<V2> = items(&engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => Some(label.text.pos),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, vec![V2::new(6 * G, 0)]);
+    assert!(!items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
+}

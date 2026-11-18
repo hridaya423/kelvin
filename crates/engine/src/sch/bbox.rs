@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 GetBoundingBox and GetPenWidth of the schematic items: common/eda_shape.cpp (getBoundingBox,
-// computeArcBBox), eeschema/pin_layout_cache.cpp (GetPinBoundingBox without texts), eeschema/lib_symbol.cpp
-// (GetBodyBoundingBox, GetDummy), eeschema/sch_symbol.cpp, sch_field.cpp, sch_text.cpp, sch_label.cpp, sch_sheet.cpp,
+// computeArcBBox), eeschema/pin_layout_cache.cpp (GetPinBoundingBox without the electrical type, recomputeExtentsCache,
+// getUntransformedPinNameBox, getUntransformedPinNumberBox), eeschema/lib_symbol.cpp (GetBodyBoundingBox,
+// GetUnitBoundingBox, GetDummy), eeschema/sch_symbol.cpp, sch_field.cpp, sch_text.cpp, sch_label.cpp, sch_sheet.cpp,
 // sch_line.cpp, sch_junction.cpp, sch_no_connect.cpp, sch_bus_entry.cpp, sch_table.cpp, sch_group.cpp and
 // common/reference_image.cpp.
 
+use crate::font::text::pen_size_for_normal;
+use crate::font::{Font, Metrics};
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_270};
 use crate::geom::util::ki_round;
@@ -11,7 +14,7 @@ use crate::geom::{V2, V2L};
 use crate::sch::common::{EdaText, FillType};
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind};
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind, normalize_degrees};
 use crate::sch::sheet::Sheet;
@@ -20,12 +23,20 @@ use crate::sch::text::TextBox;
 
 use crate::sch::plot::eda_text::{self, effective_text_pen_width, rotate_point, text_angle};
 use crate::sch::plot::field::field_bounding_box;
-use crate::sch::plot::pin::pin_draw_orient;
+use crate::sch::plot::pin::{format_stacked_pin_for_display, pin_draw_orient, wx_string_split};
 use crate::sch::plot::resolve::FieldOwner;
 use crate::sch::plot::shape::bezier_points;
-use crate::sch::plot::{MILS, PlotContext, transform_coordinate};
+use crate::sch::plot::{DEFAULT_TEXT_OFFSET_RATIO, MILS, PlotContext, transform_coordinate};
 
-const SCH_LIBRARY_TYPE_SHAPE: i32 = 61;
+pub const SCH_SHAPE_T: i32 = 51;
+pub const SCH_MARKER_T: i32 = 56;
+pub const SCH_LINE_T: i32 = 61;
+pub const SCH_LABEL_T: i32 = 65;
+pub const SCH_GLOBAL_LABEL_T: i32 = 66;
+pub const SCH_HIER_LABEL_T: i32 = 67;
+pub const SCH_DIRECTIVE_LABEL_T: i32 = 69;
+pub const SCH_SYMBOL_T: i32 = 70;
+pub const SCH_SHEET_T: i32 = 73;
 const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
 const DEFAULT_BUS_WIDTH: i32 = 12 * MILS;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
@@ -33,7 +44,7 @@ const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
 /// `int( aItem->Type() )`, the first coordinate of the screen's R-tree.
 pub fn kicad_type(item: &SchItem) -> i32 {
-    SCH_LIBRARY_TYPE_SHAPE + item.type_rank() as i32
+    SCH_SHAPE_T + item.type_rank() as i32
 }
 
 fn by_corners(a: V2, b: V2) -> Box2I {
@@ -136,8 +147,59 @@ pub(super) fn text_bbox(text: &EdaText, shown: &str, ctx: &PlotContext, metrics:
     bbox
 }
 
-/// `PIN_LAYOUT_CACHE::GetPinBoundingBox( false, false, false )` of a library pin, which is dangling.
-fn pin_bbox(pin: &Pin) -> Box2I {
+/// `PIN_LAYOUT_CACHE::recomputeExtentsCache`.
+fn pin_text_extents(text: &str, size: i32, font: &Font) -> V2 {
+    let measure = |text: &str| {
+        font.string_boundary_limits(text, V2::new(size, size), pen_size_for_normal(size), false, false, &Metrics::DEFAULT)
+    };
+    if text.starts_with('[') && text.ends_with(']') && text.contains('\n') {
+        let lines = wx_string_split(&text[1..text.len() - 1], '\n');
+        if lines.len() > 1 {
+            let line_spacing = ki_round(size as f64 * 1.3);
+            let max_width = lines.iter().map(|line| measure(line.trim_matches([' ', '\t', '\r', '\n'])).x).fold(0, i32::max);
+            let total_height = size + (lines.len() as i32 - 1) * line_spacing;
+            let brace_width = size / 3;
+            return V2::new(max_width + brace_width * 4, total_height + size / 3);
+        }
+    }
+    measure(text)
+}
+
+/// The name and number boxes of `GetPinBoundingBox` for a pin outside a schematic, before the pin orientation.
+fn pin_text_boxes(pin: &Pin, lib: &LibSymbol, font: &Font) -> Vec<Box2I> {
+    let mut boxes = Vec::new();
+    if !pin.visible {
+        return boxes;
+    }
+    let name_offset = if lib.show_pin_names { lib.pin_name_offset } else { 0 };
+    let text_offset = ki_round(24.0 * DEFAULT_TEXT_OFFSET_RATIO) * MILS;
+    if !pin.name.is_empty() && lib.show_pin_names {
+        let extents = pin_text_extents(&pin.name, pin.name_text_size, font);
+        let mut name_box;
+        if name_offset > 0 {
+            name_box = Box2I::by_center(V2::new(pin.length, 0), extents.to_v2l());
+            name_box.move_by(V2::new(extents.x / 2 + name_offset, 0));
+        } else {
+            name_box = Box2I::by_center(V2::new(pin.length / 2, 0), extents.to_v2l());
+            name_box.move_by(V2::new(0, -extents.y / 2 - text_offset));
+        }
+        boxes.push(name_box);
+    }
+    if !pin.number.is_empty() && lib.show_pin_numbers {
+        let number = format_stacked_pin_for_display(&pin.number, pin.length, pin.number_text_size, font, &Metrics::DEFAULT);
+        let extents = pin_text_extents(&number, pin.number_text_size, font);
+        let mut number_box = Box2I::by_center(V2::new(pin.length / 2, 0), extents.to_v2l());
+        let show_both = name_offset == 0 && !pin.name.is_empty() && lib.show_pin_names;
+        let offset = extents.y / 2 + text_offset;
+        number_box.move_by(V2::new(0, if show_both { offset } else { -offset }));
+        boxes.push(number_box);
+    }
+    boxes
+}
+
+/// `PIN_LAYOUT_CACHE::GetPinBoundingBox( false, aIncludeNameAndNumber, false )` of a library pin, which is dangling.
+/// `texts` holds the parent symbol and the font of the name and number when they count.
+fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     let deco_size = pin.number_text_size / 2;
     let int_deco_size = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
     let invert = || Box2I::by_center(V2::new(-deco_size, 0), V2L::new(2 * deco_size as i64, 2 * deco_size as i64));
@@ -165,6 +227,11 @@ fn pin_bbox(pin: &Pin) -> Box2I {
         deco.move_by(V2::new(pin.length, 0));
         bbox.merge(&deco);
     }
+    if let Some((lib, font)) = texts {
+        for text_box in pin_text_boxes(pin, lib, font) {
+            bbox.merge(&text_box);
+        }
+    }
     match pin_draw_orient(pin.orientation, &Transform::IDENTITY) {
         PinOrientation::Up => {
             let c1 = rotate_point(V2::new(bbox.left(), bbox.top()), V2::ZERO, ANGLE_90);
@@ -185,7 +252,9 @@ fn pin_bbox(pin: &Pin) -> Box2I {
         PinOrientation::Right => {}
     }
     bbox.move_by(pin.position);
-    bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * TARGET_PIN_RADIUS as i64, 2 * TARGET_PIN_RADIUS as i64)));
+    if !matches!(pin.kind, PinType::Nc | PinType::Nic) {
+        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * TARGET_PIN_RADIUS as i64, 2 * TARGET_PIN_RADIUS as i64)));
+    }
     bbox.normalize();
     bbox.inflate(1, 1);
     bbox
@@ -227,13 +296,42 @@ pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: 
             }
             LibItem::Pin(pin) if pin.visible => {
                 if include_pins {
-                    bbox.merge(&pin_bbox(pin));
+                    bbox.merge(&pin_bbox(pin, None));
                 } else {
                     bbox.merge_point(pin_root(pin));
                 }
             }
             _ => {}
         }
+    }
+    bbox
+}
+
+/// `LIB_SYMBOL::GetUnitBoundingBox( aUnit, aBodyStyle, aIgnoreHiddenFields, true )` of a symbol that is not derived,
+/// outside a schematic. `font` is the font that measures pin names and numbers.
+pub fn lib_unit_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ignore_hidden_fields: bool, font: &Font, ctx: &PlotContext) -> Box2I {
+    let mut bbox = Box2I::default();
+    for field in &lib.fields {
+        if ignore_hidden_fields && !field.text.visible {
+            continue;
+        }
+        let shown = ctx.field_shown_text(field, FieldOwner::LibSymbol(lib), true, 0);
+        bbox.merge(&field_bounding_box(field, &shown, FieldOwner::LibSymbol(lib), ctx));
+    }
+    for item in &lib.items {
+        if item.unit() > 0 && lib.unit_count > 1 && unit > 0 && unit != item.unit() {
+            continue;
+        }
+        if item.body_style() > 0 && body_style > 0 && body_style != item.body_style() {
+            continue;
+        }
+        let item_bbox = match item {
+            LibItem::Shape(shape) => shape_bbox(shape),
+            LibItem::Text(text) => text_bbox(&text.text, &ctx.lib_text_shown_text(&text.text.text, lib), ctx, &Metrics::DEFAULT),
+            LibItem::TextBox(text_box) => text_box_bbox(text_box),
+            LibItem::Pin(pin) => pin_bbox(pin, Some((lib, font))),
+        };
+        bbox.merge(&item_bbox);
     }
     bbox
 }
@@ -363,12 +461,18 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     }
 }
 
-/// `SCH_SHEET::GetBoundingBox`.
-pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
+/// `SCH_SHEET::GetBodyBoundingBox`.
+pub(super) fn sheet_body_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
     let half = crate::sch::plot::sheet::sheet_pen_width(sheet, ctx) / 2;
     bbox.inflate(half, half);
+    bbox
+}
+
+/// `SCH_SHEET::GetBoundingBox`.
+pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
+    let mut bbox = sheet_body_bbox(sheet, ctx);
     for field in &sheet.fields {
         let shown = ctx.field_shown_text(field, FieldOwner::Sheet(sheet), true, 0);
         bbox.merge(&field_bounding_box(field, &shown, FieldOwner::Sheet(sheet), ctx));

@@ -1,6 +1,7 @@
 pub mod action;
 pub mod calc;
 pub mod core;
+pub mod design_block;
 pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
@@ -9,6 +10,7 @@ pub mod import;
 pub mod jobs;
 pub mod kiid;
 pub mod libeval;
+pub mod library;
 pub mod pcb;
 pub mod plot;
 pub mod project;

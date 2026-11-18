@@ -91,7 +91,7 @@ impl Ipc2581Writer<'_> {
 
     pub(super) fn add_knockout_text(&mut self, node: NodeId, footprint: Option<&Footprint>, text: &Text) {
         let mut final_poly = ShapePolySet::new();
-        text_to_poly_set(self.board, footprint, text, &mut final_poly, 0, ARC_HIGH_DEF, ErrorLoc::Inside);
+        text_to_poly_set(self.board, footprint, text, text.knockout, &mut final_poly, 0, ARC_HIGH_DEF, ErrorLoc::Inside);
         final_poly.fracture(true);
         let outline_count = final_poly.outline_count();
         if outline_count == 0 {

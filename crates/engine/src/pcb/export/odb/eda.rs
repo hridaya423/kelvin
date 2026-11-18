@@ -3,10 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::core::pcb_item::move_footprint;
-use crate::geom::box2::Box2I;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
-use crate::geom::{V2, V2L};
+use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint_bbox::{footprint_bbox, BoardVisibility};
 use crate::pcb::connectivity::pad_flash_layer;

@@ -226,7 +226,7 @@ impl Odb<'_> {
         let rotation = draw_rotation(&text.base, footprint.is_some());
         if text.knockout {
             let mut poly_set = ShapePolySet::new();
-            text_to_poly_set(self.board, footprint, text, &mut poly_set, 0, self.board.design.max_error, ErrorLoc::Inside);
+            text_to_poly_set(self.board, footprint, text, text.knockout, &mut poly_set, 0, self.board.design.max_error, ErrorLoc::Inside);
             poly_set.fracture(true);
             for ii in 0..poly_set.outline_count() {
                 features.add_contour(&poly_set, ii, FillType::FilledShape);

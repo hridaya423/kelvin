@@ -365,7 +365,7 @@ impl<'a> Snapper<'a> {
             }
             PadShape::Custom => {
                 let mut outline = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut outline, layer, 0, self.board.design.max_error, ErrorLoc::Inside);
+                pad.transform_shape_to_polygon(&mut outline, layer, 0, self.board.design.max_error, ErrorLoc::Inside, self.board.design.max_error);
                 if outline.outline_count() > 0 {
                     for &point in outline.coutline(0).cpoints() {
                         self.anchor(point, view, PT_NONE);

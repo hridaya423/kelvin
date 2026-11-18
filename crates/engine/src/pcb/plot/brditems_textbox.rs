@@ -3,7 +3,6 @@
 // (GetCornersInSequence).
 
 use crate::geom::V2;
-use crate::pcb::board_bbox::shape_bbox;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::shape::{EdaShape, Shape};
 use crate::pcb::text::{HAlign, Text, VAlign};
@@ -18,7 +17,7 @@ use super::brditems_text::draw_font;
 /// `EDA_SHAPE::GetCornersInSequence` for a cardinal angle.
 pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle, max_error: i32) -> [V2; 4] {
     let angle = angle.normalized();
-    let mut bbox = shape_bbox(shape, max_error);
+    let mut bbox = shape.bounding_box(max_error);
     bbox.normalize();
     let (left, top, right, bottom) = (bbox.left(), bbox.top(), bbox.right(), bbox.bottom());
     if angle == ANGLE_0 {

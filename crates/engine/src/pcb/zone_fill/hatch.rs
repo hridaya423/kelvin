@@ -87,8 +87,8 @@ impl Filler<'_, '_> {
                 let pad = pad.expect("a non-circular thermal item is a pad");
                 let mut outer = ShapePolySet::new();
                 let mut inner = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut outer, layer, thermal_gap + spoke_width, self.max_error, ErrorLoc::Outside);
-                pad.transform_shape_to_polygon(&mut inner, layer, thermal_gap, self.max_error, ErrorLoc::Outside);
+                pad.transform_shape_to_polygon(&mut outer, layer, thermal_gap + spoke_width, self.max_error, ErrorLoc::Outside, self.max_error);
+                pad.transform_shape_to_polygon(&mut inner, layer, thermal_gap, self.max_error, ErrorLoc::Outside, self.max_error);
                 thermal_ring = outer;
                 thermal_ring.boolean_subtract(&inner);
             }

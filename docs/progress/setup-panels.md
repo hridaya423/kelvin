@@ -50,6 +50,15 @@ stackup are not. Slice 3 is not started.
 - Slice 3: schematic setup pages (formatting, field name templates, buses, annotation, pin conflict map, BOM presets),
   page settings, preferences, paths, library tables.
 
+### Lane base (2026-11-18, lane `shell`)
+
+The last commit of the stream branch (`1e63ede`, "WIP: uncommitted work at the stop of 2026-11-17", 11 files) was
+never built. The lane finished its engine half: `custom_rules.set`, `custom_rules.check`, `board_layers.set`, the
+`Picker::Rules` arm in `Commit::touched`, and three test expectations that disagreed with KiCad's writers (each
+teardrop entry has `td_enabled`; a rewritten net class has no `diff_pair_via_gap`; a clean rule check reports "No
+errors found."). The engine setup tests pass (14 of 14). The app pages `setup/layers.rs` and `setup/rules.rs` stay in
+the tree without a `mod` line: they are slice 2 work, and they are wired in the next slice of this scope.
+
 ## Decisions
 
 - Command names have one dot (`noun.verb`), because the registry test of engine-core requires it. The brief's

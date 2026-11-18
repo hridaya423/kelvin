@@ -307,7 +307,11 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
             apply(&mut engine, command, args);
         }
         let written = engine.save().unwrap();
-        assert!(written.iter().all(|path| path == &pro), "{project}: only the project file is written: {written:?}");
+        let screen = |path: &PathBuf| path.extension().is_some_and(|extension| extension == "kicad_sch");
+        assert!(
+            written.iter().all(|path| path == &pro || screen(path)),
+            "{project}: only the project file is written, and the screens of a schematic in an older format: {written:?}"
+        );
         let after = std::fs::read_to_string(&pro).unwrap();
         let mut expected: Value = serde_json::from_str(&before).unwrap();
         let sizes = &mut expected["board"]["design_settings"];

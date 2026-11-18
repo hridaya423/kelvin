@@ -1,10 +1,10 @@
 # Lane `shell`
 
-Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build directory `C:/kelvin-build/target-shell`, release profile only. Snapshots: `D:/kelvin/snaps/<scope>/`.
+Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build directory `C:/kelvin-build/target-shell`, release profile only. Snapshots: `D:/kelvin/snaps/<scope>/`. Scripts: `D:/kelvin/shell/` (`snap.sh`, `strip.sh`, `gate_move.py`, `scripts/*.json`); private project copies: `D:/kelvin/shell/projects/`.
 
 ## State
 
-Round 0 (step 0): the seven stream branches are merged. The first build of the merged tree is in progress.
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). The scope in work is app-wire, slice 2.
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -12,8 +12,8 @@ Round 0 (step 0): the seven stream branches are merged. The first build of the m
 | ui-palette | `t3/ui-palette-implementation` | `f95aec6` | none |
 | app-tools | `t3/implement-app-tools` | `e44a252` | none |
 | ui-inspector | `t3/ui-inspector-slice` | `1896f94` | progress file only: kept |
-| ui-layers | `t3/ui-layer-visibility` | `03e22ba` | `layers_panel/colors.rs` (layer colour edit, slice 1b) and the progress file: see below |
-| setup-panels | `t3/implement-setup-panels` | `1e63ede` | engine `custom_rules.set`, `custom_rules.check`, `layers.set` and their commit model; app pages `setup/layers.rs`, `setup/rules.rs`: see below |
+| ui-layers | `t3/ui-layer-visibility` | `03e22ba` | `layers_panel/colors.rs` (layer colour edit, slice 1b) and the progress file: the file stays in the tree without a `mod` line; slice 1b wires it in |
+| setup-panels | `t3/implement-setup-panels` | `1e63ede` | engine `custom_rules.set`, `custom_rules.check`, `board_layers.set` and their commit model: finished and tested; app pages `setup/layers.rs`, `setup/rules.rs`: in the tree without a `mod` line, slice 2 wires them in |
 | project-manager | `t3/project-manager-start-screen` | `f80b633` | none |
 
 ## Merge decisions
@@ -26,9 +26,15 @@ Round 0 (step 0): the seven stream branches are merged. The first build of the m
 - `icons::NEW` (project-manager) and `icons::ADD` (setup-panels) had the same glyph; `ADD` stays.
 - `State::switch_project` keeps the palette session (recent commands) across projects, as it keeps the keymap.
 - `Action::RunDrc` has the palette's disabled reasons: "Open a project first." and "The project has no board."
+- Merge of `dev-next` (the schematic lane base): the commit model keeps both sides. `Picker` has the setup arms (`Project`, `BoardSettings`, `Rules`) and dev-next's arms (`SchVariants`, `BoardVariants`, `Library`); `Commit::finish` gives the pickers, the edited project file, the rules text and the staged library files. `Engine::apply` writes the rules file first and the design-block files second; a failure of either puts the design and the project file back. A save of the project file writes the schematic variant list too, as KiCad writes every project parameter on each save.
+
+## Lane base results
+
+- Tests on `e873db59` + the ERC marker commit: TBD.
+- Snapshots of every scene of the merged shell (before the `dev-next` merge, judged by eye, no merge fault): 72 files in `D:/kelvin/snaps/shell-base/`. Pre-existing notes: the setup dialog's scrim hides the board; under a flipped board the tools' scene coordinates are mirrored, which app-tools checks for the move tool.
 
 ## Next three steps
 
-1. Build the merged tree, fix the errors of the merges and of the two WIP commits.
-2. Tests: `cargo test --release -j 4 --no-fail-fast -p kelvin-app -p kelvin-engine -p kelvin-cli`.
-3. A snapshot of every scene of the merged shell, judged by eye; then the "lane base" report.
+1. app-wire slice 2: build, snapshot the ERC markers on the schematic (`checks` scene on `complex_hierarchy` and `pic_programmer`), judge them, run `scripts/bench.json` on jetson at scale 1, report the slice.
+2. ui-palette: the check states of `CHECK` items in the menu tree; then report the scope's state (its rows are partial or in progress).
+3. app-tools slice 1: the hit-test after-measurement (`scripts/hit_jetson.json`), remove the timing print in `tools/select.rs`, the move gate (`gate_move.py`), strips, report.

@@ -96,6 +96,11 @@ the board scene changes only when a panel control changes an appearance value, a
   every save; the bytes are the same).
 - Grid visibility is stored and saved; the canvas draws no grid yet.
 
+## Lane base (2026-11-18, lane `shell`)
+
+The last commit of the stream branch (`03e22ba`, WIP) held `layers_panel/colors.rs` (the colour picker and the theme
+write of slice 1b) and this file. The lane keeps `colors.rs` in the tree without a `mod` line; slice 1b wires it in.
+
 ## Remains
 
 - Layer colour edit with the theme written as KiCad writes it (slice 1b, in progress: `layers_panel/colors.rs`, gate

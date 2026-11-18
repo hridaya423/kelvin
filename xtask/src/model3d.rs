@@ -4,14 +4,20 @@
 //! spends minutes loading the stock models. Each board is copied to `$KELVIN_ORACLE/3d-model/<name>/` without its
 //! `(model ...)` blocks. The formats `vrml-models`, `vrml-models-inline` and `vrml-models-relative` use the demo boards
 //! with VRML models in their project directories: the copy in `$KELVIN_ORACLE/3d-model-models/<name>/` keeps those
-//! model blocks and the model files, and drops the other models.
+//! model blocks and the model files, and drops the other models. The formats `vrml-nodes` and `vrml-nodes-inline` use
+//! ecc83-pp_v2 with each model name replaced, in turn, by a model of `xtask/fixtures/model3d` (the VRML 2 nodes and
+//! fields that the corpus models do not use, `Inline` nodes, a `.wrz` file), the corpus file
+//! `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (line sets, `Group`), and the kicad-cli linked-file export of
+//! the board with its own models (a top-level scale, `Inline` nodes with relative urls). The copy is in
+//! `$KELVIN_ORACLE/3d-model-nodes/ecc83-pp_v2/`.
 //!
 //! kicad-cli runs once per board and format, and its output is kept; Kelvin runs through the same command line. The two
 //! VRML files are parsed and compared per material, with the transforms applied: the multiset of vertices that the
 //! triangles use, and the number of triangles. Two coordinates are equal when they differ by at most one unit in the
 //! eighth significant digit of the larger one, the precision of the VRML text: at most 2.54 nm for a coordinate under
-//! 100 units (254 mm). The report also counts files that are byte-identical. In a linked-file format, the model
-//! directory is emptied before Kelvin runs, and each model file that Kelvin writes there must equal its source.
+//! 100 units (254 mm). The report also counts files that are byte-identical. In a linked-file format, kicad-cli and
+//! Kelvin each start with an empty model directory; kicad-cli's directory is kept as `shapes3D-kicad`, and Kelvin's
+//! must hold the same files with the same bytes.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -40,12 +46,29 @@ const MODEL_BOARDS: &[&str] = &[
     "video/video.kicad_pcb",
 ];
 
-const FORMATS: &[(&str, &[&str])] = &[
-    ("vrml", &["--units", "mm"]),
-    ("vrml-inline", &["--units", "mm", "--models-dir", "shapes3D"]),
-    ("vrml-models", &["--units", "mm"]),
-    ("vrml-models-inline", &["--units", "mm", "--models-dir", "shapes3D"]),
-    ("vrml-models-relative", &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
+const NODE_BOARDS: &[&str] = &["ecc83/ecc83-pp_v2.kicad_pcb"];
+
+const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz"];
+
+const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Models {
+    None,
+    Project,
+    Nodes,
+}
+
+const LINKED: &[&str] = &["--units", "mm", "--models-dir", "shapes3D"];
+
+const FORMATS: &[(&str, Models, &[&str])] = &[
+    ("vrml", Models::None, &["--units", "mm"]),
+    ("vrml-inline", Models::None, LINKED),
+    ("vrml-models", Models::Project, &["--units", "mm"]),
+    ("vrml-models-inline", Models::Project, LINKED),
+    ("vrml-models-relative", Models::Project, &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
+    ("vrml-nodes", Models::Nodes, &["--units", "mm"]),
+    ("vrml-nodes-inline", Models::Nodes, LINKED),
 ];
 
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -102,16 +125,60 @@ fn strip_models(text: &str, keep: impl Fn(&str) -> bool) -> String {
     out
 }
 
-/// Copies the board and its project files into a private directory. The copy has no models, or with `models` only its
-/// project VRML models, whose files are copied too. Returns the board copy.
-fn prepare(board: &Path, work: &Path, models: bool) -> PathBuf {
+/// The board text with the name of its n-th `(model ...)` block replaced by `${KIPRJMOD}/` and the n-th name of
+/// `names`, in turn.
+fn rename_models(text: &str, names: &[&str]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    for n in 0.. {
+        let Some(at) = rest.find("(model \"") else { break };
+        let name_start = at + "(model \"".len();
+        let name_end = name_start + rest[name_start..].find('"').expect("a model name ends");
+        out.push_str(&rest[..name_start]);
+        out.push_str("${KIPRJMOD}/");
+        out.push_str(names[n % names.len()]);
+        rest = &rest[name_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The model files of the nodes formats: the fixtures, the corpus line-set model, and the kicad-cli linked-file export
+/// of the board with its project models, with relative urls.
+fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/model3d");
+    fs::create_dir_all(work.join("nodes")).expect("create the model directory");
+    for name in NODE_FIXTURES {
+        fs::copy(fixtures.join(name), work.join("nodes").join(name)).expect("copy a fixture model");
+    }
+    fs::copy(demos.join("tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl"), work.join("nodes/Pico.wrl")).expect("copy Pico.wrl");
+    let nested = work.join("nested");
+    let copy = prepare(board, &nested, Models::Project, demos, cli);
+    let mut command = Command::new(cli);
+    command.args(["pcb", "export", "vrml", "--units", "mm", "--models-dir", "shapes3D", "--models-relative", "-o"]);
+    command.arg(nested.join("ecc83-pp_v2.wrl")).arg(&copy);
+    let code = run_with_timeout(&mut command);
+    println!("nested model: kicad-cli exit {code:?}");
+}
+
+/// Copies the board and its project files into a private directory. The copy has no models, only its project VRML
+/// models, whose files are copied too, or the models of the nodes formats. Returns the board copy.
+fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -> PathBuf {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     fs::create_dir_all(work).expect("create the work directory");
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {
         let text = fs::read_to_string(board).expect("read the board");
-        fs::write(&copy, strip_models(&text, |block| models && project_vrml_model(block).is_some())).expect("write the board copy");
-        for name in project_vrml_names(&text).into_iter().filter(|_| models) {
+        let project = models == Models::Project;
+        let board_text = match models {
+            Models::Nodes => rename_models(&text, NODE_MODELS),
+            _ => strip_models(&text, |block| project && project_vrml_model(block).is_some()),
+        };
+        if models == Models::Nodes {
+            prepare_node_models(board, work, demos, cli);
+        }
+        fs::write(&copy, board_text).expect("write the board copy");
+        for name in project_vrml_names(&text).into_iter().filter(|_| project) {
             let target = work.join(&name);
             fs::create_dir_all(target.parent().expect("a model file has a directory")).expect("create a model directory");
             fs::copy(board.with_file_name(&name), &target).expect("copy a model file");
@@ -485,19 +552,24 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
-/// The model files of the linked-file output that are missing or differ from their source.
-fn linked_file_differences(copy: &Path, work: &Path) -> Vec<String> {
-    let text = fs::read_to_string(copy).expect("read the board copy");
-    let mut differences = Vec::new();
-    for name in project_vrml_names(&text) {
-        let source = work.join(&name);
-        let stem = source.file_stem().expect("a model file has a name").to_string_lossy().into_owned();
-        let written = work.join("shapes3D").join(format!("{stem}.wrl"));
-        if fs::read(&source).ok() != fs::read(&written).ok() {
-            differences.push(format!("model file {} differs from {name}", written.display()));
-        }
+fn file_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+/// The model files of the linked-file output that differ between kicad-cli's directory and Kelvin's.
+fn linked_file_differences(work: &Path) -> Vec<String> {
+    let (expected, actual) = (work.join("shapes3D-kicad"), work.join("shapes3D"));
+    let (expected_names, actual_names) = (file_names(&expected), file_names(&actual));
+    if expected_names != actual_names {
+        return vec![format!("model files: kicad-cli {expected_names:?}, Kelvin {actual_names:?}")];
     }
-    differences
+    expected_names
+        .iter()
+        .filter(|name| fs::read(expected.join(name)).ok() != fs::read(actual.join(name)).ok())
+        .map(|name| format!("model file {name} differs"))
+        .collect()
 }
 
 /// The text without the `WorldInfo` title of the inline output, which names the output file.
@@ -511,32 +583,40 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         [format] => (*format, None),
         [format, filter, ..] => (*format, Some(*filter)),
     };
-    let Some(&(_, options)) = FORMATS.iter().find(|(name, _)| *name == format) else {
-        let names: Vec<&str> = FORMATS.iter().map(|(name, _)| *name).collect();
+    let Some(&(_, models, options)) = FORMATS.iter().find(|(name, _, _)| *name == format) else {
+        let names: Vec<&str> = FORMATS.iter().map(|(name, _, _)| *name).collect();
         eprintln!("model3d-compare: the formats are: {}", names.join(", "));
         return ExitCode::FAILURE;
     };
-    let models = format.starts_with("vrml-models");
     let linked = options.contains(&"--models-dir");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"))
-        .join(if models { "3d-model-models" } else { "3d-model" });
+    let (directory, board_list) = match models {
+        Models::None => ("3d-model", BOARDS),
+        Models::Project => ("3d-model-models", MODEL_BOARDS),
+        Models::Nodes => ("3d-model-nodes", NODE_BOARDS),
+    };
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut identical, mut equal, mut failed) = (0, 0, 0, Vec::new());
-    for relative in (if models { MODEL_BOARDS } else { BOARDS }).iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
+    for relative in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
         let board = demos.join(relative);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, models);
+        let copy = prepare(&board, &work, models, &demos, &cli);
         let suffix = &format["vrml".len()..];
         let expected_path = work.join(format!("kicad{suffix}.wrl"));
         if !expected_path.exists() {
+            let _ = fs::remove_dir_all(work.join("shapes3D"));
             let started = Instant::now();
             let mut command = Command::new(&cli);
             command.args(["pcb", "export", "vrml"]).args(options).arg("-o").arg(&expected_path).arg(&copy);
             let code = run_with_timeout(&mut command);
             println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
+            if linked {
+                let _ = fs::remove_dir_all(work.join("shapes3D-kicad"));
+                fs::rename(work.join("shapes3D"), work.join("shapes3D-kicad")).expect("keep kicad-cli's model directory");
+            }
         }
         let actual_path = work.join(format!("kelvin{suffix}.wrl"));
         let _ = fs::remove_file(&actual_path);
@@ -563,7 +643,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         }
         let mut differences = compare_vrml(&expected, &actual);
         if linked {
-            differences.extend(linked_file_differences(&copy, &work));
+            differences.extend(linked_file_differences(&work));
         }
         if differences.is_empty() {
             equal += 1;
@@ -597,6 +677,7 @@ mod tests {
     fn keeps_project_vrml_models() {
         let text = "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n\t(model \"${KICAD10_3DMODEL_DIR}/b.step\"\n\t)\n)\n";
         let kept = strip_models(text, |block| project_vrml_model(block).is_some());
+        assert_eq!(rename_models(text, &["x.wrl"]), text.replace("${KIPRJMOD}/m/a.wrl", "${KIPRJMOD}/x.wrl").replace("${KICAD10_3DMODEL_DIR}/b.step", "${KIPRJMOD}/x.wrl"));
         assert_eq!(kept, "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n)\n");
         assert_eq!(project_vrml_names(text), ["m/a.wrl"]);
     }

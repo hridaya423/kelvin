@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). App-wire slice 2 is done (ERC markers on the schematic, `report_sheets`), and the ui-palette check states are done. The scope in work is app-tools slice 1: the board click path on jetson is rebuilt (hit index over chunks, boxes per handle, a uuid index in `Pcb`), and its gates remain.
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). The scope in work is ui-layers slice 1b: the layer colour edit (`layers_panel/colors.rs`).
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -33,8 +33,12 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 - Tests after the `dev-next` merge: 1,258 passed, 1 failed (the setup no-change gate, fixed). On `4ef9af15`: 1,259 passed, 1 failed (the menu bar check test, fixed in the same commit). App and render tests on the app-tools head: 36 and 2 passed.
 - Snapshots of every scene of the merged shell (before the `dev-next` merge, judged by eye, no merge fault): 72 files in `D:/kelvin/snaps/shell-base/`. Pre-existing notes: the setup dialog's scrim hides the board; under a flipped board the tools' scene coordinates are mirrored, which app-tools checks for the move tool.
 
+## Tests
+
+On `39159e06` (dev-next `ad61fa49` merged): app 39 of 39, render 2 of 2. The last engine run: 1,108 engine tests and 16 CLI tests, all pass.
+
 ## Next three steps
 
-1. app-tools slice 1: judge the click frames on jetson, the move gate (`gate_move.py`, needs a release `kelvin-cli`), the tool strips (`scripts/tool_*.json`), the full app and render tests, then the slice report.
-2. Merge `dev-next`, run the tests, and send the reports of app-wire slice 2, the ui-palette state, and app-tools slice 1.
-3. ui-inspector slice 2 (the panel rules, field tables, stack rows, keyboard, undo), then ui-layers slice 1b (`layers_panel/colors.rs`).
+1. ui-layers slice 1b: wire `layers_panel/colors.rs` (`LayerPalette::User`, `Appearance::{picker, user_theme}`, the swatch double click and middle click as `COLOR_SWATCH` binds them in a panel, `New Theme` in Layer Display Options, the board drawn with the theme). Every run sets `KICAD_CONFIG_HOME` and `KICAD_DOCUMENTS_HOME` under `D:/kelvin/tmp`.
+2. Run `D:/kelvin/ui-layers/theme_gate.sh` (with this lane's binary and build directory), snapshot the picker states, report slice 1b.
+3. setup-panels slice 2: wire `setup/layers.rs` and `setup/rules.rs`.

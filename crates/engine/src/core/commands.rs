@@ -10,7 +10,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::{
-    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
+    CommandError, design_block, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
     sch_align, sch_annotate, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
@@ -322,6 +322,18 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_ITEM_MIRROR,
     symbol_edit::LIB_ITEM_SWAP,
     symbol_edit::LIB_ITEM_DELETE,
+    design_block::CREATE_LIBRARY,
+    design_block::DELETE,
+    design_block::SET_PROPERTIES,
+    design_block::SAVE_SHEET,
+    design_block::UPDATE_FROM_SHEET,
+    design_block::SAVE_BOARD,
+    design_block::UPDATE_FROM_BOARD,
+    design_block::SAVE_SELECTION,
+    design_block::UPDATE_FROM_SELECTION,
+    design_block::SAVE_TO_LINKED,
+    design_block::PLACE,
+    design_block::PLACE_LINKED,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

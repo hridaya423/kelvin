@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::design_block::FileOp;
 use crate::kiid::Kiid;
 use crate::pcb::board::BoardVariant;
 use crate::project::Project;
@@ -88,11 +89,12 @@ pub struct Commit<'a> {
     design: &'a mut Design,
     project: Option<&'a Project>,
     pickers: Vec<Picker>,
+    files: Vec<FileOp>,
 }
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, pickers: Vec::new() }
+        Commit { design, project, pickers: Vec::new(), files: Vec::new() }
     }
 
     pub fn design(&self) -> &Design {
@@ -345,9 +347,15 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
-    pub(super) fn finish(mut self) -> Vec<Picker> {
+    /// Stages changes of library files. They are written when the transaction applies, and undo leaves them, as
+    /// KiCad's undo leaves a saved design block.
+    pub fn stage_files(&mut self, ops: Vec<FileOp>) {
+        self.files.extend(ops);
+    }
+
+    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<FileOp>) {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        self.pickers
+        (self.pickers, self.files)
     }
 
     pub(super) fn revert(self) {

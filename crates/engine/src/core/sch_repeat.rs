@@ -10,7 +10,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use crate::sch::annotate::{self, AnnotateScope};
+use crate::sch::annotate::{self, AnnotateScope, SymbolFilter};
 
 use super::sch_annotate::{AnnotateOptions, annotate_symbols};
 use super::sch_edit::{Target, clean_up_selection, selection};
@@ -121,6 +121,7 @@ fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 recursive: true,
                 reset: false,
                 regroup: false,
+                filter: SymbolFilter::NonPower,
             };
             annotate_symbols(commit, current, &[copy], &[], options)?;
         }

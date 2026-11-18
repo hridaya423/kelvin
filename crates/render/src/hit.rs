@@ -138,7 +138,8 @@ pub(crate) struct HitIndex {
     cell: i64,
     dims: [i64; 2],
     cells: Vec<Vec<Entry>>,
-    big: Vec<Entry>,
+    /// The entries whose boxes span more than `BIG_ITEM_CELLS` cells, with their boxes.
+    big: Vec<(Entry, (V2, V2))>,
     built: usize,
     added: usize,
 }
@@ -156,7 +157,7 @@ impl HitIndex {
             index.place(entry, b);
         }
         let placed: usize = index.cells.iter().map(Vec::len).sum();
-        let big_tris = index.big.iter().filter(|e| e.1 >> 31 == 1).count();
+        let big_tris = index.big.iter().filter(|e| e.0.1 >> 31 == 1).count();
         eprintln!("kelvin-timing: index {} entries, {} placed, {} big ({} of triangles), cell {} nm, dims {:?}", index.built, placed, index.big.len(), big_tris, index.cell, index.dims);
         index
     }
@@ -177,7 +178,7 @@ impl HitIndex {
     fn place(&mut self, entry: Entry, (lo, hi): (V2, V2)) {
         let (a, b) = self.range(lo, hi);
         if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
-            self.big.push(entry);
+            self.big.push((entry, (lo, hi)));
             return;
         }
         for y in a[1]..=b[1] {
@@ -190,7 +191,8 @@ impl HitIndex {
     /// The entries whose boxes may meet `lo`..`hi`, each once, in order.
     pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
         let (a, b) = self.range(lo, hi);
-        let mut out = self.big.clone();
+        let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;
+        let mut out: Vec<Entry> = self.big.iter().filter(meets).map(|&(entry, _)| entry).collect();
         for y in a[1]..=b[1] {
             for x in a[0]..=b[0] {
                 out.extend_from_slice(&self.cells[(y * self.dims[0] + x) as usize]);

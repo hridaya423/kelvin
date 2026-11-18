@@ -320,27 +320,24 @@ impl Scene {
         let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
-        let mut found: Vec<(Handle, bool, f64)> = Vec::new();
         let index = self.index();
         let t0 = std::time::Instant::now();
         let entries = index.query(lo, hi);
         eprintln!("kelvin-timing: query {:.1} ms, {} entries", t0.elapsed().as_secs_f64() * 1e3, entries.len());
-        for (id, chunk) in entries {
+        let mut found = Vec::new();
+        for run in entries.chunk_by(|a, b| a.0 == b.0) {
+            let id = run[0].0;
             if !self.layers[self.slots[id as usize].layer as usize].style.visible {
                 continue;
             }
-            let (prims, tris) = self.chunk(id, chunk);
-            let hit = prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at));
-            let distance = prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))).fold(f64::INFINITY, f64::min);
-            match found.last_mut() {
-                Some((handle, was, nearest)) if handle.0 == id => {
-                    *was |= hit;
-                    *nearest = nearest.min(distance);
-                }
-                _ => found.push((Handle(id), hit, distance)),
+            let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
+            if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
+                continue;
             }
+            let distances = chunks().flat_map(|(prims, tris)| prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))));
+            found.push((Handle(id), distances.fold(f64::INFINITY, f64::min)));
         }
-        found.into_iter().filter(|&(_, hit, _)| hit).map(|(handle, _, distance)| (handle, distance)).collect()
+        found
     }
 
     /// The handles on visible layers whose boxes meet `lo`..`hi`.

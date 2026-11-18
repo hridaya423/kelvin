@@ -1,11 +1,11 @@
 mod agent;
 mod attach;
 mod checks;
-mod chrome;
+pub(crate) mod chrome;
 mod hierarchy;
 mod history;
 mod hud;
-mod icons;
+pub(crate) mod icons;
 mod inspector;
 mod keymap;
 mod layers_panel;
@@ -75,6 +75,7 @@ pub enum List {
     Checks,
     Sheets,
     Palette,
+    Setup,
 }
 
 pub struct Ui {
@@ -130,6 +131,7 @@ pub struct State {
     first_frame: bool,
     pub palette: palette::Session,
     pub appearance: layers_panel::Appearance,
+    pub setup: Option<crate::setup::Dialog>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -218,6 +220,7 @@ impl State {
             first_frame: false,
             palette: palette::Session::default(),
             appearance: layers_panel::Appearance::default(),
+            setup: None,
         }
     }
 }
@@ -429,7 +432,7 @@ impl State {
 
     /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
     /// change touched it.
-    fn refresh(&mut self, board_changed: bool) {
+    pub(crate) fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
         }
@@ -521,7 +524,7 @@ impl State {
         }
     }
 
-    fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+    pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
         let title = title.into();
@@ -764,6 +767,8 @@ impl State {
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
             Action::FlipBoard => self.flip_board(),
+            Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
+            Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
         }
     }
 
@@ -807,11 +812,11 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !s.ui.palette_open && tools::on_key(s, ev, tx) {
+    if !s.ui.palette_open && s.setup.is_none() && tools::on_key(s, ev, tx) {
         return true;
     }
     let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
-    if s.ui.palette_open && a != Action::Palette {
+    if s.ui.palette_open && a != Action::Palette || s.setup.is_some() {
         return false;
     }
     tx.instant();
@@ -939,6 +944,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
+        .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn select_first_component(s: &mut State) {
@@ -1036,4 +1042,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
     ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
     ("inspect-error", |s| inspector::scene(s, "error", true)),
+    ("board-setup", |s| s.run(Action::BoardSetup)),
+    ("board-setup-constraints", |s| setup_page(s, Action::BoardSetup, "Constraints")),
+    ("board-setup-sizes", |s| setup_page(s, Action::BoardSetup, "Pre-defined Sizes")),
+    ("board-setup-netclasses", |s| setup_page(s, Action::BoardSetup, "Net Classes")),
+    ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
+    ("board-setup-error", crate::setup::scene_error),
+    ("board-setup-import", crate::setup::scene_import),
+    ("schematic-setup", |s| s.run(Action::SchematicSetup)),
+    ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
+    ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
+    ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
+    ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),
+    ("board-setup-formatting", |s| setup_page(s, Action::BoardSetup, "Formatting")),
+    ("board-setup-classes", crate::setup::scene_component_classes),
 ];
+
+fn setup_page(s: &mut State, action: Action, title: &str) {
+    if action == Action::SchematicSetup {
+        s.set_view(View::Schematic);
+    }
+    s.run(action);
+    if let Some(d) = s.setup.as_mut() {
+        d.current = d.page_index(title);
+    }
+}

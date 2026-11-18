@@ -1,0 +1,328 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::super::{Call, Engine};
+
+fn corpus(project: &str) -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let dir = root.join("demos").join(project);
+    dir.is_dir().then_some(dir)
+}
+
+/// A private copy of the files of a corpus project directory, opened by its project file.
+fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
+    let source = corpus(project)?;
+    let dir = std::env::temp_dir().join(format!("kelvin-setup-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut pro = None;
+    for entry in std::fs::read_dir(&source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let target = dir.join(path.file_name().unwrap());
+            std::fs::copy(&path, &target).unwrap();
+            if path.extension().is_some_and(|e| e == "kicad_pro") {
+                pro = Some(target);
+            }
+        }
+    }
+    let pro = pro.unwrap();
+    let text = std::fs::read_to_string(&pro).unwrap();
+    Some((Engine::open(&pro).unwrap(), pro, text))
+}
+
+fn apply(engine: &mut Engine, command: &str, args: Value) {
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
+fn saved(engine: &mut Engine, pro: &Path) -> String {
+    let written = engine.save().unwrap();
+    assert!(written.iter().any(|path| path == pro), "{written:?}");
+    std::fs::read_to_string(pro).unwrap()
+}
+
+/// Replaces the first `old` after `anchor`.
+fn replace_after(text: &str, anchor: &str, old: &str, new: &str) -> String {
+    let start = text.find(anchor).unwrap_or_else(|| panic!("{anchor} is in the file"));
+    let at = start + text[start..].find(old).unwrap_or_else(|| panic!("{old} follows {anchor}"));
+    format!("{}{new}{}", &text[..at], &text[at + old.len()..])
+}
+
+#[test]
+fn constraints_write_the_rule_as_kicad_stores_it() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "constraints") else { return };
+    apply(&mut engine, "constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
+    let expected = replace_after(&before, "\"rules\": {", "\"max_error\": 0.01,", "\"max_error\": 0.001,");
+    let expected = replace_after(&expected, "\"rules\": {", "\"min_clearance\": 0.0,", "\"min_clearance\": 0.2,");
+    assert_eq!(saved(&mut engine, &pro), expected);
+}
+
+#[test]
+fn constraints_refuse_kicad_ranges_with_kicad_messages() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "ranges") else { return };
+    let call = |args| Call { command: "constraints.set".to_string(), args };
+    let error = engine.apply_batch(&[call(json!({ "min_through_hole_diameter": 10_000 }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Minimum drill size must be at least 0.0508 mm.");
+    let error = engine.apply_batch(&[call(json!({ "min_clearance": 300_000_000 }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Minimum clearance must be less than 254 mm.");
+}
+
+#[test]
+fn text_variables_replace_the_map() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "textvars") else { return };
+    apply(&mut engine, "text_variables.set", json!({ "variables": { "REV": "B", "AUTHOR": "Kelvin" } }));
+    let expected = before.replace("\"text_variables\": {}", "\"text_variables\": {\n    \"AUTHOR\": \"Kelvin\",\n    \"REV\": \"B\"\n  }");
+    assert_eq!(saved(&mut engine, &pro), expected);
+    let error = engine.apply_batch(&[Call { command: "text_variables.set".into(), args: json!({ "variables": { "": "x" } }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Variable name cannot be empty.");
+}
+
+#[test]
+fn predefined_sizes_sort_and_lead_with_the_net_class_entry() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "sizes") else { return };
+    let page = engine.query("setup", &json!({ "page": "predefined_sizes" })).unwrap();
+    assert_eq!(page["track_widths"], json!([400_000, 500_000]));
+    apply(&mut engine, "predefined_sizes.set", json!({ "track_widths": [500_000, 300_000, 400_000], "via_dimensions": page["via_dimensions"] }));
+    let expected = before.replace("      \"track_widths\": [\n        0.5,\n        0.4,\n        0.5\n      ],", "      \"track_widths\": [\n        0.0,\n        0.3,\n        0.4,\n        0.5\n      ],");
+    let text = saved(&mut engine, &pro);
+    let via = text.find("\"via_dimensions\"").unwrap();
+    assert_eq!(text[..via], expected[..via]);
+    let call = |args| Call { command: "predefined_sizes.set".to_string(), args };
+    let error = engine.apply_batch(&[call(json!({ "via_dimensions": [{ "diameter": 600_000, "drill": 600_000 }] }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `via_dimensions[0]`: Via hole size must be smaller than via diameter");
+    let error = engine.apply_batch(&[call(json!({ "diff_pair_dimensions": [{ "width": 200_000 }] }))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `diff_pair_dimensions[0]`: No differential pair gap defined.");
+}
+
+#[test]
+fn net_classes_round_trip_and_a_new_class_loses_what_the_grid_lacks() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "netclasses") else { return };
+    let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    assert_eq!(page["classes"][0]["name"], "POWER");
+    assert_eq!(page["classes"][1]["name"], "Default");
+    assert_eq!(page["classes"][0]["wire_width"], 6 * 25_400);
+    page["classes"][0]["clearance"] = json!(300_000);
+    apply(&mut engine, "net_classes.set", page.clone());
+    let power = before.find("\"name\": \"POWER\"").unwrap();
+    let start = before[..power].rfind('{').unwrap();
+    let class = &before[start..];
+    let class = &class[..class.find('}').unwrap()];
+    let edited = class.replace("\"clearance\": 0.28,", "\"clearance\": 0.3,").replace("        \"diff_pair_via_gap\": 0.25,\n", "");
+    let expected = before.replacen(class, &edited, 1);
+    assert_eq!(saved(&mut engine, &pro), expected);
+
+    page["classes"][0]["name"] = json!("default");
+    let error = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: page }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `classes[1].name`: Netclass name already in use.");
+}
+
+#[test]
+fn net_class_patterns_expand_buses() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "buses") else { return };
+    let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    page["patterns"] = json!([{ "pattern": "D[0..2]", "netclass": "POWER" }, { "pattern": "D1", "netclass": "POWER" }]);
+    apply(&mut engine, "net_classes.set", page);
+    let read = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    let patterns: Vec<&str> = read["patterns"].as_array().unwrap().iter().map(|p| p["pattern"].as_str().unwrap()).collect();
+    assert_eq!(patterns, ["D0", "D1", "D2"]);
+}
+
+#[test]
+fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_file() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "severities") else { return };
+    apply(&mut engine, "drc_severities.set", json!({ "severities": { "lib_footprint_issues": "ignore" } }));
+    apply(&mut engine, "erc_severities.set", json!({ "severities": { "pin_to_pin": "ignore" } }));
+    let rows = engine.query("setup", &json!({ "page": "schematic_severities" })).unwrap();
+    assert_eq!(rows["rules"].as_array().unwrap().last().unwrap()["severity"], "ignore");
+    let mut text: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let mut old: Value = serde_json::from_str(&before).unwrap();
+    let drc = text["board"]["design_settings"]["rule_severities"].take();
+    let erc = text["erc"]["rule_severities"].take();
+    old["board"]["design_settings"]["rule_severities"].take();
+    old["erc"]["rule_severities"].take();
+    assert_eq!(text, old);
+    let keys = |page: &str| -> Vec<String> {
+        let mut keys: Vec<String> = engine.query("setup", &json!({ "page": page })).unwrap()["rules"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(drc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("board_severities"));
+    assert_eq!(erc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("schematic_severities"));
+    assert_eq!((drc["lib_footprint_issues"].as_str(), erc["pin_to_pin"].as_str()), (Some("ignore"), Some("ignore")));
+    assert_eq!(drc["track_dangling"], "warning");
+    engine.undo().unwrap();
+    let undone = engine.undo().unwrap();
+    assert_eq!(undone.diff.modified.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["board.design_settings.rule_severities"]);
+    assert_eq!(saved(&mut engine, &pro), before);
+}
+
+fn design_settings(text: &str) -> Value {
+    serde_json::from_str::<Value>(text).unwrap()["board"]["design_settings"].clone()
+}
+
+#[test]
+fn teardrops_and_tuning_patterns_write_whole_lists_as_kicad_does() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "teardrops") else { return };
+    apply(&mut engine, "teardrops.set", json!({ "round": { "max_length": 1_500_000, "length_ratio": 0.4 }, "track": { "curved_edges": true } }));
+    apply(&mut engine, "tuning_patterns.set", json!({ "diff_pair": { "corner_style": "chamfer", "spacing": 800_000 } }));
+    let mut expected = design_settings(&before);
+    expected["teardrop_parameters"][0]["td_maxlen"] = json!(1.5);
+    expected["teardrop_parameters"][0]["td_length_ratio"] = json!(0.4);
+    expected["teardrop_parameters"][2]["td_curve_segcount"] = json!(1);
+    expected["tuning_pattern_settings"]["diff_pair_defaults"]["corner_style"] = json!(0);
+    expected["tuning_pattern_settings"]["diff_pair_defaults"]["spacing"] = json!(0.8);
+    assert_eq!(design_settings(&saved(&mut engine, &pro)), expected);
+    let page = engine.query("setup", &json!({ "page": "teardrops" })).unwrap();
+    assert_eq!((page["round"]["max_length"].as_i64(), page["track"].get("prefer_zone_connection")), (Some(1_500_000), None));
+}
+
+#[test]
+fn mask_and_paste_change_the_board_setup_and_the_project_and_undo_restores_both() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "maskpaste") else { return };
+    let pcb = pro.with_extension("kicad_pcb");
+    let board_before = std::fs::read_to_string(&pcb).unwrap();
+    apply(&mut engine, "mask_paste.set", json!({ "solder_mask_min_width": 100_000, "solder_mask_to_copper_clearance": 50_000 }));
+    let applied = engine.undo().unwrap();
+    let mut ids: Vec<String> = applied.diff.modified.iter().map(|change| change.id.clone()).collect();
+    ids.sort();
+    assert_eq!(ids, ["board.design_settings.rules", "setup"]);
+    engine.redo().unwrap();
+    let written = engine.save().unwrap();
+    assert!(written.contains(&pcb) && written.contains(&pro), "{written:?}");
+    let board = std::fs::read_to_string(&pcb).unwrap();
+    assert_eq!(board, board_before.replacen("(pad_to_mask_clearance 0)\n", "(pad_to_mask_clearance 0)\n\t\t(solder_mask_min_width 0.1)\n", 1));
+    let mut expected = design_settings(&before);
+    expected["rules"]["solder_mask_to_copper_clearance"] = json!(0.05);
+    assert_eq!(design_settings(&std::fs::read_to_string(&pro).unwrap()), expected);
+    engine.undo().unwrap();
+    engine.save().unwrap();
+    assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (board_before, before));
+}
+
+#[test]
+fn component_classes_name_repeated_conditions_and_refuse_a_rule_that_does_not_compile() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "classes") else { return };
+    let assignment = json!({
+        "component_class": "Power",
+        "match_all": false,
+        "conditions": [{ "type": "REFERENCE", "primary": "U1" }, { "type": "REFERENCE", "primary": "U2" }, { "type": "SIDE", "primary": "Front" }],
+    });
+    apply(&mut engine, "component_classes.set", json!({ "assignments": [assignment] }));
+    let written: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(
+        written["component_class_settings"]["assignments"],
+        json!([{
+            "component_class": "Power",
+            "conditions": { "REFERENCE": { "primary": "U1" }, "REFERENCE-1": { "primary": "U2" }, "SIDE": { "primary": "Front" } },
+            "conditions_operator": "ANY",
+        }])
+    );
+    let bad = json!({ "assignments": [{ "component_class": "X", "conditions": [{ "type": "CUSTOM", "primary": "A.Reference ==" }] }] });
+    let error = engine.apply_batch(&[Call { command: "component_classes.set".into(), args: bad }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `assignments[0]`: Error with conditions for component class assignment X");
+}
+
+#[test]
+fn custom_rules_write_the_file_at_once_and_undo_takes_it_away() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "rules") else { return };
+    let dru = pro.with_extension("kicad_dru");
+    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
+    assert_eq!(page, json!({ "text": "(version 1)\n", "exists": false }));
+    let text = "(version 1)\n(rule \"wide\" (condition \"A.NetClass == 'POWER'\") (constraint track_width (min 0.4mm)))\n";
+    let applied = engine.apply_batch(&[Call { command: "custom_rules.set".into(), args: json!({ "text": text }) }]).unwrap();
+    assert_eq!(applied.diff.modified.iter().map(|c| (c.document.as_str(), c.id.as_str())).collect::<Vec<_>>(), [("pic_programmer.kicad_dru", "rules")]);
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
+    assert!(engine.modified().is_empty());
+    engine.undo().unwrap();
+    assert!(!dru.exists());
+    engine.redo().unwrap();
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
+    let checked = engine.query("custom_rules.check", &json!({ "text": "(version 1)\n(rule \"x\" (constraint" })).unwrap();
+    assert_eq!(checked["messages"].as_array().unwrap().last().unwrap()["severity"], "error");
+    let clean = engine.query("custom_rules.check", &json!({ "text": text })).unwrap();
+    assert_eq!(clean["messages"], json!([]));
+}
+
+#[test]
+fn custom_rules_read_lines_as_wx_text_file_gives_them() {
+    let Some((engine, pro, _)) = open_copy("pic_programmer", "rules-read") else { return };
+    std::fs::write(pro.with_extension("kicad_dru"), "(version 1)\r\n(rule \u{201C}a\u{201D}\r(constraint clearance (min 1mm)))").unwrap();
+    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
+    assert_eq!(page["text"], "(version 1)\n(rule \"a\"\n(constraint clearance (min 1mm)))\n");
+}
+
+#[test]
+fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "layers") else { return };
+    let pcb = pro.with_extension("kicad_pcb");
+    let before = std::fs::read_to_string(&pcb).unwrap();
+    let page = engine.query("setup", &json!({ "page": "board_layers" })).unwrap();
+    let rows = page["layers"].as_array().unwrap();
+    assert_eq!(rows[0]["id"], "F.CrtYd");
+    let user = rows.iter().find(|row| row["id"] == "Eco1.User").unwrap();
+    assert_eq!(user["type"], Value::Null);
+    let call = |layers: Value| Call { command: "board_layers.set".into(), args: json!({ "layers": layers }) };
+    let error = engine.apply_batch(&[call(json!([{ "id": "B.Cu", "name": "top_layer" }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers.B.Cu.name`: Layer name 'top_layer' already in use.");
+    let error = engine.apply_batch(&[call(json!([{ "id": "F.Cu", "name": "top:1" }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers.F.Cu.name`: *?\\/:\"<>|% are forbidden in layer names.");
+    let error = engine.apply_batch(&[call(json!([{ "id": "In1.Cu", "enabled": true }]))]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers[0]`: Use the Physical Stackup page to change the number of copper layers.");
+    apply(&mut engine, "board_layers.set", json!({ "layers": [{ "id": "B.Cu", "type": "power" }, { "id": "User.1", "enabled": true, "type": "front" }] }));
+    let page = engine.query("setup", &json!({ "page": "board_layers" })).unwrap();
+    let user = page["layers"].as_array().unwrap().iter().find(|row| row["id"] == "User.1").unwrap().clone();
+    assert_eq!((user["enabled"].as_bool(), user["type"].as_str()), (Some(true), Some("front")));
+    engine.save().unwrap();
+    let after = std::fs::read_to_string(&pcb).unwrap();
+    assert!(after.contains("(2 \"B.Cu\" power \"bottom_layer\")"), "{}", &after[..after.find("(setup").unwrap()]);
+    assert!(after.contains("(39 \"User.1\" front)"), "{}", &after[..after.find("(setup").unwrap()]);
+    engine.undo().unwrap();
+    engine.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
+}
+
+/// Each page's own values written back through its command leave the project file byte-identical, except the leading
+/// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
+/// their map follows the rules of KiCad 10, and these files were written by older versions.
+#[test]
+fn every_page_written_back_unchanged_keeps_the_bytes() {
+    let pages = [
+        ("text_variables", "text_variables.set"),
+        ("net_classes", "net_classes.set"),
+        ("constraints", "constraints.set"),
+        ("predefined_sizes", "predefined_sizes.set"),
+        ("teardrops", "teardrops.set"),
+        ("tuning_patterns", "tuning_patterns.set"),
+        ("mask_paste", "mask_paste.set"),
+        ("board_formatting", "board_formatting.set"),
+        ("component_classes", "component_classes.set"),
+    ];
+    for project in ["pic_programmer", "video", "complex_hierarchy"] {
+        let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
+        for (page, command) in pages {
+            let args = engine.query("setup", &json!({ "page": page })).unwrap();
+            apply(&mut engine, command, args);
+        }
+        let written = engine.save().unwrap();
+        assert!(written.iter().all(|path| path == &pro), "{project}: only the project file is written: {written:?}");
+        let after = std::fs::read_to_string(&pro).unwrap();
+        let mut expected: Value = serde_json::from_str(&before).unwrap();
+        let sizes = &mut expected["board"]["design_settings"];
+        let lead = |list: &mut Value, zero: Value| match list.as_array_mut() {
+            Some(entries) if !entries.is_empty() => entries[0] = zero,
+            _ => *list = json!([zero]),
+        };
+        lead(&mut sizes["track_widths"], json!(0.0));
+        lead(&mut sizes["via_dimensions"], json!({ "diameter": 0.0, "drill": 0.0 }));
+        lead(&mut sizes["diff_pair_dimensions"], json!({ "gap": 0.0, "via_gap": 0.0, "width": 0.0 }));
+        if expected.get("component_class_settings").is_none() {
+            expected["component_class_settings"] = json!({ "assignments": [], "meta": { "version": 0 }, "sheet_component_classes": { "enabled": false } });
+        }
+        if expected == serde_json::from_str::<Value>(&before).unwrap() {
+            let first = before.lines().zip(after.lines()).position(|(a, b)| a != b);
+            assert!(after == before, "{project}: first different line {first:?}: {:?}", first.map(|i| (before.lines().nth(i), after.lines().nth(i))));
+        } else {
+            assert_eq!(serde_json::from_str::<Value>(&after).unwrap(), expected, "{project}: only the leading \"use netclass\" entries change");
+        }
+    }
+}

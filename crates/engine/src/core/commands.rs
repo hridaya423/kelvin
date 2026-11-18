@@ -176,6 +176,19 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
         run: zone_fill,
     },
+    super::setup::TEXT_VARIABLES,
+    super::setup::NET_CLASSES,
+    super::setup::BOARD_SEVERITIES,
+    super::setup::SCHEMATIC_SEVERITIES,
+    super::setup::CONSTRAINTS_SET,
+    super::setup::PREDEFINED_SIZES,
+    super::setup::TEARDROPS,
+    super::setup::TUNING_PATTERNS,
+    super::setup::MASK_PASTE,
+    super::setup::FORMATTING,
+    super::setup::COMPONENT_CLASSES,
+    super::setup::CUSTOM_RULES,
+    super::setup::LAYERS,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

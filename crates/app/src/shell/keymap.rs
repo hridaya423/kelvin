@@ -65,6 +65,8 @@ pub enum Action {
     HighContrastToggle,
     HighContrastCycle,
     FlipBoard,
+    BoardSetup,
+    SchematicSetup,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -161,6 +163,8 @@ const ROWS: &[Row] = &[
     Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::Board, ""),
     Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::Board, "h"),
     Row(Action::FlipBoard, "pcbnew.Control.flipBoard", "", "View", Scope::Board, ""),
+    Row(Action::BoardSetup, "pcbnew.EditorControl.boardSetup", "", "File", Scope::Board, ""),
+    Row(Action::SchematicSetup, "eeschema.EditorControl.schematicSetup", "", "File", Scope::Schematic, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

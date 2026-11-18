@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
+use crate::pcb::board::{Board, LayerDescr};
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::layer::Lset;
+use crate::pcb::plot::PlotParams;
+use crate::pcb::setup::DesignSettings;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::bounding_box::DrawingSettings;
@@ -15,6 +18,17 @@ use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
+
+/// What Board Setup changes in the board file: the layer table, the enabled layers, and the `setup` section with its
+/// plot parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardSettings {
+    pub layers: Vec<LayerDescr>,
+    pub enabled_layers: Lset,
+    pub copper_layer_count: i32,
+    pub design: DesignSettings,
+    pub plot: PlotParams,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocId {
@@ -542,6 +556,28 @@ impl Design {
 
     pub(super) fn swap_nets(&mut self, nets: Vec<String>) -> Vec<String> {
         std::mem::replace(&mut self.pcb_mut().nets, nets)
+    }
+
+    pub fn board_settings(&self) -> BoardSettings {
+        let board = self.pcb();
+        BoardSettings {
+            layers: board.layers.clone(),
+            enabled_layers: board.enabled_layers,
+            copper_layer_count: board.copper_layer_count,
+            design: board.design.clone(),
+            plot: board.plot_params.clone(),
+        }
+    }
+
+    pub(super) fn swap_board_settings(&mut self, settings: BoardSettings) -> BoardSettings {
+        let board = self.pcb_mut();
+        BoardSettings {
+            layers: std::mem::replace(&mut board.layers, settings.layers),
+            enabled_layers: std::mem::replace(&mut board.enabled_layers, settings.enabled_layers),
+            copper_layer_count: std::mem::replace(&mut board.copper_layer_count, settings.copper_layer_count),
+            design: std::mem::replace(&mut board.design, settings.design),
+            plot: std::mem::replace(&mut board.plot_params, settings.plot),
+        }
     }
 
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {

@@ -1,0 +1,382 @@
+// Port of KiCad 10.0.8 common/dialogs/panel_setup_netclasses.cpp: the class grid as a list and the fields of the
+// selected class, the columns that each editor shows by default, and the pattern assignments.
+
+use kelvin_engine::core::setup::{LINE_STYLES, NetClassRow, check_net_classes};
+use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::settings::color4d::Color4d;
+use rune::color::srgb_decode;
+use rune::{Color, Cursor, El, TextEdit, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Select, glyphs};
+use serde_json::{Value, json};
+
+use super::fields::{INPUT_W, Length, input, labelled_at, units_label};
+use super::{Body, Fault, body_mut, dialog};
+use crate::shell::{State, icons};
+use crate::theme::{Colors, radius, space, text as ty};
+
+const DEFAULT: &str = "Default";
+const LIST_W: f32 = 200.0;
+const FORM_LABEL_W: f32 = 112.0;
+/// The length columns: the row field, KiCad's column label, and whether the board editor shows it.
+const LENGTHS: [(&str, &str, bool); 10] = [
+    ("clearance", "Clearance", true),
+    ("track_width", "Track Width", true),
+    ("via_diameter", "Via Size", true),
+    ("via_drill", "Via Hole", true),
+    ("microvia_diameter", "uVia Size", true),
+    ("microvia_drill", "uVia Hole", true),
+    ("diff_pair_width", "DP Width", true),
+    ("diff_pair_gap", "DP Gap", true),
+    ("wire_width", "Wire Thickness", false),
+    ("bus_width", "Bus Thickness", false),
+];
+
+pub struct Class {
+    pub name: TextEdit,
+    pub lengths: Vec<Length>,
+    pub tuning_profile: TextEdit,
+    pub pcb_color: String,
+    pub schematic_color: String,
+    pub line_style: Option<i64>,
+}
+
+pub struct Pattern {
+    pub pattern: TextEdit,
+    pub netclass: String,
+}
+
+pub struct Draft {
+    pub classes: Vec<Class>,
+    pub patterns: Vec<Pattern>,
+    pub selected: usize,
+    pub schematic: bool,
+    /// The schematic colour of each class as the project file has it.
+    saved_colors: Vec<(String, String)>,
+}
+
+fn draft(s: &mut State) -> &mut Draft {
+    match body_mut(s) {
+        Body::NetClasses(d) => d,
+        _ => unreachable!("the current page is Net Classes"),
+    }
+}
+
+fn length_of(row: &NetClassRow, key: &str) -> Option<i64> {
+    match key {
+        "clearance" => row.clearance,
+        "track_width" => row.track_width,
+        "via_diameter" => row.via_diameter,
+        "via_drill" => row.via_drill,
+        "microvia_diameter" => row.microvia_diameter,
+        "microvia_drill" => row.microvia_drill,
+        "diff_pair_width" => row.diff_pair_width,
+        "diff_pair_gap" => row.diff_pair_gap,
+        "wire_width" => row.wire_width,
+        _ => row.bus_width,
+    }
+}
+
+impl Draft {
+    pub fn load(value: &Value, units: EdaUnits, schematic: bool) -> Draft {
+        let rows: Vec<NetClassRow> = serde_json::from_value(value["classes"].clone()).expect("the setup query writes net class rows");
+        let classes = rows
+            .iter()
+            .map(|row| Class {
+                name: TextEdit::new(&row.name),
+                lengths: LENGTHS.iter().map(|(key, _, _)| Length::new(length_of(row, key), units)).collect(),
+                tuning_profile: TextEdit::new(&row.tuning_profile),
+                pcb_color: row.pcb_color.clone(),
+                schematic_color: row.schematic_color.clone(),
+                line_style: row.line_style,
+            })
+            .collect();
+        let patterns = value["patterns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| Pattern { pattern: TextEdit::new(p["pattern"].as_str().unwrap_or_default()), netclass: p["netclass"].as_str().unwrap_or_default().to_owned() })
+            .collect();
+        let saved_colors = rows.iter().map(|row| (row.name.clone(), row.schematic_color.clone())).collect();
+        Draft { classes, patterns, selected: 0, schematic, saved_colors }
+    }
+
+    fn rows(&self, units: EdaUnits) -> Vec<NetClassRow> {
+        self.classes
+            .iter()
+            .map(|class| {
+                let get = |key: &str| class.lengths[LENGTHS.iter().position(|(k, _, _)| *k == key).expect("a length column")].get(units);
+                NetClassRow {
+                    name: class.name.text.trim().to_owned(),
+                    clearance: get("clearance"),
+                    track_width: get("track_width"),
+                    via_diameter: get("via_diameter"),
+                    via_drill: get("via_drill"),
+                    microvia_diameter: get("microvia_diameter"),
+                    microvia_drill: get("microvia_drill"),
+                    diff_pair_width: get("diff_pair_width"),
+                    diff_pair_gap: get("diff_pair_gap"),
+                    tuning_profile: class.tuning_profile.text.clone(),
+                    pcb_color: class.pcb_color.clone(),
+                    wire_width: get("wire_width"),
+                    bus_width: get("bus_width"),
+                    schematic_color: class.schematic_color.clone(),
+                    line_style: class.line_style,
+                }
+            })
+            .collect()
+    }
+
+    /// `Validate`, then `TransferDataFromWindow`: the rows in grid order, which is their priority.
+    pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
+        let rows = self.rows(units);
+        check_net_classes(&rows, units).map_err(|(row, column, message)| (format!("classes[{row}].{column}"), message))?;
+        let patterns: Vec<Value> = self.patterns.iter().map(|p| json!({ "pattern": p.pattern.text, "netclass": p.netclass })).collect();
+        Ok(json!({ "classes": rows, "patterns": patterns }))
+    }
+
+    pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
+        let c = &s.theme.c;
+        let selected = fault.and_then(|f| f.field.strip_prefix("classes[")?.split(']').next()?.parse().ok()).unwrap_or(self.selected).min(self.classes.len() - 1);
+        col()
+            .gap(24.0)
+            .child(row().gap(20.0).items_start().child(self.list(c, k, selected)).child(self.form(s, k, fault, units, selected, layer)))
+            .child(self.patterns_view(s, k, layer))
+    }
+
+    fn list(&self, c: &Colors, k: &Kit, selected: usize) -> El {
+        let rows = self.classes.iter().enumerate().map(|(i, class)| {
+            let on = i == selected;
+            row()
+                .key(format!("netclass-{i}"))
+                .h(space::ROW_H)
+                .px(space::ROW_PAD)
+                .items_center()
+                .radius(radius::ROW)
+                .fill(if on { c.active } else { Color::TRANSPARENT })
+                .hover(if on { c.active } else { c.hover })
+                .cursor(Cursor::Pointer)
+                .role("option")
+                .label(class.name.text.clone())
+                .on_press(move |s: &mut State| {
+                    let d = dialog(s);
+                    d.fault = None;
+                    draft(s).selected = i;
+                })
+                .child(text(class.name.text.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).max_lines(1).truncate())
+        });
+        let default = self.classes.get(selected).is_some_and(|class| class.name.text == DEFAULT);
+        let last_other = self.classes.len().saturating_sub(2);
+        let actions = row()
+            .gap(2.0)
+            .child(
+                IconButton::new(&icons::ADD)
+                    .variant(IconButtonVariant::Ghost)
+                    .label("Add Net Class")
+                    .on_press(|s: &mut State| {
+                        let units = dialog(s).units;
+                        let d = draft(s);
+                        let at = d.classes.len() - 1;
+                        d.classes.insert(at, Class {
+                            name: TextEdit::new(""),
+                            lengths: LENGTHS.iter().map(|_| Length::new(None, units)).collect(),
+                            tuning_profile: TextEdit::new(""),
+                            pcb_color: String::new(),
+                            schematic_color: String::new(),
+                            line_style: None,
+                        });
+                        d.selected = at;
+                    })
+                    .build(k),
+            )
+            .child(
+                IconButton::new(&icons::REMOVE)
+                    .variant(IconButtonVariant::Ghost)
+                    .label("Delete Net Class")
+                    .disabled(default)
+                    .on_press(move |s: &mut State| {
+                        let d = draft(s);
+                        d.classes.remove(selected);
+                        d.selected = selected.min(d.classes.len() - 1);
+                    })
+                    .build(k),
+            )
+            .child(spacer())
+            .child(
+                IconButton::new(&glyphs::CHEVRON_UP)
+                    .variant(IconButtonVariant::Ghost)
+                    .label("Move Up")
+                    .disabled(default || selected == 0)
+                    .on_press(move |s: &mut State| {
+                        let d = draft(s);
+                        d.classes.swap(selected, selected - 1);
+                        d.selected = selected - 1;
+                    })
+                    .build(k),
+            )
+            .child(
+                IconButton::new(&glyphs::CHEVRON_DOWN)
+                    .variant(IconButtonVariant::Ghost)
+                    .label("Move Down")
+                    .disabled(default || selected >= last_other)
+                    .on_press(move |s: &mut State| {
+                        let d = draft(s);
+                        d.classes.swap(selected, selected + 1);
+                        d.selected = selected + 1;
+                    })
+                    .build(k),
+            );
+        let help = if self.schematic { "Set color to transparent to use KiCad default color." } else { "Set color to transparent to use layer default color." };
+        let import = (!self.schematic).then(|| {
+            row().child(Button::new("Import colors from schematic").variant(ButtonVariant::Ghost).on_press(|s: &mut State| draft(s).import_colors()).build(k))
+        });
+        col()
+            .key("netclass-list")
+            .w(LIST_W)
+            .gap(6.0)
+            .child(text("Netclasses").font(ty::MICRO).color(c.ink_muted))
+            .child(col().padding(4.0).radius(radius::PANEL).border(0.5, c.edge).children(rows))
+            .child(actions)
+            .child(text(help).font(ty::LABEL).color(c.ink_muted).wrap())
+            .children(import)
+    }
+
+    /// `OnImportColorsClick`: each row but the default takes the schematic colour of the saved class of its name.
+    fn import_colors(&mut self) {
+        let last = self.classes.len() - 1;
+        for class in &mut self.classes[..last] {
+            if let Some((_, color)) = self.saved_colors.iter().find(|(name, _)| *name == class.name.text) {
+                class.pcb_color = color.clone();
+            }
+        }
+    }
+
+    fn form(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, selected: usize, layer: &mut Vec<El>) -> El {
+        let c = &s.theme.c;
+        let class = &self.classes[selected];
+        let default = class.name.text == DEFAULT;
+        let unit = units_label(units);
+        let invalid = |column: &str| fault.is_some_and(|f| f.field == format!("classes[{selected}].{column}"));
+        let name = if default {
+            text(DEFAULT).font(ty::BODY).color(c.ink_muted).h(28.0)
+        } else {
+            input(k, &class.name, format!("classes[{selected}].name"), invalid("name"), 220.0, move |s: &mut State| &mut draft(s).classes[selected].name)
+        };
+        let mut rows = vec![field_row(c, "Name", name, None)];
+        for (index, (key, label, board)) in LENGTHS.iter().enumerate() {
+            if *board == self.schematic {
+                continue;
+            }
+            let field = input(k, &class.lengths[index].edit, format!("classes[{selected}].{key}"), invalid(key), INPUT_W, move |s: &mut State| &mut draft(s).classes[selected].lengths[index].edit);
+            rows.push(field_row(c, label, field, Some(unit)));
+        }
+        if self.schematic {
+            let menu = dialog_menu(s);
+            let open = menu == Some("netclass-line-style");
+            let current = class.line_style.and_then(|i| LINE_STYLES.get(i as usize)).copied();
+            let style = Select::new("netclass-line-style", &LINE_STYLES)
+                .width(INPUT_W + 40.0)
+                .current(current)
+                .placeholder("Default")
+                .label("Line Style")
+                .open(open)
+                .on_toggle(|s: &mut State| toggle_menu(s, "netclass-line-style"))
+                .on_close(|s: &mut State| dialog(s).menu = None)
+                .on_choose(move |s: &mut State, choice, _| {
+                    dialog(s).menu = None;
+                    draft(s).classes[selected].line_style = LINE_STYLES.iter().position(|l| *l == choice).map(|i| i as i64);
+                })
+                .build(k, layer);
+            rows.push(field_row(c, "Color", swatch(c, &class.schematic_color), None));
+            rows.push(field_row(c, "Line Style", style, None));
+        } else {
+            let profile = input(k, &class.tuning_profile, "netclass-tuning".into(), false, 220.0, move |s: &mut State| &mut draft(s).classes[selected].tuning_profile);
+            rows.push(field_row(c, "Tuning Profile", profile, None));
+            rows.push(field_row(c, "PCB Color", swatch(c, &class.pcb_color), None));
+        }
+        col().key(format!("netclass-form-{selected}")).gap(8.0).grow(1.0).min_w(0.0).children(rows)
+    }
+
+    fn patterns_view(&self, s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
+        let c = &s.theme.c;
+        let names: Vec<String> = self.classes.iter().map(|class| class.name.text.clone()).collect();
+        let menu = dialog_menu(s).map(str::to_owned);
+        let rows: Vec<El> = self
+            .patterns
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let key = format!("pattern-class-{i}");
+                let netclass = Select::new(key.clone(), &names)
+                    .width(200.0)
+                    .current(Some(p.netclass.as_str()))
+                    .label("Net Class")
+                    .open(menu.as_deref() == Some(key.as_str()))
+                    .on_toggle({
+                        let key = key.clone();
+                        move |s: &mut State| toggle_menu(s, &key)
+                    })
+                    .on_close(|s: &mut State| dialog(s).menu = None)
+                    .on_choose(move |s: &mut State, choice, _| {
+                        dialog(s).menu = None;
+                        draft(s).patterns[i].netclass = choice.to_owned();
+                    })
+                    .build(k, layer);
+                row()
+                    .key(format!("pattern-{i}"))
+                    .gap(8.0)
+                    .items_center()
+                    .child(input(k, &p.pattern, format!("pattern-{i}-text"), false, 300.0, move |s: &mut State| &mut draft(s).patterns[i].pattern))
+                    .child(netclass)
+                    .child(
+                        IconButton::new(&icons::REMOVE)
+                            .variant(IconButtonVariant::Ghost)
+                            .label("Delete Assignment")
+                            .on_press(move |s: &mut State| {
+                                draft(s).patterns.remove(i);
+                            })
+                            .build(k),
+                    )
+            })
+            .collect();
+        let empty = rows.is_empty().then(|| text("No pattern assigns a net class.").font(ty::BODY).color(c.ink_muted));
+        col()
+            .key("netclass-patterns")
+            .gap(8.0)
+            .child(text("Netclass Assignments").font(ty::MICRO).color(c.ink_muted))
+            .child(row().gap(8.0).child(text("Pattern").font(ty::MICRO).color(c.ink_muted).w(300.0)).child(text("Net Class").font(ty::MICRO).color(c.ink_muted)))
+            .children(rows)
+            .children(empty)
+            .child(
+                row().child(
+                    Button::new("Add Assignment")
+                        .icon(&icons::ADD)
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(|s: &mut State| draft(s).patterns.push(Pattern { pattern: TextEdit::new(""), netclass: DEFAULT.into() }))
+                        .build(k),
+                ),
+            )
+    }
+}
+
+fn field_row(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {
+    labelled_at(c, label, FORM_LABEL_W, field, units)
+}
+
+fn dialog_menu(s: &State) -> Option<&str> {
+    s.setup.as_ref().and_then(|d| d.menu.as_deref())
+}
+
+fn toggle_menu(s: &mut State, key: &str) {
+    let d = dialog(s);
+    d.menu = if d.menu.as_deref() == Some(key) { None } else { Some(key.to_owned()) };
+}
+
+/// A colour cell: the class colour, or a crossed swatch for KiCad's unspecified colour.
+fn swatch(c: &Colors, css: &str) -> El {
+    let k = Color4d::from_string(css);
+    let shown = (!css.is_empty() && k.a > 0.0).then(|| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 });
+    row().gap(8.0)
+        .items_center()
+        .child(el().size(20.0, 20.0).radius(radius::INSET).border(0.5, c.edge).fill(shown.unwrap_or(Color::TRANSPARENT)))
+        .child(text(if shown.is_some() { css.to_owned() } else { "Unspecified".into() }).font(ty::LABEL).color(c.ink_muted))
+}

@@ -51,6 +51,7 @@ pub mod sch_sheet;
 pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
+pub mod setup;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
@@ -259,6 +260,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     load_errors: Vec<String>,
+    project_modified: bool,
 }
 
 impl Engine {
@@ -333,6 +335,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             load_errors,
+            project_modified: false,
         })
     }
 
@@ -370,11 +373,23 @@ impl Engine {
 
     /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
-        let pickers = self.run(&tx.calls)?;
+        let (mut pickers, rules) = self.run(&tx.calls)?;
+        if let Some((path, text)) = rules {
+            let other = std::fs::read_to_string(&path).ok();
+            if other.as_deref() != Some(text.as_str()) {
+                if let Err(error) = std::fs::write(&path, &text) {
+                    put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+                    let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
+                    let error = CommandError::Refused(format!("Cannot save design rules to '{}': {error}", path.display()));
+                    return Err(BatchError { index: tx.calls.len().saturating_sub(1), command, error });
+                }
+                pickers.push(Picker::Rules { path, other });
+            }
+        }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
         }
-        let diff = diff(&self.design, &pickers);
+        let diff = self.diff(&pickers);
         self.record(&pickers);
         self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
@@ -388,10 +403,10 @@ impl Engine {
 
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let pickers = self.run(calls)?;
-        let diff = diff(&self.design, &pickers);
+        let (pickers, _) = self.run(calls)?;
+        let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
-        put_data_in_previous_state(&mut self.design, pickers);
+        put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
         Ok((diff, seen))
     }
 
@@ -420,7 +435,17 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if let (true, Some(project)) = (self.project_modified, &self.project) {
+            write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
+            self.project_modified = false;
+            written.push(project.path.clone());
+        }
         Ok(written)
+    }
+
+    /// Whether a change touched the project file since the last save.
+    pub fn project_modified(&self) -> bool {
+        self.project_modified
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
@@ -428,7 +453,9 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
+    /// Runs the calls in one commit: its pickers, and the custom rules file with the text that the commit set, which
+    /// only `apply` writes.
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Option<(PathBuf, String)>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
@@ -445,12 +472,17 @@ impl Engine {
             let index = calls.len().saturating_sub(1);
             return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
-        Ok(commit.finish())
+        let rules_path = commit.rules_path().ok();
+        let (mut pickers, edited, rules) = commit.finish();
+        if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
+            pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
+        }
+        Ok((pickers, rules_path.zip(rules)))
     }
 
     fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
-        let pickers = put_data_in_previous_state(&mut self.design, entry.pickers);
-        let diff = diff(&self.design, &pickers);
+        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), entry.pickers);
+        let diff = self.diff(&pickers);
         self.record(&pickers);
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers };
@@ -460,7 +492,13 @@ impl Engine {
 
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
-        self.modified.extend(pickers.iter().map(Picker::doc));
+        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        self.project_modified |= pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }));
+    }
+
+    fn diff(&self, pickers: &[Picker]) -> Diff {
+        let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
+        diff(&self.design, project, pickers)
     }
 }
 

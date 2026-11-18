@@ -47,7 +47,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | `kicad-cli sch upgrade` : Upgrade the schematic file's format to the latest one | kicad/cli/command_sch_upgrade.cpp | sch-io | M | engine | schematic re-save: byte-identical output for the `.kicad_sch` writer | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
 | `kicad-cli sym export svg` : Exports the symbol or entire symbol library to SVG | kicad/cli/command_sym_export_svg.cpp | plot-2 | M | engine | symbol SVG: pins, hidden pins and fields, symbol graphics | in progress |  |
 | `kicad-cli sym upgrade` : Upgrades the symbol library to the current kicad version format | kicad/cli/command_sym_upgrade.cpp | sch-io | M | engine | symbol library re-save: byte-identical output for the `.kicad_sym` writer | partial | engine read and write equal the kicad-cli upgrade output (pcb-io.md, sch-io.md gates); the job still answers not implemented (cli-surface.md) |
-| `kicad-cli version` : Reports the version info in various formats | kicad/cli/command_version.cpp | cli-jobs | M | engine | version, commit and about text | partial | cli-surface.md: kelvin version prints its own text; the commit hash needs the build environment; was `cli-mcp` (merged) |
+| `kicad-cli version` : Reports the version info in various formats | kicad/cli/command_version.cpp | cli-jobs | M | engine | version, commit and about text | partial | cli-jobs.md slice 1 (checked on the lane output build of b4fa383c): --format commit prints the git commit of the build (build.rs); plain and about print Kelvin's own version and build text, which differ from kicad-cli by design |
 
 ## Options per command
 

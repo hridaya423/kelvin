@@ -58,6 +58,7 @@ pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
 pub mod sch_swap;
+pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod symbol_edit;
@@ -338,6 +339,7 @@ impl Engine {
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
+            design.bus_aliases = project.file.bus_aliases();
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             let tracker = &mut design.refdes_tracker;

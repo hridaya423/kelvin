@@ -153,6 +153,8 @@ pub struct Design {
     pub drawing: DrawingSettings,
     /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
+    /// The project's bus aliases, which the connection graph reads with the screens' own.
+    pub bus_aliases: BTreeMap<String, Vec<String>>,
     /// The schematic's drawing sheet, whose margins bound the manual field placement.
     pub drawing_sheet: DrawingSheet,
     /// The symbol libraries that the symbol editor has opened, in the order it opened them.
@@ -187,6 +189,7 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
         }

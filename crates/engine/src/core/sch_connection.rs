@@ -72,20 +72,25 @@ fn connection_expand(engine: &Engine, args: &Args) -> Result<Value, CommandError
         .iter()
         .position(|path| path.screen == screen_index && page.is_none_or(|page| path.page_number == page))
         .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))?;
-    let mut aliases: HashMap<String, Vec<String>> =
-        engine.project.as_ref().map(|project| project.file.bus_aliases().into_iter().collect()).unwrap_or_default();
+    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
+    let graph = recalculate(design, &resolver);
+    let expansion = Expansion { design, doc, screen: design.screen(doc), screen_index, sheet, graph };
+    let (stop, selected) = expansion.select_connection(&selection);
+    Ok(expansion.report(stop, &selected))
+}
+
+/// `CONNECTION_GRAPH::Recalculate` over the design's sheets, with the project's and the screens' bus aliases.
+pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {
+    let schematic = design.schematic();
+    let mut aliases: HashMap<String, Vec<String>> = design.bus_aliases.clone().into_iter().collect();
     for loaded in &schematic.screens {
         for alias in &loaded.screen.bus_aliases {
             aliases.insert(alias.name.clone(), alias.members.clone());
         }
     }
-    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
-    let table = build_items(&resolver, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
+    let table = build_items(resolver, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
     let orders = schematic.screens.iter().map(|loaded| (0..loaded.screen.items.len()).collect()).collect();
-    let graph = ConnectionGraph::recalculate(&resolver, table, aliases, orders);
-    let expansion = Expansion { design, doc, screen: design.screen(doc), screen_index, sheet, graph };
-    let (stop, selected) = expansion.select_connection(&selection);
-    Ok(expansion.report(stop, &selected))
+    ConnectionGraph::recalculate(resolver, table, aliases, orders)
 }
 
 /// The selection as nodes of one screen. `RequestSelection( expandConnectionGraphTypes )` drops the other kinds.

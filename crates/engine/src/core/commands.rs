@@ -14,7 +14,7 @@ use super::{
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
     sch_align, sch_annotate, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_justify, sch_label,
-    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol, symbol_edit, variants,
+    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_swap_labels, sch_symbol, symbol_edit, variants,
 };
 
 pub struct CommandDef {
@@ -106,6 +106,8 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_justify::TEXT_JUSTIFY,
     sch_align::ITEM_ALIGN,
     sch_swap::ITEM_SWAP,
+    sch_swap_labels::PIN_SWAP_LABELS,
+    sch_swap_labels::SYMBOL_SWAP_UNIT_LABELS,
     sch_repeat::ITEM_REPEAT,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,

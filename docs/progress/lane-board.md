@@ -11,7 +11,9 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 - Round: 1.
 - pcb-edit slice 2 is reported (point editing, graphic expansion, lasso selection, barcode hit tests, two panics fixed; the 2,000-sequence oracle). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
 - zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
-- Not yet gated: footprint-editor (`xtask fp-edit-oracle`).
+- footprint-editor slice reported (2026-11-18, head `c8bf574`): `fp-edit-oracle` seeds 1 and 2, 0 different.
+- pcb-io-2 has no workable item this round: item 3 waits for the `cleanup` scope, item 6 needs FreeType hinting, and the stock-library upgrade run is too long for a slice (`pcb-io-2.md`).
+- generators: started (slice 1 below).
 
 ## Step 0
 
@@ -32,11 +34,17 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. `xtask fp-edit-oracle 1 10`; record and report footprint-editor.
-2. generators (`wave6.md`): the gate first (every corpus board with a `generated` item regenerates to the tracks it holds), then the generator life cycle and tuning patterns.
+1. generators slice 1: `RouterIface::add_item` returns the new board item and `commit_routing` sets it as the router item's parent (`aItem->SetParent( brdItem )`); the generator variant of the interface (`PNS_KICAD_IFACE_GENERATOR`: change sets per commit, items created by the session, no lock on the members of the generator in edit).
+2. generators slice 1: `pcb/generators/pcb_tuning_pattern.rs` (`EditStart`, `Update`, `EditFinish`, the baseline functions, `getOutline`) and `GENERATOR_TOOL::RegenerateAllOfType` as a command; the gate `xtask generators-compare` (each of the 13 corpus boards with a `generated` item regenerates to the tracks it holds).
 3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
 
 ## Last report
+
+footprint-editor slice, 2026-11-18: tested head `c8bf574`; `dev-next` (`ad61fa4`) has nothing new to merge.
+
+- Gate (release): `fp-edit-oracle` seed 1: 273 footprints, 897 calls (0 refused), equal 265, equal after a reload 1 (a -180 text angle that KiCad's parser normalizes and its editor keeps), unchanged 7, different 0, errors 0. Seed 2: 273 footprints, 975 calls, equal 268, unchanged 5, different 0, errors 0.
+- Tests (debug): 1,236 passed, 0 failed, no warnings.
+- Remains: the edits that slice 1 does not cover (pad stack modes, custom primitives, the pad array, zones and groups in footprints, 3D rows); slices 2 and 3 wait for lane `shell`.
 
 zones and sync slices, 2026-11-18: tested head `9bb0adf`; `dev-next` (`ad61fa4`) has nothing new to merge.
 

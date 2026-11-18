@@ -461,6 +461,31 @@ impl LibSymbol {
         self.unit_count = count;
     }
 
+    /// `LIB_SYMBOL::SetBodyStyleCount` with `PruneBodyStyleDrawItems`: the caller has checked that the count is at
+    /// least 1.
+    pub fn set_body_style_count(&mut self, count: i32, duplicate_draw_items: bool, duplicate_pins: bool) {
+        let previous = self.body_style_count();
+        if previous < count && (duplicate_draw_items || duplicate_pins) {
+            let mut added = Vec::new();
+            for item in &self.items {
+                if !matches!(item, LibItem::Pin(_)) && !duplicate_draw_items {
+                    continue;
+                }
+                if item.body_style() == 1 {
+                    for body_style in previous + 1..=count {
+                        let mut copy = item.clone();
+                        copy.set_body_style(body_style);
+                        copy.set_uuid(Kiid::random());
+                        added.push(copy);
+                    }
+                }
+            }
+            self.items.extend(added);
+            self.sort_items();
+        }
+        self.items.retain(|item| item.body_style() <= count);
+    }
+
     pub fn body_style_count(&self) -> i32 {
         if self.demorgan { 2 } else { (self.body_style_names.len() as i32).max(1) }
     }

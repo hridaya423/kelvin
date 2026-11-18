@@ -203,3 +203,57 @@ fn unit_labels_swap_between_the_units_of_one_symbol() {
     run(&mut engine, "symbol.swap_unit_labels", json!({ "ids": [A, B] }));
     assert_eq!(labels(&engine), vec![(V2::new(1_016_000, 469_900), "Y".to_string()), (V2::new(1_270_000, 469_900), "X".to_string())]);
 }
+
+#[test]
+fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-sheet-pins-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hier = |text: &str, shape: &str, y: f64, id: &str| {
+        format!("(hierarchical_label \"{text}\" (shape {shape}) (at 25.4 {y} 180) (effects (font (size 1.27 1.27)) (justify right)) (uuid \"{id}\"))")
+    };
+    std::fs::write(
+        dir.join("s.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) {} {} {} (embedded_fonts no))\n",
+            hier("B", "output", 25.4, B),
+            hier("A", "input", 30.48, C),
+            hier("C", "input", 35.56, D)
+        ),
+    )
+    .unwrap();
+    let sheet = format!(
+        "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{A}\") \
+         (property \"Sheetname\" \"S\" (at 101.6 50.0884 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+         (property \"Sheetfile\" \"s.kicad_sch\" (at 101.6 64.0846 0) (effects (font (size 1.27 1.27)) (justify left top))) \
+         (pin \"C\" input (at 101.6 53.34 180) (uuid \"{PIN_1}\") (effects (font (size 1.27 1.27)) (justify left))) \
+         (instances (project \"t\" (path \"/{ROOT}\" (page \"2\")))))"
+    );
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
+             (paper \"A4\") (lib_symbols) {sheet} (embedded_fonts no))\n"
+        ),
+    )
+    .unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    run(&mut engine, "sheet.autoplace_pins", json!({ "id": A }));
+    let sheet = items(&engine)
+        .into_iter()
+        .find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None })
+        .unwrap();
+    let pins: Vec<(String, V2)> = sheet.pins.iter().map(|pin| (pin.text.text.clone(), pin.text.pos)).collect();
+    assert_eq!(
+        pins,
+        vec![
+            ("C".to_string(), V2::new(1_016_000, 533_400)),
+            ("A".to_string(), V2::new(1_016_000, 558_800)),
+            ("B".to_string(), V2::new(1_270_000, 533_400)),
+        ]
+    );
+    assert_eq!(sheet.size.y, 127_000);
+    let mut engine = engine;
+    assert!(engine.apply_batch(&[Call { command: "sheet.autoplace_pins".to_string(), args: json!({ "id": A }) }]).is_err());
+}

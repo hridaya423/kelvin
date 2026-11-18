@@ -158,12 +158,18 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             hits.push(Hit { item, distance, handles: handles.to_vec(), bounds: (at, at), cover: Vec::new() });
         }
     };
-    for h in scene.hit_test(at, reach) {
+    let t0 = std::time::Instant::now();
+    let found_handles = scene.hit_test(at, reach);
+    let t1 = std::time::Instant::now();
+    let mut td = 0.0;
+    for h in found_handles {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(pcb, board, f)) {
             continue;
         }
+        let tq = std::time::Instant::now();
         let distance = scene.distance(h, at);
+        td += tq.elapsed().as_secs_f64() * 1e3;
         if selects_alone(board, item) {
             add(&mut hits, item, distance, &[h]);
         }
@@ -179,6 +185,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
         }
     }
+    let t2 = std::time::Instant::now();
     for hit in &mut hits {
         let ItemId::Footprint(f) = hit.item else {
             hit.bounds = box_of(scene, &hit.handles).unwrap_or((at, at));
@@ -193,6 +200,8 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
         hit.cover = pads.chain(fields).chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).collect();
     }
+    let t3 = std::time::Instant::now();
+    eprintln!("kelvin-timing: hit_test {:.1} ms, distance {:.1} ms, footprints {:.1} ms, cover {:.1} ms, hits {}", (t1 - t0).as_secs_f64() * 1e3, td, (t2 - t1).as_secs_f64() * 1e3 - td, (t3 - t2).as_secs_f64() * 1e3, hits.len());
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
     hits.retain(|h| match s.tools.select.filter.board_rejects(BOARD, board, h.item, false) {
@@ -217,7 +226,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         more = guess(board, &mut hits, at, per_point, screen, active);
     }
     let units = units(s);
-    Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+    let t4 = std::time::Instant::now();
+    let picked = Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() };
+    eprintln!("kelvin-timing: guess {:.1} ms, candidates {:.1} ms", (t4 - t3).as_secs_f64() * 1e3, t4.elapsed().as_secs_f64() * 1e3);
+    picked
 }
 
 /// `hitTestDistance`: how far `at` lies from the item, with the slop KiCad gives text, zone edges and footprints.

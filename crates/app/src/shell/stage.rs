@@ -116,13 +116,22 @@ impl State {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 props::groups(&props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path), None)
             }
-            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), Some(board)),
+            (View::Board, _, _, Some((_, board))) => {
+                let t0 = std::time::Instant::now();
+                let items = props::board_items(board, &self.selected);
+                let t1 = std::time::Instant::now();
+                let groups = props::groups(&items, Some(board));
+                eprintln!("kelvin-timing: props items {:.1} ms, groups {:.1} ms", (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3);
+                groups
+            }
             _ => Vec::new(),
         };
         if shown.len() > 1 {
             return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
         }
+        let t0 = std::time::Instant::now();
         let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
+        eprintln!("kelvin-timing: item query {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
         let component = self.doc.components.iter().find(|c| c.footprint_id == Some(first) || c.symbols.iter().any(|r| r.id == first));
         let kind = title_case(item["kind"].as_str().unwrap_or_default());
         let (reference, value) = match component {

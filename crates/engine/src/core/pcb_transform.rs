@@ -201,7 +201,7 @@ fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
 }
 
 /// `PCB_TEXT::KeepUpright`.
-fn keep_upright(text: &mut Text) {
+pub(super) fn keep_upright(text: &mut Text) {
     let text = &mut text.base;
     if !text.keep_upright {
         return;

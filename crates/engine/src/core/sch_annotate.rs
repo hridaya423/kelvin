@@ -159,7 +159,7 @@ fn symbol_on<'a>(schematic: &'a Schematic, screen: usize, id: Kiid) -> Option<&'
     })
 }
 
-fn all_references(schematic: &Schematic) -> Vec<Reference> {
+pub(super) fn all_references(schematic: &Schematic) -> Vec<Reference> {
     let mut list = Vec::new();
     for path in &schematic.hierarchy {
         annotate::sheet_symbols(&mut list, schematic, path, SymbolFilter::All, false);

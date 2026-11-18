@@ -236,7 +236,7 @@ impl Design {
         &self.board.as_ref().expect("the board document belongs to a loaded board").1
     }
 
-    fn pcb_mut(&mut self) -> &mut Board {
+    pub(super) fn pcb_mut(&mut self) -> &mut Board {
         &mut self.board.as_mut().expect("the board document belongs to a loaded board").1
     }
 

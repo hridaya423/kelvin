@@ -60,6 +60,57 @@ impl Kiid {
     pub fn combine(first: &Kiid, second: &Kiid) -> Kiid {
         Kiid(std::array::from_fn(|i| first.0[i] ^ second.0[i]))
     }
+
+    /// `KIID::FromName`: boost's `name_generator_sha1` in KiCad's fixed namespace.
+    pub fn from_name(name: &str) -> Kiid {
+        let namespace = Kiid::parse("8b8b58e2-3d21-4a24-9dcf-42e0f14001a2").expect("a valid namespace");
+        let mut data = namespace.0.to_vec();
+        data.extend_from_slice(name.as_bytes());
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&sha1(&data)[..16]);
+        bytes[6] = (bytes[6] & 0x0f) | 0x50;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        Kiid(bytes)
+    }
+}
+
+/// SHA-1 (FIPS 180-4).
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
+    for block in message.chunks(64) {
+        let mut w = [0u32; 80];
+        for (i, word) in block.chunks(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, &word) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..20 => ((b & c) | (!b & d), 0x5a82_7999),
+                20..40 => (b ^ c ^ d, 0x6ed9_eba1),
+                40..60 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc),
+                _ => (b ^ c ^ d, 0xca62_c1d6),
+            };
+            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(word);
+            (e, d, c, b, a) = (d, c, b.rotate_left(30), a, temp);
+        }
+        for (state, value) in h.iter_mut().zip([a, b, c, d, e]) {
+            *state = state.wrapping_add(value);
+        }
+    }
+    let mut out = [0u8; 20];
+    for (chunk, state) in out.chunks_mut(4).zip(h) {
+        chunk.copy_from_slice(&state.to_be_bytes());
+    }
+    out
 }
 
 impl fmt::Display for Kiid {
@@ -92,5 +143,15 @@ mod tests {
         assert_eq!(Kiid::parse("1B2C").unwrap().as_legacy_timestamp(), 0x1b2c);
         assert_eq!(Kiid::parse("not-a-uuid"), None);
         assert_ne!(Kiid::random(), Kiid::random());
+    }
+
+    #[test]
+    fn sha1_and_name_uuids() {
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        let id = Kiid::from_name("/a");
+        assert_eq!(id, Kiid::from_name("/a"));
+        assert_eq!(id.0[6] >> 4, 5);
     }
 }

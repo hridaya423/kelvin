@@ -54,6 +54,7 @@ pub mod sch_sheet;
 pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
+pub mod sync;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
@@ -147,6 +148,9 @@ pub struct Applied {
     pub revision: u64,
     pub description: String,
     pub diff: Diff,
+    /// What the calls returned besides their changes, in call order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub output: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -377,15 +381,15 @@ impl Engine {
 
     /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
-        let pickers = self.run(&tx.calls)?;
+        let (pickers, output) = self.run(&tx.calls)?;
         if pickers.is_empty() {
-            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
+            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
         }
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
         self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
-        Ok(Applied { revision: self.revision, description: tx.label, diff })
+        Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
     /// The diff that `apply_batch` would return. The design is unchanged afterwards.
@@ -395,7 +399,7 @@ impl Engine {
 
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let pickers = self.run(calls)?;
+        let (pickers, _) = self.run(calls)?;
         let diff = diff(&self.design, &pickers);
         let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, pickers);
@@ -435,7 +439,7 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<Vec<Picker>, BatchError> {
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
@@ -462,7 +466,7 @@ impl Engine {
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
-        Applied { revision: self.revision, description, diff }
+        Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
     fn record(&mut self, pickers: &[Picker]) {

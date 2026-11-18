@@ -1,0 +1,54 @@
+# Stream `sync`: progress
+
+Brief: `docs/briefs/sync.md`. Branch: `t3/sync-pcb-schematic`. Build directory: `C:/kelvin-build/target-sync` (debug only). Scratch data: `D:/kelvin/sync`. Private kicad-cli copies: `D:/kelvin/oracle/sync/`.
+
+## Resume
+
+1. Build: `CARGO_TARGET_DIR=C:/kelvin-build/target-sync TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo build -j 4 -p kelvin-engine -p kelvin-cli -p xtask`.
+2. Next item: the first item under "Remains" below.
+3. Before a slice report: `git merge dev-next`, `cargo test`, the gate on the merged head, numbers in this file, commit.
+
+## Done
+
+- Netlist reader: `crates/engine/src/pcb/netlist_reader/` (`pcb_netlist.cpp`, `kicad_netlist_reader.cpp`, `legacy_netlist_reader.cpp`, `netlist_reader.cpp`). `Kiid::from_name` (sha1 name-based UUID) in `kiid.rs`.
+- Updater: `crates/engine/src/core/sync/`.
+  - `board_netlist_updater.rs`: `BOARD_NETLIST_UPDATER::UpdateNetlist` with all dialog options and the dry run.
+  - `updater_parameters.rs`: `updateFootprintParameters`, fields.
+  - `updater_nets.rs`: pad nets, zone and via nets, `testConnectivity`, `RemoveUnusedNets`.
+  - `updater_variants.rs`: footprint variants and the board variant registry.
+  - `exchange.rs`: `PCB_EDIT_FRAME::ExchangeFootprint` and `FixUpPadsForBoard`.
+  - `similarity.rs`: the `Similarity` functions of pads, shapes, texts, text boxes, fields, zones, points and groups, and `matchItemsBySimilarity`.
+  - `mod.rs`: command `board.update_from_schematic` (`DIALOG_UPDATE_PCB::PerformUpdate`, `OnNetlistChanged`, `FetchNetlistFromSchematic`).
+- Commit output channel: `Commit::output`, `Applied.output` (omitted from JSON when empty). `Picker::BoardVariants`, `Commit::set_board_variants`.
+- `pcb_pack::spread_footprints` takes (sheet, reference, box) and groups by sheet, as `SpreadFootprints( ..., aGroupBySheet = true )`.
+
+## Remains
+
+1. Build and fix compile errors.
+2. CLI `kelvin pcb update`.
+3. `xtask sync-compare`: no-op and repair parts first; slice 1 report.
+4. `sync.status` with drc-misc's `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` once it lands.
+5. Back-annotation: `sch/backannotate.rs`, `schematic.update_from_board`, `MAIL_PCB_GET_NETLIST`, CLI `kelvin sch update-from-pcb`.
+6. Netlist import command.
+7. Multichannel: `board.repeat_layout`, placement rule areas, component classes.
+8. Cross-probing queries `sync.board_item_for`, `sync.schematic_item_for`.
+9. Ported KiCad tests, core-fuzz, the from-empty MCP gate, parity rows.
+
+## Decisions
+
+- The updater lives in `core/sync/`, not in `pcb/netlist_reader/`: it needs core's footprint loading, flip, rotate, text style and uuid reset. It works on a clone of the board; adds and exchanges are staged until `push()`, as `BOARD_COMMIT` stages them. The result is diffed by uuid into commit operations. The spread of new footprints runs in the same commit.
+- The netlist comes from the in-memory schematic: the XML exporter formats it as KiCad netlist text, and the netlist reader reads it back, as `MAIL_SCH_GET_NETLIST` does.
+- List index replaces pointer order where KiCad breaks ties by pointer (`matchItemsBySimilarity`, `GetConnectedPads`).
+- `RemoveUnusedNets` keeps the names in the net list (nets only grow in a commit); items on removed nets go to net 0.
+- Not ported, with reason: `FP_JUST_ADDED` (UI flag); the pin function cache (never read); `AnnotatePowerSymbols` (power symbols are not netlisted to the board); `ApplyDefaultSettings` (its style flags are false by default); applying design block layouts (refused); dynamic component classes (they do not change the file); similarity of dimensions, reference images, tables and barcodes (they score 0, so they keep fresh uuids).
+
+## Kept KiCad behaviour
+
+- A via with no net gets "Via connected to unknown net ()".
+- The removal of excess board variants compares names case-sensitively in one place and case-insensitively in another, as KiCad does.
+- `DeleteVariant` acts on the live footprints before push, so added and replacement footprints keep the variant.
+- `isInNetlist` matches paths with `StartsWith`.
+
+## Merge note
+
+The drc-misc branch has `pcb/netlist_reader.rs` and `test_netlist`. On merge, delete their file; `sync.status` calls their parity provider.

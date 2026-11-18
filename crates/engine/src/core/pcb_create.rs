@@ -52,7 +52,7 @@ fn read_footprint(design: &Design, nickname: &str, name: &str) -> Result<Option<
 }
 
 /// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprintWithOptionalNickname`.
-fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
+pub(super) fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
     let found = if id.library.is_empty() {
         let mut nicknames: Vec<&str> = design.footprint_libraries.iter().map(|(nickname, _, _)| nickname.as_str()).collect();
         nicknames.sort_unstable();

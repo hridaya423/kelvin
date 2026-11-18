@@ -101,7 +101,7 @@ fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: 
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
-        DocId::Board => 1,
+        DocId::Board | DocId::SymbolLib(_) => 1,
     }
 }
 

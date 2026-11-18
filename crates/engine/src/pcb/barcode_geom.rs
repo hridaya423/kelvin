@@ -18,7 +18,8 @@ use super::footprint_flip::{flip_layer, side_specific_mask};
 use super::item_polygons::geom_angle;
 use super::layer::{LayerType, PcbLayerId, UNDEFINED_LAYER};
 use super::text::Text;
-use super::text_polygons::{shown_text, simplified_text_shape};
+use super::text_polygons::simplified_text_shape;
+use super::text_vars::shown_text;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_0, ANGLE_180};
 use super::units::mm_to_iu;
 

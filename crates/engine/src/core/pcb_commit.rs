@@ -105,7 +105,7 @@ fn set_net(item: &mut BoardItem, at: ItemRef, net: i32) {
 /// item whose net it changes into the commit (`propagateConnections` calls `aCommit->Modify`): an item that `pickers`
 /// already holds needs nothing more; another one gets a `Changed` picker with its net before.
 pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
-    if !pickers.iter().any(|picker| picker.doc() == DocId::Board) {
+    if !pickers.iter().any(|picker| picker.doc() == Some(DocId::Board)) {
         return;
     }
     let Some(changes) = design.recalculate_board() else { return };

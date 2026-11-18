@@ -21,7 +21,8 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         SchNetlistFormat::Allegro => "txt",
         SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => return Err(CliError::NotImplemented("sch export netlist --format spice")),
     };
-    let Some((warnings, text)) = load(&job.filename, out, |file| export_with_warnings(file, |netlist| netlist.write(job.format))) else {
+    let export = |file: &Path| export_with_warnings(file, &job.variant_names, |netlist| netlist.write(job.format));
+    let Some((warnings, text)) = load(&job.filename, out, export) else {
         return Ok(ERR_INVALID_INPUT_FILE);
     };
     report_warnings(&warnings, out);
@@ -31,7 +32,7 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
 }
 
 pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<i32, CliError> {
-    let Some((warnings, text)) = load(&job.filename, out, |file| export_with_warnings(file, netlist::python_bom)) else {
+    let Some((warnings, text)) = load(&job.filename, out, |file| export_with_warnings(file, &[], netlist::python_bom)) else {
         return Ok(ERR_INVALID_INPUT_FILE);
     };
     report_warnings(&warnings, out);
@@ -73,8 +74,12 @@ fn text_mode(text: String) -> String {
 
 type Warnings = Vec<&'static str>;
 
-fn export_with_warnings(file: &Path, export: impl FnOnce(&mut netlist::Netlist) -> Result<String, String>) -> Result<(Warnings, String), String> {
-    netlist::with_netlist(file, |netlist| {
+fn export_with_warnings(
+    file: &Path,
+    variant_names: &[String],
+    export: impl FnOnce(&mut netlist::Netlist) -> Result<String, String>,
+) -> Result<(Warnings, String), String> {
+    netlist::with_variant_netlist(file, variant_names, |netlist| {
         let warnings = erc::annotation::export_job_warnings(netlist);
         export(netlist).map(|text| (warnings, text))
     })

@@ -303,7 +303,7 @@ fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
 }
 
 /// The point of an anchor and the document it fixes: a pin fixes its symbol's document.
-fn resolve_anchor(design: &Design, doc: Option<DocId>, name: &str, anchor: &Anchor) -> Result<(Option<DocId>, V2, Option<PinAt>), CommandError> {
+pub(super) fn resolve_anchor(design: &Design, doc: Option<DocId>, name: &str, anchor: &Anchor) -> Result<(Option<DocId>, V2, Option<PinAt>), CommandError> {
     match anchor {
         Anchor::Point(point) => Ok((doc, point_iu(name, *point)?, None)),
         Anchor::Pin { symbol, pin } => {
@@ -393,9 +393,14 @@ pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<L
         .ok_or_else(|| CommandError::Refused(format!("library {} has no symbol {:?}", lib_id.lib_nickname, lib_id.item_name)))?;
     let mut flat = flatten(library, symbol);
     flat.lib_id = lib_id.clone();
-    let name = lib_id.format();
+    read_back(&lib_id.format(), flat)
+}
+
+/// A library symbol as a save of the cache under `name` writes it and a load reads it back.
+pub(super) fn read_back(name: &str, symbol: LibSymbol) -> Result<LibSymbol, CommandError> {
+    let name = name.to_string();
     let mut screen = Screen::new();
-    screen.lib_symbols.insert(name.clone(), flat);
+    screen.lib_symbols.insert(name.clone(), symbol);
     let text = crate::sch::write_schematic(&screen);
     let reread = crate::sch::parse_schematic(&text).map_err(|error| CommandError::Text(error.to_string()))?;
     reread.lib_symbols.get(&name).cloned().ok_or_else(|| CommandError::Text(format!("library symbol {name} did not read back")))
@@ -565,7 +570,7 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
 
 /// `startSegments`: a line that starts on a line of its layer is a duplicate of the first such line that
 /// `SCH_SCREEN::GetLine` finds, so it takes that line's stroke; the segments after it duplicate the one before.
-fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
+pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
     let start = points[0];
     let stroke = design
         .screen(doc)

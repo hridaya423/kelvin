@@ -4,6 +4,7 @@
 use crate::geom::V2;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_180, ANGLE_270};
 use crate::geom::util::ki_round;
+use crate::kiid::Kiid;
 use crate::plot::{FillT, Plotter};
 use crate::sch::common::EdaText;
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
@@ -15,7 +16,7 @@ use crate::settings::layer_ids::*;
 use super::eda_text::{self, effective_text_pen_width, rotate_point};
 use super::field::plot_field;
 use super::resolve::FieldOwner;
-use super::{MILS, PlotContext, color4d};
+use super::{MILS, NetInfo, PlotContext, color4d};
 
 const DIRECTIVE_SYMBOL_SIZE: i32 = 20 * MILS;
 
@@ -88,9 +89,14 @@ fn rotate_for_spin(point: V2, spin: SpinStyle) -> V2 {
 
 /// `SCH_LABEL_BASE::GetShownText`.
 pub fn label_shown_text(label: &Label, ctx: &PlotContext) -> String {
+    label_shown_text_at(label, ctx, 0)
+}
+
+/// `SCH_LABEL_BASE::GetShownText` at recursion depth `depth`.
+pub fn label_shown_text_at(label: &Label, ctx: &PlotContext, depth: i32) -> String {
     let mut text = crate::font::strings::unescape_string(&label.text.text);
     if text.contains("${") || text.contains("@{") {
-        let resolver = |token: &mut String| -> bool { ctx.resolve_label_token(label, token, 1) };
+        let resolver = |token: &mut String| -> bool { ctx.resolve_label_token(label, token, depth + 1) };
         text = ctx.resolve_text(&text, &resolver, 0);
     }
     crate::font::strings::restore_escaped_markers(&text)
@@ -234,21 +240,20 @@ pub fn label_shape_points(label: &Label, shown: &str, ctx: &PlotContext) -> Vec<
     }
 }
 
-/// `NET_SETTINGS::ParseBusVector` or `ParseBusGroup` accepts the name: the label's connection is a bus.
-fn is_bus_name(name: &str) -> bool {
-    if let Some(open) = name.find('{') {
-        return name.ends_with('}') && open + 1 < name.len();
+/// The `!Net = ...` and `!Resolved netclass = ...` entries of a PDF property menu for an item with a connection.
+pub fn net_menu_entries(net: Option<&NetInfo>) -> Vec<String> {
+    match net {
+        Some(NetInfo { net: Some(name), net_class, .. }) => vec![format!("!Net = {name}"), format!("!Resolved netclass = {net_class}")],
+        _ => Vec::new(),
     }
-    let Some(open) = name.rfind('[') else { return false };
-    let Some(inner) = name[open + 1..].strip_suffix(']') else { return false };
-    let Some((begin, end)) = inner.split_once("..") else { return false };
-    open > 0 && !begin.is_empty() && !end.is_empty() && begin.bytes().all(|b| b.is_ascii_digit()) && end.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// What `SCH_LABEL_BASE::Plot` needs from a label or a sheet pin.
 struct LabelPlot<'a> {
     text: &'a EdaText,
     shown: String,
+    /// The connection is a bus.
+    bus: bool,
     layer: i32,
     shape: LabelShape,
     points: Vec<V2>,
@@ -259,7 +264,7 @@ struct LabelPlot<'a> {
 
 fn plot_label_body(plotter: &mut dyn Plotter, label: &LabelPlot, dimmed: bool, ctx: &PlotContext) {
     let color_mode = plotter.color_mode();
-    let layer = if is_bus_name(&label.shown) { LAYER_BUS } else { label.layer };
+    let layer = if label.bus { LAYER_BUS } else { label.layer };
     let mut color = ctx.render.layer_color(layer);
     let mut pen_width = label.pen_width;
     let mut bg = ctx.render.background_color.clone();
@@ -326,8 +331,10 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
     if !background {
         let shown = label_shown_text(label, ctx);
         let points = label_shape_points(label, &shown, ctx);
+        let net = ctx.net(label.uuid);
         let body = LabelPlot {
             text: &label.text,
+            bus: net.is_some_and(|net| net.bus),
             layer: label_layer(label.kind),
             shape: label.shape,
             points,
@@ -350,14 +357,11 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
             link_plotted = true;
         }
         if ctx.opts.pdf_property_popups && !link_plotted {
-            let properties: Vec<String> = label
-                .fields
-                .iter()
-                .map(|field| {
-                    let text = ctx.field_shown_text(field, FieldOwner::Label(label), false, 0);
-                    format!("!{} = {}", label_field_name(&field.name), text)
-                })
-                .collect();
+            let mut properties = net_menu_entries(net);
+            properties.extend(label.fields.iter().map(|field| {
+                let text = ctx.field_shown_text(field, FieldOwner::Label(label), false, 0);
+                format!("!{} = {}", label_field_name(&field.name), text)
+            }));
             if !properties.is_empty() {
                 plotter.hyperlink_menu(body_bbox, &properties);
             }
@@ -381,26 +385,35 @@ fn label_field_name(name: &str) -> &str {
     }
 }
 
+/// `SCH_SHEET_PIN::GetShownText` on the current sheet: the pin's own sheet `sheet`, on the path extended by it,
+/// resolves its variables.
+pub fn sheet_pin_shown_text(pin: &SheetPin, sheet: Kiid, ctx: &PlotContext) -> String {
+    let mut shown = crate::font::strings::unescape_string(&pin.text.text);
+    if shown.contains("${") || shown.contains("@{") {
+        let sheet_ctx = ctx.child_sheet_index(sheet).map(|index| ctx.with_sheet(index));
+        let resolver = |token: &mut String| -> bool { sheet_ctx.as_ref().unwrap_or(ctx).resolve_sheet_token(token, 1) };
+        shown = ctx.resolve_text(&shown, &resolver, 0);
+    }
+    crate::font::strings::restore_escaped_markers(&shown)
+}
+
 /// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape. `child_page` is the page
 /// number of the pin's sheet.
-pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
+pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, sheet: Kiid, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
     set_label_pen_width(plotter, &pin.text, ctx);
     if background {
         return;
     }
-    let mut shown = crate::font::strings::unescape_string(&pin.text.text);
-    if shown.contains("${") || shown.contains("@{") {
-        let resolver = |token: &mut String| -> bool { ctx.resolve_sheet_token(token, 1) };
-        shown = ctx.resolve_text(&shown, &resolver, 0);
-    }
-    let shown = crate::font::strings::restore_escaped_markers(&shown);
+    let shown = sheet_pin_shown_text(pin, sheet, ctx);
     let shape = match pin.shape {
         LabelShape::Input => LabelShape::Output,
         LabelShape::Output => LabelShape::Input,
         other => other,
     };
+    let net = ctx.net(pin.uuid);
     let body = LabelPlot {
         text: &pin.text,
+        bus: net.is_some_and(|net| net.bus),
         layer: LAYER_SHEETLABEL,
         shape: pin.shape,
         points: hier_shape(&pin.text, shape),
@@ -410,7 +423,13 @@ pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, background: boo
         shown,
     };
     plot_label_body(plotter, &body, dimmed, ctx);
+    let body_bbox = super::bbox::hier_body_bbox(&pin.text, &body.shown, ctx);
     if ctx.opts.pdf_hierarchical_links {
-        plotter.hyperlink_box(super::bbox::hier_body_bbox(&pin.text, &body.shown, ctx), &format!("#{child_page}"));
+        plotter.hyperlink_box(body_bbox, &format!("#{child_page}"));
+    } else if ctx.opts.pdf_property_popups {
+        let properties = net_menu_entries(net);
+        if !properties.is_empty() {
+            plotter.hyperlink_menu(body_bbox, &properties);
+        }
     }
 }

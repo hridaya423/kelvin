@@ -2,6 +2,8 @@
 
 Read `lanes.md` first; for the UI scopes read `ui.md`, section "Rules for these streams", and `docs/progress/app-wire.md`, section "Directory map for UI streams". Build directory: `C:/kelvin-build/target-views` (release profile for everything that builds `kelvin-app` or `kelvin-render`; debug for engine tests). Lane index: `docs/progress/lane-views.md`.
 
+Design bar: `docs/design-bar.md` applies to every scope of this lane (rule 13 of `lanes.md`).
+
 ## Step 0: merge order
 
 | Scope | Branch | Head on 2026-11-18 |

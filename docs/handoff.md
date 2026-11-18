@@ -24,6 +24,19 @@ How it works (`docs/briefs/lanes.md` has the rules that each lane agent reads):
 4. If a lane agent dies or ends, start the same lane again (`t3_thread_send` to its thread, or a new `delegate_task` with the same brief; the new agent first runs `git merge <old lane branch>`). Never start an eighth agent. The 49 old stream threads stay stopped: send them nothing.
 5. The old stream branches and worktrees are kept. The survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-18.md`. The old build directories are deleted; only `target-dev` and the seven lane directories exist under `C:/kelvin-build`.
 6. Not in a lane: the parity ledger (the orchestrator updates `docs/parity.md`; the user ordered a weighted ledger on 2026-11-18: a size and a surface per row, and `cargo xtask parity`) and kicad-10-router-logs (finished).
+7. **The design bar** (user, 2026-11-18: "it should feel like INCREDIBLE pleasant software. like the polish level should be INSANE", "kicad is bad software and let's fully change up the scene"): `docs/design-bar.md` is the standard for every change in `crates/app` and in the scene builders; lane `shell` runs the polish gate after each feature slice. KiCad is the function list, not the model of interaction. The orchestrator judges the snapshot files of a UI slice again at its merge.
+
+The seven lane agents started at 20:40 on 2026-11-18 from `dev` `f3b9608` (1,047 tests passed, 0 failed). A lane thread id is `thread:delegated-task:command%3Amcp%3A8e5509a0-4524-49d3-8ad7-e7b735085e97%3Adelegate-task%3A<task id>`:
+
+| Lane | Task id |
+| --- | --- |
+| `board` | `3b63e29d-e5c5-4c39-8f10-c31390bc7880` |
+| `schematic` | `19efad97-f7c3-409a-ad6d-49c19bfd14a0` |
+| `checks` | `33ef1f73-cc78-4c6a-923a-2f778f3fb380` |
+| `output` | `1db02633-a05d-4ee6-b57a-83ac8e45df81` |
+| `shell` | `a5122f19-6443-41e4-834e-73726ef72a92` |
+| `views` | `843c5504-5db2-44ce-87f9-503d5924dead` |
+| `interchange` | `d008c3cb-7762-4784-9441-731ec81b5d28` |
 
 ## The job
 
@@ -253,6 +266,10 @@ After both pcb-io and sch-io are merged, start a small follow-up stream that mov
 Unassigned parity rows: `docs/parity/14-unassigned.md` lists 639 features that no roadmap row names. Decision of 2026-11-17: each row belongs to the stream in its "Nearest stream" column (pcb-edit 119, sch-edit 103, project-io 58, editors 48, cli-mcp 47, shell 43, drc 36, app-wire 30, fab 28, and smaller counts). The brief of each stream from wave 2 on tells the child to read its rows in that file and to port them. About 40 rows carry a theme and no stream (dialogs, preferences, setup panels, printing, version control, jobsets); they form one wave 5 stream, `dialogs`.
 
 3D viewer, STEP export, SPICE through ngspice, importers (Eagle, Altium, EasyEDA), Gerber viewer UI, calculators, drawing-sheet editor, compatibility with KiCad's IPC API. Order by user value. Track each KiCad feature in `docs/parity.md`.
+
+### Late items (after the editor is complete)
+
+- **The intro film** (user, 2026-11-18): a cinematic first-run intro in a blueprint, futuristic style around the Kelvin wordmark. `docs/design-bar.md`, section 7, has the direction and the study of the reference film. Load the skill `video` for it. Do not start it before the editor is complete; no lane has it.
 
 ## Failover
 

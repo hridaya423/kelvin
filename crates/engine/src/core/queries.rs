@@ -92,6 +92,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: item,
     },
     sch_annotate::ANNOTATION_CHECK,
+    crate::pcb::model3d::BOARD_MODEL3D,
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGencad, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
+    DrillFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpcd356, ExportPcbPos, ExportPcbStats, Job, StatsFormat,
     StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
@@ -38,13 +38,14 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
+        Job::ExportPcb3d(job) if job.format == Export3dFormat::Vrml => super::vrml::job_export_vrml(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
 }
 
 /// `getBoard`.
-fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     let loaded = fs::read(file)
         .map_err(|error| error.to_string())

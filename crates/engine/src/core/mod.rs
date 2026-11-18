@@ -57,6 +57,7 @@ pub mod sch_sheet;
 pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
+pub mod symbol_edit;
 pub mod variants;
 mod vcs;
 #[cfg(test)]
@@ -448,6 +449,10 @@ impl Engine {
                 continue;
             }
             write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
+            if let DocId::SymbolLib(index) = doc {
+                let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
+                symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
+            }
             self.modified.remove(&doc);
             written.push(path);
         }

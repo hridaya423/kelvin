@@ -220,7 +220,7 @@ impl<'a> Scope<'a> {
         Ok(Scope { board, connectivity, items, parents, locked_groups, generators, filter, entered })
     }
 
-    fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
+    pub(super) fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
         members.iter().filter_map(|id| self.items.get(id).copied())
     }
 
@@ -308,7 +308,7 @@ impl<'a> Scope<'a> {
     }
 
     /// `IsLocked` of the item, or of its footprint.
-    fn locked(&self, candidate: Candidate) -> bool {
+    pub(super) fn locked(&self, candidate: Candidate) -> bool {
         let own = match candidate {
             Candidate::Item(BoardRef::Footprint(footprint)) => return footprint.locked,
             Candidate::Item(item) => item_flag_locked(item),
@@ -416,7 +416,7 @@ impl<'a> Scope<'a> {
 
     /// `PCB_SELECTION_TOOL::FilterCollectorForHierarchy`: an item in a group gives way to its outermost group below the
     /// entered group, and a footprint child to its footprint when the footprint is also collected.
-    fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
+    pub(super) fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
         let candidates: HashSet<Kiid> = if multiselect { collector.iter().map(|candidate| candidate.uuid()).collect() } else { HashSet::new() };
         let mut to_add: Vec<Kiid> = Vec::new();
         collector.retain(|candidate| {
@@ -471,7 +471,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
+    pub(super) fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
         group_bbox(self.board, &|id| self.item(id), members)
     }
 

@@ -11,6 +11,8 @@ mod pcb_edit_attributes;
 mod pcb_group;
 mod pcb_property;
 mod pcb_select;
+mod pcb_select_point;
+mod pcb_corner;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -63,6 +65,10 @@ mod pcb_shape_edit_tests;
 mod pcb_delete_tests;
 #[cfg(test)]
 mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_select_point_tests;
+#[cfg(test)]
+mod pcb_corner_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]

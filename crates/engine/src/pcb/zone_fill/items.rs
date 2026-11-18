@@ -11,7 +11,7 @@ use crate::geom::V2;
 use crate::properties::ItemRef;
 
 use super::super::connectivity::{is_back_board_tech, is_front_board_tech};
-use super::super::drc::annular_width::transform_hole_to_polygon;
+use super::super::footprint_hull::transform_hole_to_polygon;
 use super::super::expr::item::ItemId;
 use super::super::layer::{PcbLayerId, B_CU, B_MASK, F_CU, F_MASK};
 use super::super::pad::{Pad, PadAttrib};

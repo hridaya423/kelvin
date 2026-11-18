@@ -21,7 +21,6 @@ Board edit commands:
 - `board_item.duplicate` (`ids`, `dx`, `dy`): Duplicate with new uuids, into the parent group.
 - `board_item.move_exact` (`ids`, offset, rotation, anchor): the Move Exactly dialog.
 - `board_item.delete` (`ids`, `cursor`): Delete with KiCad's hierarchy and lock rules.
-- `board_item.set_property` (`ids`, `name`, `value`): a property edit through the property registry.
 - `board_item.lock` (`ids`, `mode`): lock, unlock, toggle.
 - `board_item.group` and `board_item.ungroup` (`ids`).
 - `board_item.align` (`ids`, `edge`, `cursor`) and `board_item.distribute` (`ids`, `axis`, `spacing`).
@@ -54,7 +53,6 @@ Queries:
 - `board.select_net` (`net`, `filter`) and `board.select_sheet` (`sheet` or `footprint`, `filter`).
 - `board.expand_connection` (`ids`, `filter`, `entered_group`).
 - `board.nets`, `board.net_items` (`net`), `board.ratsnest` (`net`, `footprint`).
-- `board_item.properties` (`id`): the property list for the properties panel.
 - `board.snap` (`point`, `grid`, options): the grid and object snap of the board editor.
 - `board.statistics` and `board.measure` (`from`, `to`).
 
@@ -63,24 +61,33 @@ Counts: 46 board commands, 4 generic item commands, 11 board queries.
 ## Merge of `dev-next` at `a4b7c0d` (properties-2, the DRC engine)
 
 - Argument kinds: one free JSON kind, dev-next's `ArgKind::Json` (`null` is a value). My `ArgKind::Any` is gone; the selection filters, the snap layers and the internal property calls use `Json`, and a `null` filter counts as no filter. My kinds `Bool`, `Point`, `Points`, `Number` stay.
-- Properties: `item.set` and `item.properties` (properties-2, on the property table) are the one path. My `board_item.set_property` and `board_item.properties` are removed from `COMMANDS` and `QUERIES`, and core-fuzz sends dev-next's `item.set` calls instead of mine. `pcb_property.rs` keeps the lock command and the internal `set_property` and `get_property` that `board_item.justify_text` and `board_item.toggle_footprint_attribute` call on the same table; they also reach footprint children. Lost with my command: a property edit of a footprint child (a pad's position as a move of its footprint, a field, a footprint graphic) as one public command; `item.set` takes top-level items.
+- Properties: `item.set` and `item.properties` (properties-2, on the property table) are the one path. My `board_item.set_property` and `board_item.properties` are removed from `COMMANDS` and `QUERIES`, and core-fuzz sends dev-next's `item.set` calls instead of mine. `pcb_property.rs` keeps the lock command and the internal `set_property` and `get_property` that `board_item.justify_text` and `board_item.toggle_footprint_attribute` call on the same table; they also reach footprint children. Slice 2 brings back the property edit of a footprint child through `item.set`.
 - `pcb_item::move_footprint` and `Dimension::set_units_mode`: one copy each, with dev-next's wider visibility.
 - `xtask/src/connectivity.rs`: dev-next's `anchors` helper; my `edges_of` (used by the oracle) calls it.
 
 - Merge of `dev-next` at `e966f8f` (sch-edit, app-wire): argument kinds from both streams; where both added `Point` and `Points`, dev-next's (a list of points needs at least two); my `Number` kind and `opt_json` added to it. `Commit::finish` keeps the connectivity recalculation; sch-edit's `touched` and `new_screen` stay beside it. `Design` holds both streams' fields. The query `nets` (app-wire) and `board.nets` (pcb-edit) both stay: `nets` lists codes, names, net classes and pads; `board.nets` adds node and unconnected counts.
 
+## Slice 2 (in progress, 2026-11-17)
+
+- `item.set` completes what properties-2 refuses on the board: a position of any item but a group or a tuning pattern (`SetPosition` moves every child; a pad's position moves its footprint), a footprint's orientation (`FOOTPRINT::SetOrientation`) and layer (`SetLayerAndFlip`), and the lock of a group (`PCB_GROUP::SetLocked` locks the members too). `item.properties` marks these writable. Commit `6fab8af`.
+- `board_item.lock` on a group or a tuning pattern locks the members, as `PCB_GROUP::SetLocked` does; before, only the group's own flag changed. Pinned by `locking_a_group_locks_its_members`.
+- `item.set` and `item.properties` reach footprint children and board table cells (`pcb_property::is_board_child`): the generic item path finds top-level items only. `item.properties` names a child by its file keyword (`pad`, `property`, `fp_text`, `fp_line`, ...). Commit `a05c621`.
+- `board.select_point` (commit `908246d`): KiCad's click selection. Ported: `GENERAL_COLLECTOR::Inspect` and `Collect` in `BOARD::Visit` order (primary hits on the active layer, then secondary), `Selectable`, `FilterCollectedItems`, `FilterCollectorForHierarchy`, `GuessSelectionCandidates` (silk preference, slop pruning, area ratio 1.5, footprint cover ratio 0.7, active layer), `hitTestDistance`, `FOOTPRINT::GetBoundingHull`, `HitTestAccurate`, `GetCoverageArea`, `CoverageRatio`, `EDA_TEXT::GetEffectiveTextShape`, `PCB_TEXT::TransformTextToPolySet`. Arguments: `point`, `pixel` (nanometres per screen pixel; the accuracy is 5 pixels), `layer` (active), `viewport`, `zone_fills`, `on_drag`, `filter`, `entered_group`. Not ported, reported in `untested`: the hit distance and area of dimensions, text boxes, tables, barcodes, reference images and targets (with one of them among the candidates the ids are every candidate, which is KiCad's menu before its guesses), table cells as candidates, the outline of a tuning pattern (it hits on its tracks only). High contrast is not an argument, so `FilterCollectorForFootprints` and the courtyard preference never act; `pruneObscuredSelectionCandidates` is off at KiCad's default ratio 1.
+- KiCad quirk kept: `GetCoverageArea` of a line, arc, curve or unfilled shape is `GetWidth() * GetWidth()` in `int`, which overflows for a width above 46,340 nm; the port uses the same wrapping product. A track's area is computed in `double`.
+- `PAD::TransformHoleToPolygon` has one copy, in `pcb/footprint_hull.rs`; the annular width check calls it.
+- Corner actions (commit `5ac5708`, `core/pcb_corner.rs`): `board_item.add_corner` (`id`, `at`), `board_item.remove_corner` (`id`, `corner`), `board_item.chamfer_corner` (`id`, `at`), as `PCB_POINT_EDITOR::addCorner`, `removeCorner` and `chamferCorner` act on a selected zone or shape. Add on a zone or polygon inserts a corner on the nearest side (at the side's midpoint when the nearest point is a corner); add on a line or an arc splits it in two, and the copy gets new uuids and joins the parent group. Remove refuses an outline that keeps fewer than 3 corners (`CanRemoveCorner`) and removes a whole hole contour that falls under 3. Chamfer sets back min(5 mm, a quarter of each side). Locked items and footprint children are refused, as the point editor skips them in the board editor. Tests: `pcb_corner_tests` (4).
+
 ## What remains, in order of value for an interactive editor
 
-1. Footprint position, orientation and layer through `item.set`: properties-2 refuses `Position X`, `Position Y`, `Orientation` and `Layer` of a footprint (the setters are marked incomplete: the children must move, turn and flip with it). The completion (`FOOTPRINT::SetPosition`, `SetOrientation`, `SetLayerAndFlip`, and a pad's position as a move of its footprint) is `complete` in `core/pcb_property.rs`; wire it into the `item.set` path (slice 2, first). Until then an agent uses `item.move`, `board_item.move_exact`, `board_item.rotate` and `board_item.flip`. `set_property_edits_as_the_properties_panel` pins the refusals.
-2. Point selection (`PCB_SELECTION_TOOL::selectPoint`: `GENERAL_COLLECTOR::Collect`, `GuessSelectionCandidates`, the zoom-dependent hit accuracy). The app selects by click today only through its own hit test; box selection is ported.
-3. Point editing: dragging corners and mid points of shapes, zones and tracks (`PCB_POINT_EDITOR::movePoint`, `updateItem`), and the corner actions add, remove and chamfer (read and planned, section 2).
-4. Lasso selection and `selectAllConnectedShapes`.
-5. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports, on the DRC engine that is now on `dev`.
-6. Text box, table, leader, reference image and design block creation.
-7. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
-8. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
-9. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
-10. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
+1. Point editing: dragging corners and mid points of shapes and zones (`PCB_POINT_EDITOR` drag loop and the `*_POINT_EDIT_BEHAVIOR::UpdateItem` classes). The corner actions are done.
+2. Lasso selection and `selectAllConnectedShapes`.
+3. DRC checks at placement: `checkDRCViolation` for vias, and the clearance and constraint reports, on the DRC engine that is now on `dev`.
+4. Text box, table, leader, reference image and design block creation.
+5. The net inspector's lengths (needs the router's length calculation without its keepout refusal).
+6. Swap pad nets and swap gate nets; geographic reannotation; footprint-editor actions (renumber pads).
+7. Barcode placement (waits for the barcode stream) and compare footprint with library (waits for the drc merge).
+8. Gate depth: the oracle at 2,000 sequences over 30 boards (slice 1 runs 60), and the remaining KiCad QA tests.
+9. The kept-connectivity difference of the oracle (`pic_programmer` #57) and the reload case `api_kitchen_sink` #55.
 
 ## 1. Live connectivity
 
@@ -224,7 +231,7 @@ Per KiCad tool, what the interactive loop calls. Each loop keeps its own state (
 - Move and drag (`EDIT_TOOL::Move`, `Drag` without the router). On each mouse move: `board.snap` at the cursor with `skip` set to the moved items, then `preview_batch([item.move ids dx dy])`; on click `apply_batch` of the same call. Rotate, flip and mirror during the move add `board_item.rotate` (`angle` 90 by default, the frame's `m_RotationAngle`), `board_item.flip` or `board_item.mirror` to the batch, about the snapped cursor. The dynamic ratsnest during the move (`calculateSelectionRatsnest`) has no query: `board.ratsnest` reads the committed board, and a preview puts the board back.
 - Rotate, flip, mirror without a move: `board_item.rotate`, `board_item.flip`, `board_item.mirror`; for several items the loop passes `center` (KiCad's selection box centre snapped to the grid). No query returns the selection's box yet; the scene's item boxes serve until one exists.
 - Duplicate (`EDIT_TOOL::Duplicate`, then a move): `preview_batch([board_item.duplicate ids dx dy])` per mouse move, `apply_batch` on click.
-- Dialogs that end in one command: move exact (`board_item.move_exact`), properties panel (`board_item.properties`, `board_item.set_property` per edited field), align and distribute (`board_item.align` with the cursor, `board_item.distribute`), swap, justify, track width, footprint attribute toggles, lock, group and ungroup. No preview; the dialog's OK is `apply_batch`.
+- Dialogs that end in one command: move exact (`board_item.move_exact`), properties panel (`item.properties`, `item.set` per edited field), align and distribute (`board_item.align` with the cursor, `board_item.distribute`), swap, justify, track width, footprint attribute toggles, lock, group and ungroup. No preview; the dialog's OK is `apply_batch`.
 - Drawing tool, shapes (`DRAWING_TOOL::drawShape`, `drawArc`, `drawOneBezier`, `ZONE_CREATE_HELPER` for polygons). The loop collects the snapped clicks. Preview per mouse move: `preview_batch` of the command with the cursor as the last point (`board.add_line`, `add_rectangle`, `add_circle`, `add_arc`, `add_bezier`, `add_polygon`); a refused call (zero length, zero radius, zero sweep) shows no preview, as KiCad drops the item. The last click is `apply_batch`. A line chain is one `add_line` per click.
 - Text (`DRAWING_TOOL::PlaceText`): the text dialog first, then `preview_batch([board.add_text layer at text])` with the cursor as `at`, `apply_batch` on click.
 - Dimensions (`DRAWING_TOOL::DrawDimension`): two clicks for origin and end, the third gives `height` (and, for orthogonal, `vertical`); preview per move: `preview_batch` of `board.add_dimension_*` with the cursor's height.
@@ -266,3 +273,4 @@ Per KiCad tool, what the interactive loop calls. Each loop keeps its own state (
 - `xtask pcb-edit-oracle 1 60` (release) at `84be22f`, after the merge of `dev`: sequences 60; files equal 55, equal after KiCad's reload order 4, equal after a reload 1, different 0; unconnected equal 60, different 0; kicad-cli failures 0; errors 0. The reload case (issue24649 #3) is `board_item.mirror` top-bottom of a `gr_rect`, the checked kind of section 5 (KiCad's parser normalises the swapped corners, and the board writer's order follows).
 - `xtask pcb-edit-parity` (release) at `84be22f`: board actions 360, with a command or query 70, without 290. The largest groups without a command are `pcbnew.Control` (71: view, layer and display actions, mostly app-side), `pcbnew.EditorControl` (55 of 59), `pcbnew.InteractiveDrawing` (23 of 37), `pcbnew.InteractiveRouter` (19 of 20, the router streams), `pcbnew.ModuleEditor` (17, the footprint editor), and `pcbnew.GlobalEdit` (13).
 - `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` (debug, on C) at `344dabd`, after the merge of `dev-next` at `e966f8f` (sch-edit and app-wire slice 1): all pass (engine 831 unit tests, 12, 6, 3 integration; cli 14 + 1 + MCP e2e; xtask 2), no warnings.
+- `xtask pcb-edit-oracle 1 60` (release, on C) at `344dabd`: sequences 60; files equal 56, equal after KiCad's reload order 2, equal after a reload 2, different 0; unconnected equal 59, different 1; kicad-cli failures 0; errors 0. Reload cases: `issue25021/backdrill` #19 (`board_item.mirror` of a `gr_rect`, the checked kind of section 5) and `api_kitchen_sink` #55 (line 1659, a `start` 5 mm apart after `board_item.delete` and `item.add` of a `gr_text`; not yet checked). The unconnected difference is `pic_programmer` #57: 2 edges differ from kicad-cli DRC with the kept incremental connectivity, and 0 with a fresh build of the saved board, after `item.add` of a segment and `board_item.rotate`; not yet checked.

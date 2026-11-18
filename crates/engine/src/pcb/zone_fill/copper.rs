@@ -14,7 +14,7 @@ use crate::geom::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, ZoneConnection};
 use crate::properties::ItemRef;
 
-use super::super::drc::annular_width::transform_hole_to_polygon;
+use super::super::footprint_hull::transform_hole_to_polygon;
 use super::super::drc::geometry::flash_layer;
 use super::super::expr::item::ItemId;
 use super::super::layer::{PcbLayerId, EDGE_CUTS, MARGIN, UNDEFINED_LAYER};

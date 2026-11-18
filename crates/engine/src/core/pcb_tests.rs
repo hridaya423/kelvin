@@ -210,9 +210,18 @@ fn set_property_edits_as_the_properties_panel() {
     set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
     let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
     assert_eq!(segment.width, 400_000);
-    for (name, value) in [("Position X", json!(1_000_000)), ("Orientation", json!(90.0)), ("Layer", json!("B.Cu"))] {
-        assert!(set(&mut engine, FOOTPRINT, name, value).is_err(), "item.set refuses a footprint's {name} until its setter moves the children");
-    }
+    set(&mut engine, PAD, "Position X", json!(0)).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(1_000_000, 10_000_000));
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(0, 10_000_000));
+    set(&mut engine, FOOTPRINT, "Orientation", json!(90.0)).unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    set(&mut engine, FOOTPRINT, "Layer", json!("B.Cu")).unwrap();
+    assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::B_CU);
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    assert!(set(&mut engine, FOOTPRINT, "Layer", json!("F.SilkS")).is_err());
+    let listed = engine.query("item.properties", &json!({ "id": FOOTPRINT })).unwrap();
+    let writable = |name: &str| listed["properties"].as_array().unwrap().iter().any(|property| property["name"] == name && property["writable"] == true);
+    assert!(writable("Position X") && writable("Orientation") && writable("Layer"));
     set(&mut engine, TRACK, "Net", json!("")).unwrap();
     let properties = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();
     let net = properties["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net").unwrap();
@@ -882,4 +891,33 @@ fn a_locked_group_saves_its_members_locked() {
     assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 3);
     engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [engine.design().pcb().groups[0].uuid.to_string()] }))]).unwrap();
     assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 1);
+}
+
+#[test]
+fn locking_a_group_locks_its_members() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("group-members-lock", &lines);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let group = engine.design().pcb().groups[0].uuid.to_string();
+    let locks = |engine: &Engine| {
+        let pcb = engine.design().pcb();
+        let shapes = pcb.drawings.iter().map(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.locked));
+        (pcb.groups[0].locked, shapes.collect::<Vec<_>>())
+    };
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [group], "mode": "lock" }))]).unwrap();
+    assert_eq!(locks(&engine), (true, vec![true, true]));
+    engine.apply_batch(&[call("item.set", json!({ "id": group, "property": "Locked", "value": false }))]).unwrap();
+    assert_eq!(locks(&engine), (false, vec![false, false]));
+    engine.undo().unwrap();
+    assert_eq!(locks(&engine), (true, vec![true, true]));
+}
+
+#[test]
+fn item_properties_lists_a_footprint_child() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let engine = board("child-properties", &footprint(&pad));
+    let listed = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
+    assert_eq!(listed["kind"], json!("pad"));
+    let property = |name: &str| listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == name).cloned().unwrap();
+    assert_eq!((property("Position X")["value"].clone(), property("Position X")["writable"].clone()), (json!(9_000_000), json!(true)));
 }

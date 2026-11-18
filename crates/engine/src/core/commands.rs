@@ -9,9 +9,10 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_transform::FlipContext;
 use super::{
-    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
-    pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
+    CommandError, item_properties, pcb_align, pcb_array, pcb_corner, pcb_create, pcb_delete, pcb_dimension, pcb_draw,
+    pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via,
     pcb_zone_create, sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find,
     sch_item, sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
@@ -138,6 +139,9 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
     pcb_shape_edit::HEAL_SHAPES,
     pcb_shape_edit::SIMPLIFY_POLYGONS,
+    pcb_corner::ADD_CORNER,
+    pcb_corner::REMOVE_CORNER,
+    pcb_corner::CHAMFER_CORNER,
     pcb_modify_lines::FILLET_LINES,
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,
@@ -290,7 +294,15 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
+    if pcb_property::is_board_child(commit.design(), id) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let doc = commit.find(id)?;
+    if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
     item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;

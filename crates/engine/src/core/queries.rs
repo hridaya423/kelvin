@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use super::{CommandError, Engine, item_properties, listing, pcb_item, pcb_property, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -137,6 +137,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: listing::history,
     },
     super::pcb_select::SELECT_BOX,
+    super::pcb_select_point::SELECT_POINT,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,
     super::pcb_snap::SNAP,
@@ -295,6 +296,10 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
+    if pcb_property::is_board_child(design, id) {
+        let (kind, properties) = pcb_property::describe_child(design, id)?;
+        return Ok(json!({ "document": design.name(DocId::Board), "id": id.to_string(), "kind": kind, "properties": properties }));
+    }
     let (doc, slot) = design.find_one(id)?;
     let item = design.get(doc, slot);
     Ok(json!({

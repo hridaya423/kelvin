@@ -18,6 +18,7 @@ pub mod export;
 pub mod fix_board_shape;
 pub mod footprint;
 pub mod footprint_flip;
+pub mod footprint_hull;
 pub mod footprint_query;
 pub mod footprint_save;
 pub mod footprint_variant;

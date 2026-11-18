@@ -5,8 +5,8 @@ use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE, ui_doub
 use kelvin_engine::properties::units::string_from_value;
 use kelvin_engine::settings::color4d::Color4d;
 use rune::color::srgb_decode;
-use rune::{Color, El, TextEdit, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Select};
+use rune::{Color, El, TextEdit, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Select, glyphs};
 use serde_json::{Value, json};
 
 use super::fields::{Length, input, units_label};
@@ -36,14 +36,17 @@ const FAB_COLORS: [&str; 9] = [NOT_SPECIFIED, "Green", "Red", "Blue", "Purple", 
 const DIELECTRIC_COLORS: [&str; 7] = [NOT_SPECIFIED, "FR4 natural", "PTFE natural", "Polyimide", "Phenolic natural", "Aluminum", "User defined"];
 const PREPREG_DEFAULT: i64 = 100_000;
 
+const GAP: f32 = 6.0;
 const ICON_W: f32 = 12.0;
-const LAYER_W: f32 = 112.0;
-const TYPE_W: f32 = 104.0;
-const MATERIAL_W: f32 = 112.0;
-const THICKNESS_W: f32 = 80.0;
-const LOCK_W: f32 = 24.0;
-const COLOR_W: f32 = 112.0;
-const NUMBER_W: f32 = 64.0;
+const LAYER_W: f32 = 108.0;
+const TYPE_W: f32 = 108.0;
+const MATERIAL_W: f32 = 88.0;
+const PICK_W: f32 = 28.0;
+const MATERIAL_CELL: f32 = MATERIAL_W + 2.0 + PICK_W;
+const THICKNESS_W: f32 = 64.0;
+const LOCK_W: f32 = 20.0;
+const COLOR_W: f32 = 104.0;
+const NUMBER_W: f32 = 52.0;
 
 struct Sub {
     material: TextEdit,
@@ -82,7 +85,7 @@ impl Item {
         matches!(self.kind.as_str(), "dielectric" | "soldermask")
     }
 
-    fn materials(&self) -> &'static [(&'static str, f64, f64)] {
+    fn standard_materials(&self) -> &'static [(&'static str, f64, f64)] {
         match self.kind.as_str() {
             "dielectric" => &SUBSTRATES,
             "soldermask" => &SOLDER_MASKS,
@@ -162,6 +165,27 @@ impl Draft {
             adjust: None,
             notice: None,
         }
+    }
+
+    /// `onMaterialChange`: KiCad's list for the item's type, then each material of that type that the stackup uses
+    /// with other values. A used name that is already listed shows its values after it.
+    fn materials(&self, kind: &str) -> Vec<(String, String, f64, f64)> {
+        let Some(first) = self.items.iter().find(|item| item.kind == kind) else { return Vec::new() };
+        let mut list: Vec<(String, String, f64, f64)> =
+            first.standard_materials().iter().map(|(name, eps, loss)| ((*name).to_owned(), (*name).to_owned(), *eps, *loss)).collect();
+        for item in self.items.iter().filter(|item| item.kind == kind && item.subs.first().is_some_and(|sub| !sub.material.text.is_empty())) {
+            for sub in &item.subs {
+                let name = sub.material.text.trim().to_owned();
+                let eps = sub.epsilon.text.trim().parse::<f64>().unwrap_or(0.0);
+                let loss = sub.loss.text.trim().parse::<f64>().unwrap_or(0.0);
+                if list.iter().any(|(_, n, e, l)| n.eq_ignore_ascii_case(&name) && *e == eps && *l == loss) {
+                    continue;
+                }
+                let label = if list.iter().any(|(_, n, ..)| n.eq_ignore_ascii_case(&name)) { format!("{name} ({}, {})", ui_double_2_str(eps), ui_double_2_str(loss)) } else { name.clone() };
+                list.push((label, name, eps, loss));
+            }
+        }
+        list
     }
 
     /// `showOnlyActiveLayers` for the copper count of the page.
@@ -364,15 +388,15 @@ impl Draft {
                 }
             })
             .build(k, layer);
-        let head = |label: &'static str, w: f32| row().w(w).child(text(label).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate());
+        let head = |label: &'static str, w: f32| cell(w, text(label).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate());
         let header = row()
-            .gap(6.0)
-            .child(el().w(ICON_W))
+            .gap(GAP)
+            .child(cell(ICON_W, el()))
             .child(head("Layer", LAYER_W))
             .child(head("Type", TYPE_W))
-            .child(head("Material", MATERIAL_W + 30.0))
+            .child(head("Material", MATERIAL_CELL))
             .child(head("Thickness", THICKNESS_W))
-            .child(head("Lock", LOCK_W))
+            .child(cell(LOCK_W, icon(&glyphs::LOCK, 12.0).color(c.ink_muted)).justify_center().help("Lock the thickness"))
             .child(head("Color", COLOR_W))
             .child(head("Epsilon R", NUMBER_W))
             .child(head("Loss Tan", NUMBER_W));
@@ -381,7 +405,7 @@ impl Draft {
             if !self.shown(item) {
                 continue;
             }
-            for (j, sub) in item.subs.iter().enumerate() {
+            for j in 0..item.subs.len() {
                 rows.push(self.row_view(s, k, fault, layer, i, j));
             }
         }
@@ -465,21 +489,21 @@ impl Draft {
                 })
                 .build(k, layer)
         } else if item.dielectric() {
-            el().w(TYPE_W)
+            el()
         } else {
             let shown = if item.type_name == "copper" { "Copper".to_owned() } else { item.type_name.clone() };
-            text(shown).font(ty::LABEL).color(c.ink).w(TYPE_W).max_lines(1).truncate()
+            text(shown).font(ty::LABEL).color(c.ink).max_lines(1).truncate()
         };
         let material: El = if item.material_editable() {
-            let list = item.materials();
-            let labels: Vec<String> = list.iter().map(|(name, ..)| (*name).to_owned()).collect();
-            let details: Vec<Option<String>> = list.iter().map(|(_, eps, loss)| Some(format!("{}  {}", ui_double_2_str(*eps), ui_double_2_str(*loss)))).collect();
+            let list = self.materials(&item.kind);
+            let labels: Vec<String> = list.iter().map(|(label, ..)| label.clone()).collect();
+            let details: Vec<Option<String>> = list.iter().map(|(_, _, eps, loss)| Some(format!("{}  {}", ui_double_2_str(*eps), ui_double_2_str(*loss)))).collect();
             let key = format!("stackup-material-{i}-{j}");
             let toggle = key.clone();
             let field = input(k, &sub.material, format!("stackup-material-text-{i}-{j}"), false, MATERIAL_W, move |s: &mut State| &mut draft(s).items[i].subs[j].material);
             let pick = Select::new(key.clone(), &labels)
                 .details(&details)
-                .width(24.0)
+                .width(PICK_W)
                 .current(None)
                 .placeholder("...")
                 .label("Choose a material")
@@ -488,18 +512,21 @@ impl Draft {
                 .on_close(|s: &mut State| dialog(s).menu = None)
                 .on_choose(move |s: &mut State, picked, _| {
                     dialog(s).menu = None;
-                    choose_material(draft(s), i, j, picked);
+                    let d = draft(s);
+                    if let Some((_, name, eps, loss)) = d.materials(&d.items[i].kind).into_iter().find(|(label, ..)| label == picked) {
+                        choose_material(d, i, j, &name, eps, loss);
+                    }
                 })
                 .build(k, layer);
-            row().gap(4.0).items_center().child(field).child(pick)
+            row().gap(2.0).items_center().child(field).child(cell(PICK_W, pick))
         } else {
-            el().w(MATERIAL_W + 28.0)
+            el()
         };
         let thickness: El = if item.thickness_editable() {
             let key = format!("stackup-thickness-{i}-{j}");
             input(k, &sub.thickness.edit, key.clone(), invalid(&key), THICKNESS_W, move |s: &mut State| &mut draft(s).items[i].subs[j].thickness.edit)
         } else {
-            el().w(THICKNESS_W)
+            el()
         };
         let lock: El = if item.dielectric() {
             Checkbox::new(sub.locked)
@@ -545,7 +572,7 @@ impl Draft {
                 })
                 .build(k, layer)
         } else {
-            el().w(COLOR_W)
+            el()
         };
         let numbers: Vec<El> = if item.has_epsilon() {
             let eps_key = format!("stackup-epsilon-{i}-{j}");
@@ -558,17 +585,22 @@ impl Draft {
             vec![]
         };
         row()
-            .gap(6.0)
+            .gap(GAP)
             .items_center()
-            .child(el().w(ICON_W).h(ICON_W).radius(2.0).fill(swatch(item, sub)))
-            .child(text(name).font(ty::LABEL).color(c.ink).w(LAYER_W).max_lines(1).truncate())
-            .child(kind)
-            .child(material)
-            .child(thickness)
-            .child(row().w(LOCK_W).justify_center().child(lock))
-            .child(color)
+            .child(cell(ICON_W, el().w(ICON_W).h(ICON_W).radius(2.0).fill(swatch(item, sub))))
+            .child(cell(LAYER_W, text(name).font(ty::LABEL).color(c.ink).max_lines(1).truncate()))
+            .child(cell(TYPE_W, kind))
+            .child(cell(MATERIAL_CELL, material))
+            .child(cell(THICKNESS_W, thickness))
+            .child(cell(LOCK_W, lock).justify_center())
+            .child(cell(COLOR_W, color))
             .children(numbers)
     }
+}
+
+/// One column of the grid: a fixed width that the row does not shrink.
+fn cell(width: f32, content: El) -> El {
+    row().w(width).min_w(width).items_center().child(content)
 }
 
 /// `DIELECTRIC_PRMS()` as `AddDielectricPrms` inserts it.
@@ -584,9 +616,8 @@ fn empty_sub(units: EdaUnits) -> Sub {
 }
 
 /// `onMaterialChange` after the dialog: the material, its epsilon R and loss tangent, and a dielectric's colour.
-fn choose_material(d: &mut Draft, i: usize, j: usize, picked: &str) {
+fn choose_material(d: &mut Draft, i: usize, j: usize, name: &str, epsilon: f64, loss: f64) {
     let item = &mut d.items[i];
-    let Some(&(name, epsilon, loss)) = item.materials().iter().find(|(name, ..)| *name == picked) else { return };
     let dielectric = item.dielectric();
     let has_epsilon = item.has_epsilon();
     let sub = &mut item.subs[j];

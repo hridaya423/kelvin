@@ -4,11 +4,9 @@ Read `lanes.md` first, then `ui.md`, section "Rules for these streams", and `doc
 
 ## The design bar
 
-`docs/design-bar.md` is the standard of this lane; read it before step 0. This lane owns the polish gate of its section 5:
+`docs/design-bar.md` is the standard of this lane; rule 13 of `lanes.md` says what is in force now. Build comes first: no separate polish pass, no reference collection, and no intro film now. These wait for the polish phase, which starts when the product is built.
 
-- Before the first polish pass, collect the references of its section 6 (three to six, one named takeaway each; use the skill `gather` for references only) and record them in that section of `docs/design-bar.md`.
-- After each feature slice, do a polish pass on that slice before the next one starts: snapshots at scale 1.0 and 2.0 of every state the slice touches (section 2 lists the states: empty, loading, failed, very large, zero results, and the others), a frame strip per transition, your list of faults, the corrections. Report the judged files.
-- Tools and dialogs (app-tools, dialogs-pcb, dialogs-sch, setup-panels): KiCad is the function list, not the model of interaction. A property changes in the inspector or in place on the canvas; a dialog is for a task with its own flow (plot, fab output, board setup); no dialog opens above another dialog; a reversible action has no confirmation; each control label names the action and its scope. For each KiCad dialog, decide first whether Kelvin needs a dialog at all, and record the decision with its reason in the progress file of the scope. Every field, default, unit, validation rule and result of the KiCad dialog stays reachable, and the KiCad keymap works.
+In force now for tools and dialogs (app-tools, dialogs-pcb, dialogs-sch, setup-panels), because placement is structure: KiCad is the function list, not the model of interaction. A property changes in the inspector or in place on the canvas; a dialog is for a task with its own flow (plot, fab output, board setup); no dialog opens above another dialog; a reversible action has no confirmation; each control label names the action and its scope. For each KiCad dialog, decide first where its functions belong in Kelvin (inspector, canvas, palette, or a dialog), and record the decision with its reason in the progress file of the scope. Every field, default, unit, validation rule and result of the KiCad dialog stays reachable, and the KiCad keymap works.
 
 ## Step 0: merge order
 

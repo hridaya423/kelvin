@@ -24,7 +24,7 @@ How it works (`docs/briefs/lanes.md` has the rules that each lane agent reads):
 4. If a lane agent dies or ends, start the same lane again (`t3_thread_send` to its thread, or a new `delegate_task` with the same brief; the new agent first runs `git merge <old lane branch>`). Never start an eighth agent. The 49 old stream threads stay stopped: send them nothing.
 5. The old stream branches and worktrees are kept. The survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-18.md`. The old build directories are deleted; only `target-dev` and the seven lane directories exist under `C:/kelvin-build`.
 6. Not in a lane: the parity ledger (the orchestrator updates `docs/parity.md`; the user ordered a weighted ledger on 2026-11-18: a size and a surface per row, and `cargo xtask parity`) and kicad-10-router-logs (finished).
-7. **The design bar** (user, 2026-11-18: "it should feel like INCREDIBLE pleasant software. like the polish level should be INSANE", "kicad is bad software and let's fully change up the scene"): `docs/design-bar.md` is the standard for every change in `crates/app` and in the scene builders; lane `shell` runs the polish gate after each feature slice. KiCad is the function list, not the model of interaction. The orchestrator judges the snapshot files of a UI slice again at its merge.
+7. **The design bar: build first, polish later** (user, 2026-11-18: "it should feel like INCREDIBLE pleasant software. like the polish level should be INSANE"; then the correction "like ofc let the product be built. and then we'll polish"; the goal: "the most performant & polished kicad interface with UX that is so good it has the mandate of heaven. it feels like software designed for ease of use not for features just placed how the shitty developers wnated to place it"). `docs/design-bar.md` holds the standard. In force now: its sections 1 to 4 for interface code as it is written, gate 4 of `AGENTS.md`, the performance targets of the plan, and placement (each function where the user's task needs it, not where KiCad's menu or dialog has it; every KiCad function reachable; the KiCad keymap works). Not now: polish passes, the reference collection, the intro film. Rule 13 of `docs/briefs/lanes.md` gives this to the lanes.
 
 The seven lane agents started at 20:40 on 2026-11-18 from `dev` `f3b9608` (1,047 tests passed, 0 failed). A lane thread id is `thread:delegated-task:command%3Amcp%3A8e5509a0-4524-49d3-8ad7-e7b735085e97%3Adelegate-task%3A<task id>`:
 
@@ -269,7 +269,8 @@ Unassigned parity rows: `docs/parity/14-unassigned.md` lists 639 features that n
 
 ### Late items (after the editor is complete)
 
-- **The intro film** (user, 2026-11-18): a cinematic first-run intro in a blueprint, futuristic style around the Kelvin wordmark. `docs/design-bar.md`, section 7, has the direction and the study of the reference film. Load the skill `video` for it. Do not start it before the editor is complete; no lane has it.
+- **The polish phase** (user, 2026-11-18): starts when the product is built. It holds the polish gate of `docs/design-bar.md`, section 5 (snapshots at scale 1.0 and 2.0 of each state, frame strips, a polish pass per feature, the `design-slop` audit, the keyboard-only pass), and the reference collection of section 6.
+- **The intro film** (user, 2026-11-18): a cinematic first-run intro in a blueprint, futuristic style around the Kelvin wordmark; part of the polish phase. `docs/design-bar.md`, section 7, has the direction and the study of the reference film. Load the skill `video` for it. Do not start it before the editor is complete; no lane has it.
 
 ## Failover
 

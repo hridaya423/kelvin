@@ -33,6 +33,7 @@ Load `design-engineering` first for every interface task. Then load `product-des
 
 - Every edit can be undone. Therefore a reversible action has no confirmation dialog. Only an action that history cannot undo gets one (for example, an overwrite of a file outside the project), and it names the object and the consequence.
 - A control label names the action and its scope: "Delete 3 tracks", not "OK".
+- A function is placed where the user's task needs it (inspector, canvas, palette), not where KiCad's menu or dialog has it. Placement is structure and is expensive to change later: decide it when the function is built, not in the polish phase.
 - Inline comes before modal. Properties change in the inspector or in place on the canvas. A dialog is for a task with its own flow (plot, fab output, board setup). No dialog opens above another dialog.
 - Design every state that the user can reach, not only the full one: no project, empty board, load in progress, load failed, very large board, missing library, missing font, missing 3D model, agent connected, agent lost, proposal pending, check in progress, and a filter with zero results (this is a different state from an empty list).
 - An error names the file or object, the cause, and one command that recovers.
@@ -63,16 +64,16 @@ Load `design-engineering` first for every interface task. Then load `product-des
 1. Each interface change writes `--snap` PNG files at scale 1.0 and 2.0 for each state that it touches, and a frame strip for each new transition.
 2. The agent opens the files and judges them against this file. It lists the faults and corrects them before it reports.
 3. The orchestrator judges the same files again at the merge.
-4. Polish is part of each slice. It is not a phase at the end. After each feature slice, the app lane does a polish pass on that slice before it starts the next one.
+4. Polish passes start when the product is built (the owner, 2026-11-18: "like ofc let the product be built. and then we'll polish"). Until then the rules of sections 1 to 4 apply to interface code as it is written, because they cost nothing extra at that time. Items 1 to 3 and 5 of this gate start with the polish phase; until then the snapshot check of gate 4 in `AGENTS.md` applies.
 5. Before each release: a `design-slop` audit of all snapshot scenes, and a keyboard-only pass through the main flows.
 
 ## 6. References
 
-The app lane collects three to six references with one named takeaway each before its first polish pass, and records them here. Candidates that are not checked yet: Linear, Raycast, Figma, Zed, the Blender 4 viewport, Rive, Flux, Horizon EDA.
+This collection waits for the polish phase. The app lane collects three to six references with one named takeaway each before its first polish pass, and records them here. Candidates that are not checked yet: Linear, Raycast, Figma, Zed, the Blender 4 viewport, Rive, Flux, Horizon EDA.
 
 ## 7. Intro film (late item)
 
-Kelvin gets a cinematic intro for the first run after the editor is complete. The owner's direction: a blueprint look, futuristic, built around the Kelvin wordmark. The reference for the level is the onboarding film of the owner's project `slashy-local`. The film plays one time, the user can skip it, and its last frame becomes the first-run screen. Load `video` for this work.
+Kelvin gets a cinematic intro for the first run after the editor is complete; the work is part of the polish phase. The owner's direction: a blueprint look, futuristic, built around the Kelvin wordmark. The reference for the level is the onboarding film of the owner's project `slashy-local`. The film plays one time, the user can skip it, and its last frame becomes the first-run screen. Load `video` for this work.
 
 ### What the reference film does (study of 2026-11-18)
 

@@ -10,7 +10,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::{
-    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
+    CommandError, item_effects, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
     sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
@@ -114,7 +114,8 @@ pub static COMMANDS: &[CommandDef] = &[
         title: "Set property",
         description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter.                       The item.properties query lists the properties with type, unit, choices, and whether they are writable.                       A length is in nanometres (a multiple of 100 in a schematic), an angle in degrees, a choice by name or                       number, a colour as {r, g, b, a} between 0 and 1, an optional value as null or a number.",
         args: &[
-            ArgDef::new("id", ArgKind::Id, "The item.").required(),
+            ArgDef::new("id", ArgKind::Id, "The item, or an item that it holds: a pad, a footprint field, a symbol pin, a sheet pin, a table cell.").required(),
+            ArgDef::new("field", ArgKind::Text, "The name of a field of the item (a symbol, sheet, or label) when the property is the field's; id names the item that holds it."),
             ArgDef::new("property", ArgKind::Text, "The property name, as item.properties lists it.").required(),
             ArgDef::new("value", ArgKind::Json, "The new value.").required(),
         ],
@@ -289,11 +290,13 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
-    let doc = commit.find(id)?;
-    let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let (doc, holder) = item_properties::holder(commit.design(), id)?;
+    let slot = commit.design().locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
-    item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
-    commit.modify(doc, id, |slot| *slot = item)
+    let target = item_properties::Target { id, field: args.opt_text("field") };
+    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, args.text("property"), args.json("value"))?;
+    commit.modify(doc, holder, |slot| *slot = item)?;
+    item_effects::apply(commit, doc, holder, effects)
 }
 
 /// Fills a copy of the board and stages each zone, via and footprint whose fill or pad flashing changed.

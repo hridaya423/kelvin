@@ -93,6 +93,13 @@ pub struct MemberTrack {
     pub solder_mask_margin: Option<i32>,
 }
 
+/// The schematic values of the effective net class of a connectable item (`GetEffectiveNetClass`), which only a caller that has run the connection graph knows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetStyle {
+    pub wire_width: i32,
+    pub schematic_color: super::value::Rgba,
+}
+
 /// Where an item sits, for the properties whose availability asks `GetBoard()` or `GetParentFootprint()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cx<'a> {
@@ -141,6 +148,10 @@ pub struct Cx<'a> {
     pub sheet_path: Option<&'a KiidPath>,
     /// The symbol, sheet, or label that owns a field.
     pub owner: Owner,
+    /// The net class values of the item, when the connection graph is clean (`IsConnectable() && !IsConnectivityDirty()`); none reads the last resolved values.
+    pub net_style: Option<NetStyle>,
+    /// Where a setter sends its changes to other items.
+    pub effects: Option<&'a super::effects::Sink>,
 }
 
 macro_rules! items {
@@ -254,6 +265,49 @@ impl ItemRef<'_> {
             ItemRef::SchGroup(_) => Kind::SchGroup,
             ItemRef::LibSymbol(_) => Kind::LibSymbol,
         }
+    }
+}
+
+impl ItemRef<'_> {
+    /// The identifier of the item; a schematic field and a library pin have none.
+    pub fn uuid(&self) -> Option<crate::kiid::Kiid> {
+        Some(match self {
+            ItemRef::Footprint(i) => i.uuid,
+            ItemRef::Pad(i) => i.uuid,
+            ItemRef::PcbShape(i) => i.uuid,
+            ItemRef::PcbText(i) => i.uuid,
+            ItemRef::PcbField(i) => i.text.uuid,
+            ItemRef::PcbTextBox(i) => i.uuid,
+            ItemRef::PcbTableCell(i) => i.textbox.uuid,
+            ItemRef::PcbTable(i) => i.uuid,
+            ItemRef::Track(i) => i.uuid,
+            ItemRef::Via(i) => i.uuid,
+            ItemRef::Zone(i) => i.uuid,
+            ItemRef::Dimension(i) => i.text.uuid,
+            ItemRef::PcbGroup(i) => i.uuid,
+            ItemRef::ReferenceImage(i) => i.uuid,
+            ItemRef::Barcode(i) => i.uuid,
+            ItemRef::Target(i) => i.uuid,
+            ItemRef::TuningPattern(i) => i.uuid,
+            ItemRef::Point(i) => i.uuid,
+            ItemRef::SchSymbol(i) => i.uuid,
+            ItemRef::SchSymbolPin(i) => i.uuid,
+            ItemRef::SchLabel(i) => i.uuid,
+            ItemRef::SchLine(i) => i.uuid,
+            ItemRef::SchJunction(i) => i.uuid,
+            ItemRef::SchNoConnect(i) => i.uuid,
+            ItemRef::SchBusEntry(i) => i.uuid,
+            ItemRef::SchShape(i) => i.uuid,
+            ItemRef::SchText(i) => i.uuid,
+            ItemRef::SchTextBox(i) => i.uuid,
+            ItemRef::SchTable(i) => i.uuid,
+            ItemRef::SchSheet(i) => i.uuid,
+            ItemRef::SchSheetPin(i) => i.uuid,
+            ItemRef::SchBitmap(i) => i.uuid,
+            ItemRef::SchRuleArea(i) => i.polyline.uuid,
+            ItemRef::SchGroup(i) => i.uuid,
+            ItemRef::SchField(_) | ItemRef::SchPin(_) | ItemRef::LibSymbol(_) => return None,
+        })
     }
 }
 

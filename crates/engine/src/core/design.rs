@@ -124,6 +124,8 @@ pub struct Design {
     pub schematic: Option<Schematic>,
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
+    /// The net classes and their assignments from the project file, when the design has a project.
+    pub net_settings: Option<crate::project::project_file::NetSettings>,
     connectivity: Option<ConnectivityData>,
     /// The enabled footprint libraries of the library tables, the project table first: nickname, type, and path.
     pub footprint_libraries: Vec<(String, String, PathBuf)>,
@@ -171,6 +173,7 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            net_settings: None,
         }
     }
 
@@ -316,7 +319,7 @@ impl Design {
     }
 
     /// The item that holds `id` inside it: the symbol or sheet of a pin, the footprint of a pad, field, or graphic.
-    fn container(&self, id: Kiid) -> Option<Kiid> {
+    pub(super) fn container(&self, id: Kiid) -> Option<Kiid> {
         let holder = |ids: Vec<Kiid>| ids[1..].contains(&id).then_some(ids[0]);
         self.documents().into_iter().find_map(|doc| match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
@@ -520,6 +523,14 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
             DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+        }
+    }
+
+    /// The effective net class name of each net of the board, indexed by net code; empty without a project.
+    pub fn net_class_names(&self) -> Vec<String> {
+        match (&self.net_settings, &self.board) {
+            (Some(settings), Some((_, board))) => crate::properties::net_class_names(&board.nets, settings),
+            _ => Vec::new(),
         }
     }
 

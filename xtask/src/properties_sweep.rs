@@ -30,12 +30,16 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PAD", "Corner Radius Size"),
     ("PAD", "Size X"),
     ("ZONE", "Layer"),
+    ("SCH_BUS_ENTRY_BASE", "Line Width"),
+    ("SCH_LABEL_BASE", "Shape"),
+    ("PCB_TUNING_PATTERN", "Net"),
 ];
 
 /// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.
 /// The setters of `EDA_TEXT` call `ClearRenderCache`, so a saved render cache goes.
 const KNOWN_WITH_RENDER_CACHE: &[(&str, &str)] = &[
     ("EDA_TEXT", "Bold"),
+    ("EDA_TEXT", "Font"),
     ("EDA_TEXT", "Height"),
     ("EDA_TEXT", "Horizontal Justification"),
     ("EDA_TEXT", "Italic"),
@@ -182,6 +186,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                     }
                 }
                 Err(PropError::ReadOnly | PropError::NotAvailable) => {}
+                Err(PropError::SetterIncomplete(_)) => tally.partial_skipped += 1,
                 Err(e @ (PropError::TooLarge { .. } | PropError::TooSmall { .. } | PropError::Invalid(_))) => {
                     tally.rejected.push(format!("{} {kind:?} {}: {e}", subject.name, prop.name));
                 }

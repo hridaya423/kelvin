@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+mod item_effects;
 mod item_properties;
 pub mod listing;
 mod pcb_align;
@@ -308,6 +309,7 @@ impl Engine {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         let mut design = Design::new(dir, schematic, board);
+        design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.footprint_libraries = footprint_libraries(project.as_ref(), &mut load_errors);
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));

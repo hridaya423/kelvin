@@ -66,17 +66,38 @@ Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; 
 `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,075 passed, 0 failed (CLI 17 + 1 + 1,
 engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
 
+## Round 1
+
+- Dedupe in the lane (`53147484`): one port each of the dimension shapes, the text-box corners and draw position, the
+  table borders and the pad margins.
+- plot-2: hop-overs (`675b4b9f`, `sch/line_hop.rs`, shared with the painter of lane `views`). Gates on `675b4b9f`:
+  `docs/progress/plot.md`, section "Output lane, round 1".
+- Found and fixed: the in-process gates wrote `.kicad_prl` files into `D:/kelvin/ref` (cli-jobs' `open_project`, a
+  faithful port of `kicad-cli`). 147 files removed; `xtask::execute_in_reference` (`e9e69300`). Details:
+  `docs/progress/cli-jobs.md`.
+- `dev-next` `ad61fa49` merged (`87cf1e71`, the schematic lane base). Board text variables: `pcb/text_vars.rs` (text-vars
+  scope) is the one port; the lane's copies are gone, and its line break uses the lane's `GetCornersInSequence` (with
+  the border inflation of `getBoundingBox`). Both board loaders call `set_project` and `SynchronizeProperties`.
+
+Outside the lane, for the orchestrator:
+
+- `erc-compare` copies only the top-level files of a project, so project footprint libraries are missing; since the
+  ERC oracle was made again on 2026-11-17 (21:36 to 22:56), 11 demo files differ for that reason (checks lane,
+  `xtask/src/erc.rs::copy_top_level`). Evidence in `docs/progress/plot.md`.
+- `crates/render/src/pcb/paint/text.rs::textbox_shown_text` (views lane) is another copy of `PCB_TEXTBOX::GetShownText`.
+- `item_polygons::geom_angle` and `shape_geom::geom_angle` are the same function.
+- AGENTS.md says not to run `kicad-cli` on files in `D:/kelvin/ref`; Kelvin's CLI now writes the same `.kicad_prl`.
+
 ## Now
 
-Round 1, plot-2 and fab-export together: the duplicates of the lane are removed in the working tree (dimension shapes,
-text-box corners and draw position, table borders and cell text, pad margins). Their gates run next.
+Round 1: the `dev-next` merge builds; then the tests, the plot-2 gates again (the merge changed schematic code), the
+fab-export gates and the board-plot gates.
 
 ## Next three steps
 
-1. Build release `xtask`; run the plot-2 gates (plot-compare on demos and qa/data/eeschema, netlist-compare,
-   sch-roundtrip) and report the plot-2 slice.
-2. fab-export gates on the head with the duplicates removed: drill, pos, ipcd356, gencad, stats, ipc2581, odb.
-3. board-plot gates (board-plot-compare, fab-compare) and the Gerber slice report.
+1. Tests on `87cf1e71` and fixes; plot-2 gates again; report the plot-2 slice.
+2. fab-export gates (`D:/kelvin/fab-export/tools/compare-lane.sh <exe> o1 drill pos ipcd356 gencad stats ipc2581 odb`).
+3. board-plot gates (`board-plot-compare`, all formats) and the Gerber slice report.
 
 ## Last report
 

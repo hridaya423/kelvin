@@ -399,6 +399,43 @@ fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
+/// A point edit of a board graphic or zone: a moved point or side, or an added, removed or chamfered corner.
+fn point_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let board = engine.design().pcb();
+    let mut ids: Vec<String> =
+        board.drawings.iter().filter(|drawing| matches!(drawing, pcb::item::Drawing::Shape(_))).map(|drawing| drawing.uuid().to_string()).collect();
+    ids.extend(board.zones.iter().map(|zone| zone.uuid.to_string()));
+    if ids.is_empty() {
+        return None;
+    }
+    let id = ids[rng.below(ids.len())].clone();
+    let listed = engine.query("board_item.edit_points", &json!({ "id": id })).ok()?;
+    let points = listed["points"].as_array()?;
+    if points.is_empty() {
+        return None;
+    }
+    let point = &points[rng.below(points.len())];
+    let at = json!([point[0].as_i64()? + (rng.below(21) as i64 - 10) * 254_000, point[1].as_i64()? + (rng.below(21) as i64 - 10) * 254_000]);
+    let (command, args) = match rng.below(5) {
+        0 => ("board_item.add_corner", json!({ "id": id, "at": at })),
+        1 => ("board_item.remove_corner", json!({ "id": id, "corner": point })),
+        2 => ("board_item.chamfer_corner", json!({ "id": id, "at": at })),
+        3 => {
+            let lines = listed["lines"].as_array()?;
+            let sides: Vec<usize> = (0..lines.len()).filter(|&index| !lines[index]["center"].is_null()).collect();
+            if sides.is_empty() {
+                return None;
+            }
+            ("board_item.move_point", json!({ "id": id, "line": sides[rng.below(sides.len())], "to": at }))
+        }
+        _ => {
+            let mode = ["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"][rng.below(3)];
+            ("board_item.move_point", json!({ "id": id, "point": rng.below(points.len()), "to": at, "arc_mode": mode }))
+        }
+    };
+    Some(Call { command: command.to_string(), args })
+}
+
 /// A shape edit of a board graphic and up to three graphics with an end within 3 mm of its ends.
 fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let shapes: Vec<&pcb::shape::Shape> = engine
@@ -570,7 +607,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(16) {
+        let calls = match rng.below(17) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -589,6 +626,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
             13 => vec![fillet_tracks_call(engine, rng)?],
             14 => vec![array_call(some(rng), rng)],
+            15 => vec![point_call(engine, rng)?],
             _ => vec![pack_call(engine, rng)?],
         };
         return Some(calls);

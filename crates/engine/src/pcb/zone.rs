@@ -24,6 +24,7 @@ pub enum HatchStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneConnection {
+    Inherited = -1,
     None,
     Thermal,
     Full,
@@ -715,7 +716,7 @@ impl Out<'_> {
         }
         self.print("(connect_pads");
         match zone.pad_connection {
-            ZoneConnection::Thermal => {}
+            ZoneConnection::Inherited | ZoneConnection::Thermal => {}
             ZoneConnection::ThtThermal => self.print(" thru_hole_only"),
             ZoneConnection::Full => self.print(" yes"),
             ZoneConnection::None => self.print(" no"),

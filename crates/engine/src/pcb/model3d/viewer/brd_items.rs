@@ -61,7 +61,7 @@ fn glyph_polygons(polygons: &[Polygon]) -> ShapePolySet {
     polygon_set(polygons.iter().map(|p| (p.outline.clone(), p.holes.clone())))
 }
 
-impl BoardAdapter<'_> {
+impl BoardAdapter {
     pub fn to_3du(&self, value: i32) -> f64 {
         f64::from(value) * self.biu_to_3d_units
     }
@@ -88,10 +88,10 @@ impl BoardAdapter<'_> {
     /// `BOARD_ADAPTER::addText` for a board or footprint text whose owner is the text itself.
     pub fn add_text(&self, text: &Text, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         let pen_width_3du = self.to_3du(text.base.effective_pen_width()) as f32;
-        let shown = shown_text(self.board, footprint, text, 0);
+        let shown = shown_text(&self.board, footprint, text, 0);
         if text.knockout {
             let mut final_poly = ShapePolySet::new();
-            text_to_poly_set(self.board, footprint, text, true, &mut final_poly, 0, self.max_error(), ErrorLoc::Inside);
+            text_to_poly_set(&self.board, footprint, text, true, &mut final_poly, 0, self.max_error(), ErrorLoc::Inside);
             convert_polygon_to_triangles(&mut final_poly, container, self.biu_to_3d_units_f32());
             return;
         }
@@ -128,7 +128,7 @@ impl BoardAdapter<'_> {
     /// `BOARD_ADAPTER::addBarCode`.
     fn add_bar_code(&self, barcode: &crate::pcb::barcode::Barcode, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         let mut shape = ShapePolySet::new();
-        barcode.transform_shape_to_polygon(self.board, footprint, &mut shape, barcode.layer, 0, 0, ErrorLoc::Inside);
+        barcode.transform_shape_to_polygon(&self.board, footprint, &mut shape, barcode.layer, 0, 0, ErrorLoc::Inside);
         shape.simplify();
         convert_polygon_to_triangles(&mut shape, container, self.biu_to_3d_units_f32());
     }
@@ -247,9 +247,9 @@ impl BoardAdapter<'_> {
             pad.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
         } else {
             let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
-            let flash = self.connectivity.flash_layer(self.board, item, layer);
+            let flash = self.connectivity.flash_layer(&self.board, item, layer);
             let shapes = pad.build_effective_shapes(max_error);
-            let compound = match pad.effective_shape(&shapes, layer, flash, self.board) {
+            let compound = match pad.effective_shape(&shapes, layer, flash, &self.board) {
                 PadEffectiveShape::Null => Vec::new(),
                 PadEffectiveShape::Hole(hole) => vec![GeomShape::Segment(hole)],
                 PadEffectiveShape::Circle(circle) => vec![GeomShape::Circle(circle)],
@@ -330,16 +330,16 @@ impl BoardAdapter<'_> {
                     continue;
                 }
                 let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
-                if !self.connectivity.flash_layer(self.board, item, layer) {
+                if !self.connectivity.flash_layer(&self.board, item, layer) {
                     continue;
                 }
             }
             let margin = match layer {
                 F_MASK | B_MASK => {
-                    let expansion = pad_solder_mask_expansion(self.board, footprint, pad, layer);
+                    let expansion = pad_solder_mask_expansion(&self.board, footprint, pad, layer);
                     V2::new(expansion, expansion)
                 }
-                F_PASTE | B_PASTE => pad_solder_paste_margin(self.board, footprint, pad, layer),
+                F_PASTE | B_PASTE => pad_solder_paste_margin(&self.board, footprint, pad, layer),
                 _ => V2::new(0, 0),
             };
             self.create_pad_with_margin(fp_index, pad_index, container, layer, margin);

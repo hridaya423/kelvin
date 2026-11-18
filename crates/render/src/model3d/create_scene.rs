@@ -153,11 +153,11 @@ fn generate_dimple(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, 
     }
 }
 
-struct SceneBuilder<'a, 'b> {
-    adapter: &'a BoardAdapter<'b>,
+struct SceneBuilder<'a> {
+    adapter: &'a BoardAdapter,
 }
 
-impl SceneBuilder<'_, '_> {
+impl SceneBuilder<'_> {
     /// `RENDER_3D_OPENGL::getLayerZPos`.
     fn layer_z_pos(&self, layer: PcbLayerId) -> (f32, f32) {
         let bot = self.adapter.layer_bottom_z_pos(layer);
@@ -264,7 +264,7 @@ impl SceneBuilder<'_, '_> {
     }
 
     fn via_drill_value(&self, via: &kelvin_engine::pcb::track::Via) -> i32 {
-        let board = self.adapter.board;
+        let board = &self.adapter.board;
         via.drill_value(&board.legacy, board.net_name(via.net))
     }
 
@@ -345,7 +345,7 @@ impl SceneBuilder<'_, '_> {
         if self.adapter.layers.via_count == 0 {
             return (None, None);
         }
-        let board = self.adapter.board;
+        let board = &self.adapter.board;
         let mut front_cover = TriangleDisplayList::default();
         let mut back_cover = TriangleDisplayList::default();
         for via in self.vias() {

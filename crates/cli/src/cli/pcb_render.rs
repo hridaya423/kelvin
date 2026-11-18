@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
@@ -150,7 +151,8 @@ fn with_scene<R>(
 ) -> Option<R> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
-    let mut adapter = BoardAdapter::new(&board, &connectivity, render_settings(job));
+    let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
+    let mut adapter = BoardAdapter::new(board.clone(), connectivity, render_settings(job));
     adapter.is_board_view = false;
     if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
         let visible = adapter.visible_layers();

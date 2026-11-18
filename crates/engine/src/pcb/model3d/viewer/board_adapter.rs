@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_canvas/board_adapter.cpp.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
@@ -108,9 +109,9 @@ pub struct Bbox3d {
 }
 
 /// `BOARD_ADAPTER`: the board in the units of the 3D viewer, with the settings of one render.
-pub struct BoardAdapter<'a> {
-    pub board: &'a Board,
-    pub connectivity: &'a ConnectivityData,
+pub struct BoardAdapter {
+    pub board: Arc<Board>,
+    pub connectivity: Arc<ConnectivityData>,
     pub cfg: Eda3dViewerSettings,
     pub current_preset: String,
     pub use_stackup_colors: bool,
@@ -156,9 +157,9 @@ fn to_sfvec4f(color: &Color4d) -> Sfvec4f {
     [color.r as f32, color.g as f32, color.b as f32, color.a as f32]
 }
 
-impl<'a> BoardAdapter<'a> {
+impl BoardAdapter {
     /// `BOARD_ADAPTER()` with `SetBoard` and `m_Cfg`.
-    pub fn new(board: &'a Board, connectivity: &'a ConnectivityData, cfg: Eda3dViewerSettings) -> BoardAdapter<'a> {
+    pub fn new(board: Arc<Board>, connectivity: Arc<ConnectivityData>, cfg: Eda3dViewerSettings) -> BoardAdapter {
         let current_preset = cfg.current_layer_preset.clone();
         let use_stackup_colors = cfg.use_stackup_colors;
         BoardAdapter {
@@ -322,9 +323,9 @@ impl<'a> BoardAdapter<'a> {
         let have_outline = self.create_board_polygon();
         let warning = (!have_outline).then(|| "Board outline is missing or malformed. Run DRC for a full analysis.".to_string());
         let mut bbbox = if have_outline {
-            board_edges_bbox(self.board)
+            board_edges_bbox(&self.board)
         } else {
-            board_physical_bbox(self.board, Some(footprint_bbox)).ok_or_else(|| ViewerError::unported("A point or an unbounded drawing"))?
+            board_physical_bbox(&self.board, Some(footprint_bbox)).ok_or_else(|| ViewerError::unported("A point or an unbounded drawing"))?
         };
         if bbbox.width() == 0 && bbbox.height() == 0 {
             bbbox.inflate(mm_to_iu(10.0), mm_to_iu(10.0));
@@ -345,7 +346,7 @@ impl<'a> BoardAdapter<'a> {
         self.front_mask_thickness_3du = scaled(default_tech_layer_thickness());
         self.back_mask_thickness_3du = scaled(default_tech_layer_thickness());
         self.solder_paste_layer_thickness_3du = scaled(solderpaste_layer_thickness());
-        let stackup = board_stackup(self.board);
+        let stackup = board_stackup(&self.board);
         if !stackup.items.is_empty() {
             let mut body_thickness = 0;
             for item in &stackup.items {
@@ -482,7 +483,7 @@ impl<'a> BoardAdapter<'a> {
         let mut colors: BTreeMap<i32, Color4d> =
             Self::default_color_layers().into_iter().map(|layer| (layer, settings.get_color(layer))).collect();
         if self.use_stackup_colors {
-            let stackup = board_stackup(self.board);
+            let stackup = board_stackup(&self.board);
             let transparent = Color4d::new(0.0, 0.0, 0.0, 0.0);
             let mut body_color = transparent.clone();
             for item in &stackup.items {
@@ -657,7 +658,7 @@ impl<'a> BoardAdapter<'a> {
     /// `BOARD_ADAPTER::createBoardPolygon` for a board: `GetBoardPolygonOutlines( m_board_poly, true, nullptr, false,
     /// true )`, which subtracts the NPTH pad holes.
     fn create_board_polygon(&mut self) -> bool {
-        let (success, mut outlines) = board_polygon_outlines(self.board, true);
+        let (success, mut outlines) = board_polygon_outlines(&self.board, true);
         for footprint in &self.board.footprints {
             for pad in &footprint.pads {
                 if pad.attribute != PadAttrib::Npth {

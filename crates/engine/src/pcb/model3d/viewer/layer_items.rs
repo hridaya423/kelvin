@@ -73,7 +73,7 @@ fn is_external_copper_layer(layer: PcbLayerId) -> bool {
     layer == F_CU || layer == B_CU
 }
 
-impl BoardAdapter<'_> {
+impl BoardAdapter {
     fn refuse_unported_holes(&self) -> Result<(), ViewerError> {
         let drilled = |ps: &crate::pcb::padstack::Padstack| {
             ps.front_post_machining.mode.is_some()
@@ -99,13 +99,13 @@ impl BoardAdapter<'_> {
 
     fn track_is_on_layer(&self, track: &BoardTrack, layer: PcbLayerId) -> bool {
         match track {
-            BoardTrack::Via(via) => via.is_on_layer(layer, self.board),
+            BoardTrack::Via(via) => via.is_on_layer(layer, &self.board),
             BoardTrack::Track(track) => track.is_on_layer(layer),
         }
     }
 
     fn via_flash_layer(&self, index: usize, layer: PcbLayerId) -> bool {
-        self.connectivity.flash_layer(self.board, ItemRef::Track(index as u32), layer)
+        self.connectivity.flash_layer(&self.board, ItemRef::Track(index as u32), layer)
     }
 
     /// `PCB_TRACK::TransformShapeToPolygon` and `PCB_VIA::TransformShapeToPolygon`.
@@ -118,7 +118,7 @@ impl BoardAdapter<'_> {
             BoardTrack::Track(track) => {
                 let mut width = track.width + 2 * clearance;
                 if is_solder_mask_layer(layer) {
-                    width += 2 * track.solder_mask_expansion(self.board);
+                    width += 2 * track.solder_mask_expansion(&self.board);
                 }
                 match track.mid {
                     Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, width, max_error, ErrorLoc::Inside),
@@ -147,7 +147,7 @@ impl BoardAdapter<'_> {
                     shape.base.transform_shape_to_polygon(buffer, margin, max_error, ErrorLoc::Inside, false);
                 }
                 Drawing::Barcode(barcode) if barcode.layer == layer => {
-                    barcode.transform_shape_to_polygon(self.board, Some(footprint), buffer, layer, 0, max_error, ErrorLoc::Inside)
+                    barcode.transform_shape_to_polygon(&self.board, Some(footprint), buffer, layer, 0, max_error, ErrorLoc::Inside)
                 }
                 Drawing::Dimension(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint dimension")),
                 _ => {}
@@ -178,7 +178,7 @@ impl BoardAdapter<'_> {
                         continue;
                     }
                     if text.layer == layer {
-                        text_to_poly_set(self.board, Some(footprint), text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
+                        text_to_poly_set(&self.board, Some(footprint), text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
                     }
                 }
                 Drawing::TextBox(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint text box")),
@@ -196,7 +196,7 @@ impl BoardAdapter<'_> {
                 continue;
             }
             if field.text.layer == layer && field.text.base.visible {
-                text_to_poly_set(self.board, Some(footprint), &field.text, field.text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
+                text_to_poly_set(&self.board, Some(footprint), &field.text, field.text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
             }
         }
         Ok(())
@@ -205,7 +205,7 @@ impl BoardAdapter<'_> {
     /// The copper, text and graphic contours of a footprint on `layer`, as `createLayers` adds them to a polygon.
     fn footprint_contours(&self, fp_index: usize, layer: PcbLayerId, flags: &LayerFlags, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {
         let footprint = &self.board.footprints[fp_index];
-        transform_pads_to_poly_set(self.board, self.connectivity, fp_index, buffer, layer, self.max_error(), ErrorLoc::Inside);
+        transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, buffer, layer, self.max_error(), ErrorLoc::Inside);
         self.transform_fp_text_to_poly_set(footprint, layer, flags, buffer)?;
         self.transform_fp_shapes_to_poly_set(footprint, layer, buffer)
     }
@@ -227,9 +227,9 @@ impl BoardAdapter<'_> {
                 }
                 shape.base.transform_shape_to_polygon(buffer, margin, max_error, ErrorLoc::Inside, false);
             }
-            Drawing::Text(text) => text_to_poly_set(self.board, None, text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside),
+            Drawing::Text(text) => text_to_poly_set(&self.board, None, text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside),
             Drawing::Barcode(barcode) => {
-                barcode.transform_shape_to_polygon(self.board, None, buffer, layer, 0, barcode_error, ErrorLoc::Inside)
+                barcode.transform_shape_to_polygon(&self.board, None, buffer, layer, 0, barcode_error, ErrorLoc::Inside)
             }
             Drawing::TextBox(_) => return Err(ViewerError::unported("A text box")),
             Drawing::Table(_) => return Err(ViewerError::unported("A table")),
@@ -246,7 +246,7 @@ impl BoardAdapter<'_> {
             Drawing::Text(text) => self.add_text(text, None, container),
             Drawing::Barcode(barcode) => {
                 let mut shape = ShapePolySet::new();
-                barcode.transform_shape_to_polygon(self.board, None, &mut shape, barcode.layer, 0, 0, ErrorLoc::Inside);
+                barcode.transform_shape_to_polygon(&self.board, None, &mut shape, barcode.layer, 0, 0, ErrorLoc::Inside);
                 shape.simplify();
                 convert_polygon_to_triangles(&mut shape, container, self.biu_to_3d_units as f32);
             }
@@ -259,7 +259,7 @@ impl BoardAdapter<'_> {
     }
 
     fn drawing_is_on_layer(&self, index: usize, layer: PcbLayerId) -> bool {
-        ItemId::Drawing(index as u32).is_on_layer(self.board, layer)
+        ItemId::Drawing(index as u32).is_on_layer(&self.board, layer)
     }
 
     /// `buildPadOutlineAsPolygon`.
@@ -565,7 +565,7 @@ impl BoardAdapter<'_> {
                                 let margin = self.board.design.solder_mask_expansion;
                                 if margin < 0 { margin.max(-via.width(F_CU) / 2) } else { margin }
                             }
-                            BoardTrack::Track(t) => t.solder_mask_expansion(self.board),
+                            BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
                         };
                         self.create_track_with_margin(track, &mut container, layer, mask_expansion);
                     }
@@ -617,7 +617,7 @@ impl BoardAdapter<'_> {
                     for (index, track) in self.board.tracks.iter().enumerate() {
                         match track {
                             BoardTrack::Via(via) => {
-                                if self.via_flash_layer(index, layer) && !via.is_tented(layer, self.board) {
+                                if self.via_flash_layer(index, layer) && !via.is_tented(layer, &self.board) {
                                     self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
                                 }
                             }
@@ -637,7 +637,7 @@ impl BoardAdapter<'_> {
                             }
                         }
                     } else {
-                        transform_pads_to_poly_set(self.board, self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
+                        transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
                     }
                     self.transform_fp_text_to_poly_set(footprint, layer, &visibility_flags, &mut layer_poly)?;
                     self.transform_fp_shapes_to_poly_set(footprint, layer, &mut layer_poly)?;

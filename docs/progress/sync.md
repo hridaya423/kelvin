@@ -26,7 +26,7 @@ Brief: `docs/briefs/sync.md`. Branch: `t3/sync-pcb-schematic`. Build directory: 
 
 ## Remains
 
-1. `xtask sync-compare`: the repair part (3) and the back-annotation part (4) of the gate; the parity part (1) waits for item 4.
+1. `xtask sync-compare`: the repair part (3) and the back-annotation part (4) of the gate; the parity part (1) waits for item 2.
 2. `sync.status` with drc-misc's `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` once it lands.
 3. Back-annotation: `sch/backannotate.rs`, `schematic.update_from_board`, `MAIL_PCB_GET_NETLIST`, CLI `kelvin sch update-from-pcb`.
 4. Netlist import command.

@@ -27,10 +27,28 @@ Corpus: `qa/data/eeschema/io/cadstar/` holds one schematic archive (`issue14447_
 
 Parts:
 - A, done: the parts library (`common/io/cadstar/cadstar_parts_lib_model.h`, `cadstar_parts_lib_grammar.h`, `cadstar_parts_lib_parser.cpp`) in `import/cadstar/parts_lib_model.rs` and `parts_lib_parser.rs`. The QA tests `CheckHeader`, `ReadFile` and `ReadContent` of `test_cadstar_parts_parser.cpp` are ported in `parts_lib_tests.rs` and pass (3 of 3). `AnalyzeGrammar` runs PEGTL's own grammar analysis and has no port.
-- B: the schematic archive parser (`eeschema/sch_io/cadstar/cadstar_sch_archive_parser.cpp`, 1,280 lines).
-- C: the loader (`cadstar_sch_archive_loader.cpp`, 3,457 lines) and the plugin (`sch_io_cadstar_archive.cpp`). The QA test `test_issue14447_arc_connection.cpp` (`ParseConnectionWithArc`).
+- B, done: the schematic archive parser (`eeschema/sch_io/cadstar/cadstar_sch_archive_parser.cpp`, 1,280 lines) in `sch_parser.rs` (root, terminal codes, assignments, library, sheets) and `sch_schematic.rs` (symbols, buses, blocks, nets, the `SCHEMATIC` section). The QA test `ParseConnectionWithArc` of `test_issue14447_arc_connection.cpp` is ported in `sch_tests.rs` and passes.
+- C1, done: the parts-library route of `sym upgrade`. `sch_io.rs` ports `CanReadLibrary` and `EnumerateSymbolLib` with the `.csa` search of `ensureLoadedLibrary` (`<lib>.csa`, `symbol.csa`, the first `*.csa` of the folder). `sch_loader.rs` ports `LoadPartsLib`, `getSymDefFromName`, and `loadLibPart` up to the symbol lookup. The plugin row is in `SYMBOL_LIBRARY_PLUGINS` before Eagle, in KiCad's registry order.
+- C2, open: the rest of `loadLibPart` and `loadSymdef`, with `copySymbolItems`, `addNewFieldToSymbol`, `setFootprintOnSymbol`, `loadLibrarySymbolShapeVertices`, `applyToLibraryFieldAttribute`, `applyTextCodeIfExists`, `applyTextSettings`, `fixUpLibraryPins` and the getters. Until then a part whose symbols the archive defines stops the load with an error ("Kelvin does not port loadSymdef yet"), so `sym upgrade` prints "Unable to convert library". The corpus has no such part. Oracle plan: a private `.csa` with a `LIBRARY` section beside a copy of a parts library, through `sym upgrade`.
+- C3, open: `Load`, the schematic (`loadSheets` to `loadDocumentationSymbols`, `loadTextVariables`, the sheet sizing), and `LoadSchematicFile` of the plugin, with the gate below.
+
+Gate of C1 on `ecdc6c83` (2026-11-18): `cargo xtask import-compare cadstarschematicarchive` equal 12 of 12 (12 symbol libraries: library, stdout, stderr, exit code).
+- `dummycadstarlib.lib`, `dummycadstarlibwithheader.lib`: the folder has no `<lib>.csa` and no `symbol.csa`, so both tools load `issue14447_arc_connection.csa`, which has no `LIBRARY` section. Each of the 100 parts logs "Unable to find symbol SymbolN, referenced by part PartNameN. The part was not loaded." and the output library is empty.
+- 10 SPICE model files (`demos/simulation/...`, `qa/data/eeschema/VDMOS_models.lib`, `qa/data/eeschema/spice_netlists/...`): a first line that starts with `.` passes the parts-library header check, so both tools hand them to the CADSTAR plugin. Their folders have no `.csa` file; both tools print "Unable to convert library" and exit with 2.
 
 Gate plan. `kicad-cli` imports no schematic. The schematic gets the gate of the Eagle and EasyEDA schematics: Kelvin's import re-reads and re-saves byte-identical, `kicad-cli sch upgrade --force` re-saves it byte-identical, and the item counts match the source. The parts libraries get `kicad-cli sym upgrade <lib> --output <dir>`: `SCH_IO_CADSTAR_ARCHIVE::ensureLoadedLibrary` takes the first `.csa` file of the library's folder when no `<lib>.csa` or `symbol.csa` exists, so the corpus libraries load with `issue14447_arc_connection.csa`.
+
+Decisions of parts B and C1:
+- `CONNECTION_SCH` declares its own `GroupID` and `ReuseBlockRef`, which hide those of `CONNECTION`. `CONNECTION::ParseSubNode` runs first and takes `GROUPREF` and `REUSEBLOCKREF`, so the hiding fields stay empty, and the loader reads neither. The port keeps only the fields of `CONNECTION`.
+- `SIGNALREFERENCELINK::Parse` reads the text of `SIGREFTEXT` from attribute 0 of the `SIGNALREFERENCELINK` node (its text code), not from the child. Kept.
+- `CADSTAR_SCHEMATIC::AttributeValues` is never parsed and never read: not ported.
+- `BLOCK::Type`, `SYMBOLVARIANT::Type` and `TERMINAL_SHAPE::ShapeType` have no initial value in KiCad. The port starts them at `Clone`, `GlobalSignal` and `Undefined`.
+- `SIGLOC` adds nothing to `ATTRIBUTE_LOCATION`: `parse_sig_loc` fills an `AttributeLocation`.
+- `getSymDefFromName` keeps a cache; the port searches the definitions on each call, with the same result. `wxString::Lower` is `str::to_lowercase`; the corpus names are ASCII.
+- `wxDir::FindFirst` lists a folder in NTFS order; the port sorts the names in upper case.
+- `CheckNoNextNodes` is now `archive::check_no_next_nodes(parent, index, log)`, shared by the PCB and schematic parsers. The wxLog forwarder `wx_log_lines` moved from `pcb_io.rs` to `archive.rs`.
+- When the archive parser fails, the warnings it logged before are lost, as for the PCB (see "Decisions").
+- The harness `import-compare` takes the name of a symbol-library plugin that has no board plugin (`cadstarschematicarchive`), and stages the `.csa` files of a symbol library's folder with it.
 
 Decisions of part A:
 - PEGTL is replaced by a small PEG matcher in `parts_lib_parser.rs`, not by a free-form parser. KiCad's actions change the parser state as soon as a sub-rule matches, and PEGTL does not undo them when an enclosing rule fails. Some states depend on that (for example, a failed `SYMBOL_ENTRY` attempt on a hidden-pin line leaves its name in the current symbol, and a `READONLY` match of a failed attribute line stays set). The matcher keeps that timing; rules inside `not_at` run no action, as in PEGTL.
@@ -52,12 +70,12 @@ Decisions of part A:
 ## Remaining
 
 - Split the files over 1,000 lines: `archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`.
-- Slice 2: CADSTAR schematic archive and parts library, parts B and C (see "Slice 2").
+- Slice 2: CADSTAR schematic archive and parts library, parts C2 and C3 (see "Slice 2").
 - Slice 3: PADS board, ASCII and binary (`pcbnew/pcb_io/pads/`, 10.8k lines), and PADS Logic schematic (`eeschema/sch_io/pads/`, 6.5k lines).
 
 ## Decisions
 
-- Kelvin's stderr lines carry no wxLog time stamp, because the standard library gives no local time. The harness strips KiCad's time stamps.
+- Kelvin's wxLog lines carry the local time, as kicad-cli's do (`import/common/wx_log.rs`, since the lane base). The harness masks the clock in both.
 - When the archive parser fails, the warnings it logged before the error are lost, because `CadstarPcbArchive::parse` returns no log with its error. No corpus file shows this case.
 - The importer runs without a project, as `kicad-cli pcb import` does, so `loadTextVariables` always logs its "no project loaded" error.
 - Net classes and design rules other than the minimum clearance are project data. A board file does not hold them, so they are not stored. `getRouteCode` serves only the route-code net classes of `getKiCadNet`, and `kicad-cli pcb import` writes no project, so `get_route_code` was removed (lane interchange, 2026-11-18). It comes back with the net classes, when a project write needs them.
@@ -66,6 +84,9 @@ Decisions of part A:
 - `calculateZonePriorities` sorts with `std::sort` and a comparator that is not a strict weak ordering. The port uses an insertion sort. The corpus has no templates, so no file pins this down.
 
 ## Surprises
+
+- kicad-cli 10.0.8 prints the "Unable to convert library" of `sym upgrade` on stdout, although `JobSymUpgrade` reports it with `RPT_SEVERITY_ERROR` and `CLI_REPORTER` writes errors on stderr. The other errors of the job go to stderr. Experiments in `D:/kelvin/oracle/import-cadstar-pads/streams/` (2026-11-18): a SPICE `.lib` (a), a CADSTAR parts library without a `.csa` (c) and a broken Eagle `.lbr` (d) print it on stdout; an existing output path (b) and a broken `.kicad_sym` (f, "Unable to load library") print on stderr. Kelvin's `job_sym_upgrade` prints it on stdout.
+- SPICE model files named `*.lib` whose first line starts with `.` pass `CADSTAR_PARTS_LIB_PARSER::CheckFileHeader`, which reads the line as a part header. `sym upgrade` gives them to the CADSTAR plugin.
 
 - `LSET::AllLayersMask` sets all 128 bits, including the even ids above `In30_Cu`, which name no layer. `LSET::ClearCopperLayers` clears every even id. Kelvin's `Lset::all_cu()` covers only the 32 copper ids, so a port that enables `AllLayersMask` must clear the even ids itself. `CadstarPcbArchiveLoader::set_copper_layer_count` does that.
 

@@ -29,15 +29,17 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: import-cadstar-pads.
+Round 1, scope: ipc-api.
 
 ## Next three steps
 
-1. import-cadstar-pads slice 2: part A (parts library parser) is done; part B, the schematic archive parser (`cadstar_sch_archive_parser.cpp`); part C, the loader, the plugin, the gate (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2"); then PADS.
-2. ipc-api: the next open row of `docs/progress/ipc-api.md`.
-3. vcs: the next open row of `docs/progress/vcs.md` (UI under rule 13).
+1. ipc-api: the next open row of `docs/progress/ipc-api.md`.
+2. vcs: the next open row of `docs/progress/vcs.md` (UI under rule 13).
+3. Round 2, from import-eagle; import-cadstar-pads continues with slice 2 parts C2 (`loadSymdef`, the rest of `loadLibPart`) and C3 (the schematic `Load`), then PADS (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2").
 
 ## Last report
+
+import-cadstar-pads slice 2, parts A, B and C1 (the CADSTAR parts-library parser, the schematic archive parser, the parts-library route of `sym upgrade`), head `ecdc6c83`, 2026-11-18. `import-compare cadstarschematicarchive` 12 of 12 (2 parts libraries; 10 SPICE `.lib` files that both tools refuse). `import-compare cadstar` 3 of 3, `import-qa-cadstar` 0 failures, `import-compare eagle` 8 of 8 after the shared changes (`check_no_next_nodes`, `wx_log_lines`, the stdout report of a failed conversion). Tests 1,242 passed, 0 failed, 2 ignored (the lane suite plus `ParseConnectionWithArc` and the three parts-library tests). Open: parts C2 (`loadSymdef`) and C3 (the schematic load), then PADS; details in `docs/progress/import-cadstar-pads.md`.
 
 import-easyeda slice 2, part 1 (the EasyEDA Pro board), head `cc80c348`, 2026-11-18. `import-compare easyedajlcedapro` 4 of 4 (1 board; 3 projects with several boards fail in both tools with `std::bad_function_call` and exit -1). The job's `LoadError` change keeps `altium` 7 of 7, `cadstar` 3 of 3, `eagle` 8 of 8, `easyedajlcedastd` 3 of 3, `legacy` 10 of 10, `pcad` 1 of 1. Tests 1,238 passed, 0 failed, 2 ignored (the lane suite plus `PolygonPadImport`). Open: the Std and Pro footprint libraries (one `LIBRARY_PLUGINS` change for both), the Std and Pro schematics; details in `docs/progress/import-easyeda.md`.
 

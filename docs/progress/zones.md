@@ -40,6 +40,12 @@ Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in 
 - `cargo test --release -j 4 -p kelvin-engine -p xtask`: 777 engine tests and 23 others pass, 0 fail.
 - `pcb-roundtrip demos`: identical 310 (1 up to heap-address order), re-save only 1, rejected 0, different 3 (jetson-agx-thor-baseboard, RoyalBlue54L-Feather, tinytapeout-demo, at polygon points). `pcb-roundtrip qa/data/pcbnew`: identical 242 (2 up to heap-address order), re-save only 41, rejected 1, different 2. Both are no worse than the numbers in `engine-core.md` (309/1/0/4 and 239/40/1/6).
 
+Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in `C:/kelvin-build/target-board`), after the knockouts of text boxes, tables, targets and barcodes and the teardrop work on `dev-next`:
+
+- `zones-compare` (all boards with an oracle): boards 143 equal, 4 different, 12 without oracle; zones 2,062 equal, 38 different; fill 82.8 s against KiCad's 5,319.4 s. Unported knockouts (dimensions): 0 on every board.
+- The boards whose zones meet the new knockout kinds fill equal: `api_kitchen_sink` (2 barcodes, 2 text boxes), `issue21739/topology_mismatch` and `keepout_no_clearance` (a text box each), `issue7567` (a target).
+- The 4 different boards: `teardrop_qfn_thermal_pad_zone` (22 zones on both sides, 21 paired: one zone without a partner; teardrops 21 and 21), `issue11814` (13 of 571 zones, one fill layer with xor 0.054539 mm2 and a vertex 55,007 nm away), `issue14559` (2 of 449 zones, xor 0.000101 mm2, 1 nm), `demos/openair-max/One-Air-Max` (1 of 37 zones, xor 0 mm2, 0 nm: the same area written another way). Not yet studied.
+
 ## Remaining
 
 1. Teardrops (`pcbnew/teardrop/`, 2,500 lines): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first. Needs `GetConnectedPadsAndVias`, pad and via hit tests, the copper R-tree of `collidesWithOtherNets`, `computeFittedTeardropPolygon`, `KIID::Combine` and `Increment`, `setTeardropPriorities`.

@@ -76,7 +76,7 @@ State after round 1 of lane `output` (see the section at the end for the numbers
 - jetson-agx-thor-baseboard User_Eco1 and User_Eco2: Lato hinting (skrifa against FreeType 2.13.3), owned by
   font-hinting; see `docs/progress/font-hinting.md`.
 - `--check-zones`: ported in round 1 (`ZONE_FILLER_TOOL::FillAllZones` through the zone filler of the board lane, then
-  `BuildConnectivity`); no gate case runs it yet.
+  `BuildConnectivity`). Checked on one board only (below); no gate case runs it.
 - `todo!` where no corpus file shows the case: the hatching of a hatched shape in the contours and in
   `GenerateLayerPoly` (`EDA_SHAPE::GetHatching` is not ported anywhere; no corpus file has a hatched fill), a target on a
   silk or mask layer in `GenerateLayerPoly` (the corpus has one target, on Edge.Cuts), the DNP cross-out of a footprint
@@ -212,3 +212,8 @@ User_Eco2.
 Second comparison (gate 3), `fab-compare` (rasterised per layer function, independent of the byte compare) on the same
 build, x2 and nox2 on the 19 demo boards (`D:/kelvin/board-plot/lane/fabcmp-o6.txt`): 752 layer pairs, 748 equal,
 4 failing, 0 unmatched. The 4 are jetson User_Eco1 and User_Eco2 in both cases.
+
+`--check-zones` (`25330d15`, build of `d78c1418`): `pcb export gerbers --check-zones -l F.Cu,B.Cu` with `kicad-cli` and
+Kelvin on private copies of pic_programmer (`D:/kelvin/board-plot/lane/checkzones/run.sh`). Two inputs: the board as
+saved, and the board with every `filled_polygon` removed, so that only the refill makes the zone regions. 6 of 6 files
+equal (top and bottom copper, `.gbrjob`; creation dates and the version text masked), stdout equal, exit codes 0.

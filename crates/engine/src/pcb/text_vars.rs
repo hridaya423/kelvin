@@ -26,8 +26,6 @@ use super::text::{Field, FieldId, Text};
 use super::textbox::TextBox;
 use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
 
-const DEFAULT_VARIANT_NAME: &str = "< Default >";
-
 /// `BOARD::m_project`: the parts of the project that the text variables of a board read.
 #[derive(Debug, Clone, Default)]
 pub struct BoardProject {
@@ -59,29 +57,6 @@ impl Board {
         if let Some(project) = &self.project {
             self.properties = project.vars.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         }
-    }
-
-    fn variant_name(&self, name: &str) -> Option<&str> {
-        let lower = name.to_lowercase();
-        self.variants.iter().find(|variant| variant.name.to_lowercase() == lower).map(|variant| variant.name.as_str())
-    }
-
-    fn is_default_variant(name: &str) -> bool {
-        name.is_empty() || name.to_lowercase() == DEFAULT_VARIANT_NAME.to_lowercase()
-    }
-
-    /// `BOARD::SetCurrentVariant`.
-    pub fn set_current_variant(&mut self, name: &str) {
-        self.current_variant = if Board::is_default_variant(name) { String::new() } else { self.variant_name(name).unwrap_or("").to_string() };
-    }
-
-    /// `BOARD::GetVariantDescription`.
-    pub fn variant_description(&self, name: &str) -> String {
-        if Board::is_default_variant(name) {
-            return String::new();
-        }
-        let Some(actual) = self.variant_name(name) else { return String::new() };
-        self.variants.iter().find(|variant| variant.name == actual).map(|variant| variant.description.clone()).unwrap_or_default()
     }
 
     fn sheet_title_block(&self) -> SheetTitleBlock {
@@ -129,7 +104,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
         "FILENAME" => Some(Path::new(&board.file_name).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
         "FILEPATH" => Some(board.file_name.clone()),
         "VARIANT" => Some(board.current_variant.clone()),
-        "VARIANT_DESC" => Some(board.variant_description(&board.current_variant)),
+        "VARIANT_DESC" => Some(board.get_variant_description(&board.current_variant).to_string()),
         "PROJECTNAME" => project.map(|project| project.name.clone()),
         _ => None,
     };
@@ -221,7 +196,7 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
 pub fn field_shown_text(board: &Board, footprint: &Footprint, field: &Field, depth: i32) -> String {
     let name = field.name();
     let variant_value = Some(&board.current_variant)
-        .filter(|variant| !Board::is_default_variant(variant))
+        .filter(|variant| !super::variants::is_default(variant))
         .and_then(|variant| footprint.variant(variant))
         .and_then(|variant| variant.fields.get(&name));
     let mut shown = unescape_string(variant_value.unwrap_or(&field.text.base.text));

@@ -13,7 +13,7 @@ fn same_name(a: &str, b: &str) -> bool {
     cmp_no_case(a, b) == Ordering::Equal
 }
 
-fn is_default(name: &str) -> bool {
+pub(crate) fn is_default(name: &str) -> bool {
     name.is_empty() || same_name(name, DEFAULT_VARIANT_NAME)
 }
 

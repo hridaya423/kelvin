@@ -132,7 +132,7 @@ impl Pcb {
     }
 
     /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.
-    fn side(&self) -> impl Fn(V2) -> V2 {
+    fn side(&self) -> impl Fn(V2) -> V2 + use<> {
         let flipped = self.builder.view().flipped;
         move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p }
     }

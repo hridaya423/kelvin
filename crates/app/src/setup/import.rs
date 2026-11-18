@@ -87,7 +87,7 @@ fn run(s: &mut State) {
     let (kind, units) = (d.kind, d.units);
     for page in &mut d.pages {
         if chosen.contains(&page.import)
-            && let Some(value) = read_page(page.query, &file, board.as_ref())
+            && let Some(value) = read_page(page.query, &file, board.as_ref().map(|board| (path.as_ref(), board)))
         {
             page.body = fill(kind, page.query, &value, units);
         }

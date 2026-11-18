@@ -21,19 +21,19 @@ Brief: `docs/briefs/sync.md`. Branch: `t3/sync-pcb-schematic`. Build directory: 
   - `mod.rs`: command `board.update_from_schematic` (`DIALOG_UPDATE_PCB::PerformUpdate`, `OnNetlistChanged`, `FetchNetlistFromSchematic`).
 - Commit output channel: `Commit::output`, `Applied.output` (omitted from JSON when empty). `Picker::BoardVariants`, `Commit::set_board_variants`.
 - `pcb_pack::spread_footprints` takes (sheet, reference, box) and groups by sheet, as `SpreadFootprints( ..., aGroupBySheet = true )`.
+- Lane `board`, 2026-11-18: the code builds and its tests pass on the lane branch (1,226 engine, CLI and xtask tests). CLI `kelvin pcb update BOARD` (`crates/cli/src/update.rs`): `board.update_from_schematic` with the flags `--dry-run`, `--relink-footprints`, `--no-replace-footprints`, `--delete-extra-footprints`, `--override-locks`, `--no-update-fields`, `--remove-extra-fields`, `--transfer-groups`; prints the report rows as `severity: message`, saves in place unless `--dry-run`, exits 1 when a row is an error. kicad-cli has no update command, so `crates/cli/src/main.rs` routes `pcb update` before the kicad-cli tree, as it routes `render` and `mcp`, and `cli-parity` does not see it.
+- `cargo xtask sync-compare [filter]` (`xtask/src/sync.rs`), the no-op part (2) of the gate: for each report of the DRC store (`KELVIN_ORACLE/drc`, 301 boards, each with a `schematic_parity` list; 248 lists are empty) whose board has a `.kicad_pro` and a `.kicad_sch` of its name, and whose parity list is empty, the update with the dialog's defaults must leave the diff empty and the board's text unchanged. The engine only reads the corpus project, as `core-fuzz` does, so no copy is made.
 
 ## Remains
 
-1. Build and fix compile errors.
-2. CLI `kelvin pcb update`.
-3. `xtask sync-compare`: no-op and repair parts first; slice 1 report.
-4. `sync.status` with drc-misc's `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` once it lands.
-5. Back-annotation: `sch/backannotate.rs`, `schematic.update_from_board`, `MAIL_PCB_GET_NETLIST`, CLI `kelvin sch update-from-pcb`.
-6. Netlist import command.
-7. Multichannel: `board.repeat_layout`, placement rule areas, component classes.
-8. Cross-probing queries `sync.board_item_for`, `sync.schematic_item_for`.
-9. Ported KiCad tests, core-fuzz, the from-empty MCP gate, parity rows.
-10. The zone refill after an update that added footprints: `m_commit.Push( ..., m_newFootprintsCount ? ZONE_FILL_OP : 0 )`. The WIP commit `3851ba8` of 2026-11-17 removed the write-only counter `new_footprints_count` and its getter, which nothing called; the lane kept that removal (2026-11-18). The refill comes back with the counter when the command stages a refill (`zone.fill` of the zones stream).
+1. `xtask sync-compare`: the repair part (3) and the back-annotation part (4) of the gate; the parity part (1) waits for item 4.
+2. `sync.status` with drc-misc's `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` once it lands.
+3. Back-annotation: `sch/backannotate.rs`, `schematic.update_from_board`, `MAIL_PCB_GET_NETLIST`, CLI `kelvin sch update-from-pcb`.
+4. Netlist import command.
+5. Multichannel: `board.repeat_layout`, placement rule areas, component classes.
+6. Cross-probing queries `sync.board_item_for`, `sync.schematic_item_for`.
+7. Ported KiCad tests, core-fuzz, the from-empty MCP gate, parity rows.
+8. The zone refill after an update that added footprints: `m_commit.Push( ..., m_newFootprintsCount ? ZONE_FILL_OP : 0 )`. The WIP commit `3851ba8` of 2026-11-17 removed the write-only counter `new_footprints_count` and its getter, which nothing called; the lane kept that removal (2026-11-18). The refill comes back with the counter when the command stages a refill (`zone.fill` of the zones stream).
 
 ## Decisions
 

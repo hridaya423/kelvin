@@ -174,6 +174,8 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 
 ## Gate numbers
 
+The baseline before lane `output`; the numbers on the lane head are in the last section.
+
 | Command | Cases × boards | Equal | Different | KiCad failed | Cause of differences |
 | --- | --- | --- | --- | --- | --- |
 | drill | 7 × 44 | 308 | 0 | 0 | |
@@ -189,36 +191,16 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 
 ## Remaining
 
-- Pos in Gerber X3 format (`gerber_placefile_writer.cpp`): the `board-plot` stream ports it. What it can take from
-  this stream:
-  - `export/jobs.rs`: `run` sends `PosFormat::Gerber` to no handler (the `job.format != PosFormat::Gerber` guard).
-    `job_export_pos` already resolves the output path, the `.gbr` extension and the front/back file names
-    (`PlaceFileExporter::decorate_filename`); the X3 branch calls `PLACEFILE_GERBER_WRITER::CreatePlaceFile` once
-    per side with `m_GerberBoardEdge`, `m_ExcludeDNP` and `m_ExcludeFootprintsWithTh`.
-  - Footprint filters: `place_file_exporter::has_through_hole_pads`, and in `pcb/footprint_query.rs`
-    `Footprint::side`, `is_flipped`, `dnp_for_variant`, `excluded_from_pos_files_for_variant` and
-    `field_value_for_variant` (the X3 `TO.CVal` value).
-  - `GetFpPadsLocalBbox` copies the footprint, flips it when it is flipped and rotates it to 0: `pcb/footprint_flip.rs`
-    has the flip. Pad boxes come from `dev`'s `pad_geom.rs`.
-  - The board edge needs `BRDITEMS_PLOTTER::PlotShape`, which is plot code.
-- Stats copper area, items not ported: barcodes (`PCB_BARCODE::m_poly` comes from the zint library; the `barcode`
-  stream ports it), targets, and the hatching of hatched fills (`EDA_SHAPE::GetHatching`). Of the 44 gate boards,
-  only `api_kitchen_sink` differs, by its 42 × 44 mm QR barcode on F.Cu. Dimensions and tables are now ported.
-- IPC-2581 (`export/ipc2581/`). Done: every section, text boxes in layer features, zip output.
-  Remaining, with reasons:
-  - RoyalBlue54L-Feather (3 cases): outline-font text in Ubuntu Sans, which this machine lacks; KiCad and Kelvin
-    both fall back to Noto Sans Bold and differ by 1 in the last digit. Recheck on a machine with the font.
-  - jetson-agx-thor-baseboard: kicad-cli takes over 900 s for one case and times out, so there is no oracle. The
-    `b-inch-p3-bom` and `compress` cases never ran; the gate script skips jetson and tinytapeout.
-  - Not ported, and no gate board shows them: text boxes inside packages (contour 0 of the compound effective
-    shape), knockout text boxes, barcodes.
-- ODB++ (`export/odb/`, 10 files). Remaining, with reasons:
-  - api_kitchen_sink: QR and Data Matrix barcodes (zint; the `barcode` stream) and a knockout text box on F.Cu
-    (`PCB_TEXTBOX::TransformTextToPolySet`).
-  - jetson (eco1, eco2) and RoyalBlue54L-Feather: the outline-font fallback above.
-  - tinytapeout: kicad-cli times out (900 s) or crashes (-1073740791); no oracle.
-  - Not ported, and no gate board needs them: targets (KiCad skips them too), hatched fills, the `--check-zones`
-    refill, the legacy drill-name matching.
+State after round 1 of lane `output` (numbers in the last section):
+
+- jetson-agx-thor-baseboard and tinytapeout-demo: no IPC-2581 or ODB++ oracle. `kicad-cli` times out after 900 s on
+  jetson, and times out or crashes (-1073740791) on tinytapeout; the gate script skips both.
+- Not ported, and no gate board shows them: IPC-2581 text boxes inside packages (contour 0 of the compound effective
+  shape), targets in ODB++ (KiCad skips them too), hatched fills, the legacy drill-name
+  matching.
+- IPC-2581 and ODB++ knockout texts call `text_polygons::text_to_poly_set`, which draws the file render cache and fills
+  glyph holes (`docs/progress/lane-output.md`, "Outside the lane"). No gate board has a knockout text in an outline
+  font, so the gates do not show it.
 - `pcb-roundtrip` panics on `qa/data/pcbnew/reverse_via.kicad_pcb` (file version 20220914): "attempt to subtract
   with overflow" at `pcb/shape.rs:239` in `EdaShape::calc_arc_angles`, called from `parse_pcb_shape` →
   `set_arc_geometry` → `arc_mid`, on a near-degenerate `gr_arc`. That is pcb-io parser code, outside this stream.
@@ -247,3 +229,29 @@ Duplicates that remain between this scope and board-plot (round 1 of the lane): 
 `plot/dimension_shapes.rs`, `textbox_geom.rs` and `plot/brditems_textbox.rs`, `table_geom.rs` and
 `plot/brditems_table.rs`, `pad_margins.rs` and the margins in `plot/layers.rs` and `export/vrml/layer_contours.rs`.
 The gates of this scope run on the lane head in round 1.
+
+## Output lane, round 1 (2026-11-18)
+
+Changes in the lane since step 0: one port each of the dimension shapes, text-box corners and draw position, table
+borders and pad margins (`53147484`); the Gerber X3 place file from board-plot (`plot/gerber_placefile.rs`); the
+barcode geometry from barcode; and for ODB++ (`d78c1418`): `--check-zones` runs `ZONE_FILLER_TOOL::FillAllZones`
+before `GenerateODBPPFiles` (`export/jobs.rs::fill_all_zones`, shared with the plot jobs), a knockout text box becomes
+the contours of `PCB_TEXTBOX::TransformTextToPolySet` (`plot/brditems_textbox.rs::textbox_text_to_poly_set`), and a
+barcode the contours of `PCB_BARCODE::TransformShapeToPolygon`, each fractured, as `InitFeatureList` does.
+
+Gates on the build of `d78c1418` (`D:/kelvin/fab-export/tools/compare-lane.sh <exe> o2 ...`, logs
+`D:/kelvin/fab-export/compare-o2-*.log`). 42 boards; IPC-2581 and ODB++ skip jetson and tinytapeout, as before:
+
+| Command | Equal | Different | KiCad failed | Before (step 0 baseline) |
+| --- | --- | --- | --- | --- |
+| drill | 317 | 0 | 0 | 308 and 0 |
+| pos | 269 | 0 | 0 | 176 and 88 (Gerber X3 not ported) |
+| ipcd356 | 46 | 0 | 0 | 44 and 0 |
+| gencad | 90 | 0 | 0 | 88 and 0 |
+| stats | 91 | 0 | 0 | 86 and 2 (api_kitchen_sink barcode) |
+| ipc2581 | 130 | 0 | 0 | 3 RoyalBlue54L-Feather cases differed |
+| odb | 129 | 0 | 0 | 120, 12 and 3 |
+
+The RoyalBlue54L-Feather outline-font texts that differed by one unit now match. The likely cause is the hinting that
+step 0 merged from font-hinting; this was not traced. api_kitchen_sink's ODB++ cases match with the barcodes and the
+knockout text box.

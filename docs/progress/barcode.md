@@ -107,3 +107,31 @@ Gates on the build of `d78c1418`:
   a vertex of jetson's Lato render cache (font-hinting). Before (pcb-io-2 baseline): identical 597, different 5.
 - The board plot draws barcodes through `PlotBarCode` (`plot/brditems_shapes.rs`, from `Barcode::plot_polygons`), and
   ODB++ through `PCB_BARCODE::TransformShapeToPolygon`; `api_kitchen_sink` is equal in both gates.
+- `cargo test --release -p kelvin-render`: 2 passed, 0 failed (it also builds the release `pcb_snap` example).
+- `pcb-scene-compare` (`D:/kelvin/barcode/scene-*.txt`), the three barcode layers of the brief:
+
+| Layer | Before (pcb-scene baseline) | Now |
+| --- | --- | --- |
+| api_kitchen_sink F.Cu | fail (board worst IoU 0.1072, region 233.694 mm²) | pass, IoU 0.9897, largest region 0.008 mm² |
+| api_kitchen_sink F.SilkS | fail | pass, IoU 0.9928, largest region 0.001 mm² |
+| issue24525 Edge.Cuts | fail, IoU 0.2688, region 15.825 mm² | fail, IoU 0.9693 (threshold 0.97), largest region 0.001 mm² |
+
+  The other layers of the two boards: api_kitchen_sink 5 of 7 pass (F.Fab IoU 0.9612 and Edge.Cuts 0.9477 fail with
+  regions of 0.000 mm², as on most demo boards in `docs/progress/pcb-scene.md`); issue24525 6 of 7 pass.
+
+Snapshots judged by eye (gate 4): `D:/kelvin/oracle/pcb-scene/issue24525/Edge_Cuts.ours.png` and `.diff.png`,
+`D:/kelvin/oracle/pcb-scene/api_kitchen_sink/F_Cu.diff.png`, and the 2× crops of the QR code in
+`D:/kelvin/snaps/barcode/issue24525-qr-top-{ours,kicad,diff}.png`. Every module of both QR codes and the text under the
+issue24525 code are in both renders (grey in the diff). What differs:
+
+- One-pixel rows on the horizontal edges that have ink above and no ink below (blue in the diff). The geometry is exact
+  (`barcode-compare`: 785 cases at 0 nm against KiCad's SVG), so this is the rasterisation of the two renderers. With
+  the fringes of the large stroke text it keeps issue24525 Edge.Cuts 0.0007 under the threshold.
+- Hairline seams in Kelvin's render along the fracture bridges of the QR polygon (for example, left of each finder
+  pattern's hole). Cause, in `crates/render/src/encode.rs` (pcb-scene, views lane): `simplify` removes a vertex that is
+  collinear between its neighbours before the slit test. When a bridge continues along the top edge of its hole, the
+  bridge vertex goes, so the slit edges no longer form a reversed pair and both get anti-aliased edges. Too faint for
+  the diff threshold. Reported to the orchestrator; not changed here (not a path of this scope).
+
+The scope has no row in `docs/parity.md`. Its brief's gates are met except the one layer above, whose cause is in the
+renderer. The scope is finished for lane `output`.

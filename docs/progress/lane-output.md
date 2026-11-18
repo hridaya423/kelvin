@@ -90,6 +90,9 @@ Outside the lane, for the orchestrator:
   ERC oracle was made again on 2026-11-17 (21:36 to 22:56), 11 demo files differ for that reason (checks lane,
   `xtask/src/erc.rs::copy_top_level`). Evidence in `docs/progress/plot.md`.
 - `crates/render/src/pcb/paint/text.rs::textbox_shown_text` (views lane) is another copy of `PCB_TEXTBOX::GetShownText`.
+- `crates/render/src/encode.rs::simplify` (views lane) removes a collinear vertex before the slit test of `polygon`, so a
+  fracture bridge that continues along a hole edge loses its pair and draws a hairline seam (seen on QR codes; evidence
+  in `docs/progress/barcode.md`, "Output lane, round 1").
 - `item_polygons::geom_angle` and `shape_geom::geom_angle` are the same function.
 - AGENTS.md says not to run `kicad-cli` on files in `D:/kelvin/ref`; Kelvin's CLI now writes the same `.kicad_prl`.
 - `pcb/text_polygons.rs::text_to_poly_set` (zone fill, DRC, VRML; IPC-2581 and ODB++ in this lane) is a second port of

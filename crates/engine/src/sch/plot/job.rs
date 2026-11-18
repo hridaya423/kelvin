@@ -2,7 +2,7 @@
 // plotOneSheetSVG, createPSFiles, plotOneSheetPS, createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
 // InitRenderSettings).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -19,20 +19,25 @@ use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::font::strings::{ExpandFlags, expand_text_vars};
+use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::eeschema_helpers::load_schematic;
+use crate::sch::label::LabelKind;
 use crate::sch::common::KiidPath;
 use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num};
-use crate::sch::screen::Screen;
+use crate::sch::screen::{SchItem, Screen};
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
 use crate::settings::layer_ids::*;
 use crate::settings::settings_manager::SettingsManager;
 
-use super::resolve::FieldOwner;
+use super::nets::{default_net_class_style, plot_connectivity};
+use super::label::label_shown_text;
+use super::resolve::{FieldOwner, project_var};
 use super::{
-    Connectivity, EeschemaDrawingDefaults, NetClassStyle, PageSizeSelect, PlotContext, ProjectInfo, SchPlotOpts, SchRenderSettings,
-    SchematicSettings, plot_screen,
+    Connectivity, EeschemaDrawingDefaults, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
+    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_item,
 };
 
 const KICAD_VERSION: &str = "10.0.8";
@@ -59,6 +64,10 @@ impl fmt::Display for SchPlotError {
 pub struct SchPlotSession {
     pub schematic: Schematic,
     pub project: ProjectInfo,
+    /// The variables that `ExpandEnvVarSubstitutions` reads.
+    pub environment: Environment,
+    /// `SCHEMATIC::GetPageRefsMap`: the virtual page numbers on which each global label's shown text occurs.
+    pub page_refs: BTreeMap<String, BTreeSet<usize>>,
     pub settings: SchematicSettings,
     pub render: SchRenderSettings,
     pub connectivity: Connectivity,
@@ -83,7 +92,7 @@ fn load_drawing_sheet(path: &Path) -> Result<DrawingSheet, String> {
     DrawingSheet::parse(&text).map_err(|error| error.to_string())
 }
 
-fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawingDefaults, String) {
+pub(super) fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawingDefaults, String) {
     let mut eeschema = new_eeschema_settings();
     let _ = eeschema.load_from_file(settings_dir);
     let values = &eeschema.values;
@@ -108,10 +117,14 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         None
     };
     let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let connectivity = plot_connectivity(&loaded);
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
-    Ok(session_for(job, root_file, project, schematic, loaded.top_names))
+    let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
+    session.connectivity = connectivity;
+    session.page_refs = session.recompute_intersheet_refs();
+    Ok(session)
 }
 
 /// The R-tree of each screen when `LoadSchematic` returns, by screen index of `schematic`; `SCH_SCREEN::Items()`
@@ -175,6 +188,9 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         }
         let expanded = project.as_ref().map_or_else(|| name.to_string(), |project| project.environment.expand(name, true));
         let path = if Path::new(&expanded).is_absolute() { PathBuf::from(&expanded) } else { base_dir.join(&expanded) };
+        if !path.is_file() {
+            return Some(DrawingSheet::default_sheet());
+        }
         match load_drawing_sheet(&path) {
             Ok(sheet) => Some(sheet),
             Err(message) => {
@@ -191,10 +207,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         drawing_sheet = try_sheet(&name, &mut errors);
     }
 
-    let default_net_class = project
-        .as_ref()
-        .and_then(|project| project.file.net_settings().classes.into_iter().find(|class| class.name == "Default"))
-        .map_or_else(NetClassStyle::default, |class| NetClassStyle::from_net_class(&class));
+    let default_net_class = default_net_class_style(&project.as_ref().map(|project| project.file.net_settings()).unwrap_or_default());
 
     let opts = SchPlotOpts {
         plot_all: plot.plot_all,
@@ -217,6 +230,8 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         schematic,
         sheet_list,
         project: project_info,
+        environment: project.map_or_else(Environment::from_process, |project| project.environment),
+        page_refs: BTreeMap::new(),
         settings,
         render,
         connectivity: Connectivity { default_net_class, items: HashMap::new() },
@@ -287,17 +302,45 @@ fn page_settings(page: &ds::PageInfo) -> PageSettings {
 }
 
 impl SchPlotSession {
-    fn context(&self, sheet_index: usize) -> PlotContext<'_> {
+    pub(crate) fn context(&self, sheet_index: usize) -> PlotContext<'_> {
         PlotContext {
             schematic: &self.schematic,
             sheet_index,
             settings: &self.settings,
             render: &self.render,
             connectivity: &self.connectivity,
+            page_refs: &self.page_refs,
             opts: &self.opts,
             project: &self.project,
             sheet_list: &self.sheet_list,
         }
+    }
+
+    /// `SCHEMATIC::RecomputeIntersheetRefs`, the page references map.
+    fn recompute_intersheet_refs(&self) -> BTreeMap<String, BTreeSet<usize>> {
+        let mut page_refs: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        for sheet in 0..self.schematic.hierarchy.len() {
+            let ctx = self.context(sheet);
+            for item in &ctx.screen().items {
+                if let SchItem::Label(label) = item
+                    && label.kind == LabelKind::Global
+                {
+                    page_refs.entry(label_shown_text(label, &ctx)).or_default().insert(ctx.sheet().virtual_page_number);
+                }
+            }
+        }
+        page_refs
+    }
+
+    /// `ResolveUriByEnvVars` with the schematic's project.
+    fn uri_resolver(&self) -> Box<dyn Fn(&str) -> String> {
+        let project = self.project.clone();
+        let environment = self.environment.clone();
+        Box::new(move |uri| {
+            let resolver = |token: &mut String| project_var(&project, token);
+            let uri = expand_text_vars(uri, Some(&resolver), ExpandFlags { for_uri: true, ..ExpandFlags::default() }, 0);
+            environment.expand(&uri, false)
+        })
     }
 
     pub fn plot_sheets(&self) -> Vec<usize> {
@@ -370,9 +413,8 @@ impl SchPlotSession {
         plotter.end_plot();
     }
 
-    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
-    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
-        let ctx = self.context(sheet_index);
+    /// The plotter of `plotOneSheetSVG` after `StartPlot`.
+    fn svg_plotter(&self, ctx: &PlotContext, file: &Path) -> SvgPlotter {
         let actual_page = screen_page(ctx.screen());
         let (plot_page, scale) = self.plot_page(&actual_page);
         let mut plotter = SvgPlotter::new();
@@ -385,8 +427,35 @@ impl SchPlotSession {
         let clock = Clock::utc_now();
         plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot(&ctx.sheet().page_number);
-        self.plot_sheet_content(&mut plotter, &ctx, &actual_page);
+        plotter
+    }
+
+    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
+    pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
+        let ctx = self.context(sheet_index);
+        let mut plotter = self.svg_plotter(&ctx, file);
+        self.plot_sheet_content(&mut plotter, &ctx, &screen_page(ctx.screen()));
         std::mem::take(&mut plotter.base.out)
+    }
+
+    /// The plot order of a sheet, and the SVG that each screen item writes in the background and in the foreground
+    /// pass of `SCH_SCREEN::Plot`, by item index.
+    pub fn svg_item_passes(&self, sheet_index: usize) -> (PlotOrder, Vec<[String; 2]>) {
+        let ctx = self.context(sheet_index);
+        let mut plotter = self.svg_plotter(&ctx, Path::new(""));
+        let passes = ctx
+            .screen()
+            .items
+            .iter()
+            .map(|item| {
+                [true, false].map(|background| {
+                    let start = plotter.base.out.len();
+                    plot_screen_item(&mut plotter, item, background, &ctx);
+                    String::from_utf8_lossy(&plotter.base.out[start..]).into_owned()
+                })
+            })
+            .collect();
+        (plot_order(&ctx), passes)
     }
 
     /// `SCH_PLOTTER::plotOneSheetPS`, returning the file contents. The plotter gets the schematic's page; the
@@ -462,6 +531,7 @@ impl SchPlotSession {
         let root_screen = &self.schematic.screens[self.schematic.top_levels[0].screen].screen;
         plotter.base.title = self.context(0).expand_project_text(&root_screen.title_block.title);
         plotter.creation_date = pdf_date(unix_seconds());
+        plotter.resolve_uri = self.uri_resolver();
         for (i, index) in self.plot_sheets().into_iter().enumerate() {
             let ctx = self.context(index);
             let len = ctx.sheet().path.0.len();
@@ -513,7 +583,7 @@ fn unix_seconds() -> i64 {
 }
 
 /// KiCad opens text plot files with mode `"wt"`, so on Windows every line feed is written as CR LF.
-fn text_mode(data: Vec<u8>) -> Vec<u8> {
+pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
     if !cfg!(windows) {
         return data;
     }

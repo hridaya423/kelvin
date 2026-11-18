@@ -117,7 +117,8 @@ impl Schematic {
 }
 
 /// `PROJECT_FILE::LoadFromFile` for `schematic.top_level_sheets`: a project without the list has its `<name>.kicad_sch`,
-/// and an entry whose file is missing takes that file when it exists.
+/// and an entry whose file is missing takes that file when it exists. A project without a numeric `meta.version` fails
+/// `JSON_SETTINGS::LoadFromFile` and keeps its list as read.
 pub fn project_top_level_sheets(project_json: &str, project_dir: &Path, project_name: &str) -> Vec<TopLevelSheetInfo> {
     let json: serde_json::Value = serde_json::from_str(project_json).unwrap_or_default();
     let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -135,6 +136,9 @@ pub fn project_top_level_sheets(project_json: &str, project_dir: &Path, project_
                 .collect()
         })
         .unwrap_or_default();
+    if !json.pointer("/meta/version").is_some_and(|version| version.is_i64() || version.is_u64()) {
+        return sheets;
+    }
     let default_file = format!("{project_name}.kicad_sch");
     if sheets.is_empty() {
         sheets.push(TopLevelSheetInfo { file_name: default_file.clone(), name: project_name.to_string(), uuid: Kiid::NIL });

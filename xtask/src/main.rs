@@ -21,6 +21,7 @@ mod project;
 mod fab;
 mod fab_export;
 mod plot;
+mod plot_order;
 mod netlist;
 mod sch;
 mod sch_edit;
@@ -36,6 +37,7 @@ mod pcb_edit;
 mod pns;
 mod model3d;
 mod rule_editor;
+mod text_vars;
 mod zones;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -63,6 +65,8 @@ fn main() -> ExitCode {
         ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["plot-compare", rest @ ..] => plot::compare(rest),
+        ["sym-compare", rest @ ..] => plot::sym_compare(rest),
+        ["plot-order", rest @ ..] => plot_order::run(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
         ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
@@ -88,6 +92,7 @@ fn main() -> ExitCode {
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),
+        ["text-vars", rest @ ..] => text_vars::run(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

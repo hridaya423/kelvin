@@ -6,14 +6,10 @@ use crate::geom::rtree::{Cursor, RTree};
 
 use super::item::Marker;
 
-pub const SCH_MARKER_T: i32 = 66;
-pub const SCH_LINE_T: i32 = 71;
-pub const SCH_LABEL_T: i32 = 75;
-pub const SCH_GLOBAL_LABEL_T: i32 = 76;
-pub const SCH_HIER_LABEL_T: i32 = 77;
-pub const SCH_DIRECTIVE_LABEL_T: i32 = 79;
-pub const SCH_SYMBOL_T: i32 = 80;
-pub const SCH_SHEET_T: i32 = 83;
+pub use crate::sch::bbox::{
+    SCH_DIRECTIVE_LABEL_T, SCH_GLOBAL_LABEL_T, SCH_HIER_LABEL_T, SCH_LABEL_T, SCH_LINE_T, SCH_MARKER_T, SCH_SHEET_T,
+    SCH_SYMBOL_T,
+};
 
 /// `schIUScale.mmToIU( 0.15 )`, the scale of `MarkerShapeCorners`, whose bounding box is 13 by 13.
 const MARKER_SIZE: i32 = 13 * 1500;

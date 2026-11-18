@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 const ORACLE: &str = "D:/kelvin/oracle/plot";
 const ROOTS: &str = "D:/kelvin/oracle/plot_roots.txt";
+const SYM_LIBS: &str = "D:/kelvin/oracle/sym_libs.txt";
 const REF: &str = "D:/kelvin/ref/kicad";
 const OUT: &str = "D:/kelvin/plot-out";
 
@@ -16,6 +17,7 @@ enum Class {
     Streams,
     Outline,
     Order,
+    Style,
     Different,
     Missing,
     Extra,
@@ -90,15 +92,23 @@ fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     streams
 }
 
-/// The lines of a PDF dump without the colour and width operators, which follow the item order.
-fn pdf_elements(text: &str) -> Vec<String> {
-    let mut elements: Vec<String> = text
-        .lines()
-        .filter(|line| !line.starts_with("obj ") && !line.ends_with(" rg") && !line.ends_with(" RG") && !line.ends_with(" w"))
-        .map(str::to_string)
-        .collect();
-    elements.sort();
+/// The lines that are not state lines, each with the colour, width and dash lines in force.
+fn lines_with_state<'a>(lines: impl Iterator<Item = &'a str>, slot: impl Fn(&str) -> Option<usize>) -> Vec<(String, String)> {
+    let mut state = [""; 4];
+    let mut elements = Vec::new();
+    for line in lines {
+        match slot(line) {
+            Some(index) => state[index] = line,
+            None => elements.push((state.join("|"), line.to_string())),
+        }
+    }
     elements
+}
+
+fn pdf_elements(text: &str) -> Vec<(String, String)> {
+    lines_with_state(text.lines().filter(|line| !line.starts_with("obj ")), |line| {
+        [" rg", " RG", " w", " d"].iter().position(|operator| line.ends_with(operator))
+    })
 }
 
 /// The SVG with each embedded PNG replaced by its size and a hash of its decoded pixels. wxImage writes other PNG bytes
@@ -130,62 +140,81 @@ fn svg_image_pixels(text: &str) -> String {
     out
 }
 
-/// The drawing elements of an SVG without their style groups. The groups follow the order in which items set colour and
-/// width, so a different item order with the same content gives the same elements.
-fn svg_elements(text: &str) -> Vec<String> {
+/// The drawing elements of an SVG in file order, each with the style of the innermost group that has one.
+pub fn svg_element_list(text: &str) -> Vec<(String, String)> {
     let mut elements = Vec::new();
+    let mut groups: Vec<String> = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let Some(len) = rest[start..].find('>') else { break };
         let tag = rest[start..start + len + 1].split_whitespace().collect::<Vec<_>>().join(" ");
         rest = &rest[start + len + 1..];
-        if tag.starts_with("<text") || tag.starts_with("<desc") {
+        let style = || groups.iter().rev().find(|group| group.contains("style=")).cloned().unwrap_or_default();
+        if tag.starts_with("<g") {
+            groups.push(tag);
+        } else if tag == "</g>" {
+            groups.pop();
+        } else if tag.starts_with("<text") || tag.starts_with("<desc") {
             let end = rest.find('<').unwrap_or(rest.len());
-            elements.push(format!("{tag}{}", &rest[..end]));
-        } else if !["</", "<?", "<!", "<svg", "<title", "<g"].iter().any(|prefix| tag.starts_with(prefix)) {
-            elements.push(tag);
+            elements.push((style(), format!("{tag}{}", &rest[..end])));
+        } else if !["</", "<?", "<!", "<svg", "<title"].iter().any(|prefix| tag.starts_with(prefix)) {
+            elements.push((style(), tag));
         }
     }
-    elements.sort();
     elements
 }
 
-/// The drawing lines of a PostScript file without the colour and width lines, which follow the item order.
-fn ps_elements(text: &str) -> Vec<String> {
-    let mut elements: Vec<String> =
-        text.lines().filter(|line| !line.ends_with(" setrgbcolor") && !line.ends_with(" setlinewidth")).map(str::to_string).collect();
-    elements.sort();
-    elements
+fn ps_elements(text: &str) -> Vec<(String, String)> {
+    lines_with_state(text.lines(), |line| {
+        if line.ends_with(" setrgbcolor") {
+            Some(0)
+        } else if line.ends_with(" setlinewidth") {
+            Some(1)
+        } else if line.ends_with(" setdash") || line == "solidline" {
+            Some(2)
+        } else {
+            None
+        }
+    })
 }
 
-/// The entities of a DXF file without their handle and owner groups, which follow the item order.
-fn dxf_elements(text: &str) -> Vec<String> {
+/// The entities of a DXF file without their handle and owner groups, which follow the item order. An entity carries its
+/// colour in its layer, so it has no separate state.
+fn dxf_elements(text: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut elements = Vec::new();
     let mut current = String::new();
     for pair in lines.chunks(2) {
         let (code, value) = (pair[0].trim(), pair.get(1).copied().unwrap_or(""));
         if code == "0" && !current.is_empty() {
-            elements.push(std::mem::take(&mut current));
+            elements.push((String::new(), std::mem::take(&mut current)));
         }
         if code != "5" && code != "330" {
             current.push_str(&format!("{code}={value};"));
         }
     }
-    elements.push(current);
-    elements.sort();
+    elements.push((String::new(), current));
     elements
 }
 
-/// The drawing elements of a plot file, sorted, for the formats whose order the gate can ignore.
-fn elements(text: &str, format: &str) -> Option<Vec<String>> {
+/// The drawing elements of a plot file as pairs of the state they are drawn in (colour, width, dash) and the shape,
+/// for the formats whose order the gate can ignore.
+fn elements(text: &str, format: &str) -> Option<Vec<(String, String)>> {
     match format {
-        "svg" => Some(svg_elements(text)),
+        "svg" => Some(svg_element_list(text)),
         "ps" => Some(ps_elements(text)),
         "dxf" => Some(dxf_elements(text)),
         "pdf" => Some(pdf_elements(text)),
         _ => None,
     }
+}
+
+/// The shapes, or with `styled` the state and shape pairs, sorted.
+fn sorted_elements(elements: &[(String, String)], styled: bool) -> Vec<String> {
+    let mut list: Vec<String> =
+        elements.iter().map(|(state, shape)| if styled { format!("{state}|{shape}") } else { shape.clone() }).collect();
+    list.sort();
+    list
 }
 
 /// The largest difference between the numbers of two texts that are equal outside their numbers; `None` otherwise.
@@ -278,9 +307,16 @@ fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, String) {
     if streams_equal {
         return (Class::Streams, first_difference(&a, &b));
     }
-    if let (Some(ea), Some(eb)) = (elements(&a, format), elements(&b, format)) {
+    if let (Some(pairs_a), Some(pairs_b)) = (elements(&a, format), elements(&b, format)) {
+        let (ea, eb) = (sorted_elements(&pairs_a, false), sorted_elements(&pairs_b, false));
         if ea == eb {
-            return (Class::Order, first_difference(&a, &b));
+            let (sa, sb) = (sorted_elements(&pairs_a, true), sorted_elements(&pairs_b, true));
+            if sa == sb {
+                return (Class::Order, first_difference(&a, &b));
+            }
+            let (only_kicad, _) = multiset_difference(&sb, &sa);
+            let example = only_kicad.first().map(|e| e.chars().take(160).collect::<String>()).unwrap_or_default();
+            return (Class::Style, format!("{} elements drawn in another state; e.g. kicad `{example}`; {}", only_kicad.len(), first_difference(&a, &b)));
         }
         let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
         if format == "svg"
@@ -318,6 +354,10 @@ fn variant_args(variant: &str) -> Vec<String> {
     match variant {
         "bw" => vec!["--black-and-white".into()],
         "nosheet" => vec!["--exclude-drawing-sheet".into()],
+        "nobg" => vec!["--no-background-color".into()],
+        "pages" => vec!["--pages".into(), "1,2".into()],
+        "hopover" => vec!["--draw-hop-over".into()],
+        "classic" => vec!["--theme".into(), "_builtin_classic".into()],
         _ => Vec::new(),
     }
 }
@@ -363,31 +403,92 @@ pub fn compare(args: &[&str]) -> ExitCode {
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
             continue;
         }
-        let theirs = files_in(&oracle, format);
-        let ours = files_in(&out, format);
-        for name in &theirs {
-            let (class, detail) = if ours.contains(name) {
-                compare_file(&out.join(name), &oracle.join(name), format)
-            } else {
-                (Class::Missing, String::new())
-            };
-            *tally.entry(class).or_default() += 1;
-            if class != Class::Equal {
-                reports.push(format!("{class:?} {rel} {name}: {detail}"));
-            }
-        }
-        for name in ours.iter().filter(|name| !theirs.contains(name)) {
-            *tally.entry(Class::Extra).or_default() += 1;
-            reports.push(format!("Extra {rel} {name}"));
+        compare_dirs(&out, &oracle, format, rel, &mut tally, &mut reports);
+    }
+    report(&format!("plot-compare {format} {variant}"), roots_run, kicad_failed, kelvin_failed, &tally, &reports)
+}
+
+fn compare_dirs(out: &Path, oracle: &Path, format: &str, rel: &str, tally: &mut BTreeMap<Class, usize>, reports: &mut Vec<String>) {
+    let theirs = files_in(oracle, format);
+    let ours = files_in(out, format);
+    for name in &theirs {
+        let (class, detail) = if ours.contains(name) {
+            compare_file(&out.join(name), &oracle.join(name), format)
+        } else {
+            (Class::Missing, String::new())
+        };
+        *tally.entry(class).or_default() += 1;
+        if class != Class::Equal {
+            reports.push(format!("{class:?} {rel} {name}: {detail}"));
         }
     }
-    for report in &reports {
+    for name in ours.iter().filter(|name| !theirs.contains(name)) {
+        *tally.entry(Class::Extra).or_default() += 1;
+        reports.push(format!("Extra {rel} {name}"));
+    }
+}
+
+fn report(title: &str, runs: usize, kicad_failed: usize, kelvin_failed: usize, tally: &BTreeMap<Class, usize>, reports: &[String]) -> ExitCode {
+    for report in reports {
         println!("{report}");
     }
-    println!("plot-compare {format} {variant}: {roots_run} roots, {kicad_failed} KiCad failed, {kelvin_failed} Kelvin failed");
-    for (class, count) in &tally {
+    println!("{title}: {runs} roots, {kicad_failed} KiCad failed, {kelvin_failed} Kelvin failed");
+    for (class, count) in tally {
         println!("  {class:?}: {count}");
     }
     let clean = tally.keys().all(|class| *class == Class::Equal) && kelvin_failed == 0;
     if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn sym_variant_args(variant: &str) -> Vec<String> {
+    match variant {
+        "hidden" => vec!["--include-hidden-pins".into(), "--include-hidden-fields".into()],
+        "bw" => vec!["--black-and-white".into()],
+        "classic" => vec!["--theme".into(), "_builtin_classic".into()],
+        _ => Vec::new(),
+    }
+}
+
+/// `cargo xtask sym-compare [variant] [filter]`: export every corpus symbol library that the oracle holds with
+/// `sym export svg` and compare. The oracle of `<dir>/<lib>.kicad_sym` is `<ORACLE>/sym-<variant>/<dir>/<lib>`.
+pub fn sym_compare(args: &[&str]) -> ExitCode {
+    let variant = args.first().copied().unwrap_or("default");
+    let filter = args.get(1).copied();
+    let libs = fs::read_to_string(SYM_LIBS).unwrap_or_default();
+    let mut tally: BTreeMap<Class, usize> = BTreeMap::new();
+    let (mut kicad_failed, mut kelvin_failed, mut runs) = (0, 0, 0);
+    let mut reports = Vec::new();
+    for rel in libs.lines().filter(|line| !line.is_empty()) {
+        if filter.is_some_and(|filter| !rel.starts_with(filter)) {
+            continue;
+        }
+        let stem = Path::new(rel).with_extension("");
+        let oracle = Path::new(ORACLE).join(format!("sym-{variant}")).join(&stem);
+        if !oracle.join(".done").exists() {
+            continue;
+        }
+        runs += 1;
+        let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
+        if status.trim() != "0" {
+            kicad_failed += 1;
+            reports.push(format!("KICAD FAILED {rel}: exit {}", status.trim()));
+            continue;
+        }
+        let out = Path::new(OUT).join(format!("sym-{variant}")).join(&stem);
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::create_dir_all(&out);
+        let mut argv: Vec<String> = vec!["kelvin".into(), "sym".into(), "export".into(), "svg".into()];
+        argv.extend(sym_variant_args(variant));
+        argv.push("-o".into());
+        argv.push(out.to_string_lossy().into_owned());
+        argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
+        let outcome = kelvin_cli::cli::execute(&argv);
+        if outcome.code != 0 {
+            kelvin_failed += 1;
+            reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
+            continue;
+        }
+        compare_dirs(&out, &oracle, "svg", rel, &mut tally, &mut reports);
+    }
+    report(&format!("sym-compare {variant}"), runs, kicad_failed, kelvin_failed, &tally, &reports)
 }

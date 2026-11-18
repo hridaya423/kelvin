@@ -38,9 +38,8 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let project_name = if project.is_some() { stem(&pro) } else { String::new() };
-    let has_schema_version = project.as_ref().is_some_and(|p| p.get("meta.version").is_some_and(|v| v.is_number()));
     let project_sheets: Vec<TopLevelSheetInfo> = match &project_text {
-        Some(text) if has_schema_version => project_top_level_sheets(text, &project_dir, &project_name),
+        Some(text) if project.is_some() => project_top_level_sheets(text, &project_dir, &project_name),
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));

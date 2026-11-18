@@ -13,7 +13,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, LayerType, PcbLayerId};
 use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::footprint::Footprint;
-use crate::pcb::text_polygons::footprint_resolve;
+use crate::pcb::text_vars::footprint_resolve;
 use crate::pcb::units::mm_to_iu;
 use crate::project::Project;
 use crate::settings::params::{ParamScaled, Spec};
@@ -102,16 +102,8 @@ fn no_printable_chars(text: &str) -> bool {
     text.trim_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']).is_empty()
 }
 
-/// Whether `FOOTPRINT::ResolveTextVar` resolves the token: a pad token names a pad of the footprint, or the
-/// resolver of the text renderer resolves it.
+/// Whether `FOOTPRINT::ResolveTextVar` resolves the token.
 fn footprint_resolves(board: &Board, footprint: &Footprint, token: &str) -> bool {
-    if ["SHORT_NET_NAME(", "NET_NAME(", "NET_CLASS(", "PIN_NAME("].iter().any(|prefix| token.starts_with(prefix)) {
-        let after = token.split_once('(').map_or("", |(_, rest)| rest);
-        let number = after.rsplit_once(')').map_or("", |(number, _)| number);
-        if footprint.pads.iter().any(|pad| pad.number == number) {
-            return true;
-        }
-    }
     footprint_resolve(board, footprint, &mut token.to_string(), 0)
 }
 

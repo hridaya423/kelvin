@@ -75,6 +75,23 @@ pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: 
     plotter.move_to(line.start);
     plotter.finish_to(line.end);
     plotter.set_dash(pen_width, LineStyle::Solid);
+    if !ctx.opts.pdf_property_popups {
+        return;
+    }
+    let net = ctx.net(line.uuid);
+    let properties: Vec<String> = match line.layer {
+        LineLayer::Wire => super::label::net_menu_entries(net),
+        LineLayer::Bus => net.map_or_else(Vec::new, |net| net.members.iter().map(|member| format!("!{member}")).collect()),
+        LineLayer::Notes => Vec::new(),
+    };
+    if !properties.is_empty() {
+        let width = line_pen_width(line, ctx) / 2;
+        let min = V2::new(line.start.x.min(line.end.x) - width, line.start.y.min(line.end.y) - width);
+        let max = V2::new(line.start.x.max(line.end.x) + width + 1, line.start.y.max(line.end.y) + width + 1);
+        let mut bbox = crate::geom::box2::Box2I::new(min, crate::geom::V2L::new((max.x - min.x) as i64, (max.y - min.y) as i64));
+        bbox.inflate(pen_width * 3, pen_width * 3);
+        plotter.hyperlink_menu(bbox, &properties);
+    }
 }
 
 /// `SCH_JUNCTION::getEffectiveShape().GetRadius() * 2`.
@@ -96,7 +113,8 @@ pub fn plot_junction(plotter: &mut dyn Plotter, junction: &Junction, background:
     let own = color4d(junction.color);
     let mut color = if own != Color4d::UNSPECIFIED { own } else { ctx.net_class(junction.uuid).color.clone() };
     if color == Color4d::UNSPECIFIED {
-        color = ctx.render.layer_color(LAYER_JUNCTION);
+        let bus = ctx.net(junction.uuid).is_some_and(|net| net.bus_junction);
+        color = ctx.render.layer_color(if bus { LAYER_BUS_JUNCTION } else { LAYER_JUNCTION });
     }
     plotter.set_color(&color);
     plotter.circle(junction.position, junction_diameter(junction, ctx), FillT::FilledShape, 0);

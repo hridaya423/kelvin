@@ -7,10 +7,11 @@ use crate::sch::symbol::Transform;
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
 
-use super::bbox::sheet_bbox;
+use super::bbox::{sheet_bbox, sheet_body_bbox};
 use super::field::plot_field;
 use super::label::plot_sheet_pin;
 use super::resolve::FieldOwner;
+use super::symbol::plot_dnp_cross;
 use super::{PlotContext, color4d, effective_pen_width};
 
 /// `SCH_SHEET::GetPenWidth`.
@@ -69,9 +70,12 @@ pub fn plot_sheet(plotter: &mut dyn Plotter, sheet: &Sheet, background: bool, ct
         plotter.hyperlink_menu(sheet_bbox(sheet, ctx), &properties);
     }
     for pin in &sheet.pins {
-        plot_sheet_pin(plotter, pin, background, dnp, &own_page, ctx);
+        plot_sheet_pin(plotter, pin, sheet.uuid, background, dnp, &own_page, ctx);
     }
     for field in &sheet.fields {
         plot_field(plotter, field, FieldOwner::Sheet(sheet), background, &Transform::IDENTITY, V2::ZERO, dnp, ctx);
+    }
+    if dnp {
+        plot_dnp_cross(plotter, sheet_body_bbox(sheet, ctx), &sheet_bbox(sheet, ctx), ctx);
     }
 }

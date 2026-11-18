@@ -219,7 +219,7 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
             .arg(&file_name)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let finished = crate::run_with_timeout(&mut command, Duration::from_secs(3600));
+        let finished = crate::run_with_timeout(&mut command, Duration::from_secs(900));
         let status = if finished && work.join("board.svg").exists() { "0" } else { "failed" };
         println!("{rel}: {status}");
         let _ = fs::write(work.join(".status"), status);

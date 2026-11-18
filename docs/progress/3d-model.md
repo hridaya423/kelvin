@@ -44,7 +44,7 @@ Decisions:
 - KiCad behaviour kept: the plated-hole shell of the default output is never written (`create_vrml_shell` returns when the plane index list is empty); the inline output writes the plated-hole vertices but no walls (`Write3DIndices` skips plated contours); the board body is black when the dielectric colour is "Not specified"; the segment count of a round pad hole comes from the drill in whole mm (`GetArcToSegmentCount( (int) hole_drill_mm, ... )`).
 - kicad-cli does not print the messages of `ExportVRML_File`; on a failure it prints only "Error exporting VRML" (exit code 2, `ERR_UNKNOWN`). Kelvin prints the same, and before it the reason for a Kelvin-only failure (an unported item, below).
 - Pad mask and paste margins come from the pad, the footprint and the board setup. Rules from a `.kicad_dru` file are not applied (the implicit rules have no mask or paste constraint).
-- The export returns a typed error for items on exported layers that the engine cannot yet turn into polygons here: board text boxes, tables, dimensions and barcodes; footprint text boxes, barcodes and hatched footprint shapes. The gate boards have none on exported layers.
+- The export returns a typed error for items on exported layers that the engine cannot yet turn into polygons here: board text boxes, tables and dimensions; footprint text boxes and hatched footprint shapes. The gate boards have none on exported layers. Barcodes are exported since the views lane (2026-11-18): `PCB_BARCODE::TransformShapeToPolygon` came with barcode slice 1.
 
 Open in slice 1:
 

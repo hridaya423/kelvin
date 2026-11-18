@@ -42,6 +42,12 @@ Brief: `docs/briefs/drc.md`, part 3.
 | diff_pair_coupling | written (`drc/diff_pair_coupling.rs`); gate pending |
 | sliver_checker | written (`drc/sliver_checker.rs`); textbox, table, dimension and barcode copper is not ported; gate pending |
 
+## KiCad tests ported (checks lane, round 1)
+
+`drc/tests_misc.rs`, all passing: `DRCCopperConn` (4 boards), `DRCCopperSliver` (5 boards), `InvalidOutlineBezierSlotIssue24078`, `DRCOrientation`, `DRCComponentClasses`, `DRCTextVarIssue24442`, `DRCLengths` (4 boards), `DRCSkew` (2 boards), `SkewMinimumNotTestedAgainstReferenceNet`, `SkewMinimumStillCatchesUnderSkewedPair`, `DRCTuningProfiles`. Each refills the zones where KiCad's test does.
+
+Not ported yet: `test_drc_lengths.cpp` `ViaElectricalSpan`, `test_drc_length_item_order.cpp`, `test_drc_skew_arc.cpp`, `test_drc_tuner_agreement.cpp` (these call `LENGTH_DELAY_CALCULATION` directly), the 16 creepage test files, `test_drc_backdrill_postmachining.cpp` (needs the post-machining stackup distances).
+
 ## Public API
 
 - `pcb::netlist_reader::{read_netlist, Netlist, Component, ComponentNet}`: `KICAD_NETLIST_PARSER` over the tree of `NETLIST_EXPORTER_KICAD`.

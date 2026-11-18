@@ -14,8 +14,9 @@ use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::env_vars::Environment;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
-use crate::sch::hierarchy::{load_schematic, LoadError};
-use crate::sch::netlist::with_netlist;
+use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
+use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
+use crate::sch::netlist::with_loaded;
 use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
@@ -238,9 +239,32 @@ fn refill_warning(max_iterations: usize) -> String {
 
 /// `generateSchematicNetlist` read by `KICAD_NETLIST_READER::LoadNetlist`.
 pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
-    with_netlist(schematic, |netlist| {
-        read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0)
-    })
+    let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
+    with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
+}
+
+/// `readSchematicFromFile`: `SetTopLevelSheets( { rootSheet } )` makes the file the one top-level sheet, so the
+/// other top-level sheets that the project lists stay out of the netlist. The load fix-ups are those of
+/// `LoadSchematic`.
+fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
+    let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
+    let pro = sch_file.with_extension("kicad_pro");
+    let project_text = fs::read_to_string(&pro).ok();
+    let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
+    let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = |path: &Path| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let project_name = if project.is_some() { stem(&pro) } else { String::new() };
+    let top_name = match (&project_text, &project) {
+        (Some(text), Some(_)) => project_top_level_sheets(text, &project_dir, &project_name)
+            .into_iter()
+            .find(|info| same_file(&project_dir.join(&info.file_name), &sch_file))
+            .map(|info| info.name)
+            .filter(|name| !name.is_empty()),
+        _ => None,
+    };
+    let schematic = load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?;
+    let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
+    Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir))
 }
 
 /// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's

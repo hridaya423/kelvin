@@ -9,7 +9,9 @@
 //!
 //! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
 //! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
-//! only, as a fraction of the pixels with an alpha of 128 or more in either picture. Colour: the mean absolute
+//! and no such pixel in their 3 x 3 neighbourhood in the other picture, as a fraction of the pixels with an alpha of
+//! 128 or more in either picture. The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
+//! apart, such as the copper on the board edge, 0.6 pixels thick in a side view. Colour: the mean absolute
 //! difference of the alpha-premultiplied RGBA channels (0 to 255) over the pixels that either picture covers. A picture
 //! fails when an output is missing, the sizes differ, or the coverage differs by more than `COVERAGE_TOLERANCE`. The
 //! report gives the largest colour difference: the tolerance that the two renderers reach. `compare-<side>.png` puts
@@ -53,16 +55,31 @@ fn premultiplied(pixel: &[u8]) -> [f64; 4] {
     [f64::from(pixel[0]) * alpha, f64::from(pixel[1]) * alpha, f64::from(pixel[2]) * alpha, f64::from(pixel[3])]
 }
 
+fn coverage(picture: &Picture) -> Vec<bool> {
+    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= 128).collect()
+}
+
+/// The pixels with a covered pixel in their 3 x 3 neighbourhood.
+fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
+    (0..width * height)
+        .map(|i| {
+            let (x, y) = (i % width, i / width);
+            (y.saturating_sub(1)..(y + 2).min(height)).any(|ny| (x.saturating_sub(1)..(x + 2).min(width)).any(|nx| covered[ny * width + nx]))
+        })
+        .collect()
+}
+
 /// The coverage difference and the colour difference of two pictures of the same size.
 fn difference(ours: &Picture, theirs: &Picture) -> (f64, f64) {
+    let (covered_ours, covered_theirs) = (coverage(ours), coverage(theirs));
+    let (near_ours, near_theirs) = (near(&covered_ours, ours.size), near(&covered_theirs, theirs.size));
     let (mut either, mut one, mut sum) = (0usize, 0usize, 0.0);
-    for (a, b) in ours.rgba.chunks_exact(4).zip(theirs.rgba.chunks_exact(4)) {
-        let (covered_a, covered_b) = (a[3] >= 128, b[3] >= 128);
-        if !covered_a && !covered_b {
+    for (i, (a, b)) in ours.rgba.chunks_exact(4).zip(theirs.rgba.chunks_exact(4)).enumerate() {
+        if !covered_ours[i] && !covered_theirs[i] {
             continue;
         }
         either += 1;
-        if covered_a != covered_b {
+        if covered_ours[i] && !near_theirs[i] || covered_theirs[i] && !near_ours[i] {
             one += 1;
         }
         let (a, b) = (premultiplied(a), premultiplied(b));

@@ -1103,6 +1103,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-layers", |s| setup_page(s, Action::BoardSetup, "Board Editor Layers")),
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
+    ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
+    ("board-setup-finish", |s| setup_page(s, Action::BoardSetup, "Board Finish")),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),

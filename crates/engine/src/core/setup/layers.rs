@@ -3,19 +3,23 @@
 
 use serde_json::{Value, json};
 
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::pad::Pad;
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::super::design::{DocId, Item};
+use super::super::pcb_item::BoardItem;
 use super::super::CommandError;
 
 const FRONT_TECH: [PcbLayerId; 6] = [F_CRTYD, F_FAB, F_ADHES, F_PASTE, F_SILKS, F_MASK];
 const BACK_TECH: [PcbLayerId; 12] = [B_MASK, B_SILKS, B_PASTE, B_ADHES, B_FAB, B_CRTYD, EDGE_CUTS, MARGIN, ECO1_USER, ECO2_USER, CMTS_USER, DWGS_USER];
 /// The layers that `BOARD_DESIGN_SETTINGS::SetEnabledLayers` keeps enabled.
-const MANDATORY: [PcbLayerId; 6] = [F_CU, B_CU, F_CRTYD, B_CRTYD, EDGE_CUTS, MARGIN];
+pub(super) const MANDATORY: [PcbLayerId; 6] = [F_CU, B_CU, F_CRTYD, B_CRTYD, EDGE_CUTS, MARGIN];
 const COPPER_TYPES: [(LayerType, &str); 4] =
     [(LayerType::Signal, "signal"), (LayerType::Power, "power"), (LayerType::Mixed, "mixed"), (LayerType::Jumper, "jumper")];
 const USER_TYPES: [(LayerType, &str); 3] = [(LayerType::Aux, "auxiliary"), (LayerType::Front, "front"), (LayerType::Back, "back")];
@@ -136,7 +140,7 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         seen.push(name);
     }
-    let removed: Vec<String> = board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).map(|layer| board.layer_name(layer)).collect();
+    let removed = removed_layers_with_items(board, enabled);
     if !removed.is_empty() {
         return Err(CommandError::Refused(format!(
             "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
@@ -144,6 +148,7 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         )));
     }
     let resolved: Vec<(PcbLayerId, String)> = enabled.seq().into_iter().map(|layer| (layer, name_of(layer))).collect();
+    let layers_changed = enabled != board.enabled_layers;
     commit.edit_board_settings(|settings| {
         if enabled != settings.enabled_layers {
             let mut mask = enabled;
@@ -165,5 +170,34 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
         Ok(())
-    })
+    })?;
+    if layers_changed {
+        through_hole_pads_on_inner_layers(commit)?;
+    }
+    Ok(())
+}
+
+/// `getRemovedLayersWithItems`, by layer name.
+pub(super) fn removed_layers_with_items(board: &Board, enabled: Lset) -> Vec<String> {
+    board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).map(|layer| board.layer_name(layer)).collect()
+}
+
+/// `transferDataFromWindow` after a change of the enabled layers: each pad with a hole on copper gets every inner
+/// copper layer, not only the enabled ones.
+pub(super) fn through_hole_pads_on_inner_layers(commit: &mut Commit) -> Result<(), CommandError> {
+    let inner = Lset::internal_cu();
+    let short = |pad: &Pad| {
+        pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0 && pad.is_on_copper_layer() && pad.padstack.layer_set.or(inner) != pad.padstack.layer_set
+    };
+    let footprints: Vec<Kiid> = commit.design().pcb().footprints.iter().filter(|fp| fp.pads.iter().any(short)).map(|fp| fp.uuid).collect();
+    for id in footprints {
+        commit.modify(DocId::Board, id, |item| {
+            if let Item::Board(BoardItem::Footprint(fp)) = item {
+                for pad in fp.pads.iter_mut().filter(|pad| short(pad)) {
+                    pad.padstack.layer_set = pad.padstack.layer_set.or(inner);
+                }
+            }
+        })?;
+    }
+    Ok(())
 }

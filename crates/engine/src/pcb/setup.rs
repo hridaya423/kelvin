@@ -165,15 +165,15 @@ impl StackupItem {
         StackupItem { item_type, layer: UNDEFINED_LAYER, dielectric_layer_id: 1, type_name: type_name.into(), sublayers: vec![prms] }
     }
 
-    fn has_epsilon_r_value(&self) -> bool {
+    pub fn has_epsilon_r_value(&self) -> bool {
         matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask)
     }
 
-    fn is_material_editable(&self) -> bool {
+    pub fn is_material_editable(&self) -> bool {
         matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask | StackupItemType::Silkscreen)
     }
 
-    fn is_thickness_editable(&self) -> bool {
+    pub fn is_thickness_editable(&self) -> bool {
         matches!(self.item_type, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask)
     }
 

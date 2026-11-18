@@ -5,6 +5,7 @@ mod component_classes;
 mod constraints;
 mod defaults;
 mod fields;
+mod finish;
 mod formatting;
 mod import;
 mod layers;
@@ -13,6 +14,7 @@ mod net_classes;
 mod rules;
 mod severities;
 mod sizes;
+mod stackup;
 mod teardrops;
 #[cfg(test)]
 mod tests;
@@ -67,6 +69,8 @@ pub enum Body {
     Layers(layers::Draft),
     Rules(rules::Draft),
     Defaults(defaults::Draft),
+    Stackup(stackup::Draft),
+    Finish(finish::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -150,6 +154,8 @@ fn layout(kind: Kind) -> Vec<Layout> {
     match kind {
         Kind::Board => vec![
             ("Board Stackup", "Board Editor Layers", "board_layers", "Board layers and physical stackup", "board_layers.set"),
+            ("Board Stackup", "Physical Stackup", "board_stackup", "Board layers and physical stackup", "board_stackup.set"),
+            ("Board Stackup", "Board Finish", "board_finish", "Board layers and physical stackup", "board_finish.set"),
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
             ("Text & Graphics", "Defaults", "board_defaults", "Text & graphics default properties", "board_defaults.set"),
             ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
@@ -186,6 +192,8 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "board_layers" => Body::Layers(layers::Draft::load(value)),
         "custom_rules" => Body::Rules(rules::Draft::load(value)),
         "board_defaults" => Body::Defaults(defaults::Draft::load(value, units)),
+        "board_stackup" => Body::Stackup(stackup::Draft::load(value, units)),
+        "board_finish" => Body::Finish(finish::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -206,6 +214,8 @@ impl Body {
             Body::Layers(d) => Ok(d.args()),
             Body::Rules(d) => Ok(d.args()),
             Body::Defaults(d) => d.args(units),
+            Body::Stackup(d) => d.args(units),
+            Body::Finish(d) => Ok(d.args()),
         }
     }
 }
@@ -453,6 +463,8 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Layers(draft) => draft.view(s, k, fault, layer),
         Body::Rules(draft) => draft.view(s, k),
         Body::Defaults(draft) => draft.view(s, k, fault, d.units, layer),
+        Body::Stackup(draft) => draft.view(s, k, fault, d.units, layer),
+        Body::Finish(draft) => draft.view(s, k, layer),
     };
     col()
         .key(format!("setup-body-{}", d.current))

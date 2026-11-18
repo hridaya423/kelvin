@@ -308,6 +308,62 @@ Size must be between 0.001 mm and 250 mm"
     );
 }
 
+fn stackup_item<'a>(page: &'a Value, key: &str, value: Value) -> &'a Value {
+    page["items"].as_array().unwrap().iter().find(|item| item[key] == value).unwrap_or_else(|| panic!("{key} {value}"))
+}
+
+#[test]
+fn board_stackup_adds_a_sublayer_and_sums_the_board_thickness() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "stackup") else { return };
+    let sublayers = json!([
+        { "thickness": 1_510_000 },
+        { "material": "PTFE", "thickness": 100_000, "epsilon_r": 2.1, "loss_tangent": 0.0002, "color": "PTFE natural" },
+    ]);
+    apply(&mut engine, "board_stackup.set", json!({ "impedance_controlled": true, "items": [{ "dielectric_id": 1, "sublayers": sublayers }] }));
+    engine.save().unwrap();
+    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    assert!(pcb.contains("(general
+		(thickness 1.7)") && pcb.contains("(dielectric_constraints yes)"), "{}", &pcb[..400]);
+    let page = Engine::open(&pro).unwrap().query("setup", &json!({ "page": "board_stackup" })).unwrap();
+    let dielectric = stackup_item(&page, "dielectric_id", json!(1));
+    assert_eq!(dielectric["sublayers"][1]["material"], "PTFE");
+    assert_eq!((dielectric["sublayers"][1]["thickness"].as_i64(), dielectric["sublayers"].as_array().unwrap().len()), (Some(100_000), 2));
+    let call = Call { command: "board_stackup.set".to_string(), args: json!({ "items": [{ "layer": "F.Mask", "sublayers": [{ "thickness": -1, "epsilon_r": -1.0 }] }] }) };
+    let error = engine.apply_batch(&[call]).unwrap_err();
+    assert_eq!(error.error.to_string(), "Incorrect value for Epsilon R (Epsilon R must be positive or null if not used)
+A layer thickness is < 0. Fix it");
+}
+
+#[test]
+fn board_stackup_changes_the_copper_layer_count() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "copper") else { return };
+    apply(&mut engine, "board_stackup.set", json!({ "copper_layers": 4 }));
+    let layers = engine.query("setup", &json!({ "page": "board_layers" })).unwrap();
+    let ids: Vec<&str> = layers["layers"].as_array().unwrap().iter().filter_map(|l| l["id"].as_str()).filter(|id| id.ends_with(".Cu")).collect();
+    assert_eq!(ids, ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]);
+    let page = engine.query("setup", &json!({ "page": "board_stackup" })).unwrap();
+    assert_eq!((page["copper_layers"].as_i64(), stackup_item(&page, "dielectric_id", json!(3))["enabled"].as_bool()), (Some(4), Some(true)));
+    apply(&mut engine, "board_stackup.set", json!({ "copper_layers": 2 }));
+    let page = engine.query("setup", &json!({ "page": "board_stackup" })).unwrap();
+    assert_eq!((page["copper_layers"].as_i64(), stackup_item(&page, "dielectric_id", json!(2))["enabled"].as_bool()), (Some(2), Some(false)));
+}
+
+#[test]
+fn board_finish_writes_the_stackup_keywords() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "finish") else { return };
+    apply(&mut engine, "board_finish.set", json!({ "finish": "ENIG", "edge_connector": "bevelled", "edge_plating": true }));
+    engine.save().unwrap();
+    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let finish = "			(copper_finish \"ENIG\")
+			(dielectric_constraints no)
+			(edge_connector bevelled)
+			(edge_plating yes)
+";
+    assert!(pcb.contains(finish), "{}", &pcb[pcb.find("(copper_finish").unwrap()..][..200]);
+    let page = engine.query("setup", &json!({ "page": "board_finish" })).unwrap();
+    assert_eq!(page, json!({ "finish": "ENIG", "edge_connector": "bevelled", "edge_plating": true }));
+}
+
 #[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
     let pages = [
@@ -321,6 +377,8 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_formatting", "board_formatting.set"),
         ("component_classes", "component_classes.set"),
         ("board_defaults", "board_defaults.set"),
+        ("board_stackup", "board_stackup.set"),
+        ("board_finish", "board_finish.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };

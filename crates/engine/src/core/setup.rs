@@ -8,6 +8,7 @@ mod defaults;
 mod layers;
 mod net_classes;
 mod rules;
+mod stackup;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -34,6 +35,7 @@ pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_T
 pub use component_classes::COMPONENT_CLASSES;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
 pub use layers::LAYERS;
+pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, STACKUP};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
@@ -249,6 +251,8 @@ pub const PAGES: &[&str] = &[
     "custom_rules",
     "board_layers",
     "board_defaults",
+    "board_stackup",
+    "board_finish",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -289,6 +293,8 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
         "component_classes" => component_classes::read_component_classes(file),
         "board_layers" => layers::read_layers(board),
         "board_defaults" => defaults::read_defaults(file),
+        "board_stackup" => stackup::read_stackup(board),
+        "board_finish" => stackup::read_finish(board),
         "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })

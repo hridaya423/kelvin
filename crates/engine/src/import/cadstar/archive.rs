@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::import::common::wx_log::WxLog;
 use crate::pcb::lexer::{Lexer, Tok};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +86,17 @@ impl Log {
 
     pub fn warn_unknown_parameter(&mut self, param: &str, location: &str) {
         self.warning(format!("Unknown Parameter '{param}' in '{location}'"));
+    }
+}
+
+/// The messages of `log` as kicad-cli prints the wxLog calls that made them.
+pub fn wx_log_lines(log: &Log, wx_log: &mut WxLog) {
+    for message in &log.messages {
+        match message.severity {
+            Severity::Message => wx_log.message(&message.text),
+            Severity::Warning => wx_log.warning(&message.text),
+            Severity::Error => wx_log.error(&message.text),
+        }
     }
 }
 

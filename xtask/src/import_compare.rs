@@ -53,14 +53,18 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let named = |p: &&ImportPlugin| {
         slug(p.name) == slug(format) || (p.format != ImportFormat::Auto && p.format.json_value().as_str() == Some(*format))
     };
-    let Some(plugin) = PLUGINS.iter().find(named) else {
+    let plugin = PLUGINS.iter().find(named);
+    let symbol_library = match plugin {
+        Some(plugin) => SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name),
+        None => SYMBOL_LIBRARY_PLUGINS.iter().find(|p| slug(p.name) == slug(format)),
+    };
+    let Some(name) = plugin.map(|p| p.name).or(symbol_library.map(|p| p.name)) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
-    let format = &slug(plugin.name);
-    let library = LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
-    let symbol_library = SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name);
-    let cli_format = plugin.format.json_value().as_str().expect("a format has a name").to_string();
+    let format = &slug(name);
+    let library = LIBRARY_PLUGINS.iter().find(|p| p.name == name);
+    let cli_format = plugin.map_or(String::new(), |p| p.format.json_value().as_str().expect("a format has a name").to_string());
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
@@ -69,7 +73,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
         .flat_map(|path| {
             let mut kinds = Vec::new();
-            if (plugin.can_read_board)(&path) {
+            if plugin.is_some_and(|p| (p.can_read_board)(&path)) {
                 kinds.push((path.clone(), Kind::Board));
             }
             if library.is_some_and(|l| (l.can_read_library)(&path)) {
@@ -139,12 +143,23 @@ fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Copies the input into an empty work directory, so that the rules file an import writes beside it can be found.
-fn stage_input(input: &Path, work: &Path) -> PathBuf {
+/// Copies the input into an empty work directory, so that the rules file an import writes beside it can be found. A
+/// symbol library takes the `.csa` files of its folder along: a CADSTAR parts library reads the schematic archive
+/// beside it (`SCH_IO_CADSTAR_ARCHIVE::ensureLoadedLibrary`).
+fn stage_input(kind: Kind, input: &Path, work: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
     let staged = work.join(input.file_name().expect("an input file has a name"));
     fs::copy(input, &staged).expect("copy input file");
+    if kind == Kind::SymbolLibrary {
+        let folder = input.parent().expect("an input file has a folder");
+        for entry in fs::read_dir(folder).expect("read input folder").flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csa")) {
+                fs::copy(&path, work.join(entry.file_name())).expect("copy schematic archive");
+            }
+        }
+    }
     staged
 }
 
@@ -194,7 +209,7 @@ fn store_outputs(kind: Kind, out: &Path, input: &Path, code: i32, stdout: &str, 
 }
 
 fn run_kicad(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) -> bool {
-    let staged = stage_input(input, work);
+    let staged = stage_input(kind, input, work);
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create oracle directory");
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
@@ -231,7 +246,7 @@ fn run_with_timeout(command: &mut Command, limit: Duration) -> Option<i32> {
 }
 
 fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
-    let staged = stage_input(input, work);
+    let staged = stage_input(kind, input, work);
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create output directory");
     let argv: Vec<String> = std::iter::once("kelvin".to_string()).chain(cli_args(format, kind, &staged, out)).collect();

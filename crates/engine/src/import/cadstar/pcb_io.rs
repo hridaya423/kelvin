@@ -7,7 +7,7 @@ use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 
-use super::archive::{IoError, Log, Result, Severity};
+use super::archive::{wx_log_lines, IoError, Result};
 use super::pcb_loader::{default_layer_mapping_callback, CadstarPcbArchiveLoader};
 use super::pcb_parser::CadstarPcbArchive;
 
@@ -31,16 +31,6 @@ fn check_board_header(bytes: &[u8]) -> bool {
 pub fn can_read_board(path: &Path) -> bool {
     let extension_ok = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cpa"));
     extension_ok && std::fs::read(path).is_ok_and(|bytes| check_board_header(&bytes))
-}
-
-fn wx_log_lines(log: &Log, wx_log: &mut WxLog) {
-    for message in &log.messages {
-        match message.severity {
-            Severity::Message => wx_log.message(&message.text),
-            Severity::Warning => wx_log.warning(&message.text),
-            Severity::Error => wx_log.error(&message.text),
-        }
-    }
 }
 
 /// `LoadBoard` without properties or project, as `kicad-cli pcb import` calls it. The writer of KiCad generates the

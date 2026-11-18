@@ -267,3 +267,13 @@ fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();
     (texts("matched"), texts("labels"), texts("pins"))
 }
+
+#[test]
+fn increment_steps_the_primary_or_secondary_part_of_labels_of_one_kind() {
+    let mut engine = engine("increment", "", &[label("label", "A12", (25.4, 25.4), 0, A), label("label", "D9", (50.8, 25.4), 0, B), label("global_label", "G1", (76.2, 25.4), 0, C)]);
+    run(&mut engine, "text.increment", json!({ "ids": [A, B] }));
+    run(&mut engine, "text.increment", json!({ "ids": [A], "part": "secondary", "delta": -1 }));
+    assert!(engine.apply_batch(&[Call { command: "text.increment".to_string(), args: json!({ "ids": [A, C] }) }]).is_err());
+    let texts: Vec<String> = labels(&engine).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["A13", "D10", "G1"]);
+}

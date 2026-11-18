@@ -50,6 +50,7 @@ pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
 pub mod sch_grid;
+pub mod sch_increment;
 pub mod sch_item;
 pub mod sch_justify;
 pub mod sch_label;

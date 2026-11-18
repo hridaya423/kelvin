@@ -35,6 +35,7 @@ use crate::router::pns_kicad_iface::length_board;
 use super::super::lexer::PcbError;
 use super::super::net_settings::NetSettings;
 use super::super::netlist_reader::{read_netlist, Netlist};
+use super::super::text_vars;
 use super::super::write_board;
 use super::super::zone::TeardropType;
 use super::super::zone_fill::{fill_board_zones, FillReport, MAX_REFILL_ITERATIONS};
@@ -153,6 +154,7 @@ impl DrcBoard {
     /// nets. The error is the message of a failed load.
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
+        text_vars::set_project(&mut board, path);
         let full = absolute(path);
         let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         let design = BoardDesignSettings::load(project.as_ref(), &board);
@@ -296,6 +298,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     };
     drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
+    drc.board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
     if base.output_path.is_empty() {

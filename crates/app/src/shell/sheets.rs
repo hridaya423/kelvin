@@ -75,7 +75,7 @@ impl Sheets {
     }
 
     /// `SCH_PAINTER::draw( SCH_MARKER* )`: KiCad's marker shape at `SCH_MARKER`'s fixed scale, filled in the colour of
-    /// `LAYER_ERC_ERR` or `LAYER_ERC_WARN`, on layers above the sheet's items.
+    /// `LAYER_ERC_ERR` or `LAYER_ERC_WARN`, on layers above the sheet's items. A selection does not dim them.
     pub fn mark(scene: &mut Scene, markers: &[(V2, Severity)], colors: &[(i32, Color4d)]) {
         if markers.is_empty() {
             return;
@@ -87,7 +87,8 @@ impl Sheets {
         let (warning, error) = (layer(LAYER_ERC_WARN), layer(LAYER_ERC_ERR));
         for &(at, severity) in markers {
             let outline = MARKER_SHAPE.iter().map(|&(x, y)| at + V2::new(x * MARKER_SCALE_IU, y * MARKER_SCALE_IU)).collect();
-            scene.insert(if severity == Severity::Error { error } else { warning }, &Shape::Polygon { outline, holes: Vec::new() });
+            let handle = scene.insert(if severity == Severity::Error { error } else { warning }, &Shape::Polygon { outline, holes: Vec::new() });
+            scene.set_emphasis(handle, Emphasis::Keep);
         }
     }
 

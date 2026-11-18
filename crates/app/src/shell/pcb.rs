@@ -129,6 +129,9 @@ impl Pcb {
             self.marker_shapes.push(scene.insert(shadow, &Shape::Polyline { points: outline.clone(), width: scale }));
             self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
         }
+        for &handle in &self.marker_shapes {
+            scene.set_emphasis(handle, Emphasis::Keep);
+        }
     }
 
     /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.

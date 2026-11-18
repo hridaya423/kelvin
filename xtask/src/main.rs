@@ -39,6 +39,7 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod render3d;
 mod sim;
 mod rule_editor;
 mod text_vars;
@@ -93,6 +94,8 @@ fn main() -> ExitCode {
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
+        ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(rest.first().copied()),
+        ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),

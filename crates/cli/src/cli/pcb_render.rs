@@ -3,11 +3,13 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
 use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use kelvin_engine::pcb::export::vrml::loaded_board;
-use kelvin_engine::pcb::export::{Reporter, Severity};
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
 use kelvin_engine::pcb::units::mm_to_iu;
@@ -17,7 +19,8 @@ use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BACKGROUND_TOP};
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::raytrace_buffer::real_buffer;
-use kelvin_render::model3d::{create_scene, encode_jpeg, encode_png, render_rgba};
+use kelvin_render::model3d::create_scene::{self, OpenglScene};
+use kelvin_render::model3d::{encode_jpeg, encode_png, render_rgba, Headless3d};
 
 use super::common::ERR_ARGS;
 
@@ -113,8 +116,37 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
+    let picture = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
+        crop(&render_rgba(adapter, scene, camera, window), window, real_size, offset)
+    });
+    let Some(rgba) = picture else {
+        reporter.report("Error creating 3D render image\n", Severity::Error);
+        return ERR_UNKNOWN;
+    };
+    let bytes = match job.format {
+        RenderFormat::Png => encode_png(&rgba, real_size),
+        RenderFormat::Jpeg => encode_jpeg(&rgba, real_size, 90),
+    };
+    if write(&out_path, &bytes) {
+        reporter.report("Successfully created 3D render image\n", Severity::Info);
+        OK
+    } else {
+        reporter.report("Error creating 3D render image\n", Severity::Error);
+        ERR_UNKNOWN
+    }
+}
+
+/// The 3D settings, the scene and the camera of a render job, as `JobExportRender` sets them up, given to `draw`.
+/// `None` when `BOARD_ADAPTER::InitSettings` fails.
+fn with_scene<R>(
+    job: &PcbRender,
+    board: &Board,
+    board_file: &BoardFile,
+    reporter: &mut Reporter,
+    draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
+) -> Option<R> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
-    let (board, connectivity) = loaded_board(&board, project.as_ref().map(|project| &project.file));
+    let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let mut adapter = BoardAdapter::new(&board, &connectivity, render_settings(job));
     adapter.is_board_view = false;
     if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
@@ -131,8 +163,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         Ok(None) => {}
         Err(error) => {
             reporter.report(error.message, Severity::Error);
-            reporter.report("Error creating 3D render image\n", Severity::Error);
-            return ERR_UNKNOWN;
+            return None;
         }
     }
     let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
@@ -152,18 +183,38 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     camera.interpolate(1.0);
     camera.set_t0_and_t1_current_t();
     camera.parameters_changed();
-    let rgba = crop(&render_rgba(&adapter, &scene, &camera, window), window, real_size, offset);
-    let bytes = match job.format {
-        RenderFormat::Png => encode_png(&rgba, real_size),
-        RenderFormat::Jpeg => encode_jpeg(&rgba, real_size, 90),
-    };
-    if write(&out_path, &bytes) {
-        reporter.report("Successfully created 3D render image\n", Severity::Info);
-        OK
-    } else {
-        reporter.report("Error creating 3D render image\n", Severity::Error);
-        ERR_UNKNOWN
-    }
+    Some(draw(&adapter, &scene, &mut camera))
+}
+
+/// The times of a render job's scene in the 3D viewer: the load, from the board file to the vertices on the GPU, and
+/// each frame while the camera turns about the board normal.
+pub struct FrameTimes {
+    pub load: Duration,
+    pub frames: Vec<Duration>,
+    pub triangles: usize,
+}
+
+/// `frames` frames of the job's scene in a window of the job's size, the camera turned by `step` radians before each
+/// frame. `Err` holds the job's messages.
+pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTimes, String> {
+    let mut reporter = Reporter::default();
+    let started = Instant::now();
+    let times = get_board(&job.filename, &mut reporter).and_then(|(board, board_file)| {
+        with_scene(job, &board, &board_file, &mut reporter, |adapter, scene, camera| {
+            let mut headless = Headless3d::new(scene, (job.width as u32, job.height as u32));
+            let load = started.elapsed();
+            let frames = (0..frames)
+                .map(|_| {
+                    camera.rotate_z(step);
+                    let frame = Instant::now();
+                    headless.draw_frame(adapter, camera);
+                    frame.elapsed()
+                })
+                .collect();
+            FrameTimes { load, frames, triangles: headless.vertex_count() / 3 }
+        })
+    });
+    times.ok_or_else(|| reporter.messages.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
 }
 
 /// The ray tracer's picture out of the window: `offset` counts from the bottom left corner and `wxImage::Mirror`

@@ -22,7 +22,14 @@ pub struct Renderer3d {
     draw_buffer: wgpu::Buffer,
     draw_bind_group: wgpu::BindGroup,
     draw_stride: u64,
-    vertex_buffer: Option<wgpu::Buffer>,
+    vertex_buffers: Vec<wgpu::Buffer>,
+    chunk_vertices: u32,
+}
+
+/// The vertices of one vertex buffer: whole triangles within the device's buffer size limit.
+fn chunk_vertices(device: &wgpu::Device) -> u32 {
+    let vertices = device.limits().max_buffer_size / std::mem::size_of::<Vertex>() as u64;
+    (vertices.min(u64::from(u32::MAX)) as u32) / 3 * 3
 }
 
 fn stencil(compare: wgpu::CompareFunction, pass_op: wgpu::StencilOperation, read_mask: u32, write_mask: u32) -> wgpu::StencilState {
@@ -187,7 +194,8 @@ impl Renderer3d {
             draw_buffer,
             draw_bind_group,
             draw_stride,
-            vertex_buffer: None,
+            vertex_buffers: Vec::new(),
+            chunk_vertices: chunk_vertices(device),
         }
     }
 
@@ -236,16 +244,22 @@ impl Renderer3d {
         })
     }
 
+    /// Writes the vertices in buffers of `chunk_vertices` vertices each: a large board passes the buffer size limit.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &SceneLists) {
-        let size = (lists.vertices.len() * std::mem::size_of::<Vertex>()).max(std::mem::size_of::<Vertex>()) as u64;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("model3d vertices"),
-            size,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&lists.vertices));
-        self.vertex_buffer = Some(buffer);
+        self.vertex_buffers = lists
+            .vertices
+            .chunks(self.chunk_vertices as usize)
+            .map(|chunk| {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("model3d vertices"),
+                    size: std::mem::size_of_val(chunk) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&buffer, 0, bytemuck::cast_slice(chunk));
+                buffer
+            })
+            .collect();
     }
 
     /// Writes the uniforms of `frame` and creates the pipelines that it uses.
@@ -272,10 +286,9 @@ impl Renderer3d {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame) {
-        let Some(vertex_buffer) = &self.vertex_buffer else { return };
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
         pass.set_bind_group(1, &self.draw_bind_group, &[0]);
-        pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+        let mut bound = None;
         for command in &frame.commands {
             match command {
                 Command::Background => {
@@ -291,7 +304,19 @@ impl Renderer3d {
                     pass.set_pipeline(&self.pipelines[key]);
                     pass.set_bind_group(1, &self.draw_bind_group, &[(u64::from(*uniform) * self.draw_stride) as u32]);
                     pass.set_stencil_reference(*stencil_reference);
-                    pass.draw(vertices.clone(), 0..1);
+                    let chunks = vertices.start / self.chunk_vertices..vertices.end.div_ceil(self.chunk_vertices);
+                    for chunk in chunks {
+                        let base = chunk * self.chunk_vertices;
+                        let range = vertices.start.max(base) - base..vertices.end.min(base + self.chunk_vertices) - base;
+                        if range.is_empty() {
+                            continue;
+                        }
+                        if bound != Some(chunk) {
+                            pass.set_vertex_buffer(0, self.vertex_buffers[chunk as usize].slice(..));
+                            bound = Some(chunk);
+                        }
+                        pass.draw(range, 0..1);
+                    }
                 }
             }
         }

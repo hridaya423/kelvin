@@ -6,7 +6,7 @@ pub mod common;
 mod export3d;
 mod misc;
 mod pcb;
-mod pcb_render;
+pub mod pcb_render;
 mod sch;
 mod sch_jobs;
 mod sim;

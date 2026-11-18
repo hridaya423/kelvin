@@ -29,7 +29,7 @@ use std::{env, fs};
 
 use kelvin_engine::pcb::model3d::vrml::load_vrml;
 
-const BOARDS: &[&str] = &[
+pub(crate) const BOARDS: &[&str] = &[
     "ecc83/ecc83-pp_v2.kicad_pcb",
     "ecc83/ecc83-pp.kicad_pcb",
     "microwave/microwave.kicad_pcb",
@@ -57,7 +57,7 @@ const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc8
 const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "proto.wrl"];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Models {
+pub(crate) enum Models {
     None,
     Project,
     Nodes,
@@ -187,7 +187,7 @@ fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
 
 /// Copies the board and its project files into a private directory. The copy has no models, only its project VRML
 /// models, whose files are copied too, or the models of the nodes formats. Returns the board copy.
-fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -> PathBuf {
+pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -> PathBuf {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     fs::create_dir_all(work).expect("create the work directory");
     let copy = work.join(board.file_name().expect("a board has a name"));

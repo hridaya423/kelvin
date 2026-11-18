@@ -663,7 +663,7 @@ pub fn base_text<P: Plotter + ?Sized>(p: &mut P, pos: V2, color: &Color4d, text:
         attributes.mirrored = true;
     }
     let font = resolve_font(p, spec.font.clone());
-    let glyphs = font.draw(text, pos, V2::ZERO, &attributes, spec.metrics);
+    let glyphs = font.draw(&crate::text_eval::evaluate_expressions(text), pos, V2::ZERO, &attributes, spec.metrics);
     draw_glyphs(
         p,
         &glyphs,
@@ -700,7 +700,7 @@ pub fn base_plot_text<P: Plotter + ?Sized>(
     }
     attributes.stroke_width = pen_width;
     let font = resolve_font(p, font);
-    let glyphs = font.draw(text, pos, V2::ZERO, &attributes, metrics);
+    let glyphs = font.draw(&crate::text_eval::evaluate_expressions(text), pos, V2::ZERO, &attributes, metrics);
     draw_glyphs(
         p,
         &glyphs,

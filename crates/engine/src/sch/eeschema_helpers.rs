@@ -15,6 +15,7 @@ use super::hierarchy::{
 };
 use super::lib_symbol::{LibItem, PinType, PowerKind};
 use super::screen::{LegacySymbolInstance, SchItem};
+use super::sheet::SheetInstance;
 use super::symbol::SymbolInstance;
 
 /// A schematic as `LoadSchematic` leaves it, with the project it was opened in.
@@ -31,15 +32,22 @@ pub struct LoadedSchematic {
 
 /// `EESCHEMA_HELPERS::LoadSchematic` as `kicad-cli` calls it.
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
+    load_schematic_with(file, load_top_level_sheets)
+}
+
+/// `LoadSchematic` with the files of the top-level sheets read by `read`: an editor passes the schematic it holds.
+pub fn load_schematic_with(
+    file: &Path,
+    read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>,
+) -> Result<LoadedSchematic, LoadError> {
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
     let project_text = std::fs::read_to_string(&pro).ok();
     let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let project_name = if project.is_some() { stem(&pro) } else { String::new() };
-    let has_schema_version = project.as_ref().is_some_and(|p| p.get("meta.version").is_some_and(|v| v.is_number()));
     let project_sheets: Vec<TopLevelSheetInfo> = match &project_text {
-        Some(text) if has_schema_version => project_top_level_sheets(text, &project_dir, &project_name),
+        Some(text) if project.is_some() => project_top_level_sheets(text, &project_dir, &project_name),
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));
@@ -47,10 +55,10 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
         let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| project_dir.join(&info.file_name).exists()).collect();
         let files: Vec<(PathBuf, Kiid)> = present.iter().map(|info| (project_dir.join(&info.file_name), info.uuid)).collect();
         let names = present.iter().map(|info| info.name.clone()).collect();
-        (load_top_level_sheets(&files, &project_name)?, names)
+        (read(&files, &project_name)?, names)
     } else {
         let name = named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
-        (load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
+        (read(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
     };
     let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
     Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir))
@@ -72,7 +80,7 @@ pub fn loaded_from(
         update_symbol_instance_data(&mut schematic, &instances);
     }
     let sheet_instances = schematic.screens[root].screen.legacy_sheet_instances.clone();
-    update_sheet_instance_data(&mut schematic.hierarchy, &sheet_instances);
+    update_sheet_instance_data(&mut schematic, &sheet_instances);
     if version < 20230221 {
         fix_legacy_power_symbol_mismatches(&mut schematic);
     }
@@ -80,35 +88,66 @@ pub fn loaded_from(
     let text_variables = project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
     let environment = crate::sim::lib_mgr::sim_environment(&text_variables, sim_project_dir);
     crate::sim::migrate::migrate_sim_models(&mut schematic, sim_project_dir, &environment);
+    schematic.load_variants(super::variants::descriptions_from_json(project.as_ref().and_then(|p| p.get("schematic.variants"))));
     check_for_missing_symbol_instances(&mut schematic, instance_project);
     if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
-        for (index, path) in schematic.hierarchy.iter_mut().enumerate() {
-            path.page_number = (index + 1).to_string();
+        for index in 0..schematic.hierarchy.len() {
+            set_page_number(&mut schematic, index, &(index + 1).to_string());
         }
     } else {
-        repair_page_numbers(&mut schematic.hierarchy);
+        repair_page_numbers(&mut schematic);
     }
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
     LoadedSchematic { schematic, top_names, hierarchy, project, project_dir }
 }
 
-/// `SCH_SHEET_LIST::RepairPageNumbers`.
 /// `SCH_SHEET_LIST::UpdateSheetInstanceData` with the root screen's `(sheet_instances)` pages.
-fn update_sheet_instance_data(hierarchy: &mut [SheetPath], instances: &[(KiidPath, String)]) {
-    for path in hierarchy {
-        if let Some((_, page)) = instances.iter().find(|(instance_path, _)| *instance_path == path.path) {
-            path.page_number = page.clone();
+fn update_sheet_instance_data(schematic: &mut Schematic, instances: &[(KiidPath, String)]) {
+    for index in 0..schematic.hierarchy.len() {
+        if let Some((_, page)) = instances.iter().find(|(instance_path, _)| *instance_path == schematic.hierarchy[index].path) {
+            set_page_number(schematic, index, page);
         }
     }
 }
 
-fn repair_page_numbers(hierarchy: &mut [SheetPath]) {
-    let reserved: BTreeSet<String> = hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
+/// `SCH_SHEET_PATH::SetPageNumber`: the last sheet of the path gets an instance for its parent path if it lacks one
+/// (`addInstance`), and the instance gets the page. A top-level sheet's instance is its root instance.
+fn set_page_number(schematic: &mut Schematic, index: usize, page: &str) {
+    let SheetPath { path, screen, .. } = schematic.hierarchy[index].clone();
+    schematic.hierarchy[index].page_number = page.to_string();
+    let (&last, parent) = path.0.split_last().expect("a sheet path holds at least one sheet");
+    if parent.is_empty() {
+        schematic.screens[screen].screen.root_page = Some(page.to_string());
+        return;
+    }
+    let parent = KiidPath(parent.to_vec());
+    let Some(parent_screen) = schematic.hierarchy.iter().find(|candidate| candidate.path == parent).map(|candidate| candidate.screen) else {
+        return;
+    };
+    for item in &mut schematic.screens[parent_screen].screen.items {
+        let SchItem::Sheet(sheet) = item else { continue };
+        if sheet.uuid != last {
+            continue;
+        }
+        if !sheet.instances.iter().any(|instance| instance.path == parent) {
+            sheet.instances.push(SheetInstance { path: parent.clone(), page_number: String::new(), project_name: String::new(), variants: Default::default() });
+        }
+        if let Some(instance) = sheet.instances.iter_mut().find(|instance| instance.path == parent) {
+            instance.page_number = page.to_string();
+        }
+    }
+}
+
+/// `SCH_SHEET_LIST::RepairPageNumbers`.
+fn repair_page_numbers(schematic: &mut Schematic) {
+    let reserved: BTreeSet<String> =
+        schematic.hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
     let mut assigned: BTreeSet<String> = BTreeSet::new();
     let mut next_page = 1;
-    for path in hierarchy {
-        if !path.page_number.is_empty() && assigned.insert(path.page_number.clone()) {
+    for index in 0..schematic.hierarchy.len() {
+        let current = &schematic.hierarchy[index].page_number;
+        if !current.is_empty() && assigned.insert(current.clone()) {
             continue;
         }
         let mut page = next_page.to_string();
@@ -117,7 +156,7 @@ fn repair_page_numbers(hierarchy: &mut [SheetPath]) {
             page = next_page.to_string();
         }
         assigned.insert(page.clone());
-        path.page_number = page;
+        set_page_number(schematic, index, &page);
         next_page += 1;
     }
 }

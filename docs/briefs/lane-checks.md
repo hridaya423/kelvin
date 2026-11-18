@@ -2,6 +2,8 @@
 
 Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-checks`. Lane index: `docs/progress/lane-checks.md`.
 
+Design bar: `docs/design-bar.md` applies to drc-rule-editor and ui-checks (rule 13 of `lanes.md`).
+
 ## Step 0: merge order
 
 | Scope | Branch | Head on 2026-11-18 |

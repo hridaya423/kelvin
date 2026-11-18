@@ -1470,6 +1470,7 @@ dependencies = [
  "rustybuzz",
  "serde",
  "serde_json",
+ "skrifa",
 ]
 
 [[package]]

@@ -2,6 +2,8 @@
 
 Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-schematic`. Lane index: `docs/progress/lane-schematic.md`.
 
+Design bar: `docs/design-bar.md` applies to the symbol editor UI, footprint-assignment and design-blocks panels (rule 13 of `lanes.md`).
+
 ## Step 0: merge order
 
 | Scope | Branch | Head on 2026-11-18 |

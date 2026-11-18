@@ -113,7 +113,7 @@ impl LibPart {
 }
 
 /// `SCH_REFERENCE`. A symbol is its screen and its uuid, which stand for KiCad's symbol pointer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Reference {
     pub screen: usize,
     pub symbol: Kiid,
@@ -365,7 +365,7 @@ impl Reference {
 }
 
 /// `atoi`: leading digits, with C's wrap on overflow left out because a reference number never has ten digits.
-fn atoi(digits: &[u8]) -> i32 {
+pub(crate) fn atoi(digits: &[u8]) -> i32 {
     let mut value: i32 = 0;
     for &c in digits.iter().take_while(|c| c.is_ascii_digit()) {
         value = value.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));

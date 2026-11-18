@@ -117,6 +117,29 @@ impl SimLibMgr {
         String::new()
     }
 
+    /// `ResolveFile( aFileName, &Pgm().GetLocalEnvVariables(), aProject )` (`common/env_paths.cpp`): an absolute
+    /// name, else the first existing file under the project directory or under a KiCad path variable, else empty.
+    pub fn resolve_file(&self, file_name: &str) -> String {
+        let create_file_path = |path: &str| {
+            let mut path = path.to_string();
+            if !path.ends_with(std::path::MAIN_SEPARATOR) {
+                path.push(std::path::MAIN_SEPARATOR);
+            }
+            path + file_name
+        };
+        if Path::new(file_name).is_absolute() {
+            return full_path(Path::new(file_name));
+        }
+        let project_dir = self.project_dir.iter().map(|dir| dir.to_string_lossy().into_owned());
+        let local_variables = self.environment.variables.iter().filter(|(name, _)| name.starts_with("KICAD")).map(|(_, value)| value.clone());
+        project_dir
+            .chain(local_variables)
+            .map(|dir| create_file_path(&dir))
+            .find(|candidate| Path::new(candidate).exists())
+            .map(|candidate| full_path(Path::new(&candidate)))
+            .unwrap_or_default()
+    }
+
     /// `SIM_LIB_MGR::ResolveLibraryPath`.
     pub fn resolve_library_path(&self, library_path: &str, reporter: &mut Reporter) -> String {
         let resolved = self.resolve_path(library_path);

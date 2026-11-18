@@ -2,6 +2,8 @@
 
 Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-interchange`. Lane index: `docs/progress/lane-interchange.md`.
 
+Design bar: `docs/design-bar.md` applies to the version control UI (rule 13 of `lanes.md`).
+
 ## Step 0: merge order
 
 | Scope | Branch | Head on 2026-11-18 |

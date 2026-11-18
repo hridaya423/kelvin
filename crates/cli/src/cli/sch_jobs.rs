@@ -21,7 +21,7 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         SchNetlistFormat::Allegro => "txt",
         SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => return Err(CliError::NotImplemented("sch export netlist --format spice")),
     };
-    let Some(text) = load(&job.filename, out, |file| netlist::export_file(file, job.format)) else {
+    let Some(text) = load(&job.filename, out, |file| netlist::export_file(file, job.format, &job.variant_names)) else {
         return Ok(ERR_INVALID_INPUT_FILE);
     };
     let out_path = output_path(&job.base, &job.filename, "", extension);

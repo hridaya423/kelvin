@@ -1,8 +1,10 @@
 pub mod args;
 pub mod commands;
 pub mod commit;
+mod design_block;
 pub mod design;
 mod item_properties;
+pub mod library;
 pub mod listing;
 mod pcb_align;
 mod pcb_commit;
@@ -38,8 +40,13 @@ mod project_pcm;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
+pub mod sch_bus;
+pub mod sch_change_symbols;
+pub mod sch_connection;
 pub mod sch_create;
+pub mod sch_cvpcb;
 pub mod sch_delete;
+pub mod sch_drag;
 pub mod sch_draw;
 pub mod sch_edit;
 pub mod sch_fields;
@@ -47,6 +54,7 @@ pub mod sch_find;
 pub mod sch_grid;
 pub mod sch_item;
 pub mod sch_label;
+pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
@@ -54,6 +62,8 @@ pub mod sch_swap;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
+pub mod symbol_edit;
+pub mod variants;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
@@ -70,11 +80,14 @@ mod pcb_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod variant_tests;
+#[cfg(test)]
 mod vcs_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -82,6 +95,7 @@ use serde_json::Value;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::lexer::PcbError;
+use crate::library::LibraryManager;
 use crate::project::{Project, ProjectError};
 use crate::sch::{self, LoadError};
 
@@ -262,8 +276,10 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     modified: BTreeSet<DocId>,
-    load_errors: Vec<String>,
+    /// The schematic variant descriptions changed since the last save; they live in the project file.
     project_modified: bool,
+    load_errors: Vec<String>,
+    libraries: OnceLock<LibraryManager>,
 }
 
 impl Engine {
@@ -286,12 +302,14 @@ impl Engine {
             let project = Project::open(&project_file).map_err(OpenError::Project)?;
             let json = std::fs::read_to_string(&project_file).map_err(|error| OpenError::Io { path: project_file.clone(), error })?;
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
-            let files: Vec<(PathBuf, Kiid)> =
-                sheets.iter().map(|sheet| (dir.join(&sheet.file_name), sheet.uuid)).filter(|(file, _)| file.is_file()).collect();
-            let schematic = match (files.first(), extension.as_str()) {
+            let root = match sheets.is_empty() {
+                true => Some(project_file.with_extension("kicad_sch")).filter(|file| file.is_file()),
+                false => sheets.iter().map(|sheet| dir.join(&sheet.file_name)).find(|file| file.is_file()),
+            };
+            let schematic = match (root, extension.as_str()) {
                 (None, _) => None,
-                (Some((root, _)), "kicad_sch") => Some(load_fixed(root).map_err(OpenError::Schematic)?),
-                (Some((root, _)), _) => load_fixed(root).map_err(|error| load_errors.push(error.to_string())).ok(),
+                (Some(root), "kicad_sch") => Some(load_fixed(&root).map_err(OpenError::Schematic)?),
+                (Some(root), _) => load_fixed(&root).map_err(|error| load_errors.push(error.to_string())).ok(),
             };
             let board = match project.board_file.clone().map(load_board) {
                 Some(Ok(board)) => Some(board),
@@ -337,8 +355,9 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             modified: BTreeSet::new(),
-            load_errors,
             project_modified: false,
+            load_errors,
+            libraries: OnceLock::new(),
         })
     }
 
@@ -350,6 +369,14 @@ impl Engine {
 
     pub fn design(&self) -> &Design {
         &self.design
+    }
+
+    /// The library tables and libraries of this project. They load on first use.
+    pub fn libraries(&self) -> &LibraryManager {
+        self.libraries.get_or_init(|| match &self.project {
+            Some(project) => LibraryManager::for_project(project),
+            None => LibraryManager::for_directory(Some(&self.design.dir)),
+        })
     }
 
     pub fn revision(&self) -> u64 {
@@ -376,18 +403,24 @@ impl Engine {
 
     /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
-        let (mut pickers, rules) = self.run(&tx.calls)?;
+        let (mut pickers, rules, files) = self.run(&tx.calls)?;
+        let refuse = |error: String| {
+            let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
+            BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
+        };
         if let Some((path, text)) = rules {
             let other = std::fs::read_to_string(&path).ok();
             if other.as_deref() != Some(text.as_str()) {
                 if let Err(error) = std::fs::write(&path, &text) {
                     put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-                    let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
-                    let error = CommandError::Refused(format!("Cannot save design rules to '{}': {error}", path.display()));
-                    return Err(BatchError { index: tx.calls.len().saturating_sub(1), command, error });
+                    return Err(refuse(format!("Cannot save design rules to '{}': {error}", path.display())));
                 }
                 pickers.push(Picker::Rules { path, other });
             }
+        }
+        if let Err(error) = crate::design_block::apply(&files) {
+            put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+            return Err(refuse(error.0));
         }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
@@ -406,7 +439,7 @@ impl Engine {
 
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let (pickers, _) = self.run(calls)?;
+        let (pickers, ..) = self.run(calls)?;
         let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
@@ -425,8 +458,15 @@ impl Engine {
         Some(applied)
     }
 
-    /// Writes each document that a change touched since the last save, and returns the files written.
+    /// Writes each document that a change touched since the last save, and returns the files written. A schematic
+    /// whose root file has an old format saves every screen, as `SCH_EDIT_FRAME::SaveProject` does for one, so that
+    /// the load's migration reaches the files.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        if let Some(schematic) = &self.design.schematic
+            && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
+        {
+            self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
+        }
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
             let path = self.design.file(doc).to_path_buf();
@@ -435,14 +475,23 @@ impl Engine {
                 continue;
             }
             write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
+            if let DocId::SymbolLib(index) = doc {
+                let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
+                symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
+            }
             self.modified.remove(&doc);
             written.push(path);
         }
-        if let (true, Some(project)) = (self.project_modified, &self.project) {
+        if self.project_modified
+            && let Some(project) = &mut self.project
+        {
+            if let Some(schematic) = &self.design.schematic {
+                project.file.set("schematic.variants", schematic.variants.descriptions_json());
+            }
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
-            self.project_modified = false;
             written.push(project.path.clone());
         }
+        self.project_modified = false;
         Ok(written)
     }
 
@@ -456,9 +505,9 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    /// Runs the calls in one commit: its pickers, and the custom rules file with the text that the commit set, which
-    /// only `apply` writes.
-    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Option<(PathBuf, String)>), BatchError> {
+    /// Runs the calls in one commit: its pickers, the custom rules file with the text that the commit set, and the
+    /// library file changes that it staged. Only `apply` writes the files.
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Option<(PathBuf, String)>, Vec<crate::design_block::FileOp>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
@@ -476,11 +525,11 @@ impl Engine {
             return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
         let rules_path = commit.rules_path().ok();
-        let (mut pickers, edited, rules) = commit.finish();
+        let (mut pickers, edited, rules, files) = commit.finish();
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
         }
-        Ok((pickers, rules_path.zip(rules)))
+        Ok((pickers, rules_path.zip(rules), files))
     }
 
     fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
@@ -496,7 +545,7 @@ impl Engine {
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
         self.modified.extend(pickers.iter().filter_map(Picker::doc));
-        self.project_modified |= pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }));
+        self.project_modified |= pickers.iter().any(Picker::changes_project);
     }
 
     fn diff(&self, pickers: &[Picker]) -> Diff {

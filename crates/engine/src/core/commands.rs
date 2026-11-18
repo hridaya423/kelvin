@@ -10,11 +10,11 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::{
-    CommandError, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
+    CommandError, design_block, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
     pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
     pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
-    sch_align, sch_annotate, sch_create, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
-    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol,
+    sch_align, sch_annotate, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
+    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol, symbol_edit, variants,
 };
 
 pub struct CommandDef {
@@ -109,6 +109,9 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_symbol::SYMBOL_SET_BODY_STYLE,
     sch_fields::SYMBOL_SET_FIELDS,
     sch_find::SCHEMATIC_REPLACE_ALL,
+    sch_cvpcb::SYMBOL_ASSIGN_FOOTPRINTS,
+    sch_cvpcb::SYMBOL_AUTO_ASSIGN_FOOTPRINTS,
+    sch_cvpcb::SYMBOL_IMPORT_FOOTPRINT_ASSIGNMENTS,
     CommandDef {
         name: "item.set",
         title: "Set property",
@@ -120,6 +123,129 @@ pub static COMMANDS: &[CommandDef] = &[
         ],
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
+    },
+    super::sch_drag::ITEM_DRAG,
+    super::sch_drag::WIRE_BREAK,
+    super::sch_drag::WIRE_SLICE,
+    super::sch_symbol::SYMBOL_PLACE_UNIT,
+    super::sch_annotate::ANNOTATION_INCREMENT,
+    super::sch_point_editor::SHAPE_ADD_CORNER,
+    super::sch_point_editor::SHAPE_REMOVE_CORNER,
+    super::sch_bus::BUS_UNFOLD,
+    super::sch_fields::SYMBOL_ADD_FIELD,
+    super::sch_fields::SYMBOL_RENAME_FIELD,
+    super::sch_fields::SYMBOL_REMOVE_FIELD,
+    super::sch_change_symbols::SYMBOL_UPDATE,
+    CommandDef {
+        name: "variant.add",
+        title: "Add design variant",
+        description: "Adds a design variant to the schematic or the board and makes it the current variant, as KiCad's \
+                      new-variant dialog does. The name is trimmed; it must not be empty, \"< Default >\", or a name that \
+                      exists without regard to case.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The new variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "An optional description."),
+        ],
+        kicad_actions: &["eeschema.EditorControl.addVariant"],
+        run: variants::variant_add,
+    },
+    CommandDef {
+        name: "variant.delete",
+        title: "Remove design variant",
+        description: "Removes a design variant: the list, the description, and the variant data of every symbol and sheet \
+                      instance or every footprint lose it. The current variant becomes the default when it was this one.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+        ],
+        kicad_actions: &["eeschema.EditorControl.removeVariant"],
+        run: variants::variant_delete,
+    },
+    CommandDef {
+        name: "variant.rename",
+        title: "Rename design variant",
+        description: "Renames a design variant in the list, its description, the current variant, and every instance or \
+                      footprint that holds it.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+            ArgDef::new("new_name", ArgKind::Text, "The new name.").required(),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_rename,
+    },
+    CommandDef {
+        name: "variant.copy",
+        title: "Copy design variant",
+        description: "Makes a new design variant with the data of an existing one in every instance or footprint. The new \
+                      variant takes the source's description unless one is given.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The source variant.").required(),
+            ArgDef::new("new_name", ArgKind::Text, "The new variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "An optional description for the new variant."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_copy,
+    },
+    CommandDef {
+        name: "variant.set_description",
+        title: "Edit variant description",
+        description: "Sets the description of a design variant; an empty description removes it. A schematic description \
+                      is saved in the project file.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+            ArgDef::new("description", ArgKind::Text, "The description.").required(),
+        ],
+        kicad_actions: &["eeschema.EditorControl.editVariantDescription"],
+        run: variants::variant_set_description,
+    },
+    CommandDef {
+        name: "variant.set_current",
+        title: "Select design variant",
+        description: "Selects the current design variant of the schematic or the board; an empty name or \"< Default >\" \
+                      selects the default variant. No file stores the current variant.",
+        args: &[
+            ArgDef::new("editor", ArgKind::Text, "The variant list: schematic or board.").required().values(variants::EDITORS),
+            ArgDef::new("name", ArgKind::Text, "The variant name.").required(),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_current,
+    },
+    CommandDef {
+        name: "variant.set_attribute",
+        title: "Set variant attribute",
+        description: "Sets DNP or an exclusion of a symbol or sheet instance, or of a footprint, for one design variant, \
+                      as KiCad's setters do: a variant that the instance lacks is made only when the value differs from \
+                      the item's own. An empty variant sets the item's own attribute. A sheet's board exclusion has no \
+                      variant; a footprint has dnp, exclude_from_bom, and exclude_from_pos_files.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the item's own attribute.").default("\"\""),
+            ArgDef::new("attribute", ArgKind::Text, "The attribute.").required().values(variants::ATTRIBUTES),
+            ArgDef::new("value", ArgKind::Json, "true or false.").required(),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the item's sheet by default."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_attribute,
+    },
+    CommandDef {
+        name: "variant.set_field",
+        title: "Set variant field",
+        description: "Sets the text of one field of a symbol or sheet instance, or of a footprint, for one design variant. \
+                      A symbol or sheet variant holds the text only while it differs from the field's own text. The \
+                      reference has no variant value.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "A symbol, sheet, or footprint.").required(),
+            ArgDef::new("variant", ArgKind::Text, "The variant name; empty for the field's own text of a symbol or sheet.").default("\"\""),
+            ArgDef::new("field", ArgKind::Text, "The field name, such as Value.").required(),
+            ArgDef::new("text", ArgKind::Text, "The new text.").required(),
+            ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the item's sheet by default."),
+        ],
+        kicad_actions: &[],
+        run: variants::variant_set_field,
     },
     pcb_edit::ITEM_ROTATE,
     pcb_edit::ITEM_FLIP,
@@ -189,6 +315,38 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::COMPONENT_CLASSES,
     super::setup::CUSTOM_RULES,
     super::setup::LAYERS,
+    symbol_edit::SYMBOL_LIBRARY_CREATE,
+    symbol_edit::LIB_SYMBOL_CREATE,
+    symbol_edit::LIB_SYMBOL_DELETE,
+    symbol_edit::LIB_SYMBOL_RENAME,
+    symbol_edit::LIB_SYMBOL_DUPLICATE,
+    symbol_edit::LIB_SYMBOL_ADD,
+    symbol_edit::LIB_SYMBOL_FLATTEN,
+    symbol_edit::LIB_SYMBOL_MOVE_ANCHOR,
+    symbol_edit::LIB_PIN_ADD,
+    symbol_edit::LIB_PIN_SET,
+    symbol_edit::LIB_PIN_REPEAT,
+    symbol_edit::LIB_PIN_PUSH,
+    symbol_edit::LIB_SHAPE_ADD,
+    symbol_edit::LIB_TEXT_ADD,
+    symbol_edit::LIB_TEXT_BOX_ADD,
+    symbol_edit::LIB_ITEM_MOVE,
+    symbol_edit::LIB_ITEM_ROTATE,
+    symbol_edit::LIB_ITEM_MIRROR,
+    symbol_edit::LIB_ITEM_SWAP,
+    symbol_edit::LIB_ITEM_DELETE,
+    design_block::CREATE_LIBRARY,
+    design_block::DELETE,
+    design_block::SET_PROPERTIES,
+    design_block::SAVE_SHEET,
+    design_block::UPDATE_FROM_SHEET,
+    design_block::SAVE_BOARD,
+    design_block::UPDATE_FROM_BOARD,
+    design_block::SAVE_SELECTION,
+    design_block::UPDATE_FROM_SELECTION,
+    design_block::SAVE_TO_LINKED,
+    design_block::PLACE,
+    design_block::PLACE_LINKED,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {
@@ -211,6 +369,7 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
         }
+        DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
     }
 }
 

@@ -33,6 +33,7 @@ Brief: `docs/briefs/sync.md`. Branch: `t3/sync-pcb-schematic`. Build directory: 
 7. Multichannel: `board.repeat_layout`, placement rule areas, component classes.
 8. Cross-probing queries `sync.board_item_for`, `sync.schematic_item_for`.
 9. Ported KiCad tests, core-fuzz, the from-empty MCP gate, parity rows.
+10. The zone refill after an update that added footprints: `m_commit.Push( ..., m_newFootprintsCount ? ZONE_FILL_OP : 0 )`. The WIP commit `3851ba8` of 2026-11-17 removed the write-only counter `new_footprints_count` and its getter, which nothing called; the lane kept that removal (2026-11-18). The refill comes back with the counter when the command stages a refill (`zone.fill` of the zones stream).
 
 ## Decisions
 

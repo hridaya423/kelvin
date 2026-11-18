@@ -44,7 +44,6 @@ const ROUTINE_IGNORES: [DrcCode; 6] = [
 #[test]
 fn copper_graphics() {
     let mut drc = qa_board("test_copper_graphics");
-    drc.refill_zones();
     ignore(
         &mut drc,
         &[
@@ -197,3 +196,4 @@ fn custom_rule_severity() {
     let violations = not_excluded(&mut drc);
     assert_eq!(violations.len(), 8, "{:?}", codes(&violations));
 }
+

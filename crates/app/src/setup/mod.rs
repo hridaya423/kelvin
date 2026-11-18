@@ -6,8 +6,10 @@ mod constraints;
 mod fields;
 mod formatting;
 mod import;
+mod layers;
 mod mask_paste;
 mod net_classes;
+mod rules;
 mod severities;
 mod sizes;
 mod teardrops;
@@ -61,6 +63,8 @@ pub enum Body {
     MaskPaste(mask_paste::Draft),
     Formatting(formatting::Draft),
     ComponentClasses(component_classes::Draft),
+    Layers(layers::Draft),
+    Rules(rules::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -138,6 +142,7 @@ type Layout = (&'static str, &'static str, &'static str, &'static str, &'static 
 fn layout(kind: Kind) -> Vec<Layout> {
     match kind {
         Kind::Board => vec![
+            ("Board Stackup", "Board Editor Layers", "board_layers", "Board layers and physical stackup", "board_layers.set"),
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
             ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
@@ -147,6 +152,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Length-tuning Patterns", "tuning_patterns", "Length-tuning pattern defaults", "tuning_patterns.set"),
             ("Design Rules", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Design Rules", "Component Classes", "component_classes", "Component classes", "component_classes.set"),
+            ("Design Rules", "Custom Rules", "custom_rules", "Custom rules", "custom_rules.set"),
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
         ],
         Kind::Schematic => vec![
@@ -169,6 +175,8 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "mask_paste" => Body::MaskPaste(mask_paste::Draft::load(value, units)),
         "board_formatting" => Body::Formatting(formatting::Draft::load(value)),
         "component_classes" => Body::ComponentClasses(component_classes::Draft::load(value)),
+        "board_layers" => Body::Layers(layers::Draft::load(value)),
+        "custom_rules" => Body::Rules(rules::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -186,6 +194,8 @@ impl Body {
             Body::MaskPaste(d) => d.args(units),
             Body::Formatting(d) => Ok(d.args()),
             Body::ComponentClasses(d) => Ok(d.args()),
+            Body::Layers(d) => Ok(d.args()),
+            Body::Rules(d) => Ok(d.args()),
         }
     }
 }
@@ -227,7 +237,13 @@ impl State {
             .into_iter()
             .map(|page| {
                 let value = engine.query("setup", &json!({ "page": page.2 })).expect("the setup query reads every page");
-                Page::new(kind, page, &value, units)
+                let mut page = Page::new(kind, page, &value, units);
+                if let Body::Rules(draft) = &mut page.body
+                    && value["exists"] == true
+                {
+                    draft.compile(engine);
+                }
+                page
             })
             .collect();
         self.ui.palette_open = false;
@@ -416,6 +432,8 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::MaskPaste(draft) => draft.view(s, k, d.units),
         Body::Formatting(draft) => draft.view(s, k),
         Body::ComponentClasses(draft) => draft.view(s, k, fault, layer),
+        Body::Layers(draft) => draft.view(s, k, fault, layer),
+        Body::Rules(draft) => draft.view(s, k),
     };
     col()
         .key(format!("setup-body-{}", d.current))

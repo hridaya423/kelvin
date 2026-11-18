@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/panel_setup_rules.cpp.
 
+use kelvin_engine::core::Engine;
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextArea};
 use serde_json::{Value, json};
@@ -31,6 +32,17 @@ impl Draft {
         json!({ "text": self.edit.text })
     }
 
+    /// `OnCompile`: the messages of the parser for the text in the editor.
+    pub fn compile(&mut self, engine: &Engine) {
+        let Ok(result) = engine.query("custom_rules.check", &json!({ "text": self.edit.text })) else { return };
+        self.messages = result["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| (m["severity"] == "error", m["message"].as_str().unwrap_or_default().to_owned()))
+            .collect();
+    }
+
     pub fn view(&self, s: &State, k: &Kit) -> El {
         let c = &s.theme.c;
         let editor = TextArea::new(&self.edit).label("Custom rules").rows(EDITOR_ROWS).on_edit(|s: &mut State| &mut draft(s).edit).build(k);
@@ -43,17 +55,9 @@ impl Draft {
     }
 }
 
-/// `OnCompile`: the messages of the parser for the text in the editor.
 fn check(s: &mut State) {
-    let text = draft(s).edit.text.clone();
-    let Some(engine) = &s.engine else { return };
-    let Ok(result) = engine.query("custom_rules.check", &json!({ "text": text })) else { return };
-    let messages: Vec<(bool, String)> = result["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|m| (m["severity"] == "error", m["message"].as_str().unwrap_or_default().to_owned()))
-        .collect();
-    let d = draft(s);
-    d.messages = messages;
+    let (Some(engine), Some(d)) = (&s.engine, s.setup.as_mut()) else { return };
+    if let Body::Rules(draft) = &mut d.pages[d.current].body {
+        draft.compile(engine);
+    }
 }

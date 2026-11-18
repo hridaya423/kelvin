@@ -13,6 +13,7 @@ use rune::{Align, El, Side};
 
 use super::super::inspector::color::{self, Host, Picker};
 use super::super::{State, View};
+use super::appearance::Tab;
 use crate::theme::LayerPalette;
 
 pub type Theme = Arc<HashMap<i32, Color4d>>;
@@ -102,19 +103,22 @@ fn default_color(layer: i32) -> Color4d {
     manager().map_or(Color4d::UNSPECIFIED, |mut manager| manager.get_color_settings(USER).values.get_default_color(layer))
 }
 
-/// The key of the swatch that a layer's picker opens beside.
 pub fn swatch_key(layer: i32) -> String {
     format!("swatch{layer}")
 }
 
-/// `DIALOG_COLOR_PICKER` beside the swatch that opened it.
+/// `DIALOG_COLOR_PICKER` beside the panel, level with the row whose swatch opened it.
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Layer(layer) = picker.host else { return None };
     if !s.ui.panels || !s.ui.layers_open || s.ui.view != View::Board {
         return None;
     }
-    Some(color::view(picker, &s.theme.c).anchored_fit(swatch_key(layer), Side::Right, Align::Start, 8.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+    let row = match s.appearance.tab {
+        Tab::Layers => format!("layer{layer}"),
+        Tab::Objects => format!("object{layer}"),
+    };
+    Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
 impl State {

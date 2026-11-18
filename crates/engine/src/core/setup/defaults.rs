@@ -195,7 +195,13 @@ fn defaults_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let int = |arg: &str| args.opt_int(arg).or_else(|| current[arg].as_i64()).unwrap_or(0);
     for (label, prefix, text) in LAYER_CLASSES {
         let field = |suffix: &str| format!("{prefix}_{suffix}");
-        let touched = PARAMS.iter().any(|(arg, _, _)| arg.starts_with(prefix) && args.opt_json(arg).is_some());
+        let touched = PARAMS.iter().any(|&(arg, _, stored)| {
+            arg.starts_with(prefix)
+                && match stored {
+                    Stored::Flag(_) => args.opt_bool(arg).is_some(),
+                    Stored::Scaled(..) | Stored::Choice(..) | Stored::Raw(_) => args.opt_int(arg).is_some(),
+                }
+        });
         if !touched {
             continue;
         }

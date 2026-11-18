@@ -52,6 +52,13 @@ fn chamfer_corner_sets_back_a_quarter_of_the_sides() {
 }
 
 #[test]
+fn chamfer_of_the_last_corner_appends_to_the_outline() {
+    let mut engine = board("corner-chamfer-last", &zone());
+    engine.apply_batch(&[call("board_item.chamfer_corner", json!({ "id": ZONE, "at": [-1_000_000, 11_000_000] }))]).unwrap();
+    assert_eq!(corners(&engine), vec![mm(0, 0), mm(10, 0), mm(10, 10), V2::new(2_500_000, 10_000_000), V2::new(0, 7_500_000)]);
+}
+
+#[test]
 fn add_corner_splits_a_line_into_two() {
     let mut engine = board("corner-line", &line(1, 0.0, 10.0, 0.0));
     engine.apply_batch(&[call("board_item.add_corner", json!({ "id": line_id(1), "at": [4_000_000, 1_000_000] }))]).unwrap();

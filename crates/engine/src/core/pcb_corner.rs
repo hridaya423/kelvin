@@ -186,9 +186,20 @@ impl OutlineMut<'_> {
         Ok(())
     }
 
-    /// `SHAPE_POLY_SET::InsertVertex` at a global index inside the set.
+    /// `SHAPE_POLY_SET::InsertVertex`. Past the last vertex it is `Append`: to the outer contour of the last polygon,
+    /// and nothing when that contour already ends at the vertex.
     fn insert_vertex(&mut self, global: usize, vertex: V2) {
-        let (polygon, contour, index) = self.relative(global).expect("the index of a vertex of the set");
+        let Some((polygon, contour, index)) = self.relative(global) else {
+            let outer = match self {
+                OutlineMut::Zone(chains) => &mut chains[0],
+                OutlineMut::Poly(polygons) => &mut polygons.last_mut().expect("a set with a vertex has a polygon")[0],
+            };
+            if outer.points.last() != Some(&vertex) {
+                outer.points.push(vertex);
+                outer.shapes.push((SHAPE_IS_PT, SHAPE_IS_PT));
+            }
+            return;
+        };
         let chain = self.chain(polygon, contour);
         chain.points.insert(index, vertex);
         chain.shapes.insert(index, (SHAPE_IS_PT, SHAPE_IS_PT));

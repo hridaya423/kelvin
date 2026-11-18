@@ -209,7 +209,8 @@ fn defaults_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         check_layer_class(label, int(&field("line_width")), sizes, EdaUnits::Mm).map_err(CommandError::Refused)?;
     }
     for (arg, _, stored) in PARAMS {
-        if let (Stored::Choice(_, min, max), Some(value)) = (stored, args.opt_int(arg))
+        if let Stored::Choice(_, min, max) = stored
+            && let Some(value) = args.opt_int(arg)
             && (value < i64::from(min) || value > i64::from(max))
         {
             return Err(CommandError::argument(arg, format!("the value is between {min} and {max}")));

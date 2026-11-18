@@ -103,7 +103,7 @@ pub fn read_stackup(board: Option<&Board>) -> Value {
                 "layer": (!dielectric).then(|| item.layer.name()),
                 "name": if dielectric { format!("Dielectric {}", item.dielectric_layer_id) } else { board.layer_name(item.layer) },
                 "copper_index": item.layer.is_copper().then(|| board_copper_index(item.layer)),
-                "dielectric_id": item.dielectric_layer_id,
+                "dielectric_id": dielectric.then_some(item.dielectric_layer_id),
                 "type_name": item.type_name,
                 "enabled": item_enabled(item, enabled, board.copper_layer_count),
                 "sublayers": item.sublayers.iter().map(sublayer_json).collect::<Vec<_>>(),

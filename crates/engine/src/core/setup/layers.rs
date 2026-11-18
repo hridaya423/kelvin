@@ -8,6 +8,7 @@ use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::Pad;
+use crate::pcb::track::{BoardTrack, ViaType};
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
@@ -84,10 +85,19 @@ pub const LAYERS: CommandDef = CommandDef {
 const BAD_CHARS: &str = "*?\\/:\"<>|%";
 
 /// Whether a board item outside footprints is on the layer: `BOARD::HasItemsOnLayer` for the items Kelvin's board holds.
+/// A through via does not count, and another via counts only on its top or bottom layer.
 fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
     let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
+    let track_on = |track: &BoardTrack| match track {
+        BoardTrack::Via(via) if via.via_type == ViaType::Through => false,
+        BoardTrack::Via(via) => {
+            let (top, bottom) = via.layer_pair();
+            top == layer || bottom == layer
+        }
+        _ => track.layer_set(count, front, back).contains(layer),
+    };
     board.drawings.iter().any(|drawing: &Drawing| drawing.layer_set().contains(layer))
-        || board.tracks.iter().any(|track| track.layer_set(count, front, back).contains(layer))
+        || board.tracks.iter().any(track_on)
         || board.zones.iter().any(|zone| zone.layers.contains(layer))
 }
 

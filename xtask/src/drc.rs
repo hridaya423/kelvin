@@ -26,6 +26,12 @@ const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 const POINTER_ORDERED_ITEMS: [&str; 4] =
     ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
 
+/// The open Edge.Cuts shapes. `TestBoardOutlinesGraphicItems` chains them from a `std::set<PCB_SHAPE*>` and names a
+/// crossing chain by its first shape, the one with the lowest heap address; the gap in the message follows that
+/// shape. Three kicad-cli runs on qa/data/pcbnew/issue24078 named each of the three curves of its slot once. The gate
+/// compares such a self-intersecting marker without its gap and by the number of items.
+const OPEN_EDGE_SHAPES: [&str; 3] = ["Segment on Edge.Cuts", "Arc on Edge.Cuts", "Curve on Edge.Cuts"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -58,13 +64,20 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     if HASH_ORDERED_ITEMS.contains(&ty.as_str()) || random_uuid {
         items.sort_by_key(Value::to_string);
     }
-    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) {
+    let mut description = marker["description"].as_str().unwrap_or_default();
+    let chained_crossing = ty == "invalid_outline"
+        && description.contains("(self-intersecting)")
+        && items.iter().any(|item| OPEN_EDGE_SHAPES.contains(&item[0].as_str().unwrap_or_default()));
+    if chained_crossing {
+        description = description.split(" (gap ").next().unwrap_or_default();
+    }
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) || chained_crossing {
         items = vec![Value::from(items.len())];
     }
     let key = serde_json::json!([
         ty,
         marker["severity"],
-        marker["description"],
+        description,
         marker.get("excluded").and_then(Value::as_bool).unwrap_or(false),
         items
     ]);

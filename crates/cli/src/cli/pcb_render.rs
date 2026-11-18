@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the
 // OpenGL renderer of its 3D viewer, so the ray-tracing settings of the job are kept in the settings without effect.
+// The ray tracer always draws the copper with its thickness; the OpenGL renderer does so with
+// `opengl_copper_thickness`, which the job therefore sets.
 
 use std::fs;
 use std::path::Path;
@@ -39,6 +41,7 @@ fn color(intensity: [f64; 3]) -> Color4d {
 /// The render settings of the job, from the defaults of `EDA_3D_VIEWER_SETTINGS`.
 fn render_settings(job: &PcbRender) -> Eda3dViewerSettings {
     let mut cfg = Eda3dViewerSettings::default();
+    cfg.render_opengl_copper_thickness = true;
     if job.appearance_preset.is_empty() {
         cfg.render_show_footprints_not_in_posfile = true;
         cfg.render_show_footprints_dnp = true;

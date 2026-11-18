@@ -279,13 +279,6 @@ impl TrackBall {
         self.lookat_pos_t1 = look_at_pos;
     }
 
-    fn zoom_changed(&mut self) {
-        self.zoom = self.zoom.clamp(self.min_zoom, self.max_zoom);
-        self.camera_pos[2] = self.camera_pos_init[2] * self.zoom;
-        self.update_view_matrix();
-        self.rebuild_projection();
-    }
-
     fn update_view_matrix(&mut self) {
         self.view_matrix = glm::mul(
             &glm::mul(&glm::mul(&glm::translation(self.camera_pos), &self.rotation_matrix), &self.rotation_matrix_aux),

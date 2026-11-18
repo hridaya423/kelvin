@@ -16,6 +16,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BACKGROUND_TOP};
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
+use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::{create_scene, encode_jpeg, encode_png, render_rgba};
 
 use super::common::ERR_ARGS;
@@ -90,6 +91,11 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Invalid image dimensions", Severity::Error);
         return ERR_ARGS;
     }
+    let window = (job.width as u32, job.height as u32);
+    let Some((real_size, offset)) = real_buffer(window) else {
+        reporter.report("Invalid image dimensions", Severity::Error);
+        return ERR_ARGS;
+    };
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     if !job.variant.is_empty() {
         board.current_variant = job.variant.clone();
@@ -146,11 +152,10 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     camera.interpolate(1.0);
     camera.set_t0_and_t1_current_t();
     camera.parameters_changed();
-    let size = (job.width as u32, job.height as u32);
-    let rgba = render_rgba(&adapter, &scene, &camera, size);
+    let rgba = crop(&render_rgba(&adapter, &scene, &camera, window), window, real_size, offset);
     let bytes = match job.format {
-        RenderFormat::Png => encode_png(&rgba, size),
-        RenderFormat::Jpeg => encode_jpeg(&rgba, size, 90),
+        RenderFormat::Png => encode_png(&rgba, real_size),
+        RenderFormat::Jpeg => encode_jpeg(&rgba, real_size, 90),
     };
     if write(&out_path, &bytes) {
         reporter.report("Successfully created 3D render image\n", Severity::Info);
@@ -159,6 +164,14 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Error creating 3D render image\n", Severity::Error);
         ERR_UNKNOWN
     }
+}
+
+/// The ray tracer's picture out of the window: `offset` counts from the bottom left corner and `wxImage::Mirror`
+/// turns the rows.
+fn crop(rgba: &[u8], window: (u32, u32), size: (u32, u32), offset: (u32, u32)) -> Vec<u8> {
+    let top = (window.1 - size.1 - offset.1) as usize;
+    let (left, width, stride) = (offset.0 as usize * 4, size.0 as usize * 4, window.0 as usize * 4);
+    (top..top + size.1 as usize).flat_map(|row| &rgba[row * stride + left..row * stride + left + width]).copied().collect()
 }
 
 /// `DEG2RAD`.

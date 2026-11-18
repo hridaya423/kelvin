@@ -6,6 +6,7 @@ pub mod create_scene;
 pub mod glm;
 pub mod gpu;
 pub mod layer_triangles;
+pub mod raytrace_buffer;
 pub mod render_3d_opengl;
 
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;

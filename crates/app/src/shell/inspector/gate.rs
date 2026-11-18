@@ -146,19 +146,19 @@ fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
     let engine = Engine::open(path).unwrap();
     let schematic = engine.design().schematic.as_ref().unwrap();
     let label = |items: &[SchItem], kind: LabelKind| items.iter().find(|i| matches!(i, SchItem::Label(l) if l.kind == kind)).map(SchItem::uuid);
-    let (screen, global, directive) = schematic
+    let (screen, hierarchical, directive) = schematic
         .screens
         .iter()
         .enumerate()
-        .find_map(|(k, s)| Some((k, label(&s.screen.items, LabelKind::Global)?, label(&s.screen.items, LabelKind::Directive)?)))
+        .find_map(|(k, s)| Some((k, label(&s.screen.items, LabelKind::Hierarchical)?, label(&s.screen.items, LabelKind::Directive)?)))
         .unwrap();
     let sheet = schematic.hierarchy.iter().find(|h| h.screen == screen).unwrap();
     let shows_shape = |ids: &[Kiid]| {
         props::groups(&props::screen_items(&schematic.screens[screen].screen, ids, &sheet.path), None).iter().flat_map(|g| &g.props).any(|p| p.name == "Shape")
     };
-    assert!(shows_shape(&[global]));
+    assert!(shows_shape(&[hierarchical]));
     assert!(shows_shape(&[directive]));
-    assert!(!shows_shape(&[global, directive]));
+    assert!(!shows_shape(&[hierarchical, directive]));
 }
 
 #[test]
@@ -181,4 +181,35 @@ fn footprint_fields_show_as_rows_after_the_reference() {
     assert!(one[1..].iter().all(|p| matches!(p.edit, props::Edit::ReadOnly(Some(_)))));
     let two = fields(&[footprint, other]);
     assert_eq!(two[1].value, super::super::model::PropValue::Mixed);
+}
+
+#[test]
+fn a_mixed_edit_is_one_undo_step() {
+    if !Path::new(VIDEO).exists() {
+        return;
+    }
+    let mut engine = Engine::open(Path::new(VIDEO)).unwrap();
+    let widths = |engine: &Engine, ids: &[Kiid]| -> Vec<i32> {
+        let (_, board) = engine.design().board.as_ref().unwrap();
+        ids.iter().map(|id| board.tracks.iter().find_map(|t| if let BoardTrack::Track(t) = t { (t.uuid == *id).then_some(t.width) } else { None }).unwrap()).collect()
+    };
+    let ids: Vec<Kiid> = {
+        let (_, board) = engine.design().board.as_ref().unwrap();
+        let tracks: Vec<(Kiid, i32)> = board.tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some((t.uuid, t.width)) } else { None }).collect();
+        let first = tracks[0];
+        let other = tracks.iter().find(|t| t.1 != first.1 && t.1 != 250_000 && first.1 != 250_000).unwrap();
+        vec![first.0, other.0]
+    };
+    let before = widths(&engine, &ids);
+    let doc = Doc { schematic: false, units: EdaUnits::Mm };
+    let tx = {
+        let (_, board) = engine.design().board.as_ref().unwrap();
+        let picked = props::board_items(board, &ids.iter().copied().collect::<HashSet<_>>());
+        edit::prepare(&picked, &ids, "Width", doc, |prop| value::parse(prop, "0.25", doc)).unwrap().unwrap()
+    };
+    engine.apply(tx).unwrap();
+    assert_eq!(widths(&engine, &ids), vec![250_000, 250_000]);
+    engine.undo().unwrap();
+    assert_eq!(widths(&engine, &ids), before);
+    assert!(!engine.can_undo());
 }

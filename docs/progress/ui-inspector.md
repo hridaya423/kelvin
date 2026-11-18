@@ -48,12 +48,12 @@ Slice 1 is done. The pad and its idle and edit snapshots wait for the engine (se
 | Available rows (`IsAvailableFor`, `AvailableWhen`) | done in slice 1: `properties::get` answers `NotAvailable` |
 | Read-only rows (`IsWriteableFor`, read-only for the whole selection when one item refuses) | done in slice 1 |
 | Order: groups of the first type, then the new groups of the other types; rows by display order | done in slice 1 |
-| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a global and a directive label share "Shape" with other lists) |
+| A row whose choices differ between the selected types is hidden (`extractValueAndWritability`) | done (lane `shell`): `props::choices`, test `a_row_whose_choices_differ_between_the_selected_types_is_hidden` (a hierarchical and a directive label share "Shape" with other lists) |
 | Field rows: footprint, symbol and sheet fields in "Fields" | done read-only (lane `shell`, `props::field_rows`): one row per field name that the class has no property for, a footprint's "Value" first, then name order; a field that one item lacks makes the row mixed. Test `footprint_fields_show_as_rows_after_the_reference`. Editing waits for the engine (see "For properties-2 and engine-core") |
 | Via stack rows (tenting, covering, plugging, capping, filling, backdrill, post-machining) | shown from the registrations; see `strip-last-row.png` |
 | Pad and pad stack rows | blocked: the engine cannot address a pad |
 | Keyboard travel: Tab, Shift+Tab, Enter, Escape restores | done in slice 1; `strip-tab-travel.png`, `strip-refused.png` |
-| One undo step per edit, one for a mixed edit | done for one item (`strip-edit-width.png`); a test for the mixed edit to do |
+| One undo step per edit, one for a mixed edit | done: one item (`strip-edit-width.png`); two tracks of different widths, test `a_mixed_edit_is_one_undo_step` (lane `shell`) |
 
 ## Decisions
 

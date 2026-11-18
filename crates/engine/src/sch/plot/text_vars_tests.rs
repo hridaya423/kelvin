@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/eeschema/test_issue24044_expression_net_names.cpp (Issue24044ExpressionNetNames),
-// test_issue25508_intersheet_refs_recursion.cpp and test_issue24360_root_sheetname.cpp, and cases for the net tokens of
-// SCH_LABEL_BASE::ResolveTextVar (eeschema/sch_label.cpp), which no corpus label uses.
+// test_issue25508_intersheet_refs_recursion.cpp, test_issue24360_root_sheetname.cpp and
+// test_variant_field_text_vars.cpp, and cases for the net tokens of SCH_LABEL_BASE::ResolveTextVar
+// (eeschema/sch_label.cpp), which no corpus label uses.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -155,4 +156,65 @@ fn label_net_tokens_resolve_from_the_label_connection() {
             ("GND".to_string(), "GND|GND|Default|Input||".to_string()),
         ]
     );
+}
+
+fn resistor(reference: &str, value: &str, uuid: &str, variant: &str) -> String {
+    format!(
+        "(symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) \
+         (dnp no) (uuid \"{uuid}\") (property \"Reference\" \"{reference}\" (at 50.8 50.8 0) {FONT}) \
+         (property \"Value\" \"{value}\" (at 50.8 53.34 0) {FONT}) (property \"Description\" \"\" (at 50.8 55.88 0) {FONT}) \
+         (property \"MPN\" \"ABC123\" (at 50.8 58.42 0) {FONT}) (instances (project \"t\" \
+         (path \"/eeeeeeee-0000-4000-8000-0000000000ff\" (reference \"{reference}\") (unit 1) {variant}))))"
+    )
+}
+
+/// The Value and Description of each symbol as the plot of `variant` shows them.
+fn variant_field_texts(variant: &str) -> Vec<(String, String, String)> {
+    let dir = std::env::temp_dir().join(format!("kelvin-variant-text-vars-{}-{}", variant.len(), std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    let overrides = "(variant (name \"TextVars\") (field (name \"Value\") (value \"${MPN}-ALT\")) \
+                     (field (name \"Description\") (value \"${MPN}-DESC\")))";
+    let symbols = [
+        resistor("R1", "R", "eeeeeeee-0000-4000-8000-000000000001", overrides),
+        resistor("R2", "${MPN}-OWN", "eeeeeeee-0000-4000-8000-000000000002", ""),
+    ];
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n",
+            symbols.join(" ")
+        ),
+    )
+    .unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    job.plot.variant = variant.to_string();
+    let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
+    let ctx = session.context(0);
+    let mut found: Vec<(String, String, String)> = ctx
+        .screen()
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => {
+                let shown = |name: &str| {
+                    let field = symbol.fields.iter().find(|field| field.display_name() == name).expect("the symbol has the field");
+                    ctx.field_shown_text(field, FieldOwner::Symbol(symbol), false, 0)
+                };
+                Some((ctx.symbol_ref(symbol, false), shown("Value"), shown("Description")))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn variant_overrides_resolve_text_vars_and_the_own_text_still_resolves() {
+    let row = |reference: &str, value: &str, description: &str| (reference.to_string(), value.to_string(), description.to_string());
+    assert_eq!(variant_field_texts("TextVars"), [row("R1", "ABC123-ALT", "ABC123-DESC"), row("R2", "ABC123-OWN", "")]);
+    assert_eq!(variant_field_texts(""), [row("R1", "R", ""), row("R2", "ABC123-OWN", "")]);
 }

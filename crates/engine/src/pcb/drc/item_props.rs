@@ -84,6 +84,15 @@ pub fn has_drilled_hole(board: &Board, item: ItemId) -> bool {
     }
 }
 
+/// `BOARD_ITEM::HasHole`: a pad with a drill in both directions, or a via.
+pub fn has_hole(board: &Board, item: ItemId) -> bool {
+    match item.view(board) {
+        ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
+        ItemRef::Via(_) => true,
+        _ => false,
+    }
+}
+
 /// `ZONE::IsTeardropArea`.
 pub fn is_teardrop_area(board: &Board, item: ItemId) -> bool {
     zone_of(board, item).is_some_and(|zone| zone.teardrop_type != TeardropType::None)

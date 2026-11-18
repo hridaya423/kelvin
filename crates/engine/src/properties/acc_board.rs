@@ -2,7 +2,7 @@
 
 use crate::geom::V2;
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, Footprint};
-use crate::pcb::layer::{F_CU, Lset, PcbLayerId};
+use crate::pcb::layer::{F_CU, Lset, PcbLayerId, UNDEFINED_LAYER};
 use crate::pcb::padstack::Teardrop;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::track::Via;
@@ -121,7 +121,8 @@ pub fn layer(item: &ItemRef) -> Option<PcbLayerId> {
         ItemRef::PcbTable(t) => t.layer,
         ItemRef::Track(t) => t.layer,
         ItemRef::Via(v) => v.padstack.drill.start,
-        ItemRef::Zone(z) => z.first_layer(),
+        ItemRef::Zone(z) if z.layers.count() == 1 => z.first_layer(),
+        ItemRef::Zone(_) => UNDEFINED_LAYER,
         ItemRef::Dimension(d) => d.text.layer,
         ItemRef::ReferenceImage(i) => i.layer,
         ItemRef::Barcode(b) => b.layer,

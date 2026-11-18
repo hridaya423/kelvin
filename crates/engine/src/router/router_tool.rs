@@ -6,8 +6,6 @@
 
 use std::path::Path;
 
-use self_cell::self_cell;
-
 use crate::geom::direction45::CornerMode;
 use crate::geom::seg::Seg;
 use crate::geom::vector2d::V2D;
@@ -19,34 +17,13 @@ use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::project_file::ProjectFile;
 
 use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T};
-use super::pns_kicad_iface::{net_code, BoardChange, BoardRules, KicadIface, KicadIfaceError, SizeChoice, ToolItem};
+use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_router::{Router, RouterIface};
 use super::pns_routing_settings::PnsMode;
 use super::pns_segment::Segment;
-use super::pns_tool_base::{pick_single_item, snap_to_item};
+use super::pns_tool_base::{pick_single_item, snap_to_item, ToolBase};
 use super::pns_via::ViaType;
-
-struct SessionBoard {
-    board: Board,
-    rules: BoardRules,
-}
-
-self_cell!(
-    struct IfaceCell {
-        owner: SessionBoard,
-        #[covariant]
-        dependent: KicadIface,
-    }
-);
-
-self_cell!(
-    struct RouterCell {
-        owner: IfaceCell,
-        #[not_covariant]
-        dependent: Router,
-    }
-);
 
 /// Why a route did not reach its end, or why a router event was refused: the router's reason, the point where the
 /// trace stops, and the board item that blocks it when one does.
@@ -102,7 +79,7 @@ struct ToolState {
 /// of the board taken when the tool was made. KiCad syncs the world again after each change of the board
 /// (`TA_MODEL_CHANGE`, `TA_UNDO_REDO_POST`); the owner of a tool makes a new one instead.
 pub struct RouterTool {
-    cell: RouterCell,
+    base: ToolBase,
     state: ToolState,
 }
 
@@ -116,13 +93,13 @@ impl RouterTool {
         use_connected_track_width: bool,
         size_choice: Option<SizeChoice>,
     ) -> Result<RouterTool, KicadIfaceError> {
-        let owner = SessionBoard { board: board.clone(), rules: BoardRules::new(board, project, rules_path) };
-        let iface = IfaceCell::try_new(owner, |owner| KicadIface::new(&owner.board, &owner.rules, project, use_connected_track_width))?;
-        if let Some(choice) = size_choice {
-            *iface.borrow_dependent().size_choice() = choice;
-        }
-        let mut cell = RouterCell::new(iface, |iface| Router::new(iface.borrow_dependent()));
-        cell.with_dependent_mut(|_, router| router.sync_world());
+        let base = ToolBase::new(board, project, rules_path, |board, rules| {
+            let iface = KicadIface::new(board, rules, project, use_connected_track_width)?;
+            if let Some(choice) = size_choice {
+                *iface.size_choice() = choice;
+            }
+            Ok(iface)
+        })?;
         let state = ToolState {
             start_item: None,
             start_snap: V2::default(),
@@ -135,16 +112,16 @@ impl RouterTool {
             route_layer_top: F_CU,
             route_layer_bottom: B_CU,
         };
-        Ok(RouterTool { cell, state })
+        Ok(RouterTool { base, state })
     }
 
     fn with<R>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>, &mut ToolState) -> R) -> R {
         let state = &mut self.state;
-        self.cell.with_dependent_mut(|cell, router| f(cell.borrow_dependent(), router, state))
+        self.base.with(|iface, router| f(iface, router, state))
     }
 
     fn iface(&self) -> &KicadIface<'_> {
-        self.cell.borrow_owner().borrow_dependent()
+        self.base.iface()
     }
 
     /// `ROUTER::SetMode` for single tracks with the routing mode (`ChangeRouterMode`).

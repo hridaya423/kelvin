@@ -1,12 +1,70 @@
-// Port of KiCad 10.0.8 pcbnew/router/pns_tool_base.cpp (TOOL_BASE::pickSingleItem and snapToItem), for a caller
-// without a view: every layer is visible, the contrast is normal, and the grid does not align a point.
+// Port of KiCad 10.0.8 pcbnew/router/pns_tool_base.cpp (TOOL_BASE::Reset, pickSingleItem and snapToItem), for a
+// caller without a view: every layer is visible, the contrast is normal, and the grid does not align a point.
+
+use std::path::Path;
+
+use self_cell::self_cell;
 
 use crate::geom::seg::Seg;
 use crate::geom::V2;
+use crate::pcb::board::Board;
+use crate::project::project_file::ProjectFile;
 
 use super::pns_item::{ItemId, NetHandle, ARC_T, SEGMENT_T, SOLID_T, VIA_T};
+use super::pns_kicad_iface::{BoardRules, KicadIface, KicadIfaceError};
 use super::pns_router::Router;
 use super::pns_routing_settings::PnsMode;
+
+struct SessionBoard {
+    board: Board,
+    rules: BoardRules,
+}
+
+self_cell!(
+    struct IfaceCell {
+        owner: SessionBoard,
+        #[covariant]
+        dependent: KicadIface,
+    }
+);
+
+self_cell!(
+    struct RouterCell {
+        owner: IfaceCell,
+        #[not_covariant]
+        dependent: Router,
+    }
+);
+
+/// `TOOL_BASE`'s `m_iface` and `m_router`, over a copy of the board taken when the tool was made.
+pub struct ToolBase {
+    cell: RouterCell,
+}
+
+impl ToolBase {
+    /// `TOOL_BASE::Reset`: the interface that `make_iface` makes over a copy of `board` and its rules, and a router
+    /// over it with a synced world.
+    pub fn new(
+        board: &Board,
+        project: Option<&ProjectFile>,
+        rules_path: Option<&Path>,
+        make_iface: impl for<'b> FnOnce(&'b Board, &'b BoardRules) -> Result<KicadIface<'b>, KicadIfaceError>,
+    ) -> Result<ToolBase, KicadIfaceError> {
+        let owner = SessionBoard { board: board.clone(), rules: BoardRules::new(board, project, rules_path) };
+        let iface = IfaceCell::try_new(owner, |owner| make_iface(&owner.board, &owner.rules))?;
+        let mut cell = RouterCell::new(iface, |iface| Router::new(iface.borrow_dependent()));
+        cell.with_dependent_mut(|_, router| router.sync_world());
+        Ok(ToolBase { cell })
+    }
+
+    pub fn with<R>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>) -> R) -> R {
+        self.cell.with_dependent_mut(|cell, router| f(cell.borrow_dependent(), router))
+    }
+
+    pub fn iface(&self) -> &KicadIface<'_> {
+        self.cell.borrow_owner().borrow_dependent()
+    }
+}
 
 /// `TOOL_BASE::pickSingleItem` at `at`. `top_layer` is the router layer of the view's top layer.
 pub fn pick_single_item(

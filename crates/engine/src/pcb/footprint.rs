@@ -873,7 +873,7 @@ impl Out<'_> {
         let frame = fp.frame();
         for field in &fp.fields {
             self.print(&format!("(property {} {}", quote(&field.name()), quote(&field.text.base.text)));
-            self.format_text(&field.text, Some(&frame), true);
+            self.format_text(&field.text, Some(&frame), Some(fp), true);
             self.print(")");
         }
         if !fp.component_classes.is_empty() {
@@ -983,7 +983,7 @@ impl Out<'_> {
         for drawing in drawings {
             match drawing {
                 Drawing::Shape(shape) => self.format_shape(shape, Some(&frame)),
-                Drawing::Text(text) => self.format_text(text, Some(&frame), false),
+                Drawing::Text(text) => self.format_text(text, Some(&frame), Some(fp), false),
                 Drawing::Dimension(dimension) => self.format_dimension(dimension),
                 Drawing::Target(target) => self.format_target(target),
                 Drawing::TextBox(textbox) => self.format_text_box(textbox, Some(&frame)),

@@ -52,6 +52,7 @@ pub mod parser;
 pub mod plot;
 pub mod point;
 pub mod polyline;
+pub mod render_cache;
 pub mod roundrect;
 pub mod setup;
 pub mod shape;
@@ -138,6 +139,7 @@ pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
     out.legacy = Some(&board.legacy);
+    out.board = Some(board);
     out.format_board(board);
     out.w.finish(FormatMode::Normal)
 }

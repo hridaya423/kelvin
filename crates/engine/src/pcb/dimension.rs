@@ -725,7 +725,7 @@ impl Out<'_> {
         }
         self.print(")");
         if !is_center {
-            self.format_text(&dim.text, None, false);
+            self.format_text(&dim.text, None, None, false);
         }
         self.print(")");
     }

@@ -1,6 +1,7 @@
 pub mod attributes;
 pub mod bezier;
 pub mod fontconfig;
+mod ft_outline;
 pub mod geometry;
 pub mod glyph;
 pub mod layout;

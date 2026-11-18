@@ -35,6 +35,7 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod font;
 mod pcb_edit;
 mod pns;
 mod model3d;
@@ -91,6 +92,7 @@ fn main() -> ExitCode {
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
+        ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),

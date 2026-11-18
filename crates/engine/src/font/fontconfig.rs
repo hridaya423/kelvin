@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: family, then style string, slant and weight, with the sans-serif preference list of fontconfig's 60-latin.conf as the fallback.
+// Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: the family list that the alias rules of KiCad's fontconfig configuration (etc/fonts/conf.d, in fontconfig_aliases.txt) give, then style string, slant and weight within the first family that exists.
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -18,36 +18,33 @@ pub struct FoundFont {
     pub result: FindResult,
 }
 
-const SANS_SERIF: [&str; 12] = [
-    "Noto Sans",
-    "DejaVu Sans",
-    "Verdana",
-    "Arial",
-    "Albany AMT",
-    "Luxi Sans",
-    "Nimbus Sans L",
-    "Nimbus Sans",
-    "Helvetica",
-    "Lucida Sans Unicode",
-    "BPG Glaho International",
-    "Tahoma",
-];
+const ALIASES: &str = include_str!("fontconfig_aliases.txt");
 
-const SERIF: [&str; 8] = ["Noto Serif", "DejaVu Serif", "Times New Roman", "Thorndale AMT", "Luxi Serif", "Nimbus Roman No9 L", "Nimbus Roman", "Times"];
+const GENERIC_FAMILIES: [&str; 3] = ["sans-serif", "serif", "monospace"];
 
-const MONOSPACE: [&str; 11] = [
-    "Noto Sans Mono",
-    "DejaVu Sans Mono",
-    "Inconsolata",
-    "Andale Mono",
-    "Courier New",
-    "Cumberland AMT",
-    "Luxi Mono",
-    "Nimbus Mono L",
-    "Nimbus Mono",
-    "Nimbus Mono PS",
-    "Courier",
-];
+fn family_list(name: &str) -> Vec<String> {
+    let mut families = vec![name.to_string()];
+    for rule in ALIASES.lines() {
+        let mut fields = rule.split('\t');
+        let kind = fields.next().unwrap_or_default();
+        if kind == "append-sans-serif" {
+            if !families.iter().any(|family| GENERIC_FAMILIES.contains(&family.as_str())) {
+                families.push("sans-serif".to_string());
+            }
+            continue;
+        }
+        let (Some(family), Some(targets)) = (fields.next(), fields.next()) else { continue };
+        let wanted = normalised(family);
+        let Some(at) = families.iter().position(|candidate| normalised(candidate) == wanted) else { continue };
+        let targets = targets.split('|').map(str::to_string);
+        match kind {
+            "prefer" => drop(families.splice(at..at, targets)),
+            "accept" => drop(families.splice(at + 1..at + 1, targets)),
+            _ => families.extend(targets),
+        }
+    }
+    families
+}
 
 fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>)> {
     static DATABASE: OnceLock<Mutex<(fontdb::Database, Vec<PathBuf>)>> = OnceLock::new();
@@ -102,11 +99,9 @@ fn style_names(database: &fontdb::Database, id: fontdb::ID) -> Vec<String> {
             let Ok(face) = rustybuzz::ttf_parser::Face::parse(data, index) else {
                 return Vec::new();
             };
-            face.names()
-                .into_iter()
-                .filter(|name| (name.name_id == 2 || name.name_id == 17) && name.is_unicode())
-                .filter_map(|name| name.to_string())
-                .collect()
+            let mut names: Vec<_> = face.names().into_iter().filter(|name| (name.name_id == 2 || name.name_id == 17) && name.is_unicode()).collect();
+            names.sort_by_key(|name| name.language_id != 0x0409);
+            names.into_iter().filter_map(|name| name.to_string()).collect()
         })
         .unwrap_or_default()
 }
@@ -148,14 +143,7 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
     let database = database(embedded_files);
     let database = &database.0;
-    let generic: &[&str] = match lower_name.as_str() {
-        "sans-serif" | "sans serif" | "sans" => &SANS_SERIF,
-        "serif" => &SERIF,
-        "monospace" | "mono" => &MONOSPACE,
-        _ => &[],
-    };
-    let id = best_in_family(database, font_name, bold, italic)
-        .or_else(|| generic.iter().chain(SANS_SERIF.iter()).find_map(|family| best_in_family(database, family, bold, italic)))?;
+    let id = family_list(font_name).iter().find_map(|family| best_in_family(database, family, bold, italic))?;
     let face = database.face(id)?;
     let file = match &face.source {
         fontdb::Source::File(path) => path.clone(),

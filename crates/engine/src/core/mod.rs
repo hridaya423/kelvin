@@ -79,6 +79,8 @@ mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]
+mod sch_clipboard_tests;
+#[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]
 mod tests;

@@ -16,6 +16,7 @@ pub mod peg;
 pub mod r_pot;
 pub mod raw_spice;
 pub mod serializer;
+pub mod simulator;
 pub mod source;
 pub mod spice;
 pub mod spice_grammar;

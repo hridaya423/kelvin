@@ -38,6 +38,7 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod sim;
 mod rule_editor;
 mod text_vars;
 mod zones;
@@ -91,6 +92,7 @@ fn main() -> ExitCode {
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),

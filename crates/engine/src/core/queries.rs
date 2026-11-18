@@ -6,6 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
+use crate::sim::simulator::queries as sim;
 use super::{CommandError, Engine, item_properties, library, listing, pcb_item, sch_annotate, sch_cvpcb, sch_fields, sch_find, sch_grid, sch_item, variants};
 
 pub struct QueryDef {
@@ -142,6 +143,41 @@ pub static QUERIES: &[QueryDef] = &[
         description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
         args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
         run: item_properties_query,
+    },
+    QueryDef {
+        name: "sim.run",
+        title: "Run simulation",
+        description: "Exports the schematic as KiCad's simulator does, runs ngspice, and returns the analysis, the current \
+                      plot with its vectors, the signals that sim.trace takes, the operating points of an .op analysis, \
+                      the integrated noise of a .noise analysis, the netlist, and the ngspice log.",
+        args: &sim::SIM_ARGS,
+        run: sim::sim_run,
+    },
+    QueryDef {
+        name: "sim.signals",
+        title: "List simulation signals",
+        description: "Runs the simulation and lists its signals as KiCad's simulator offers them: voltages first, an AC \
+                      signal as gain and phase.",
+        args: &sim::SIM_ARGS,
+        run: sim::sim_signals,
+    },
+    QueryDef {
+        name: "sim.trace",
+        title: "Simulation trace",
+        description: "Runs the simulation and returns one signal as x and y values: time, frequency, or the sweep on x; \
+                      volts, amperes, watts, or radians on y. A two-source DC sweep gives the number of sweeps.",
+        args: &sim::TRACE_ARGS,
+        run: sim::sim_trace,
+    },
+    QueryDef {
+        name: "sim.workbook",
+        title: "Simulation workbook",
+        description: "Returns the simulator's workbook: each analysis tab with its command, netlist options, traces and \
+                      measurements, the user-defined signals, and the workbook text as KiCad saves it. With run, each \
+                      tab runs in ngspice and returns its trace data, measurement values, cursor values and log; the \
+                      saved text then holds what the run changed (deleted traces, measurement units).",
+        args: &sim::WORKBOOK_ARGS,
+        run: sim::sim_workbook,
     },
     QueryDef {
         name: "nets",

@@ -5,6 +5,7 @@ target-dir = "D:/kelvin/target"
 KELVIN_REF = "D:/kelvin/ref"
 KELVIN_ORACLE = "D:/kelvin/oracle"
 KICAD_CLI = "D:/KiCad/bin/kicad-cli.exe"
+KELVIN_NGSPICE = "D:/kelvin/tools/ngspice/bin/ngspice_con.exe"
 
 [alias]
 xtask = "run -q -p xtask --"

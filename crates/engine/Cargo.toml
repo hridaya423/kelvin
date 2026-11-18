@@ -11,6 +11,5 @@ rustybuzz.workspace = true
 fontdb.workspace = true
 skrifa.workspace = true
 miniz_oxide = "0.8"
-skrifa = "0.44"
 regex.workspace = true
 flate2 = "1"

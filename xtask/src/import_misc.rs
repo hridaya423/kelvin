@@ -152,11 +152,13 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         }
         let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;
         let expected = fs::read_to_string(oracle.join("erc.json")).map(|text| violations(&text));
-        let written = kelvin_engine::sch::erc::json_report_file(&file, severities, Units::Mm).map(|text| violations(&text));
+        let report = kelvin_engine::sch::erc::json_report_file(&file, severities, Units::Mm);
+        let written = report.as_ref().map(|text| violations(text));
         match (expected, written) {
             (Ok(expected), Ok(written)) if expected == written => *tally.entry("erc equal".into()).or_default() += 1,
             (Ok(expected), Ok(written)) => {
                 *tally.entry("erc different".into()).or_default() += 1;
+                fs::write(oracle.join("erc.json.ours"), report.as_deref().unwrap_or_default()).expect("write Kelvin's ERC report");
                 let only = |a: &[Violation], b: &[Violation]| a.iter().filter(|v| !b.contains(v)).count();
                 let first = expected.iter().find(|v| !written.contains(v)).or(written.iter().find(|v| !expected.contains(v)));
                 reports.push(format!(

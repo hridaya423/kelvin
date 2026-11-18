@@ -45,7 +45,7 @@ pub(super) fn load_symbol(r: &mut SchReader) -> R<Symbol> {
     let mut symbol = Symbol::new();
     while let Some(line) = r.reader.read_line() {
         if let Some(rest) = str_compare("L", line) {
-            let text = String::from_utf8_lossy(rest).into_owned();
+            let text = String::from_utf8(rest.to_vec()).unwrap_or_default();
             let tokens: Vec<&str> = text.split([' ', '\t', '\r', '\n']).filter(|t| !t.is_empty()).collect();
             if tokens.len() < 2 {
                 return Err(r.reader.error_at("invalid symbol library definition", 2));

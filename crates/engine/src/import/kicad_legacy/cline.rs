@@ -212,13 +212,7 @@ impl CLine {
     }
 }
 
-/// `From_UTF8`: invalid UTF-8 falls back to an 8-bit reading, as `wxString::From8BitData` does.
-pub fn from_utf8(bytes: &[u8]) -> String {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_string(),
-        Err(_) => bytes.iter().map(|&b| b as char).collect(),
-    }
-}
+pub use crate::sch::legacy_lib::helpers::from_utf8;
 
 /// `StrPurge`: the C string without leading and trailing white space.
 pub fn str_purge(text: &[u8]) -> &[u8] {

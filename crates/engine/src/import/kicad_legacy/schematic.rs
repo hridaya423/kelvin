@@ -12,7 +12,7 @@ use crate::sch::format::{ki_round, mils_to_iu};
 use crate::sch::items::{Bitmap, BusAlias, BusEntry, Junction, Line, LineLayer, NoConnect, png_ppi};
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style};
 use crate::sch::legacy_lib::helpers::{
-    LegacyLibError, LineReader, R, first, is_eol, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string,
+    LegacyLibError, LineReader, R, first, from_utf8, is_eol, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string,
     skip_space, str_compare,
 };
 use crate::sch::screen::{PageInfo, PageType, SchItem, Screen, TitleBlock};
@@ -570,7 +570,7 @@ impl<'a> SchReader<'a> {
         let value = self.reader.read_line().unwrap_or(&[]);
         let value = &value[value.iter().take_while(|&&c| c == b'\r' || c == b'\n').count()..];
         let value = &value[..value.iter().position(|&c| c == b'\r' || c == b'\n').unwrap_or(value.len())];
-        let value = String::from_utf8_lossy(value).replace("\\n", "\n");
+        let value = from_utf8(value).replace("\\n", "\n");
         text.text = convert_to_new_overbar_notation(&value);
         Ok(item)
     }

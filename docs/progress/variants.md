@@ -76,7 +76,9 @@ Found with a search for `variant` over `eeschema`, `pcbnew`, `common`, `kicad/cl
 
 `cargo xtask variants`: for each corpus project with variants, each variant name of the design, the default variant, and an unknown name, the same command line goes to `kicad-cli` and to `kelvin_cli::cli::execute` on one private copy under `D:/kelvin/oracle/variants/work`. The exit codes and the output files are compared: text with the date and tool lines masked, SVG as `plot-compare` compares. Commands: `sch export netlist` in 6 formats, `sch export svg`, `sch export bom`, two variants with and without `${VARIANT}` in the output path, `pcb export pos` (ascii, and csv with `--exclude-dnp`), `pcb export svg` of the fab and silk layers. BOM and board SVG wait for cli-jobs and board-plot and are counted apart. Part two: three demo projects (`complex_hierarchy`, `pic_programmer`, `ecc83-pp`) get two schematic variants and one board variant through Kelvin's commands, are saved, and run the same cases (`D:/kelvin/oracle/variants/scripted`; the calls are in `.scripted` beside each project).
 
-Numbers: not run yet.
+Tests on the merged head (dev-next at 122ecb6 merged, 77cdf6a and two fixes after it): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,033 passed, 0 failed.
+
+Gate numbers: running.
 
 ## Decisions
 

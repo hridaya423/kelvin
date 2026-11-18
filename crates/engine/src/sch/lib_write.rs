@@ -10,6 +10,7 @@ use super::embedded::{clear_embedded_fonts, write_embedded};
 use super::field::{Field, FieldId};
 use super::format::{format_angle, format_g, mils_to_iu};
 use super::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType, PowerKind, SymbolLib};
+use super::shape::Shape;
 use super::text::{Text, TextBox};
 use super::write::{format_bool, iu, write_effects, write_fill, write_shape, write_stroke, xy};
 use super::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
@@ -209,7 +210,7 @@ fn save_field(w: &mut Writer, field: &Field) {
 
 fn save_symbol_draw_item(w: &mut Writer, item: &LibItem) {
     match item {
-        LibItem::Shape(shape) => write_shape(w, shape, true),
+        LibItem::Shape(shape) => write_shape(w, &Shape { uuid: crate::kiid::Kiid::NIL, ..shape.clone() }, true),
         LibItem::Pin(pin) => save_pin(w, pin),
         LibItem::Text(text) => save_text(w, text),
         LibItem::TextBox(text_box) => save_text_box(w, text_box),

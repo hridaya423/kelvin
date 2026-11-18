@@ -11,3 +11,64 @@ fn increment_string_steps_the_last_number_and_keeps_its_width() {
     assert_eq!(increment_string("", 1).as_deref(), Some(""));
     assert_eq!(increment_string("R0", -1), None);
 }
+
+const SYMBOL: &str = "dddddddd-1111-4000-8000-000000000001";
+const PIN_1: &str = "dddddddd-1111-4000-8000-000000000002";
+
+fn symbol_engine(name: &str) -> super::super::Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-repeat-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    let font = "(effects (font (size 1.27 1.27)))";
+    let lib = format!(
+        "(symbol \"Device:R\" (pin_names (offset 0)) (exclude_from_sim no) (in_bom yes) (on_board yes) \
+         (property \"Reference\" \"R\" (at 2.032 0 90) {font}) (property \"Value\" \"R\" (at 0 0 90) {font}) \
+         (symbol \"R_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {font}) (number \"1\" {font})) \
+         (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" {font}) (number \"2\" {font}))))"
+    );
+    let symbol = format!(
+        "(symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (uuid \"{SYMBOL}\") (property \"Reference\" \"R1\" (at 53.34 50.8 90) {font}) \
+         (property \"Value\" \"10k\" (at 50.8 50.8 90) {font}) (pin \"1\" (uuid \"{PIN_1}\")) \
+         (pin \"2\" (uuid \"dddddddd-1111-4000-8000-000000000003\")) \
+         (instances (project \"t\" (path \"/dddddddd-1111-4000-8000-0000000000ff\" (reference \"R1\") (unit 1)))))"
+    );
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"dddddddd-1111-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {lib}) {symbol} (embedded_fonts no))\n"
+        ),
+    )
+    .unwrap();
+    super::super::Engine::open(&file).unwrap()
+}
+
+/// The reference, the position in 50 mil steps, and whether the first pin keeps the source's identifier, per symbol.
+fn repeated(annotate: bool) -> Vec<(String, (i32, i32), bool)> {
+    let mut engine = symbol_engine(if annotate { "annotated" } else { "kept" });
+    let call = super::super::Call { command: "item.repeat".to_string(), args: serde_json::json!({ "ids": [SYMBOL], "annotate": annotate }) };
+    engine.apply_batch(&[call]).unwrap();
+    let design = engine.design();
+    let mut found: Vec<(String, (i32, i32), bool)> = design
+        .screen(design.documents()[0])
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            crate::sch::screen::SchItem::Symbol(symbol) => Some((
+                symbol.instances[0].reference.clone(),
+                (symbol.position.x / 12_700, symbol.position.y / 12_700),
+                symbol.pins[0].uuid.to_string() == PIN_1,
+            )),
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn a_repeated_symbol_gets_new_pin_identifiers_and_the_next_reference() {
+    assert_eq!(repeated(true), [("R1".to_string(), (40, 40), true), ("R2".to_string(), (40, 42), false)]);
+    assert_eq!(repeated(false), [("R1".to_string(), (40, 40), true), ("R1".to_string(), (40, 42), false)]);
+}

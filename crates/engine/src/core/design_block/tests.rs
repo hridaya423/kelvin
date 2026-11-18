@@ -1,0 +1,245 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::kiid::Kiid;
+use crate::sch::screen::SchItem;
+
+use super::super::{Call, Engine};
+
+const R1: &str = "dddddddd-0000-4000-8000-000000000001";
+const FOOTPRINT: &str = "dddddddd-0000-4000-8000-000000000010";
+
+fn call(command: &str, args: Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+/// A project with an empty schematic and board in a fresh folder, and a project design block library `Blocks`.
+fn project(name: &str) -> (PathBuf, Engine) {
+    static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kelvin-blocks-{name}-{}-{index}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(
+        dir.join("p.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("p.kicad_pcb"), crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let mut engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    engine.apply_batch(&[call("design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }))]).unwrap();
+    (dir, engine)
+}
+
+fn schematic_with_resistor(engine: &mut Engine) -> Vec<Kiid> {
+    engine
+        .apply_batch(&[
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "id": R1 })),
+            call("wire.add", json!({ "document": "p.kicad_sch", "points": [[25_400_000, 20_320_000], [12_700_000, 20_320_000]] })),
+        ])
+        .unwrap();
+    engine.design().screen(engine.design().documents()[0]).items.iter().map(SchItem::uuid).collect()
+}
+
+fn block_dir(dir: &Path, name: &str) -> PathBuf {
+    dir.join("Blocks.kicad_blocks").join(format!("{name}.kicad_block"))
+}
+
+fn groups(engine: &Engine) -> Vec<crate::sch::items::Group> {
+    let doc = engine.design().documents()[0];
+    engine
+        .design()
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Group(group) => Some(group.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_created_library_is_in_the_project_table() {
+    let (dir, engine) = project("library");
+    let table = std::fs::read_to_string(dir.join("design-block-lib-table")).unwrap();
+    assert!(table.contains("(name \"Blocks\")") && table.contains("(uri \"${KIPRJMOD}/Blocks.kicad_blocks\")"), "{table}");
+    let listed = engine.query("design_block.libraries", &json!({})).unwrap();
+    let row = listed["libraries"].as_array().unwrap().iter().find(|row| row["nickname"] == "Blocks").unwrap().clone();
+    assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
+}
+
+#[test]
+fn saving_a_selection_writes_the_block_and_groups_the_items() {
+    let (dir, mut engine) = project("sch-save");
+    let ids = schematic_with_resistor(&mut engine);
+    let ids: Vec<String> = ids.iter().map(Kiid::to_string).collect();
+    let save = json!({ "ids": ids, "library": "Blocks", "name": "divider", "keywords": "res", "fields": [["Datasheet", "~"]] });
+    let preview = engine.preview_batch(&[call("design_block.save_selection", save.clone())]).unwrap();
+    assert_eq!(preview.added.len(), 1, "the group");
+    assert!(!block_dir(&dir, "divider").exists(), "a preview writes no file");
+
+    engine.apply_batch(&[call("design_block.save_selection", save.clone())]).unwrap();
+    let folder = block_dir(&dir, "divider");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("divider.json")).unwrap(),
+        "{\n\"description\": \"\",\n\"keywords\": \"res\",\n\"fields\": {\n\"Datasheet\": \"~\"\n}\n}"
+    );
+    let text = std::fs::read_to_string(folder.join("divider.kicad_sch")).unwrap();
+    let screen = crate::sch::parse_schematic(&text).unwrap();
+    assert_eq!(screen.items.len(), 2);
+    assert!(screen.lib_symbols.contains_key("Device:R"));
+    let group = groups(&engine).pop().unwrap();
+    assert_eq!((group.name.as_str(), group.design_block.as_ref().map(|id| id.format())), ("divider", Some("Blocks:divider".to_string())));
+    assert_eq!(group.members.len(), 2);
+
+    let again = engine.apply_batch(&[call("design_block.save_selection", save)]).unwrap_err();
+    assert_eq!(again.error.to_string(), "Design block 'divider' already exists in library 'Blocks'.");
+
+    engine.undo().unwrap();
+    assert!(groups(&engine).is_empty());
+    assert!(folder.join("divider.kicad_sch").is_file(), "undo leaves the library");
+    let listed = engine.query("design_block.list", &json!({ "library": "Blocks" })).unwrap();
+    assert_eq!(listed["blocks"][0]["id"], "Blocks:divider");
+    assert_eq!(listed["blocks"][0]["has_schematic"], true);
+    assert_eq!(listed["blocks"][0]["has_board"], false);
+}
+
+/// `TestMultipleDesignBlocksGroupIntegrity` and `TestDesignBlockDuplicateUuidHandling` of
+/// qa/tests/eeschema/test_design_block_duplicate.cpp, through the commands.
+#[test]
+fn placing_a_block_twice_keeps_uuids_unique_and_groups_whole() {
+    let (dir, mut engine) = project("sch-place");
+    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "divider" }))]).unwrap();
+    for x in [76_200_000, 127_000_000] {
+        engine
+            .apply_batch(&[call("design_block.place", json!({ "block": "Blocks:divider", "document": "p.kicad_sch", "at": [x, 50_800_000] }))])
+            .unwrap();
+    }
+    let doc = engine.design().documents()[0];
+    let items = &engine.design().screen(doc).items;
+    let mut seen = BTreeSet::new();
+    for item in items {
+        for id in super::super::sch_item::reader_ids(item) {
+            assert!(seen.insert(id), "uuid {id} is held twice");
+        }
+    }
+    let placed = groups(&engine);
+    assert_eq!(placed.iter().map(|group| group.name.as_str()).collect::<Vec<_>>(), ["divider", "divider1", "divider2"]);
+    for group in &placed {
+        assert_eq!(group.members.len(), 2);
+        for member in &group.members {
+            assert!(items.iter().any(|item| item.uuid() == *member), "group {} lost member {member}", group.name);
+        }
+    }
+    let references: BTreeSet<String> = items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::super::sch_create::shown_reference(engine.design(), doc, symbol)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(references, BTreeSet::from(["R1".to_string(), "R2".to_string(), "R3".to_string()]));
+
+    engine.save().unwrap();
+    let reopened = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    let reopened_groups = groups(&reopened);
+    assert_eq!(reopened_groups.len(), 3);
+    assert!(reopened_groups.iter().all(|group| group.members.len() == 2));
+}
+
+#[test]
+fn placing_moves_the_anchor_to_the_point() {
+    let (_dir, mut engine) = project("sch-anchor");
+    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "d" }))]).unwrap();
+    let applied = engine
+        .apply_batch(&[call(
+            "design_block.place",
+            json!({ "block": "Blocks:d", "document": "p.kicad_sch", "at": [50_800_000, 50_800_000], "place_as_group": false }),
+        )])
+        .unwrap();
+    let doc = engine.design().documents()[0];
+    let wire_ends: Vec<crate::geom::V2> = applied
+        .diff
+        .added
+        .iter()
+        .filter(|change| change.kind == "wire")
+        .flat_map(|change| {
+            let id = Kiid::parse(&change.id).unwrap();
+            let item = engine.design().screen(doc).items.iter().find(|item| item.uuid() == id).unwrap().clone();
+            crate::sch::wires::connection_points(&item, &engine.design().screen(doc).lib_symbols)
+        })
+        .collect();
+    assert!(wire_ends.contains(&crate::geom::V2::new(508_000, 508_000)), "{wire_ends:?}");
+    assert!(groups(&engine).len() == 1, "the saved selection's group only");
+}
+
+#[test]
+fn properties_rename_and_delete_move_the_folder() {
+    let (dir, mut engine) = project("props");
+    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "a" }))]).unwrap();
+    let bad = engine.apply_batch(&[call("design_block.set_properties", json!({ "block": "Blocks:a", "name": "x/y" }))]).unwrap_err();
+    assert_eq!(bad.error.to_string(), "Illegal character '/' in name 'x/y'.");
+    engine
+        .apply_batch(&[call("design_block.set_properties", json!({ "block": "Blocks:a", "name": "b", "description": "renamed" }))])
+        .unwrap();
+    assert!(!block_dir(&dir, "a").exists());
+    assert!(block_dir(&dir, "b").join("b.kicad_sch").is_file());
+    let info = engine.query("design_block.info", &json!({ "block": "Blocks:b" })).unwrap();
+    assert_eq!(info["description"], "renamed");
+    engine.apply_batch(&[call("design_block.delete", json!({ "block": "Blocks:b" }))]).unwrap();
+    assert!(!block_dir(&dir, "b").exists());
+}
+
+fn footprint(pad_net: &str) -> String {
+    format!(
+        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) \
+         (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000011\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"10k\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000012\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"{pad_net}\") (uuid \"dddddddd-0000-4000-8000-000000000013\")))"
+    )
+}
+
+#[test]
+fn a_board_selection_saves_and_places_with_new_uuids_and_nets() {
+    let (dir, mut engine) = project("pcb");
+    let track = "(segment (start 9 10) (end 0 10) (width 0.25) (layer \"F.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-000000000020\"))";
+    engine.apply_batch(&[call("item.add", json!({ "document": "p.kicad_pcb", "text": format!("{} {track}", footprint("SIG")) }))]).unwrap();
+    let ids = [FOOTPRINT, "dddddddd-0000-4000-8000-000000000020"];
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "r" }))]).unwrap();
+    let text = std::fs::read_to_string(block_dir(&dir, "r").join("r.kicad_pcb")).unwrap();
+    let block = crate::pcb::parse_board(&text).unwrap();
+    assert_eq!((block.footprints.len(), block.tracks.len()), (1, 1));
+    assert!(block.nets.iter().any(|net| net == "SIG"));
+
+    engine
+        .apply_batch(&[call("design_block.place", json!({ "block": "Blocks:r", "document": "p.kicad_pcb", "at": [50_000_000, 50_000_000] }))])
+        .unwrap();
+    let board = engine.design().pcb();
+    assert_eq!(board.footprints.len(), 2);
+    let placed = board.footprints.iter().find(|footprint| footprint.uuid.to_string() != FOOTPRINT).unwrap();
+    assert_eq!(placed.pos, crate::geom::V2::new(51_000_000, 50_000_000), "the track start, 1 mm left of the footprint, is the reference");
+    assert_eq!(board.net_name(placed.pads[0].net), "SIG");
+    let mut seen = BTreeSet::new();
+    for (_, item) in engine.design().board_items() {
+        for id in super::super::pcb_item::ids(item) {
+            assert!(seen.insert(id), "uuid {id} is held twice");
+        }
+    }
+    let linked: Vec<_> = board.groups.iter().filter(|group| group.lib_id.as_deref() == Some("Blocks:r")).collect();
+    assert_eq!(linked.len(), 2, "the saved selection's group and the placed one");
+    let group = linked.iter().find(|group| !group.members.contains(&Kiid::parse(FOOTPRINT).unwrap())).unwrap();
+    assert!(group.members.contains(&placed.uuid));
+
+    let saved_group = linked.iter().find(|group| group.members.contains(&Kiid::parse(FOOTPRINT).unwrap())).unwrap().uuid;
+    let refused = engine.apply_batch(&[call("design_block.save_to_linked", json!({ "group": saved_group.to_string() }))]).unwrap_err();
+    assert_eq!(refused.error.to_string(), "Design block 'r' already has a layout.");
+    engine.apply_batch(&[call("design_block.save_to_linked", json!({ "group": saved_group.to_string(), "overwrite": true }))]).unwrap();
+}

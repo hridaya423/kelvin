@@ -1515,6 +1515,7 @@ dependencies = [
  "rustybuzz",
  "serde",
  "serde_json",
+ "skrifa",
  "windows-sys 0.61.2",
  "zstd-safe",
 ]

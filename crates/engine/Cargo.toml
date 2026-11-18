@@ -10,6 +10,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 rustybuzz.workspace = true
 fontdb.workspace = true
 miniz_oxide = "0.8"
+skrifa = "0.44"
 regex.workspace = true
 zstd-safe = { version = "7.2", default-features = false }
 

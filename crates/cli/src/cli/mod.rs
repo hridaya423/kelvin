@@ -9,6 +9,7 @@ mod misc;
 mod pcb;
 mod sch;
 mod sch_jobs;
+mod sim;
 pub mod schema;
 #[cfg(test)]
 mod tests;
@@ -146,6 +147,15 @@ pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
                 Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
             }
         }
+        Job::SymExportSvg(svg) => {
+            use kelvin_engine::sch::plot::sym_export::{SymExportError, run_sym_export_svg};
+            match run_sym_export_svg(svg) {
+                Ok(_) => Ok(EXIT_OK),
+                Err(error @ SymExportError::NoSymbol) => Err(CliError::Failed(common::ERR_ARGS, error.to_string())),
+                Err(error @ SymExportError::Open { .. }) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
+                Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
+            }
+        }
         _ => Err(CliError::NotImplemented(command_path(job))),
     }
 }
@@ -271,6 +281,9 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
 }
 
 pub fn execute(argv: &[String]) -> Outcome {
+    if argv.get(1).is_some_and(|group| group == "sch") && argv.get(2).is_some_and(|command| command == "sim") {
+        return sim::run(&argv[3..]);
+    }
     let (outcome, job) = execute_to_job(argv);
     match job {
         Some(job) => finish(outcome, &job),

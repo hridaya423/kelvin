@@ -7,14 +7,14 @@ use std::collections::HashMap;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
+use crate::sch::common::EdaText;
 use crate::sch::field::FieldId;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::PlotContext;
-use crate::sch::bbox::{item_bbox, kicad_type, load_pen_width};
+use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width};
 
-const SCH_SYMBOL_T: i32 = 80;
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 
@@ -48,6 +48,34 @@ fn with_state(symbol: &Symbol, state: &SymbolState, instances: bool) -> Symbol {
         symbol.instances.clear();
     }
     symbol
+}
+
+/// The texts of `item` and of the children that its `RunOnChildren` visits.
+fn texts_mut(item: &mut SchItem) -> Vec<&mut EdaText> {
+    match item {
+        SchItem::Text(text) => vec![&mut text.text],
+        SchItem::TextBox(text_box) => vec![&mut text_box.text],
+        SchItem::Label(label) => std::iter::once(&mut label.text).chain(label.fields.iter_mut().map(|field| &mut field.text)).collect(),
+        SchItem::Symbol(symbol) => symbol.fields.iter_mut().map(|field| &mut field.text).collect(),
+        SchItem::Sheet(sheet) => {
+            let fields = sheet.fields.iter_mut().map(|field| &mut field.text);
+            fields.chain(sheet.pins.iter_mut().map(|pin| &mut pin.text)).collect()
+        }
+        SchItem::Table(table) => table.cells.iter_mut().map(|cell| &mut cell.text).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The item as the parser appends it: `parseEDA_TEXT` leaves a font name unresolved, so the texts measure with the
+/// default font until `FixupEmbeddedData`. `None` when no text of the item or of its children names a font.
+fn as_parsed(item: &SchItem) -> Option<SchItem> {
+    let mut parsed = item.clone();
+    let mut names_font = false;
+    for text in texts_mut(&mut parsed) {
+        names_font |= !text.font.is_empty();
+        text.font.clear();
+    }
+    names_font.then_some(parsed)
 }
 
 /// The symbol as `SCH_SCREEN::Plot` sees it on the plotted sheet: the unit of that sheet's instance.
@@ -87,54 +115,71 @@ impl ScreenTree {
         out
     }
 
-    /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. The
-    /// field bounding boxes are still the ones that the parser cached.
-    fn update_local_lib_symbol_links(&mut self, screen: &Screen, ctx: &PlotContext) {
+    /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. Before
+    /// `FixupEmbeddedData`, the fields still measure with the default font.
+    fn update_local_lib_symbol_links(&mut self, screen: &Screen, fonts_resolved: bool, ctx: &PlotContext) {
         for index in self.of_type(SCH_SYMBOL_T) {
-            let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
+            let item = &screen.items[index];
+            let parsed = if fonts_resolved { None } else { as_parsed(item) };
+            let SchItem::Symbol(symbol) = parsed.as_ref().unwrap_or(item) else { continue };
             self.remove(index);
             self.insert_symbol(index, symbol, true, false, ctx);
         }
     }
 
-    /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while `current` is the current sheet:
-    /// each symbol takes that sheet's reference and unit and is re-inserted, in iteration order.
-    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: &PlotContext) {
+    /// `SCH_SCREEN::FixupEmbeddedData`: the fonts resolve, and each item whose text or child text names a font is
+    /// updated, in iteration order.
+    fn fixup_embedded_data(&mut self, screen: &Screen, ctx: &PlotContext) {
+        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&screen.items[index]).is_some()).collect();
+        for index in resolved {
+            self.remove(index);
+            match &screen.items[index] {
+                SchItem::Symbol(symbol) => self.insert_symbol(index, symbol, true, false, ctx),
+                item => self.insert(index, item, true, ctx),
+            }
+        }
+    }
+
+    /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the sheet of `sheet`, while the sheet `current` is the current
+    /// sheet: each symbol takes that sheet's reference and unit and is re-inserted, in iteration order. The body box
+    /// comes from the symbol's own library symbol. The reference field resolves on the current sheet, where a symbol of
+    /// another sheet has no instance and shows its field text.
+    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: usize) {
         for index in self.tree.items() {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
             let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };
             self.symbols.insert(index, state);
             self.remove(index);
-            self.insert_symbol(index, symbol, true, true, current);
+            self.insert_symbol(index, symbol, true, sheet.sheet_index == current, sheet);
         }
     }
 
-    /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order and
-    /// links the library symbols (the legacy reader, which leaves the version 0, does not); `LoadSchematic` links them again and updates the references of every sheet while the
-    /// root is the current sheet.
+    /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order, links
+    /// the library symbols and resolves the fonts (the legacy reader, which leaves the version 0, does neither);
+    /// `LoadSchematic` links them again and updates the references of every sheet while the root is the current sheet.
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
         for (index, item) in screen.items.iter().enumerate() {
-            match item {
+            let parsed = as_parsed(item);
+            match parsed.as_ref().unwrap_or(item) {
                 SchItem::Symbol(symbol) => {
                     let reference = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone());
                     tree.symbols.insert(index, SymbolState { unit: symbol.unit, reference: reference.unwrap_or_default() });
                     tree.insert_symbol(index, symbol, false, false, ctx);
                 }
-                _ => tree.insert(index, item, false, ctx),
+                parsed_item => tree.insert(index, parsed_item, false, ctx),
             }
         }
-        let legacy_file = screen.version == 0;
-        if !legacy_file {
-            tree.update_local_lib_symbol_links(screen, ctx);
+        if screen.version != 0 {
+            tree.update_local_lib_symbol_links(screen, false, ctx);
+            tree.fixup_embedded_data(screen, ctx);
         }
-        tree.update_local_lib_symbol_links(screen, ctx);
-        let root = ctx.with_sheet(0);
+        tree.update_local_lib_symbol_links(screen, true, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), &root);
+                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), 0);
             }
         }
         tree
@@ -148,8 +193,7 @@ impl ScreenTree {
         let mut tree = ScreenTree::at_load(ctx);
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                let sheet_ctx = ctx.with_sheet(sheet);
-                tree.update_all_screen_references(screen, &sheet_ctx, &sheet_ctx);
+                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
             }
             if sheet == ctx.sheet_index {
                 break;

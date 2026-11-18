@@ -183,7 +183,7 @@ pub fn wx_string_split(text: &str, splitter: char) -> Vec<String> {
 }
 
 /// `FormatStackedPinForDisplay`.
-fn format_stacked_pin_for_display(number: &str, pin_length: i32, text_size: i32, font: &Font, metrics: &font::Metrics) -> String {
+pub(crate) fn format_stacked_pin_for_display(number: &str, pin_length: i32, text_size: i32, font: &Font, metrics: &font::Metrics) -> String {
     if !number.starts_with('[') || !number.ends_with(']') {
         return number.to_string();
     }

@@ -18,12 +18,17 @@ mod import_misc;
 mod import_compare;
 mod import_qa_cadstar;
 mod legacy_lib;
+mod library;
 mod project;
 mod fab;
 mod fab_export;
 mod import_easyeda;
+mod fp_assign;
 mod plot;
+mod plot_order;
 mod netlist;
+mod parity;
+mod variants;
 mod sch;
 mod sch_edit;
 mod sch_scene;
@@ -37,8 +42,10 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod sim;
 mod rule_editor;
 mod vcs;
+mod text_vars;
 mod zones;
 mod api;
 
@@ -67,6 +74,9 @@ fn main() -> ExitCode {
         ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["plot-compare", rest @ ..] => plot::compare(rest),
+        ["sym-compare", rest @ ..] => plot::sym_compare(rest),
+        ["plot-order", rest @ ..] => plot_order::run(rest),
+        ["variants", rest @ ..] if rest.len() <= 1 => variants::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
         ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
@@ -77,6 +87,7 @@ fn main() -> ExitCode {
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
+        ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
@@ -84,17 +95,22 @@ fn main() -> ExitCode {
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
+        ["parity", date] => parity::report(date),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["import-qa-cadstar"] => import_qa_cadstar::run(),
+        ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["vcs"] => vcs::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
+        ["library-load"] => library::load(),
+        ["library-search-cases"] => library::search_cases(),
+        ["text-vars", rest @ ..] => text_vars::run(rest),
         _ => {
             eprintln!("usage: cargo xtask <subcommand>; the subcommands are the match arms in xtask/src/main.rs");
             ExitCode::FAILURE

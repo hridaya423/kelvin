@@ -6,12 +6,13 @@ use crate::font::{get_font, Font, Glyph, Metrics, TextAttributes, TextItem};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_arc::ShapeArc as GeomArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
-use crate::pcb::polyline::LineChain;
+use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::PolySet;
 use crate::pcb::text::{EdaText, FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation};
@@ -42,13 +43,24 @@ pub fn poly_set(poly: &PolySet) -> ShapePolySet {
     out
 }
 
-/// A file polyline as the parser builds it: points appended to a chain that is already closed, so a closing
+/// A file polyline as the parser builds it: points and arcs appended to a chain that is already closed, so a closing
 /// point equal to the first one stays.
 fn parsed_chain(chain: &LineChain) -> ShapeLineChain {
     let mut out = ShapeLineChain::new();
     out.set_closed(chain.closed);
-    for &point in &chain.points {
-        out.append(point, false);
+    let mut index = 0;
+    while index < chain.points.len() {
+        let arc_index = chain.shapes[index].0;
+        if arc_index == SHAPE_IS_PT {
+            out.append(chain.points[index], false);
+            index += 1;
+            continue;
+        }
+        let arc = &chain.arcs[arc_index as usize];
+        out.append_arc(&GeomArc::new(arc.start, arc.mid, arc.end, 0));
+        while index < chain.points.len() && (chain.shapes[index].0 == arc_index || chain.shapes[index].1 == arc_index) {
+            index += 1;
+        }
     }
     out
 }

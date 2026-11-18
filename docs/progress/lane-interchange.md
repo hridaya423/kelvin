@@ -25,18 +25,18 @@ Merge breaks fixed after the seven merges: the CADSTAR QA gate passes a `WxLog`;
 
 `git merge dev-next` at `ad61fa49` (`8d6162e9`): conflicts in `Cargo.lock`, `crates/cli/src/main.rs`, `xtask/src/main.rs` (both sides kept), `docs/parity/08-formats.md` (dev-next's table with the new Size and Surface columns, plus the CADSTAR row of this lane), `sch/erc/mod.rs`, `sch/plot/resolve.rs` (dev-next), `sch/plot/symbol.rs` (dev-next's local power icon and DNP cross, with import-misc's symbol without a library symbol), `sch/tree.rs` (dev-next's font fix-up, which the legacy reader skips as it skips the first link). `ce25850d`: the importers take `shown_text` from `pcb::text_vars`, where dev-next moved it.
 
-Tests on `ce25850d` (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,233 passed, 0 failed, 2 ignored, in 19 binaries. `kelvin-engine` lib 1,114 passed and 2 ignored; `kelvin-cli` lib 14; `kelvin` main 1; `tests/mcp` 1; engine integration tests 101 (barcode 12, font_expand_text_vars 12, font_kicad_tests 6, font_oracle 3, pcb_text_vars 8, plot_unit 13, text_eval_core 4, text_eval_datetime 8, text_eval_integration 6, text_eval_numeric_compat 14, text_eval_parser 13, text_eval_vcs 1); `xtask` 3.
+Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,233 passed, 0 failed, 2 ignored, in 19 binaries. `kelvin-engine` lib 1,114 passed and 2 ignored; `kelvin-cli` lib 14; `kelvin` main 1; `tests/mcp` 1; engine integration tests 101 (barcode 12, font_expand_text_vars 12, font_kicad_tests 6, font_oracle 3, pcb_text_vars 8, plot_unit 13, text_eval_core 4, text_eval_datetime 8, text_eval_integration 6, text_eval_numeric_compat 14, text_eval_parser 13, text_eval_vcs 1); `xtask` 3.
 
 ## Now
 
-Round 1, scope: import-eagle.
+Round 1, scope: import-misc.
 
 ## Next three steps
 
-1. import-eagle slice 2: port `LoadSchematicFile` (pages, segments, labels, instances, bus entries, `bus_entry_needed` markers); gate = the four QA tests of `test_eagle_plugin.cpp`, a Kelvin re-save, and a `kicad-cli sch upgrade --force` re-save of each page.
-2. import-misc: the first slice report with the legacy board gate numbers on the lane base.
-3. import-altium: run `import-compare altium` on the lane base; remove the two dead-code warnings.
+1. import-misc: run `import-compare legacy` and `import-compare pcad` and `import-misc kicad_legacy_sch` on the lane head; fix what fails; the first slice report.
+2. import-altium: run `import-compare altium` on the lane head; remove the two dead-code warnings.
+3. import-easyeda: declare `import/easyedapro/` and build its board import; `import-compare easyedapro`.
 
 ## Last report
 
-Lane base, head `ce25850d` (2026-11-18).
+import-eagle slice 2 (the Eagle schematic import), head `7143a95d`, 2026-11-18. `import-eagle sch` 3 of 3, `import-compare eagle` 8 of 8, tests 1,237 passed, 0 failed, 2 ignored (lane base plus the four QA tests of `test_eagle_plugin.cpp`).

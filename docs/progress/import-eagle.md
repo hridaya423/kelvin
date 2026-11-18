@@ -18,7 +18,8 @@ The entry is `load_schematic_file(path, project_dir, project_name, log) -> Eagle
 top-level sheet per Eagle page, the sheet names, the project library `<project>-eagle-import.kicad_sym` (saved and read
 back, as the library table reads it), and the `ERCE_BUS_ENTRY_NEEDED` markers by screen.
 
-Gate (`cargo xtask import-eagle sch`), every Eagle schematic of the corpus: 3 pass of 3.
+Gate (`cargo xtask import-eagle sch`) on `7143a95d`, every Eagle schematic of the corpus: 3 pass of 3. Lane tests on the same
+head: 1,237 passed, 0 failed, 2 ignored.
 - `qa/data/eeschema/io/eagle/eagle-import-testfile.sch`: 2 pages; items per page [symbols, wire and bus lines,
   junctions, labels] = [20, 38, 0, 34] and [4, 16, 0, 14]; 24 and 12 bus entries; no marker.
 - `qa/data/eeschema/io/eagle/issue24483_pin_tag.sch`: 1 page, [2, 0, 0, 2].

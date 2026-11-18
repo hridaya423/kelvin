@@ -90,15 +90,15 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1: the `dev-next` merge builds; then the tests, the plot-2 gates again (the merge changed schematic code), the
-fab-export gates and the board-plot gates.
+Round 1: board-plot gates with `PlotBarCode` (`5edfbecb`), then the fab-export gates.
 
 ## Next three steps
 
-1. Tests on `87cf1e71` and fixes; plot-2 gates again; report the plot-2 slice.
+1. `board-plot-compare` on all cases (demos and QA boards), the fab-compare second opinion; Gerber slice report.
 2. fab-export gates (`D:/kelvin/fab-export/tools/compare-lane.sh <exe> o1 drill pos ipcd356 gencad stats ipc2581 odb`).
-3. board-plot gates (`board-plot-compare`, all formats) and the Gerber slice report.
+3. barcode: `pcb-scene-compare` on `api_kitchen_sink` and `issue24525` with a snapshot per barcode kind, judged by eye.
 
 ## Last report
 
-Lane base, 2026-11-18: head `12e766a0`, 1,075 tests passed, 0 failed.
+plot-2 slice, 2026-11-18: head `bf000b86`, 1,209 tests passed on `8eb26653`, `dev-next` `ad61fa49` merged. Gates in
+`docs/progress/plot.md` ("Gates after the `dev-next` merge").

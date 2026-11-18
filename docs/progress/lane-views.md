@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: scope `3d-model`.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3 is done; `3d-viewer` is next.
 
 ## Lane base (2026-11-18)
 
@@ -39,25 +39,21 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 `sch-scene-2/lane-ch-highlight-vcc`, `lane-ch-op`, `lane-ch-markers`. Scripts: `D:/kelvin/views/base-snaps.sh`,
 `D:/kelvin/views/sch-snaps.sh`.
 
-## Scope in work: 3d-model, slice 3 (footprint models in the VRML export)
+## Round 1
 
-Written, not yet registered in `crates/engine/src/pcb/model3d/vrml/mod.rs` (the module does not exist yet):
-
-- `vrml/proc.rs`: `WRLPROC`.
-- `vrml/v2.rs`: the VRML 2 node tree, DEF and USE, the node readers.
-- `vrml/facet.rs`: `wrlfacet.cpp` (normals with the crease limit, triangle fans).
-- `vrml/translate.rs`: `TranslateToSG` of the VRML 2 nodes. `Inline` is read but not translated yet.
-- `D:/kelvin/views/wip/sg.rs`: `sg.rs` with links for owned and referenced nodes, colours, lazy names and `graft`.
-- `D:/kelvin/views/wip/resolver.rs` and `D:/kelvin/views/wip/model3d.patch`: the file name resolver and the placement
-  split (`model_rotation`, `model_offset`).
+- `3d-model` slice 3 (footprint VRML models in the VRML export): done. Gate: eight formats of
+  `cargo xtask model3d-compare`, every board byte-identical (numbers in `docs/progress/3d-model.md`). Two slice 1
+  faults of the linked-file output fixed. Open with reasons: `collect3DModels` (libzstd), STEP substitution and STEP
+  models (slice 4), VRML 1 and X3D (no corpus file).
+- `3d-viewer` slice 1: next.
 
 ## Next three steps
 
-1. Put `sg.rs` in place, register the `vrml` module, build, and test the loader on the 8 corpus `.wrl` files.
-2. Insert the models in the default VRML export (cache per resolved file, child at first use, reference after), with
-   the resolver; then the inline output (copy `.wrl`, gunzip `.wrz`).
-3. Gate on the boards with corpus models against `kicad-cli pcb export vrml` with and without `--models-dir`.
+1. `3d-viewer` slice 1: read `docs/briefs` for the scope, then port the model mesh of the viewer (`S3D::GetModel`,
+   `SCENEGRAPH::Prepare`) on top of the slice 3 loader, and the board scene in the render crate.
+2. `sch-scene-2`: its next slice from `docs/progress/sch-scene-2.md`.
+3. `gerbview-ui`: the remaining items of slice 2.
 
 ## Last report
 
-"lane base", 2026-11-18, head `6c7b9adb` (this file's commit follows it).
+"lane base", 2026-11-18, head `6c7b9adb`. The `3d-model` slice 3 report follows this file's commit.

@@ -48,24 +48,64 @@ Decisions:
 
 Open in slice 1:
 
-- Footprint 3D models in both outputs (slice 3). Until then Kelvin writes the board without the models of a board that has them.
 - Where kicad-cli prints the `wxLogWarning` "Board outline is malformed. Run DRC for a full analysis.": not yet checked. Kelvin reports it as a warning.
-- `--variant`: affects only which models are exported (slice 3).
+
+## Slice 3: footprint VRML models in the VRML export (views lane, 2026-11-18)
+
+State: done for VRML 2 model files (`.wrl`, `.wrz`) in the default output and in the linked-file output (`--models-dir`, `--models-relative`), with `--no-dnp` and `--no-unspecified`. STEP models are slice 4.
+
+Gate (`cargo xtask model3d-compare <format>`, debug build, head of this commit):
+
+| Format | Boards | Equal in geometry | Byte-identical | Failed |
+| --- | --- | --- | --- | --- |
+| `vrml` (no models) | 10 | 10 | 10 | 0 |
+| `vrml-inline` (no models) | 10 | 10 | 10 | 0 |
+| `vrml-models` | 5 | 5 | 5 | 0 |
+| `vrml-models-inline` | 5 | 5 | 5 | 0 |
+| `vrml-models-relative` | 5 | 5 | 5 | 0 |
+| `vrml-nodes` | 1 | 1 | 1 | 0 |
+| `vrml-nodes-inline` | 1 | 1 | 1 | 0 |
+| `vrml-nodes-filtered` | 1 | 1 | 1 | 0 |
+
+- `vrml-models*`: the five demo boards with VRML models in their project directories (ecc83-pp_v2, ecc83-pp, kit-dev-coldfire-xilinx_5213, pic_programmer, video). The board copies keep the `${KIPRJMOD}` VRML models and drop the others; the model files are copied with them. Work directory `D:/kelvin/oracle/3d-model-models/`.
+- `vrml-nodes*`: ecc83-pp_v2 with its 11 model names replaced in turn by `xtask/fixtures/model3d/nodes.wrl` (Box, Switch, Group, DEF and USE of shapes and coordinates, a transform with centre, rotation, scale and scale orientation, colours per face and per vertex, colour indices, out-of-range material values, line sets, point sets, discarded nodes, ROUTE, `Inline` with a relative url, a `file://` url and a missing file), the corpus file `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (5.4 MB: 8,095 line sets, `Group`), the kicad-cli linked-file export of the same board (a top-level scale, `Inline` with relative urls), `gzip.wrz`, and `proto.wrl`. The second through-hole footprint is marked DNP and the third has no type, for `vrml-nodes-filtered` (`--no-dnp --no-unspecified`). The harness checks that each fixture loads as designed: all give a scene except `proto.wrl`. Work directory `D:/kelvin/oracle/3d-model-nodes/`.
+- In the linked-file formats, kicad-cli and Kelvin each start with an empty model directory; kicad-cli's is kept as `shapes3D-kicad`, and Kelvin's must hold the same files with the same bytes.
+- Run times (kicad-cli, then the Kelvin debug build): `vrml-models` 0.5 to 15 s and 0.3 to 28 s per board; `vrml-nodes` 8 to 54 s (Pico.wrl) and 32 to 39 s.
+- `cargo test -j 4 -p xtask model3d`: 3 passed, 0 failed.
+
+Done:
+
+- `crates/engine/src/pcb/model3d/vrml/`: `proc.rs` (`WRLPROC`), `v2.rs` (the VRML 2 node tree of `plugins/3d/vrml/v2`: DEF and USE, `FindNode`, the child and reference slots, the dangling-shape rule, one reader per node), `facet.rs` (`wrlfacet.cpp`: f32 face normals, the crease limit, triangle fans), `translate.rs` (`TranslateToSG` of each node, `Inline` with `GetInlineData`), `mod.rs` (`LoadVRML`, the gzip member of a `.wrz` file).
+- `crates/engine/src/pcb/model3d/sg.rs`: owned and referenced links, colours, one name counter per node type, `graft` of a model scene into the board scene.
+- `crates/engine/src/pcb/model3d/sg_cache.rs`: the parent swaps of `S3D::WriteCache` (below).
+- `crates/engine/src/pcb/model3d/resolver.rs`: `FILENAME_RESOLVER::ResolvePath` for the export.
+- `crates/engine/src/pcb/model3d/placement.rs`: `model_rotation` and `model_offset` split out of `model_instances`, for the exporter.
+- `crates/engine/src/pcb/export/vrml/exporter_vrml.rs`: `ExportVrmlFootprint` with models: the unspecified and DNP filters, the footprint library base path, `S3D_CACHE::Load` (one scene per resolved file; the model top is a child at its first use and a reference after), the linked-file branch (copy a `.wrl`, expand a `.wrz` when the modification times differ; the `Inline` transform text).
+- Slice 1 faults found by the new gates: the hole arc error of the linked-file output is divided by 2.54 (`ExportVrmlViaHoles`, `ExportVrmlPadHole`); the closing wall of a contour does not reset the line counter of `Write3DIndices`.
+
+Decisions:
+
+- `S3D_CACHE::checkCache` writes a `.3dc` file (in `AppData/Local/kicad/10.0/3d`) for each model that it loads from the model file, and `SCENEGRAPH::WriteCache` changes the scene graph on the way: a node that a parent refers to before its owner writes it becomes the child of that parent. The export uses the changed graph. Kelvin applies the same swaps (`Scene::swap_parents_as_cached`) and writes no cache file. A second kicad-cli run, which reads the `.3dc` file, gives the same bytes (checked on `vrml-nodes`).
+- KiCad's reader discards only the interface list of a `PROTO`; the body then stops the reader and the file gives no model. Kept (`proto.wrl`). `EXTERNPROTO` reads two names before the list, so the usual form stops the reader too.
+- The relative url of an `Inline` node in a `.wrz` file starts in the temporary directory, where KiCad expands the file. Kept. Environment variables in an `Inline` url (`wxPATH_NORM_ENV_VARS`) are not expanded: no file shows one.
+- VRML 1 and X3D model loaders: not ported. No corpus file is VRML 1 or X3D (the corpus has eight `.wrl` files, all VRML 2).
+- In a run without a GUI, `S3D_CACHE::load` loads a STEP model with the same name when the VRML file is missing. Not ported: it needs the STEP loader (slice 4). The KiCad 10 install has only STEP models, so every `${KICAD*_3DMODEL_DIR}/...wrl` name of the demos becomes a STEP model in kicad-cli; the gate drops those models.
+- `--variant`: Kelvin takes one variant name and filters with `dnp_for_variant`. No corpus board defines footprint variants, so no gate covers it.
 
 ## Parity rows
 
 | File | Row | State |
 | --- | --- | --- |
-| 01-cli | `pcb export vrml` | in progress: board done, footprint models open (slice 3) |
+| 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
 | 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
 | 02-actions-pcb 170, 14-unassigned 182 | exportIDF | open (slice 2) |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
 | 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | open (slice 2) |
-| 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open (slice 3) |
+| 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open: `EMBEDDED_FILES::AddFile` compresses with libzstd; a byte-equal board file needs the same compressor (a new dependency) |
 | 08-formats 79, 14-unassigned 189 | IDF export | open (slice 2) |
 | 08-formats 80, 14-unassigned 190 | Hyperlynx export | open (slice 2) |
-| 08-formats 81, 14-unassigned 191 | VRML export | in progress, as the CLI row |
+| 08-formats 81, 14-unassigned 191 | VRML export | partial: as the CLI row; gate numbers in slice 3 |
 | 08-formats 83 | STEP and STEPZ export | open (slice 4) |
 | 08-formats 84, 14-unassigned 627 | 3D mesh and CAD exports | open (slice 4) |
 | 11-dialogs 25, 14-unassigned 186 | Export IDFv3 dialog | open (slice 2) |
@@ -76,5 +116,5 @@ Open in slice 1:
 ## Remaining
 
 - Slice 2: IDF and HyperLynx exports. kicad-cli has neither command, and KiCad's Python module has neither function (it has `ExportVRML` and `ExportSpecctraDSN` only). The oracle must come from the pcbnew GUI (File > Export).
-- Slice 3: VRML and X3D component models placed with their transforms.
+- Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

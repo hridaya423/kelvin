@@ -91,6 +91,15 @@ fn move_point(engine: &mut Engine, handle: serde_json::Value) {
 }
 
 #[test]
+fn a_zone_takes_the_inherited_pad_connection_and_writes_it_as_thermal() {
+    let mut engine = board("zone-inherited", &zone());
+    let thermal = engine.design().render(super::design::DocId::Board);
+    engine.apply_batch(&[call("item.set", json!({ "id": ZONE, "property": "Pad Connections", "value": "Inherited" }))]).unwrap();
+    assert_eq!(engine.design().pcb().zones[0].pad_connection, crate::pcb::zone::ZoneConnection::Inherited);
+    assert_eq!(engine.design().render(super::design::DocId::Board), thermal);
+}
+
+#[test]
 fn a_zone_side_moves_both_its_corners_and_unfills_the_zone() {
     let mut engine = board("point-zone", &zone());
     engine.apply_batch(&[call("board_item.move_point", json!({ "id": ZONE, "line": 0, "to": [5_000_000, -2_000_000] }))]).unwrap();

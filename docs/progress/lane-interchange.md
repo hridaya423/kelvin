@@ -29,15 +29,17 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: import-altium.
+Round 1, scope: import-easyeda.
 
 ## Next three steps
 
-1. import-altium: run `import-compare altium` on the lane head; remove the two dead-code warnings (`DEFAULT_BOARD_THICKNESS_MM`, `convert_component_body6_to_footprint_item`) and CADSTAR's `get_route_code`; the slice report.
-2. import-easyeda: declare `import/easyedapro/` and build its board import; `import-compare easyedapro`.
-3. import-cadstar-pads: the CADSTAR schematic archive and parts library, then PADS.
+1. import-easyeda slice 2: declare `import/easyedapro/` in `import/mod.rs`, build the EasyEDA Pro board import, add its row to `PLUGINS`, and run `import-compare easyedapro` (corpus: `qa/data/pcbnew/plugins/easyedapro`).
+2. import-cadstar-pads slice 2: the CADSTAR schematic archive and parts library (`eeschema/sch_io/cadstar/`, `common/io/cadstar/cadstar_parts_lib_*`), then PADS.
+3. ipc-api: the next open row of `docs/progress/ipc-api.md`; then vcs (UI under rule 13).
 
 ## Last report
+
+import-altium slice 1 (the Altium Designer board), head `HEAD_SHA`, 2026-11-18. `import-compare altium` 7 of 7 (was 5 of 7). The shared render cache fill also gives `import-compare easyedajlcedastd` 3 of 3 (was 0 of 3 under the shared harness), `cadstar` 3 of 3, `eagle` 8 of 8, `legacy` 10 of 10, `pcad` 1 of 1. Tests 1,237 passed, 0 failed, 2 ignored; Altium unit tests 14. Shared edits: `pcb/text.rs` (`draw_rotation`), `pcb/text_vars.rs` (`corners_in_sequence`), `font/outline.rs` (contours of fewer than 3 points), `pcb/text_polygons.rs` (`append_outline`). Open: slices 2 and 3, and the two dead-code warnings that slice 3's `ParseFootprint` calls; details in `docs/progress/import-altium.md`.
 
 import-misc slice 1 (legacy board, legacy schematic and P-CAD gates on the lane head), head `e4e14f71`, 2026-11-18. `import-compare legacy` 10 of 10, `import-compare pcad` 1 of 1, `import-misc kicad_legacy_sch` 15 roots: SVG Equal 26, Order 3; ERC equal 13, different 1; both reject 1. Tests 1,237 passed, 0 failed, 2 ignored. Open in the code of other lanes: `complex_hierarchy` plot order (plot model) and the `electric` ERC item names (lane `checks`); details in `docs/progress/import-misc.md`.
 

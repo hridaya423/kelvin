@@ -41,9 +41,9 @@ Branch `t3/import-cadstar-pads`. Build directory `C:/kelvin-build/target-import-
 - Kelvin's stderr lines carry no wxLog time stamp, because the standard library gives no local time. The harness strips KiCad's time stamps.
 - When the archive parser fails, the warnings it logged before the error are lost, because `CadstarPcbArchive::parse` returns no log with its error. No corpus file shows this case.
 - The importer runs without a project, as `kicad-cli pcb import` does, so `loadTextVariables` always logs its "no project loaded" error.
-- Net classes and design rules other than the minimum clearance are project data. A board file does not hold them, so they are not stored. For that reason `get_route_code` is unused for now.
+- Net classes and design rules other than the minimum clearance are project data. A board file does not hold them, so they are not stored. `getRouteCode` serves only the route-code net classes of `getKiCadNet`, and `kicad-cli pcb import` writes no project, so `get_route_code` was removed (lane interchange, 2026-11-18). It comes back with the net classes, when a project write needs them.
 - A track whose CADSTAR net is empty gets net 0, which is KiCad's orphaned net.
-- `pcb_io` fills the render caches of outline-font texts after the load. KiCad's writer builds them; Kelvin's writer saves only a cache that the item holds.
+- The render caches of outline-font texts are filled after the load by the shared `import/common/render_cache.rs` (since 2026-11-18; before, by a copy in `pcb_io`). KiCad's writer builds them; Kelvin's writer saves only a cache that the item holds. `import-compare cadstar` on `feaef499`: equal 3 of 3.
 - `calculateZonePriorities` sorts with `std::sort` and a comparator that is not a strict weak ordering. The port uses an insertion sort. The corpus has no templates, so no file pins this down.
 
 ## Surprises

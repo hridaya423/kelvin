@@ -1,6 +1,6 @@
 # Stream import-altium
 
-Brief: `docs/briefs/wave5.md`, section `import-altium`. Branch `t3/import-altium-pcb`. Build directory `C:/kelvin-build/target-import-altium`. Oracle and scratch data: `D:/kelvin/oracle/import-altium/`. The gate writes `kicad/` (cached `kicad-cli` output), `kelvin/`, `diff/` and `work*/` there; delete a board's directory under `kicad/` to refresh it. `gate-<n>.log` holds each gate run.
+Brief: `docs/briefs/wave5.md`, section `import-altium`. Since 2026-11-18 a scope of lane `interchange` (`docs/progress/lane-interchange.md`): branch `t3/interchange-lane-port`, build directory `C:/kelvin-build/target-interchange`. Oracle and scratch data: `D:/kelvin/oracle/import-altium/`. The gate writes `kicad/` (cached `kicad-cli` output), `kelvin/`, `diff/` and `work*/` there; delete a board's directory under `kicad/` to refresh it. `gate-<n>.log` holds each gate run.
 
 ## Slices
 
@@ -12,11 +12,18 @@ Brief: `docs/briefs/wave5.md`, section `import-altium`. Branch `t3/import-altium
 
 `cargo xtask import-compare altium` (dev-next's shared harness, `xtask/src/import_compare.rs`). The corpus has seven Designer boards (`qa/data/pcbnew/plugins/altium/**/*.PcbDoc`); `fakeboard.PcbDoc` is not a compound file and is not read by the Designer plugin.
 
-GATE_NUMBERS
+`cargo xtask import-compare altium` on `feaef499` (2026-11-18): equal 7 of 7 (7 boards: board, report, stdout and stderr). At the lane base it was 5 of 7: `Fastino` and `HiFive1.B01` differed only in their render caches.
+
+Fixes of this slice:
+- Render caches. KiCad's writer builds the cache of each outline-font text as it saves (`formatRenderCache`); Kelvin's writer saves the cache that an item holds. `import/common/render_cache.rs` now fills the caches for the Altium, CADSTAR and EasyEDA boards: board texts, footprint fields and texts, dimension texts and text boxes. It replaces the copies in `easyeda/common.rs` and `cadstar/pcb_io.rs`. A text box anchors its text at `PCB_TEXTBOX::GetDrawPos`.
+- `Text::draw_rotation` (`pcb/text.rs`, smallest edit) normalizes the angle of a text that is not in a footprint, as `PCB_TEXT::GetDrawRotation` does.
+- `HelperParseDimensions6Radial` measures the text box after `Update()`. In KiCad, each `EDA_TEXT` setter calls the virtual `ClearRenderCache`, and `PCB_DIMENSION_BASE::ClearRenderCache` calls `Update()`, so the text "R 40.00" exists when its box is measured.
+- `corners_in_sequence` (`pcb/text_vars.rs`, smallest edit) takes the corners of a text box from `EdaShape::bounding_box`, which is inflated by half the stroke width, as `EDA_SHAPE::GetCornersInSequence` does. Three `GND` text boxes of `HiFive1.B01` had moved by 0.05 mm. The same corners give the column width of the text box line break.
+- The font engine (`font/outline.rs`, smallest edit) keeps glyph contours of fewer than 3 points, as `OUTLINE_FONT::getTextAsGlyphs` does. No Altium board needs this; the EasyEDA boards do (see `docs/progress/import-easyeda.md`).
 
 Unit tests: `cargo test -j 4 -p kelvin-engine import::altium`.
 
-TEST_NUMBERS
+On `feaef499`: 14 passed, 0 failed. The lane suite (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,237 passed, 0 failed, 2 ignored.
 
 ## Files (engine, `crates/engine/src/import/altium/`)
 
@@ -60,7 +67,7 @@ Also `crates/engine/src/import/common/embedded_files.rs` (the parts of `common/e
 
 ## Lane base (2026-11-18)
 
-The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). The last stream commit `b4eba65` ("WIP", never built) is kept whole: the `ÿ` replacement in names is U+00A0, as in KiCad's source (bytes C2 A0); `set_poly_shape` moves to `pcb.rs` for the regions; a tests module. It builds on the lane base. The plugin row of the job handler now loads through `designer::load_board_for_job`, which writes the `REPORTER` messages to the shared `WxLog` (`WXLOG_REPORTER::Report`). Open from the merge: the dead-code warnings `DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item`.
+The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). The last stream commit `b4eba65` ("WIP", never built) is kept whole: the `ÿ` replacement in names is U+00A0, as in KiCad's source (bytes C2 A0); `set_poly_shape` moves to `pcb.rs` for the regions; a tests module. It builds on the lane base. The plugin row of the job handler now loads through `designer::load_board_for_job`, which writes the `REPORTER` messages to the shared `WxLog` (`WXLOG_REPORTER::Report`). Open from the merge: the dead-code warnings `DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item` (see Open).
 
 ## Decisions
 
@@ -71,8 +78,14 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 
 ## Open
 
-OPEN_ITEMS
+- Slice 2: the CircuitStudio, CircuitMaker and SolidWorks plugins (`pcb_io_altium_circuit_studio.cpp`, `pcb_io_altium_circuit_maker.cpp`, `pcb_io_solidworks.cpp`) and `--format auto` across them. The corpus has one real file, `issue25374/altium_import_netname.CSPcbDoc`. The three `fakeboard.*` files are not compound files; KiCad must refuse them, and Kelvin too.
+- Slice 3: the footprint libraries `.PcbLib` and `.IntLib` (`PCB_IO_ALTIUM_DESIGNER::FootprintEnumerate`, `FootprintLoad`, `loadAltiumLibrary`, `ALTIUM_PCB::ParseFootprint`). The corpus has 4 `.PcbLib` files under `qa/data/pcbnew/plugins/altium/pcblib/`. The oracle is `kicad-cli fp upgrade <lib> --output <dir>`, which converts a non-KiCad library through `PCB_IO_MGR::ConvertLibrary`; the shared harness already compares footprint libraries (Eagle: 2). The QA tests `test_altium_pcblib_import.cpp` and `test_altium_custom_pad_issue23933.cpp` come with it.
+- The two dead-code warnings `DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item` (`pcb_board.rs`). Both are ported KiCad code that only `ParseFootprint` calls (`altium_pcb.cpp` line 1132), so they get their caller in slice 3. Removing them now would only re-add them then.
+- Slice 3: the schematic and its libraries (`.SchDoc`, `.SchLib`, `.IntLib`, `eeschema/sch_io/altium/`).
+- QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` (slice 2) and a schematic (slice 3).
 
 ## Parity rows
 
-ROWS
+- 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: partial (boards 7 of 7; libraries in slice 3).
+- 08-formats.md, CircuitMaker `.CMPcbDoc`, CircuitStudio `.CSPcbDoc`, SolidWorks `.SWPcbDoc`; 14-unassigned.md, SolidWorks: in progress (slice 2).
+- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress (slice 3).

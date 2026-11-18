@@ -46,6 +46,8 @@ Total: 3 equal, 5 refused by both, 1 failed (slice 2).
 
 Glyph residual of the render caches (font engine, not this stream): watch board 12 caches with KiCad's vertex count, largest distance 0.001564 mm, 8 with another vertex count; USB meter 16 and 0.002779 mm, 4 with another count.
 
+Since the lane base the shared harness holds the board gate: `cargo xtask import-compare easyedajlcedastd` compares the render cache points within 0.025 mm. On `feaef499` (2026-11-18): equal 3 of 3. Before the font fix: equal 0 of 3. The caches "with another vertex count" were the cause. The texts use `NotoSerifCJKsc-Medium`, which both tools replace with `Noto Sans Regular`. Glyphs such as `-`, `/`, `:` and `'` of that font have contours of one point. KiCad's `OUTLINE_FONT::getTextAsGlyphs` keeps every contour and `formatRenderCache` writes it as a polygon of one point. Kelvin's font engine dropped contours of fewer than 3 points (commit `19465b1d`, made to match Gerber regions). `font/outline.rs` now keeps them (smallest edit). The plotters already drop polygons of one point, as KiCad's do. `PCB_TEXT::TransformTextToPolySet` triangulates the glyphs, which drops such outlines, so `append_outline` in `pcb/text_polygons.rs` skips them. The font oracle test keeps the old filter for its raw rings. The render caches moved to the shared `import/common/render_cache.rs`.
+
 The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_IO_EASYEDAPRO::LoadBoard` calls the project chooser, which `kicad-cli` does not set.
 
 ## Done

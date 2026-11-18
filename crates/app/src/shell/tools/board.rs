@@ -17,6 +17,7 @@ use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
+use kelvin_engine::properties::acc_eda::kicad_t;
 use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_render::pcb::{ItemId as Painted, board_items};
@@ -107,7 +108,7 @@ pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
         return Some((item.kind().to_owned(), pcb_item::label(item, board)));
     }
     let child = s.pcb.as_ref()?.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
-    let kind = KICAD_T.iter().find(|&&(t, _)| t == child.kicad_type(board)).map_or("", |&(_, name)| name);
+    let kind = KICAD_T.iter().find(|&&(t, _)| t == kicad_t(&child.view(board))).map_or("", |&(_, name)| name);
     Some((kind.to_owned(), item_description(board, child, units(s))))
 }
 

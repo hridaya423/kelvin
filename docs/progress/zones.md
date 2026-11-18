@@ -48,7 +48,7 @@ Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in
 
 ## Remaining
 
-1. Teardrops (`pcbnew/teardrop/`, 2,500 lines): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first. Needs `GetConnectedPadsAndVias`, pad and via hit tests, the copper R-tree of `collidesWithOtherNets`, `computeFittedTeardropPolygon`, `KIID::Combine` and `Increment`, `setTeardropPriorities`.
+1. The 4 boards that `zones-compare` still finds different (gate numbers above): `teardrop_qfn_thermal_pad_zone` (one zone without a partner), `issue11814` (13 zones, one layer with a vertex 55 µm away), `issue14559` (2 zones, 1 nm), `One-Air-Max` (1 zone, the same area written another way). Teardrops themselves are ported (State).
 2. Oracle for the 26 largest boards (`zones-oracle` resumes; one `kicad-cli` at a time).
 3. The knockout of dimensions: their lines and arrows (`updateGeometry`) are built only in `crates/render/src/pcb/paint/dimension.rs`, which the engine cannot import, and `ExprBoard::bounding_box` gives them an empty box, so the bounding-box test skips most of them before `FillReport::unported_knockouts` can count them. Needs the geometry in the engine (reported).
 4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.

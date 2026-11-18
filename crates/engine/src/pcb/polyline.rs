@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_line_chain.cpp and shape_arc.cpp (the parts the file format uses).
 
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
+use super::shape::PolySet;
 use super::trigo::{calc_arc_center, rotate_point_about, EdaAngle, ANGLE_0, ANGLE_360};
 use super::units::ki_round;
 
@@ -154,6 +156,24 @@ pub fn circle_to_end_segment_delta_radius(radius: i32, seg_count: i32) -> i32 {
     let seg_count = if seg_count <= 2 { 3 } else { seg_count };
     let alpha = std::f64::consts::PI / seg_count as f64;
     ki_round((radius as f64 * (1.0 - 1.0 / alpha.cos())).abs())
+}
+
+/// The polygons of `set` as the file stores them: closed chains of points, the outline first, then the holes.
+pub fn file_poly(set: &ShapePolySet) -> PolySet {
+    set.cpolygons()
+        .iter()
+        .map(|polygon| {
+            polygon
+                .iter()
+                .map(|chain| {
+                    let points = chain.cpoints().to_vec();
+                    let mut chain = LineChain { shapes: vec![SHAPES_ARE_PT; points.len()], points, ..LineChain::default() };
+                    chain.set_closed(true);
+                    chain
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

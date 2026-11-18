@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/plot_brditems_plotter.cpp (PlotBoardGraphicItem, PlotDimension, PlotPcbTarget,
-// PlotFootprintGraphicItems, PlotShape) and pcbnew/pcb_shape.cpp (GetSolderMaskExpansion).
+// PlotFootprintGraphicItems, PlotShape, PlotBarCode) and pcbnew/pcb_shape.cpp (GetSolderMaskExpansion).
 
 use crate::geom::box2::Box2I;
 use crate::geom::corner_strategy::CornerStrategy;
@@ -7,11 +7,13 @@ use crate::geom::shape::Shape as GeomShape;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
+use crate::pcb::barcode::Barcode;
 use crate::pcb::board::Board;
 use crate::pcb::dimension::Dimension;
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::polyline::file_poly;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
 use crate::pcb::target::Target;
 use crate::plot::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GBR_NETINFO_CMP, GBR_NETINFO_NET};
@@ -44,7 +46,7 @@ impl BrdItemsPlotter<'_> {
             Drawing::Target(target) => self.plot_pcb_target(target),
             Drawing::TextBox(textbox) => self.plot_textbox(textbox, None),
             Drawing::Table(table) => self.plot_table(table, None),
-            Drawing::Barcode(_) => todo!("PlotBarCode needs the barcode symbol of PCB_BARCODE::AssembleBarcode"),
+            Drawing::Barcode(barcode) => self.plot_bar_code(barcode, None),
             Drawing::ReferenceImage(_) => {}
         }
     }
@@ -137,10 +139,23 @@ impl BrdItemsPlotter<'_> {
                 Drawing::Dimension(dim) => self.plot_dimension(dim, Some(footprint)),
                 Drawing::TextBox(textbox) => self.plot_textbox(textbox, Some(footprint)),
                 Drawing::Table(table) => self.plot_table(table, Some(footprint)),
-                Drawing::Barcode(_) => todo!("PlotBarCode needs the barcode symbol of PCB_BARCODE::AssembleBarcode"),
+                Drawing::Barcode(barcode) => self.plot_bar_code(barcode, Some(footprint)),
                 Drawing::Text(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
             }
         }
+    }
+
+    /// `PlotBarCode`.
+    pub fn plot_bar_code(&mut self, barcode: &Barcode, footprint: Option<usize>) {
+        if !self.layer_mask.contains(barcode.layer) {
+            return;
+        }
+        let mut dummy = Shape::new(ShapeType::Poly);
+        dummy.layer = barcode.layer;
+        dummy.base.fill = FillType::FilledShape;
+        dummy.base.stroke.width = 0;
+        dummy.base.poly = file_poly(&barcode.plot_polygons(self.board, footprint.map(|index| &self.board.footprints[index])));
+        self.plot_shape(&dummy, footprint);
     }
 
     /// `PlotShape`. `parent` is the footprint of a footprint shape.

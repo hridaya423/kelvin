@@ -9,7 +9,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+pub(super) use crate::pcb::polyline::file_poly;
 use crate::pcb::shape::{PolySet, Shape, ShapeType};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -78,22 +78,6 @@ fn poly_set(poly: &PolySet) -> ShapePolySet {
     set
 }
 
-pub(super) fn file_poly(set: &ShapePolySet) -> PolySet {
-    set.cpolygons()
-        .iter()
-        .map(|polygon| {
-            polygon
-                .iter()
-                .map(|chain| {
-                    let points = chain.cpoints().to_vec();
-                    let mut chain = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
-                    chain.set_closed(true);
-                    chain
-                })
-                .collect()
-        })
-        .collect()
-}
 
 /// The polygon that `ProcessShape` makes of a shape, without arcs.
 fn shape_polygon(shape: &Shape) -> Option<ShapePolySet> {

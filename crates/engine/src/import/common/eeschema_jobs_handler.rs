@@ -45,7 +45,8 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// `JobSymUpgrade` for a foreign library.
+/// `JobSymUpgrade` for a foreign library. kicad-cli 10.0.8 prints "Unable to convert library" on stdout, although the
+/// source reports it as an error (`docs/progress/import-cadstar-pads.md`, "Surprises").
 fn job_sym_upgrade(job: &SymUpgrade, plugin: &SymbolLibraryPlugin, reporter: &mut Reporter) -> i32 {
     if job.output_library_path.is_empty() {
         reporter.report("Output path must be specified to convert legacy and non-KiCad libraries\n".to_string(), Severity::Error);
@@ -61,7 +62,7 @@ fn job_sym_upgrade(job: &SymUpgrade, plugin: &SymbolLibraryPlugin, reporter: &mu
         reporter.report(line, Severity::Error);
     }
     if !converted {
-        reporter.report("Unable to convert library\n".to_string(), Severity::Error);
+        reporter.report("Unable to convert library\n".to_string(), Severity::Info);
         return ERR_UNKNOWN;
     }
     OK

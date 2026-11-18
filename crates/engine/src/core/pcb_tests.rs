@@ -367,6 +367,28 @@ fn box_selection_promotes_and_filters() {
 }
 
 #[test]
+fn lasso_selection_takes_its_mode_from_the_winding() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let shape = format!("(gr_line (start 20 20) (end 22 20) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\"))");
+    let engine = board("lasso", &format!("{}
+{}
+{shape}
+{group}", footprint(&pad), track()));
+    let mm = |x: f64, y: f64| json!([(x * 1e6).round() as i64, (y * 1e6).round() as i64]);
+    let lasso = |points: Vec<Value>| engine.query("board.select_lasso", &json!({ "points": points })).unwrap();
+    let mode = |result: &Value| result["mode"].as_str().unwrap().to_string();
+    let around = vec![mm(-1.0, -1.0), mm(30.0, -1.0), mm(30.0, 30.0), mm(-1.0, 30.0)];
+    let inside = lasso(around.clone());
+    assert_eq!((ids(&inside), mode(&inside)), (vec![TRACK.to_string(), FOOTPRINT.to_string(), GROUP.to_string()], "inside".to_string()));
+    let touching = lasso(around.into_iter().rev().collect());
+    assert_eq!((ids(&touching), mode(&touching)), (vec![TRACK.to_string(), FOOTPRINT.to_string(), GROUP.to_string()], "touching".to_string()));
+    let on_pad_edge = vec![mm(9.4, 9.9), mm(9.7, 9.9), mm(9.7, 10.1)];
+    assert!(ids(&lasso(on_pad_edge.clone())).is_empty());
+    assert_eq!(ids(&lasso(on_pad_edge.into_iter().rev().collect())), [FOOTPRINT]);
+}
+
+#[test]
 fn net_sheet_and_ratsnest_queries() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let path = "(path \"/aaaaaaaa-0000-4000-8000-000000000001/bbbbbbbb-0000-4000-8000-000000000001\")";

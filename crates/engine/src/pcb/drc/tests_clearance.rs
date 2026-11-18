@@ -1,8 +1,8 @@
 // Port of KiCad 10.0.8 qa/tests/pcbnew/drc/ (test_drc_copper_graphics.cpp, test_drc_physical_clearance.cpp,
 // test_drc_arc_arc_edge_clearance.cpp, test_drc_issue23469.cpp, test_drc_hole_clearance_issue24355.cpp,
 // test_drc_starved_thermal.cpp, test_solder_mask_bridging.cpp, test_drc_solder_mask_npth_bridge.cpp,
-// test_drc_multi_netclasses.cpp, test_drc_issue24211.cpp DRCIssue24211BothCustomRulesFire, test_drc_issue24264.cpp),
-// for the providers of part 2.
+// test_drc_multi_netclasses.cpp, test_drc_issue24211.cpp DRCIssue24211BothCustomRulesFire, test_drc_issue24264.cpp,
+// test_custom_rule_severities.cpp), for the providers of part 2.
 
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
@@ -187,4 +187,13 @@ fn rule_severity_exclusion_marked_excluded_issue24264() {
     assert!(overlaps.iter().all(|v| v["excluded"] == true));
     let text = context.text_report(&violations, &providers, severities);
     assert!(text.contains("courtyards_overlap") && text.contains("(excluded)"));
+}
+
+#[test]
+fn custom_rule_severity() {
+    let mut drc = qa_board("severities");
+    drc.refill_zones();
+    ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch]);
+    let violations = not_excluded(&mut drc);
+    assert_eq!(violations.len(), 8, "{:?}", codes(&violations));
 }

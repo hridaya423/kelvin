@@ -27,7 +27,7 @@ use crate::settings::layer_ids::{
     LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES,
 };
 
-use super::board_adapter::{BoardAdapter, LayerFlags};
+use super::board_adapter::{BoardAdapter, DimensionShape, LayerFlags};
 use super::brd_items::has_hole;
 use super::object_2d::{convert_polygon_to_triangles, Object2d};
 use super::ViewerError;
@@ -149,7 +149,18 @@ impl BoardAdapter {
                 Drawing::Barcode(barcode) if barcode.layer == layer => {
                     barcode.transform_shape_to_polygon(&self.board, Some(footprint), buffer, layer, 0, max_error, ErrorLoc::Inside)
                 }
-                Drawing::Dimension(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint dimension")),
+                Drawing::Dimension(dimension) if item.layer() == layer => {
+                    for shape in self.dimension_shapes_of(dimension, Some(footprint)) {
+                        match shape {
+                            DimensionShape::Circle(center, radius) => {
+                                transform_circle_to_polygon(buffer, center, radius + dimension.line_thickness / 2, max_error, ErrorLoc::Inside)
+                            }
+                            DimensionShape::Segment(a, b) => {
+                                transform_oval_to_polygon(buffer, a, b, dimension.line_thickness, max_error, ErrorLoc::Inside, 0)
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -233,7 +244,15 @@ impl BoardAdapter {
             }
             Drawing::TextBox(_) => return Err(ViewerError::unported("A text box")),
             Drawing::Table(_) => return Err(ViewerError::unported("A table")),
-            Drawing::Dimension(_) => return Err(ViewerError::unported("A dimension")),
+            Drawing::Dimension(dimension) => {
+                text_to_poly_set(&self.board, None, &dimension.text, dimension.text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
+                for shape in self.dimension_shapes_of(dimension, None) {
+                    match shape {
+                        DimensionShape::Circle(center, radius) => transform_circle_to_polygon(buffer, center, radius, max_error, ErrorLoc::Inside),
+                        DimensionShape::Segment(a, b) => transform_oval_to_polygon(buffer, a, b, 0, max_error, ErrorLoc::Inside, 0),
+                    }
+                }
+            }
             Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
         Ok(())
@@ -252,7 +271,7 @@ impl BoardAdapter {
             }
             Drawing::TextBox(_) => return Err(ViewerError::unported("A text box")),
             Drawing::Table(_) => return Err(ViewerError::unported("A table")),
-            Drawing::Dimension(_) => return Err(ViewerError::unported("A dimension")),
+            Drawing::Dimension(dimension) => self.add_dimension(dimension, None, container),
             Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
         Ok(())

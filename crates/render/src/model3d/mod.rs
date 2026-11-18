@@ -9,7 +9,10 @@ pub mod layer_triangles;
 pub mod raytrace_buffer;
 pub mod render_3d_opengl;
 
-use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
+use kelvin_engine::pcb::dimension::Dimension;
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DimensionShape};
+
+use crate::pcb::paint::dimension::DimShape;
 
 use camera::TrackBall;
 use create_scene::OpenglScene;
@@ -17,6 +20,17 @@ use gpu::{Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
 use render_3d_opengl::{redraw, GlState, SceneLists};
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// `PCB_DIMENSION_BASE::GetShapes` for the board adapter, from the 2D painter's port of `updateGeometry`.
+pub fn dimension_shapes(dimension: &Dimension, shown_text: &str) -> Vec<DimensionShape> {
+    crate::pcb::paint::dimension::dimension_shapes(dimension, shown_text)
+        .into_iter()
+        .map(|shape| match shape {
+            DimShape::Segment(a, b) => DimensionShape::Segment(a, b),
+            DimShape::Circle(center, radius) => DimensionShape::Circle(center, radius),
+        })
+        .collect()
+}
 
 /// The picture as a PNG file with its alpha.
 pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {

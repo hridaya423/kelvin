@@ -13,6 +13,7 @@ use crate::geom::shape_rect::ShapeRect;
 use crate::geom::trigo::{calc_arc_center, rotate_point_around};
 use crate::geom::V2;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::dimension::Dimension;
 use crate::pcb::export::vrml::layer_contours::{pad_solder_mask_expansion, pad_solder_paste_margin};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
@@ -31,7 +32,7 @@ use crate::pcb::units::ki_round;
 use crate::pcb::zone::Zone;
 use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 
-use super::board_adapter::{BoardAdapter, LayerFlags};
+use super::board_adapter::{BoardAdapter, DimensionShape, LayerFlags};
 use super::object_2d::{add_filled_circle_2d, add_ring_2d, add_round_segment_2d, convert_polygon_to_triangles, Object2d, Sfvec2f};
 use super::ViewerError;
 
@@ -125,6 +126,27 @@ impl BoardAdapter {
         }
     }
 
+    /// The shapes of `dimension` for its shown text.
+    pub fn dimension_shapes_of(&self, dimension: &Dimension, footprint: Option<&Footprint>) -> Vec<DimensionShape> {
+        (self.dimension_shapes)(dimension, &shown_text(&self.board, footprint, &dimension.text, 0))
+    }
+
+    /// `BOARD_ADAPTER::addShape` for a dimension.
+    pub fn add_dimension(&self, dimension: &Dimension, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
+        self.add_text(&dimension.text, footprint, container);
+        let linewidth = self.to_3du(dimension.line_thickness);
+        for shape in self.dimension_shapes_of(dimension, footprint) {
+            match shape {
+                DimensionShape::Segment(a, b) => add_round_segment_2d(container, self.to_sfvec2f(a), self.to_sfvec2f(b), linewidth as f32),
+                DimensionShape::Circle(center, radius) => {
+                    let inner = (self.to_3du(radius) - linewidth / 2.0) as f32;
+                    let outer = (self.to_3du(radius) + linewidth / 2.0) as f32;
+                    add_ring_2d(container, self.to_sfvec2f(center), inner, outer);
+                }
+            }
+        }
+    }
+
     /// `BOARD_ADAPTER::addBarCode`.
     fn add_bar_code(&self, barcode: &crate::pcb::barcode::Barcode, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         let mut shape = ShapePolySet::new();
@@ -173,7 +195,7 @@ impl BoardAdapter {
                 }
                 Drawing::TextBox(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint text box")),
                 Drawing::Table(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint table")),
-                Drawing::Dimension(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint dimension")),
+                Drawing::Dimension(dimension) if item.layer() == layer => self.add_dimension(dimension, Some(footprint), container),
                 Drawing::Shape(shape) if shape.layer_set().contains(layer) => self.add_shape(shape, container, layer)?,
                 Drawing::Barcode(barcode) if barcode.layer == layer => self.add_bar_code(barcode, Some(footprint), container),
                 _ => {}

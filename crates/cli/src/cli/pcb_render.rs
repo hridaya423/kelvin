@@ -23,7 +23,7 @@ use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BA
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::create_scene::{self, OpenglScene};
-use kelvin_render::model3d::{encode_jpeg, encode_png, render_rgba, Headless3d};
+use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, render_rgba, Headless3d};
 
 use super::common::ERR_ARGS;
 
@@ -152,7 +152,7 @@ fn with_scene<R>(
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
-    let mut adapter = BoardAdapter::new(board.clone(), connectivity, render_settings(job));
+    let mut adapter = BoardAdapter::new(board.clone(), connectivity, dimension_shapes, render_settings(job));
     adapter.is_board_view = false;
     if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
         let visible = adapter.visible_layers();

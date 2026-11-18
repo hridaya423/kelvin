@@ -8,7 +8,7 @@ mod shape;
 mod text;
 mod track;
 mod zone;
-mod dimension;
+pub(crate) mod dimension;
 mod misc;
 
 use std::collections::{HashMap, HashSet};

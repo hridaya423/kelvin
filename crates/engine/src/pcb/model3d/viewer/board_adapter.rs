@@ -12,6 +12,7 @@ use crate::pcb::board_bbox::{board_edges_bbox, board_physical_bbox};
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::dimension::Dimension;
 use crate::pcb::drc::annular_width::transform_hole_to_polygon;
 use crate::pcb::export::vrml::exporter_vrml::{board_colors, find_color, finish_colors, mask_colors, silkscreen_colors};
 use crate::pcb::footprint::Footprint;
@@ -109,9 +110,21 @@ pub struct Bbox3d {
 }
 
 /// `BOARD_ADAPTER`: the board in the units of the 3D viewer, with the settings of one render.
+/// A shape of `PCB_DIMENSION_BASE::GetShapes`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DimensionShape {
+    Segment(V2, V2),
+    Circle(V2, i32),
+}
+
+/// `PCB_DIMENSION_BASE::GetShapes` for the dimension's shown text. The geometry of the dimensions (`updateGeometry`)
+/// is ported in the 2D painter of the render crate, which supplies this function.
+pub type DimensionShapes = fn(&Dimension, &str) -> Vec<DimensionShape>;
+
 pub struct BoardAdapter {
     pub board: Arc<Board>,
     pub connectivity: Arc<ConnectivityData>,
+    pub dimension_shapes: DimensionShapes,
     pub cfg: Eda3dViewerSettings,
     pub current_preset: String,
     pub use_stackup_colors: bool,
@@ -159,12 +172,13 @@ fn to_sfvec4f(color: &Color4d) -> Sfvec4f {
 
 impl BoardAdapter {
     /// `BOARD_ADAPTER()` with `SetBoard` and `m_Cfg`.
-    pub fn new(board: Arc<Board>, connectivity: Arc<ConnectivityData>, cfg: Eda3dViewerSettings) -> BoardAdapter {
+    pub fn new(board: Arc<Board>, connectivity: Arc<ConnectivityData>, dimension_shapes: DimensionShapes, cfg: Eda3dViewerSettings) -> BoardAdapter {
         let current_preset = cfg.current_layer_preset.clone();
         let use_stackup_colors = cfg.use_stackup_colors;
         BoardAdapter {
             board,
             connectivity,
+            dimension_shapes,
             cfg,
             current_preset,
             use_stackup_colors,

@@ -162,7 +162,9 @@ fn number(value: &Value, field: &str, arg: &str) -> Result<Option<f64>, CommandE
 
 /// One entry of `items`: the fields that the page's controls of the item hold.
 fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), CommandError> {
-    if let Some(name) = entry.get("type_name").and_then(Value::as_str) {
+    if let Some(name) = entry.get("type_name").and_then(Value::as_str)
+        && name != item.type_name
+    {
         if item.item_type != StackupItemType::Dielectric {
             return Err(CommandError::argument(arg, "only a dielectric layer has a type to choose".to_string()));
         }

@@ -510,7 +510,7 @@ impl<'a> ExporterPcbVrml<'a> {
         let scene = &mut self.output.scene;
         scene.transforms.push(Transform::default());
         let tx0 = scene.transforms.len() - 1;
-        scene.transforms[0].transforms.push(tx0);
+        scene.transforms[0].transforms.push(Link::Child(tx0));
         self.output.layers.push((layer, tx0));
         tx0
     }
@@ -524,10 +524,11 @@ impl<'a> ExporterPcbVrml<'a> {
             coords: Some(Link::Child(scene.coords.len() - 1)),
             coord_index: Some(scene.coord_indices.len() - 1),
             normals: Some(Link::Child(scene.normals.len() - 1)),
+            colors: None,
         });
         scene.shapes.push(Shape { appearance: Some(appearance), face_set: Some(Link::Child(scene.face_sets.len() - 1)) });
         let shape = scene.shapes.len() - 1;
-        scene.transforms[tx0].shapes.push(shape);
+        scene.transforms[tx0].shapes.push(Link::Child(shape));
     }
 
     /// `create_vrml_plane`.

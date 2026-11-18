@@ -5,15 +5,17 @@ pub(crate) mod eda_text;
 pub(crate) mod field;
 mod items;
 pub mod job;
+mod nets;
 pub(crate) mod label;
 pub(crate) mod pin;
 pub(crate) mod resolve;
 pub(crate) mod shape;
 pub(crate) mod sheet;
+pub mod sym_export;
 mod symbol;
 mod text;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::sch::{bbox, tree};
 
@@ -37,7 +39,7 @@ pub use resolve::ProjectInfo;
 pub(crate) const MILS: i32 = 254;
 pub(super) const DEFAULT_LINE_WIDTH_MILS: i32 = 6;
 const DEFAULT_TEXT_SIZE: i32 = 50;
-const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
+pub(crate) const DEFAULT_TEXT_OFFSET_RATIO: f64 = 0.15;
 const DEFAULT_LABEL_SIZE_RATIO: f64 = 0.375;
 const JUNCTION_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 const HOPOVER_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
@@ -255,21 +257,28 @@ pub struct NetClassStyle {
 }
 
 impl NetClassStyle {
-    /// A project net class: widths in mils, `line_style` as `LINE_STYLE` without `DEFAULT`.
+    /// A project net class: widths in mils, `line_style` as `LINE_STYLE` without `DEFAULT`. `readNetClass` builds the class
+    /// without defaults, so a missing width is `GetWireWidth()`'s -1.
     pub fn from_net_class(net_class: &NetClass) -> NetClassStyle {
         let color = net_class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
+        let width = |mils: Option<f64>| mils.map_or(-1, |mils| crate::geom::util::ki_round(mils * MILS as f64));
         NetClassStyle {
-            wire_width: crate::geom::util::ki_round(net_class.wire_width.unwrap_or(6.0) * MILS as f64),
-            bus_width: crate::geom::util::ki_round(net_class.bus_width.unwrap_or(12.0) * MILS as f64),
+            wire_width: width(net_class.wire_width),
+            bus_width: width(net_class.bus_width),
             color,
-            line_style: match net_class.line_style.unwrap_or(0) {
-                1 => LineStyle::Dash,
-                2 => LineStyle::Dot,
-                3 => LineStyle::DashDot,
-                4 => LineStyle::DashDotDot,
-                _ => LineStyle::Solid,
-            },
+            line_style: line_style_of(net_class.line_style.unwrap_or(0)),
         }
+    }
+}
+
+/// A net class `LINE_STYLE` value, without `DEFAULT`.
+fn line_style_of(value: i64) -> LineStyle {
+    match value {
+        1 => LineStyle::Dash,
+        2 => LineStyle::Dot,
+        3 => LineStyle::DashDot,
+        4 => LineStyle::DashDotDot,
+        _ => LineStyle::Solid,
     }
 }
 
@@ -279,17 +288,36 @@ impl Default for NetClassStyle {
     }
 }
 
-/// What the connection graph gives the plot. Until the connectivity port fills `items`, every connected item has the
-/// project's `Default` net class, which is what KiCad gives an item on a net without an assigned class.
+/// What `SCH_ITEM::Connection()` and `GetEffectiveNetClass()` give an item on one sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetInfo {
+    /// `Connection()->Name()`; `None` for an item without a connection.
+    pub net: Option<String>,
+    pub bus: bool,
+    /// The names of the bus members.
+    pub members: Vec<String>,
+    /// `GetEffectiveNetClass()->GetHumanReadableName()`.
+    pub net_class: String,
+    pub style: NetClassStyle,
+    /// A junction on a bus, which `updateItemConnectivity` puts on `LAYER_BUS_JUNCTION`.
+    pub bus_junction: bool,
+}
+
+/// What the connection graph gives the plot, by plotted sheet index and item UUID. An item that the graph does not hold
+/// has the project's `Default` net class.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Connectivity {
     pub default_net_class: NetClassStyle,
-    pub items: HashMap<(usize, Kiid), NetClassStyle>,
+    pub items: HashMap<(usize, Kiid), NetInfo>,
 }
 
 impl Connectivity {
     pub fn net_class(&self, sheet: usize, item: Kiid) -> &NetClassStyle {
-        self.items.get(&(sheet, item)).unwrap_or(&self.default_net_class)
+        self.items.get(&(sheet, item)).map_or(&self.default_net_class, |info| &info.style)
+    }
+
+    pub fn net(&self, sheet: usize, item: Kiid) -> Option<&NetInfo> {
+        self.items.get(&(sheet, item))
     }
 }
 
@@ -300,6 +328,7 @@ pub struct PlotContext<'a> {
     pub settings: &'a SchematicSettings,
     pub render: &'a SchRenderSettings,
     pub connectivity: &'a Connectivity,
+    pub page_refs: &'a BTreeMap<String, BTreeSet<usize>>,
     pub opts: &'a SchPlotOpts,
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],
@@ -320,6 +349,11 @@ impl PlotContext<'_> {
 
     pub fn net_class(&self, item: Kiid) -> &NetClassStyle {
         self.connectivity.net_class(self.sheet_index, item)
+    }
+
+    /// The item's connection on the current sheet.
+    pub fn net(&self, item: Kiid) -> Option<&NetInfo> {
+        self.connectivity.net(self.sheet_index, item)
     }
 
     /// The same context with another current sheet.
@@ -426,49 +460,66 @@ fn plot_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &
     }
 }
 
-/// `SCH_SCREEN::Plot`.
-pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
+/// The screen item indices in the order that `SCH_SCREEN::Plot` plots them.
+pub struct PlotOrder {
+    pub bitmaps: Vec<usize>,
+    /// Plotted twice: the background pass, then the foreground pass.
+    pub other: Vec<usize>,
+    /// The symbols that overlap another symbol, plotted again on top.
+    pub overlapping: Vec<usize>,
+    pub junctions: Vec<usize>,
+}
+
+/// The collection and sort of `SCH_SCREEN::Plot`.
+pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
     let screen = ctx.screen();
     let tree = tree::ScreenTree::at_plot(ctx);
-    let mut junctions = Vec::new();
-    let mut bitmaps = Vec::new();
-    let mut other: Vec<&SchItem> = Vec::new();
-    let mut overlapping = Vec::new();
+    let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
     for index in tree.items() {
         let item = &screen.items[index];
         match item {
-            SchItem::Junction(_) => junctions.push(item),
-            SchItem::Bitmap(_) => bitmaps.push(item),
-            _ => other.push(item),
+            SchItem::Junction(_) => order.junctions.push(index),
+            SchItem::Bitmap(_) => order.bitmaps.push(index),
+            _ => order.other.push(index),
         }
         if let SchItem::Symbol(symbol) = item {
             let bbox = bbox::item_bbox(&SchItem::Symbol(tree::plotted_symbol(symbol, ctx)), true, ctx);
             if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
-                overlapping.push(symbol);
+                order.overlapping.push(index);
             }
         }
     }
-    crate::geom::stl_sort::sort_by(&mut other, |a, b| {
-        let (a, b) = (plot_sort_key(a), plot_sort_key(b));
+    crate::geom::stl_sort::sort_by(&mut order.other, |&a, &b| {
+        let (a, b) = (plot_sort_key(&screen.items[a]), plot_sort_key(&screen.items[b]));
         if a.0 == b.0 { a.1 > b.1 } else { a.0 > b.0 }
     });
-    for item in &bitmaps {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, true, ctx);
+    order
+}
+
+/// One item as `SCH_SCREEN::Plot` plots it in one pass: the line width, then the item.
+pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &PlotContext) {
+    plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
+    plot_item(plotter, item, background, ctx);
+}
+
+/// `SCH_SCREEN::Plot`.
+pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
+    let items = &ctx.screen().items;
+    let order = plot_order(ctx);
+    for &index in &order.bitmaps {
+        plot_screen_item(plotter, &items[index], true, ctx);
     }
-    for item in &other {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, true, ctx);
+    for &index in &order.other {
+        plot_screen_item(plotter, &items[index], true, ctx);
     }
-    for item in &other {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, false, ctx);
+    for &index in &order.other {
+        plot_screen_item(plotter, &items[index], false, ctx);
     }
-    for symbol in overlapping {
+    for &index in &order.overlapping {
+        let SchItem::Symbol(symbol) = &items[index] else { unreachable!("an overlapping item is a symbol") };
         symbol::plot_overlapping_symbol(plotter, symbol, ctx);
     }
-    for item in &junctions {
-        plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
-        plot_item(plotter, item, false, ctx);
+    for &index in &order.junctions {
+        plot_screen_item(plotter, &items[index], false, ctx);
     }
 }

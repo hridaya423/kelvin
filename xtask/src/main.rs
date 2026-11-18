@@ -20,6 +20,7 @@ mod project;
 mod fab;
 mod fab_export;
 mod plot;
+mod plot_order;
 mod netlist;
 mod sch;
 mod sch_edit;
@@ -62,6 +63,8 @@ fn main() -> ExitCode {
         ["properties-sweep"] => properties_sweep::sweep_all(),
         ["drawing-sheet-compare"] => drawing_sheet::compare(),
         ["plot-compare", rest @ ..] => plot::compare(rest),
+        ["sym-compare", rest @ ..] => plot::sym_compare(rest),
+        ["plot-order", rest @ ..] => plot_order::run(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
         ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),

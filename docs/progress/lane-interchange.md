@@ -29,14 +29,16 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: import-misc.
+Round 1, scope: import-altium.
 
 ## Next three steps
 
-1. import-misc: run `import-compare legacy` and `import-compare pcad` and `import-misc kicad_legacy_sch` on the lane head; fix what fails; the first slice report.
-2. import-altium: run `import-compare altium` on the lane head; remove the two dead-code warnings.
-3. import-easyeda: declare `import/easyedapro/` and build its board import; `import-compare easyedapro`.
+1. import-altium: run `import-compare altium` on the lane head; remove the two dead-code warnings (`DEFAULT_BOARD_THICKNESS_MM`, `convert_component_body6_to_footprint_item`) and CADSTAR's `get_route_code`; the slice report.
+2. import-easyeda: declare `import/easyedapro/` and build its board import; `import-compare easyedapro`.
+3. import-cadstar-pads: the CADSTAR schematic archive and parts library, then PADS.
 
 ## Last report
+
+import-misc slice 1 (legacy board, legacy schematic and P-CAD gates on the lane head), head `e4e14f71`, 2026-11-18. `import-compare legacy` 10 of 10, `import-compare pcad` 1 of 1, `import-misc kicad_legacy_sch` 15 roots: SVG Equal 26, Order 3; ERC equal 13, different 1; both reject 1. Tests 1,237 passed, 0 failed, 2 ignored. Open in the code of other lanes: `complex_hierarchy` plot order (plot model) and the `electric` ERC item names (lane `checks`); details in `docs/progress/import-misc.md`.
 
 import-eagle slice 2 (the Eagle schematic import), head `7143a95d`, 2026-11-18. `import-eagle sch` 3 of 3, `import-compare eagle` 8 of 8, tests 1,237 passed, 0 failed, 2 ignored (lane base plus the four QA tests of `test_eagle_plugin.cpp`).

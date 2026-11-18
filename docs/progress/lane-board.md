@@ -10,8 +10,7 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 
 - Round: 1.
 - pcb-edit slice 2 is reported (point editing, graphic expansion, lasso selection, barcode hit tests, two panics fixed; the 2,000-sequence oracle). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
-- zones gated (`zones-compare`: boards 143 equal, 4 different; numbers in `zones.md`). sync: the first `sync-compare` run found 29 boards changed only where parity does not check; the gate now counts those apart (`sync.md`), rerun pending.
-- Built, tests not yet run: `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`, two tests), the zone-move connectivity test, the sync gate refinement.
+- zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
 - Not yet gated: footprint-editor (`xtask fp-edit-oracle`).
 
 ## Step 0
@@ -33,11 +32,17 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. Debug tests (the swap tests and `a_zone_moved_onto_another_zone_leaves_the_pad_unconnected`); fix the kept-connectivity difference that the zone-move test shows.
-2. Release build; `xtask sync-compare`; record and report the zones and sync slices.
-3. `xtask fp-edit-oracle 1 10`; record and report footprint-editor; then generators (`wave6.md`).
+1. `xtask fp-edit-oracle 1 10`; record and report footprint-editor.
+2. generators (`wave6.md`): the gate first (every corpus board with a `generated` item regenerates to the tracks it holds), then the generator life cycle and tuning patterns.
+3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
 
 ## Last report
+
+zones and sync slices, 2026-11-18: tested head `9bb0adf`; `dev-next` (`ad61fa4`) has nothing new to merge.
+
+- Gates (release): `zones-compare`: boards 143 equal, 4 different, 12 without oracle; zones 2,062 equal, 38 different; fill 82.8 s against KiCad's 5,319.4 s; unported knockouts 0. `sync-compare` (no-op part): of 40 boards with a schematic and an empty parity list, 11 unchanged, 29 changed only where parity does not check, 0 changed where it checks, 0 failed.
+- Tests (debug): 1,236 passed, 0 failed, no warnings (engine library 1,117).
+- Remains: zones, the 4 different boards and the items of `zones.md`; sync, the repair and back-annotation parts of the gate and the items of `sync.md`.
 
 router-board slice 2, 2026-11-18: tested head `130feab` after `git merge dev-next` (`ad61fa4`, the schematic lane base; 47 conflict hunks in 12 files, two merge fixes).
 

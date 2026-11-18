@@ -244,6 +244,7 @@ impl ExprBoard<'_> {
             ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), &field.text),
             ItemRef::PcbTextBox(textbox) => shape_bbox(&textbox.shape, self.design.max_error),
             ItemRef::PcbTableCell(cell) => shape_bbox(&cell.textbox.shape, self.design.max_error),
+            ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
             _ => Box2I::default(),
         }
@@ -319,8 +320,8 @@ impl ExprBoard<'_> {
         bbox
     }
 
-    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text boxes, tables, dimensions and barcodes give
-    /// `SHAPE_NULL`: their effective shapes are not ported.
+    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text boxes, tables and dimensions give `SHAPE_NULL`:
+    /// their effective shapes are not ported.
     pub fn effective_shape(&self, item: ItemId, layer: PcbLayerId) -> Shape {
         let board = self.board;
         match item {
@@ -334,6 +335,10 @@ impl ExprBoard<'_> {
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
             ItemRef::PcbText(text) => self.text_effective_shape(item, text),
             ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
+            ItemRef::Barcode(barcode) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                Shape::PolySet(barcode.effective_shape(board, footprint, layer))
+            }
             ItemRef::Zone(zone) => {
                 if zone.is_rule_area {
                     Shape::PolySet((*self.zone_outline(item)).clone())

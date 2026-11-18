@@ -1097,6 +1097,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("checks-sheet", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::RunErc);
+    }),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

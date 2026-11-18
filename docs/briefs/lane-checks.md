@@ -1,0 +1,24 @@
+# Lane `checks`: DRC, ERC, properties, the rule editor, the checks panel
+
+Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-checks`. Lane index: `docs/progress/lane-checks.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| drc-clearance | `t3/drc-clearance-providers` | `bbb0123` (WIP commit last) |
+| drc-misc | `t3/implement-drc-misc-providers` | `ee0dfbd` |
+| properties-2 | `t3/port-properties-2` | `ee11f5f` |
+| erc | `t3/erc-export-compare-gate` | `c658d2e` |
+| drc-rule-editor | `t3/drc-rule-editor` | `d0f6948` |
+
+drc-clearance and drc-misc both edit `crates/engine/src/pcb/drc/`: expect conflicts in `drc/mod.rs` and the provider list; keep both sides in KiCad's provider order.
+
+## Scopes, in order
+
+1. **drc-clearance**. Brief `drc.md`, part 2. On `dev`: `drc-compare` 301 boards equal, 0 different, 6 without an oracle, for the providers that exist. Each new provider must keep that number and add its violations.
+2. **drc-misc**. Brief `drc.md`, part 3.
+3. **properties-2**. Brief `properties-2.md`, progress `docs/progress/properties-2.md`. The ledger counts 26 incomplete accessors. One finding from the barcode scope: the barcode accessors in `properties/acc_pcb.rs` skip `KeepSquare`, the 1 mm margin clamp, the change of the error correction level from H to Q on a kind change, and the `Rotate` semantics; port them from `pcbnew/pcb_barcode.cpp` with one test each.
+4. **erc**. Brief `erc.md`, progress `docs/progress/erc.md`. Pass 3: (a) with `KICAD_CLI` set, `pic_programmer` gives 44 `footprint_link_issues` in Kelvin and 49 in KiCad: find the five; run `erc-compare` with `KICAD_CLI` set and record the numbers again (the record 357 equal, 55 equal apart from pointer order, 10 different of 422 may come from runs without the stock libraries); (b) connect `check_annotation` of sch-edit to the ERC run where `ERC_TESTER` and `kicad-cli sch erc` call it, and count `unannotated`, `duplicate_reference`, `extra_units`, `unit_value_mismatch` in `erc-compare`; (c) `issue25406` (`net_not_bus_member`); (d) the 9 files that depend on KiCad's load-time R-tree; (e) the open rows.
+5. **drc-rule-editor**. Brief `ui.md`, section `drc-rule-editor`. Slice 1 is on `dev`. Slice 2, the dialog under `crates/app/src/setup/rule_editor/`: show `hole_size` rules read-only instead of dropping them, and do not merge two rules without telling the user; the saver's "as KiCad" mode stays for the gate.
+6. **ui-checks** (new; starts when slice 2 of `app-wire` from lane `shell` is on `dev-next`; the orchestrator tells you). Brief `ui.md`, section `ui-checks`.

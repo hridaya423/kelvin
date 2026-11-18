@@ -1,0 +1,27 @@
+# Lane `board`: board editing, router, zones, sync, footprint editor
+
+Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-board`. Lane index: `docs/progress/lane-board.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| router-board | `t3/route-board-track` | `992fbc7` |
+| pcb-edit | `t3/pcb-edit-commands` | `ebd469b` |
+| zones | `t3/implement-zone-fill` | `b535031` |
+| sync | `t3/sync-pcb-schematic` | `3851ba8` (WIP commit last) |
+| footprint-editor | `t3/footprint-editor-commands` | `b8f30e2` |
+| pcb-io-2 | `t3/pcb-io-2-implementation` | `0fae02c` |
+
+kicad-10-router-logs is merged and finished; `docs/progress/router-logs.md` says how to resolve the one conflict of router-board in `xtask/src/pns/mod.rs`, and names the gate `cargo xtask pns-regressions` to run again after the router-board merge.
+
+## Scopes, in order
+
+1. **router-board** (blocks `generators` and the route tool of lane `shell`). Brief `router-board.md`, progress `docs/progress/router-board.md`. Slice 1: the router runs on a board through the adapter and commits tracks as one transaction; report the functions that start, move, fix and commit a routing session. Then the routing session commands, drag, differential pairs, length tuning on the board.
+2. **pcb-edit**. Brief `pcb-edit.md`, progress `docs/progress/pcb-edit.md`. Slice 1 is on `dev`. Next: slice 2 of its brief and every open row of `docs/parity.md` with stream `pcb-edit`; the oracle of slice 1 was at board 7 of 30 at the stop: finish it and record the numbers.
+3. **zones**. Brief `zones.md`, progress `docs/progress/zones.md`. Slice 1 is on `dev` (`zones-compare`: 121 boards equal, 11 different, 26 without an oracle). Order: teardrops (`pcbnew/teardrop/`, with KiCad's rebuild before the fill, so that the 11 boards become equal) and the teardrop commands; the reference results of the 26 largest boards; the knockouts for text boxes, tables, targets, barcodes, dimensions; the rest of `test_zone_filler.cpp`; the connectivity check after a refill; `zone_settings.cpp`, `zone_utils.cpp`, the zone manager as commands; timing on `jetson-agx-thor-baseboard` and `vme-wren`.
+4. **sync**. Brief `sync.md`, progress `docs/progress/sync.md` (on its branch). Started on 2026-11-17 21:20; slice 1 is "update PCB from schematic" on the corpus with numbers against `kicad-cli`; then back-annotation, netlist import, multichannel layout.
+5. **footprint-editor**. Brief `ui.md`, section `footprint-editor`. Engine commands first (slice 1), then the checker, wizards, microwave shapes, the image converter, chooser and viewer queries. The editor UI starts when slice 1 of `app-tools` (lane `shell`) is on `dev-next`; the orchestrator tells you. The library API comes from lane `schematic` (scope `library`) through `dev-next`.
+6. **pcb-io-2**. Brief `pcb-io-2.md`, progress `docs/progress/pcb-io-2.md`. On `dev`: `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different. Next: the 5 different files and the open rows.
+7. **generators** (new; starts when router-board slice 1 is in your lane). Brief `wave6.md`, section `generators`.
+8. **cleanup** (new; last, when the orchestrator says that no other lane edits board engine types). Brief `wave6.md`, section `cleanup`.

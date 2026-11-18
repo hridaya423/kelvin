@@ -1,0 +1,28 @@
+# Lane `shell`: the app shell, palette, tools, inspector, layers, setup, project manager, dialogs
+
+Read `lanes.md` first, then `ui.md`, section "Rules for these streams", and `docs/progress/app-wire.md`, sections "Directory map for UI streams" and "Decisions". Build directory: `C:/kelvin-build/target-shell` (release profile only). Lane index: `docs/progress/lane-shell.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| app-wire | `t3/kelvin-app-wire` | `39f8e58` (WIP commit last, progress file only) |
+| ui-palette | `t3/ui-palette-implementation` | `f95aec6` |
+| app-tools | `t3/implement-app-tools` | `e44a252` |
+| ui-inspector | `t3/ui-inspector-slice` | `1896f94` (WIP commit last, progress file only) |
+| ui-layers | `t3/ui-layer-visibility` | `03e22ba` (WIP commit last) |
+| setup-panels | `t3/implement-setup-panels` | `1e63ede` (WIP commit last, 11 files) |
+| project-manager | `t3/project-manager-start-screen` | `f80b633` |
+
+All seven edit the shared files `shell/mod.rs`, `model.rs`, `chrome.rs`, `keymap.rs`, `theme/`: these were append-only by rule, so keep both sides. After step 0, write a snapshot of every scene that the merged shell has and judge each by eye before the "lane base" report: seven streams never ran together.
+
+## Scopes, in order
+
+1. **app-wire** (blocks `ui-checks` of lane `checks`). Brief `app-wire.md`. Slice 2: DRC and ERC results reach the shell with markers on the canvas, and the four faults of slice 1 are fixed (hidden footprint fields drawn on the board, the toast over the violation detail, the inspector's cut last row, low contrast of the schematic at fit zoom). Report the functions and types that a checks panel uses.
+2. **ui-palette** (blocks `dialogs-pcb` and `dialogs-sch`). Brief `ui.md`, section `ui-palette`. Slice 1: the palette and the argument form (`palette/form.rs`); report the function that shows a form for one command with defaults, validation text and remembered state. Then the hotkey editor and the menus.
+3. **app-tools** (blocks the editor UIs of lanes `board` and `schematic`). Brief `ui.md`, section `app-tools`. Slice 1: the tool framework, selection, one move tool on the engine's `board_item.*` and schematic commands (do not write an edit in the app); name the module paths and the function that another editor uses to host the tools. The route tool starts when router-board slice 1 of lane `board` is on `dev-next`.
+4. **ui-inspector**. Brief `ui.md`, section `ui-inspector`.
+5. **ui-layers**. Brief `ui.md`, section `ui-layers`.
+6. **setup-panels**. Brief `ui.md`, section `setup-panels`. It created `crates/app/src/setup/`; lane `checks` adds `setup/rule_editor/` there.
+7. **project-manager**. Brief `ui.md`, section `project-manager`. The version control UI of lane `interchange` gives it one function for the status mark and the menu rows of a path.
+8. **dialogs-pcb** and 9. **dialogs-sch** (new; start when slice 1 of ui-palette is in your lane). Brief `ui.md`, section "dialogs-pcb and dialogs-sch".

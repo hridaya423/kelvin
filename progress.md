@@ -52,7 +52,20 @@ Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-a
 
 ## Running
 
-State at 19:50 on 2026-11-17. `docs/handoff.md` has the child ids, the scopes, and the memory rules.
+State on 2026-11-18. The user limits the work to seven child agents. The 49 streams of 2026-11-17 are regrouped into seven lanes; each lane agent works several scopes in rounds. `docs/handoff.md`, section "Lanes", has the table and the procedure; `docs/briefs/lanes.md` has the rules.
+
+| Lane | Scopes in order |
+| --- | --- |
+| `board` | router-board, pcb-edit, zones, sync, footprint-editor, pcb-io-2, generators, cleanup |
+| `schematic` | library, sch-edit, text-vars, variants, symbol-editor, footprint-assignment, design-blocks, sim |
+| `checks` | drc-clearance, drc-misc, properties-2, erc, drc-rule-editor, ui-checks |
+| `output` | plot-2, fab-export, board-plot, barcode, cli-jobs, font-hinting |
+| `shell` | app-wire, ui-palette, app-tools, ui-inspector, ui-layers, setup-panels, project-manager, dialogs-pcb, dialogs-sch |
+| `views` | 3d-model, 3d-viewer, sch-scene-2, gerbview-ui, drawing-sheet-editor, calculator-ui |
+| `interchange` | import-eagle, import-misc, import-altium, import-easyeda, import-cadstar-pads, ipc-api, vcs |
+
+The worktree survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-18.md`: 79 worktrees, 43 stream branches with commits that `dev-next` does not hold, 17 with uncommitted files (each got a WIP commit on its branch).
+
 
 - import-eagle slice 1, vcs, and kicad-10-router-logs merged at 22:08 (`1a0575a`). Eagle board import: `cargo xtask import-compare eagle` 4 of 4 boards equal to `kicad-cli` (board, report, output, exit code, rule file). vcs: git status, log, diff, commit, branches, remotes, local history as commands, queries and MCP tools; 54 tests. Router logs: `cargo xtask pns-regressions`: KiCad's own check passes 2 of 4 logs, as KiCad 10.0.8 does; the strict check passes 0 of 4 (causes in `docs/progress/router-logs.md`). On `dev`: `cargo test` over engine, render, cli and xtask: 1,033 passed, 0 failed.
 - zones slice 1 merged at 21:40 (`98eb012`): the zone filler (thermal reliefs, minimum width, island removal, hatch fills, iterative refill, pad and via flashing), the command `zone.fill`, `kelvin pcb drc --refill-zones`. Evidence from the stream: `cargo xtask zones-compare`: 121 boards equal, 11 different, 26 without an oracle; zones 384 equal, 260 different (all on boards with teardrops, which KiCad rebuilds before the fill). On `dev`: `cargo test` over engine, render, cli and xtask: 973 passed, 0 failed.

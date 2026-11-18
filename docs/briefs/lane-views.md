@@ -1,0 +1,23 @@
+# Lane `views`: 3D model data and viewer, schematic canvas items, Gerber viewer, drawing-sheet editor, calculator
+
+Read `lanes.md` first; for the UI scopes read `ui.md`, section "Rules for these streams", and `docs/progress/app-wire.md`, section "Directory map for UI streams". Build directory: `C:/kelvin-build/target-views` (release profile for everything that builds `kelvin-app` or `kelvin-render`; debug for engine tests). Lane index: `docs/progress/lane-views.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| sch-scene-2 | `t3/sch-scene-2` | `c2b09f6` (WIP commit last, progress file only) |
+| gerbview-ui | `t3/gerbview-ui` | `e0519cc` |
+| drawing-sheet-editor | `t3/drawing-sheet-editor` | `5d18b92` (WIP commit last, 5 files) |
+| calculator-ui | `t3/calculator-ui` | `fb25f00` |
+
+3d-model slice 1 is on `dev-next` already (`docs/progress/3d-model.md`); its branch `t3/board-3d-model-vrml` and the branch of 3d-viewer `t3/3d-viewer-rendering` hold nothing more.
+
+## Scopes, in order
+
+1. **3d-model**. Brief `wave5.md`, section `3d-model`. Slice 1 is merged (`model3d-compare vrml`: 10 of 10 boards byte-identical). Order: finish the `--models-dir` gate (9 boards); slice 3 before slice 2: model path resolution and the VRML and X3D loaders, placed in the VRML output (the viewer needs them); then slice 2, IDF and HyperLynx, ported line by line and gated with KiCad's QA data, a read-back through the ported IDF parser, and the format's rules, with a note that no KiCad 10 output exists to compare with; then slice 4, STEP, GLB, STL and the others. Remove each export refusal (text boxes, tables, dimensions, barcodes) as its geometry arrives on `dev-next`.
+2. **3d-viewer**. Brief `ui.md`, section `3d-viewer`. Port the viewer's own geometry (`3d-viewer/3d_canvas/board_adapter.cpp`, `create_layer_items.cpp`, `create_3Dgraphic_brd_items.cpp`) under `crates/engine/src/pcb/model3d/viewer/`, so that `kelvin pcb render` shows what `kicad-cli pcb render` shows; use the exporter's meshes only for the first picture. The KiCad install has no 3D model folders after `Transformer_THT`: choose gate boards whose models exist, or boards without models, and record which. Slice 1: layer solids with KiCad's materials and visibility, the track ball camera, `kelvin pcb render` with every option of `kicad-cli pcb render`.
+3. **sch-scene-2**. Brief `wave6.md`, section `sch-scene-2`. The hop-over geometry comes from plot-2 (lane `output`) through `dev-next`; do not port it twice.
+4. **gerbview-ui**. Brief `ui.md`, section `gerbview-ui`.
+5. **drawing-sheet-editor**. Brief `ui.md`, section `drawing-sheet-editor`. Its commands passed their tests before the stop; the WIP commit holds the editor view.
+6. **calculator-ui**. Brief `ui.md`, section `calculator-ui`.

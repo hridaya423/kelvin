@@ -1,0 +1,27 @@
+# Lane `schematic`: libraries, schematic editing, text variables, variants, symbol editor, simulation
+
+Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-schematic`. Lane index: `docs/progress/lane-schematic.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| library | `t3/implement-library-brief` | `e99efba` (WIP commit last) |
+| sch-edit | `t3/schematic-edit-commands` | `a06f12c` |
+| text-vars | `t3/schematic-text-vars` | `81c6b57` |
+| variants | `t3/port-schematic-variants` | `eeec5ef` (WIP commit last, progress file only) |
+| symbol-editor | `t3/symbol-editor-engine-commands` | `8af8ebf` |
+| footprint-assignment | `t3/footprint-assignment-slice1` | `bacb2f4` (WIP commit last) |
+| design-blocks | `t3/implement-design-blocks` | `c3892ec` (WIP commit last) |
+| sim | `t3/sim-models-port` | `094fd3d` |
+
+## Scopes, in order
+
+1. **library** (blocks symbol-editor, footprint-assignment, design-blocks, and footprint-editor of lane `board`). Brief `library.md`, progress `docs/progress/library.md` (on its branch). Report slice 1 as soon as library tables load, list and search symbols and footprints with numbers on KiCad's stock libraries; name the functions that list the items of a library and load one item.
+2. **sch-edit**. Brief `sch-edit.md`, progress `docs/progress/sch-edit.md`. Slice 1 is on `dev` (35 commands, annotation). Slice 2 was in work: `wire.break` and `wire.slice` through the move loop, then the rest of the brief and the open rows.
+3. **text-vars**. Brief `wave6.md`, section `text-vars`. 46 commits not merged: its first slice report is due; run its gate and report.
+4. **variants**. Brief `wave6.md`, section `variants`.
+5. **symbol-editor**. Brief `ui.md`, section `symbol-editor`. Engine commands first; then the symbol checker, rescue, chooser and viewer queries. The editor UI starts when slice 1 of `app-tools` (lane `shell`) is on `dev-next`; the orchestrator tells you.
+6. **footprint-assignment**. Brief `ui.md`, section `footprint-assignment`. Engine slice first; replace its temporary footprint listing by the library API of scope 1.
+7. **design-blocks**. Brief `ui.md`, section `design-blocks`. Engine slice first. `xtask/src/design_blocks_oracle.py` came in with the WIP commit: keep it only if the gate needs it and no Rust harness can do the same.
+8. **sim**. Brief `wave5.md`, section `sim` (and `sim-models.md` for what exists). The gate `sim-compare` with KiCad's QA simulation tests was added before the stop; run it and report.

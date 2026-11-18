@@ -1,0 +1,29 @@
+# Lane `interchange`: importers, the IPC API, version control
+
+Read `lanes.md` first; its rules apply. Build directory: `C:/kelvin-build/target-interchange`. Lane index: `docs/progress/lane-interchange.md`.
+
+## Step 0: merge order
+
+| Scope | Branch | Head on 2026-11-18 |
+| --- | --- | --- |
+| import-eagle | `t3/import-eagle` | `ffd692b` |
+| import-misc | `t3/import-misc-formats` | `f3bac97` |
+| import-altium | `t3/import-altium-pcb` | `b4eba65` (WIP commit last, 7 files) |
+| import-easyeda | `t3/import-easyeda` | `bab1734` (WIP commit last; adds `import/easyedapro/`) |
+| import-cadstar-pads | `t3/import-cadstar-pads` | `2cc3a19` |
+| ipc-api | `t3/implement-ipc-api` | `ef839a8` |
+| vcs | `t3/vcs-git-worktree-tests` | `8fd2fdb` (WIP commit last, 1 file) |
+
+The shared importer parts are on `dev`: `crates/engine/src/import/mod.rs`, `import/common/pcbnew_jobs_handler.rs` (one row of `PLUGINS` per format), and the gate `cargo xtask import-compare <format>` (`xtask/src/import_compare.rs`: saved board with uuids masked, JSON report, stdout, stderr, exit code, `.kicad_dru`). Where a branch has its own copy of one of them, keep the one on `dev` and move the format into it.
+
+## Scopes, in order
+
+Each importer scope has its section in `wave5.md`. The gate of each is `import-compare` on every file of that format in the corpus, then the schematic and library side against `kicad-cli sch upgrade`, `sym upgrade` and `fp upgrade` output, then the project import (board and schematic together) as an engine command.
+
+1. **import-eagle**. Progress `docs/progress/import-eagle.md`. Boards: 4 of 4 equal, on `dev`. Next: `.lbr` footprint libraries with the `fp upgrade` conversion path (commit `ea06094` was not built), the Eagle schematic and symbol library import, the `bus_entry_needed` ERC row, the project import.
+2. **import-misc** (KiCad legacy, P-CAD, Fabmaster, Allegro, gEDA, LTspice and the others of its section). 17 commits not merged: its first slice report with the legacy board gate numbers is due.
+3. **import-altium**. The binary records, the PCB compound file and the module root were in work; nothing was built at the stop.
+4. **import-easyeda** (Std and Pro).
+5. **import-cadstar-pads**. The CADSTAR board loader passed `cargo check`; no gate has run.
+6. **ipc-api**. Brief `wave5.md`, section `ipc-api`. The crate `kelvin-api` with the KiCad API schema, prost code generation, the NNG request and reply transport, and the board item serializers was in work.
+7. **vcs**. Brief `wave5.md`, section `vcs`, progress `docs/progress/vcs.md`. On `dev`: the git commands, remotes, local history, 54 tests. Remaining, none deferred: `kigit_pcb_merge` and the schematic merge driver on the board and schematic models; the autosave saver registry and `EnforceSizeLimit`; KiCad's secret store on the Windows Credential Manager, only if a crate that is already in `Cargo.lock` gives the API; the UI under `crates/app/src/vcs/` (commit dialog, branch and remote dialogs, history pane, status marks) with one function for the project tree of lane `shell`; a gate `cargo xtask vcs` against real `git` output.

@@ -66,6 +66,10 @@ Report a gate result with its real numbers. If a gate fails, say so and list wha
 - Do not stop at the first working subset. Work until your gate passes or until every remaining item is written down with its reason.
 - Do not ask the user questions. The user is away. Decide, record the decision in your progress file, and continue.
 
+## Seven lanes
+
+The user set this rule on 2026-11-18: at most seven child agents run at one time. The work is organized as seven lanes (`docs/briefs/lanes.md`): one agent, one branch, one worktree, and one build directory `C:/kelvin-build/target-<lane>` per lane. Never start an eighth agent, and start no helper agent from inside a lane. The orchestrator's own merge builds and gates are extra to the seven and run one at a time. A lane agent keeps the `docs/progress/<scope>.md` file of each of its scopes current.
+
 ## Orchestrator failover
 
 The user set this rule on 2026-11-16:

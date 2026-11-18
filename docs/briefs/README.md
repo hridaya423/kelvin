@@ -1,5 +1,7 @@
 # Stream briefs
 
+Since 2026-11-18 the work runs in seven lanes: read `lanes.md` and the seven `lane-<name>.md` files first. The files below are the briefs of the scopes inside the lanes.
+
 One file per planned stream. The orchestrator starts a stream with `delegate_task` (`isolation: "worktree"`, `mode: "async"`) and this task text:
 
 > Act as the implementation sub-agent for this task. You are a delegate on the Kelvin project: a full port of KiCad 10.0.8 to Rust. Read `AGENTS.md` in the repository root first and obey it. Then read `docs/briefs/README.md`, section "Rules for every stream", and `docs/briefs/<stream>.md`, and do that brief completely. The user is away; ask no questions.

@@ -584,3 +584,19 @@ the ERC gate of the checks lane (`xtask/src/erc.rs::copy_top_level`), not a chan
 
 While the gates ran, `plot-compare` created `.kicad_prl` files in `D:/kelvin/ref`; see the round-1 section of
 `docs/progress/cli-jobs.md`. They are removed, and `plot-compare` now runs through `execute_in_reference`.
+
+### Gates after the `dev-next` merge (`87cf1e71`, schematic lane base)
+
+Release `xtask` of `87cf1e71` (`D:/kelvin/oracle/plot-2/xtask-o2.exe`), outputs `D:/kelvin/oracle/plot-2/gates/o2-*.txt`.
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `8eb26653`: 1,209 passed, 0 failed.
+
+- Demos: the same as on `675b4b9f` in every format and variant (SVG 132 Equal and 20 Pixels, `pages` 30 and 4; PS and
+  DXF 152 Equal; PDF 34 Equal; `hopover` 132 and 20).
+- qa/data/eeschema: SVG 204 Equal, 5 Order, 15 Style, 4 Different; PS and DXF 204 Equal, 20 Order, 4 Different; PDF 95
+  Equal, 5 Streams, 13 Different. `ERC_dynamic_power_symbol_test` and `issue24044` are equal now (the text variables of
+  `dev-next`). Left `Different`: `test_global_promotion_2`, `project_b`, `legacy_pot`, `potentiometers`.
+- `netlist-compare`: as on `675b4b9f` (kicadsexpr 238 / 1; six formats 239 / 0; spice and spicemodel 226 / 8, 1 Kelvin
+  failed).
+- `sch-roundtrip`: 689 identical, 0 different, 0 errors, 2 rejected.
+- `erc-compare`: 345, 54, 20, 0, 0, 5 (as on `675b4b9f`).
+- No `.kicad_prl` is left in `D:/kelvin/ref` after the run.

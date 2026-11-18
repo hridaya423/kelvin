@@ -291,7 +291,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": match doc { DocId::Board => "board", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic" },
+                "kind": match doc { DocId::Board => "board", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic", DocId::SymbolLib(_) => unreachable!("documents lists no symbol library") },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),

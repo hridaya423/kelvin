@@ -29,15 +29,17 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: import-easyeda.
+Round 1, scope: import-cadstar-pads.
 
 ## Next three steps
 
-1. import-easyeda slice 2: declare `import/easyedapro/` in `import/mod.rs`, build the EasyEDA Pro board import, add its row to `PLUGINS`, and run `import-compare easyedapro` (corpus: `qa/data/pcbnew/plugins/easyedapro`).
-2. import-cadstar-pads slice 2: the CADSTAR schematic archive and parts library (`eeschema/sch_io/cadstar/`, `common/io/cadstar/cadstar_parts_lib_*`), then PADS.
-3. ipc-api: the next open row of `docs/progress/ipc-api.md`; then vcs (UI under rule 13).
+1. import-cadstar-pads slice 2: the CADSTAR schematic archive and parts library (`eeschema/sch_io/cadstar/`, `common/io/cadstar/cadstar_parts_lib_*`); find the gate (no `kicad-cli` route for a schematic import), then PADS.
+2. ipc-api: the next open row of `docs/progress/ipc-api.md`.
+3. vcs: the next open row of `docs/progress/vcs.md` (UI under rule 13).
 
 ## Last report
+
+import-easyeda slice 2, part 1 (the EasyEDA Pro board), head `cc80c348`, 2026-11-18. `import-compare easyedajlcedapro` 4 of 4 (1 board; 3 projects with several boards fail in both tools with `std::bad_function_call` and exit -1). The job's `LoadError` change keeps `altium` 7 of 7, `cadstar` 3 of 3, `eagle` 8 of 8, `easyedajlcedastd` 3 of 3, `legacy` 10 of 10, `pcad` 1 of 1. Tests 1,238 passed, 0 failed, 2 ignored (the lane suite plus `PolygonPadImport`). Open: the Std and Pro footprint libraries (one `LIBRARY_PLUGINS` change for both), the Std and Pro schematics; details in `docs/progress/import-easyeda.md`.
 
 import-altium slice 1 (the Altium Designer board), head `2570a18f`, 2026-11-18. `import-compare altium` 7 of 7 (was 5 of 7). The shared render cache fill also gives `import-compare easyedajlcedastd` 3 of 3 (was 0 of 3 under the shared harness), `cadstar` 3 of 3, `eagle` 8 of 8, `legacy` 10 of 10, `pcad` 1 of 1. Tests 1,237 passed, 0 failed, 2 ignored; Altium unit tests 14. Shared edits: `pcb/text.rs` (`draw_rotation`), `pcb/text_vars.rs` (`corners_in_sequence`), `font/outline.rs` (contours of fewer than 3 points), `pcb/text_polygons.rs` (`append_outline`). Open: slices 2 and 3, and the two dead-code warnings that slice 3's `ParseFootprint` calls; details in `docs/progress/import-altium.md`.
 

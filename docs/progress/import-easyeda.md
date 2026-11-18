@@ -1,6 +1,6 @@
 # import-easyeda
 
-Stream: import-easyeda. Branch `t3/import-easyeda`. Build directory `C:/kelvin-build/target-import-easyeda`. Oracle and scratch data: `D:/kelvin/oracle/import-easyeda/`.
+Stream: import-easyeda. Since 2026-11-18 a scope of lane `interchange` (`docs/progress/lane-interchange.md`): branch `t3/interchange-lane-port`, build directory `C:/kelvin-build/target-interchange`. Oracle and scratch data: `D:/kelvin/oracle/import-easyeda/`; the shared harness caches under `D:/kelvin/oracle/import-easyedajlcedastd/` and `import-easyedajlcedapro/`.
 
 Brief: `docs/briefs/wave5.md`, section `import-easyeda`. Slices: (1) EasyEDA Std board and schematic, (2) EasyEDA Pro.
 
@@ -42,13 +42,23 @@ A file that KiCad does not import must also be refused by Kelvin.
 | easyedapro/ProProject_Yuzuki_Chameleon_2022-08-21.zip | both refuse (same) |
 | easyedapro/Scanning Tunneling Microscope OpenSTM ControlBoard.zip | FAIL: EasyEDA Pro is slice 2 |
 
-Total: 3 equal, 5 refused by both, 1 failed (slice 2).
+Total: 3 equal, 5 refused by both, 1 failed (slice 2). The Pro board is now equal; see "EasyEDA Pro boards".
 
 Glyph residual of the render caches (font engine, not this stream): watch board 12 caches with KiCad's vertex count, largest distance 0.001564 mm, 8 with another vertex count; USB meter 16 and 0.002779 mm, 4 with another count.
 
 Since the lane base the shared harness holds the board gate: `cargo xtask import-compare easyedajlcedastd` compares the render cache points within 0.025 mm. On `feaef499` (2026-11-18): equal 3 of 3. Before the font fix: equal 0 of 3. The caches "with another vertex count" were the cause. The texts use `NotoSerifCJKsc-Medium`, which both tools replace with `Noto Sans Regular`. Glyphs such as `-`, `/`, `:` and `'` of that font have contours of one point. KiCad's `OUTLINE_FONT::getTextAsGlyphs` keeps every contour and `formatRenderCache` writes it as a polygon of one point. Kelvin's font engine dropped contours of fewer than 3 points (commit `19465b1d`, made to match Gerber regions). `font/outline.rs` now keeps them (smallest edit). The plotters already drop polygons of one point, as KiCad's do. `PCB_TEXT::TransformTextToPolySet` triangulates the glyphs, which drops such outlines, so `append_outline` in `pcb/text_polygons.rs` skips them. The font oracle test keeps the old filter for its raw rings. The render caches moved to the shared `import/common/render_cache.rs`.
 
 The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_IO_EASYEDAPRO::LoadBoard` calls the project chooser, which `kicad-cli` does not set.
+
+### EasyEDA Pro boards (slice 2)
+
+`cargo xtask import-compare easyedajlcedapro` is the shared harness with `kicad-cli pcb import --format auto`: `kicad-cli` has no EasyEDA format name, and the detection reaches the plugin through `CanReadBoard`. On `cc80c348` (2026-11-18): equal 4 of 4 (4 boards: board, report, stdout, stderr, exit code).
+
+- `Scanning Tunneling Microscope OpenSTM ControlBoard.zip`: the one project with a single board. Equal on the first run of the draft.
+- `ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip`, `ProProject_Yuzuki Chameleon_2023-09-02.epro`, `ProProject_Yuzuki_Chameleon_2022-08-21.zip`: several boards. `LoadBoard` calls `m_choose_project_handler`, which `kicad-cli` leaves empty, so the call throws `std::bad_function_call`. `JobImport` catches only `IO_ERROR`; `KICAD_CLI_APP::OnRun` catches the exception, `PGM_BASE::HandleException` logs `Error: Unhandled exception class: class std::bad_function_call  what: bad function call` through wxLog, and the process exits with -1. Kelvin's job does the same: `import::common::pcbnew_jobs_handler::LoadError` tells an `IO_ERROR`, a null board ("Failed to load board", exit 1) and an escaped exception apart.
+- `PDFN-8_L3.2-W3.1-P0.65-LS3.4-BL-EP2.efoo` is a footprint library: `CanReadBoard` refuses it.
+
+The draft of the old stream (`import/easyedapro/`, 2,195 lines) built after two borrow fixes in `pcb_board.rs`. The QA test `test_easyedapro_import.cpp` (`PolygonPadImport`) is ported in `easyedapro/tests.rs` and passes.
 
 ## Done
 
@@ -64,14 +74,14 @@ The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_
 ## Remaining
 
 - Slice 1: EasyEDA Std schematic and symbol import (`eeschema/sch_io/easyeda/`).
-- Slice 2: EasyEDA Pro board, footprint library, schematic and symbol library; the QA test `test_easyedapro_import.cpp` (`PolygonPadImport`).
+- Slice 2, rest: the EasyEDA Pro footprint library (`FootprintEnumerate`, `FootprintLoad` and `GetImportedCachedLibraryFootprints` are ported in `easyedapro/pcb.rs`, but no `LIBRARY_PLUGINS` row exists yet), schematic and symbol library (`eeschema/sch_io/easyedapro/`). The library rows of Std and Pro come together: `GuessPluginTypeFromLibPath` asks the plugins in registry order, Std's `GetLibraryDesc` takes every `.json` and `.zip`, so a `.zip` library goes to Std first; Pro's takes `.elibz`, `.epro` and `.zip`; `.efoo` is only in Pro's `GetLibraryFileDesc`, which `CanReadLibrary` does not read. The oracle is `kicad-cli fp upgrade <lib> --output <dir>` (`PCB_IO_MGR::ConvertLibrary`).
 - `PCB_IO_EASYEDA::FootprintEnumerate`, `FootprintLoad` (needs `FOOTPRINT::AutoPositionFields` and `GetBoundingBox( false )`), `GetImportedCachedLibraryFootprints`.
 - The `pcb import` job of the `kelvin` binary: its `AUTO` format walks every importer, so it waits until the importer streams are on `dev-next`.
 - Net classes from `DRCRULE`: `LoadBoard` sets the default net class, which lives in the project file; `kicad-cli pcb import` writes only the board. Not ported until a project write needs it.
 
 ## Lane base (2026-11-18)
 
-The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). Of the last stream commit `bab1734` ("WIP", never built), the two visibility changes (`set_footprint_orientation`, `move_board`) are kept. The EasyEDA Pro draft `import/easyedapro/` (2,195 lines) stays out of `import/mod.rs`: slice 2 builds it. The board plugin row loads through `pcb::load_board_for_job`, which writes the parser's load messages to the shared `WxLog`.
+The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). Of the last stream commit `bab1734` ("WIP", never built), the two visibility changes (`set_footprint_orientation`, `move_board`) are kept. The EasyEDA Pro draft `import/easyedapro/` (2,195 lines) stayed out of `import/mod.rs` until slice 2 built it (2026-11-18). The board plugin row loads through `pcb::load_board_for_job`, which writes the parser's load messages to the shared `WxLog`.
 
 ## Decisions
 
@@ -82,11 +92,11 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 
 | Row | State |
 | --- | --- |
-| 08-formats: Import EasyEDA Std board and library | board done (gate above); library functions open |
-| 08-formats: Import EasyEDA Pro project | open (slice 2) |
+| 08-formats: Import EasyEDA Std board and library | partial: board 3 of 3 (`import-compare easyedajlcedastd`); library functions open |
+| 08-formats: Import EasyEDA Pro project | partial: board 4 of 4 (`import-compare easyedajlcedapro`); library open |
 | 08-formats: Import EasyEDA Std schematic | open (slice 1) |
 | 08-formats: Import EasyEDA Pro schematic and library | open (slice 2) |
-| 14-unassigned 603: EasyEDA Pro project | open (slice 2) |
+| 14-unassigned 603: EasyEDA Pro project | partial: board 4 of 4; library open |
 | 14-unassigned 611: EasyEDA Pro schematic and library | open (slice 2) |
 
 The row of 08-formats says that `kicad-cli pcb import` has no EasyEDA format. It has none by name, but `--format auto` finds both EasyEDA plugins through `CanReadBoard`.

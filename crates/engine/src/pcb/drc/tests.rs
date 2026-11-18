@@ -14,7 +14,6 @@ use super::super::item::{
     PCB_TABLE_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T,
 };
 use super::super::units::mm_to_iu;
-use super::super::zone_fill::fill_board_zones;
 use super::code::DrcCode;
 use super::describe::item_map;
 use super::job::DrcBoard;
@@ -240,8 +239,7 @@ fn false_negative_regressions() {
 fn zone_false_positive_regressions() {
     for name in ["issue19090/issue19090", "issue23467/issue23467"] {
         let mut drc = qa_board(name);
-        let path = drc.path.clone();
-        fill_board_zones(&mut drc.board, &path);
+        drc.refill_zones();
         ignore(
             &mut drc,
             &[
@@ -263,8 +261,7 @@ fn zone_false_positive_regressions() {
 #[test]
 fn teardrop_over_copper_field_issue24649() {
     let mut drc = qa_board("issue24649");
-    let path = drc.path.clone();
-    fill_board_zones(&mut drc.board, &path);
+    drc.refill_zones();
     ignore(
         &mut drc,
         &[

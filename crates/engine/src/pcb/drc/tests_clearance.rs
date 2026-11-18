@@ -1,8 +1,8 @@
 // Port of KiCad 10.0.8 qa/tests/pcbnew/drc/ (test_drc_copper_graphics.cpp, test_drc_physical_clearance.cpp,
 // test_drc_arc_arc_edge_clearance.cpp, test_drc_issue23469.cpp, test_drc_hole_clearance_issue24355.cpp,
 // test_drc_starved_thermal.cpp, test_solder_mask_bridging.cpp, test_drc_solder_mask_npth_bridge.cpp,
-// test_drc_multi_netclasses.cpp), for the providers of part 2. KiCad refills the zones before some of these tests;
-// the port reads the fills stored in the board files.
+// test_drc_multi_netclasses.cpp, test_drc_issue24211.cpp DRCIssue24211BothCustomRulesFire, test_drc_issue24264.cpp),
+// for the providers of part 2.
 
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
@@ -44,6 +44,7 @@ const ROUTINE_IGNORES: [DrcCode; 6] = [
 #[test]
 fn copper_graphics() {
     let mut drc = qa_board("test_copper_graphics");
+    drc.refill_zones();
     ignore(
         &mut drc,
         &[
@@ -116,6 +117,7 @@ fn hole_clearance_issue24355() {
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);
+        drc.refill_zones();
         drc.design.set_severity(DrcCode::StarvedThermal, Severity::Error);
         let violations = errors(&mut drc);
         assert_eq!(violations.len(), expected, "{name}: {:?}", codes(&violations));
@@ -125,6 +127,7 @@ fn starved_thermal() {
 #[test]
 fn solder_mask_bridging() {
     let mut drc = qa_board("solder_mask_bridge_test");
+    drc.refill_zones();
     ignore(
         &mut drc,
         &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::CopperSliver, DrcCode::StarvedThermal, DrcCode::SilkMaskClearance],
@@ -136,15 +139,52 @@ fn solder_mask_bridging() {
 #[test]
 fn solder_mask_npth_bridge() {
     let mut drc = qa_board("npth_mask_bridge_test");
+    drc.refill_zones();
     assert!(only(&mut drc, DrcCode::SoldermaskBridge).is_empty());
 }
 
 #[test]
 fn multi_netclasses() {
     let mut drc = qa_board("multinetclasses_drc");
+    drc.refill_zones();
     ignore(&mut drc, &ROUTINE_IGNORES);
     ignore(&mut drc, &[DrcCode::DrillOutOfRange, DrcCode::ViaDiameter]);
     drc.design.set_severity(DrcCode::TrackWidth, Severity::Error);
     let violations = errors(&mut drc);
     assert_eq!(violations.len(), 2, "{:?}", codes(&violations));
+}
+
+#[test]
+fn both_custom_rules_fire_issue24211() {
+    let mut drc = qa_board("issue24211/issue24211");
+    let fired: std::collections::BTreeSet<String> =
+        only(&mut drc, DrcCode::Clearance).into_iter().filter_map(|v| v.rule.map(|rule| rule.name)).collect();
+    assert!(fired.contains("pcblint_buck_feedback_away_from_switch_node"), "{fired:?}");
+    assert!(fired.contains("pcblint_inductor_sensitive_trace_keepout_no_track"), "{fired:?}");
+}
+
+#[test]
+fn rule_severity_exclusion_marked_excluded_issue24264() {
+    use super::report::{resolve_exclusions, effective_exclusions, Providers, ReportContext, SEVERITY_ERROR, SEVERITY_EXCLUSION, SEVERITY_WARNING};
+    let mut drc = qa_board("issue24264/issue24264");
+    ignore(
+        &mut drc,
+        &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch, DrcCode::UnconnectedItems],
+    );
+    let mut violations = run(&mut drc);
+    let board = drc.expr_board();
+    resolve_exclusions(&mut violations, &effective_exclusions(&board));
+    let courtyard: Vec<&Violation> = violations.iter().filter(|v| v.code == DrcCode::OverlappingFootprints).collect();
+    assert!(!courtyard.is_empty());
+    assert!(courtyard.iter().all(|v| v.severity(&drc.design) == Severity::Exclusion));
+    let severities = SEVERITY_ERROR | SEVERITY_WARNING | SEVERITY_EXCLUSION;
+    let providers = Providers::new(&violations, &drc.design, severities);
+    let context = ReportContext::new(&board, crate::libeval::units::EdaUnits::Mm, drc.state.board_uuid, String::new(), String::new());
+    let json: serde_json::Value = serde_json::from_str(&context.json_report(&violations, &providers, severities)).expect("a JSON report");
+    let overlaps: Vec<&serde_json::Value> =
+        json["violations"].as_array().into_iter().flatten().filter(|v| v["type"] == "courtyards_overlap").collect();
+    assert_eq!(overlaps.len(), courtyard.len());
+    assert!(overlaps.iter().all(|v| v["excluded"] == true));
+    let text = context.text_report(&violations, &providers, severities);
+    assert!(text.contains("courtyards_overlap") && text.contains("(excluded)"));
 }

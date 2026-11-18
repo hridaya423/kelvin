@@ -283,6 +283,10 @@ impl Editor for SheetEditor {
         V2::ZERO
     }
 
+    fn mirror(&self, _: &State, p: V2) -> V2 {
+        p
+    }
+
     fn moving(&self, s: &State) -> Moving {
         let Some(sheets) = &s.sheets else { return Moving::default() };
         let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid)).collect();

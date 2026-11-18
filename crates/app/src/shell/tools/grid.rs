@@ -101,6 +101,9 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     for item in items {
         item_anchors(b, item, &mut out);
     }
+    for anchor in &mut out {
+        anchor.pos = board::mirror(s, anchor.pos);
+    }
     out
 }
 
@@ -114,7 +117,7 @@ fn footprint_anchors(s: &State, b: &Board, f: usize, out: &mut Vec<Anchor>) {
     let scene = &s.canvases[BOARD].scene;
     let parts = (0..fp.pads.len()).map(|p| kelvin_render::pcb::ItemId::FpPad(f, p)).chain((0..fp.drawings.len()).map(|d| kelvin_render::pcb::ItemId::FpDrawing(f, d)));
     if let Some((lo, hi)) = parts.filter_map(|part| super::super::sheets::box_of(scene, pcb.handles(part))).reduce(super::super::sheets::join) {
-        let center = V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2);
+        let center = board::mirror(s, V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2));
         let grid = s.grid() as f64;
         if f64::from(center.x - fp.pos.x).hypot(f64::from(center.y - fp.pos.y)) > grid * std::f64::consts::SQRT_2 {
             out.push(Anchor { pos: center, types: PT_CENTER });

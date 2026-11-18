@@ -159,7 +159,8 @@ fn commit(s: &mut State) {
     let nm = editor(s).nm_per_iu();
     if m.shown != V2::ZERO {
         let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
-        let (dx, dy) = ((f64::from(m.shown.x) * nm).round() as i64, (f64::from(m.shown.y) * nm).round() as i64);
+        let moved = editor(s).mirror(s, m.shown);
+        let (dx, dy) = ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64);
         s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
     }
     if m.hover {

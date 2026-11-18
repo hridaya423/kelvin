@@ -46,8 +46,8 @@ pub struct Pcb {
     marker_shapes: Vec<Handle>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
-    /// Each footprint's drawn box without and with its fields, as `FOOTPRINT` caches its bounding boxes; any change of
-    /// the scene clears it.
+    /// Each footprint's `GetBoundingBox( false )` and `GetBoundingBox( true )` in scene coordinates, as `FOOTPRINT`
+    /// caches them. Neither depends on the zoom or the layer visibility; a flip clears them.
     pub footprint_boxes: OnceCell<Vec<FootprintBoxes>>,
 }
 
@@ -135,7 +135,7 @@ impl Pcb {
     }
 
     /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.
-    fn side(&self) -> impl Fn(V2) -> V2 + use<> {
+    pub(super) fn side(&self) -> impl Fn(V2) -> V2 + use<> {
         let flipped = self.builder.view().flipped;
         move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p }
     }
@@ -143,7 +143,6 @@ impl Pcb {
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         self.inputs = connected.inputs;
-        self.footprint_boxes.take();
         let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
         let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
         self.with(scene, |b, inputs| {
@@ -178,14 +177,12 @@ impl Pcb {
         if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
             return false;
         }
-        self.footprint_boxes.take();
         self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
         self.draw_markers(scene);
         true
     }
 
     pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette) {
-        self.footprint_boxes.take();
         self.with(scene, |b, inputs| {
             let mut visibility = b.view().visibility.clone();
             visibility.layers = layers;
@@ -241,6 +238,11 @@ impl Pcb {
 
     pub fn layer_color(&self, layer: i32) -> Color4d {
         self.builder.settings().layer_color(layer)
+    }
+
+    /// Whether the view shows the element layer `layer`, such as `LAYER_FOOTPRINTS_BK`.
+    pub fn element_visible(&self, layer: i32) -> bool {
+        self.builder.view().visibility.is_view_layer_visible(layer)
     }
 
     pub fn item_of(&self, handle: Handle) -> Option<ItemId> {

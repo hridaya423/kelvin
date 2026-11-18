@@ -46,6 +46,9 @@ pub trait Editor {
     fn grid_origin(&self, s: &State) -> V2;
     /// The selection as a move takes it: `RequestSelection` with the move's filters.
     fn moving(&self, s: &State) -> Moving;
+    /// A point or a vector of the canvas in the document's coordinates, and back: the board view mirrors x while it is
+    /// flipped.
+    fn mirror(&self, s: &State, p: V2) -> V2;
 }
 
 /// The items of a move: the top-level ids that the `item.move` command names, the scene handles that the preview

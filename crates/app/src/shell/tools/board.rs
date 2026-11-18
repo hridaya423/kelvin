@@ -6,16 +6,19 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
-use kelvin_engine::pcb::layer::{B_SILKS, F_SILKS, PcbLayerId};
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
+use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
@@ -73,20 +76,38 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
 
 /// Each footprint's box without its text (`FOOTPRINT::GetBoundingBox( false )`) and with its fields, from the boxes
 /// the scene drew.
-fn footprint_boxes<'a>(pcb: &'a Pcb, scene: &Scene, board: &Board) -> &'a [FootprintBoxes] {
+/// `FOOTPRINT::GetBoundingBox( false )` and `GetBoundingBox( true )` of each footprint, in scene coordinates.
+fn footprint_boxes<'a>(pcb: &'a Pcb, board: &Board) -> &'a [FootprintBoxes] {
     pcb.footprint_boxes.get_or_init(|| {
-        (0..board.footprints.len())
-            .map(|f| {
-                let body = footprint_parts(board, f).filter_map(|part| box_of(scene, pcb.handles(part))).reduce(join);
-                let fields = (0..board.footprints[f].fields.len()).filter_map(|k| box_of(scene, pcb.handles(Painted::FpField(f, k))));
-                (body, fields.fold(body, |all, b| Some(all.map_or(b, |a| join(a, b)))))
-            })
-            .collect()
+        let side = pcb.side();
+        let shown = |b: Box2I| {
+            let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
+            (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y)))
+        };
+        board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false).map(shown), footprint_bbox(board, fp, true).map(shown))).collect()
     })
 }
 
-fn footprint_box(pcb: &Pcb, scene: &Scene, board: &Board, f: usize) -> Option<(V2, V2)> {
-    footprint_boxes(pcb, scene, board).get(f).and_then(|b| b.0)
+fn footprint_box(pcb: &Pcb, board: &Board, f: usize) -> Option<(V2, V2)> {
+    footprint_boxes(pcb, board).get(f).and_then(|b| b.0)
+}
+
+/// A board point or vector as the scene draws it, and back: the scene mirrors x while the board view is flipped.
+pub fn mirror(s: &State, p: V2) -> V2 {
+    if s.appearance.flipped { V2::new(-p.x, p.y) } else { p }
+}
+
+/// `GENERAL_COLLECTORS_GUIDE::IgnoreFootprintsOnBack` and `IgnoreFootprintsOnFront`: a footprint, and every item in it,
+/// is not collected while the footprint layer of its side is hidden.
+fn footprint_shown(pcb: &Pcb, board: &Board, f: usize) -> bool {
+    let side = board.footprints[f].side();
+    if side == B_CU {
+        pcb.element_visible(LAYER_FOOTPRINTS_BK)
+    } else if side == F_CU {
+        pcb.element_visible(LAYER_FOOTPRINTS_FR)
+    } else {
+        true
+    }
 }
 
 /// `Selectable` for a footprint child outside the footprint editor: only fields, pads and text select on their own.
@@ -139,6 +160,9 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     };
     for h in scene.hit_test(at, reach) {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
+        if item.parent_footprint().is_some_and(|f| !footprint_shown(pcb, board, f)) {
+            continue;
+        }
         let distance = scene.distance(h, at);
         if selects_alone(board, item) {
             add(&mut hits, item, distance, &[h]);
@@ -148,8 +172,8 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         }
     }
     let grow = |(lo, hi): (V2, V2)| (V2::new(lo.x - reach, lo.y - reach), V2::new(hi.x + reach, hi.y + reach));
-    for f in 0..board.footprints.len() {
-        let Some(b) = footprint_box(pcb, scene, board, f) else { continue };
+    for f in (0..board.footprints.len()).filter(|&f| footprint_shown(pcb, board, f)) {
+        let Some(b) = footprint_box(pcb, board, f) else { continue };
         let (lo, hi) = grow(b);
         if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y {
             add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
@@ -162,7 +186,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         };
         let f = f as usize;
         let fp = &board.footprints[f];
-        hit.bounds = footprint_box(pcb, scene, board, f).unwrap_or((at, at));
+        hit.bounds = footprint_box(pcb, board, f).unwrap_or((at, at));
         let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
         hit.handles = footprint_parts(board, f).chain(fields.clone()).flat_map(|part| pcb.handles(part).iter().copied()).collect();
         let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
@@ -349,8 +373,8 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let shown = |item: Painted| box_of(scene, pcb.handles(item));
     let mut taken = Vec::new();
     let mut pads = Vec::new();
-    let boxes = footprint_boxes(pcb, scene, board);
-    for (f, fp) in board.footprints.iter().enumerate() {
+    let boxes = footprint_boxes(pcb, board);
+    for (f, fp) in board.footprints.iter().enumerate().filter(|&(f, _)| footprint_shown(pcb, board, f)) {
         if let Some(b) = boxes.get(f).and_then(|b| b.1)
             && area.takes(b)
             && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
@@ -456,7 +480,12 @@ impl Editor for BoardEditor {
     }
 
     fn grid_origin(&self, s: &State) -> V2 {
-        s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map_or(V2::ZERO, |(_, b)| b.design.grid_origin)
+        let origin = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map_or(V2::ZERO, |(_, b)| b.design.grid_origin);
+        self.mirror(s, origin)
+    }
+
+    fn mirror(&self, s: &State, p: V2) -> V2 {
+        mirror(s, p)
     }
 
     /// `RequestSelection` with the filters of `EDIT_TOOL::doMoveSelection`: a footprint child moves its footprint

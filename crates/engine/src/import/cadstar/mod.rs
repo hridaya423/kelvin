@@ -5,6 +5,10 @@ pub mod archive_items;
 pub mod archive_parser;
 pub mod archive_parts;
 pub mod archive_text_fields;
+pub mod parts_lib_model;
+pub mod parts_lib_parser;
+#[cfg(test)]
+mod parts_lib_tests;
 pub mod pcb_dimension;
 pub mod pcb_io;
 pub mod pcb_layout;
@@ -14,8 +18,4 @@ pub mod pcb_loader_draw;
 pub mod pcb_loader_footprints;
 pub mod pcb_loader_layout;
 pub mod pcb_loader_nets;
-pub mod parts_lib_model;
-pub mod parts_lib_parser;
-#[cfg(test)]
-mod parts_lib_tests;
 pub mod pcb_parser;

@@ -296,7 +296,7 @@ fn the_size_limit_keeps_the_newest_commits_and_the_tagged_ones() {
     assert_eq!(history_git(&dir, &["rev-parse", "Save_pcb_1^{tree}"]), tagged_tree);
     assert_eq!(history_git(&dir, &["rev-parse", "Last_Save_pcb^{tree}"]), tagged_tree);
     assert_eq!(history_git(&dir, &["log", "-1", "--format=%B", "Save_pcb_1"]), tagged_message);
-    assert_eq!(history_git(&dir, &["log", "--format=%s", "HEAD"]).lines().next().unwrap(), "snap 5: 1 files changed");
+    assert_eq!(history_git(&dir, &["log", "-1", "--format=%B", "HEAD"]).lines().next().unwrap(), "snap 5: 1 files changed");
     history_git(&dir, &["fsck", "--strict"]);
     assert!(!hist.with_file_name(".history_trim").exists() && !hist.with_file_name(".history_old").exists());
     assert_eq!(history.snapshots().len(), 2);

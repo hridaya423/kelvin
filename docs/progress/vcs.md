@@ -57,6 +57,16 @@ Test command: `CARGO_TARGET_DIR=C:/kelvin-build/target-vcs TMP=D:/kelvin/tmp TEM
 - The `.kicad_prl` rule of the commit dialog never fires in KiCad (`ConvertStatus` never returns UNTRACKED), so the port omits it.
 - A restore overlays the snapshot and leaves files that the snapshot lacks, as `overlaySnapshotFiles` does.
 
+## Lane base (2026-11-18)
+
+The stream is now scope vcs of lane interchange (`docs/progress/lane-interchange.md`). The commits after `5ebfcd4f` (savers, size limit, settings paths, secret store, `xtask vcs`, board merge) compiled for the first time on the lane base. The rows and the public API above do not list them yet; the first vcs slice of the lane updates them.
+
+Two test decisions at the lane base:
+
+- `tests_savers` size-limit test: it read the subject with `--format=%s`. Git folds the whole first paragraph into `%s`, and KiCad's snapshot message has no blank line after its first line (`local_history.cpp`, `"<title>: N files changed"` then `"
+<path> a/d/u"` per file). The test now reads the first line of `%B`. The port was right.
+- `secrets` tests `a_secret_goes_to_the_credential_manager_and_back` and `git_gets_the_stored_login_from_the_environment_and_nothing_on_the_command_line`: `#[ignore]`. They write to the Windows Credential Manager of the user who runs the tests, and in the lane session `CredWriteW` fails. The lane rules forbid a change to the system. Run them with `--ignored` on a machine where a test may write a credential.
+
 ## Remaining, with reasons
 
 - UI rows (dialogs, project tree menus, history pane, manager actions): they need the Rune UI. The commands and queries above are the model behind each.

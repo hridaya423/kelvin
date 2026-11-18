@@ -174,6 +174,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "writes to the Credential Manager of the user who runs the tests"]
     fn a_secret_goes_to_the_credential_manager_and_back() {
         let service = format!("kelvin-test-{}", std::process::id());
         assert_eq!(get_secret(&service, "alice"), None);
@@ -189,6 +190,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "writes to the Credential Manager of the user who runs the tests"]
     fn git_gets_the_stored_login_from_the_environment_and_nothing_on_the_command_line() {
         let url = format!("https://alice@kelvin-test-{}.invalid/x.git", std::process::id());
         assert!(login_arguments(&url).is_none());

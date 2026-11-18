@@ -115,7 +115,7 @@ fn screen_counts(screen: &kelvin_engine::sch::Screen) -> ItemCounts {
 }
 
 /// The first line where two texts differ, with its number.
-fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, String, String)> {
+pub(crate) fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, String, String)> {
     let (a, b): (Vec<&str>, Vec<&str>) = (ours.lines().collect(), theirs.lines().collect());
     (0..a.len().max(b.len()))
         .find(|&i| a.get(i) != b.get(i))

@@ -98,7 +98,7 @@ struct Text<'a> {
 impl Text<'_> {
     /// `DS_DRAW_ITEM_LIST::BuildFullText`.
     fn build_full_text(&self, text_base: &str) -> String {
-        self.expand(text_base, true)
+        crate::text_eval::evaluate_expressions(&self.expand(text_base, true)).into_owned()
     }
 
     fn expand(&self, source: &str, with_title_block: bool) -> String {

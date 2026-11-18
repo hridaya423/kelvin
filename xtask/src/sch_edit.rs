@@ -10,6 +10,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::{self, GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 use kelvin_engine::sch::eeschema_helpers::{load_schematic, loaded_from};
 use kelvin_engine::sch::netlist::export_loaded;
+use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
@@ -183,7 +184,7 @@ fn run_build() -> Result<bool, String> {
         println!("  {annotation}");
     }
 
-    let port = sch::netlist::export_file(&root, SchNetlistFormat::KicadSexpr)?;
+    let port = sch::netlist::export_file(&root, SchNetlistFormat::KicadSexpr, &[])?;
     fs::write(dir.join("build.kelvin.net"), &port).map_err(|error| error.to_string())?;
     run_kicad(&dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "build.kicad.net", &root_arg], "netlist.log")?;
     let kicad = fs::read_to_string(dir.join("build.kicad.net")).map_err(|error| error.to_string())?.replace("\r\n", "\n");
@@ -264,7 +265,34 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(21) {
+    let calls = match below(22) {
+        21 => {
+            let dx = (below(5) as i64 - 2) * GRID_NM;
+            let dy = (below(5) as i64 - 2) * GRID_NM;
+            let lines: Vec<String> =
+                screen.items.iter().filter(|item| matches!(item, SchItem::Line(_))).map(|item| item.uuid().to_string()).collect();
+            let buses: Vec<String> = screen
+                .items
+                .iter()
+                .filter(|item| matches!(item, SchItem::Line(line) if line.layer == LineLayer::Bus))
+                .map(|item| item.uuid().to_string())
+                .collect();
+            match below(4) {
+                0 if !lines.is_empty() => {
+                    let command = ["wire.break", "wire.slice"][below(2)];
+                    let id = &lines[below(lines.len())];
+                    let at = if below(2) == 0 { point(below) } else { Value::Null };
+                    vec![call(command, json!({ "ids": [id], "at": at, "dx": dx, "dy": dy }))]
+                }
+                1 if !buses.is_empty() => {
+                    let bus = &buses[below(buses.len())];
+                    let member = ["D0", "A1", "FUZZ"][below(3)];
+                    let points: Vec<Value> = (0..1 + below(2)).map(|_| point(below)).collect();
+                    vec![call("bus.unfold", json!({ "bus": bus, "member": member, "at": point(below), "points": points }))]
+                }
+                _ => vec![call("item.drag", json!({ "ids": some, "dx": dx, "dy": dy }))],
+            }
+        }
         20 => {
             let find = ["FUZZ", "R", "1", "GND", "?*"][below(5)];
             let replacement = ["FZ", "Q", "9"][below(3)];
@@ -275,6 +303,19 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 json!({ "find": find, "replace": replacement, "mode": mode, "match_case": below(2) == 0,
                         "search_all_fields": below(2) == 0, "replace_references": below(2) == 0, "document": document }),
             )]
+        }
+        19 if below(3) == 0 => {
+            let name = ["MPN", "FUZZ", "value", "${QUANTITY}", "${FOO}"][below(5)];
+            let other = ["MPN", "Fuzz", "${DNP}", ""][below(4)];
+            vec![match below(4) {
+                0 => call("symbol.add_field", json!({ "name": name })),
+                1 => call("symbol.rename_field", json!({ "from": name, "to": other })),
+                2 => call("symbol.remove_field", json!({ "name": name })),
+                _ => {
+                    let reference = ["R*", "U?", "C1"][below(3)];
+                    call("symbol.update", json!({ "reference": reference, "reset_positions": below(2) == 0, "remove_extra": below(2) == 0 }))
+                }
+            }]
         }
         19 => {
             let table = engine.query("symbol.fields", &json!({})).ok()?;
@@ -299,6 +340,27 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             let text = ["FUZZ", "FUZZ TEXT IN A BOX THAT WRAPS", "TWO\nLINES"][below(3)];
             let (start, end) = (point(below), point(below));
             vec![call("text_box.add", json!({ "document": document, "text": text, "start": start, "end": end, "border": below(4) != 0 }))]
+        }
+        18 if below(2) == 0 => {
+            let polylines: Vec<(String, Vec<[i64; 2]>)> = screen
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    SchItem::Shape(shape) if !shape.points.is_empty() => Some((item.uuid().to_string(), shape.points.clone())),
+                    SchItem::RuleArea(area) => Some((item.uuid().to_string(), area.polyline.points.clone())),
+                    _ => None,
+                })
+                .map(|(id, points)| (id, points.iter().map(|p| [i64::from(p.x) * 100, i64::from(p.y) * 100]).collect()))
+                .collect();
+            if polylines.is_empty() {
+                return None;
+            }
+            let (id, corners) = &polylines[below(polylines.len())];
+            if below(2) == 0 {
+                vec![call("shape.add_corner", json!({ "id": id, "at": point(below) }))]
+            } else {
+                vec![call("shape.remove_corner", json!({ "id": id, "at": corners[below(corners.len())] }))]
+            }
         }
         18 => {
             let (kind, count) = [("rectangle", 2), ("circle", 2), ("arc", 3), ("bezier", 4)][below(4)];
@@ -362,9 +424,13 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                         vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
                     }
                 }
-                1 => {
+                1 if below(2) == 0 => {
                     let body_style = [json!(1), json!(2), Value::Null][below(3)].clone();
                     vec![call("symbol.set_body_style", json!({ "id": id, "body_style": body_style }))]
+                }
+                1 => {
+                    let unit = [Value::Null, json!(1 + below(4))][below(2)].clone();
+                    vec![call("symbol.place_unit", json!({ "id": id, "at": point(below), "unit": unit }))]
                 }
                 _ => vec![call("symbol.set_unit", json!({ "id": id, "unit": 1 + below(4), "swap": below(2) == 0 }))],
             }
@@ -402,7 +468,14 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
         }
         8 => vec![call("wire.connect", json!({ "document": document, "from": point(below), "to": point(below) }))],
         _ if below(2) == 0 => vec![call("schematic.annotate", json!({ "scope": "sheet", "document": document, "reset": below(2) == 0 }))],
-        _ => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
+        _ if below(2) == 0 => vec![call("annotation.clear", json!({ "scope": "sheet", "document": document }))],
+        _ => {
+            let first = ["R1", "R?", "C2", "U1", "#PWR01"][below(5)];
+            vec![call(
+                "annotation.increment",
+                json!({ "first": first, "increment": 1 + below(3), "all_sheets": below(2) == 0, "document": document }),
+            )]
+        }
     };
     Some(calls)
 }
@@ -726,7 +799,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
         match tie_order(&ours, &theirs) {
             Some(class) => tie = Some(format!("netlist ({TIE}: {class}): {difference}")),
             None => {
-                let saved = sch::netlist::export_file(Path::new(&root), SchNetlistFormat::KicadSexpr)?;
+                let saved = sch::netlist::export_file(Path::new(&root), SchNetlistFormat::KicadSexpr, &[])?;
                 if normalize(&saved, dir) != ours {
                     return Ok(Some(format!("netlist: {difference}")));
                 }

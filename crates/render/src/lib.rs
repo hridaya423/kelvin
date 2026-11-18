@@ -3,6 +3,7 @@ mod encode;
 pub mod gerber;
 mod headless;
 mod hit;
+pub mod library;
 pub mod pcb;
 mod renderer;
 mod scene;

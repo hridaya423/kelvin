@@ -1,6 +1,9 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp (addCorner, removeCorner, chamferCorner, CanAddCorner,
-// CanRemoveCorner, CanChamferCorner, findVertex) with the SHAPE_POLY_SET index walk of
-// libs/kimath/src/geometry/shape_poly_set.cpp (InsertVertex, RemoveVertex, RemoveContour, GetNeighbourIndexes).
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp (addCorner, removeCorner, chamferCorner, movePoint,
+// updateItem, makePoints, CanAddCorner, CanRemoveCorner, CanChamferCorner, findVertex) with the SHAPE_POLY_SET index
+// walk of libs/kimath/src/geometry/shape_poly_set.cpp (InsertVertex, RemoveVertex, RemoveContour,
+// GetNeighbourIndexes).
+
+use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::geom::corner_operations::{ChamferParams, compute_chamfer_points};
@@ -8,6 +11,9 @@ use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
+use crate::pcb::point_editor::{
+    ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, update_outline_from_points, update_shape,
+};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
 use crate::pcb::units::mm_to_iu;
@@ -15,11 +21,12 @@ use crate::pcb::units::mm_to_iu;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::DocId;
+use super::design::{DocId, Item};
 use super::pcb_edit::{modify_board, reset_uuids};
 use super::pcb_item::BoardItem;
 use super::pcb_property::is_locked;
-use super::CommandError;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
 
 pub(super) const ADD_CORNER: CommandDef = CommandDef {
     name: "board_item.add_corner",
@@ -63,6 +70,41 @@ pub(super) const CHAMFER_CORNER: CommandDef = CommandDef {
     ],
     kicad_actions: &["pcbnew.PointEditor.chamferCorner"],
     run: chamfer_corner,
+};
+
+const ARC_MODES: &[&str] = &["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"];
+
+pub(super) const MOVE_POINT: CommandDef = CommandDef {
+    name: "board_item.move_point",
+    title: "Move a corner or a midpoint",
+    description: "KiCad's Move Corner To and Move Midpoint To of the point editor, and one step of a point drag: the \
+                  edit point, or the centre of the side, goes to `to`, and the item follows as the point editor updates \
+                  it. A side's centre moves both its ends. board_item.edit_points lists the points and the sides. \
+                  Graphic shapes and zones; a moved point of a polygon or zone outline turns its arcs into corners, \
+                  as KiCad does, and a zone loses its fill. A locked item, and an item of a footprint, are not \
+                  point-edited in the board editor.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required(),
+        ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line."),
+        ArgDef::new("line", ArgKind::Integer, "The index of the side whose centre moves; give point or line."),
+        ArgDef::new("to", ArgKind::Point, "The new position [x, y] in nanometres; an arc edit also takes it as the cursor.").required(),
+        ArgDef::new("arc_mode", ArgKind::Text, "How an arc follows its points, as KiCad's arc edit mode.")
+            .default("\"keep_center_adjust_angle_radius\"")
+            .values(ARC_MODES),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.moveCorner", "pcbnew.InteractiveEdit.moveMidpoint"],
+    run: move_point,
+};
+
+pub(super) const EDIT_POINTS: QueryDef = QueryDef {
+    name: "board_item.edit_points",
+    title: "Edit points",
+    description: "The handles of KiCad's point editor on a graphic shape or a zone of the board: the points, and the \
+                  sides, each with its two points and the centre that board_item.move_point moves. An indicator side \
+                  (an arc's radius, a Bezier's control arm) has no centre. The indices are those of \
+                  board_item.move_point.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required()],
+    run: edit_points,
 };
 
 fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
@@ -307,4 +349,81 @@ fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     outline.insert_vertex(nearest, updated_b.b);
     outline.insert_vertex(nearest, updated_a.b);
     store(commit, id, item)
+}
+
+/// `PCB_POINT_EDITOR::makePoints` for the kinds whose behaviour is ported: graphic shapes and zones.
+fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
+    match item {
+        BoardItem::Drawing(Drawing::Shape(shape)) => Some(make_shape_points(&shape.base, max_error)),
+        BoardItem::Zone(zone) => Some(build_for_poly_outline(zone.outline.iter())),
+        _ => None,
+    }
+}
+
+fn arc_mode(name: &str) -> ArcEditMode {
+    match name {
+        "keep_center_ends_adjust_angle" => ArcEditMode::KeepCenterEndsAdjustAngle,
+        "keep_endpoints_or_start_direction" => ArcEditMode::KeepEndpointsOrStartDirection,
+        _ => ArcEditMode::KeepCenterAdjustAngleRadius,
+    }
+}
+
+fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
+    let index = |name: &str, value: i64| usize::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is not an index")));
+    match (args.opt_int("point"), args.opt_int("line")) {
+        (Some(point), None) => Ok(Edited::Point(index("point", point)?)),
+        (None, Some(line)) => Ok(Edited::Line(index("line", line)?)),
+        _ => Err(CommandError::argument("point", "give exactly one of point and line".to_string())),
+    }
+}
+
+/// `PCB_POINT_EDITOR::movePoint`: the position goes to the edited handle, then `updateItem` runs the behaviour. A
+/// zone's behaviour unfills it first.
+fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let to = point(args, "to")?;
+    let edited = edited_handle(args)?;
+    let mut item = edited_item(commit, id)?;
+    let max_error = commit.design().pcb().design.max_error;
+    let Some(mut points) = make_points(&item, max_error) else {
+        return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    };
+    if !points.has(edited) {
+        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
+    }
+    points.set_position(edited, to);
+    match &mut item {
+        BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error),
+        BoardItem::Zone(zone) => {
+            zone.un_fill();
+            update_outline_from_points(zone.outline.iter_mut(), &points);
+        }
+        _ => unreachable!("make_points has a behaviour for the item"),
+    }
+    store(commit, id, item)
+}
+
+fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = args.id("id");
+    let design = engine.design();
+    let (doc, slot) = design.find_one(id)?;
+    let Item::Board(item) = design.get(doc, slot) else {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    };
+    if doc != DocId::Board {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    let Some(points) = make_points(&item, design.pcb().design.max_error) else {
+        return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    };
+    let lines: Vec<Value> = points
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let center = line.has_center_point.then(|| points.position(Edited::Line(index))).map(|c| [c.x, c.y]);
+            json!({ "origin": line.origin, "end": line.end, "center": center })
+        })
+        .collect();
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines }))
 }

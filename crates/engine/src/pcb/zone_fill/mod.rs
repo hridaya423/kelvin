@@ -40,7 +40,7 @@ use super::pad::ZoneLayerOverride;
 use super::polyline::{LineChain, SHAPE_IS_PT};
 use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
-use super::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneFill};
+use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
 pub use zone_geom::higher_priority;
 
@@ -273,7 +273,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
             islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
             state.fills.insert((z as usize, layer), ShapePolySet::new());
         }
-        unfill(zone);
+        zone.un_fill();
     }
 
     let engine = {
@@ -335,14 +335,6 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     publish_fills(board, &state, &to_fill);
     reevaluate_flashing(board, board_cu);
     FillReport { refill_converged, unported_knockouts: state.unported_knockouts.get() }
-}
-
-/// `ZONE::UnFill`.
-fn unfill(zone: &mut Zone) {
-    for fill in zone.fills.values_mut() {
-        *fill = ZoneFill::default();
-    }
-    zone.is_filled = false;
 }
 
 /// `ZONE::SetFilledPolysList` for every fill item: the islands of the layer stay.

@@ -115,6 +115,14 @@ pub struct Zone {
 }
 
 impl Zone {
+    /// `ZONE::UnFill`: every layer keeps an empty fill.
+    pub fn un_fill(&mut self) {
+        for fill in self.fills.values_mut() {
+            *fill = ZoneFill::default();
+        }
+        self.is_filled = false;
+    }
+
     /// `ZONE( aParent )` with `ZONE_SETTINGS()` exported into it, then the resets of `parseZONE`.
     pub fn new() -> Zone {
         let min_thickness = mm_to_iu(0.25);

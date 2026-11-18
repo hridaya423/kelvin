@@ -48,6 +48,7 @@ pub mod page;
 pub mod parser;
 pub mod plot;
 pub mod point;
+pub mod point_editor;
 pub mod polyline;
 pub mod roundrect;
 pub mod setup;

@@ -1,7 +1,11 @@
 pub mod parser;
 pub mod pcb_io_eagle;
 mod pcb_io_eagle_elements;
+pub mod pcb_io_eagle_library;
 mod pcb_io_eagle_package;
+pub mod sch_io_eagle_library;
+mod sch_io_eagle_symbols;
+mod sch_parser;
 #[cfg(test)]
 mod tests;
 pub mod xml;

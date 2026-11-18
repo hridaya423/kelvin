@@ -1,5 +1,7 @@
-// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobImport) and pcbnew/pcb_io/pcb_io_mgr.cpp
-// (FindPluginTypeFromBoardPath, ShowType). Each importer adds one row to PLUGINS, in KiCad's registry order.
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobImport, and JobExportFpUpgrade for a foreign library) and
+// pcbnew/pcb_io/pcb_io_mgr.cpp (FindPluginTypeFromBoardPath, GuessPluginTypeFromLibPath, ShowType, ConvertLibrary).
+// Each importer adds one row to PLUGINS, and one to LIBRARY_PLUGINS if it reads footprint libraries, in KiCad's
+// registry order.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -7,20 +9,23 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::jobs::{ImportFormat, ImportReportFormat, Job, PcbImport};
+use crate::jobs::{FpUpgrade, ImportFormat, ImportReportFormat, Job, PcbImport};
 use crate::pcb::board::Board;
-use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, OK};
+use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
 use super::super::eagle;
+use super::string_utils::replace_illegal_file_name_chars;
+use super::wx_log::WxLog;
 
 /// A `PCB_IO` plugin that reads a foreign board.
 pub struct ImportPlugin {
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
-    pub load_board: fn(&Path) -> Result<Board, String>,
+    pub load_board: fn(&Path, &mut WxLog) -> Result<Board, String>,
 }
 
 /// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
@@ -36,13 +41,74 @@ pub const PLUGINS: &[ImportPlugin] = &[ImportPlugin {
 
 /// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {
-    let Job::PcbImport(job) = job else { return None };
-    if job.format != ImportFormat::Auto && !PLUGINS.iter().any(|p| p.format == job.format) {
-        return None;
-    }
     let mut reporter = Reporter::default();
-    let code = job_import(job, &mut reporter);
+    let code = match job {
+        Job::PcbImport(job) if job.format == ImportFormat::Auto || PLUGINS.iter().any(|p| p.format == job.format) => {
+            job_import(job, &mut reporter)
+        }
+        Job::FpUpgrade(job) => {
+            let plugin = LIBRARY_PLUGINS.iter().find(|p| (p.can_read_library)(Path::new(&job.library_path)))?;
+            job_export_fp_upgrade(job, plugin, &mut reporter)
+        }
+        _ => return None,
+    };
     Some(JobOutcome { code, reporter })
+}
+
+/// A `PCB_IO` plugin that reads a foreign footprint library.
+pub struct LibraryPlugin {
+    pub name: &'static str,
+    pub can_read_library: fn(&Path) -> bool,
+    pub footprint_enumerate: fn(&Path, &mut WxLog) -> Vec<String>,
+    pub footprint_load: fn(&Path, &str) -> Option<Footprint>,
+}
+
+pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[LibraryPlugin {
+    name: "Eagle",
+    can_read_library: eagle::pcb_io_eagle_library::can_read_library,
+    footprint_enumerate: eagle::pcb_io_eagle_library::footprint_enumerate,
+    footprint_load: eagle::pcb_io_eagle_library::footprint_load,
+}];
+
+/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads.
+fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut Reporter) -> i32 {
+    let output = Path::new(&job.output_library_path);
+    if job.output_library_path.is_empty() {
+        reporter.report("Output path must be specified to convert legacy and non-KiCad libraries\n".to_string(), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if output.exists() {
+        reporter.report("Output path must not conflict with existing path\n".to_string(), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if !convert_library(plugin, Path::new(&job.library_path), output, reporter) {
+        reporter.report("Unable to convert library\n".to_string(), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+/// `PCB_IO_MGR::ConvertLibrary`, with `FootprintSave` of each footprint into the new `.pretty` directory.
+fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, reporter: &mut Reporter) -> bool {
+    if fs::create_dir(new_path).is_err() && !new_path.is_dir() {
+        return false;
+    }
+    let mut log = WxLog::default();
+    let names = (plugin.footprint_enumerate)(old_path, &mut log);
+    report_log(log, reporter);
+    for name in names {
+        let Some(footprint) = (plugin.footprint_load)(old_path, &name) else { continue };
+        let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&footprint.fpid.item, '_'));
+        let _ = fs::write(new_path.join(file), crate::pcb::write_footprint(&footprint));
+    }
+    true
+}
+
+/// kicad-cli's `wxLogStderr` writes every logged line to stderr, the channel of `Severity::Error`.
+fn report_log(log: WxLog, reporter: &mut Reporter) {
+    for line in log.lines {
+        reporter.report(line, Severity::Error);
+    }
 }
 
 fn native(path: &str) -> String {
@@ -74,7 +140,10 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
         job.base.output_path.clone()
     };
     reporter.report(format!("Importing '{}' using {} format...\n", job.input_file, plugin.name), Severity::Info);
-    let board = match (plugin.load_board)(Path::new(&job.input_file)) {
+    let mut log = WxLog::default();
+    let loaded = (plugin.load_board)(Path::new(&job.input_file), &mut log);
+    report_log(log, reporter);
+    let board = match loaded {
         Ok(board) => board,
         Err(error) => {
             reporter.report(format!("Error during import: {error}\n"), Severity::Error);

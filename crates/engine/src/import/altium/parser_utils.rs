@@ -7,13 +7,10 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2;
 use crate::pcb::footprint::LibId;
 
-/// `LIB_ID::FixIllegalChars( aLibItemName, aLib = true )`.
-fn fix_illegal_lib_chars(name: &str) -> String {
-    name.chars().map(|c| if c < ' ' || matches!(c, ':' | '\\') { '_' } else { c }).collect()
-}
+use super::super::common::string_utils::fix_illegal_library_name_chars;
 
 pub fn altium_to_kicad_lib_id(lib_name: &str, lib_reference: &str) -> LibId {
-    let lib_name = fix_illegal_lib_chars(lib_name);
+    let lib_name = fix_illegal_library_name_chars(lib_name);
     let lib_reference = escape_string(lib_reference, EscapeContext::LibId);
     let key = if !lib_name.is_empty() { format!("{lib_name}:{lib_reference}") } else { lib_reference };
     LibId::parse(&key)

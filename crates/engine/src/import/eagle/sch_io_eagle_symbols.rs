@@ -326,13 +326,15 @@ fn load_symbol_circle(circle: &Ecircle, gate: i32) -> Shape {
     shape
 }
 
-/// The rectangle of `loadRectangle` and `loadSymbolRectangle`, rotated about its centre.
+/// The rectangle of `loadRectangle` and `loadSymbolRectangle`, rotated about the centre of its bounding box
+/// (`EDA_SHAPE::getCenter`).
 pub(super) fn rotated_rectangle(rectangle: &Erect) -> Shape {
     let mut shape = Shape::new(ShapeKind::Rectangle, Kiid::random());
     shape.start = V2::new(rectangle.x1.to_sch_units(), -rectangle.y1.to_sch_units());
     shape.end = V2::new(rectangle.x2.to_sch_units(), -rectangle.y2.to_sch_units());
     if let Some(rot) = rectangle.rot {
-        let center = V2::new((shape.start.x + shape.end.x) / 2, (shape.start.y + shape.end.y) / 2);
+        let centre = |a: i32, b: i32| a.min(b) + (a.max(b) - a.min(b)) / 2;
+        let center = V2::new(centre(shape.start.x, shape.end.x), centre(shape.start.y, shape.end.y));
         rotate_point_around(&mut shape.start, center, EdaAngle::degrees(rot.degrees));
         rotate_point_around(&mut shape.end, center, EdaAngle::degrees(rot.degrees));
     }

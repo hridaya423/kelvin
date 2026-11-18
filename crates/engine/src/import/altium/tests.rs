@@ -195,20 +195,3 @@ fn polygon_vertex_outside_coordinate_range_is_discarded() {
     assert_eq!(vertices[1].position, V2::new(89_077_800, -72_237_600));
     assert_eq!(vertices[2].position, V2::new(95_427_800, -71_983_600));
 }
-
-#[test]
-fn zz_probe_radial_text_box() {
-    use crate::font::{Metrics, TextItem};
-    use crate::pcb::dimension::{Dimension, DimensionKind};
-    use crate::pcb::text::{HAlign, VAlign};
-    use crate::pcb::text_polygons::attributes;
-    let mut dimension = Dimension::new(DimensionKind::Radial { leader_length: 0 });
-    dimension.text.base.stroke_width = 152400;
-    dimension.text.base.set_text_size(V2::new(1524000, 1524000));
-    dimension.text.base.v_align = VAlign::Bottom;
-    dimension.text.base.h_align = HAlign::Left;
-    let base = &dimension.text.base;
-    let item = TextItem { shown_text: base.text.clone(), draw_pos: base.pos, attributes: attributes(base, base.angle) };
-    let text_box = item.text_box(-1, &Metrics::DEFAULT);
-    eprintln!("PROBE text {:?} pos {:?} box {:?} {} {}", base.text, base.pos, text_box.pos, text_box.width, text_box.height);
-}

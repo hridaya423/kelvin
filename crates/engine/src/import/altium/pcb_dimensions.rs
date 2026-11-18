@@ -140,6 +140,7 @@ impl AltiumPcb<'_> {
         set_bold_thickness(&mut dimension.text, elem.textbold);
         dimension.text.base.v_align = VAlign::Bottom;
         dimension.text.base.h_align = HAlign::Left;
+        dimension.update();
         let base = &dimension.text.base;
         let item = TextItem { shown_text: base.text.clone(), draw_pos: base.pos, attributes: attributes(base, base.angle) };
         let text_box = item.text_box(-1, &Metrics::DEFAULT);

@@ -1,0 +1,501 @@
+// The drawing sheet editor (pagelayout_editor): a view of the shell on one `.kicad_wks` file. The design is the engine's
+// drawing sheet document; every change goes through its `ds_*` commands.
+
+mod panel;
+mod scene;
+mod tree;
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::{Call, CommandError, Engine};
+use kelvin_engine::geom::V2;
+use kelvin_render::sch::DsHandle;
+use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el};
+use serde_json::{Value, json};
+
+use super::keymap::Scope;
+use super::{Action, Opening, SHEET, State, palette, space, toasts};
+use crate::theme::LayerPalette;
+use panel::{Rows, Tab};
+
+const DRAG_SLOP: f32 = 4.0;
+const HIT_SLOP_POINTS: f64 = 4.0;
+/// Below this window width the design tree starts collapsed, so that the page keeps room.
+const NARROW: f64 = 1200.0;
+
+pub struct Editor {
+    pub path: PathBuf,
+    pub handles: Vec<DsHandle>,
+    pub page: V2,
+    pub selected: Vec<usize>,
+    pub tab: Tab,
+    /// The rows of each tab: the selected item, the general options, and the page preview.
+    pub rows: [Rows; 3],
+    pub tree: Vec<tree::TreeRow>,
+    pub tree_open: bool,
+    pub inspector_open: bool,
+    pub open_choice: Option<(Tab, usize)>,
+    /// The row that the last refused edit names, with the message of the engine.
+    pub failure: Option<(Tab, String, String)>,
+    /// Whether the panels were fitted to the size of the window once.
+    pub laid_out: bool,
+    /// The view of the texts: as written with their tokens, or expanded with the preview data.
+    pub edit_mode: bool,
+    pub append_path: TextEdit,
+}
+
+/// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
+pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
+    let engine = Engine::open(path).map_err(|error| error.to_string())?;
+    s.doc.project = engine.design().drawing_sheet().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    s.engine = Some(engine);
+    s.ds = Some(Editor {
+        path: path.to_path_buf(),
+        handles: Vec::new(),
+        page: V2::ZERO,
+        selected: Vec::new(),
+        tab: Tab::Item,
+        rows: Default::default(),
+        tree: Vec::new(),
+        tree_open: true,
+        inspector_open: true,
+        open_choice: None,
+        failure: None,
+        laid_out: false,
+        edit_mode: false,
+        append_path: TextEdit::new(""),
+    });
+    s.opening = Opening::Ready;
+    rebuild(s);
+    auto_layout(s);
+    Ok(())
+}
+
+fn engine(s: &State) -> &Engine {
+    s.engine.as_ref().expect("the drawing sheet editor holds an engine")
+}
+
+fn editor(s: &mut State) -> &mut Editor {
+    s.ds.as_mut().expect("the drawing sheet editor is open")
+}
+
+/// Fits the panels and the page to the window once its size is known.
+fn auto_layout(s: &mut State) {
+    let width = s.canvases[SHEET].viewport()[0];
+    if width <= 0.0 || editor(s).laid_out {
+        return;
+    }
+    editor(s).laid_out = true;
+    if width < NARROW {
+        editor(s).tree_open = false;
+    }
+    fit(s, false);
+}
+
+/// Builds the scene and the panels again from the engine's drawing sheet.
+fn rebuild(s: &mut State) {
+    let built = scene::build(s);
+    s.canvases[SHEET].scene = built.scene;
+    let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+    let ed = editor(s);
+    ed.handles = built.handles;
+    ed.page = built.page_size;
+    ed.selected.retain(|&i| i < count);
+    refresh_panels(s);
+}
+
+/// Reads the panels again after a change of the selection or of the sheet.
+fn refresh_panels(s: &mut State) {
+    let selected = editor(s).selected.clone();
+    let engine = engine(s);
+    let tree = tree::rows(engine);
+    let item = match selected.as_slice() {
+        [index] => Some((*index, panel::item_rows(engine, *index))),
+        _ => None,
+    };
+    let (settings, preview) = (panel::settings_rows(engine), panel::preview_rows(engine));
+    let ed = editor(s);
+    ed.tree = tree;
+    match item {
+        Some((index, rows)) => ed.rows[Tab::Item as usize].sync(Some(index), rows),
+        None => ed.rows[Tab::Item as usize] = Rows::default(),
+    }
+    ed.rows[Tab::Options as usize].sync(None, settings);
+    ed.rows[Tab::Page as usize].sync(None, preview);
+    ed.failure = None;
+    ed.open_choice = None;
+    scene::emphasize(s);
+}
+
+fn select(s: &mut State, selected: Vec<usize>) {
+    editor(s).selected = selected;
+    editor(s).tab = Tab::Item;
+    refresh_panels(s);
+}
+
+/// A click on a design tree row: it selects the item alone, or adds it to the selection with shift.
+fn pick(s: &mut State, index: usize, additive: bool) {
+    let mut selected = if additive { editor(s).selected.clone() } else { Vec::new() };
+    match selected.iter().position(|&i| i == index) {
+        Some(at) if additive => {
+            selected.remove(at);
+        }
+        _ => selected.push(index),
+    }
+    select(s, selected);
+    zoom_selection(s);
+}
+
+fn show_page(s: &mut State) {
+    let ed = editor(s);
+    ed.tab = Tab::Page;
+    ed.inspector_open = true;
+}
+
+/// Runs the calls as one transaction by the human author. A refusal shows its message at the row that `row` names.
+fn apply(s: &mut State, calls: Vec<Call>, row: Option<(Tab, &str)>) -> bool {
+    let Some(engine) = s.engine.as_mut() else { return false };
+    match engine.apply_batch(&calls) {
+        Ok(applied) if applied.diff.is_empty() => {
+            refresh_panels(s);
+            false
+        }
+        Ok(applied) => {
+            s.doc.dirty = true;
+            s.toast(applied.description, "The drawing sheet changed.", true);
+            rebuild(s);
+            true
+        }
+        Err(error) => {
+            let message = match error.error {
+                CommandError::PropertyOutOfRange { reason, .. } => reason,
+                other => other.to_string(),
+            };
+            match row {
+                Some((tab, name)) => editor(s).failure = Some((tab, name.to_owned(), message)),
+                None => s.toast("Not done", message, false),
+            }
+            false
+        }
+    }
+}
+
+fn call(command: &str, args: Value) -> Call {
+    Call { command: command.into(), args }
+}
+
+fn history(s: &mut State, redo: bool) {
+    let Some(engine) = s.engine.as_mut() else { return };
+    let applied = if redo { engine.redo() } else { engine.undo() };
+    match applied {
+        Some(applied) => {
+            s.doc.dirty = true;
+            s.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
+            rebuild(s);
+        }
+        None => s.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
+    }
+}
+
+fn delete_selection(s: &mut State) {
+    let selected = editor(s).selected.clone();
+    if selected.is_empty() {
+        return;
+    }
+    editor(s).selected.clear();
+    apply(s, vec![call("ds_item.delete", json!({ "indexes": selected }))], None);
+}
+
+/// The parts of the canvas that the open panels cover.
+fn insets(s: &State) -> [f64; 4] {
+    let edge = f64::from(space::EDGE);
+    let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
+    let Some(ed) = &s.ds else { return [0.0, top, 0.0, bottom] };
+    if !s.ui.panels {
+        return [0.0, top, 0.0, bottom];
+    }
+    let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
+    [side(ed.tree_open, tree::WIDTH), top, side(ed.inspector_open, panel::WIDTH), bottom]
+}
+
+fn frame(s: &mut State, lo: V2, hi: V2, animate: bool) {
+    let insets = insets(s);
+    let canvas = &mut s.canvases[SHEET];
+    if animate && canvas.viewport()[0] > 0.0 {
+        let target = canvas.framing(lo, hi, insets);
+        canvas.fly_to(target, crate::theme::motion::SLOW);
+    } else {
+        canvas.fit(lo, hi, insets);
+    }
+}
+
+fn fit(s: &mut State, animate: bool) {
+    let page = editor(s).page;
+    frame(s, V2::ZERO, page, animate);
+}
+
+fn zoom_selection(s: &mut State) {
+    let ed = s.ds.as_ref().expect("the drawing sheet editor is open");
+    let scene = &s.canvases[SHEET].scene;
+    let bounds = ed
+        .handles
+        .iter()
+        .filter(|h| ed.selected.contains(&h.item))
+        .filter_map(|h| scene.bounds(h.handle))
+        .reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y))));
+    match bounds {
+        Some((lo, hi)) if hi.x > lo.x || hi.y > lo.y => frame(s, lo, hi, true),
+        _ => fit(s, true),
+    }
+}
+
+/// The actions that the editor handles; false lets the shell handle the rest.
+pub fn run(s: &mut State, action: Action) -> bool {
+    match action {
+        Action::Undo => history(s, false),
+        Action::Redo => history(s, true),
+        Action::Save => save(s),
+        Action::Delete => delete_selection(s),
+        Action::SelectAll => {
+            let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+            select(s, (0..count).collect());
+        }
+        Action::ClearSelection => select(s, Vec::new()),
+        Action::ZoomFit => fit(s, true),
+        Action::ZoomSelection => zoom_selection(s),
+        Action::CycleLayerColors => {
+            let all = LayerPalette::ALL;
+            let at = all.iter().position(|&p| p == s.ui.layer_colors).unwrap_or(0);
+            s.ui.layer_colors = all[(at + 1) % all.len()];
+            rebuild(s);
+        }
+        Action::ToggleInspector => editor(s).inspector_open = !editor(s).inspector_open,
+        Action::DsInspector => editor(s).tree_open = !editor(s).tree_open,
+        Action::DsPreviewSettings => {
+            let ed = editor(s);
+            ed.inspector_open = true;
+            ed.tab = Tab::Page;
+        }
+        Action::DsNormalMode | Action::DsEditMode => set_edit_mode(s, action == Action::DsEditMode),
+        Action::DsAppend => {
+            let ed = editor(s);
+            ed.inspector_open = true;
+            ed.tab = Tab::Options;
+        }
+        Action::ToggleHierarchy | Action::ToggleLayers | Action::ToggleChecks | Action::RunErc | Action::ViewBoard | Action::ViewSchematic => {}
+        _ => return false,
+    }
+    true
+}
+
+fn set_edit_mode(s: &mut State, on: bool) {
+    editor(s).edit_mode = on;
+    rebuild(s);
+}
+
+/// `PL_EDITOR_FRAME::OnAppendDrawingSheet`: appends the file that the path field names.
+fn append_sheet(s: &mut State) {
+    let path = editor(s).append_path.text.trim().to_owned();
+    if path.is_empty() {
+        return;
+    }
+    if apply(s, vec![call("ds_sheet.append", json!({ "file": path }))], None) {
+        editor(s).append_path = TextEdit::new("");
+    }
+}
+
+fn save(s: &mut State) {
+    let Some(engine) = s.engine.as_mut() else { return };
+    match engine.save() {
+        Ok(files) if files.is_empty() => s.toast("Nothing to save", "The drawing sheet did not change since the last save.", false),
+        Ok(files) => {
+            let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+            s.toast("Saved", names.join(", "), false);
+            s.doc.dirty = false;
+        }
+        Err(error) => s.toast("Not saved", error.to_string(), false),
+    }
+}
+
+/// The states of the snapshot scenes: the item of a kind selected, a tab shown, a refused edit.
+pub fn scene(s: &mut State, name: &str) {
+    if s.ds.is_none() {
+        return;
+    }
+    let first = |s: &State, kind: &str| s.ds.as_ref().and_then(|ed| ed.tree.iter().find(|r| r.kind == kind).and_then(|r| r.index));
+    match name {
+        "page" => {
+            run(s, Action::DsPreviewSettings);
+        }
+        "options" => editor(s).tab = Tab::Options,
+        "keywords" => {
+            run(s, Action::DsEditMode);
+            run(s, Action::DsPreviewSettings);
+        }
+        "append" => {
+            run(s, Action::DsAppend);
+        }
+        "all" => {
+            run(s, Action::SelectAll);
+        }
+        "palette" => {
+            run(s, Action::CycleLayerColors);
+        }
+        "empty" => {
+            let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+            select(s, (0..count).collect());
+            delete_selection(s);
+        }
+        "error" => {
+            if let Some(index) = first(s, "Line") {
+                select(s, vec![index]);
+                panel::type_into(s, Tab::Item, "line_width", "11");
+            }
+        }
+        "choice" => {
+            if let Some(index) = first(s, "Text") {
+                select(s, vec![index]);
+                panel::open_choice(s, Tab::Item, "h_justify");
+            }
+        }
+        kind => {
+            if let Some(index) = first(s, kind) {
+                select(s, vec![index]);
+            }
+        }
+    }
+}
+
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(a) = s.keymap.action(ev, tx, Scope::DrawingSheet) else { return false };
+    if s.ui.palette_open && a != Action::Palette {
+        return false;
+    }
+    tx.instant();
+    if !run(s, a) {
+        s.run(a);
+    }
+    true
+}
+
+/// Frame work of the editor: the readouts, the fields that lost focus, and the toasts that ran out.
+pub fn poll(s: &mut State, now: f64) -> bool {
+    s.ui.now = now;
+    let before = s.ui.toasts.len();
+    s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
+    auto_layout(s);
+    let blurred = panel::commit_blurred(s);
+    let canvas = &s.canvases[SHEET];
+    let cursor = match s.ui.pointer {
+        Some(p) => {
+            let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
+            format!("X {:.3}  Y {:.3}  mm", w[0] / 1e4, w[1] / 1e4)
+        }
+        None => String::new(),
+    };
+    s.cursor.set(cursor);
+    let one_to_one = 96.0 / 25.4e6 * 100.0;
+    let zoom = format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0);
+    s.zoom.set(zoom);
+    blurred || before != s.ui.toasts.len()
+}
+
+fn world(s: &State, point: [f32; 2]) -> V2 {
+    let w = s.canvases[SHEET].world_at([f64::from(point[0]), f64::from(point[1])]);
+    V2::new(w[0].round() as i32, w[1].round() as i32)
+}
+
+/// The data item whose first draw item lies under the point: `PL_SELECTION_TOOL` selects the first item of a repeat run.
+fn item_at(s: &State, point: [f32; 2]) -> Option<usize> {
+    let ed = s.ds.as_ref()?;
+    let slop = (HIT_SLOP_POINTS / s.canvases[SHEET].points_per_nm).round() as i32;
+    let hits = s.canvases[SHEET].scene.hit_test(world(s, point), slop);
+    hits.iter().rev().find_map(|hit| ed.handles.iter().find(|h| h.handle == *hit && h.index == 0).map(|h| h.item))
+}
+
+fn items_in(s: &State, a: [f32; 2], b: [f32; 2], touching: bool) -> Vec<usize> {
+    let Some(ed) = s.ds.as_ref() else { return Vec::new() };
+    let (a, b) = (world(s, a), world(s, b));
+    let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    let mut found: Vec<usize> = Vec::new();
+    for handle in ed.handles.iter().filter(|h| h.index == 0) {
+        let Some((min, max)) = s.canvases[SHEET].scene.bounds(handle.handle) else { continue };
+        let inside = min.x >= lo.x && min.y >= lo.y && max.x <= hi.x && max.y <= hi.y;
+        let overlaps = min.x <= hi.x && max.x >= lo.x && min.y <= hi.y && max.y >= lo.y;
+        if (inside || touching && overlaps) && !found.contains(&handle.item) {
+            found.push(handle.item);
+        }
+    }
+    found
+}
+
+fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    match d.phase {
+        Phase::Down => {
+            s.ui.marquee = None;
+            tx.live_only();
+        }
+        Phase::Move if s.ui.marquee.is_some() || d.dx.hypot(d.dy) > DRAG_SLOP => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
+        Phase::Move => tx.live_only(),
+        Phase::Up => {
+            let marquee = s.ui.marquee.take();
+            if d.cancelled() {
+                return;
+            }
+            let additive = tx.mods().shift;
+            let found = match marquee {
+                Some(rect) => items_in(s, [rect[0], rect[1]], [rect[2], rect[3]], rect[2] < rect[0]),
+                None => item_at(s, [d.x, d.y]).into_iter().collect(),
+            };
+            let mut selected = if additive { editor(s).selected.clone() } else { Vec::new() };
+            for item in found {
+                match selected.iter().position(|&i| i == item) {
+                    Some(at) if additive => {
+                        selected.remove(at);
+                    }
+                    Some(_) => {}
+                    None => selected.push(item),
+                }
+            }
+            select(s, selected);
+        }
+    }
+}
+
+fn marquee(s: &State, rect: [f32; 4]) -> El {
+    let c = &s.theme.c;
+    let touching = rect[2] < rect[0];
+    el().key("marquee")
+        .pin(Some(rect[0].min(rect[2])), Some(rect[1].min(rect[3])), None, None)
+        .size((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs())
+        .radius(crate::theme::radius::INSET / 2.0)
+        .fill(c.accent.alpha(if touching { 0.04 } else { 0.08 }))
+        .border(1.0, c.accent.alpha(if touching { 0.5 } else { 0.9 }))
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    cx.help_look(super::tooltip(&s.theme));
+    let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
+    let e = space::EDGE;
+    let below_top = e + space::CONTROL + 8.0;
+    let bottom = space::STATUS_H + e;
+    let area = el()
+        .key("canvas")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
+        .clip_rounded(0.0)
+        .child(scene::stage(primary))
+        .children(s.ui.marquee.map(|m| marquee(s, m)));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(area);
+    if s.ui.panels {
+        let room = window_h - below_top - bottom;
+        root = root
+            .child(panel::identity(s).pin(Some(e), Some(e), None, None))
+            .child(panel::search_trigger(s).pin(None, Some(e), Some(e), None))
+            .children(tree::view(s, room).map(|t| t.pin(Some(e), Some(below_top), None, None)))
+            .children(panel::view(s, room - toasts::LANE).map(|p| p.pin(None, Some(below_top), Some(e), None)));
+    }
+    root.child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
+        .child(panel::status(s).pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+}

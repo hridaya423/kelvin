@@ -2,6 +2,7 @@ pub mod args;
 pub mod commands;
 pub mod commit;
 pub mod design;
+pub mod drawing_sheet;
 mod item_properties;
 pub mod listing;
 mod pcb_align;
@@ -78,6 +79,7 @@ use serde_json::Value;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::pcb::lexer::PcbError;
 use crate::project::{Project, ProjectError};
 use crate::sch::{self, LoadError};
@@ -212,16 +214,18 @@ pub enum OpenError {
     Project(ProjectError),
     Schematic(LoadError),
     Board { path: PathBuf, error: PcbError },
+    DrawingSheet { path: PathBuf, message: String },
 }
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro, .kicad_sch, or .kicad_pcb file", path.display()),
+            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro, .kicad_sch, .kicad_pcb, or .kicad_wks file", path.display()),
             OpenError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             OpenError::Project(error) => error.fmt(f),
             OpenError::Schematic(error) => error.fmt(f),
             OpenError::Board { path, error } => write!(f, "{}: {error}", path.display()),
+            OpenError::DrawingSheet { path, message } => write!(f, "{}: {message}", path.display()),
         }
     }
 }
@@ -273,8 +277,11 @@ impl Engine {
         let path = sch::hierarchy::normalize(&path);
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_string();
-        if !["kicad_pro", "kicad_sch", "kicad_pcb"].contains(&extension.as_str()) {
+        if !["kicad_pro", "kicad_sch", "kicad_pcb", "kicad_wks"].contains(&extension.as_str()) {
             return Err(OpenError::Unsupported(path));
+        }
+        if extension == "kicad_wks" {
+            return open_drawing_sheet(path, dir);
         }
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {
@@ -462,6 +469,15 @@ impl Engine {
         self.revision += 1;
         self.modified.extend(pickers.iter().map(Picker::doc));
     }
+}
+
+/// Opens a drawing sheet file alone, as the drawing sheet editor does: no project, no schematic, no board.
+fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
+    let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+    let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
+    let mut design = Design::new(dir, None, None);
+    design.drawing_sheet = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
+    Ok(Engine { design, project: None, undo: Vec::new(), redo: Vec::new(), revision: 0, modified: BTreeSet::new(), load_errors: Vec::new() })
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

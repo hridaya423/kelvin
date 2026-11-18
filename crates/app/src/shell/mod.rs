@@ -1,3 +1,5 @@
+#[path = "../drawing_sheet_editor/mod.rs"]
+mod drawing_sheet_editor;
 mod agent;
 mod attach;
 mod checks;
@@ -156,6 +158,7 @@ pub struct State {
     pending: Option<PathBuf>,
     first_frame: bool,
     pub gerbview: gerbview::Gerbview,
+    pub ds: Option<drawing_sheet_editor::Editor>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -187,6 +190,12 @@ pub fn init() -> State {
         return s;
     }
     let Some(path) = path else { return s };
+    if path.extension().is_some_and(|extension| extension == "kicad_wks") {
+        if let Err(message) = drawing_sheet_editor::open(&mut s, &path) {
+            s.opening = Opening::Failed { path, message };
+        }
+        return s;
+    }
     let scene_needs_design = args.scene.as_deref().is_some_and(|scene| scene != "default");
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
@@ -246,6 +255,7 @@ impl State {
             pending: None,
             first_frame: false,
             gerbview: gerbview::Gerbview::default(),
+            ds: None,
         }
     }
 }
@@ -642,6 +652,9 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
+        if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
+            return;
+        }
         let view = self.ui.view.canvas();
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
@@ -756,6 +769,7 @@ impl State {
                 self.keymap = Keymap::new(preset);
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
+            Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             gerber => self.run_gerbview(gerber),
         }
     }
@@ -800,6 +814,9 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::on_key(s, ev, tx);
+    }
     let Some(a) = s.keymap.action(ev, tx, s.ui.view.scope()) else { return false };
     if s.ui.palette_open && a != Action::Palette {
         return false;
@@ -810,6 +827,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::poll(s, now);
+    }
     s.ui.now = now;
     let opened = s.take_opened(now);
     if opened {
@@ -913,6 +933,9 @@ fn top_center(s: &State) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::view(s, cx);
+    }
     cx.help_look(tooltip(&s.theme));
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
@@ -983,6 +1006,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
+    ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
+    ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
+    ("ds-bitmap", |s| drawing_sheet_editor::scene(s, "Image")),
+    ("ds-all", |s| drawing_sheet_editor::scene(s, "all")),
+    ("ds-empty", |s| drawing_sheet_editor::scene(s, "empty")),
+    ("ds-error", |s| drawing_sheet_editor::scene(s, "error")),
+    ("ds-choice", |s| drawing_sheet_editor::scene(s, "choice")),
+    ("ds-options", |s| drawing_sheet_editor::scene(s, "options")),
+    ("ds-page", |s| drawing_sheet_editor::scene(s, "page")),
+    ("ds-light", |s| drawing_sheet_editor::scene(s, "palette")),
+    ("ds-keywords", |s| drawing_sheet_editor::scene(s, "keywords")),
+    ("ds-append", |s| drawing_sheet_editor::scene(s, "append")),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;

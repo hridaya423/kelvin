@@ -105,7 +105,8 @@ pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
-    let in_view = |scope: Scope| scope == Scope::Everywhere || scope == s.ui.view.scope();
+    let here = if s.ds.is_some() { Scope::DrawingSheet } else { s.ui.view.scope() };
+    let in_view = |scope: Scope| scope == Scope::Everywhere || scope == here;
     let mut groups = Vec::new();
     let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
     if q.is_empty() && prefix.is_none() {

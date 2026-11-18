@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
-use super::{CommandError, Engine, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
+use super::{CommandError, Engine, drawing_sheet, item_properties, listing, pcb_item, sch_annotate, sch_fields, sch_find, sch_grid, sch_item};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -136,6 +136,10 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    drawing_sheet::QUERY_ITEMS,
+    drawing_sheet::QUERY_ITEM,
+    drawing_sheet::QUERY_SETTINGS,
+    drawing_sheet::QUERY_PREVIEW,
     super::pcb_select::SELECT_BOX,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,
@@ -157,6 +161,7 @@ fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
         DocId::Board => 1,
+        DocId::DrawingSheet => panic!("a drawing sheet has no integer positions"),
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -173,7 +178,11 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": if doc == DocId::Board { "board" } else { "schematic" },
+                "kind": match doc {
+                    DocId::Board => "board",
+                    DocId::DrawingSheet => "drawing_sheet",
+                    DocId::Screen(_) => "schematic",
+                },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -223,6 +232,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 })
                 .collect()
         }
+        DocId::DrawingSheet => Vec::new(),
         DocId::Board => design
             .board_items()
             .map(|(_, item)| Listed {
@@ -278,6 +288,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = crate::sch::write_item(item, &schematic.save_context(screen));
             (sch_item::kind(item), text, sch_item::label(item, ordinal_path), sch_item::position(item))
         }
+        DocId::DrawingSheet => unreachable!("find_one gives no drawing sheet item"),
         DocId::Board => {
             let (_, item) = design.board_items().find(|(at, _)| *at == slot).expect("find_one gives a slot of the board");
             let text = pcb_item::write_item(design.pcb(), item);

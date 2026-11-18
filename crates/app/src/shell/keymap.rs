@@ -76,6 +76,11 @@ pub enum Action {
     GerbExportToPcbnew,
     GerbForceOpacity,
     GerbXor,
+    DsInspector,
+    DsPreviewSettings,
+    DsNormalMode,
+    DsEditMode,
+    DsAppend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,6 +89,7 @@ pub enum Scope {
     Board,
     Schematic,
     Gerber,
+    DrawingSheet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -184,6 +190,11 @@ const ROWS: &[Row] = &[
     Row(Action::GerbExportToPcbnew, "gerbview.Control.exportToPcbnew", "", "File", Scope::Gerber, ""),
     Row(Action::GerbForceOpacity, "gerbview.Control.toggleForceOpacityMode", "", "View", Scope::Gerber, ""),
     Row(Action::GerbXor, "gerbview.Control.toggleXORMode", "", "View", Scope::Gerber, ""),
+    Row(Action::DsInspector, "plEditor.EditorControl.ShowInspector", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsPreviewSettings, "plEditor.EditorControl.PreviewSettings", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsNormalMode, "plEditor.EditorControl.LayoutNormalMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsEditMode, "plEditor.EditorControl.LayoutEditMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsAppend, "plEditor.InteractiveEdit.appendWorksheet", "", "File", Scope::DrawingSheet, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -306,6 +317,7 @@ impl Keymap {
             .find(|b| b.keys.matches_tx(ev, tx))
             .map(|b| b.action)
     }
+
 }
 
 #[cfg(test)]

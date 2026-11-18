@@ -6,7 +6,7 @@ use crate::project::Project;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 
-use super::design::{Design, DocId, Item, Slot};
+use super::design::{Design, DocId, DsState, Item, Slot};
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
@@ -18,6 +18,7 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    DrawingSheet { other: DsState },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
 }
@@ -27,6 +28,7 @@ impl Picker {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => *doc,
             Picker::Nets { .. } => DocId::Board,
+            Picker::DrawingSheet { .. } => DocId::DrawingSheet,
             Picker::Screen { index, .. } => DocId::Screen(*index),
         }
     }
@@ -35,7 +37,7 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } => None,
         }
     }
 
@@ -43,7 +45,7 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } => None,
         }
     }
 
@@ -61,6 +63,7 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
         }
     }
@@ -227,6 +230,17 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Changes the drawing sheet, its page, or its title block. A change that leaves the state as it was records nothing.
+    pub fn edit_drawing_sheet(&mut self, change: impl FnOnce(&mut DsState) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        let mut state = self.design.drawing_sheet().state.clone();
+        change(&mut state)?;
+        if state != self.design.drawing_sheet().state {
+            let other = self.design.swap_drawing_sheet(state);
+            self.pickers.push(Picker::DrawingSheet { other });
+        }
+        Ok(())
+    }
+
     /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
     pub fn set_nets(&mut self, nets: Vec<String>) {
         if nets.as_slice() != self.design.nets() {
@@ -273,7 +287,7 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } => None,
+                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } => None,
             })
             .collect()
     }
@@ -337,6 +351,10 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
             .or_insert((before, after, kind));
     }
     let mut diff = Diff::default();
+    if pickers.iter().any(|picker| matches!(picker, Picker::DrawingSheet { .. })) {
+        let document = design.name(DocId::DrawingSheet);
+        diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });
+    }
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };
         match (before, after) {

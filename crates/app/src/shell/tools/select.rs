@@ -12,7 +12,7 @@ use rune::{Drag, El, Key, KeyEvent, LineCap, Mods, Phase, Shape, canvas};
 use super::super::{State, View};
 use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
-const DRAG_SLOP: f32 = 4.0;
+pub(super) const DRAG_SLOP: f32 = 4.0;
 /// `ADVANCED_CFG::m_DisambiguationMenuDelay`, in seconds.
 const DISAMBIGUATION_DELAY: f64 = 0.5;
 /// `GENERAL_COLLECTORS_GUIDE::m_accuracy` and the schematic collector's threshold, in pixels.

@@ -353,7 +353,7 @@ impl Painter<'_> {
     pub fn draw_pin(&self, out: &mut Vec<Prim>, item: usize, placed: &PlacedPin, parent: &PinParent, layer: i32, dimmed: bool) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let drawing_dangling = layer == LAYER_DANGLING;
-        if layer == LAYER_OP_CURRENTS || (self.settings.is_printing && (shadows || drawing_dangling)) {
+        if self.settings.is_printing && (shadows || drawing_dangling) {
             return;
         }
         let pin = &placed.pin;
@@ -381,6 +381,10 @@ impl Painter<'_> {
             if is_dangling {
                 self.draw_pin_dangling_indicator(out, item, layer, pin, &color, shadows, state.brightened);
             }
+            return;
+        }
+        if layer == LAYER_OP_CURRENTS {
+            self.draw_pin_operating_point(out, item, pin, placed.uuid);
             return;
         }
         let pos = V2D::from(pin.position);

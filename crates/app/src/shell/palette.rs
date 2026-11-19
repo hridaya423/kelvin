@@ -83,7 +83,13 @@ struct Runnable {
 }
 
 fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
-    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+    let meta = |b: &Binding| {
+        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        match s.checked(b.action) {
+            Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
+            None => meta,
+        }
+    };
     let actions = s.keymap.binds.iter().filter(|b| in_view(b.scope)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
     let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
@@ -494,7 +500,7 @@ fn list(s: &State) -> El {
 }
 
 fn empty(s: &State) -> El {
-    let view = if s.ui.view == View::Schematic { "schematic" } else { "board" };
+    let view = s.ui.view.name();
     let hint = match scope_of(&s.ui.query.text) {
         (Some('>'), q) => format!("No command of the {view} view matches \u{201c}{q}\u{201d}."),
         (Some('/'), q) => format!("No item of the {view} editor\u{2019}s menus matches \u{201c}{q}\u{201d}."),

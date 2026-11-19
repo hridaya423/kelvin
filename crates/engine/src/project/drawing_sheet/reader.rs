@@ -38,15 +38,27 @@ fn unexpected<T>(list: &List<'_>) -> Result<T> {
 impl DrawingSheet {
     /// Reads a drawing sheet. A file that names no version, such as one that starts with `page_layout`, has version 0.
     pub fn parse(text: &str) -> Result<DrawingSheet> {
-        let root = sexpr::parse(text).map_err(|e| DrawingSheetError { offset: e.offset, message: format!("{:?}", e.kind) })?;
         let mut sheet = DrawingSheet::default();
+        sheet.file_format_version_at_load = sheet.read_into(text)?;
+        Ok(sheet)
+    }
+
+    /// `DS_DATA_MODEL::SetPageLayout` with `aAppend`: the items of the file go after the items of the model, and the setup entries that the file names replace those of the model.
+    pub fn append(&mut self, text: &str) -> Result<()> {
+        self.read_into(text).map(|_| ())
+    }
+
+    fn read_into(&mut self, text: &str) -> Result<i64> {
+        let sheet = self;
+        let mut version = 0;
+        let root = sexpr::parse(text).map_err(|e| DrawingSheetError { offset: e.offset, message: format!("{:?}", e.kind) })?;
         let mut generator_version = String::new();
         let mut body = root.args();
 
         if matches!(root.name(), "kicad_wks" | "drawing_sheet") {
-            let version = body.first().and_then(Node::as_list).filter(|list| list.name() == "version");
-            let Some(version) = version else { return error(root.span.start, "expecting version") };
-            sheet.file_format_version_at_load = i64::from(int_arg(version)?);
+            let found = body.first().and_then(Node::as_list).filter(|list| list.name() == "version");
+            let Some(version_list) = found else { return error(root.span.start, "expecting version") };
+            version = i64::from(int_arg(version_list)?);
             body = &body[1..];
         } else if root.name() != "page_layout" {
             return error(root.span.start, format!("unexpected '{}'", root.name()));
@@ -60,23 +72,23 @@ impl DrawingSheet {
                 }
                 "generator_version" => generator_version = text_arg(list)?,
                 "setup" => {
-                    if sheet.file_format_version_at_load > SEXPR_WORKSHEET_FILE_VERSION {
+                    if version > SEXPR_WORKSHEET_FILE_VERSION {
                         return error(
                             list.span.start,
-                            format!("format version {} from generator {generator_version} is newer than this program reads", sheet.file_format_version_at_load),
+                            format!("format version {version} from generator {generator_version} is newer than this program reads"),
                         );
                     }
-                    parse_setup(list, &mut sheet)?;
+                    parse_setup(list, sheet)?;
                 }
                 "line" => sheet.items.push(parse_graphic(list, DsItemKind::Segment)?),
                 "rect" => sheet.items.push(parse_graphic(list, DsItemKind::Rect)?),
                 "polygon" => sheet.items.push(parse_polygon(list)?),
                 "bitmap" => sheet.items.push(parse_bitmap(list)?),
-                "tbtext" => sheet.items.push(parse_text(list, sheet.file_format_version_at_load)?),
+                "tbtext" => sheet.items.push(parse_text(list, version)?),
                 _ => return unexpected(list),
             }
         }
-        Ok(sheet)
+        Ok(version)
     }
 }
 

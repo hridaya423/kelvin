@@ -8,6 +8,7 @@ use crate::geom::eda_angle::EdaAngle;
 use crate::geom::vector2d::V2D;
 
 use crate::pcb::export::board_statistics_report::{BoardStatisticsOptions, Units, board_statistics};
+use crate::pcb::export::export_hyperlynx::write_hyperlynx;
 use crate::pcb::units::mm_to_iu;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -51,6 +52,24 @@ fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         .unwrap_or(0.2);
     let report = board_statistics(design.pcb(), &options, mm_to_iu(default_clearance), units, true, &project_name, &board_name);
     Ok(serde_json::from_str(&report).expect("the statistics writer writes JSON"))
+}
+
+pub(super) const HYPERLYNX: QueryDef = QueryDef {
+    name: "board.export_hyperlynx",
+    title: "Export Hyperlynx",
+    description: "The HyperLynx layout (.hyp) that KiCad's File > Export > Hyperlynx writes for the board: outline, stackup,                   devices, pad stacks and the copper of each net, in inches. `errors` holds what KiCad logs, such as a                   malformed board outline; KiCad still writes the file then.",
+    args: &[],
+    run: hyperlynx,
+};
+
+fn hyperlynx(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let file_name = design.file(DocId::Board).to_string_lossy().into_owned();
+    let (text, errors) = write_hyperlynx(design.pcb(), &file_name);
+    Ok(json!({ "text": text, "errors": errors }))
 }
 
 pub(super) const MEASURE: QueryDef = QueryDef {

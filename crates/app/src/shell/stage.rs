@@ -9,7 +9,7 @@ use serde_json::json;
 use super::model::Selection;
 use super::open::Opening;
 use super::probe;
-use super::{BOARD, SHEET, State, View, hierarchy, inspector, layers_panel, props, tools};
+use super::{BOARD, GERBER, SHEET, State, View, gerbview, hierarchy, inspector, layers_panel, props, tools, viewer3d};
 use crate::theme::{motion, radius, space, text as ty};
 
 const HIT_SLOP_POINTS: f64 = 4.0;
@@ -20,8 +20,9 @@ pub fn canvases(s: &mut State) -> &mut [Canvas] {
 
 fn index_of(view: View) -> usize {
     match view {
-        View::Board => BOARD,
+        View::Board | View::Board3d => BOARD,
         View::Schematic => SHEET,
+        View::Gerber => GERBER,
     }
 }
 
@@ -61,7 +62,11 @@ impl State {
     }
 
     pub fn set_net(&mut self, net: Option<i32>) {
+        let changed = net != self.net;
         self.net = net;
+        if changed {
+            self.cross_probe_net();
+        }
         self.emphasize();
     }
 
@@ -167,7 +172,7 @@ impl State {
     }
 
     /// The parts of the canvas of `view` that the open panels cover.
-    fn panel_insets(&self, view: View) -> Insets {
+    pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
         let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
         if !self.ui.panels {
@@ -176,8 +181,10 @@ impl State {
         let (left_open, left_width) = match view {
             View::Board => (self.ui.layers_open, layers_panel::WIDTH),
             View::Schematic => (self.ui.hierarchy_open, hierarchy::WIDTH),
+            View::Gerber => (self.ui.layers_open && self.gerbview.loaded() > 0, gerbview::WIDTH),
+            View::Board3d => (false, 0.0),
         };
-        let right_open = self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some());
+        let right_open = !matches!(view, View::Gerber | View::Board3d) && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
@@ -187,13 +194,17 @@ impl State {
         let extent = match (view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
             (View::Board, _, Some(pcb)) => pcb.extent,
+            (View::Gerber, _, _) => match self.gerber_bounds() {
+                Some(bounds) => bounds,
+                None => return,
+            },
             _ => return,
         };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
-        let insets = self.panel_insets(if index == BOARD { View::Board } else { View::Schematic });
+        let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber][index]);
         let canvas = &mut self.canvases[index];
         if animate && canvas.viewport()[0] > 0.0 {
             let target = canvas.framing(lo, hi, insets);
@@ -204,7 +215,7 @@ impl State {
     }
 }
 
-fn slot(index: usize) -> El {
+pub(super) fn slot(index: usize) -> El {
     canvas::slot(index, canvases, tools::primary)
         .key(format!("canvas{index}"))
         .cursor(Cursor::Crosshair)
@@ -219,7 +230,7 @@ fn slot(index: usize) -> El {
         })
 }
 
-fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
+pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;
     let title = text(title).font(ty::BODY_STRONG).color(c.ink);
     let title = if busy { title.looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)) } else { title };
@@ -251,6 +262,8 @@ fn file_name(path: &std::path::Path) -> String {
 pub fn view(s: &State) -> El {
     let area = el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(s.theme.c.ground).clip_rounded(0.0);
     let content = match (&s.opening, s.ui.view) {
+        (_, View::Gerber) => gerbview::stage(s),
+        (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(SHEET),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
@@ -259,7 +272,7 @@ pub fn view(s: &State) -> El {
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
-    let centered = !matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true));
+    let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
     area.children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
 }

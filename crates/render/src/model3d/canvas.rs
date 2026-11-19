@@ -1,0 +1,191 @@
+// Port of KiCad 10.0.8 3d-viewer/3d_canvas/eda_3d_canvas.cpp (DoRePaint): the 3D board renderer of a window, which
+// draws into a texture of its own and composites it into the window's pass.
+
+use bytemuck::{Pod, Zeroable};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
+
+use super::camera::TrackBall;
+use super::gpu::{Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
+use super::render_3d_opengl::{redraw, Frame, GlState, SceneLists};
+use super::TARGET_FORMAT;
+use crate::CompositeTarget;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Placement {
+    rect: [f32; 4],
+    target_size: [f32; 2],
+    linear_out: u32,
+    pad: u32,
+}
+
+struct Targets {
+    size: (u32, u32),
+    multisampled: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    resolved: wgpu::TextureView,
+    bind: wgpu::BindGroup,
+}
+
+pub struct Canvas3d {
+    renderer: Renderer3d,
+    state: GlState,
+    targets: Option<Targets>,
+    placement: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
+    shader: wgpu::ShaderModule,
+    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+}
+
+pub(super) fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, sample_count: u32, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
+/// Records `frame` into a multisampled pass that resolves into `resolve`.
+pub(super) fn encode_frame(renderer: &Renderer3d, frame: &Frame, encoder: &mut wgpu::CommandEncoder, multisampled: &wgpu::TextureView, depth: &wgpu::TextureView, resolve: &wgpu::TextureView) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("model3d"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: multisampled,
+            depth_slice: None,
+            resolve_target: Some(resolve),
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+            stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    renderer.draw(&mut pass, frame);
+}
+
+impl Canvas3d {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Canvas3d {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("model3d composite"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("model3d composite"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/model3d_composite.wgsl").into()),
+        });
+        let placement = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("model3d placement"),
+            size: std::mem::size_of::<Placement>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Canvas3d {
+            renderer: Renderer3d::new(device, queue, TARGET_FORMAT, SAMPLE_COUNT),
+            state: GlState::default(),
+            targets: None,
+            placement,
+            layout,
+            shader,
+            pipelines: Vec::new(),
+        }
+    }
+
+    /// Puts the display lists of a new scene on the GPU.
+    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &SceneLists) {
+        self.renderer.upload(device, queue, lists);
+        self.state = GlState::default();
+    }
+
+    /// Draws the board into the texture of the window, `size` device pixels.
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, adapter: &BoardAdapter, lists: &SceneLists, camera: &TrackBall, size: (u32, u32)) {
+        let size = (size.0.max(1), size.1.max(1));
+        if self.targets.as_ref().is_none_or(|targets| targets.size != size) {
+            let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+            let resolved = texture(device, "model3d window", size, TARGET_FORMAT, 1, attachment | wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("model3d composite"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.placement.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&resolved) },
+                ],
+            });
+            self.targets = Some(Targets {
+                size,
+                multisampled: texture(device, "model3d color", size, TARGET_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
+                depth: texture(device, "model3d depth", size, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
+                resolved,
+                bind,
+            });
+        }
+        let targets = self.targets.as_ref().expect("made above");
+        let frame = redraw(adapter, lists, &mut self.state, camera);
+        self.renderer.prepare(device, queue, &frame);
+        encode_frame(&self.renderer, &frame, encoder, &targets.multisampled, &targets.depth, &targets.resolved);
+    }
+
+    /// Draws the last picture at `rect` (device pixels in the pass) of the window's pass.
+    pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
+        let Some(targets) = &self.targets else { return };
+        if !self.pipelines.iter().any(|(format, _)| *format == target.format) {
+            let pipeline = composite_pipeline(device, &self.layout, &self.shader, target.format);
+            self.pipelines.push((target.format, pipeline));
+        }
+        let placement = Placement { rect, target_size: [target.size[0] as f32, target.size[1] as f32], linear_out: u32::from(target.linear), pad: 0 };
+        queue.write_buffer(&self.placement, 0, bytemuck::bytes_of(&placement));
+        let pipeline = &self.pipelines.iter().find(|(format, _)| *format == target.format).expect("made above").1;
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &targets.bind, &[]);
+        pass.draw(0..4, 0..1);
+    }
+}
+
+fn composite_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("model3d composite"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("model3d composite"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState { module: shader, entry_point: Some("composite_vertex"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("composite_fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}

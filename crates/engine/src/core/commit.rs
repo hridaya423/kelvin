@@ -12,7 +12,7 @@ use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
-use super::design::{BoardSettings, Design, DocId, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot};
 use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
@@ -25,6 +25,7 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    DrawingSheet { other: DsState },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
     Project { other: ProjectFile },
@@ -48,6 +49,7 @@ impl Picker {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
             Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
+            Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
@@ -74,6 +76,7 @@ impl Picker {
             | Picker::BoardSettings { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
+            | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
             | Picker::Library { .. }
@@ -92,6 +95,7 @@ impl Picker {
             | Picker::BoardSettings { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
+            | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
             | Picker::Library { .. }
@@ -113,6 +117,7 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
             Picker::Project { other } => {
                 let file = project.expect("a project picker belongs to an engine with a project");
@@ -347,6 +352,17 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Changes the drawing sheet, its page, or its title block. A change that leaves the state as it was records nothing.
+    pub fn edit_drawing_sheet(&mut self, change: impl FnOnce(&mut DsState) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        let mut state = self.design.drawing_sheet_doc().state.clone();
+        change(&mut state)?;
+        if state != self.design.drawing_sheet_doc().state {
+            let other = self.design.swap_drawing_sheet(state);
+            self.pickers.push(Picker::DrawingSheet { other });
+        }
+        Ok(())
+    }
+
     /// Replaces an entry of the screen's cache with a changed library symbol.
     pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
         if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
@@ -439,6 +455,7 @@ impl<'a> Commit<'a> {
                 | Picker::BoardSettings { .. }
                     | Picker::SchVariants { .. }
                 | Picker::BoardVariants { .. }
+                | Picker::DrawingSheet { .. }
                 | Picker::Target { .. }
                 | Picker::PadMaster { .. }
                 | Picker::Library { .. }
@@ -614,6 +631,10 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     }
     if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
         diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
+    }
+    if pickers.iter().any(|picker| matches!(picker, Picker::DrawingSheet { .. })) {
+        let document = design.name(DocId::DrawingSheet);
+        diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });
     }
     if let (true, Some(file)) = (pickers.iter().any(Picker::is_drc_rules), design.drc_rules_file()) {
         let document = file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());

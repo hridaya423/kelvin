@@ -92,6 +92,33 @@ fn default_items(enabled: Lset, copper_count: i32, board_thickness: i32) -> Vec<
     items
 }
 
+/// `BOARD_STACKUP::SynchronizeWithBoard`: the default stackup of the enabled layers, with each item that the board's
+/// stackup has for the same layer, or for the same dielectric index, taken from the board's stackup.
+pub fn synchronize_with_board(board: &Board) -> Stackup {
+    let initial = board_stackup(board);
+    let mut stackup = build_default_stackup_list(board);
+    for item in &mut stackup.items {
+        let (layer, dielectric) = (item.layer, item.dielectric_layer_id);
+        let same = |other: &&StackupItem| {
+            if layer != UNDEFINED_LAYER {
+                other.layer == layer
+            } else {
+                other.layer == UNDEFINED_LAYER && other.dielectric_layer_id == dielectric
+            }
+        };
+        if let Some(found) = initial.items.iter().find(same) {
+            *item = found.clone();
+        }
+    }
+    stackup
+}
+
+/// `BOARD_STACKUP::BuildBoardThicknessFromStackup`.
+pub fn build_board_thickness_from_stackup(stackup: &Stackup) -> i32 {
+    let editable = |t: StackupItemType| matches!(t, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask);
+    stackup.items.iter().filter(|item| editable(item.item_type)).flat_map(|item| &item.sublayers).map(|s| s.thickness).sum()
+}
+
 /// `BOARD_STACKUP::GetLayerDistance`.
 pub fn layer_distance(stackup: &Stackup, first: PcbLayerId, second: PcbLayerId) -> i32 {
     let (mut first, mut second) = (first, second);

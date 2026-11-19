@@ -1511,6 +1511,7 @@ dependencies = [
 name = "kelvin-engine"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "fontdb",
  "miniz_oxide 0.8.9",
  "regex",
@@ -1529,6 +1530,7 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "earcut",
+ "image",
  "kelvin-engine",
  "png 0.18.1",
  "pollster",

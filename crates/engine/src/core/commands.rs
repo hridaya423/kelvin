@@ -11,8 +11,8 @@ use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_transform::FlipContext;
 use super::{
-    CommandError, design_block, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_corner, pcb_create,
-    pcb_delete, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
+    CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner,
+    pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_modify_lines, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_track, pcb_via, pcb_zone_create, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
     sch_edit, sch_fields, sch_find, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
@@ -144,6 +144,15 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
     },
+    drawing_sheet::ITEM_ADD,
+    drawing_sheet::ITEM_DELETE,
+    drawing_sheet::ITEM_MOVE,
+    drawing_sheet::ITEM_SET,
+    drawing_sheet::POINT_SET,
+    drawing_sheet::SETTINGS_SET,
+    drawing_sheet::SETTINGS_RESET,
+    drawing_sheet::PREVIEW_SET,
+    drawing_sheet::APPEND,
     pcb_route::ROUTE,
     super::sch_drag::ITEM_DRAG,
     super::sch_drag::WIRE_BREAK,
@@ -310,6 +319,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_ARC,
     pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
+    pcb_barcode::ADD_BARCODE,
+    pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,
     pcb_zone_create::ADD_POLYGON,
@@ -446,6 +457,7 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
         }
+        DocId::DrawingSheet => Err(CommandError::Refused("a drawing sheet has no item text; the ds_item commands change it".to_string())),
         DocId::Footprint(_) => {
             let footprint = super::footprint_edit::parse_footprint_text(text)?;
             Ok(ParsedText { items: vec![Item::Board(pcb_item::BoardItem::Footprint(footprint))], lib_symbols: BTreeMap::new(), nets: None })

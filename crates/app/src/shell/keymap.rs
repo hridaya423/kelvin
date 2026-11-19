@@ -80,6 +80,79 @@ pub enum Action {
     MoveExact,
     CreateArray,
     OutsetItems,
+    ViewGerber,
+    GerbOpenAutodetected,
+    GerbOpenGerber,
+    GerbOpenDrill,
+    GerbToggleLayers,
+    GerbClearLayer,
+    GerbClearAll,
+    GerbReload,
+    GerbHighlightClear,
+    GerbHighlightNet,
+    GerbHighlightComponent,
+    GerbHighlightAttribute,
+    GerbHighlightDCode,
+    GerbLayerNext,
+    GerbLayerPrev,
+    GerbMoveUp,
+    GerbMoveDown,
+    GerbNegative,
+    GerbSortX2,
+    GerbSortExtension,
+    GerbMeasure,
+    GerbShowDCodes,
+    GerbExportToPcbnew,
+    GerbForceOpacity,
+    GerbXor,
+    GerbOpenJob,
+    GerbOpenZip,
+    GerbShowSource,
+    GerbSketchLines,
+    GerbSketchFlashed,
+    GerbSketchPolygons,
+    GerbDcodeDisplay,
+    GerbFlipView,
+    DsInspector,
+    DsPreviewSettings,
+    DsNormalMode,
+    DsEditMode,
+    DsAppend,
+    DsDrawLine,
+    DsDrawRectangle,
+    DsPlaceText,
+    DsPlaceImage,
+    DsMove,
+    ShowCalculator,
+    View3d,
+    V3dReload,
+    V3dViewFront,
+    V3dViewBack,
+    V3dViewLeft,
+    V3dViewRight,
+    V3dViewTop,
+    V3dViewBottom,
+    V3dFlip,
+    V3dHome,
+    V3dPivot,
+    V3dRotateXcw,
+    V3dRotateXccw,
+    V3dRotateYcw,
+    V3dRotateYccw,
+    V3dRotateZcw,
+    V3dRotateZccw,
+    V3dMoveLeft,
+    V3dMoveRight,
+    V3dMoveUp,
+    V3dMoveDown,
+    V3dToggleOrtho,
+    SchShowHiddenPins,
+    SchShowHiddenFields,
+    SchShowDirectiveLabels,
+    SchShowErcWarnings,
+    SchShowErcErrors,
+    SchShowErcExclusions,
+    SchShowPinAltIcons,
     DrcRuleEditor,
 }
 
@@ -89,14 +162,20 @@ pub enum Scope {
     Board,
     Schematic,
     Manager,
+    Gerber,
+    DrawingSheet,
+    Viewer3d,
 }
 
-/// Where the keys go: the board editor, the schematic editor, or the project manager over them.
+/// Where the keys go: the board or schematic editor, the project manager over them, or one of the other views.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Board,
     Schematic,
     Manager,
+    Gerber,
+    DrawingSheet,
+    Viewer3d,
 }
 
 impl Scope {
@@ -106,6 +185,9 @@ impl Scope {
             Scope::Board => area == Area::Board,
             Scope::Schematic => area == Area::Schematic,
             Scope::Manager => area == Area::Manager,
+            Scope::Gerber => area == Area::Gerber,
+            Scope::DrawingSheet => area == Area::DrawingSheet,
+            Scope::Viewer3d => area == Area::Viewer3d,
         }
     }
 }
@@ -212,6 +294,79 @@ const ROWS: &[Row] = &[
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
+    Row(Action::ViewGerber, "kicad.Control.viewGerbers", "", "View", Scope::Everywhere, "mod+3"),
+    Row(Action::GerbOpenAutodetected, "gerbview.Control.openAutodetected", "", "File", Scope::Gerber, "mod+o"),
+    Row(Action::GerbOpenGerber, "gerbview.Control.openGerber", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbOpenDrill, "gerbview.Control.openDrillFile", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbToggleLayers, "gerbview.Control.toggleLayerManager", "", "View", Scope::Gerber, "alt+l"),
+    Row(Action::GerbClearLayer, "gerbview.Control.clearLayer", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbClearAll, "gerbview.Control.clearAllLayers", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbReload, "gerbview.Control.reloadAllLayers", "", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbHighlightClear, "gerbview.Control.highlightClear", "", "Inspect", Scope::Gerber, "shift+backquote"),
+    Row(Action::GerbHighlightNet, "gerbview.Control.highlightNet", "", "Inspect", Scope::Gerber, "backquote"),
+    Row(Action::GerbHighlightComponent, "gerbview.Control.highlightComponent", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbHighlightAttribute, "gerbview.Control.highlightAttribute", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbHighlightDCode, "gerbview.Control.highlightDCode", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbLayerNext, "gerbview.Control.layerNext", "", "Layers", Scope::Gerber, "pagedown"),
+    Row(Action::GerbLayerPrev, "gerbview.Control.layerPrev", "", "Layers", Scope::Gerber, "pageup"),
+    Row(Action::GerbMoveUp, "gerbview.Control.moveLayerUp", "", "Layers", Scope::Gerber, "plus"),
+    Row(Action::GerbMoveDown, "gerbview.Control.moveLayerDown", "", "Layers", Scope::Gerber, "minus"),
+    Row(Action::GerbNegative, "gerbview.Control.negativeObjectDisplay", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbSortX2, "kelvin.Gerber.sortX2", "Sort Layers if X2 Mode", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbSortExtension, "kelvin.Gerber.sortExtension", "Sort Layers by File Extension", "Layers", Scope::Gerber, ""),
+    Row(Action::GerbMeasure, "common.Interactive.measureTool", "", "Inspect", Scope::Gerber, "mod+shift+m"),
+    Row(Action::GerbShowDCodes, "gerbview.Inspection.showDCodes", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbExportToPcbnew, "gerbview.Control.exportToPcbnew", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbForceOpacity, "gerbview.Control.toggleForceOpacityMode", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbXor, "gerbview.Control.toggleXORMode", "", "View", Scope::Gerber, ""),
+    Row(Action::GerbOpenJob, "gerbview.Control.openJobFile", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbOpenZip, "gerbview.Control.openZipFile", "", "File", Scope::Gerber, ""),
+    Row(Action::GerbShowSource, "gerbview.Inspection.showSource", "", "Inspect", Scope::Gerber, ""),
+    Row(Action::GerbSketchLines, "gerbview.Control.linesDisplayOutlines", "", "View", Scope::Gerber, "l"),
+    Row(Action::GerbSketchFlashed, "gerbview.Control.flashedDisplayOutlines", "", "View", Scope::Gerber, "f"),
+    Row(Action::GerbSketchPolygons, "gerbview.Control.polygonsDisplayOutlines", "", "View", Scope::Gerber, "p"),
+    Row(Action::GerbDcodeDisplay, "gerbview.Control.dcodeDisplay", "", "View", Scope::Gerber, "d"),
+    Row(Action::GerbFlipView, "gerbview.Control.flipGerberView", "", "View", Scope::Gerber, ""),
+    Row(Action::DsInspector, "plEditor.EditorControl.ShowInspector", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsPreviewSettings, "plEditor.EditorControl.PreviewSettings", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsNormalMode, "plEditor.EditorControl.LayoutNormalMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsEditMode, "plEditor.EditorControl.LayoutEditMode", "", "View", Scope::DrawingSheet, ""),
+    Row(Action::DsAppend, "plEditor.InteractiveEdit.appendWorksheet", "", "File", Scope::DrawingSheet, ""),
+    Row(Action::DsDrawLine, "plEditor.InteractiveDrawing.drawLine", "", "Place", Scope::DrawingSheet, ""),
+    Row(Action::DsDrawRectangle, "plEditor.InteractiveDrawing.drawRectangle", "", "Place", Scope::DrawingSheet, ""),
+    Row(Action::DsPlaceText, "plEditor.InteractiveDrawing.placeText", "", "Place", Scope::DrawingSheet, ""),
+    Row(Action::DsPlaceImage, "plEditor.InteractiveDrawing.placeImage", "", "Place", Scope::DrawingSheet, ""),
+    Row(Action::DsMove, "plEditor.InteractiveMove.move", "", "Edit", Scope::DrawingSheet, "m"),
+    Row(Action::ShowCalculator, "common.Control.showCalculatorTools", "", "General", Scope::Everywhere, ""),
+    Row(Action::View3d, "common.Control.show3DViewer", "", "View", Scope::Everywhere, "alt+3"),
+    Row(Action::V3dReload, "3DViewer.Control.reloadBoard", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dViewFront, "3DViewer.Control.viewFront", "", "3D", Scope::Viewer3d, "y"),
+    Row(Action::V3dViewBack, "3DViewer.Control.viewBack", "", "3D", Scope::Viewer3d, "shift+y"),
+    Row(Action::V3dViewLeft, "3DViewer.Control.viewLeft", "", "3D", Scope::Viewer3d, "shift+x"),
+    Row(Action::V3dViewRight, "3DViewer.Control.viewRight", "", "3D", Scope::Viewer3d, "x"),
+    Row(Action::V3dViewTop, "3DViewer.Control.viewTop", "", "3D", Scope::Viewer3d, "z"),
+    Row(Action::V3dViewBottom, "3DViewer.Control.viewBottom", "", "3D", Scope::Viewer3d, "shift+z"),
+    Row(Action::V3dFlip, "3DViewer.Control.flipView", "", "3D", Scope::Viewer3d, "f"),
+    Row(Action::V3dHome, "3DViewer.Control.homeView", "", "3D", Scope::Viewer3d, "home"),
+    Row(Action::V3dPivot, "3DViewer.Control.pivotCenter", "", "3D", Scope::Viewer3d, "space"),
+    Row(Action::V3dRotateXcw, "3DViewer.Control.rotateXclockwise", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dRotateXccw, "3DViewer.Control.rotateXcounterclockwise", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dRotateYcw, "3DViewer.Control.rotateYclockwise", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dRotateYccw, "3DViewer.Control.rotateYcounterclockwise", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dRotateZcw, "3DViewer.Control.rotateZclockwise", "", "3D", Scope::Viewer3d, "shift+r"),
+    Row(Action::V3dRotateZccw, "3DViewer.Control.rotateZcounterclockwise", "", "3D", Scope::Viewer3d, "r"),
+    Row(Action::V3dMoveLeft, "3DViewer.Control.moveLeft", "", "3D", Scope::Viewer3d, "left"),
+    Row(Action::V3dMoveRight, "3DViewer.Control.moveRight", "", "3D", Scope::Viewer3d, "right"),
+    Row(Action::V3dMoveUp, "3DViewer.Control.moveUp", "", "3D", Scope::Viewer3d, "up"),
+    Row(Action::V3dMoveDown, "3DViewer.Control.moveDown", "", "3D", Scope::Viewer3d, "down"),
+    Row(Action::V3dToggleOrtho, "3DViewer.Control.toggleOrtho", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcWarnings, "eeschema.EditorControl.showERCWarnings", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcErrors, "eeschema.EditorControl.showERCErrors", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcExclusions, "eeschema.EditorControl.showERCExclusions", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowPinAltIcons, "eeschema.EditorControl.togglePinAltIcons", "", "View", Scope::Schematic, ""),
     Row(Action::DrcRuleEditor, "pcbnew.DRETool.drcRuleEditor", "", "Inspect", Scope::Board, ""),
 ];
 
@@ -348,8 +503,11 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
+    /// The action of a key in `area`. A view's own action takes the key before an action of every view, as each KiCad
+    /// frame has its own hotkeys.
     pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
-        self.binds.iter().filter(|b| b.scope.applies(area)).find(|b| b.keys.matches_tx(ev, tx)).map(|b| b.action)
+        let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
+        hits().find(|b| b.scope != Scope::Everywhere).or_else(|| hits().next()).map(|b| b.action)
     }
 }
 
@@ -377,14 +535,14 @@ mod tests {
     }
 
     /// `HOTKEY_STORE::CheckKeyConflicts`: two rows that one view shows conflict on a shared key, unless both are
-    /// context actions of different tools.
+    /// context actions of different tools, or one is the view's own row, which takes the key from a row of every view.
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);
             for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
-                for area in [Area::Board, Area::Schematic, Area::Manager] {
+                for area in [Area::Board, Area::Schematic, Area::Manager, Area::Gerber, Area::DrawingSheet, Area::Viewer3d] {
                     let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope.applies(area)).collect();
                     for (i, a) in shown.iter().enumerate() {
                         for b in &shown[i + 1..] {
@@ -392,6 +550,9 @@ mod tests {
                             if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
                                 && ta != tb
                             {
+                                continue;
+                            }
+                            if (a.scope == Scope::Everywhere) != (b.scope == Scope::Everywhere) {
                                 continue;
                             }
                             for chord in a.keys.chords_on(platform) {

@@ -1,7 +1,11 @@
+#[path = "../drawing_sheet_editor/mod.rs"]
+mod drawing_sheet_editor;
 mod agent;
 mod attach;
 mod checks;
 pub(crate) mod chrome;
+#[path = "../gerbview/mod.rs"]
+mod gerbview;
 mod hierarchy;
 mod history;
 mod hud;
@@ -23,6 +27,8 @@ mod sheets;
 mod stage;
 mod toasts;
 mod tools;
+#[path = "../viewer3d/mod.rs"]
+mod viewer3d;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -36,6 +42,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
 use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
@@ -43,6 +50,7 @@ use serde_json::json;
 
 pub use model::LayerId;
 pub use stage::canvases;
+pub use viewer3d::Viewer3dGpu;
 
 use checks::Checker;
 use keymap::{Action, Keymap, Preset};
@@ -57,6 +65,7 @@ use crate::theme::{LayerPalette, Theme, motion, radius, space, text as ty};
 
 pub const BOARD: usize = 0;
 pub const SHEET: usize = 1;
+pub const GERBER: usize = 2;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -71,6 +80,27 @@ pub static STARTED: OnceLock<Instant> = OnceLock::new();
 pub enum View {
     Board,
     Schematic,
+    Gerber,
+    Board3d,
+}
+
+impl View {
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Board => "board",
+            View::Schematic => "schematic",
+            View::Gerber => "Gerber",
+            View::Board3d => "3D",
+        }
+    }
+
+    fn canvas(self) -> usize {
+        match self {
+            View::Board | View::Board3d => BOARD,
+            View::Schematic => SHEET,
+            View::Gerber => GERBER,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -83,6 +113,7 @@ pub enum List {
     Recent,
     Templates,
     Files,
+    Gerbers,
     RuleEditor,
 }
 
@@ -110,6 +141,8 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
+    /// The schematic editor's user settings, as `eeconfig()` gives them; Kelvin starts from KiCad's defaults.
+    pub eeschema: EeschemaSettings,
 }
 
 pub struct State {
@@ -135,6 +168,7 @@ pub struct State {
     /// The checker whose result the checks panel shows.
     pub checked: Option<checks::Checker>,
     pub tools: tools::Tools,
+    pub calculator: Option<crate::calculator::Calculator>,
     connecting: Option<Receiver<Connected>>,
     waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -143,6 +177,9 @@ pub struct State {
     pub appearance: layers_panel::Appearance,
     pub setup: Option<crate::setup::Dialog>,
     pub manager: crate::project_manager::Manager,
+    pub gerbview: gerbview::Gerbview,
+    pub ds: Option<drawing_sheet_editor::Editor>,
+    pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
 }
 
@@ -162,17 +199,31 @@ fn empty_canvas() -> Canvas {
 
 pub fn init() -> State {
     let args = rune::tooling::Args::parse();
-    let path = rune::extra_args().first().map(PathBuf::from);
+    let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
+    s.calculator = calculator;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
+    let paths: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
+    if gerbview::is_gerber_set(&paths) {
+        s.queue_gerbers(paths);
+        return s;
+    }
     let Some(path) = path else {
-        crate::project_manager::start(&mut s);
+        if s.calculator.is_none() {
+            crate::project_manager::start(&mut s);
+        }
         return s;
     };
+    if path.extension().is_some_and(|extension| extension == "kicad_wks") {
+        if let Err(message) = drawing_sheet_editor::open(&mut s, &path) {
+            s.opening = Opening::Failed { path, message };
+        }
+        return s;
+    }
     if !crate::project_manager::claim_at_launch(&mut s, &path) {
         return s;
     }
@@ -218,12 +269,13 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
+                eeschema: EeschemaSettings::default(),
             },
             doc: Document::default(),
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -234,6 +286,7 @@ impl State {
             check: None,
             checked: None,
             tools: tools::Tools::default(),
+            calculator: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -242,6 +295,9 @@ impl State {
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
+            gerbview: gerbview::Gerbview::default(),
+            ds: None,
+            viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
         }
     }
@@ -258,6 +314,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         s.opening = open::spawn(path, s.look(), waker.clone());
     }
     s.waker = Some(waker);
+    s.start_queued_gerbers();
 }
 
 impl State {
@@ -271,6 +328,7 @@ impl State {
         }
         self.doc = opened.doc;
         self.engine = Some(opened.engine);
+        self.viewer3d = viewer3d::Viewer3d::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
@@ -296,6 +354,7 @@ impl State {
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
+            eeschema: self.ui.eeschema.clone(),
         }
     }
 
@@ -404,13 +463,18 @@ impl State {
         };
         self.check = None;
         match result {
-            Ok(violations) => {
+            Ok((violations, markers)) => {
                 let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
                 self.toast(checker.done(), format!("{errors} errors, {warnings} warnings."), false);
                 self.doc.violations = violations;
                 self.ui.selected_violation = None;
                 self.checked = Some(checker);
                 self.mark_board();
+                if checker == Checker::Electrical
+                    && let Some(sheets) = self.sheets.as_mut()
+                {
+                    sheets.markers = markers;
+                }
                 self.rebuild_sheet();
             }
             Err(message) => self.toast("Not checked", message, false),
@@ -460,6 +524,10 @@ impl State {
     pub(crate) fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
+            self.viewer3d.board_changed();
+            if self.ui.view == View::Board3d {
+                self.start_3d_build(false);
+            }
         }
         let Some(engine) = &self.engine else { return };
         if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
@@ -470,6 +538,8 @@ impl State {
                 fresh.back = std::mem::take(&mut old.back);
                 fresh.forward = std::mem::take(&mut old.forward);
             }
+            fresh.markers = std::mem::take(&mut old.markers);
+            fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             *old = fresh;
         }
         let paths = self.sheet_paths();
@@ -525,13 +595,7 @@ impl State {
         }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
-        let mut scene = sheets.build(schematic, colors.clone());
-        let path = &sheets.entries[sheets.current].path;
-        let markers: Vec<(V2, model::Severity)> =
-            self.doc.violations.iter().filter(|v| v.sheets.contains(path)).map(|v| (v.at, v.severity)).collect();
-        Sheets::mark(&mut scene, &markers, &colors);
-        self.canvases[SHEET].scene = scene;
+        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -602,11 +666,19 @@ impl State {
         self.cross_probe(animate);
     }
 
+    /// Where the keys go: the drawing sheet editor over the window, else the project manager, else the view.
     pub fn area(&self) -> keymap::Area {
-        match (self.manager.shown, self.ui.view) {
-            (true, _) => keymap::Area::Manager,
-            (false, View::Board) => keymap::Area::Board,
-            (false, View::Schematic) => keymap::Area::Schematic,
+        if self.ds.is_some() {
+            return keymap::Area::DrawingSheet;
+        }
+        if self.manager.shown {
+            return keymap::Area::Manager;
+        }
+        match self.ui.view {
+            View::Board => keymap::Area::Board,
+            View::Schematic => keymap::Area::Schematic,
+            View::Gerber => keymap::Area::Gerber,
+            View::Board3d => keymap::Area::Viewer3d,
         }
     }
 
@@ -683,10 +755,19 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
-        let view = match self.ui.view {
-            View::Board => BOARD,
-            View::Schematic => SHEET,
-        };
+        if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
+            return;
+        }
+        let view = self.ui.view.canvas();
+        if self.ui.view == View::Gerber && self.gerbview_takes(a) {
+            return;
+        }
+        if self.ui.view == View::Board3d && self.run_3d(a) {
+            return;
+        }
+        if self.toggle_appearance(a) {
+            return;
+        }
         match a {
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -712,6 +793,8 @@ impl State {
             Action::SelectNet => tools::select_net(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
+            Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
+            Action::View3d => self.show_3d_view(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -771,6 +854,7 @@ impl State {
                 self.ui.layer_colors = palettes[(i + 1) % palettes.len()];
                 self.rebuild_sheet();
                 self.show_layers();
+                self.show_gerbers();
                 let name = self.ui.layer_colors.name();
                 self.toast("Layer colours", format!("{name}. The interface colours stay the same."), false);
             }
@@ -824,19 +908,30 @@ impl State {
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
+            Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
+            Action::ShowCalculator => {
+                self.ui.palette_open = false;
+                self.calculator = self.calculator.is_none().then(|| crate::calculator::Calculator::new(None, false));
+            }
+            gerber => self.run_gerbview(gerber),
         }
     }
 
     /// Writes the cursor position and zoom into the status strip without a new view.
     fn update_readouts(&mut self) {
+        if self.ui.view == View::Board3d {
+            self.read_3d_status();
+            return;
+        }
         let (index, unit_nm) = match self.ui.view {
-            View::Board => (BOARD, 1.0),
+            View::Board | View::Board3d => (BOARD, 1.0),
             View::Schematic => (SHEET, 100.0),
+            View::Gerber => (GERBER, 10.0),
         };
         let canvas = &self.canvases[index];
         let units = self.doc.cursor.units;
         let cursor = match (self.ui.pointer, &self.opening) {
-            (Some(p), Opening::Ready) => {
+            (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
@@ -867,6 +962,15 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(calculator) = s.calculator.as_mut() {
+        if ev.key != rune::Key::Escape {
+            return false;
+        }
+        if calculator.menu.take().is_none() && !calculator.standalone {
+            s.calculator = None;
+        }
+        return true;
+    }
     let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
@@ -881,6 +985,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::poll(s, now);
+    }
     s.ui.now = now;
     let opened = s.take_opened(now);
     if opened {
@@ -889,11 +996,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let connected = s.take_connected();
     let checked = s.take_check();
     let asked = crate::project_manager::poll(s, tx);
+    let built = s.take_3d_build(now);
+    let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -903,7 +1012,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         _ => false,
     };
     let inspected = s.commit_blurred(tx);
-    opened || connected || checked || asked || called || ticked || detailed || tooled || before != s.ui.toasts.len() || inspected
+    opened || connected || checked || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -947,6 +1056,9 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
 }
 
 fn left(s: &State, room: f32) -> Option<El> {
+    if s.ui.view == View::Gerber {
+        return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
+    }
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
@@ -961,6 +1073,12 @@ fn left(s: &State, room: f32) -> Option<El> {
 /// down to the rows that its `min_h` keeps.
 fn right(s: &State, room: f32) -> El {
     let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
+    if s.ui.view == View::Gerber {
+        return gerbview::right(s, room - toasts::LANE, column);
+    }
+    if s.ui.view == View::Board3d {
+        return column;
+    }
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
@@ -980,6 +1098,9 @@ fn top_center(s: &State) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if s.ds.is_some() {
+        return drawing_sheet_editor::view(s, cx);
+    }
     cx.help_look(tooltip(&s.theme));
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
@@ -1002,6 +1123,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(tools::layer(s))
+        .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
@@ -1098,6 +1220,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
+    ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
+    ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
+    ("ds-bitmap", |s| drawing_sheet_editor::scene(s, "Image")),
+    ("ds-all", |s| drawing_sheet_editor::scene(s, "all")),
+    ("ds-empty", |s| drawing_sheet_editor::scene(s, "empty")),
+    ("ds-error", |s| drawing_sheet_editor::scene(s, "error")),
+    ("ds-choice", |s| drawing_sheet_editor::scene(s, "choice")),
+    ("ds-options", |s| drawing_sheet_editor::scene(s, "options")),
+    ("ds-page", |s| drawing_sheet_editor::scene(s, "page")),
+    ("ds-light", |s| drawing_sheet_editor::scene(s, "palette")),
+    ("ds-keywords", |s| drawing_sheet_editor::scene(s, "keywords")),
+    ("ds-append", |s| drawing_sheet_editor::scene(s, "append")),
     ("kicad-keys", |s| {
         s.keymap = Keymap::new(Preset::KiCad);
         s.ui.palette_open = true;
@@ -1199,6 +1335,151 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);
+    }),
+    ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("sheet-markers", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-markers-errors", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcWarnings);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-hidden", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowHiddenPins);
+        s.run(Action::SchShowHiddenFields);
+    }),
+    ("sheet-net-probe", |s| {
+        let net = s.doc.nets.iter().filter(|n| n.code > 0).max_by_key(|n| n.pads).map(|n| n.code);
+        if let Some(code) = net {
+            s.travel_to_net(code);
+        }
+        s.set_view(View::Schematic);
+    }),
+    ("sheet-directive", |s| sheets::show_sheet_with(s, sheets::directive_label)),
+    ("sheet-directive-hidden", |s| {
+        sheets::show_sheet_with(s, sheets::directive_label);
+        s.run(Action::SchShowDirectiveLabels);
+    }),
+    ("sheet-alt-icons", |s| sheets::show_sheet_with(s, sheets::alternate_pins)),
+    ("sheet-alt-icons-off", |s| {
+        sheets::show_sheet_with(s, sheets::alternate_pins);
+        s.run(Action::SchShowPinAltIcons);
+    }),
+    ("sheet-exclusions", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcExclusions);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-errors-hidden", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcErrors);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-view-palette", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowHiddenPins);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">show");
+    }),
+    ("3d", |s| s.run(Action::View3d)),
+    ("3d-front", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dViewFront);
+    }),
+    ("3d-bottom", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dViewBottom);
+    }),
+    ("3d-turned", |s| {
+        s.run(Action::View3d);
+        for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
+            s.run(action);
+        }
+    }),
+    ("3d-ortho", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dToggleOrtho);
+        s.run(Action::V3dViewFront);
+    }),
+    ("3d-zoomed", |s| {
+        s.run(Action::View3d);
+        s.run(Action::ZoomIn);
+        s.run(Action::ZoomIn);
+        s.run(Action::V3dMoveLeft);
+    }),
+    ("3d-palette", |s| {
+        s.run(Action::View3d);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">view");
+    }),
+    ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-select", gerbview::select_middle_item),
+    ("gerber-highlight", gerbview::highlight_middle_net),
+    ("gerber-dcode", gerbview::highlight_middle_dcode),
+    ("gerber-highlight-component", gerbview::highlight_middle_component),
+    ("gerber-highlight-attribute", gerbview::highlight_middle_attribute),
+    ("gerber-highlight-cleared", |s| {
+        gerbview::highlight_middle_net(s);
+        s.run(Action::GerbHighlightClear);
+    }),
+    ("gerber-reload", |s| s.run(Action::GerbReload)),
+    ("gerber-hidden", gerbview::hide_every_other),
+    ("gerber-active", |s| {
+        s.run(Action::GerbLayerPrev);
+        s.run(Action::GerbLayerPrev);
+    }),
+    ("gerber-moved", |s| s.run(Action::GerbMoveUp)),
+    ("gerber-collapsed", |s| s.ui.layers_open = false),
+    ("gerber-measure", gerbview::measure_across),
+    ("gerber-export", |s| s.run(Action::GerbExportToPcbnew)),
+    ("gerber-export-pick", |s| {
+        s.run(Action::GerbExportToPcbnew);
+        gerbview::pick_first_export_layer(s);
+    }),
+    ("gerber-dcodes", |s| {
+        gerbview::select_middle_item(s);
+        s.run(Action::GerbShowDCodes);
+    }),
+    ("gerber-xor", |s| s.run(Action::GerbXor)),
+    ("gerber-sketch-lines", |s| s.run(Action::GerbSketchLines)),
+    ("gerber-sketch-flashed", |s| s.run(Action::GerbSketchFlashed)),
+    ("gerber-sketch-polygons", |s| s.run(Action::GerbSketchPolygons)),
+    ("gerber-sketch-all", |s| {
+        s.run(Action::GerbSketchLines);
+        s.run(Action::GerbSketchFlashed);
+        s.run(Action::GerbSketchPolygons);
+    }),
+    ("gerber-dcode-text", |s| s.run(Action::GerbDcodeDisplay)),
+    ("gerber-flip", |s| s.run(Action::GerbFlipView)),
+    ("gerber-flip-dcode-text", |s| {
+        s.run(Action::GerbFlipView);
+        s.run(Action::GerbDcodeDisplay);
+    }),
+    ("gerber-cleared", |s| s.run(Action::GerbClearLayer)),
+    ("gerber-cleared-undo", |s| {
+        s.run(Action::GerbClearLayer);
+        s.run(Action::Undo);
+    }),
+    ("gerber-cleared-all", |s| s.run(Action::GerbClearAll)),
+    ("gerber-cleared-all-undo", |s| {
+        s.run(Action::GerbClearAll);
+        s.run(Action::Undo);
+    }),
+    ("gerber-show-source", |s| s.run(Action::GerbShowSource)),
+    ("gerber-view-palette", |s| {
+        s.run(Action::GerbSketchFlashed);
+        s.run(Action::GerbDcodeDisplay);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">sketch");
+    }),
+    ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
+    ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
+    ("gerber-palette", |s| {
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">layer");
     }),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),

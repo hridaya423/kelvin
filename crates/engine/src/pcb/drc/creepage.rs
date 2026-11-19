@@ -107,7 +107,7 @@ fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
 fn board_outline_without_npth(run: &DrcRun) -> (bool, ShapePolySet) {
     let pcb = run.board.board;
     let mut outline = ShapePolySet::new();
-    let success = build_board_polygon_outlines(pcb, &mut outline, false, None);
+    let success = build_board_polygon_outlines(pcb, &mut outline, false);
     for footprint in &pcb.footprints {
         for pad in &footprint.pads {
             if pad.attribute != PadAttrib::Npth {

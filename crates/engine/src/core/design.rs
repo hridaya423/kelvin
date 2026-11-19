@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::library::{LibraryKind, LibraryManager, SymbolLibrary};
@@ -12,10 +13,10 @@ use crate::pcb::layer::Lset;
 use crate::pcb::plot::PlotParams;
 use crate::pcb::setup::DesignSettings;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
-use crate::project::drawing_sheet::DrawingSheet;
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::refdes_tracker::RefDesTracker;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::variants::SchematicVariants;
@@ -40,10 +41,26 @@ pub struct BoardSettings {
 pub enum DocId {
     Screen(usize),
     Board,
+    DrawingSheet,
     /// A footprint of a library, open in the footprint editor: `Design::library_footprints[index]`.
     Footprint(usize),
     /// A symbol library that the symbol editor edits, by its index in `Design::libraries`.
     SymbolLib(usize),
+}
+
+/// What the drawing sheet editor holds besides the file: the page and the title block that the preview shows
+/// (`PL_EDITOR_FRAME::GetPageSettings`, `GetTitleBlock`). A change of the state is one undo step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DsState {
+    pub sheet: DrawingSheet,
+    pub page: PageInfo,
+    pub title_block: TitleBlock,
+}
+
+#[derive(Debug)]
+pub struct DsDocument {
+    pub path: PathBuf,
+    pub state: DsState,
 }
 
 /// A library footprint open for editing. The footprint is the document's one item, as KiCad's footprint editor holds
@@ -190,6 +207,7 @@ pub struct Design {
     pub dir: PathBuf,
     pub schematic: Option<Schematic>,
     pub board: Option<(PathBuf, Board)>,
+    pub drawing_sheet_doc: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
     /// The net classes and their assignments from the project file, when the design has a project.
     pub net_settings: Option<crate::project::project_file::NetSettings>,
@@ -240,6 +258,7 @@ impl Design {
             dir,
             schematic,
             board,
+            drawing_sheet_doc: None,
             sheet_links,
             connectivity,
             library_footprints: Vec::new(),
@@ -338,6 +357,9 @@ impl Design {
         if self.board.is_some() {
             documents.push(DocId::Board);
         }
+        if self.drawing_sheet_doc.is_some() {
+            documents.push(DocId::DrawingSheet);
+        }
         let open = self.library_footprints.iter().enumerate().filter(|(_, entry)| entry.footprint.is_some());
         documents.extend(open.map(|(index, _)| DocId::Footprint(index)));
         documents
@@ -347,6 +369,7 @@ impl Design {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].file,
             DocId::Board => &self.board.as_ref().expect("the board document belongs to a loaded board").0,
+            DocId::DrawingSheet => &self.drawing_sheet_doc().path,
             DocId::Footprint(_) => panic!("a library footprint names its file through LibraryFootprint::file"),
             DocId::SymbolLib(index) => &self.libraries[index].file,
         }
@@ -374,6 +397,7 @@ impl Design {
                 crate::sch::write_screen(&schematic.screens[index].screen, &schematic.save_context(index))
             }
             DocId::Board => crate::pcb::write_board(self.pcb()),
+            DocId::DrawingSheet => self.drawing_sheet_doc().state.sheet.write(),
             DocId::Footprint(_) => crate::pcb::write_footprint(self.footprint(doc)),
             DocId::SymbolLib(index) => crate::sch::write_symbol_lib(&self.libraries[index].lib),
         }
@@ -448,6 +472,15 @@ impl Design {
         &self.board.as_ref().expect("the board document belongs to a loaded board").1
     }
 
+    pub fn drawing_sheet_doc(&self) -> &DsDocument {
+        self.drawing_sheet_doc.as_ref().expect("the drawing sheet document belongs to a loaded drawing sheet")
+    }
+
+    pub(super) fn swap_drawing_sheet(&mut self, state: DsState) -> DsState {
+        let document = self.drawing_sheet_doc.as_mut().expect("the drawing sheet document belongs to a loaded drawing sheet");
+        std::mem::replace(&mut document.state, state)
+    }
+
     pub(super) fn pcb_mut(&mut self) -> &mut Board {
         &mut self.board.as_mut().expect("the board document belongs to a loaded board").1
     }
@@ -455,14 +488,14 @@ impl Design {
     pub fn screen(&self, doc: DocId) -> &Screen {
         match doc {
             DocId::Screen(index) => &self.schematic().screens[index].screen,
-            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
+            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
     fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
-            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
+            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
         }
     }
 
@@ -491,6 +524,7 @@ impl Design {
                 .map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid(), sch_item::kind(item)))
                 .collect(),
             DocId::Board => self.board_items().map(|(slot, item)| (slot, item.uuid(), item.kind())).collect(),
+            DocId::DrawingSheet => Vec::new(),
             DocId::Footprint(_) => vec![(FOOTPRINT_SLOT, self.footprint(doc).uuid, "footprint")],
             DocId::SymbolLib(_) => Vec::new(),
         }
@@ -513,6 +547,7 @@ impl Design {
                 Box::new(self.screen(doc).items.iter().enumerate().map(|(index, item)| (Slot { list: List::Screen, index }, item.uuid())))
             }
             DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
+            DocId::DrawingSheet => Box::new(std::iter::empty()),
             DocId::Footprint(_) => Box::new(std::iter::once((FOOTPRINT_SLOT, self.footprint(doc).uuid))),
             DocId::SymbolLib(_) => Box::new(std::iter::empty()),
         }
@@ -537,6 +572,7 @@ impl Design {
         self.documents().into_iter().find_map(|doc| match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
             DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
+            DocId::DrawingSheet => None,
             DocId::Footprint(_) => holder(pcb_item::ids(BoardRef::Footprint(self.footprint(doc)))),
             DocId::SymbolLib(_) => None,
         })
@@ -549,6 +585,7 @@ impl Design {
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen(doc).items[slot.index].clone()),
+            DocId::DrawingSheet => panic!("a drawing sheet has no item slots"),
             DocId::Board => {
                 let board = self.pcb();
                 let index = slot.index;
@@ -586,6 +623,7 @@ impl Design {
                 }
             }
             (DocId::Screen(_), _) => panic!("a screen holds only schematic items"),
+            (DocId::DrawingSheet, _) => panic!("a drawing sheet has no item slots"),
             (DocId::Footprint(index), List::Footprints) => usize::from(self.library_footprints[index].footprint.is_some()),
             (DocId::Footprint(_), _) => panic!("a library footprint document holds only its footprint"),
             (DocId::SymbolLib(_), _) => panic!("{}", NO_DESIGN_ITEMS),
@@ -652,6 +690,7 @@ impl Design {
         let index = slot.index;
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen_mut(doc).items.remove(index)),
+            DocId::DrawingSheet => panic!("a drawing sheet has no item slots"),
             DocId::Board => {
                 let len = self.end_slot(doc, slot.list).index;
                 if let Some((data, board)) = self.live() {
@@ -712,6 +751,7 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.len(),
             DocId::Board => self.board_items().count(),
+            DocId::DrawingSheet => self.drawing_sheet_doc().state.sheet.items.len(),
             DocId::Footprint(_) => 1,
             DocId::SymbolLib(_) => 0,
         }
@@ -728,6 +768,7 @@ impl Design {
                 SchItem::Group(group) if group.members.contains(&id) => Some(group.uuid),
                 _ => None,
             }),
+            DocId::DrawingSheet => None,
             DocId::Board => {
                 let board = self.pcb();
                 let groups = board.groups.iter().map(|group| (group.uuid, &group.members));
@@ -743,6 +784,7 @@ impl Design {
         let unit = match doc {
             DocId::Screen(_) | DocId::SymbolLib(_) => 100,
             DocId::Board | DocId::Footprint(_) => 1,
+            DocId::DrawingSheet => panic!("a drawing sheet offset is in millimetres"),
         };
         let convert = |value: i64, name: &str| {
             if value % unit != 0 {
@@ -759,6 +801,7 @@ impl Design {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
             DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+            DocId::DrawingSheet => BTreeSet::new(),
             DocId::Footprint(index) => {
                 self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).collect()
             }

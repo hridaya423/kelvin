@@ -16,7 +16,7 @@ use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
-use rune::{Drag, El, KeyEvent, PointerEvent, Tx};
+use rune::{Drag, El, KeyEvent, Phase, PointerEvent, Tx};
 
 use super::keymap::Action;
 use super::{State, View};
@@ -112,6 +112,12 @@ pub fn per_point(s: &State) -> f64 {
 /// The left button on the canvas: to the active tool, else to the selection tool.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     if s.agents.pending.is_some() {
+        return;
+    }
+    if s.ui.view == View::Gerber {
+        if matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= select::DRAG_SLOP {
+            s.select_gerber_at([d.x, d.y]);
+        }
         return;
     }
     match s.tools.active {

@@ -19,6 +19,7 @@ use kelvin_engine::sch::erc::{self, report};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::netlist::{Netlist, with_loaded};
 use kelvin_engine::sch::project_top_level_sheets;
+use kelvin_render::sch::ScreenMarker;
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Waker, col, el, row, spacer, text};
 use serde_json::Value;
 
@@ -28,7 +29,8 @@ use super::model::{Place, Severity, Violation};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-pub type CheckRun = Receiver<Result<Vec<Violation>, String>>;
+/// The violations of a check and the markers that an electrical rules check leaves on the screens.
+pub type CheckRun = Receiver<Result<(Vec<Violation>, Vec<ScreenMarker>), String>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checker {
@@ -84,7 +86,7 @@ pub fn erc_input(engine: &Engine) -> Option<LoadedSchematic> {
 }
 
 /// Runs `check` on its own thread; `waker` wakes the window when the result is ready.
-fn spawn(name: &str, waker: Option<Waker>, check: impl FnOnce() -> Result<Vec<Violation>, String> + Send + 'static) -> CheckRun {
+fn spawn(name: &str, waker: Option<Waker>, check: impl FnOnce() -> Result<(Vec<Violation>, Vec<ScreenMarker>), String> + Send + 'static) -> CheckRun {
     let (send, result) = channel();
     std::thread::Builder::new()
         .name(name.into())
@@ -103,7 +105,7 @@ pub fn spawn_erc(loaded: LoadedSchematic, waker: Option<Waker>) -> CheckRun {
 }
 
 pub fn spawn_drc(path: PathBuf, board: Board, waker: Option<Waker>) -> CheckRun {
-    spawn("kelvin-drc", waker, move || run_drc(&path, board))
+    spawn("kelvin-drc", waker, move || Ok((run_drc(&path, board)?, Vec::new())))
 }
 
 /// One violation of a JSON report as `kicad-cli` writes it: its message and items.
@@ -144,15 +146,17 @@ fn marker_place(netlist: &Netlist, marker: &Marker) -> MarkerPlace {
     MarkerPlace { travel, sheets, at: marker.position }
 }
 
-/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report, each at its marker.
-fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
+/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report, each at its marker, and the
+/// markers that the run left on the screens.
+fn run_erc(loaded: &LoadedSchematic) -> Result<(Vec<Violation>, Vec<ScreenMarker>), String> {
     let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING;
-    let (report, places) = with_loaded(loaded, |netlist| {
+    let (report, places, shown) = with_loaded(loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = erc::run(netlist, &settings);
         let ordered = report::report_sheets(netlist, &settings, &markers, severities).into_iter().flat_map(|(_, ordered)| ordered);
         let places: Vec<MarkerPlace> = ordered.map(|m| marker_place(netlist, &markers[m])).collect();
-        Ok((report::json_report(netlist, &settings, &markers, severities, Units::Mm), places))
+        let shown = markers.iter().filter_map(|marker| ScreenMarker::new(marker, &settings)).collect();
+        Ok((report::json_report(netlist, &settings, &markers, severities, Units::Mm), places, shown))
     })?;
     let report: Value = serde_json::from_str(&report).map_err(|error| error.to_string())?;
     let rows = report["sheets"].as_array().into_iter().flatten().flat_map(|sheet| sheet["violations"].as_array().into_iter().flatten());
@@ -163,7 +167,7 @@ fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
         violations.push(row_of(violations.len(), v, rule, Place::Sheet(place.travel), place.at, place.sheets));
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok(violations)
+    Ok((violations, shown))
 }
 
 /// `DIALOG_DRC` after `DRC_TOOL::RunTests`, with the options of `kicad-cli pcb drc`: the violations, which have
@@ -187,7 +191,7 @@ fn run_drc(path: &Path, board: Board) -> Result<Vec<Violation>, String> {
         }
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok(violations)
+    Ok((violations, markers))
 }
 
 pub fn severity_mark(severity: Severity, c: &Colors) -> El {

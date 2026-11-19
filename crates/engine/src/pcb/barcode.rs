@@ -230,9 +230,16 @@ impl Parser<'_> {
                 }
             }
         }
-        barcode.width = (barcode.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
-        barcode.height = (barcode.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
+        barcode.normalize_size();
         Ok(barcode)
+    }
+}
+
+impl Barcode {
+    /// The size that `PCB_BARCODE::SetRect` stores at the end of `AssembleBarcode`.
+    pub fn normalize_size(&mut self) {
+        self.width = (self.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
+        self.height = (self.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
     }
 }
 

@@ -11,7 +11,8 @@ use crate::pcb::item::Drawing;
 use crate::pcb::text::{EdaText, HAlign, RenderCache, VAlign};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::text_polygons::{attributes, draw_rotation};
-use crate::pcb::text_vars::{corners_in_sequence, field_shown_text, shown_text, textbox_shown_text};
+use crate::pcb::text_vars::{field_shown_text, shown_text, textbox_shown_text};
+use crate::pcb::textbox_geom::corners_in_sequence;
 use crate::pcb::trigo::{rotate_point, EdaAngle};
 
 use super::chain::line_chain;
@@ -44,7 +45,7 @@ fn render_cache(text: &EdaText, shown: String, draw_pos: V2, angle: EdaAngle) ->
 /// `PCB_TEXTBOX::GetDrawPos( false )`.
 fn textbox_draw_pos(textbox: &TextBox) -> V2 {
     let text = &textbox.text;
-    let corners = corners_in_sequence(&textbox.shape, text.angle);
+    let corners = corners_in_sequence(&textbox.shape, 0, text.angle);
     let h_align = match (text.mirrored, text.h_align) {
         (true, HAlign::Left) => HAlign::Right,
         (true, HAlign::Right) => HAlign::Left,

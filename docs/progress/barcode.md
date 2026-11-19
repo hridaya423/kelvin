@@ -70,3 +70,68 @@ The Rust tables are generated mechanically from the named C headers by a one-off
 - Plot polygons (`BRDITEMS_PLOTTER::PlotBarCode`): `Barcode::plot_polygons( board, footprint ) -> ShapePolySet`. The plotter draws them as a filled polygon of width 0 on `barcode.layer`. The board-plot stream calls it; the stream did not edit `crates/engine/src/pcb/plot/`.
 - Statistics: `board_statistics_report.rs` adds a `Drawing::Barcode` arm in the copper area collection (`TransformShapeToPolySet` of every child on F.Cu or B.Cu).
 - Painter: `PCB_PAINTER::draw( const PCB_BARCODE* )` in `crates/render/src/pcb/paint/barcode.rs`.
+
+## Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`8b99d5f`). The last commit was the WIP of the stop of 2026-11-17. It held:
+
+- `core/pcb_barcode.rs`: the commands `board.add_barcode` (`DRAWING_TOOL::DrawBarcode` with the dialog's OK) and
+  `board.edit_barcode` (`DIALOG_BARCODE_PROPERTIES::TransferDataFromWindow`), with three tests in
+  `core/pcb_barcode_tests.rs`. Checked against `drawing_tool.cpp`: the new barcode takes the active layer, the cursor
+  position and `bds.GetTextSize( layer ).y`; the rest are the `PCB_BARCODE` constructor defaults (40 mm, QR code, level L).
+  Kept.
+- `Barcode::normalize_size` (the size rule of `SetRect`, moved out of the parser so the dialog uses it too). Kept.
+- `GetBoundingBox` and `HitTest` of a barcode in `pcb/item_bbox.rs` and `pcb/item_hit.rs`, the barcode snap anchors in
+  `core/pcb_snap.rs` (centre and the corners of the symbol box), and the descriptions of `board.select_box` and
+  `board.snap` without "barcodes" in their untested lists. Kept.
+- `core/args.rs`: `Args::opt_number`. Kept.
+- `xtask/src/pcb_edit.rs`: the reason line of `pcbnew.InteractiveDrawing.barcode` is gone, because the action is ported.
+  Kept.
+- A rename of `simplified_text_shape` to `text_inside_poly_set`. Dropped: `dev-next` named it `simplified_text_shape`.
+
+Fixed after the merge: the test `box_selection_hits_a_barcode_by_its_symbol` opened a board with an empty text, which
+`item.add` refuses. The test helper `pcb_tests::board` now skips the add for an empty text. The three barcode command
+tests pass on the lane base.
+
+The barcode bounding box now also feeds `BOARD::ComputeBoundingBox` and `FOOTPRINT::GetBoundingBox`
+(`pcb/footprint_bbox.rs`): board-plot had `todo!` there, so `api_kitchen_sink` no longer panics in the board plot.
+
+## Output lane, round 1 (2026-11-18)
+
+Gates on the build of `d78c1418`:
+
+- `fab-export-compare stats`: 91 equal, 0 different on 42 boards; `api_kitchen_sink` is equal (its QR barcode now counts
+  in the copper area). Log `D:/kelvin/fab-export/compare-o2-stats.log`.
+- `pcb-roundtrip`, whole corpus (`D:/kelvin/barcode/roundtrip-o8.txt`): identical 601 (4 of them up to the heap-address
+  order), identical to the `kicad-cli` re-save only 47, rejected by both 3, different 1, error 0. The one difference is
+  a vertex of jetson's Lato render cache (font-hinting). Before (pcb-io-2 baseline): identical 597, different 5.
+- The board plot draws barcodes through `PlotBarCode` (`plot/brditems_shapes.rs`, from `Barcode::plot_polygons`), and
+  ODB++ through `PCB_BARCODE::TransformShapeToPolygon`; `api_kitchen_sink` is equal in both gates.
+- `cargo test --release -p kelvin-render`: 2 passed, 0 failed (it also builds the release `pcb_snap` example).
+- `pcb-scene-compare` (`D:/kelvin/barcode/scene-*.txt`), the three barcode layers of the brief:
+
+| Layer | Before (pcb-scene baseline) | Now |
+| --- | --- | --- |
+| api_kitchen_sink F.Cu | fail (board worst IoU 0.1072, region 233.694 mm²) | pass, IoU 0.9897, largest region 0.008 mm² |
+| api_kitchen_sink F.SilkS | fail | pass, IoU 0.9928, largest region 0.001 mm² |
+| issue24525 Edge.Cuts | fail, IoU 0.2688, region 15.825 mm² | fail, IoU 0.9693 (threshold 0.97), largest region 0.001 mm² |
+
+  The other layers of the two boards: api_kitchen_sink 5 of 7 pass (F.Fab IoU 0.9612 and Edge.Cuts 0.9477 fail with
+  regions of 0.000 mm², as on most demo boards in `docs/progress/pcb-scene.md`); issue24525 6 of 7 pass.
+
+Snapshots judged by eye (gate 4): `D:/kelvin/oracle/pcb-scene/issue24525/Edge_Cuts.ours.png` and `.diff.png`,
+`D:/kelvin/oracle/pcb-scene/api_kitchen_sink/F_Cu.diff.png`, and the 2× crops of the QR code in
+`D:/kelvin/snaps/barcode/issue24525-qr-top-{ours,kicad,diff}.png`. Every module of both QR codes and the text under the
+issue24525 code are in both renders (grey in the diff). What differs:
+
+- One-pixel rows on the horizontal edges that have ink above and no ink below (blue in the diff). The geometry is exact
+  (`barcode-compare`: 785 cases at 0 nm against KiCad's SVG), so this is the rasterisation of the two renderers. With
+  the fringes of the large stroke text it keeps issue24525 Edge.Cuts 0.0007 under the threshold.
+- Hairline seams in Kelvin's render along the fracture bridges of the QR polygon (for example, left of each finder
+  pattern's hole). Cause, in `crates/render/src/encode.rs` (pcb-scene, views lane): `simplify` removes a vertex that is
+  collinear between its neighbours before the slit test. When a bridge continues along the top edge of its hole, the
+  bridge vertex goes, so the slit edges no longer form a reversed pair and both get anti-aliased edges. Too faint for
+  the diff threshold. Reported to the orchestrator; not changed here (not a path of this scope).
+
+The scope has no row in `docs/parity.md`. Its brief's gates are met except the one layer above, whose cause is in the
+renderer. The scope is finished for lane `output`.

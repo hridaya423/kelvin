@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use kelvin_render::{CompositeTarget, Renderer};
 use rune::compose::{Compositor, DeviceKey, Frame};
-use rune::render::{Instance, KIND_EFFECT};
+use rune::render::{EffectHook, Instance, KIND_EFFECT};
 
 use super::timer::Timer;
 use super::{CANVAS_MARK, Canvas};
@@ -37,7 +37,8 @@ fn mark_of(instance: &Instance) -> u32 {
     (instance.border[0] as u32 & 0xFFFF) | ((instance.border[1] as u32 & 0xFFFF) << 16)
 }
 
-fn slot_rect(instances: &[Instance], mark: u32) -> Option<[f32; 4]> {
+/// The rect in device pixels of the effect slot `mark`, when it shows.
+pub fn slot_rect(instances: &[Instance], mark: u32) -> Option<[f32; 4]> {
     instances.iter().find(|i| i.params[1] == KIND_EFFECT && mark_of(i) == mark).map(|i| i.rect)
 }
 
@@ -72,6 +73,13 @@ impl<S: 'static> Compositor<S> for CanvasCompositor<S> {
     }
 
     fn render(&mut self, f: &mut Frame<'_, S>) {
+        self.render_with(f, &mut |_, _| {});
+    }
+}
+
+impl<S: 'static> CanvasCompositor<S> {
+    /// Draws the canvases and the interface; `effect` draws the effect slots that are not canvases.
+    pub fn render_with(&mut self, f: &mut Frame<'_, S>, effect: &mut EffectHook<'_>) {
         let started = Instant::now();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
@@ -121,7 +129,10 @@ impl<S: 'static> Compositor<S> for CanvasCompositor<S> {
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let renderers = &mut gpu.renderers;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
-            let Some(renderer) = site.mark.checked_sub(CANVAS_MARK).and_then(|i| renderers.get_mut(i as usize)) else { return };
+            let Some(renderer) = site.mark.checked_sub(CANVAS_MARK).and_then(|i| renderers.get_mut(i as usize)) else {
+                effect(pass, site);
+                return;
+            };
             let r = site.instance.rect;
             let rect = [r[0].round() - site.origin[0], r[1].round() - site.origin[1], r[2].round().max(1.0), r[3].round().max(1.0)];
             let target = CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size };

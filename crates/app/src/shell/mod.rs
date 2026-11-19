@@ -9,6 +9,8 @@ pub(crate) mod icons;
 mod inspector;
 pub mod keymap;
 mod layers_panel;
+#[cfg(test)]
+mod manager_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -595,6 +597,14 @@ impl State {
         self.cross_probe(animate);
     }
 
+    pub fn area(&self) -> keymap::Area {
+        match (self.manager.shown, self.ui.view) {
+            (true, _) => keymap::Area::Manager,
+            (false, View::Board) => keymap::Area::Board,
+            (false, View::Schematic) => keymap::Area::Schematic,
+        }
+    }
+
     fn set_view(&mut self, view: View) {
         if self.ui.view == view {
             return;
@@ -790,7 +800,9 @@ impl State {
             | Action::OpenDemoProject
             | Action::ArchiveProject
             | Action::UnarchiveProject
-            | Action::BrowseProject => crate::project_manager::run(self, a),
+            | Action::BrowseProject
+            | Action::EditSchematic
+            | Action::EditPcb => crate::project_manager::run(self, a),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -850,7 +862,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
-    let Some(a) = s.keymap.action(ev, tx, s.ui.view == View::Schematic) else { return false };
+    let Some(a) = s.keymap.action(ev, tx, s.area()) else { return false };
     if (s.ui.palette_open && a != Action::Palette) || modal {
         return false;
     }

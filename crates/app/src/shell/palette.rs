@@ -169,12 +169,8 @@ pub fn search(s: &State) -> Vec<Group> {
         return menubar::groups(s, q);
     }
     let wants = |p: char| prefix.is_none_or(|x| x == p);
-    let schematic = s.ui.view == View::Schematic;
-    let in_view = |scope: Scope| match scope {
-        Scope::Everywhere => true,
-        Scope::Board => !schematic,
-        Scope::Schematic => schematic,
-    };
+    let area = s.area();
+    let in_view = |scope: Scope| scope.applies(area);
     let mut groups = Vec::new();
     let all = runnables(s, in_view);
     if q.is_empty() && prefix.is_none() {

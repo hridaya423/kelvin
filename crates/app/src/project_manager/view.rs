@@ -63,7 +63,8 @@ fn side(s: &State, height: f32) -> El {
         .padding(4.0)
         .child(action_row(s, Action::NewProject, &icons::ADD, c))
         .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
-        .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c));
+        .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c))
+        .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c));
     let recent = if count == 0 {
         col().px(12.0)
             .py(8.0)
@@ -128,6 +129,14 @@ fn file_row(files: &Files, i: usize, c: &Colors) -> El {
         .child(text(r.item.name.clone()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().shrink())
 }
 
+/// A button of `PANEL_KICAD_LAUNCHER` for an editor that Kelvin has.
+fn launcher(s: &State, action: Action, help: &str, c: &Colors) -> El {
+    let binding = s.keymap.binding(action);
+    let keys = s.keymap.caps(action).join(" ");
+    let help = if keys.is_empty() { help.to_owned() } else { format!("{help} ({keys})") };
+    button(&format!("files-{action:?}"), &binding.name, false, c).help(help).on_press(move |s: &mut State| s.run(action))
+}
+
 fn files_pane(s: &State, files: &Files, height: f32) -> El {
     let c = &s.theme.c;
     let count = files.rows.len();
@@ -141,7 +150,8 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate()))
         .child(spacer())
-        .child(button("files-editor", "Open editor", true, c).on_press(|s: &mut State| s.manager.shown = false))
+        .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
+        .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
         .child(button("files-browse", "Browse", false, c).help(s.keymap.binding(Action::BrowseProject).name.clone()).on_press(|s: &mut State| s.run(Action::BrowseProject)))
         .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
         .child(button("files-close", "Close", false, c).help(s.keymap.binding(Action::CloseProject).name.clone()).on_press(|s: &mut State| s.run(Action::CloseProject)));

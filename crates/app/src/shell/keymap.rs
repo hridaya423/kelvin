@@ -75,6 +75,8 @@ pub enum Action {
     ArchiveProject,
     UnarchiveProject,
     BrowseProject,
+    EditSchematic,
+    EditPcb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -82,6 +84,26 @@ pub enum Scope {
     Everywhere,
     Board,
     Schematic,
+    Manager,
+}
+
+/// Where the keys go: the board editor, the schematic editor, or the project manager over them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    Board,
+    Schematic,
+    Manager,
+}
+
+impl Scope {
+    pub fn applies(self, area: Area) -> bool {
+        match self {
+            Scope::Everywhere => true,
+            Scope::Board => area == Area::Board,
+            Scope::Schematic => area == Area::Schematic,
+            Scope::Manager => area == Area::Manager,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -181,6 +203,8 @@ const ROWS: &[Row] = &[
     Row(Action::ArchiveProject, "kicad.Control.archiveProject", "", "File", Scope::Everywhere, ""),
     Row(Action::UnarchiveProject, "kicad.Control.unarchiveProject", "", "File", Scope::Everywhere, ""),
     Row(Action::BrowseProject, "kicad.Control.OpenProjectDirectory", "", "File", Scope::Everywhere, ""),
+    Row(Action::EditSchematic, "kicad.Control.editSchematic", "", "File", Scope::Manager, "mod+e"),
+    Row(Action::EditPcb, "kicad.Control.editPCB", "", "File", Scope::Manager, "mod+p"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -316,16 +340,8 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    pub fn action(&self, ev: &KeyEvent, tx: &Tx, schematic: bool) -> Option<Action> {
-        self.binds
-            .iter()
-            .filter(|b| match b.scope {
-                Scope::Everywhere => true,
-                Scope::Board => !schematic,
-                Scope::Schematic => schematic,
-            })
-            .find(|b| b.keys.matches_tx(ev, tx))
-            .map(|b| b.action)
+    pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
+        self.binds.iter().filter(|b| b.scope.applies(area)).find(|b| b.keys.matches_tx(ev, tx)).map(|b| b.action)
     }
 }
 
@@ -360,8 +376,8 @@ mod tests {
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);
             for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
-                for schematic in [false, true] {
-                    let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope == Scope::Everywhere || (b.scope == Scope::Schematic) == schematic).collect();
+                for area in [Area::Board, Area::Schematic, Area::Manager] {
+                    let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope.applies(area)).collect();
                     for (i, a) in shown.iter().enumerate() {
                         for b in &shown[i + 1..] {
                             let tool = |x: &Binding| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()));
@@ -372,7 +388,7 @@ mod tests {
                             }
                             for chord in a.keys.chords_on(platform) {
                                 let clash = b.keys.chords_on(platform).iter().any(|other| other.to_string() == chord.to_string());
-                                assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, schematic {schematic})", a.name, b.name);
+                                assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, {area:?})", a.name, b.name);
                             }
                         }
                     }

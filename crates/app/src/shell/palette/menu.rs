@@ -178,7 +178,7 @@ pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
     }
-    let in_view = |scope| scope == Scope::Everywhere || (scope == Scope::Schematic) == (s.ui.view == View::Schematic);
+    let in_view = |scope: Scope| scope.applies(s.area());
     COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name))
 }
 

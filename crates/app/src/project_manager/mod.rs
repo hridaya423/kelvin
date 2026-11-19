@@ -264,8 +264,21 @@ pub fn run(s: &mut State, action: Action) {
                 files::launch(&dir);
             }
         }
+        Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
+        Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
         _ => {}
     }
+}
+
+/// `KICAD_MANAGER_CONTROL::ShowPlayer` in one window: the manager gives way to the project's editor view.
+fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
+    if s.manager.project().is_none() {
+        let title = s.keymap.binding(action).name.clone();
+        s.toast(title, inactive, false);
+        return;
+    }
+    s.manager.shown = false;
+    s.run(view);
 }
 
 pub fn ask_folder(s: &mut State) {

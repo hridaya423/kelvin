@@ -512,7 +512,6 @@ fn rectangular_driver_two_waveform_pairs_no_spurious_warning() {
     let mut wave_reporter = Reporter::default();
     let _ = pin.write_spice_driver(&mut result, "DRIVER", model, &param, &cache_dir_text, &mut reporter, &mut wave_reporter);
     let _ = std::fs::remove_dir_all(&cache_dir);
-    let messages = format!("{}
-{}", reporter.text(), wave_reporter.text());
+    let messages = format!("{}\n{}", reporter.text(), wave_reporter.text());
     assert!(!messages.contains("more than 2 waveform pairs"), "{messages}");
 }

@@ -17,7 +17,7 @@ use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU};
 use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::project_file::ProjectFile;
 
-use super::pns_router::{DM_ANY, DM_FREE_ANGLE};
+use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
 use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, SEGMENT_T, VIA_T};
 use super::pns_itemset::ItemSet;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
@@ -445,6 +445,21 @@ impl RouterTool {
             change(&mut iface.size_choice());
             on_track_via_size_changed(iface, router, state);
         });
+    }
+
+    /// `TrackWidthInc`, `TrackWidthDec`, `ViaSizeInc` and `ViaSizeDec` with the routing tool active: steps the width or
+    /// via size choice, then `onTrackViaSizeChanged`.
+    pub fn step_sizes(&mut self, via: bool, forward: bool) -> String {
+        self.with(|iface, router, state| {
+            let routing_track = router.get_state() == RouterState::RouteTrack;
+            if via {
+                iface.size_choice().step_via_size(forward);
+            } else {
+                iface.size_choice().step_track_width(forward, routing_track);
+            }
+            on_track_via_size_changed(iface, router, state);
+            iface.size_choice().describe()
+        })
     }
 
     /// The head as it would be fixed now: whether it reaches the last end point and, if not, where it stops and what

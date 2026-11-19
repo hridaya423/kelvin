@@ -389,6 +389,62 @@ impl SizeChoice {
         self.set_track_width_index(index);
     }
 
+    /// `BOARD_EDITOR_CONTROL::TrackWidthInc` and `TrackWidthDec` with the routing tool active: the next or previous width
+    /// of the list, wrapping around. While a track is routed from a connected width that has not been overridden, the
+    /// first press only takes over the width that the route has.
+    pub fn step_track_width(&mut self, forward: bool, routing_track: bool) {
+        let mut index = self.track_width_index as i64;
+        if routing_track && self.use_connected_track_width && !self.temp_override_track_width {
+            self.temp_override_track_width = true;
+        } else {
+            index += if forward { 1 } else { -1 };
+        }
+        let len = self.track_widths.len() as i64;
+        if index >= len {
+            index = 0;
+        }
+        if index < 0 {
+            index = len - 1;
+        }
+        self.set_track_width_index(index.max(0) as usize);
+    }
+
+    /// `BOARD_EDITOR_CONTROL::ViaSizeInc` and `ViaSizeDec` with a tool on the stack: the next or previous via size of
+    /// the list, wrapping around.
+    pub fn step_via_size(&mut self, forward: bool) {
+        let len = self.via_dimensions.len() as i64;
+        let mut index = 0;
+        if forward {
+            index = self.via_size_index as i64 + 1;
+            if index >= len {
+                index = 0;
+            }
+        } else if len > 0 {
+            index = self.via_size_index as i64 - 1;
+            if index < 0 {
+                index = len - 1;
+            }
+        }
+        self.set_via_size_index(index as usize);
+    }
+
+    /// The track width and via size that the choice names, for the message after a size key: an entry 0 of a list is
+    /// the net class value.
+    pub fn describe(&self) -> String {
+        let mm = |iu: i32| (f64::from(iu) / 1e6).to_string();
+        let track = match self.track_widths.get(self.track_width_index) {
+            Some(&width) if self.track_width_index > 0 && !self.use_custom_track_via => format!("{} mm", mm(width)),
+            _ if self.use_custom_track_via => format!("{} mm", mm(self.custom_track_width)),
+            _ => "net class width".to_string(),
+        };
+        let via = match self.via_dimensions.get(self.via_size_index) {
+            Some(via) if self.via_size_index > 0 && !self.use_custom_track_via => format!("{} / {} mm", mm(via.diameter), mm(via.drill)),
+            _ if self.use_custom_track_via => format!("{} / {} mm", mm(self.custom_via_size.diameter), mm(self.custom_via_size.drill)),
+            _ => "net class via".to_string(),
+        };
+        format!("Track {track}, via {via}")
+    }
+
     /// A via size of the size menu (`ID_POPUP_PCB_SELECT_VIASIZE1` and the next ones).
     pub fn choose_via_size(&mut self, index: usize) {
         self.use_custom_track_via = false;
@@ -487,5 +543,42 @@ impl SizeChoice {
         } else {
             self.diff_pair_dimensions[self.diff_pair_index].via_gap
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(connected: bool) -> SizeChoice {
+        let mut choice = SizeChoice::new(None, connected);
+        choice.track_widths = vec![0, 250_000, 400_000];
+        choice.via_dimensions = vec![ViaSize { diameter: 0, drill: 0 }, ViaSize { diameter: 800_000, drill: 400_000 }];
+        choice
+    }
+
+    #[test]
+    fn the_width_keys_wrap_and_the_first_press_keeps_a_connected_width() {
+        let mut c = choice(true);
+        c.step_track_width(true, true);
+        assert_eq!((c.track_width_index, c.temp_override_track_width), (0, true));
+        c.step_track_width(true, true);
+        assert_eq!(c.track_width_index, 1);
+        c.step_track_width(true, true);
+        c.step_track_width(true, true);
+        assert_eq!(c.track_width_index, 0);
+        c.step_track_width(false, true);
+        assert_eq!(c.track_width_index, 2);
+    }
+
+    #[test]
+    fn the_via_keys_wrap_in_both_directions() {
+        let mut c = choice(false);
+        c.step_via_size(true);
+        assert_eq!(c.via_size_index, 1);
+        c.step_via_size(true);
+        assert_eq!(c.via_size_index, 0);
+        c.step_via_size(false);
+        assert_eq!(c.via_size_index, 1);
     }
 }

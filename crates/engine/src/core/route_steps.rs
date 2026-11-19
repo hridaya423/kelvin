@@ -296,7 +296,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
                       `list` with an index into the project's track width and via size lists. A route in progress takes \
                       them at once; the choice stays for the next routes.",
         args: &[
-            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list"]),
+            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev"]),
             ArgDef::new("width", ArgKind::Integer, "With custom: the track width in nanometres."),
             ArgDef::new("via_diameter", ArgKind::Integer, "With custom: the via diameter in nanometres."),
             ArgDef::new("via_drill", ArgKind::Integer, "With custom: the via drill in nanometres."),
@@ -366,6 +366,10 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
             tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
         }
         "auto" => tool.change_sizes(SizeChoice::use_auto_width),
+        "track_width_next" => return Ok(Some(tool.step_sizes(false, true))),
+        "track_width_prev" => return Ok(Some(tool.step_sizes(false, false))),
+        "via_size_next" => return Ok(Some(tool.step_sizes(true, true))),
+        "via_size_prev" => return Ok(Some(tool.step_sizes(true, false))),
         "net_class" => tool.change_sizes(SizeChoice::use_net_class_values),
         _ => {
             let (track_width, via_size) = (index("track_width_index")?, index("via_size_index")?);

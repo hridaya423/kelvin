@@ -31,7 +31,7 @@ Snapshots judged by eye (`D:/kelvin/snaps/checks/`): `pic-drc-1x.png`, `pic-drc-
 - KiCad's ERC dialog check box defaults come from the saved settings; the panel starts with errors and warnings.
 - `LAYER_BOARD_OUTLINE_AREA` is also hidden by default in `lset.cpp`; the layers panel (not this lane's file) shows it.
 
-## Slice 2 (2026-11-19, in work)
+## Slice 2 (2026-11-19, done)
 
 Scope: exclusions with comments, the right-click menus of `DIALOG_DRC::OnDRCItemRClick`, `DIALOG_ERC::OnERCItemRClick` and `OnIgnoredItemRClick`, delete markers (`OnDeleteOneClick`, `OnDeleteAllClick`), save report (`OnSaveReport`).
 
@@ -47,4 +47,8 @@ Decisions:
 - "Edit violation severities", "Edit pin-to-pin conflict map" and "Edit connection grid spacing" open the setup dialog on that page.
 
 Not done in slice 2: "open the rule" and the clearance and constraints resolution reports (slice 3 with the inspection tool); the keyboard route to the right-click menu (the buttons cover exclusion and delete; severity needs the setup page from the palette).
+
+Evidence (2026-11-19 17:20): `cargo test -j 4 --release -p kelvin-app` after the merge of dev-next: 95 tests, the five new `edit_tests` pass (exclusion with comment, undo and redo, project file; ignore a test; severity change; delete one and all; saved report equals the `erc.report` query in both formats). Snapshots judged by eye in `D:/kelvin/snaps/checks/`, 1x and 2x: `s2-detail-*` (buttons in the marker detail), `s2-comment-*` (inline comment field), `s2-excluded-*` (excluded row with the hollow dot, comment line, Remove exclusion), `s2-menu-*` (right-click menu). Defect found and fixed: the third action under the list ("Delete exclusions too") was cut off at the right; the row now wraps.
+
+The saved report is `DrcInput::report` and `erc_report_file`, the code behind `drc.report` and `erc.report`; the `cli-jobs-compare` gate compares that code with `kicad-cli` (see lane-checks.md for its numbers).
 

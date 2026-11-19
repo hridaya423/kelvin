@@ -221,5 +221,6 @@ pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
     }
     for point in &mut footprint.points {
         point.pos = mirror_y(point.pos, centre.y);
+        point.layer = flip_layer(board, point.layer);
     }
 }

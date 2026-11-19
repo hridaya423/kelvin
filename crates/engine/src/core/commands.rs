@@ -414,6 +414,7 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_SYMBOL_ADD,
     symbol_edit::SCHEMATIC_EXPORT_SYMBOLS,
     symbol_edit::SYMBOL_SET_LIBRARY_LINKS,
+    symbol_edit::SYMBOL_LIBRARY_APPLY_FIELDS_TABLE,
     symbol_edit::LIB_SYMBOL_FLATTEN,
     symbol_edit::LIB_SYMBOL_SET_PROPERTIES,
     symbol_edit::LIB_FIELD_SET,

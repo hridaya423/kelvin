@@ -92,6 +92,8 @@ mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
+mod pcb_vrml_tests;
+#[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
 mod pcb_snap_tests;

@@ -21,7 +21,7 @@ use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pads, pcad};
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
@@ -127,6 +127,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Solidworks PCB",
         can_read_board: altium::solidworks::can_read_board,
         load_board: |path, log| altium::solidworks::load_board_for_job(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::PadsAscii,
+        name: "PADS",
+        can_read_board: pads::pcb_io_pads::can_read_board,
+        load_board: |path, log| pads::pcb_io_pads::load_board(path, log).map_err(LoadError::Io),
     },
 ];
 

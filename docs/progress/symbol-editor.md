@@ -148,10 +148,25 @@ Decisions of round 2:
 - Add Symbol to Schematic is `symbol.place` (`lib_id`, `unit`, `body_style`).
 - Tests: `core/symbol_edit/export_tests.rs` (6 tests) and `save_as_with_the_replace_option_points_the_library_row_at_the_new_file`.
 
+## Round 4 (2026-11-19, lane `schematic`, new agent)
+
+- `symbol_library.fields_table` (query) and `symbol_library.apply_fields_table` (`DIALOG_LIB_FIELDS_TABLE`,
+  `LIB_FIELDS_EDITOR_GRID_DATA_MODEL`, `core/symbol_edit/fields_table.rs`): the grid's columns (`UpdateFieldList`) and
+  cells, and the dialog's OK (`ApplyData`). `related_to` is the scope choice "Related Symbols Only". The steps `derive`
+  (`CreateDerivedSymbolImmediate`), `remove_fields`, `rename_fields`, `add_fields` and `values` (`SetValue`) edit the
+  model; then the table is applied to every symbol of the scope in order.
+- KiCad behaviour that the port keeps and that looks wrong: `ApplyData` writes every cell back, changed or not. The
+  attribute cells are applied in the order of the column names, so `LocalPower` goes before `Power`: a local power
+  symbol with unchanged cells has `Power` "1", which calls `SetGlobalPower`, and the symbol becomes a global power
+  symbol. A private user field has no column, so the removal pass deletes it. A rename moves the cell, so the symbol's
+  old field is deleted and the new one is created without the old field's position, size and visibility (and not at
+  all when the cell is empty and the column was not added by the user). Test:
+  `the_fields_table_scopes_to_related_symbols_and_applies_power_cells_in_column_order`.
+- A derived symbol created by the dialog is a copy of its parent (fields, flags, keywords) with the parent set, the
+  new name as its value, and no draw items of its own.
+
 ## Remaining
 
-- Bulk Edit Symbol Fields and Bulk Edit Related Symbol Fields (`DIALOG_LIB_FIELDS_TABLE` over `fields_data_model.cpp`;
-  `TransferDataFromWindow` applies the grid to the library symbols and creates derived symbols for grouped edits).
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the
   pin count and duplicate summary): the app's part of the dialog, on `lib_pin.set` and the two table commands.
 - Edit with Symbol Editor and Edit Library Symbol (`SYMBOL_EDIT_FRAME::LoadSymbolFromSchematic` and

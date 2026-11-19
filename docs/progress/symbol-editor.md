@@ -165,11 +165,95 @@ Decisions of round 2:
 - A derived symbol created by the dialog is a copy of its parent (fields, flags, keywords) with the parent set, the
   new name as its value, and no draw items of its own.
 
+## UI slice 1: the symbol view (2026-11-19)
+
+The user's task, before the code (design bar section 5, step 2). Who: a hardware engineer who has a part in front of
+them, either a symbol in the schematic that is wrong (a pin name, a footprint filter, a field) or a part that the
+libraries lack. How often: several times a week, in bursts; each burst is one symbol, looked at for seconds and edited
+for minutes. Shortest path: from the schematic, select the symbol and press the key of "Edit Library Symbol" (the
+symbol is open at once, nothing to find); from anywhere else, open the view and type: the filter has the keyboard, the
+best match is under the cursor, Enter opens it. Reading comes first, so the canvas shows the symbol framed, with its
+name, description, pin count and units in one strip, and the units and body styles one key away. KiCad's tree of 224
+libraries is not the entry: the filter is. Edits in this slice go through the palette commands (`lib_*`, which take
+the open symbol as their `library` and `symbol`), and Save writes the library alone; the tools that edit on the canvas
+(select, place pin, draw) are the next slice and use the same commands.
+States designed: no project; libraries loading; library that fails to load (the row names the file and the cause);
+symbol that the library lacks (names it, says how to add the library); symbol without draw items for a unit; filter
+with no match (not an empty list); long names and descriptions; many rows (virtual); unit and body style rings;
+edited and saved.
+
+
+Built (head `2773a641`, `crates/app/src/symbol_editor/`: `mod.rs` state and commands, `tree.rs` the library tree,
+`card.rs` the symbol card). The view is the sixth segment of the view switch ("Symbol", no hotkey in KiCad), with the
+menu bar of `menubar_symbol_editor.cpp`.
+
+- Keyboard, complete without the mouse: the filter takes the focus when the view shows; Down and Up move the cursor
+  over the rows (the tree scrolls to it), Enter opens the symbol or opens or closes the library, Escape clears the
+  filter, PageUp and PageDown step the units. A filter puts the best match under the cursor, so type then Enter opens
+  it. Ctrl+Shift+E in the schematic is `editLibSymbolWithSymbolEditor` (KiCad's default hotkey): it opens the library
+  symbol of the selected symbol with its unit and body style, and the symbol editor key leaves for the view it came
+  from (`back`). The palette forms of the symbol commands start with `library` and `symbol` of the open symbol.
+- The card (top right, under the search pill): the name, "Edited" when the library holds changes, the description (one
+  line, the full text in the tooltip), "derived from X" and "Power symbol" where they apply, the pin count of the
+  shown unit and body style, and the unit and body style steppers with KiCad's display names (`GetUnitDisplayName`,
+  `GetBodyStyleDescription`). The tree row tag "derived" was removed after the audit: half the rows of an
+  amplifier library carried it and the card says it once for the open symbol.
+- States: no symbol open (names the keys); symbol that the library lacks and library that does not load (the stage
+  names the file and the cause and the way out); a library row that fails shows "Not loaded" and a block under the
+  filter with the cause, and pressing the row tries again; filter without a match (says what the filter reads and
+  that Escape clears it); a unit that draws nothing; edited (card, identity dot, status bar "Edited"; Save writes the
+  library alone); many rows (virtual).
+- Engine and render: `Engine::save_library(doc)` writes one library if it holds changes; `symbol_editor_scene` frames
+  the symbol the way the editor does.
+
+Snapshots judged by eye (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900, 1x): `symbol-empty`, `symbol-open`,
+`symbol-units`, `symbol-filter`, `symbol-no-match`, `symbol-missing`, `symbol-broken` (a private project copy with a
+library table row whose file does not exist, `D:/kelvin/symbol-editor/ui/pic_broken`), `symbol-edited`.
+Faults found and corrected: the open symbol showed no "derived from" (flatten drops the parent name; the card now reads
+it before); the status bar said "Saved" for an edited library (`unsaved` in `hud.rs` counts the open library); the
+failure block pushed the tree under the status bar (the room estimate now counts it); the library failure had only a
+toast (now inline); "derived" repeated on half the rows (removed); the failure block text sat 8 px from its edge
+(12 px). `design-slop` audit: no gradient, glow, pill, icon card or fake proof; the one reflex item, the red "Not
+loaded" next to a red title in the failure block, stays because the row is what the user presses.
+Not judged: the light theme, hover and pressed states of the steppers, a window narrower than 900 px. Unit and body
+style steppers of a symbol with body styles have no snapshot (the corpus symbols without a De Morgan form).
+
+### UI slice 1, correction after the orchestrator's judgement (2026-11-19 19:02)
+
+The orchestrator sent the slice back for four points. The answers, before the code (design bar section 5, step 2):
+
+1. Colours. The symbol canvas took KiCad's default theme (`SchRenderSettings::editor`), so an open symbol was cream
+   with dark red and teal, while the missing-symbol state was dark. The sheet scene takes its colours from
+   `theme::schematic::sheet_colors( ui.layer_colors, theme.c )` and the appearance settings (`ui.eeschema`); the symbol
+   scene now takes the same two inputs and rebuilds when the layer colours cycle. There is one palette.
+2. Zoom. The two "R" texts of `Device:R` are KiCad's: Reference and Value are vertical text (`(angle 90)`) at the
+   positions of the library file, 1.27 mm high, and the body is 2.03 mm wide, so they are as large as the body is wide.
+   The fault was the fit: the editor fitted the box to the view with a small margin. `COMMON_TOOLS::doZoomFit` frames
+   the symbol editor with `margin_scale_factor = 1.48` on `GetUnitBoundingBox` (the unit with its fields); the view now
+   does the same.
+3. The user's task and the card. A hardware engineer finds a symbol, looks at it, edits a pin or a field, and saves.
+   The card showed name, description and pin count, and nothing that leads to an edit. What the user needs to see at
+   once: the unit and the body style (they change what is drawn), the fields (Reference, Value, Footprint, Datasheet,
+   Description and user fields, with their text; a hidden field is marked), the keywords and footprint filters, and the
+   pins of the shown unit (number, name, type). What the user needs to do from there: change the text of a field
+   (most edits are this), change keywords and filters and unit counts (the Symbol Properties form), edit pins (the pin
+   table form), and save. The answer is a right panel of the view, in the place where the inspector is in the other
+   views, with four parts in the order of the task: the symbol (name, kind, units and body style, and the Save button
+   with the library file name when the library holds changes); Fields (one row per field, the text edits in place:
+   Enter commits as `lib_field.set`, Escape restores, leaving the row commits, so nothing typed is lost); Properties
+   (keywords, footprint filters, with "Edit properties" that opens the `lib_symbol.set_properties` form of the open
+   symbol); Pins of the shown unit as a list, with "Edit pins" that opens the `lib_symbol.pin_table` form. Edits on
+   the canvas (select, move, draw) belong to the next slice and use the same commands. The card and its steppers go:
+   the steppers move to the symbol part of the panel.
+4. Error states keep the form of `symbol-missing`: a centred title that names the thing and a line that says why and
+   what to do. The broken-library state keeps its block in the tree, and also uses this form on the stage when the
+   user opens a symbol of that library.
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the
   pin count and duplicate summary): the app's part of the dialog, on `lib_pin.set` and the two table commands.
-- Edit with Symbol Editor and Edit Library Symbol (`SYMBOL_EDIT_FRAME::LoadSymbolFromSchematic` and
+- Edit with Symbol Editor (`SYMBOL_EDIT_FRAME::LoadSymbolFromSchematic` and
   `SCH_EDIT_FRAME::SaveSymbolToSchematic`): a schematic symbol edited in the editor and saved back; they wait for the
   editor view.
 - Export Symbol as SVG and Export View as PNG: the plot owner's `sym export svg` and the render crate.

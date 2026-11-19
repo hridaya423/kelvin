@@ -300,3 +300,100 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     s.set_selection(std::collections::HashSet::new());
     assert!(s.doc.selection.is_none());
 }
+
+fn fields_column(s: &mut State, name: &str) -> usize {
+    crate::fields_table::table(s).columns.iter().position(|c| c.name == name).unwrap()
+}
+
+#[test]
+fn the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row() {
+    use crate::fields_table::{Scope, table};
+    let Some(mut s) = schematic() else { return };
+    s.open_fields_table();
+    let (reference, value, quantity) = (fields_column(&mut s, "Reference"), fields_column(&mut s, "Value"), fields_column(&mut s, "${QUANTITY}"));
+    assert_eq!(table(&mut s).rows.len(), 56, "the preset of the project groups the symbols");
+    assert_eq!(table(&mut s).sorted_by(), Some((reference, false)), "the project's preset has no sort field: the table sorts by reference, down");
+    s.fields_table_sort(reference);
+    assert_eq!(table(&mut s).rows[0].cells[reference], "C1", "a press on the sorted column inverts the order");
+    s.fields_table_sort(value);
+    assert_eq!(table(&mut s).sorted_by(), Some((value, true)));
+
+    table(&mut s).filter = rune::TextEdit::new("R1*");
+    s.fields_table_filter();
+    let rows = table(&mut s).rows.len();
+    assert!(table(&mut s).rows.iter().all(|r| r.cells[reference].starts_with('R')), "the filter keeps the references that match");
+    assert!(rows > 0 && rows < 56);
+    s.fields_table_scope(Scope::Sheet);
+    assert!(table(&mut s).rows.len() <= rows, "the sheet scope keeps the symbols of the sheet");
+    s.fields_table_scope(Scope::All);
+
+    let (members, edited) = (table(&mut s).rows[0].members.len(), table(&mut s).rows[0].members[0].id.clone());
+    let mut tx = rune::Tx::default();
+    s.fields_table_begin(0, value, None, &mut tx);
+    assert!(table(&mut s).cell.is_some(), "a press opens the editor");
+    table(&mut s).edit = rune::TextEdit::new("9k9");
+    s.fields_table_commit(crate::fields_table::Step::Stay, &mut tx);
+    let moved = table(&mut s).rows.iter().find(|r| r.members.iter().any(|m| m.id == edited)).cloned().expect("the row is still listed");
+    assert_eq!(moved.cells[value], "9k9", "the cell shows the new text, and the sort puts the row where 9k9 belongs");
+    assert_eq!(moved.members.len(), members, "every symbol of the row took it");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+
+    s.fields_table_begin(0, reference, None, &mut tx);
+    assert!(table(&mut s).cell.is_none(), "the reference column is computed and is not edited");
+    s.fields_table_toggle(quantity, true);
+    assert!(!table(&mut s).columns[quantity].group_by, "the quantity is not grouped by");
+}
+
+#[test]
+fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
+    use crate::fields_table::{Step, table};
+    let Some(mut s) = schematic() else { return };
+    s.open_fields_table();
+    let value = fields_column(&mut s, "Value");
+    let mut tx = rune::Tx::default();
+    table(&mut s).active = (0, value);
+    s.fields_table_step(1, 0, &mut tx);
+    assert_eq!(table(&mut s).active, (1, value), "Down moves the active cell one row");
+    s.fields_table_step(0, 1, &mut tx);
+    assert_ne!(table(&mut s).active.1, value, "Right moves to the next shown column");
+    table(&mut s).active = (0, value);
+    let (first, second) = (table(&mut s).rows[0].members[0].id.clone(), table(&mut s).rows[1].members[0].id.clone());
+    s.fields_table_begin(0, value, Some("1u"), &mut tx);
+    assert_eq!(table(&mut s).edit.text, "1u", "typing over a cell starts the edit with the typed text");
+    s.fields_table_commit(Step::Down, &mut tx);
+    let t = table(&mut s);
+    assert_eq!(t.rows[t.row_of(&first).unwrap()].cells[value], "1u");
+    assert_eq!(t.active, (t.row_of(&second).unwrap(), value), "Enter commits and the next row of the column is active");
+    s.fields_table_history(false);
+    let t = table(&mut s);
+    assert_ne!(t.rows[t.row_of(&first).unwrap()].cells[value], "1u", "the footer's Undo takes the edit back");
+
+    table(&mut s).new_field = rune::TextEdit::new("MPN");
+    s.fields_table_add_field(&mut tx);
+    assert!(table(&mut s).columns.iter().any(|c| c.name == "MPN" && c.show), "the new field shows as a column");
+    table(&mut s).new_field = rune::TextEdit::new("MPN");
+    s.fields_table_add_field(&mut tx);
+    assert_eq!(table(&mut s).new_error.as_deref(), Some("Field name 'MPN' already in use."));
+    table(&mut s).new_field = rune::TextEdit::new("");
+    s.fields_table_add_field(&mut tx);
+    assert_eq!(table(&mut s).new_error.as_deref(), Some("Field must have a name."));
+
+    let at = fields_column(&mut s, "MPN");
+    s.fields_table_select_field(at);
+    table(&mut s).name_edit = rune::TextEdit::new("Value");
+    s.fields_table_commit_name();
+    assert_eq!(table(&mut s).field_error.as_deref(), Some("Field name Value already exists."));
+    table(&mut s).name_edit = rune::TextEdit::new("PartNo");
+    s.fields_table_commit_name();
+    assert!(table(&mut s).columns.iter().any(|c| c.name == "PartNo" && c.label == "PartNo"), "the label that was the name follows the rename");
+    assert!(table(&mut s).columns.iter().all(|c| c.name != "MPN"));
+    s.fields_table_remove_field();
+    let t = table(&mut s);
+    assert!(t.columns.iter().all(|c| c.name != "PartNo"), "the field is gone from the table: {:?} {:?} {:?}", t.field_error, t.status, t.selected);
+    s.fields_table_history(false);
+    assert!(table(&mut s).columns.iter().any(|c| c.name == "PartNo"), "Undo brings the removed field back");
+    let reference = fields_column(&mut s, "Reference");
+    s.fields_table_select_field(reference);
+    s.fields_table_remove_field();
+    assert!(table(&mut s).columns.iter().any(|c| c.name == "Reference"), "a mandatory field is not removed");
+}

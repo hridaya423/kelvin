@@ -537,6 +537,26 @@ impl Engine {
         Ok(written)
     }
 
+    /// `SYMBOL_EDIT_FRAME::SaveLibrary`: writes the library `doc` alone, if a change touched it, and returns the file written.
+    pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        if self.modified.contains(&doc) { self.write_document(doc) } else { Ok(Vec::new()) }
+    }
+
+    fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        let path = self.design.file(doc).to_path_buf();
+        if path.as_os_str().is_empty() {
+            self.modified.remove(&doc);
+            return Ok(Vec::new());
+        }
+        write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
+        if let DocId::SymbolLib(index) = doc {
+            let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
+            symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
+        }
+        self.modified.remove(&doc);
+        Ok(vec![path])
+    }
+
     /// Writes each document that a change touched since the last save, and returns the files written. A schematic
     /// whose root file has an old format saves every screen, as `SCH_EDIT_FRAME::SaveProject` does for one, so that
     /// the load's migration reaches the files.
@@ -552,18 +572,7 @@ impl Engine {
                 written.extend(self.save_footprint(doc)?);
                 continue;
             }
-            let path = self.design.file(doc).to_path_buf();
-            if path.as_os_str().is_empty() {
-                self.modified.remove(&doc);
-                continue;
-            }
-            write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
-            if let DocId::SymbolLib(index) = doc {
-                let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
-                symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
-            }
-            self.modified.remove(&doc);
-            written.push(path);
+            written.extend(self.write_document(doc)?);
         }
         if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
             let written_rules = match &self.design.drc_rules {

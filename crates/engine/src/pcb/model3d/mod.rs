@@ -9,6 +9,7 @@ pub mod resolver;
 pub mod s3d_model;
 pub mod sg;
 mod sg_cache;
+pub mod step;
 #[cfg(test)]
 mod tests;
 pub mod viewer;
@@ -27,7 +28,7 @@ use crate::pcb::export::{ExportError, Reporter};
 use crate::project::project_file::ProjectFile;
 
 /// `S3D_PLUGIN_MANAGER` with the plugins that are ported: VRML for `.wrl` and `.wrz` files, IDF for `.idf` component
-/// outlines. The IDF plugin's palette counter is a static of the plugin in KiCad; here it lives as long as the manager.
+/// outlines, STEP for `.stp` and `.step` files (`step`: truck in place of OpenCASCADE). The IDF plugin's palette counter is a static of the plugin in KiCad; here it lives as long as the manager.
 pub struct PluginManager {
     idf_color: i32,
 }
@@ -46,6 +47,7 @@ impl PluginManager {
         match ext.to_lowercase().as_str() {
             "wrl" | "wrz" => vrml::load_vrml(path),
             "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
+            "stp" | "step" => step::load_step(path).ok(),
             _ => None,
         }
     }

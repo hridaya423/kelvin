@@ -181,21 +181,21 @@ impl ExprBoard<'_> {
     }
 
     /// `ZONE::Outline`, triangulated as `ZONE::CacheTriangulation` leaves it.
-    pub fn zone_outline(&self, item: ItemId) -> std::rc::Rc<ShapePolySet> {
+    pub fn zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
         if let Some(outline) = self.zone_outlines.borrow().get(&item) {
             return outline.clone();
         }
         let zone = zone_of(self.board, item).expect("a zone outline names a zone");
         let mut poly = zone_outline_poly_set(zone);
         poly.cache_triangulation(false, false);
-        let poly = std::rc::Rc::new(poly);
+        let poly = std::sync::Arc::new(poly);
         self.zone_outlines.borrow_mut().insert(item, poly.clone());
         poly
     }
 
     /// `getDeflatedZoneOutline` of `pcbexpr_functions.cpp`: the outline less the DRC epsilon, so that a touching
     /// item does not collide.
-    pub fn deflated_zone_outline(&self, item: ItemId) -> std::rc::Rc<ShapePolySet> {
+    pub fn deflated_zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
         if let Some(outline) = self.deflated_outlines.borrow().get(&item) {
             return outline.clone();
         }
@@ -204,20 +204,20 @@ impl ExprBoard<'_> {
         poly.clear_arcs();
         poly.deflate(self.drc_epsilon(), CornerStrategy::AllowAcuteCorners, crate::geom::shape::ARC_LOW_DEF);
         poly.cache_triangulation(false, false);
-        let poly = std::rc::Rc::new(poly);
+        let poly = std::sync::Arc::new(poly);
         self.deflated_outlines.borrow_mut().insert(item, poly.clone());
         poly
     }
 
     /// The zone fill on `layer`, triangulated as `BOARD::CacheTriangulation` leaves it.
-    pub fn zone_fill(&self, item: ItemId, layer: PcbLayerId) -> std::rc::Rc<ShapePolySet> {
+    pub fn zone_fill(&self, item: ItemId, layer: PcbLayerId) -> std::sync::Arc<ShapePolySet> {
         if let Some(fill) = self.zone_fills.borrow().get(&(item, layer)) {
             return fill.clone();
         }
         let zone = zone_of(self.board, item).expect("a zone fill names a zone");
         let mut poly = zone.fill_poly_set(layer);
         poly.cache_triangulation(true, false);
-        let poly = std::rc::Rc::new(poly);
+        let poly = std::sync::Arc::new(poly);
         self.zone_fills.borrow_mut().insert((item, layer), poly.clone());
         poly
     }

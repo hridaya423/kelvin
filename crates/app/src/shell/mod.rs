@@ -9,6 +9,8 @@ pub(crate) mod chrome;
 mod gerbview;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
+#[path = "../symbol_editor/mod.rs"]
+mod symbol_editor;
 mod hierarchy;
 mod history;
 mod hud;
@@ -68,6 +70,7 @@ pub const BOARD: usize = 0;
 pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
+pub const SYMBOL: usize = 4;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -85,6 +88,7 @@ pub enum View {
     Gerber,
     Board3d,
     Footprint,
+    Symbol,
 }
 
 impl View {
@@ -95,6 +99,7 @@ impl View {
             View::Gerber => "Gerber",
             View::Board3d => "3D",
             View::Footprint => "footprint",
+            View::Symbol => "symbol",
         }
     }
 
@@ -104,6 +109,7 @@ impl View {
             View::Schematic => SHEET,
             View::Gerber => GERBER,
             View::Footprint => FOOTPRINT,
+            View::Symbol => SYMBOL,
         }
     }
 }
@@ -121,6 +127,7 @@ pub enum List {
     Gerbers,
     RuleEditor,
     Footprints,
+    Symbols,
 }
 
 pub struct Ui {
@@ -185,9 +192,11 @@ pub struct State {
     pub manager: crate::project_manager::Manager,
     pub gerbview: gerbview::Gerbview,
     pub footprint_editor: footprint_editor::FootprintEditor,
+    pub symbol_editor: symbol_editor::SymbolEditor,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
     pub vcs: crate::vcs::Vcs,
 }
@@ -286,7 +295,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -307,9 +316,11 @@ impl State {
             manager: crate::project_manager::Manager::default(),
             gerbview: gerbview::Gerbview::default(),
             footprint_editor: footprint_editor::FootprintEditor::default(),
+            symbol_editor: symbol_editor::SymbolEditor::default(),
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
+            fields_table: None,
             find: crate::dialogs::sch::find::Tool::default(),
             vcs: crate::vcs::Vcs::default(),
         }
@@ -489,6 +500,7 @@ impl State {
         self.doc = doc;
         self.rebuild_sheet();
         self.rebuild_footprint(false);
+        self.rebuild_symbol(false);
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
         self.sync_check_settings();
@@ -614,10 +626,11 @@ impl State {
             View::Gerber => keymap::Area::Gerber,
             View::Board3d => keymap::Area::Viewer3d,
             View::Footprint => keymap::Area::Board,
+            View::Symbol => keymap::Area::Schematic,
         }
     }
 
-    fn set_view(&mut self, view: View) {
+    pub(crate) fn set_view(&mut self, view: View) {
         if self.ui.view == view {
             return;
         }
@@ -646,30 +659,43 @@ impl State {
         }
     }
 
-    pub(crate) fn engine_call(&mut self, call: Call) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    /// The call as one history step: the description of the step and the number of items it changed, or the refusal.
+    pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => {}
+            Ok(applied) if applied.diff.is_empty() => Ok(None),
             Ok(applied) => {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
-                self.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
                 self.refresh(board);
+                Ok(Some((applied.description, count)))
             }
-            Err(error) => self.toast("Not done", error.error.to_string(), false),
+            Err(error) => Err(error.error.to_string()),
         }
     }
 
-    fn history(&mut self, redo: bool) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(crate) fn engine_call(&mut self, call: Call) {
+        match self.engine_apply(call) {
+            Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
+            Ok(None) => {}
+            Err(error) => self.toast("Not done", error, false),
+        }
+    }
+
+    /// One step of the history back or forward: the description of the step, or why there is none.
+    pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
-        match applied {
-            Some(applied) => {
-                let board = self.touches_board(&applied.diff);
-                self.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
-                self.refresh(board);
-            }
-            None => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
+        let Some(applied) = applied else { return Err("The history has no step in that direction.") };
+        let board = self.touches_board(&applied.diff);
+        self.refresh(board);
+        Ok(applied.description)
+    }
+
+    fn history(&mut self, redo: bool) {
+        match self.history_apply(redo) {
+            Ok(description) => self.toast(if redo { "Redone" } else { "Undone" }, description, false),
+            Err(reason) => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, reason, false),
         }
     }
 
@@ -736,7 +762,9 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
+            Action::EditLibSymbol => self.edit_library_symbol(),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -767,6 +795,7 @@ impl State {
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
+            Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomSelection => self.zoom_to_selection(true),
@@ -849,6 +878,7 @@ impl State {
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
+            Action::SymbolFieldsTable => self.open_fields_table(),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -890,6 +920,7 @@ impl State {
             View::Schematic => (SHEET, 100.0),
             View::Gerber => (GERBER, 10.0),
             View::Footprint => (FOOTPRINT, 1.0),
+            View::Symbol => (SYMBOL, 100.0),
         };
         let canvas = &self.canvases[index];
         let units = self.doc.cursor.units;
@@ -934,7 +965,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -977,6 +1008,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
+    s.reveal_symbol(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1032,6 +1064,9 @@ fn left(s: &State, room: f32) -> Option<El> {
     if s.ui.view == View::Footprint {
         return s.engine.is_some().then(|| footprint_editor::panel(s, room));
     }
+    if s.ui.view == View::Symbol {
+        return s.engine.is_some().then(|| symbol_editor::panel(s, room));
+    }
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
@@ -1060,7 +1095,7 @@ fn right(s: &State, room: f32) -> El {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && s.ui.view != View::Footprint {
+    if matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol) {
         column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
@@ -1106,6 +1141,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 /// Shows the board with the footprints of the references selected.
@@ -1224,6 +1260,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
+    ("route-shove", |s| tools::route_scene(s, "shove", false)),
+    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1518,6 +1557,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">layer");
     }),
+    ("symbol-fields-table", crate::fields_table::scenes::open),
+    ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
+    ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
+    ("symbol-fields-table-edited", crate::fields_table::scenes::edited),
+    ("symbol-fields-table-field", crate::fields_table::scenes::field),
+    ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
+    ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
@@ -1555,6 +1602,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
     ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
     ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
+    ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
+    ("symbol-open", |s| symbol_editor::scene(s, "open")),
+    ("symbol-units", |s| symbol_editor::scene(s, "units")),
+    ("symbol-filter", |s| symbol_editor::scene(s, "filter")),
+    ("symbol-no-match", |s| symbol_editor::scene(s, "no-match")),
+    ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
+    ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
+    ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

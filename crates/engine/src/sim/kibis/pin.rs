@@ -196,51 +196,6 @@ impl KibisPin {
         }
     }
 
-    /// `KIBIS_PIN::KuKdDriver`: the subcircuit `DRIVER<index>` that one waveform pair drives.
-    fn ku_kd_driver(
-        &self,
-        model: &KibisModel,
-        pair: (&IbisWaveform, &IbisWaveform),
-        param: &KibisParameter,
-        index: i32,
-        wave: &KibisWaveform,
-        reporter: &mut Reporter,
-        wave_reporter: &mut Reporter,
-    ) -> Result<String, SimError> {
-        let supply = param.supply;
-        let mut simul = "*THIS IS NOT A VALID SPICE MODEL.\n".to_string();
-        simul += "*This part is intended to be executed by Kibis internally.\n";
-        simul += "*You should not be able to read this.\n\n";
-        simul += &format!(".SUBCKT DRIVER{index} POWER GND PIN \n");
-        simul += "Vdummy 2 PIN 0\n";
-        let (rising_wf, falling_wf) = pair;
-        if rising_wf.r_dut != 0.0 || rising_wf.l_dut != 0.0 || rising_wf.c_dut != 0.0 {
-            reporter.report("Kibis does not support DUT values yet. https://ibis.org/summits/nov16a/chen.pdf", Severity::Warning);
-        }
-        simul += "\n";
-        simul += &format!("CCPOMP 2 GND {}\n", double_to_string(model.c_comp.get(IbisCorner::Typ)));
-        let first_v = |waveform: &IbisWaveform| waveform.table.entries.first().map(|entry| entry.v.get(supply)).ok_or_else(out_of_range);
-        match wave.kind {
-            KibisWaveformKind::Rectangular { .. } | KibisWaveformKind::Prbs { .. } => {
-                wave.check_waveforms(rising_wf, falling_wf, wave_reporter);
-                let bits = simplify_bit_sequence(&wave.generate_bit_sequence());
-                simul += &model.generate_square_wave("DIE0", "GND", &bits, pair, param, reporter)?;
-            }
-            KibisWaveformKind::StuckHigh => {
-                let waveform = if wave.inverted { rising_wf } else { falling_wf };
-                simul += &format!("Vsig DIE0 GND {}\n", double_to_string(first_v(waveform)?));
-            }
-            KibisWaveformKind::StuckLow => {
-                let waveform = if wave.inverted { falling_wf } else { rising_wf };
-                simul += &format!("Vsig DIE0 GND {}\n", double_to_string(first_v(waveform)?));
-            }
-            KibisWaveformKind::HighZ => {}
-        }
-        simul += &add_die(model, param, 0);
-        simul += "\n.ENDS DRIVER\n\n";
-        Ok(simul)
-    }
-
     /// `KIBIS_PIN::getKuKdOneWaveform`: Ku and Kd from an ngspice run of one waveform pair.
     fn get_ku_kd_one_waveform(
         &self,
@@ -252,7 +207,7 @@ impl KibisPin {
         wave_reporter: &mut Reporter,
     ) -> Result<KuKd, SimError> {
         let Some(wave) = param.waveform else { return Ok(KuKd::default()) };
-        let mut simul = self.ku_kd_driver(model, pair, param, 0, &wave, reporter, wave_reporter)?;
+        let mut simul = ku_kd_driver(model, pair, param, 0, &wave, reporter, wave_reporter)?;
         simul += "\n x1 3 0 1 DRIVER0 \n";
         simul += &format!("VCC 3 0 {}\n", double_to_string(model.voltage_range.get(param.supply)));
         fixture(&mut simul, pair.0, ["1", "4", "5"], "");
@@ -291,8 +246,8 @@ impl KibisPin {
         wave_reporter: &mut Reporter,
     ) -> Result<KuKd, SimError> {
         let Some(wave) = param.waveform else { return Ok(KuKd::default()) };
-        let mut simul = self.ku_kd_driver(model, pair1, param, 0, &wave, reporter, wave_reporter)?;
-        simul += &self.ku_kd_driver(model, pair2, param, 1, &wave, reporter, wave_reporter)?;
+        let mut simul = ku_kd_driver(model, pair1, param, 0, &wave, reporter, wave_reporter)?;
+        simul += &ku_kd_driver(model, pair2, param, 1, &wave, reporter, wave_reporter)?;
         simul += "\n x1 3 0 1 DRIVER0 \n";
         simul += &format!("VCC 3 0 {}\n", double_to_string(model.voltage_range.get(param.supply)));
         fixture(&mut simul, pair1.0, ["1", "4", "5"], "0");
@@ -322,6 +277,50 @@ impl KibisPin {
         simul += &control_lines(cache_dir, "plot v(KU) v(KD)\n");
         get_ku_kd_from_file(&simul, cache_dir, reporter)
     }
+}
+
+/// `KIBIS_PIN::KuKdDriver`, which reads nothing of the pin: the subcircuit `DRIVER<index>` that one waveform pair drives.
+fn ku_kd_driver(
+    model: &KibisModel,
+    pair: (&IbisWaveform, &IbisWaveform),
+    param: &KibisParameter,
+    index: i32,
+    wave: &KibisWaveform,
+    reporter: &mut Reporter,
+    wave_reporter: &mut Reporter,
+) -> Result<String, SimError> {
+    let supply = param.supply;
+    let mut simul = "*THIS IS NOT A VALID SPICE MODEL.\n".to_string();
+    simul += "*This part is intended to be executed by Kibis internally.\n";
+    simul += "*You should not be able to read this.\n\n";
+    simul += &format!(".SUBCKT DRIVER{index} POWER GND PIN \n");
+    simul += "Vdummy 2 PIN 0\n";
+    let (rising_wf, falling_wf) = pair;
+    if rising_wf.r_dut != 0.0 || rising_wf.l_dut != 0.0 || rising_wf.c_dut != 0.0 {
+        reporter.report("Kibis does not support DUT values yet. https://ibis.org/summits/nov16a/chen.pdf", Severity::Warning);
+    }
+    simul += "\n";
+    simul += &format!("CCPOMP 2 GND {}\n", double_to_string(model.c_comp.get(IbisCorner::Typ)));
+    let first_v = |waveform: &IbisWaveform| waveform.table.entries.first().map(|entry| entry.v.get(supply)).ok_or_else(out_of_range);
+    match wave.kind {
+        KibisWaveformKind::Rectangular { .. } | KibisWaveformKind::Prbs { .. } => {
+            wave.check_waveforms(rising_wf, falling_wf, wave_reporter);
+            let bits = simplify_bit_sequence(&wave.generate_bit_sequence());
+            simul += &model.generate_square_wave("DIE0", "GND", &bits, pair, param, reporter)?;
+        }
+        KibisWaveformKind::StuckHigh => {
+            let waveform = if wave.inverted { rising_wf } else { falling_wf };
+            simul += &format!("Vsig DIE0 GND {}\n", double_to_string(first_v(waveform)?));
+        }
+        KibisWaveformKind::StuckLow => {
+            let waveform = if wave.inverted { falling_wf } else { rising_wf };
+            simul += &format!("Vsig DIE0 GND {}\n", double_to_string(first_v(waveform)?));
+        }
+        KibisWaveformKind::HighZ => {}
+    }
+    simul += &add_die(model, param, 0);
+    simul += "\n.ENDS DRIVER\n\n";
+    Ok(simul)
 }
 
 /// `KIBIS_PIN::addDie`: the clamps, pulldown and pullup of the extraction's die.

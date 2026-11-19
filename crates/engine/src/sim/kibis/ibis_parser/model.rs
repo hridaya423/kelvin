@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A value of a model that a keyword sets.
+type ModelValue = fn(&mut IbisModel) -> &mut TypMinMaxValue;
+
+/// A fixture or DUT value of a waveform that a subparameter sets.
+type WaveformValue = fn(&mut IbisWaveform) -> &mut f64;
+
 impl IbisParser<'_> {
     pub(super) fn parse_dvdt(&mut self, dest: &mut Dvdt, text: &str) -> bool {
         if text == "NA" {
@@ -63,16 +69,16 @@ impl IbisParser<'_> {
         self.continue_ = IbisParserContinue::Ramp;
         let mut ramp = *self.ramp_mut();
         let mut status = true;
-        if !self.read_numeric_subparam("R_load", &mut ramp.r_load) {
-            if let Some(word) = self.read_word() {
-                if word == "dV/dt_r" {
-                    status &= self.read_ramp_dvdt(&mut ramp.rising);
-                } else if word == "dV/dt_f" {
-                    status &= self.read_ramp_dvdt(&mut ramp.falling);
-                } else {
-                    self.report("Invalid ramp data", Severity::Error);
-                    status = false;
-                }
+        if !self.read_numeric_subparam("R_load", &mut ramp.r_load)
+            && let Some(word) = self.read_word()
+        {
+            if word == "dV/dt_r" {
+                status &= self.read_ramp_dvdt(&mut ramp.rising);
+            } else if word == "dV/dt_f" {
+                status &= self.read_ramp_dvdt(&mut ramp.falling);
+            } else {
+                self.report("Invalid ramp data", Severity::Error);
+                status = false;
             }
         }
         *self.ramp_mut() = ramp;
@@ -109,8 +115,8 @@ impl IbisParser<'_> {
     pub(super) fn parse_model(&mut self, keyword: &str) -> bool {
         let model = self.current_model.expect("a model");
         let owner = Owner::Model(model);
-        let value_of = |name: &str| -> Option<fn(&mut IbisModel) -> &mut TypMinMaxValue> {
-            let fields: [(&str, fn(&mut IbisModel) -> &mut TypMinMaxValue); 10] = [
+        let value_of = |name: &str| -> Option<ModelValue> {
+            let fields: [(&str, ModelValue); 10] = [
                 ("Voltage_Range", |m| &mut m.voltage_range),
                 ("Temperature_Range", |m| &mut m.temperature_range),
                 ("Pullup_Reference", |m| &mut m.pullup_reference),
@@ -171,7 +177,7 @@ impl IbisParser<'_> {
         self.change_context(keyword)
     }
 
-    pub(super) fn read_model_value(&mut self, model: usize, get: fn(&mut IbisModel) -> &mut TypMinMaxValue) -> bool {
+    pub(super) fn read_model_value(&mut self, model: usize, get: ModelValue) -> bool {
         let mut value = *get(&mut self.ibis_file.models[model]);
         let status = self.read_typ_min_max_value(&mut value);
         *get(&mut self.ibis_file.models[model]) = value;
@@ -502,7 +508,7 @@ impl IbisParser<'_> {
         if !self.is_line_empty_from_cursor() {
             let (owner, kind, index) = wf.clone();
             let mut waveform = std::mem::take(&mut self.waveforms_mut(&owner, kind)[index]);
-            let subparams: [(&str, fn(&mut IbisWaveform) -> &mut f64); 9] = [
+            let subparams: [(&str, WaveformValue); 9] = [
                 ("R_fixture", |w| &mut w.r_fixture),
                 ("L_fixture", |w| &mut w.l_fixture),
                 ("C_fixture", |w| &mut w.c_fixture),

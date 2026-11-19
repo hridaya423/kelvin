@@ -144,11 +144,6 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 
 ## For the orchestrator
 
-- Need for lane shell (routed at 06:18): a palette form that runs queries, so that File > Export > IDFv3 and Hyperlynx
-  can take their settings. Until then the exports use the first values of KiCad's dialogs.
-- Decision to check: the IDF plugin's palette counter (a static of the plugin in KiCad) lives in the `PluginManager` of
-  each model cache, so a Kelvin run gives the colours of a kicad-cli run; in KiCad's GUI the counter runs on across
-  boards for the life of the process.
-- Note: the 2 warnings of `kelvin-engine` (`DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item`
-  never used, `crates/engine/src/import/altium/pcb_board.rs` lines 32 and 540) came in with dev-next; this lane does not
-  touch that file.
+Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note
+of the 12-programs row "3D model cache and loaders"); the palette form for queries is on lane shell's list; the two
+Altium warnings are known. No open item.

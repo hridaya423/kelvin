@@ -17,6 +17,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
+use crate::import::common::board::set_layer_name;
 use crate::import::easyeda::common::set_poly_shape;
 use crate::import::easyeda::pcb_parser::connect_drawing_shapes;
 use crate::import::easyeda::IoError;
@@ -54,15 +55,6 @@ pub fn get_net(board: &mut Board, net_name: &str) -> i32 {
     }
     board.nets.push(net_name.to_string());
     board.nets.len() as i32 - 1
-}
-
-/// `BOARD::SetLayerName`.
-fn set_layer_name(board: &mut Board, layer: PcbLayerId, name: &str) {
-    if name.is_empty() {
-        board.layers[layer.0 as usize].user_name.clear();
-    } else if !name.contains('"') && board.is_layer_enabled(layer) {
-        board.layers[layer.0 as usize].user_name = name.to_string();
-    }
 }
 
 fn new_zone() -> Zone {

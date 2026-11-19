@@ -191,6 +191,8 @@ pub struct Design {
     pub schematic: Option<Schematic>,
     pub board: Option<(PathBuf, Board)>,
     sheet_links: BTreeMap<SheetLink, usize>,
+    /// The net classes and their assignments from the project file, when the design has a project.
+    pub net_settings: Option<crate::project::project_file::NetSettings>,
     connectivity: Option<ConnectivityData>,
     /// The library footprints that were opened for editing. An entry stays when its footprint goes, so that undo
     /// finds it again.
@@ -207,6 +209,8 @@ pub struct Design {
     pub drawing: DrawingSettings,
     /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
+    /// The text of the board's custom rules file; None while the file does not exist.
+    pub drc_rules: Option<String>,
     /// The project's bus aliases, which the connection graph reads with the screens' own.
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     /// The schematic's drawing sheet, whose margins bound the manual field placement.
@@ -245,10 +249,17 @@ impl Design {
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
             text_vars: BTreeMap::new(),
+            net_settings: None,
+            drc_rules: None,
             bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
         }
+    }
+
+    /// `PCB_EDIT_FRAME::GetDesignRulesPath`: the board file name with the rules extension, in the board's folder.
+    pub fn drc_rules_file(&self) -> Option<PathBuf> {
+        self.board.as_ref().map(|(path, _)| path.with_extension("kicad_dru"))
     }
 
     /// The symbol library of a nickname, read on first use and again when its file changed.
@@ -521,7 +532,7 @@ impl Design {
     }
 
     /// The item that holds `id` inside it: the symbol or sheet of a pin, the footprint of a pad, field, or graphic.
-    fn container(&self, id: Kiid) -> Option<Kiid> {
+    pub(super) fn container(&self, id: Kiid) -> Option<Kiid> {
         let holder = |ids: Vec<Kiid>| ids[1..].contains(&id).then_some(ids[0]);
         self.documents().into_iter().find_map(|doc| match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
@@ -752,6 +763,14 @@ impl Design {
                 self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).collect()
             }
             DocId::SymbolLib(_) => self.lib(doc).symbols.iter().flat_map(|symbol| symbol.items.iter().map(LibItem::uuid)).collect(),
+        }
+    }
+
+    /// The effective net class name of each net of the board, indexed by net code; empty without a project.
+    pub fn net_class_names(&self) -> Vec<String> {
+        match (&self.net_settings, &self.board) {
+            (Some(settings), Some((_, board))) => crate::properties::net_class_names(&board.nets, settings),
+            _ => Vec::new(),
         }
     }
 

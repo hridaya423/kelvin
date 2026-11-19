@@ -263,6 +263,21 @@ pub struct LayerPreset {
     pub render_layers: Vec<String>,
 }
 
+/// The entries of one group of a `wxFileConfig` file: the `key=value` lines under `[group]`, with the key trimmed
+/// and the leading blanks of the value skipped.
+fn legacy_group(text: &str, group: &str) -> BTreeMap<String, String> {
+    let mut in_group = false;
+    let mut entries = BTreeMap::new();
+    for line in text.lines().map(str::trim_start) {
+        if let Some(name) = line.strip_prefix('[') {
+            in_group = name.split(']').next() == Some(group);
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_group) {
+            entries.insert(key.trim().to_string(), value.trim_start().to_string());
+        }
+    }
+    entries
+}
+
 impl ProjectFile {
     pub fn parse(text: &str) -> Result<ProjectFile, ProjectFileError> {
         let document = json::parse(text).map_err(ProjectFileError::Json)?;
@@ -270,6 +285,22 @@ impl ProjectFile {
             return Err(ProjectFileError::NotAnObject);
         }
         Ok(ProjectFile { document })
+    }
+
+    /// `MigrateFromLegacy` of a legacy `.pro` file, for its `[text_variables]` group only: the entries `1`, `2`, ...
+    /// up to the first missing one, each kept when it splits at `:` into a name and a value.
+    pub fn migrate_from_legacy(text: &str) -> ProjectFile {
+        let entries = legacy_group(text, "text_variables");
+        let mut variables = BTreeMap::new();
+        for index in 1.. {
+            let Some(entry) = entries.get(&index.to_string()) else { break };
+            if let [name, value] = entry.split(':').collect::<Vec<_>>()[..] {
+                variables.insert(name.to_string(), value.to_string());
+            }
+        }
+        let mut file = ProjectFile { document: json!({}) };
+        file.set_text_variables(&variables);
+        file
     }
 
     pub fn write(&self) -> String {

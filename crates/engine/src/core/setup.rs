@@ -291,7 +291,11 @@ pub const SETUP_QUERY: QueryDef = QueryDef {
 
 fn setup_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let project = engine.project.as_ref().map(|project| &project.file).ok_or_else(no_project)?;
-    let board = engine.design().board.as_ref().map(|(path, board)| (path.as_path(), board));
+    let design = engine.design();
+    if args.text("page") == "custom_rules" && design.board.is_some() {
+        return Ok(rules::custom_rules_page(design.drc_rules.as_deref()));
+    }
+    let board = design.board.as_ref().map(|(path, board)| (path.as_path(), board));
     read_page(args.text("page"), project, board).ok_or_else(|| CommandError::argument("page", "no such page".to_string()))
 }
 

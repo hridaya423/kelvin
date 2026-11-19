@@ -2,10 +2,8 @@
 // of eeschema/sim/sim_lib_mgr.cpp.
 
 use crate::sch::common::unescape_string;
-use crate::sch::field::FieldId;
-use crate::sch::netlist::spice::model_pin_numbers;
-use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
-use crate::sim::model::SimField;
+use crate::sch::netlist::spice::symbol_model_input;
+use crate::sim::lib_mgr::{SimLibMgr, sim_environment};
 use crate::sim::{Reporter, Severity};
 
 use super::Erc;
@@ -34,23 +32,7 @@ impl Erc<'_, '_> {
                 if reference.starts_with('#') || symbol.excluded_from_sim {
                     continue;
                 }
-                let fields = symbol
-                    .ordered_fields()
-                    .into_iter()
-                    .filter_map(|field| {
-                        let name = field.display_name();
-                        if field.id == FieldId::Reference {
-                            Some(SimField::new(&name, &reference))
-                        } else if field.id == FieldId::Value || name.starts_with("Sim.") {
-                            Some(SimField::new(&name, &design.symbol_field_text(screen, symbol, field, sheet)))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                let (unit_pin_numbers, lib_pin_numbers) =
-                    design.lib_symbol(screen, symbol).map_or((Vec::new(), Vec::new()), |lib| model_pin_numbers(design, symbol, lib, current));
-                let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
+                let input = symbol_model_input(design, screen, symbol, sheet, current);
                 let resolve = |text: &str, depth: i32| design.symbol_text(screen, symbol, &unescape_string(text), current, depth);
                 let mut reporter = Reporter::default();
                 if let Err(error) = lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut reporter) {

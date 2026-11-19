@@ -1,6 +1,6 @@
 // Port of the wxWidgets 3.2 behaviour that KiCad 10.0.8 importers reach through wxLogMessage and wxLogError: in
 // kicad-cli, wxLogStderr writes each message to stderr behind the local time ("%X", which is HH:MM:SS), and an error
-// gets the prefix "Error: ".
+// gets the prefix "Error: ". wxMessageOutputStderr adds a line feed only to a message that does not end with one.
 
 use crate::pcb::export::Severity;
 
@@ -13,17 +13,17 @@ pub struct WxLog {
 impl WxLog {
     /// `wxLogMessage`.
     pub fn message(&mut self, text: &str) {
-        self.lines.push(format!("{}: {text}\n", timestamp()));
+        self.push("", text);
     }
 
     /// `wxLogWarning`.
     pub fn warning(&mut self, text: &str) {
-        self.lines.push(format!("{}: Warning: {text}\n", timestamp()));
+        self.push("Warning: ", text);
     }
 
     /// `wxLogError`.
     pub fn error(&mut self, text: &str) {
-        self.lines.push(format!("{}: Error: {text}\n", timestamp()));
+        self.push("Error: ", text);
     }
 
     /// `WXLOG_REPORTER::Report`, the default reporter of a `PCB_IO` plugin. `wxLogInfo` prints as `wxLogMessage` does.
@@ -33,6 +33,11 @@ impl WxLog {
             Severity::Warning => self.warning(text),
             Severity::Info | Severity::Action => self.message(text),
         }
+    }
+
+    fn push(&mut self, prefix: &str, text: &str) {
+        let line_feed = if text.ends_with('\n') { "" } else { "\n" };
+        self.lines.push(format!("{}: {prefix}{text}{line_feed}", timestamp()));
     }
 }
 

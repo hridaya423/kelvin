@@ -222,7 +222,7 @@ impl PlotTab {
     }
 }
 
-/// A `TRACE` with the values the plot shows.
+/// A `TRACE` with the values the plot shows. A multi-run trace holds one sweep per run, with a label for each.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotTrace {
     pub name: String,
@@ -231,6 +231,7 @@ pub struct PlotTrace {
     pub y: Vec<f64>,
     pub sweep_count: usize,
     pub sweep_size: usize,
+    pub multi_run_labels: Vec<String>,
 }
 
 impl PlotTrace {
@@ -262,14 +263,29 @@ fn upper_bound(values: &[f64], value: f64) -> usize {
 }
 
 impl PlotTrace {
-    /// `CURSOR::doSetCoordX` for a single run: the value at `x`, interpolated between the points around it; NaN off
-    /// the data. A trace with fewer than two points leaves the cursor's y at 0.
+    /// `TRACE::IsMultiRun`.
+    pub fn is_multi_run(&self) -> bool {
+        !self.multi_run_labels.is_empty()
+    }
+
+    /// `CURSOR::doSetCoordX` of a new cursor, whose sweep index is 0: the value at `x`, interpolated between the
+    /// points around it, on the first run of a multi-run trace; NaN off the data. A trace with fewer than two points
+    /// leaves the cursor's y at 0.
     pub fn cursor_y(&self, x: f64) -> f64 {
         if self.x.len() <= 1 {
             return 0.0;
         }
-        let max_idx = upper_bound(&self.x, x);
-        if max_idx == 0 || max_idx >= self.x.len() {
+        let mut end_idx = self.x.len();
+        if self.is_multi_run()
+            && self.sweep_count > 1
+            && self.sweep_size != usize::MAX
+            && self.sweep_size > 0
+            && self.sweep_count * self.sweep_size <= self.x.len()
+        {
+            end_idx = self.sweep_size;
+        }
+        let max_idx = upper_bound(&self.x[..end_idx], x);
+        if max_idx == 0 || max_idx >= end_idx {
             return f64::NAN;
         }
         let (left_x, right_x) = (self.x[max_idx - 1], self.x[max_idx]);
@@ -335,7 +351,7 @@ pub fn set_trace_data(sim_type: SimType, data: Trace) -> PlotTrace {
             y.iter_mut().for_each(|pt| *pt = magnitude_to_db(*pt));
         }
     }
-    PlotTrace { name: vector, trace_type, x, y, sweep_count, sweep_size }
+    PlotTrace { name: vector, trace_type, x, y, sweep_count, sweep_size, multi_run_labels: Vec::new() }
 }
 
 /// `SIMULATOR_CONTROL::ExportPlotAsCSV`: the traces of a tab, by trace id, as `;`-separated rows of `%g` values.

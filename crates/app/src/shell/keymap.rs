@@ -80,6 +80,7 @@ pub enum Action {
     MoveExact,
     CreateArray,
     OutsetItems,
+    DrcRuleEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -211,6 +212,7 @@ const ROWS: &[Row] = &[
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
+    Row(Action::DrcRuleEditor, "pcbnew.DRETool.drcRuleEditor", "", "Inspect", Scope::Board, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

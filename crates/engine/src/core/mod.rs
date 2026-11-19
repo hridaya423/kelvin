@@ -4,6 +4,8 @@ pub mod commit;
 mod design_block;
 pub mod design;
 pub mod footprint_edit;
+mod drc_rules;
+mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
@@ -57,6 +59,7 @@ pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
 pub mod sch_draw;
+pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
@@ -74,6 +77,7 @@ pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
+mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
@@ -87,6 +91,8 @@ mod pcb_shape_edit_tests;
 #[cfg(test)]
 mod pcb_delete_tests;
 #[cfg(test)]
+mod pcb_generators_tests;
+#[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
@@ -98,7 +104,9 @@ mod pcb_tests;
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
+#[cfg(test)]
 mod sch_text_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod variant_tests;
@@ -304,6 +312,7 @@ pub struct Engine {
     /// The schematic variant descriptions changed since the last save; they live in the project file.
     project_modified: bool,
     load_errors: Vec<String>,
+    drc_rules_modified: bool,
 }
 
 impl Engine {
@@ -360,6 +369,8 @@ impl Engine {
         };
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
         let mut design = Design::new(dir, schematic, board, library_manager);
+        design.net_settings = project.as_ref().map(|project| project.file.net_settings());
+        design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = &project {
             read_project_settings(&mut design, &project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
@@ -376,6 +387,7 @@ impl Engine {
             modified: BTreeSet::new(),
             project_modified: false,
             load_errors,
+            drc_rules_modified: false,
         })
     }
 
@@ -420,21 +432,11 @@ impl Engine {
     /// ends first, as an edit tool that activates ends KiCad's routing tool: its fixed part is committed.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
         self.end_route();
-        let (mut pickers, rules, output, files) = self.run(&tx.calls)?;
+        let (pickers, output, files) = self.run(&tx.calls)?;
         let refuse = |error: String| {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
         };
-        if let Some((path, text)) = rules {
-            let other = std::fs::read_to_string(&path).ok();
-            if other.as_deref() != Some(text.as_str()) {
-                if let Err(error) = std::fs::write(&path, &text) {
-                    self.put_back(pickers);
-                    return Err(refuse(format!("Cannot save design rules to '{}': {error}", path.display())));
-                }
-                pickers.push(Picker::Rules { path, other });
-            }
-        }
         if let Err(error) = crate::design_block::apply(&files) {
             self.put_back(pickers);
             return Err(refuse(error.0));
@@ -513,6 +515,16 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
+            let written_rules = match &self.design.drc_rules {
+                Some(text) => write_replacing(&path, text),
+                None if path.exists() => std::fs::remove_file(&path),
+                None => Ok(()),
+            };
+            written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
+            self.drc_rules_modified = false;
+            written.push(path);
+        }
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -529,6 +541,11 @@ impl Engine {
     /// Whether a change touched the project file since the last save.
     pub fn project_modified(&self) -> bool {
         self.project_modified
+    }
+
+    /// Whether a change touched the board's custom rules file since the last save.
+    pub fn drc_rules_modified(&self) -> bool {
+        self.drc_rules_modified
     }
 
     /// Runs one step of the routing session. The session holds the routing tool over the board; a step that ends a
@@ -590,9 +607,9 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    /// Runs the calls in one commit: its pickers, the custom rules file with the text that the commit set, the data
-    /// that the commands returned, and the library file changes that it staged. Only `apply` writes the files.
-    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Option<(PathBuf, String)>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
+    /// Runs the calls in one commit: its pickers, the data that the commands returned, and the library file changes
+    /// that it staged. Only `apply` writes the files.
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
@@ -609,13 +626,12 @@ impl Engine {
             let index = calls.len().saturating_sub(1);
             return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
-        let rules_path = commit.rules_path().ok();
-        let Finished { mut pickers, edited, rules, outputs, files } = commit.finish();
+        let Finished { mut pickers, edited, outputs, files } = commit.finish();
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
         }
-        Ok((pickers, rules_path.zip(rules), outputs, files))
+        Ok((pickers, outputs, files))
     }
 
     /// Puts the design and the project file back as the pickers say. The design reads the project values again when the
@@ -643,6 +659,7 @@ impl Engine {
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
         self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
     }
 

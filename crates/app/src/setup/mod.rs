@@ -17,6 +17,7 @@ mod mask_paste;
 mod net_classes;
 mod pin_map;
 mod profiles;
+pub mod rule_editor;
 mod rules;
 mod sch_annotation;
 mod sch_formatting;

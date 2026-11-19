@@ -159,7 +159,7 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
         let mut tabs = Vec::new();
         for index in 0..workbook.tabs.len() {
             let tab_run = match &ngspice {
-                Some(ngspice) => Some(workbook.run_tab(netlist, ngspice, index, &[], &[], timeout).map_err(|error| error.0)?),
+                Some(ngspice) => Some(workbook.run_tab(netlist, ngspice, index, &[], &[], &[], timeout).map_err(|error| error.0)?),
                 None => None,
             };
             tabs.push(tab_json(&workbook, index, tab_run.as_ref()));

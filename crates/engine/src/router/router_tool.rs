@@ -115,7 +115,7 @@ impl RouterTool {
         Ok(RouterTool { base, state })
     }
 
-    fn with<R>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>, &mut ToolState) -> R) -> R {
+    fn with<R: Send>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>, &mut ToolState) -> R) -> R {
         let state = &mut self.state;
         self.base.with(|iface, router| f(iface, router, state))
     }

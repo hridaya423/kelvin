@@ -16,7 +16,12 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
     let mut run = DrcRun { engine, board, caches, state, options, violations: Vec::new() };
     for provider in PROVIDERS {
         let Some(func) = provider.run else { continue };
-        if !func(&mut run) {
+        let started = std::time::Instant::now();
+        let keep_going = func(&mut run);
+        if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
+            eprintln!("provider {}: {:.2} s, {} violations", provider.name, started.elapsed().as_secs_f64(), run.violations.len());
+        }
+        if !keep_going {
             break;
         }
     }

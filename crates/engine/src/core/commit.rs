@@ -29,9 +29,8 @@ pub(super) enum Picker {
     Screen { index: usize, file: PathBuf },
     Project { other: ProjectFile },
     BoardSettings { other: BoardSettings },
-    /// The custom rules file and its other text: None while the file does not exist. KiCad writes the file when Board
-    /// Setup closes, so the commit and its undo write it at once.
-    Rules { path: PathBuf, other: Option<String> },
+    /// The other text of the board's custom rules file. The file is not the board file, so `doc` does not count it.
+    DrcRules { other: Option<String> },
     /// The other library target of a library footprint document.
     Target { index: usize, other: LibraryTarget },
     /// The other master pad of the footprint editor, from a command on the library footprint `index`.
@@ -52,12 +51,16 @@ impl Picker {
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
-            Picker::Project { .. } | Picker::Rules { .. } | Picker::SchVariants { .. } => None,
+            Picker::Project { .. } | Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
         }
     }
 
     pub(super) fn changes_project(&self) -> bool {
         matches!(self, Picker::Project { .. } | Picker::SchVariants { .. })
+    }
+
+    pub(super) fn is_drc_rules(&self) -> bool {
+        matches!(self, Picker::DrcRules { .. })
     }
 
     pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
@@ -69,12 +72,12 @@ impl Picker {
             | Picker::Screen { .. }
             | Picker::Project { .. }
             | Picker::BoardSettings { .. }
-            | Picker::Rules { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
-            | Picker::Library { .. } => None,
+            | Picker::Library { .. }
+            | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -87,12 +90,12 @@ impl Picker {
             | Picker::Screen { .. }
             | Picker::Project { .. }
             | Picker::BoardSettings { .. }
-            | Picker::Rules { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
-            | Picker::Library { .. } => None,
+            | Picker::Library { .. }
+            | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -116,14 +119,7 @@ impl Picker {
                 Picker::Project { other: std::mem::replace(file, other) }
             }
             Picker::BoardSettings { other } => Picker::BoardSettings { other: design.swap_board_settings(other) },
-            Picker::Rules { path, other } => {
-                let current = std::fs::read_to_string(&path).ok();
-                let written = match &other {
-                    Some(text) => std::fs::write(&path, text),
-                    None => std::fs::remove_file(&path),
-                };
-                Picker::Rules { path, other: if written.is_ok() { current } else { other } }
-            }
+            Picker::DrcRules { other } => Picker::DrcRules { other: std::mem::replace(&mut design.drc_rules, other) },
             Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
             Picker::PadMaster { index, other } => {
                 Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
@@ -142,8 +138,6 @@ pub struct Commit<'a> {
     project: Option<&'a Project>,
     /// The project file as this commit's commands changed it. The engine puts it in place when the batch succeeds.
     edited: Option<ProjectFile>,
-    /// The custom rules text that this commit's commands set. The engine writes it when the batch succeeds.
-    rules: Option<String>,
     pickers: Vec<Picker>,
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
@@ -153,27 +147,13 @@ pub struct Commit<'a> {
 pub(super) struct Finished {
     pub pickers: Vec<Picker>,
     pub edited: Option<ProjectFile>,
-    pub rules: Option<String>,
     pub outputs: Vec<serde_json::Value>,
     pub files: Vec<FileOp>,
 }
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, rules: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
-    }
-
-    /// The custom rules file of the board: `PCB_EDIT_FRAME::GetDesignRulesPath`.
-    pub fn rules_path(&self) -> Result<PathBuf, CommandError> {
-        let (path, _) = self.design.board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
-        Ok(path.with_extension("kicad_dru"))
-    }
-
-    /// Sets the text of the custom rules file. The file is written when the transaction succeeds.
-    pub fn set_custom_rules(&mut self, text: String) -> Result<(), CommandError> {
-        self.rules_path()?;
-        self.rules = Some(text);
-        Ok(())
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
     }
 
     /// The `.kicad_pro` of the design with this commit's changes. A schematic or a board opened without one has none.
@@ -367,12 +347,34 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Replaces an entry of the screen's cache with a changed library symbol.
+    pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
+        if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: Some(old) });
+        }
+    }
+
     /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
     pub fn set_nets(&mut self, nets: Vec<String>) {
         if nets.as_slice() != self.design.nets() {
             let other = self.design.swap_nets(nets);
             self.pickers.push(Picker::Nets { other });
         }
+    }
+
+    /// Replaces the text of the board's custom rules file. The first change of a commit keeps the text before it.
+    pub fn set_drc_rules(&mut self, text: Option<String>) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board, so it has no design rules file".to_string()));
+        }
+        if text == self.design.drc_rules {
+            return Ok(());
+        }
+        let other = std::mem::replace(&mut self.design.drc_rules, text);
+        if !self.pickers.iter().any(Picker::is_drc_rules) {
+            self.pickers.push(Picker::DrcRules { other });
+        }
+        Ok(())
     }
 
     /// Replaces the schematic's variant list, descriptions, and current variant.
@@ -435,12 +437,12 @@ impl<'a> Commit<'a> {
                 | Picker::Screen { .. }
                 | Picker::Project { .. }
                 | Picker::BoardSettings { .. }
-                | Picker::Rules { .. }
-                | Picker::SchVariants { .. }
+                    | Picker::SchVariants { .. }
                 | Picker::BoardVariants { .. }
                 | Picker::Target { .. }
                 | Picker::PadMaster { .. }
-                | Picker::Library { .. } => None,
+                | Picker::Library { .. }
+                | Picker::DrcRules { .. } => None,
             })
             .collect()
     }
@@ -511,11 +513,11 @@ impl<'a> Commit<'a> {
         self.files.extend(ops);
     }
 
-    /// The pickers of the commit, the project file that its commands made, the rules text that they set, the data
-    /// that they returned, and the library files that they staged.
+    /// The pickers of the commit, the project file that its commands made, the data that they returned, and the
+    /// library files that they staged.
     pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        Finished { pickers: self.pickers, edited: self.edited, rules: self.rules, outputs: self.outputs, files: self.files }
+        Finished { pickers: self.pickers, edited: self.edited, outputs: self.outputs, files: self.files }
     }
 
     pub(super) fn revert(self) {
@@ -613,11 +615,9 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
         diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
     }
-    for picker in pickers {
-        if let Picker::Rules { path, .. } = picker {
-            let document = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "settings" });
-        }
+    if let (true, Some(file)) = (pickers.iter().any(Picker::is_drc_rules), design.drc_rules_file()) {
+        let document = file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "drc_rules" });
     }
     super::footprint_edit::child_changes(design, pickers, &mut diff);
     library_diff(design, pickers, &mut diff);

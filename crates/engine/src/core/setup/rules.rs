@@ -26,15 +26,20 @@ fn convert_smart_quotes_and_dashes(text: &str) -> String {
         .collect()
 }
 
-/// The editor text of the rules file: each line of `wxTextFile` with its quotes and dashes converted and a `\n` after
-/// it, or `(version 1)` for a board without the file.
+/// The editor text of the rules file at `path`, which another project's import reads.
 pub fn read_custom_rules(path: Option<&Path>) -> Value {
-    let Some(text) = path.and_then(|path| std::fs::read(path).ok()) else {
+    let text = path.and_then(|path| std::fs::read(path).ok());
+    custom_rules_page(text.as_deref().map(String::from_utf8_lossy).as_deref())
+}
+
+/// The editor text of rules: each line of `wxTextFile` with its quotes and dashes converted and a `\n` after it, or
+/// `(version 1)` for a board without the file.
+pub fn custom_rules_page(text: Option<&str>) -> Value {
+    let Some(text) = text else {
         return json!({ "text": "(version 1)\n", "exists": false });
     };
-    let text = String::from_utf8_lossy(&text);
     let mut out = String::new();
-    let mut rest = text.as_ref();
+    let mut rest = text;
     while !rest.is_empty() {
         let end = rest.find(['\r', '\n']).unwrap_or(rest.len());
         out += &convert_smart_quotes_and_dashes(&rest[..end]);
@@ -49,16 +54,16 @@ pub const CUSTOM_RULES: CommandDef = CommandDef {
     name: "custom_rules.set",
     title: "Set custom rules",
     description: "Replaces the text of the board's custom design rules file (.kicad_dru), as the Custom Rules page of \
-                  Board Setup does. The file is written when the transaction succeeds, as KiCad writes it when the \
-                  dialog closes; undo writes the text before it back. The setup query with page custom_rules returns \
-                  the text, and the query custom_rules.check reports its errors.",
+                  Board Setup does. The text is the one that drc_rules.set changes: the save writes the file. The \
+                  setup query with page custom_rules returns the text, and the query custom_rules.check reports its \
+                  errors.",
     args: &[ArgDef::new("text", ArgKind::Text, "The rules text.").required()],
     kicad_actions: &[],
     run: custom_rules_set,
 };
 
 fn custom_rules_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    commit.set_custom_rules(args.text("text").to_string())
+    commit.set_drc_rules(Some(args.text("text").to_string()))
 }
 
 pub const CHECK_RULES: QueryDef = QueryDef {

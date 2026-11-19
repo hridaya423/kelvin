@@ -25,7 +25,7 @@ use super::super::commit::Commit;
 use super::super::design::{Design, DocId, Item};
 use super::super::{CommandError, sch_annotate, sch_item};
 use super::{
-    BLOCK, DESCRIPTION, FIELDS, KEYWORDS, LIBRARY, NAME, OVERWRITE, Placement, apply_properties, libraries_of, parse_block_id, refused,
+    BLOCK, DESCRIPTION, FIELDS, KEYWORDS, LIBRARY, NAME, OVERWRITE, Placement, apply_details, apply_properties, libraries_of, parse_block_id, refused,
     stage_block_update, stage_new_block,
 };
 
@@ -197,9 +197,7 @@ fn update_from_sheet(commit: &mut Commit, id: &LibId, target: &SheetTarget, args
         block.set_field(&field, &value);
     }
     if let Some(args) = args {
-        let name = block.lib_id.item_name.clone();
-        apply_properties(&mut block, args)?;
-        block.lib_id.item_name = name;
+        apply_details(&mut block, args)?;
     }
     let text = sheet_text(commit.design(), target.screen);
     stage_block_update(commit, &block, Some(text), None)
@@ -380,7 +378,10 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, doc: DocId,
         }
     }
     let (selection, extra): (Vec<Kiid>, Vec<Kiid>) = match &group {
-        Some(group) => (group.members.clone(), ids.iter().copied().filter(|member| *member != group.uuid).collect()),
+        Some(group) => {
+            let extra: Vec<Kiid> = ids.iter().copied().filter(|member| *member != group.uuid).collect();
+            (extra.iter().chain(&group.members).copied().collect(), extra)
+        }
         None => (ids.to_vec(), Vec::new()),
     };
     let block = existing_block(commit, id)?;

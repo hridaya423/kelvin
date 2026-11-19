@@ -20,10 +20,11 @@ use crate::sim::SimError;
 use crate::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
 use super::circuit_model::sch_text_sim_command;
-use super::frame::{Simulation, simulate, trace_data, vector_name_from_signal_name};
+use super::frame::{Simulation, vector_name_from_signal_name};
 use super::measure::{RunExtras, measurement_text, parse_measurement};
+use super::multi_run::{MultiRunTuner, simulate_multi_run};
 use super::ngspice::Ngspice;
-use super::plot_tab::{PlotTab, PlotTrace, SimTab, axes, set_trace_data, trace_id};
+use super::plot_tab::{PlotTab, PlotTrace, SimTab, axes, trace_id};
 use super::{SimType, trace, type_to_name};
 
 const WORKBOOK_VERSION: i64 = 7;
@@ -540,13 +541,16 @@ impl Workbook {
     /// `SIMULATOR_FRAME::StartSimulation` on one tab, then the final `SIMULATOR_FRAME_UI::OnSimRefresh`. The first
     /// tab takes the schematic's command when it kept none from before; when the kept one differs, KiCad asks
     /// whether to replace it, and this keeps it. After the run, a trace whose signal the circuit no longer has is
-    /// deleted, a trace without data keeps none, and each measurement takes the unit of its result.
+    /// deleted, a trace without data keeps none, and each measurement takes the unit of its result. Multi-run tuners
+    /// run the tab once per step; the traces hold every step and the rest shows the last step.
+    #[allow(clippy::too_many_arguments)]
     pub fn run_tab(
         &mut self,
         netlist: &Netlist,
         ngspice: &Ngspice,
         tab_index: usize,
         tuners: &[(String, f64)],
+        multi_run: &[MultiRunTuner],
         fourier: &[(String, String)],
         timeout: Option<Duration>,
     ) -> Result<TabRun, SimError> {
@@ -558,7 +562,8 @@ impl Workbook {
         }
         let measurements = tab.plot.iter().flat_map(|plot| plot.measurements.iter().map(|(text, _)| text.clone())).collect();
         let extras = RunExtras { user_defined_signals: self.user_defined_signals.clone(), measurements, tuners: tuners.to_vec(), fourier: fourier.to_vec() };
-        let simulation = simulate(netlist, ngspice, &tab.sim_command, tab.sim_options, &extras, timeout)?;
+        let multi = simulate_multi_run(netlist, ngspice, &tab.sim_command, tab.sim_options, &extras, multi_run, timeout)?;
+        let simulation = multi.last();
         let sim_type = tab.sim_type();
         let mut traces = BTreeMap::new();
         let mut measurement_texts = Vec::new();
@@ -593,8 +598,8 @@ impl Workbook {
             }
             plot.traces.retain(|id, _| wanted.contains_key(id));
             for (id, (vector, trace_type)) in wanted {
-                if let Ok(data) = trace_data(&simulation, &vector, trace_type) {
-                    traces.insert(id, set_trace_data(sim_type, data));
+                if let Ok(data) = multi.trace(&vector, trace_type) {
+                    traces.insert(id, data);
                 }
             }
             for (row, (text, format)) in plot.measurements.iter_mut().enumerate() {
@@ -611,6 +616,7 @@ impl Workbook {
             }
         }
         let cursors = self.update_plot_cursors(tab_index, &traces);
+        let simulation = multi.runs.into_iter().next_back().expect("a multi-run holds a run");
         Ok(TabRun { simulation, traces, measurements: measurement_texts, cursors })
     }
 }

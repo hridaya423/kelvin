@@ -189,7 +189,7 @@ Ported in `pcb/drc/tests.rs` (and `pcb/expr` for libeval): `DRCFalsePositiveRegr
 
 GUI tests, not ported: `test_drc_rule_editor` (105 cases), `test_drc_bitmap_overlay_panel` (22).
 
-Need part 2 (drc-clearance) or zone fill:
+Need part 2 (drc-clearance) or zone fill: the checks lane ported most of these on 2026-11-18; `docs/progress/drc-clearance.md`, section "KiCad tests ported", lists them and the ones that remain.
 - `DRCFalseNegativeRegressions`, `DRCZoneFalsePositiveRegressions` (zone fill), `DRCTeardropOverCopperField` (shorting items), `DRCHoleToHoleReportsRuleValue`.
 - `DRCIssue24211BothCustomRulesFire` (clearance), `test_drc_issue24264` (courtyard overlap), `test_drc_issue23469` (edge and hole clearance).
 - creepage (16 files), `test_drc_copper_conn`, `test_drc_copper_graphics`, `test_drc_courtyard_*`, `test_footprint_courtyard_*`, `test_drc_hole_clearance_issue24355`, `test_drc_physical_clearance`, `test_drc_arc_arc_edge_clearance`, `test_drc_multi_netclasses`, solder mask (5 files), `test_drc_silk_rule_area_issue24177`, `test_drc_starved_thermal`, `test_custom_rule_severities` (edge clearance, zone fill), `test_drc_violation_layers_issue24941`.

@@ -22,6 +22,25 @@ pub use text::TextItem;
 
 pub const KICAD_FONT_NAME: &str = "KiCad Font";
 
+/// The name that `EDA_TEXT::SetFontProp` stores: the face name when an outline font loads, else the stroke font name.
+pub fn resolved_font_name(name: &str, bold: bool, italic: bool) -> String {
+    match get_font(name, bold, italic, &[]) {
+        Font::Outline(_) => name.to_string(),
+        Font::Stroke(_) => KICAD_FONT_NAME.to_string(),
+    }
+}
+
+/// The choices of the `Font` property: the family names of the system fonts, behind the stroke font and, in eeschema, the default font.
+pub fn font_choices(eeschema: bool) -> Vec<String> {
+    let mut names = Vec::new();
+    if eeschema {
+        names.push("Default Font".to_string());
+    }
+    names.push(KICAD_FONT_NAME.to_string());
+    names.extend(fontconfig::list_fonts(&[]));
+    names
+}
+
 type FontKey = (String, bool, bool);
 
 pub fn get_font(name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Font {

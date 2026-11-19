@@ -6,12 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
+use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use rune::{KeyEvent, Tx};
 use serde_json::{Value, json};
 
 use super::{on, text};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, save_app_settings, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::keymap::{Action, Area};
 use crate::shell::palette::form::{self, Form};
@@ -49,7 +49,7 @@ pub static FIND_REPLACE: Dialog = Dialog {
     modeless: true,
     selection: false,
     load,
-    closed: store,
+    closed,
 };
 
 /// `SCH_FIND_REPLACE_TOOL`'s place in the matches: the match after which Find Next looks, without its text, and the
@@ -102,6 +102,11 @@ fn store(s: &mut State, values: &Values) {
     cfg.find_replace_search_all_pins = on(values, "search_all_pins");
     cfg.find_replace_search_current_sheet_only = on(values, "current_sheet_only");
     cfg.find_replace_replace_references = on(values, "replace_references");
+}
+
+fn closed(s: &mut State, values: &Values) {
+    store(s, values);
+    save_app_settings(new_eeschema_settings, &s.ui.eeschema);
 }
 
 /// `OnFind`: the dialog stays open.

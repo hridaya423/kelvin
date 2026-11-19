@@ -204,22 +204,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, drill map slice (`aa76b1bd`): `pcb/export/gendrill_map.rs` ports `CreateMapFilesSet`, `genDrillMapFile` and
-`plotDrillMarks`. Drill gate on the release build o8: 581 equal, 0 different, 0 KiCad failed on 44 boards; the six map
-cases are 44 of 44 each (`fab-export.md`, "Drill map"). `01-cli` 12 and `08-formats` 63 are `done`.
-
-Orchestrator 04:42 and 05:10: the Specctra conversion (DSN export, then SES import, `pcbnew/specctra_import_export/`)
-is the next slice. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and `pcbnew.ImportSpecctraSES`,
-in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
+Round 1, Specctra slice (orchestrator 04:42, 05:10, 06:16). DSN export done (`51f83ce2`, `81c41347`):
+`specctra/export.rs` and `export_image.rs` port `specctra_export.cpp`; the query `board.export_specctra_dsn` exposes
+it. Gate `cargo xtask specctra-compare`: 26 equal, 0 different, 0 failed (17 demos, 9 QA boards; six QA oracle files
+added today, one KiCad process each). The `openair-max` oracle file was stale: KiCad's `static const LSET all_cu` in
+`makePADSTACK` kept the copper count of the first board of the oracle process; a fresh process writes what Kelvin
+writes (`specctra.md`, "Board to DSN conversion").
 
 ## Next three steps
 
-1. Specctra DSN export: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`,
-   `makeIMAGE`, `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `FlipFOOTPRINTs`) and `buildLayerMaps` into
-   `crates/engine/src/specctra/`, against the oracle `D:/kelvin/oracle/specctra/dsn` (17 demos) and `dsn-qa` (3).
-2. A gate `cargo xtask specctra-compare` (export every oracle board, compare with the `pcb` path line masked).
-3. SES import (`specctra_import.cpp`): sessions built from the oracle DSN files, imported by KiCad's Python and by
-   Kelvin, saved boards compared.
+1. SES import: port `specctra_import.cpp` (`makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`,
+   `ImportSpecctraSession`) into `crates/engine/src/specctra/`.
+2. A gate: a session built from each oracle DSN (placement and wiring as a router returns them), imported by KiCad's
+   Python (`pcbnew.ImportSpecctraSES`, private copy, timeout) and by Kelvin; the saved boards compared with new item
+   uuids masked.
+3. Then the small Gerber drill writer (`pcb/export/plotter_gerber.rs`) replaced by the full plotter of
+   `plot/gerber.rs`, with the drill gate (581 equal) as the proof.
 
 ## Last report
 

@@ -13,7 +13,7 @@ use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
 
-use super::super::{BOARD, State};
+use super::super::State;
 use super::{board, per_point, screen};
 
 /// `BestSnapAnchor`'s `snapSize`, in pixels.
@@ -87,16 +87,17 @@ pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dy
 
 /// `queryVisible` and `computeAnchors` over the drawn board items whose boxes meet `lo`..`hi`: the snappable anchors.
 pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
-    let (Some(pcb), Some((_, b))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Vec::new() };
-    let scene = &s.canvases[BOARD].scene;
-    let top = |item: ItemId| item.parent_footprint().map_or(item, |f| ItemId::Footprint(f as u32)).uuid(b);
+    let Some(host) = board::host(s) else { return Vec::new() };
+    let (pcb, b) = (host.pcb, host.board);
+    let scene = &s.canvases[host.canvas].scene;
+    let top = |item: ItemId| host.top(item).uuid(b);
     let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).filter(|&i| keep(top(i))).collect();
     items.sort();
     items.dedup();
     let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
     let mut out = Vec::new();
     for f in footprints {
-        footprint_anchors(s, b, f, &mut out);
+        footprint_anchors(s, &host, f, &mut out);
     }
     for item in items {
         item_anchors(b, item, &mut out);
@@ -109,12 +110,11 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
 
 /// The anchors of a footprint itself: its points, its position, and the centre of its box when that lies more than a
 /// grid step from the position.
-fn footprint_anchors(s: &State, b: &Board, f: usize, out: &mut Vec<Anchor>) {
-    let fp = &b.footprints[f];
+fn footprint_anchors(s: &State, host: &board::Host, f: usize, out: &mut Vec<Anchor>) {
+    let fp = &host.board.footprints[f];
     out.extend(fp.points.iter().map(|p| Anchor { pos: p.pos, types: PT_CENTER }));
     out.push(Anchor { pos: fp.pos, types: PT_CENTER });
-    let Some(pcb) = &s.pcb else { return };
-    let scene = &s.canvases[BOARD].scene;
+    let (pcb, scene) = (host.pcb, &s.canvases[host.canvas].scene);
     let parts = (0..fp.pads.len()).map(|p| kelvin_render::pcb::ItemId::FpPad(f, p)).chain((0..fp.drawings.len()).map(|d| kelvin_render::pcb::ItemId::FpDrawing(f, d)));
     if let Some((lo, hi)) = parts.filter_map(|part| super::super::sheets::box_of(scene, pcb.handles(part))).reduce(super::super::sheets::join) {
         let center = board::mirror(s, V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2));

@@ -13,6 +13,7 @@ use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfOpti
 use crate::pcb::export::idf_common::IdfUnit;
 use crate::pcb::export::DateTime;
 use crate::pcb::units::mm_to_iu;
+use crate::specctra::export::export_board_to_specctra_file;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
@@ -107,6 +108,30 @@ fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let options = IdfOptions { unit, x_ref, y_ref, include_unspecified: args.bool("include_unspecified"), include_dnp: args.bool("include_dnp") };
     let files = export_idf3(board, design.file(DocId::Board), &options, &DateTime::now()).map_err(|error| CommandError::Refused(format!("IDF Export Failed:\n{error}")))?;
     Ok(json!({ "emn": files.board, "emp": files.library }))
+}
+
+pub(super) const SPECCTRA_DSN: QueryDef = QueryDef {
+    name: "board.export_specctra_dsn",
+    title: "Export Specctra DSN",
+    description: "The Specctra DSN file that KiCad's File > Export > Specctra DSN writes for the board, for an external \
+                  autorouter such as Freerouting: copper layers, outline, rules, planes, keepouts, the footprints as images \
+                  and places, padstacks, nets, net classes, and the existing wires and vias, in micrometres with y up. The \
+                  file names its own path as the pcb name. `errors` holds what KiCad logs, such as a malformed board \
+                  outline; KiCad still writes the file then.",
+    args: &[ArgDef::new("path", ArgKind::Text, "The output path that the file names as the pcb name. Without it, the board file with the extension .dsn.")],
+    run: specctra_dsn,
+};
+
+fn specctra_dsn(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let path = args.opt_text("path").map_or_else(|| design.file(DocId::Board).with_extension("dsn").to_string_lossy().into_owned(), str::to_string);
+    let project = engine.project.as_ref().map(|project| &project.file);
+    let export = export_board_to_specctra_file(design.pcb(), project, &path);
+    let errors: Vec<&str> = if export.outline_ok { Vec::new() } else { vec!["Board outline is malformed. Run DRC for a full analysis."] };
+    Ok(json!({ "text": export.text, "errors": errors }))
 }
 
 pub(super) const MEASURE: QueryDef = QueryDef {

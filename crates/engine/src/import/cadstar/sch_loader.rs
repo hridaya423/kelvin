@@ -106,7 +106,7 @@ impl CadstarSchArchiveLoader {
             ki_sym_def.sort_items();
             match ret_sym.as_mut() {
                 None => ret_sym = Some(self.first_unit(ki_sym_def, part, &escaped_part_name)),
-                Some(ret_sym) => copy_symbol_items(&ki_sym_def, ret_sym, unit),
+                Some(ret_sym) => copy_symbol_items(&ki_sym_def, ret_sym, unit, false),
             }
             let ret_sym = ret_sym.as_mut().expect("the first unit is loaded");
             ret_sym.show_pin_names = part.pins_visible;
@@ -181,7 +181,7 @@ impl CadstarSchArchiveLoader {
     }
 
     /// `setFootprintOnSymbol`.
-    fn set_footprint_on_symbol(&self, symbol: &mut LibSymbol, footprint_name: &str, footprint_alternate: &str) {
+    pub(super) fn set_footprint_on_symbol(&self, symbol: &mut LibSymbol, footprint_name: &str, footprint_alternate: &str) {
         let fp_name_in_library = generate_lib_name(footprint_name, footprint_alternate);
         if fp_name_in_library.is_empty() {
             return;
@@ -210,6 +210,17 @@ impl CadstarSchArchiveLoader {
         } else {
             EdaAngle::tenths(cadstar_angle as f64)
         }
+    }
+
+    /// `getCadstarAngle`: the inverse of `getAngle`.
+    pub(super) fn get_cadstar_angle(&self, angle: EdaAngle) -> i64 {
+        let scale = if self.a.header.format.version > 8 { 1000.0 } else { 10.0 };
+        i64::from(ki_round(angle.as_degrees() * scale))
+    }
+
+    /// `getKiCadPoint`: a design point, with the y axis turned down. The design centre is 0, 0.
+    pub(super) fn get_kicad_point(&self, cadstar_point: V2) -> V2 {
+        self.get_kicad_library_point(cadstar_point, V2::ZERO)
     }
 
     /// `getKiCadLibraryPoint`: a point of a symbol definition relative to its origin, with the y axis turned down.
@@ -270,9 +281,9 @@ fn mandatory_field(symbol: &mut LibSymbol, id: FieldId) -> &mut Field {
     symbol.field_mut(id).expect("a library symbol has its mandatory fields")
 }
 
-/// `copySymbolItems` without field overriding: replaces the draw items of `dest_unit` with copies of the items of
-/// unit 1 of `source`.
-fn copy_symbol_items(source: &LibSymbol, dest: &mut LibSymbol, dest_unit: i32) {
+/// `copySymbolItems`: replaces the draw items of `dest_unit` with copies of the items of unit 1 of `source`. With
+/// `override_fields`, each field of `source` is copied over the field of its name, which is added when missing.
+pub(super) fn copy_symbol_items(source: &LibSymbol, dest: &mut LibSymbol, dest_unit: i32, override_fields: bool) {
     dest.items.retain(|item| !(item.unit() == dest_unit && item.body_style() == 0));
     for item in source.items.iter().filter(|item| item.unit() == 1 && item.body_style() == 0) {
         let mut copy = item.clone();
@@ -280,6 +291,11 @@ fn copy_symbol_items(source: &LibSymbol, dest: &mut LibSymbol, dest_unit: i32) {
         dest.items.push(copy);
     }
     dest.sort_items();
+    if override_fields {
+        for template_field in source.ordered_fields() {
+            *add_new_field_to_symbol(&template_field.display_name(), dest) = template_field.clone();
+        }
+    }
 }
 
 /// `addNewFieldToSymbol`: the field of that name, else a new hidden user field.
@@ -294,7 +310,7 @@ pub(super) fn add_new_field_to_symbol<'a>(field_name: &str, symbol: &'a mut LibS
 }
 
 /// `getKiCadPinType`.
-fn get_kicad_pin_type(pin_type: CadstarPinType) -> PinType {
+pub(super) fn get_kicad_pin_type(pin_type: CadstarPinType) -> PinType {
     match pin_type {
         CadstarPinType::Uncommitted => PinType::Passive,
         CadstarPinType::PinInput => PinType::Input,

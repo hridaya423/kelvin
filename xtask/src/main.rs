@@ -26,6 +26,7 @@ mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod import_cadstar_sch;
 mod import_eagle;
 mod import_easyeda;
 mod fp_assign;
@@ -56,6 +57,7 @@ mod idf;
 mod render3d;
 mod router;
 mod sim;
+mod specctra;
 mod symbol_edit;
 mod rule_editor;
 mod vcs;
@@ -126,12 +128,14 @@ fn main() -> ExitCode {
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
+        ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),
         ["idf-check"] => idf::check(None),
         ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(false, rest.first().copied()),
         ["render3d-compare-models", rest @ ..] if rest.len() <= 1 => render3d::compare(true, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
+        ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),

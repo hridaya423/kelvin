@@ -63,6 +63,18 @@ pub const PLUGINS: &[ImportPlugin] = &[
         load_board: |path, log| kicad_legacy::board::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Altium Circuit Maker",
+        can_read_board: altium::circuit_maker::can_read_board,
+        load_board: |path, log| altium::circuit_maker::load_board_for_job(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Altium Circuit Studio",
+        can_read_board: altium::circuit_studio::can_read_board,
+        load_board: |path, log| altium::circuit_studio::load_board_for_job(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
         format: ImportFormat::Altium,
         name: "Altium Designer",
         can_read_board: altium::designer::can_read_board,
@@ -103,6 +115,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "P-Cad",
         can_read_board: pcad::can_read_board,
         load_board: |path, log| pcad::load_board_file(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Solidworks,
+        name: "Solidworks PCB",
+        can_read_board: altium::solidworks::can_read_board,
+        load_board: |path, log| altium::solidworks::load_board_for_job(path, log).map_err(LoadError::Io),
     },
 ];
 

@@ -1,4 +1,4 @@
-// Getters and setters of PAD, ZONE, PCB_TARGET, PCB_POINT and PCB_BARCODE (pcbnew/pad.cpp, zone.cpp, pcb_target.cpp, pcb_point.cpp, pcb_barcode.cpp).
+// Port of KiCad 10.0.8 pcbnew/pad.cpp, zone.cpp, pcb_target.cpp, pcb_point.cpp, pcb_barcode.cpp: the getters and setters of PAD, ZONE, PCB_TARGET, PCB_POINT and PCB_BARCODE.
 
 use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
 use crate::pcb::layer::F_CU;

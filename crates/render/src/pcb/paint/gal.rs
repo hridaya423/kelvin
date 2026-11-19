@@ -1,4 +1,4 @@
-// The part of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp that PCB_PAINTER uses: fill and stroke state, and the draw calls.
+// Port of the part of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp that PCB_PAINTER uses: fill and stroke state, and the draw calls.
 
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;

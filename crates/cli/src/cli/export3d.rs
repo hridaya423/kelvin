@@ -10,7 +10,7 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
-// KiCad finds both values with std::regex_search, case-insensitively, and the unit is part of the match: a value
+// Forced by KiCad: it finds both values with std::regex_search, case-insensitively, and the unit is part of the match: a value
 // without a unit gives 0. The unit text is then compared case-sensitively, and an inch value scales internal units.
 fn quantity_end(text: &[u8], start: usize) -> usize {
     let mut index = start;

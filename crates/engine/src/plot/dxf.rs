@@ -536,7 +536,7 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
             let begin = self.next_handle();
             let layout = &self.dxf_layouts[index];
             let paper = if layout.is_paper_space { " 67\n1\n" } else { "" };
-            // MSVC evaluates the arguments of KiCad's fmt::print from right to left.
+            // Forced by MSVC: it evaluates the arguments of KiCad's fmt::print from right to left.
             let s = format!(
                 "  0\nBLOCK\n  5\n{begin}\n330\n{}\n100\nAcDbEntity\n{paper}  8\n0\n100\nAcDbBlockBegin\n  2\n{}\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  \
 3\n{}\n  1\n\n  0\nENDBLK\n  5\n{end}\n330\n{}\n100\nAcDbEntity\n{paper}  8\n0\n100\nAcDbBlockEnd\n",

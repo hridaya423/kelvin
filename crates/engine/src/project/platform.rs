@@ -214,7 +214,7 @@ pub fn local_time(time: SystemTime) -> LocalTime {
         ..sys::SystemTime::default()
     };
     let mut local = sys::SystemTime::default();
-    // SAFETY: both pointers name live `SYSTEMTIME` values of the layout Windows defines; a null zone is the current one.
+    // Forced by the platform API: both pointers name live `SYSTEMTIME` values of the layout Windows defines; a null zone is the current one.
     let ok = unsafe { sys::SystemTimeToTzSpecificLocalTime(std::ptr::null(), &universal, &mut local) };
     if ok == 0 {
         return u;
@@ -233,12 +233,12 @@ pub fn local_time(time: SystemTime) -> LocalTime {
 pub fn local_time(time: SystemTime) -> LocalTime {
     let seconds = unix_seconds(time);
     let mut tm = std::mem::MaybeUninit::<sys::Tm>::uninit();
-    // SAFETY: `localtime_r` writes a whole `struct tm` into the buffer and returns null on failure.
+    // Forced by the platform API: `localtime_r` writes a whole `struct tm` into the buffer and returns null on failure.
     let result = unsafe { sys::localtime_r(&seconds, tm.as_mut_ptr()) };
     if result.is_null() {
         return utc(seconds);
     }
-    // SAFETY: a non-null result means the buffer is initialized.
+    // Forced by the platform API: a non-null result means the buffer is initialized.
     let tm = unsafe { tm.assume_init() };
     LocalTime {
         year: tm.year + 1900,
@@ -265,7 +265,7 @@ pub fn host_name() -> String {
 #[cfg(unix)]
 pub fn host_name() -> String {
     let mut buffer = [0u8; 256];
-    // SAFETY: the length is the buffer's, so `gethostname` writes inside it.
+    // Forced by the platform API: the length is the buffer's, so `gethostname` writes inside it.
     if unsafe { sys::gethostname(buffer.as_mut_ptr(), buffer.len()) } != 0 {
         return String::new();
     }
@@ -279,7 +279,7 @@ pub fn host_name() -> String {
 pub fn documents_dir() -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     let mut path: *mut u16 = std::ptr::null_mut();
-    // SAFETY: the GUID is a static, and Windows allocates `path`, which `CoTaskMemFree` releases after the copy.
+    // Forced by the platform API: the GUID is a static, and Windows allocates `path`, which `CoTaskMemFree` releases after the copy.
     unsafe {
         if sys::SHGetKnownFolderPath(&sys::FOLDERID_DOCUMENTS, 0, std::ptr::null_mut(), &mut path) != 0 || path.is_null() {
             if !path.is_null() {
@@ -310,7 +310,7 @@ pub fn documents_dir() -> Option<PathBuf> {
 pub fn is_hidden(path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: `wide` is a null-terminated path that lives across the call.
+    // Forced by the platform API: `wide` is a null-terminated path that lives across the call.
     let attributes = unsafe { sys::GetFileAttributesW(wide.as_ptr()) };
     attributes != sys::INVALID_FILE_ATTRIBUTES && attributes & sys::FILE_ATTRIBUTE_HIDDEN != 0
 }

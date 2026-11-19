@@ -1,4 +1,4 @@
-// Reads the size and the resolution of a PNG, as BITMAP_BASE::updatePPI gets them from wxImage (common/bitmap_base.cpp).
+// Port of KiCad 10.0.8 common/bitmap_base.cpp (BITMAP_BASE::updatePPI): the size and the resolution of a PNG, as wxImage gives them.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PngHeader {

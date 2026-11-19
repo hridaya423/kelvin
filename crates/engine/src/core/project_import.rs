@@ -167,6 +167,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
         SchematicFormat::Eagle => (existing(input.with_extension("sch")), existing(input.with_extension("brd")), ".sch or .brd"),
         SchematicFormat::Cadstar => (existing(input.with_extension("csa")), None, ".csa"),
         SchematicFormat::Pads => (find_related_pads_files(input).schematic_file, None, "PADS Logic schematic"),
+        SchematicFormat::Easyeda => (existing(input.to_path_buf()), None, "EasyEDA schematic"),
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
     };
     if schematic.is_none() && board.is_none() {

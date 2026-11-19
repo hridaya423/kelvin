@@ -66,10 +66,10 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
     ProjectOpDef {
         name: "project.import",
         title: "Import project",
-        description: "Imports a non-KiCad project into a new project as KiCad's project manager does. Format `eagle` reads the .sch and the .brd of the input's name: the schematic pages, the project symbol library <project>-eagle-import.kicad_sym, the board, and a footprint cache <project>-import-fps.pretty that the schematic's footprint fields and the board's footprints point to. Format `cadstar` reads the .csa of the input's name and format `pads` the PADS Logic schematic of the input's folder (the input itself, or the one that goes with a PADS PCB file); format `altium` reads one .SchDoc file with its sheet hierarchy; all three write the schematic pages, and CADSTAR also its project library, text variables and bus aliases. Both tables get their rows. Returns the files written and the import log (`log` as lines, `log_text` as one text).",
+        description: "Imports a non-KiCad project into a new project as KiCad's project manager does. Format `eagle` reads the .sch and the .brd of the input's name: the schematic pages, the project symbol library <project>-eagle-import.kicad_sym, the board, and a footprint cache <project>-import-fps.pretty that the schematic's footprint fields and the board's footprints point to. Format `cadstar` reads the .csa of the input's name and format `pads` the PADS Logic schematic of the input's folder (the input itself, or the one that goes with a PADS PCB file); format `altium` reads one .SchDoc file with its sheet hierarchy; format `easyeda` reads an EasyEDA Std schematic (one page, or one sheet per schematic of the file); all four write the schematic pages, and CADSTAR also its project library, text variables and bus aliases. Both tables get their rows. Returns the files written and the import log (`log` as lines, `log_text` as one text).",
         args: &[
-            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads or altium.").required(),
-            ArgDef::new("input", ArgKind::Text, "The .sch or .brd file of an Eagle project, the .csa file of a CADSTAR project, a PADS .asc or .txt file, or an Altium .SchDoc file.").required(),
+            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads, altium or easyeda.").required(),
+            ArgDef::new("input", ArgKind::Text, "The .sch or .brd file of an Eagle project, the .csa file of a CADSTAR project, a PADS .asc or .txt file, an Altium .SchDoc file, or an EasyEDA Std .json or .zip file.").required(),
             ArgDef::new("path", ArgKind::Text, "The project file or the path the new-project dialog gives; .kicad_pro is added.").required(),
             ArgDef::new("create_folder", ArgKind::Json, "true puts the project in a new folder of its name.").default("false"),
         ],
@@ -78,10 +78,10 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
     ProjectOpDef {
         name: "project.import_schematic",
         title: "Import schematic into project",
-        description: "Replaces the schematic of an existing project with a schematic imported from another application, as the schematic editor's File > Import > Non-KiCad Schematic does when a project is open: the root page takes the name <project>.kicad_sch, the pages, the symbol library of the format and the project's top-level sheet list are written, and the footprint fields stay as the loader made them. Pages of the old schematic with other names stay on disk, as after a save. Formats: eagle (.sch), cadstar (.csa), pads (a PADS Logic .asc or .txt file), altium (a .SchDoc file). Returns the files written and the import log (`log` as lines, `log_text` as one text, for the report that KiCad shows).",
+        description: "Replaces the schematic of an existing project with a schematic imported from another application, as the schematic editor's File > Import > Non-KiCad Schematic does when a project is open: the root page takes the name <project>.kicad_sch, the pages, the symbol library of the format and the project's top-level sheet list are written, and the footprint fields stay as the loader made them. Pages of the old schematic with other names stay on disk, as after a save. Formats: eagle (.sch), cadstar (.csa), pads (a PADS Logic .asc or .txt file), altium (a .SchDoc file), easyeda (an EasyEDA Std .json or .zip file). Returns the files written and the import log (`log` as lines, `log_text` as one text, for the report that KiCad shows).",
         args: &[
             PROJECT,
-            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads or altium.").required(),
+            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads, altium or easyeda.").required(),
             ArgDef::new("input", ArgKind::Text, "The schematic file to import (an absolute path).").required(),
         ],
         run: import_schematic,
@@ -269,7 +269,7 @@ fn new(args: &Args) -> Result<Value, CommandError> {
 
 fn schematic_format(args: &Args) -> Result<SchematicFormat, CommandError> {
     let name = args.text("format");
-    SchematicFormat::parse(name).ok_or_else(|| CommandError::argument("format", format!("{name:?} is not an import format; the formats are eagle, cadstar, pads and altium")))
+    SchematicFormat::parse(name).ok_or_else(|| CommandError::argument("format", format!("{name:?} is not an import format; the formats are eagle, cadstar, pads, altium and easyeda")))
 }
 
 fn import(args: &Args) -> Result<Value, CommandError> {

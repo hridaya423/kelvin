@@ -90,6 +90,28 @@ correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/ge
 "pot" and "k=0.3 r=1k" twice each. The texts are no longer the cause: run the plot comparison of that one file and read
 the difference that remains.
 
+## Open rows by scope (2026-11-19 20:20)
+
+Count of the rows of `docs/parity/*.md` that name the scope as stream and have a status other than `done`
+(`grep "| <scope> | " | grep -c "| <status> |"`); the size column counts the rows of the same scope whose columns are in the
+standard order (a few rows are not, so S+M+L is lower than the total).
+
+| Scope | Not started | In progress | Partial | Total | S / M / L |
+| --- | ---: | ---: | ---: | ---: | --- |
+| sch-edit | 35 | 72 | 58 | 165 | 26 / 30 / 8 |
+| design-blocks | 34 | 0 | 9 | 43 | 5 / 7 / 2 |
+| sim | 0 | 15 | 24 | 39 | 24 / 7 / 6 |
+| symbol-editor | 24 | 0 | 14 | 38 | 17 / 14 / 4 |
+| footprint-assignment | 32 | 0 | 1 | 33 | 11 / 1 / 0 |
+| variants | 0 | 4 | 0 | 4 | |
+| text-vars | 0 | 0 | 3 | 3 | 0 / 0 / 1 |
+| library | 0 | 0 | 2 | 2 | 0 / 0 / 2 |
+
+Order by weight: sch-edit (the schematic editing tools in the app: place, draw, wire, labels, move, properties), then
+design-blocks, sim (the simulator UI), symbol-editor (the tools of the symbol view, then viewer, chooser, rescue and
+remap), footprint-assignment. The tools of the symbol view come first because they are the same tool loop that the
+schematic tools need.
+
 ## Reports
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.

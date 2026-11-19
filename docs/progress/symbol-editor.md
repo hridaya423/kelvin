@@ -278,6 +278,42 @@ reason alone shows). `design-slop` audit: no gradient, glow, pill, icon card or 
 Save. Not judged: the light theme, a symbol with body styles, a symbol of hundreds of pins, the focus ring of the
 field input (a snapshot cannot hold focus), a window under 900 px high.
 
+### Oracle check of the picture (2026-11-19 20:25)
+
+`kicad-cli sym export svg` on a private copy of `Device.kicad_sym` (`D:/kelvin/symbol-editor/oracle/out-R`, `out-LM358`;
+the copy of `Amplifier_Operational.kicad_sym` for `LM358`) gives the picture KiCad draws:
+
+- `R`: the page is 5.0292 x 10.0584 mm, the unit with its fields (the KiCad box of `GetUnitBoundingBox`); the body is a
+  rectangle 2.032 x 5.08 mm at x 0.5433, y 2.4892, stroke 0.254 mm; the two pins are 1.27 mm long, stroke 0.1524 mm;
+  the Reference text is vertical (`rotate(-90 ...)`) at x 3.5913 with font-size 1.6933 (a 1.27 mm text at KiCad's 4/3
+  SVG scale). So the two "R" are as large as the body is wide, in KiCad too. The ratio of the Reference text height
+  to the body width is 1.27 : 2.032 in the oracle and in Kelvin.
+- `LM358`: the three unit files (`LM358_unit1..3.svg`) hold the same ordering of fields as Kelvin's unit 1 and 2 views;
+  unit 3 (power) shows its two pins only.
+
+Kelvin's picture matches on the sizes and positions of body, pins and fields; the colours differ on purpose (one
+palette for the whole app, see the correction above).
+
+### UI slice 2: select, move and draw tools of the symbol view (2026-11-19 20:30)
+
+The user's task: after the user opened a symbol and read it, change the drawing. Who: a hardware engineer who fixes a
+symbol that does not match a datasheet (a moved pin, a body too small, a missing label, a new pin), mostly in a symbol
+of a user library or a copy of a stock symbol. How often: the field edit of slice 1 is the common edit; shape edits
+come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: point at
+an item and it highlights; press to select it; drag to move it (the grid snaps the move); Delete removes it; R rotates
+and X mirrors the selection. To add: press the tool key (P pin, R rectangle, C circle, A arc, L polyline, T text),
+press on the canvas, and the item appears at the grid point; Escape leaves the tool. Every edit is one engine command
+(`lib_item.move`, `lib_item.rotate`, `lib_item.mirror`, `lib_item.delete`, `lib_pin.add`, `lib_shape.add`,
+`lib_text.add`), so Undo and the Save button already work; the pin list of the side panel follows the selection and
+the selection follows the pin list.
+
+States to design: nothing selected (side panel as in slice 1, hint line in the status bar), item hovered (highlight),
+item selected (the highlight, and the side panel names the item: "Pin 3 · IN+", "Rectangle", "Text"), several selected
+(count), moving (the items follow the pointer; the status bar shows the offset), a draw tool active (cursor and a
+status hint that names the next press), a refusal of the engine (the reason in the status bar, the drawing unchanged),
+the library symbol read-only (a derived symbol or a locked library: the tools stay off and the status bar names why),
+a symbol with 500 pins (hit test and highlight stay fast).
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the

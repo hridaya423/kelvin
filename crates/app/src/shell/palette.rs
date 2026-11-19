@@ -90,7 +90,10 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
             None => meta,
         }
     };
-    let actions = s.keymap.binds.iter().filter(|b| in_view(b.scope)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
+    let binds = &s.keymap.binds;
+    let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
+    let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);
+    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
     let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
@@ -715,6 +718,17 @@ mod tests {
             });
             assert!(reached || finds(&mut editing_sheet, &label, &target), "{label} is not reachable from the palette");
         }
+    }
+
+    #[test]
+    fn a_row_of_the_area_replaces_a_row_of_every_area_with_the_same_name() {
+        let mut s = State::blank();
+        s.ui.query = TextEdit::new("calculator tools");
+        let calculators = |s: &State| hits(s).into_iter().filter(|h| h.label == "Calculator Tools").map(|h| h.target).collect::<Vec<_>>();
+        s.manager.shown = true;
+        assert_eq!(calculators(&s), [Target::Command(Action::ManagerCalculator)]);
+        s.manager.shown = false;
+        assert_eq!(calculators(&s), [Target::Command(Action::ShowCalculator)]);
     }
 
     #[test]

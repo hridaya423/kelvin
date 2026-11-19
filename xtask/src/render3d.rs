@@ -7,7 +7,10 @@
 //! uses the five boards of `model3d-compare vrml-models` in `$KELVIN_ORACLE/3d-render-models/<name>/`: the copies keep
 //! the VRML models of their project directory and drop the models of KiCad's library, which kicad-cli takes as STEP
 //! files (a loader that Kelvin does not have yet). The report counts the dropped library models, and among them those
-//! whose STEP file is not in this machine's partial KiCad install. Each board is drawn
+//! whose STEP file is not in this machine's partial KiCad install. The models compare also draws the boards of
+//! `xtask/fixtures/render3d` (`FIXTURE_BOARDS`), copied with every file of their directory: `idf` has IDF component
+//! outlines cut from KiCad's `utils/idftools/idf_examples`. After a change of a fixture, delete its work directory, so
+//! that kicad-cli draws it again. Each board is drawn
 //! from its six sides with the default options: 1600 x 900 pixels in the window, a transparent background. kicad-cli
 //! runs once per picture and its output is kept as `kicad-<side>.png`; Kelvin writes `kelvin-<side>.png` through the
 //! same command line.
@@ -32,6 +35,8 @@ use kelvin_engine::jobs::Job;
 use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
+
+const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb"];
 
 const COVERAGE_TOLERANCE: f64 = 0.02;
 
@@ -180,14 +185,28 @@ fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// Copies every file of the fixture board's directory to `work` once. Returns the board copy.
+fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
+    let copy = work.join(board.file_name().expect("a board has a name"));
+    if !copy.exists() {
+        fs::create_dir_all(work).expect("create the work directory");
+        for entry in fs::read_dir(board.parent().expect("a board has a directory")).expect("list the fixture directory") {
+            let path = entry.expect("a fixture file").path();
+            fs::copy(&path, work.join(path.file_name().expect("a file has a name"))).expect("copy a fixture file");
+        }
+    }
+    copy
+}
+
 /// Without a filter, each board runs in a process of its own (`compare_each`).
 pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
     let (command, directory, boards, kind) = if models {
-        ("render3d-compare-models", "3d-render-models", MODEL_BOARDS, Models::Project)
+        ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project)
     } else {
-        ("render3d-compare", "3d-render", BOARDS, Models::None)
+        ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None)
     };
-    let Some(filter) = filter else { return compare_each(command, boards) };
+    let Some(filter) = filter else { return compare_each(command, &boards) };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
@@ -195,10 +214,11 @@ pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
     let (mut dropped, mut absent) = (0, 0);
     for relative in boards.iter().filter(|b| b.contains(filter)) {
-        let board = demos.join(relative);
+        let fixture = FIXTURE_BOARDS.contains(relative);
+        let board = if fixture { fixtures.join(relative) } else { demos.join(relative) };
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, kind, &demos, &cli);
+        let copy = if fixture { copy_fixture(&board, &work) } else { prepare(&board, &work, kind, &demos, &cli) };
         if models {
             let (board_dropped, board_absent) = library_models(&board, &models_dir);
             println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");

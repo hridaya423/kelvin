@@ -6,7 +6,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, Kit, TextArea, TextInput};
 use serde_json::json;
 
 use super::{Branch, Change, Info, Section, Snapshot, Vcs};
-use crate::setup::rule_editor::kit;
+use crate::theme::kit;
 use crate::shell::chrome::{group_label, icon_button, surface};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};

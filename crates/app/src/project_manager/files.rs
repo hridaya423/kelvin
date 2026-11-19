@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::project::tree::{FileKind, TreeItem, in_git_repository, list_dir, project_tree};
 
 use crate::shell::keymap::Action;
+use crate::shell::palette::menu::{Menu, Pick, Row as MenuItem};
 use crate::shell::State;
+use crate::vcs::{MenuAction, MenuRow, Mark, Section, tree_entry};
 
 pub struct Row {
     pub item: TreeItem,
@@ -106,4 +108,86 @@ pub fn activate(s: &mut State, path: &Path) {
 fn show(s: &mut State, view: Action) {
     s.manager.shown = false;
     s.run(view);
+}
+
+/// `path` from the root of the repository, with `/`: the project's prefix in the repository and the path below the
+/// project's folder.
+fn in_repository(s: &State, project: &Path, path: &Path) -> PathBuf {
+    let prefix = s.vcs.info.as_ref().map_or("", |info| info.prefix.as_str());
+    let below = path.strip_prefix(project.parent().unwrap_or(Path::new(""))).unwrap_or(path);
+    PathBuf::from(format!("{prefix}{}", below.to_string_lossy().replace('\\', "/")))
+}
+
+/// The Git status mark of a row of the project tree (`PROJECT_TREE_PANE::updateGitStatusIcons`).
+pub fn mark(s: &State, project: &Path, path: &Path) -> Option<Mark> {
+    tree_entry(s, &in_repository(s, project, path)).0
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TreePick {
+    SwitchProject(PathBuf),
+    OpenDirectory(PathBuf),
+    Vcs(MenuAction),
+}
+
+fn item(label: &str, help: &'static str, enabled: bool, pick: TreePick) -> MenuItem {
+    MenuItem::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Tree(pick), disabled: (!enabled).then_some(help), checked: None }
+}
+
+/// The groups that `onRight` parts with separators: the repository commands, Commit File, and the branches.
+fn group(action: &MenuAction) -> u8 {
+    match action {
+        MenuAction::CommitFile(_) => 1,
+        MenuAction::SwitchTo(_) | MenuAction::SwitchOther => 2,
+        _ => 0,
+    }
+}
+
+fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
+    let mut items = Vec::new();
+    let mut last = 0;
+    for row in rows {
+        if group(&row.action) != last {
+            items.push(MenuItem::Separator);
+            last = group(&row.action);
+        }
+        items.push(item(&row.label, row.help, row.enabled, TreePick::Vcs(row.action)));
+    }
+    items
+}
+
+/// `PROJECT_TREE_PANE::onRight` for the row at `path`: Switch to this Project on another project file, Open Directory
+/// in File Explorer on a folder, and the Version Control submenu. The switch of branches is one level deep here.
+pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
+    let Some(files) = s.manager.files.as_ref() else { return };
+    let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };
+    let path = row.item.path.clone();
+    let mut rows = match row.item.kind {
+        FileKind::JsonProject | FileKind::LegacyProject => vec![
+            item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(path.clone())),
+            MenuItem::Separator,
+        ],
+        FileKind::Directory => vec![
+            item("Open Directory in File Explorer", "Opens the directory in the default system file manager", true, TreePick::OpenDirectory(path.clone())),
+            MenuItem::Separator,
+        ],
+        _ => Vec::new(),
+    };
+    let (_, vcs) = tree_entry(s, &in_repository(s, &files.project, &path));
+    rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
+    s.palette.menu = Some(Menu { at, rows, open: None });
+}
+
+/// The menu's commands. The Git commands show in the version control panel of the editor, as KiCad's dialogs show
+/// over its project manager.
+pub fn pick(s: &mut State, choice: &TreePick) {
+    match choice {
+        TreePick::SwitchProject(path) => super::open(s, path, false),
+        TreePick::OpenDirectory(path) => launch(path),
+        TreePick::Vcs(action) => {
+            s.manager.shown = false;
+            s.vcs_open_section(Section::Changes);
+            crate::vcs::run_menu(s, action.clone());
+        }
+    }
 }

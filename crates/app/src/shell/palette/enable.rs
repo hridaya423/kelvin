@@ -6,6 +6,7 @@ use super::Target;
 fn has_elements(s: &State) -> bool {
     match (s.ui.view, &s.sheets, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
         (View::Schematic, Some(sheets), _) => !sheets.items.is_empty(),
+        (View::Symbol, ..) => !s.symbol_editor.parts.is_empty(),
         (View::Board, _, Some((_, b))) => !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty()),
         _ => false,
     }
@@ -56,6 +57,10 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         }
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
+        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText | Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
+        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText if s.symbol_editor.open.is_none() => Some("Open a symbol first."),
+        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText if s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
+        Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),

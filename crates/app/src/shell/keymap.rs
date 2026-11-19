@@ -214,6 +214,16 @@ pub enum Action {
     RouteModeHighlight,
     RouteModeCycle,
     EditLibSymbol,
+    PlacePin,
+    DrawRectangle,
+    DrawCircle,
+    DrawArc,
+    DrawLines,
+    PlaceText,
+    Rotate,
+    RotateCw,
+    MirrorH,
+    MirrorV,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -489,6 +499,16 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
     Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
     Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
+    Row(Action::PlacePin, "eeschema.SymbolDrawing.placeSymbolPin", "", "Draw", Scope::Schematic, "p"),
+    Row(Action::DrawRectangle, "eeschema.InteractiveDrawing.drawRectangle", "", "Draw", Scope::Schematic, ""),
+    Row(Action::DrawCircle, "eeschema.InteractiveDrawing.drawCircle", "", "Draw", Scope::Schematic, ""),
+    Row(Action::DrawArc, "eeschema.InteractiveDrawing.drawArc", "", "Draw", Scope::Schematic, ""),
+    Row(Action::DrawLines, "eeschema.SymbolDrawing.drawSymbolLines", "", "Draw", Scope::Schematic, ""),
+    Row(Action::PlaceText, "eeschema.SymbolDrawing.placeSymbolText", "", "Draw", Scope::Schematic, ""),
+    Row(Action::Rotate, "eeschema.InteractiveEdit.rotateCCW", "", "Edit", Scope::Schematic, "r"),
+    Row(Action::RotateCw, "eeschema.InteractiveEdit.rotateCW", "", "Edit", Scope::Schematic, "shift+r"),
+    Row(Action::MirrorH, "eeschema.InteractiveEdit.mirrorH", "", "Edit", Scope::Schematic, "x"),
+    Row(Action::MirrorV, "eeschema.InteractiveEdit.mirrorV", "", "Edit", Scope::Schematic, "y"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

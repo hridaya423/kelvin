@@ -10,12 +10,23 @@ use kelvin_engine::settings::color4d::Color4d;
 
 use crate::scene::{Image, Shape};
 
+/// The `part` of a primitive that belongs to no part of its item.
+pub const NO_PART: u32 = u32::MAX;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prim {
     pub layer: i32,
     pub item: usize,
+    pub part: u32,
     pub color: [f32; 4],
     pub shape: Shape,
+}
+
+/// Marks the primitives from `from` on as drawn by part `part` of their item.
+pub fn tag_part(out: &mut [Prim], from: usize, part: usize) {
+    for prim in &mut out[from..] {
+        prim.part = part as u32;
+    }
 }
 
 pub struct Gal<'a> {
@@ -59,7 +70,7 @@ impl<'a> Gal<'a> {
         if color.a <= 0.0 {
             return;
         }
-        self.out.push(Prim { layer: self.layer, item: self.item, color: rgba(&color), shape });
+        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, color: rgba(&color), shape });
     }
 
     fn stroke(&mut self, shape: Shape) {
@@ -73,7 +84,7 @@ impl<'a> Gal<'a> {
     }
 
     pub fn draw_bitmap(&mut self, min: V2D, max: V2D, image: Image) {
-        self.out.push(Prim { layer: self.layer, item: self.item, color: [1.0; 4], shape: Shape::Image { min: round(min), max: round(max), image: Arc::new(image) } });
+        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, color: [1.0; 4], shape: Shape::Image { min: round(min), max: round(max), image: Arc::new(image) } });
     }
 
     pub fn draw_line(&mut self, a: V2D, b: V2D) {

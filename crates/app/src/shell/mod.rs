@@ -634,6 +634,7 @@ impl State {
         if self.ui.view == view {
             return;
         }
+        tools::selection_tool(self);
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
@@ -773,15 +774,36 @@ impl State {
             Action::SelectNet => tools::select_net(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
+            Action::PlacePin => tools::start_draw(self, tools::DrawKind::Pin),
+            Action::DrawRectangle => tools::start_draw(self, tools::DrawKind::Rectangle),
+            Action::DrawCircle => tools::start_draw(self, tools::DrawKind::Circle),
+            Action::DrawArc => tools::start_draw(self, tools::DrawKind::Arc),
+            Action::DrawLines => tools::start_draw(self, tools::DrawKind::Polyline),
+            Action::PlaceText => tools::start_draw(self, tools::DrawKind::Text),
+            Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
+                let (command, extra) = match a {
+                    Action::Rotate => ("lib_item.rotate", json!({ "direction": "ccw" })),
+                    Action::RotateCw => ("lib_item.rotate", json!({ "direction": "cw" })),
+                    Action::MirrorH => ("lib_item.mirror", json!({ "flip": "left_right" })),
+                    _ => ("lib_item.mirror", json!({ "flip": "top_bottom" })),
+                };
+                self.symbol_edit_selection(command, extra);
+            }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
+                    (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
                 };
                 self.set_selection(ids);
+            }
+            Action::Delete if self.ui.view == View::Symbol => {
+                if self.symbol_edit_selection("lib_item.delete", json!({})) {
+                    self.selected.clear();
+                }
             }
             Action::Delete => {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
@@ -1132,7 +1154,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
-    root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+    root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
+        .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(tools::layer(s))
@@ -1616,6 +1639,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
     ("symbol-field", |s| symbol_editor::scene(s, "field")),
     ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
+    ("symbol-selected", |s| symbol_editor::scene(s, "selected")),
+    ("symbol-selected-field", |s| symbol_editor::scene(s, "selected-field")),
+    ("symbol-selected-all", |s| symbol_editor::scene(s, "selected-all")),
+    ("symbol-tool-pin", |s| symbol_editor::scene(s, "tool-pin")),
+    ("symbol-tool-rectangle", |s| symbol_editor::scene(s, "tool-rectangle")),
+    ("symbol-tool-circle", |s| symbol_editor::scene(s, "tool-circle")),
+    ("symbol-tool-arc", |s| symbol_editor::scene(s, "tool-arc")),
+    ("symbol-tool-lines", |s| symbol_editor::scene(s, "tool-lines")),
+    ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
+    ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
+    ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

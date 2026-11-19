@@ -257,8 +257,18 @@ impl<'a> SheetContext<'a> {
 
     /// `SCH_FIELD::GetShownText` on this sheet path.
     pub fn field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32) -> String {
+        self.shown_field_text(field, owner, allow_extra_text, depth, true)
+    }
+
+    /// `SCH_FIELD::getUnescapedText` of a field whose parent is a `LIB_SYMBOL`: the reference keeps its plain text, with
+    /// no unit letter.
+    pub fn library_field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32) -> String {
+        self.shown_field_text(field, owner, allow_extra_text, depth, false)
+    }
+
+    fn shown_field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32, symbol_parent: bool) -> String {
         let mut text = unescape_string(&field.text.text);
-        if let (Owner::Symbol(symbol, lib), FieldId::Reference) = (owner, field.id) {
+        if let (true, Owner::Symbol(symbol, lib), FieldId::Reference) = (symbol_parent, owner, field.id) {
             text = self.reference(symbol, lib, true);
         }
         if field.show_name && allow_extra_text {
@@ -344,4 +354,26 @@ fn electrical_type_label(shape: LabelShape) -> String {
         _ => "???",
     }
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::symbol_schematic;
+
+    #[test]
+    fn a_library_symbols_reference_shows_without_the_unit_letter_that_a_placed_symbol_gets() {
+        let mut lib = LibSymbol::new("X");
+        lib.set_unit_count(2, false);
+        for field in lib.fields.iter_mut().filter(|f| f.id == FieldId::Reference) {
+            field.text.text = "U".to_owned();
+        }
+        let schematic = symbol_schematic(&lib, 1, 1);
+        let context = SheetContext::new(&schematic, 0, &[]);
+        let SchItem::Symbol(symbol) = &context.items()[0] else { panic!("the scene holds one symbol") };
+        let field = symbol.fields.iter().find(|f| f.id == FieldId::Reference).expect("the reference field");
+        let owner = Owner::Symbol(symbol, Some(&lib));
+        assert_eq!(context.library_field_text(field, owner, true, 0), "U");
+        assert_eq!(context.field_text(field, owner, true, 0), "UA");
+    }
 }

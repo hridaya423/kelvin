@@ -299,10 +299,12 @@ palette for the whole app, see the correction above).
 The user's task: after the user opened a symbol and read it, change the drawing. Who: a hardware engineer who fixes a
 symbol that does not match a datasheet (a moved pin, a body too small, a missing label, a new pin), mostly in a symbol
 of a user library or a copy of a stock symbol. How often: the field edit of slice 1 is the common edit; shape edits
-come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: point at
-an item and it highlights; press to select it; drag to move it (the grid snaps the move); Delete removes it; R rotates
-and X mirrors the selection. To add: press the tool key (P pin, R rectangle, C circle, A arc, L polyline, T text),
-press on the canvas, and the item appears at the grid point; Escape leaves the tool. Every edit is one engine command
+come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: press an
+item to select it (it brightens and the rest dims, as in the schematic; the side panel names it); drag it to move it
+(the grid snaps the move, and a pin snaps to the end of another); Delete removes it; R rotates and X and Y mirror the
+selection; M moves it with the pointer. To add: press a tool of the strip at the top of the view (or P for a pin, which is KiCad's only
+default key in the symbol editor; the others are on the strip and in the palette), then press on the canvas, and the
+item appears at the grid point; Escape drops an item under way, and a second Escape leaves the tool. Every edit is one engine command
 (`lib_item.move`, `lib_item.rotate`, `lib_item.mirror`, `lib_item.delete`, `lib_pin.add`, `lib_shape.add`,
 `lib_text.add`), so Undo and the Save button already work; the pin list of the side panel follows the selection and
 the selection follows the pin list.
@@ -311,7 +313,7 @@ States to design: nothing selected (side panel as in slice 1, hint line in the s
 item selected (the highlight, and the side panel names the item: "Pin 3 · IN+", "Rectangle", "Text"), several selected
 (count), moving (the items follow the pointer; the status bar shows the offset), a draw tool active (cursor and a
 status hint that names the next press), a refusal of the engine (the reason in the status bar, the drawing unchanged),
-the library symbol read-only (a derived symbol or a locked library: the tools stay off and the status bar names why),
+the library symbol read-only (a derived symbol: the strip dims its tools and names why, and the engine refuses edits of draw items),
 a symbol with 500 pins (hit test and highlight stay fast).
 
 ## Remaining

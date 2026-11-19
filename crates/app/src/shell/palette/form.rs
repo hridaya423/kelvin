@@ -367,6 +367,15 @@ impl Form {
     }
 
     /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
+    /// Fills the point field `name` with `nm` (nanometres) as the user would type it in the form's units.
+    pub fn preset_point(&mut self, name: &str, nm: [i64; 2]) {
+        let units = self.units;
+        let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
+        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            *edit = TextEdit::new(&raw);
+        }
+    }
+
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());

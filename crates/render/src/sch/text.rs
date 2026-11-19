@@ -619,7 +619,7 @@ impl Painter<'_> {
             color = self.render_color(&key, LAYER_HIDDEN, state, shadows, dimmed, false);
         }
         let text_owner = owner.text_owner(self);
-        let shown = self.sheet.field_text(field, text_owner, true, 0);
+        let shown = if self.settings.tag_parts { self.sheet.library_field_text(field, text_owner, true, 0) } else { self.sheet.field_text(field, text_owner, true, 0) };
         if shown.is_empty() {
             return;
         }

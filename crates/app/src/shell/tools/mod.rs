@@ -5,6 +5,7 @@
 
 mod board;
 mod clarify;
+mod draw;
 mod edit;
 mod filter;
 mod grid;
@@ -24,6 +25,7 @@ use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
+pub use draw::Kind as DrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};
@@ -73,13 +75,14 @@ pub fn editor(s: &State) -> &'static dyn Editor {
     }
 }
 
-/// Whether the shown view is one of the two editors that host the tools.
+/// Whether the shown view is one of the editors that host the tools.
 fn editing(s: &State) -> bool {
-    matches!(s.ui.view, View::Board | View::Schematic | View::Footprint)
+    matches!(s.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol)
 }
 
 /// The tool on top of the selection tool.
 pub enum Active {
+    Draw(draw::Draw),
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
@@ -134,6 +137,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         return;
     }
     match s.tools.active {
+        Some(Active::Draw(_)) => draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
@@ -157,6 +161,7 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
 pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
+        Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
@@ -176,6 +181,7 @@ pub fn cancel(s: &mut State) {
         return;
     }
     match &mut s.tools.active {
+        Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
@@ -199,7 +205,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.tools.select.lasso.is_some() {
         return select::lasso_key(s, ev);
     }
-    false
+    draw::on_key(s, &ev.key, tx)
 }
 
 /// `ACTIONS::measureTool`: pushes the measure tool on the board, unless it is the current tool. The schematic editor
@@ -219,6 +225,25 @@ pub fn start_move(s: &mut State) {
     {
         s.tools.select.cancel();
         edit::start(s, point, false);
+    }
+}
+
+/// The drawing tools of the symbol editor: `placeSymbolPin`, `placeSymbolText`, `drawSymbolLines` and the shape tools.
+pub fn start_draw(s: &mut State, kind: DrawKind) {
+    draw::start(s, kind);
+}
+
+/// A snapshot scene: the drawing tool of `kind` with `points` placed and the cursor at `cursor`, in internal units.
+pub fn draw_scene(s: &mut State, kind: DrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
+    let to = |&(x, y): &(i32, i32)| V2::new(x, y);
+    s.tools.active = Some(Active::Draw(draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
+}
+
+/// The kind of the drawing tool that runs, if one does.
+pub fn drawing(s: &State) -> Option<DrawKind> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d.kind()),
+        _ => None,
     }
 }
 
@@ -300,6 +325,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 /// The tool graphics over the canvas, in canvas points: KiCad's preview items.
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
+        Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
@@ -322,6 +348,7 @@ pub fn layer(s: &State) -> Vec<El> {
 /// The tool name in the status strip, as `PushTool` shows the action's friendly name.
 pub fn status(s: &State) -> Option<String> {
     let action = match &s.tools.active {
+        Some(Active::Draw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
@@ -332,6 +359,7 @@ pub fn status(s: &State) -> Option<String> {
     Some(match &s.tools.active {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
         Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        Some(Active::Draw(d)) => format!("{name} · {}", d.hint()),
         _ => name,
     })
 }

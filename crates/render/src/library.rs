@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp: the
 // scene of one library symbol and of one library footprint, with the camera that frames it.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use kelvin_engine::geom::V2;
@@ -19,8 +20,8 @@ use kelvin_engine::sch::symbol::{Symbol, SymbolPin};
 use kelvin_engine::sch::LibSymbol;
 
 use crate::pcb::{BoardScene, Inputs, ViewOptions};
-use crate::sch::{build_sheet_scene, Connectivity, SchRenderSettings, SchematicSettings, SheetContext};
-use crate::{Camera, Scene};
+use crate::sch::{build_sheet_scene, Connectivity, PartHandles, SchRenderSettings, SchematicSettings, SheetContext};
+use crate::{Camera, Handle, Scene};
 
 pub struct Preview {
     pub scene: Scene,
@@ -45,6 +46,9 @@ pub struct SymbolScene {
     pub scene: Scene,
     pub min: V2,
     pub max: V2,
+    /// The handles of each draw item and field, as `PartHandles` counts them, and those on the fill layers.
+    pub parts: Vec<PartHandles>,
+    pub backgrounds: HashSet<Handle>,
 }
 
 const EDITOR_FIT_PIXELS: f64 = 700.0;
@@ -66,14 +70,15 @@ fn symbol_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(
     let mut settings = SchRenderSettings::editor(&schematic_settings);
     style(&mut settings);
     settings.show_page_limits = false;
+    settings.tag_parts = true;
     let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     let (min, max) = first.bounds?;
     settings.world_per_pixel = world_per_pixel(min, max);
-    let scene = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity).scene;
-    Some(SymbolScene { scene, min, max })
+    let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    Some(SymbolScene { scene: built.scene, min, max, parts: built.parts, backgrounds: built.backgrounds })
 }
 
-fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> Schematic {
+pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> Schematic {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib.lib_id.clone();
     symbol.unit = unit;

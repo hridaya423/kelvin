@@ -25,7 +25,7 @@ mod symbols;
 mod text;
 mod textboxes;
 
-pub use build::{build_sheet_scene, ItemHandles, SheetScene, SCH_LAYER_ORDER};
+pub use build::{build_sheet_scene, ItemHandles, PartHandles, SheetScene, SCH_LAYER_ORDER};
 pub use context::SheetContext;
 pub use dangling::Dangling;
 pub use ds_editor::{DrawingSheetScene, DsHandle, DsLayers, DsLook, build_drawing_sheet_scene, insert_drawing_sheet_items};

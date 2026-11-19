@@ -329,6 +329,7 @@ impl Engine {
             modified: BTreeSet::new(),
             project_modified: false,
             load_errors: Vec::new(),
+            drc_rules_modified: false,
         }
     }
 
@@ -679,6 +680,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         modified: BTreeSet::new(),
         project_modified: false,
         load_errors: Vec::new(),
+        drc_rules_modified: false,
     })
 }
 

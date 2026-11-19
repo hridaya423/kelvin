@@ -193,6 +193,12 @@ The baseline before lane `output`; the numbers on the lane head are in the last 
 
 State after round 1 of lane `output` (numbers in the last section):
 
+- Not ported, with parity rows open: the footprint report `.rpt` (`GenFootprintsReport`, `pcbnew.EditorControl.generateReportFile`),
+  the footprint association `.cmp` file (`export_footprint_associations.cpp`) and the action that shows the associations.
+  No `kicad-cli` command writes them, so they need a gate of their own.
+- Since the merge of `dev-next` `9685d547`: IPC-2581 and ODB++ write no hull outline for a footprint without a courtyard
+  whose hull holds a text box, table, barcode or target (`footprint_hull::bounding_hull` returns `None` there). The
+  gates are run again after the merge.
 - jetson-agx-thor-baseboard and tinytapeout-demo: no IPC-2581 or ODB++ oracle. `kicad-cli` times out after 900 s on
   jetson, and times out or crashes (-1073740791) on tinytapeout; the gate script skips both.
 - Not ported, and no gate board shows them: IPC-2581 text boxes inside packages (contour 0 of the compound effective

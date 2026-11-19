@@ -49,6 +49,8 @@ Results are in the section "Numbers" of this file.
 
 ## Not done, with the reason
 
+- The BOM from the board (`pcbnew/build_BOM_from_board.cpp`, `pcbnew.EditorControl.generateBOM`): not ported. No
+  `kicad-cli` command writes it.
 - Library formats other than KiCad's for `fp upgrade` and `sym upgrade` (legacy `.mod`, Altium, Eagle and others): the job answers "Unable to convert library".
 - `pcb upgrade` on a file that fails to load: KiCad dereferences a null board there and crashes. Kelvin answers with the load error and exit code 3.
 - Rule areas that mark symbols DNP or excluded from the BOM: the engine keeps no flags of a rule area, so the BOM ignores them.

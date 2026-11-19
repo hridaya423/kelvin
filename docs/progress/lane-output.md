@@ -84,6 +84,22 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
   8 different (jetson Lato hinting, and vme-wren `.gbrjob`, which the engine change then fixed). Details:
   `docs/progress/board-plot.md`, section "Output lane, round 1".
 
+- cli-jobs (`525fa57d` to `a03f9814`): the schematic plot messages and output path, the drill message separators,
+  `LoadBoard`'s project load in `get_board`, the GenCAD file name, the jobset plot order; the gate masks and the
+  canonical fab forms. Numbers: `docs/progress/cli-jobs.md`, "Numbers"; the job-type rows of `12-programs.md`.
+- `dev-next` `9685d547` merged (`85499125`, lanes board, interchange and schematic). Decisions:
+  - `footprint_hull.rs` was added on both sides. Kept: the board lane's file (`Option` result, hit test, pad and text
+    polygons), with the dimensions that fab-export added to the hull (KiCad's `GetBoundingHull` takes every drawing but
+    fields and reference images). IPC-2581 and ODB++ write no hull outline for a footprint whose hull is `None` (a
+    text box, table, barcode or target in it); before, they wrote the hull without those items.
+  - `Pad::transform_shape_to_polygon` keeps the lane's sixth argument, the board's max error
+    (`MergePrimitivesAsPolygon`). The board and interchange calls that came in now pass it;
+    `transform_pads_to_poly_set` takes the board for it.
+  - `text_vars.rs`: the board lane's second copy of `GetCornersInSequence` is gone; `render_cache.rs` calls
+    `textbox_geom::corners_in_sequence` with max error 0, which is what the copy computed. The CADSTAR loader's
+    `board_bbox::shape_bbox` (removed in step 0) is `EdaShape::bounding_box`.
+  - `core/mod.rs`: `sch_text_tests` and `tests` had lost `#[cfg(test)]` in `dev-next`; restored.
+
 Outside the lane, for the orchestrator:
 
 - `erc-compare` copies only the top-level files of a project, so project footprint libraries are missing; since the

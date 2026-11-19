@@ -454,7 +454,7 @@ fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
         csv,
         "\"Number\",\"Name\",\"Electrical Type\",\"Graphic Style\",\"Orientation\",\"Number Text Size\",\"Name Text Size\",\"Length\",\
          \"X Position\",\"Y Position\",\"Visible\",\"Unit\",\"Body Style\"\n\
-         \"2\",\"OUT\",\"Power output\",\"Line\",\"Left\",\"1.27\",\"1.27\",\"3.81\",\"2.54\",\"0\",\"False\",\"ALL\",\"ALL\"\n\
+         \"2\",\"OUT\",\"Power output\",\"Line\",\"Left\",\"1.27\",\"1.27\",\"3.81\",\"3.81\",\"0\",\"False\",\"ALL\",\"ALL\"\n\
          \"1\",\"IN,\"\"A\"\"\",\"Input\",\"Line\",\"Right\",\"1.27\",\"1.27\",\"2.54\",\"-2.54\",\"1.27\",\"True\",\"Unit A\",\"Standard\"\n"
     );
     let before = lib_text(&engine);

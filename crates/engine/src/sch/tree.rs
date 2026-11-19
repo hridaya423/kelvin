@@ -13,7 +13,7 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::{PlotContext, SchPlotOpts};
-use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width};
+use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
 
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
@@ -88,7 +88,20 @@ pub fn plotted_symbol(symbol: &Symbol, ctx: &PlotContext) -> Symbol {
 impl ScreenTree {
     /// `EE_RTREE::insert`: the bounding box, inflated by the pen width.
     fn insert(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
-        let mut bbox = item_bbox(item, linked, ctx);
+        self.insert_bbox(index, item, item_bbox(item, linked, ctx), ctx);
+    }
+
+    /// `EE_RTREE::insert` while the parser loads the screen. The current sheet path is still empty, so a text resolves
+    /// no variable, and `EDA_TEXT::GetTextBox` keeps that box until the plot clears the caches.
+    fn insert_parsed(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
+        let bbox = match item {
+            SchItem::Text(text) => text_bbox(&text.text, &ctx.text_shown_text_without_sheet(&text.text.text), ctx, &ctx.settings.font_metrics),
+            _ => item_bbox(item, linked, ctx),
+        };
+        self.insert_bbox(index, item, bbox, ctx);
+    }
+
+    fn insert_bbox(&mut self, index: usize, item: &SchItem, mut bbox: Box2I, ctx: &PlotContext) {
         let pen = load_pen_width(item, ctx);
         bbox.inflate(pen, pen);
         let (min, max) = rect(item, &bbox);
@@ -135,7 +148,7 @@ impl ScreenTree {
             self.remove(index);
             match &screen.items[index] {
                 SchItem::Symbol(symbol) => self.insert_symbol(index, symbol, true, false, ctx),
-                item => self.insert(index, item, true, ctx),
+                item => self.insert_parsed(index, item, true, ctx),
             }
         }
     }
@@ -172,7 +185,7 @@ impl ScreenTree {
                     tree.symbols.insert(index, SymbolState { unit: symbol.unit, reference: reference.unwrap_or_default() });
                     tree.insert_symbol(index, symbol, false, false, ctx);
                 }
-                parsed_item => tree.insert(index, parsed_item, false, ctx),
+                parsed_item => tree.insert_parsed(index, parsed_item, false, ctx),
             }
         }
         if screen.version != 0 {

@@ -570,6 +570,15 @@ impl PlotContext<'_> {
         restore_escaped_markers(&text)
     }
 
+    /// `SCH_TEXT::GetShownText` while the current sheet path is empty, as while the parser loads: no variable resolves.
+    pub fn text_shown_text_without_sheet(&self, raw: &str) -> String {
+        let mut text = unescape_string(raw);
+        if has_text_vars(&text) {
+            text = self.resolve_text(&text, &|_: &mut String| false, 0);
+        }
+        restore_escaped_markers(&text)
+    }
+
     /// `SCH_TEXT::GetShownText` of a text whose parent is a library symbol outside a schematic.
     pub fn lib_text_shown_text(&self, raw: &str, lib: &LibSymbol) -> String {
         let mut text = unescape_string(raw);

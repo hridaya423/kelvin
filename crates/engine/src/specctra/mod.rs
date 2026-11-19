@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/specctra_import_export/specctra.h and specctra.cpp (SPECCTRA_DB: LoadPCB, LoadSESSION, ExportPCB, ExportSESSION).
 
 pub mod error;
+pub mod export;
+mod export_image;
 pub mod lexer;
 pub mod library;
 pub mod model;

@@ -44,18 +44,18 @@ So `specctra/lexer.rs` ports `DSNLEXER::NextTok` for specctraMode. The output si
 - The DSN `pcb` name is the output path that KiCad was given.
 - Time stamps: KiCad stores `time_t` through local `mktime`/`localtime`. `Timestamp` keeps the written calendar fields. It differs only for dates that local time does not have. `Timestamp::default()` is 1 Jan 1970; the later conversion task sets the real time.
 
-## Later conversion task: functions to port from the board side
+## Board to DSN conversion (lane output, 2026-11-19)
 
-`specctra_export.cpp` (board to model; needs the board model):
+`specctra/export.rs` ports `ExportBoardToSpecctraFile`, `FromBOARD`, `fillBOUNDARY`, `exportNETCLASS`, `FlipFOOTPRINTs`, `buildLayerMaps` and the static helpers; `specctra/export_image.rs` ports `isRoundKeepout`, `makePath`, `makePADSTACK`, `makeIMAGE` and both `makeVia`. Entry point: `export::export_board_to_specctra_file(board, project, file_name) -> DsnExport { text, outline_ok }`. The core query `board.export_specctra_dsn` returns the text and KiCad's outline warning.
 
-- `PCB_EDIT_FRAME::ExportSpecctraFile` (UI wrapper, skip), `ExportBoardToSpecctraFile`.
-- Static helpers: `scale`, `IU2um`, `mapX`, `mapY`, `mapPt` (two overloads), `isRoundKeepout`, `makePath`, `sanitizeForDSNString`.
-- `SPECCTRA_DB::BuiltBoardOutlines`, `makePADSTACK`, `makeIMAGE`, `makeVia(int, int, int, int)`, `makeVia(const PCB_VIA*)`, `fillBOUNDARY`, `FromBOARD`, `exportNETCLASS`, `FlipFOOTPRINTs`, `RevertFOOTPRINTs`.
-- From `specctra.cpp`, also board side: `SPECCTRA_DB::buildLayerMaps`, `findLayerName` (the maps `m_kicadLayer2pcb`, `m_pcbLayer2kicad`, `m_layerIds`, `m_padstackset`, `m_nets`, `m_brd_outlines`, `m_top_via_layer`, `m_bot_via_layer`, `m_routeResolution`, `m_sessionBoard` are conversion state and belong to the conversion task, not to `SpecctraDb`).
+Decisions and KiCad facts that decide byte equality:
 
-`specctra_import.cpp` (model to board): static `scale(double, UNIT_RES*)`, `mapPt(const POINT&, UNIT_RES*)`; `SPECCTRA_DB::makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`; `ImportSpecctraSession`.
-
-Model helpers that the export side calls (`LIBRARY::FindIMAGE`, `LookupIMAGE`, `FindVia`, `LookupVia`, `AppendIMAGE`, `AppendVia`, `AppendPADSTACK`, `FindPADSTACK`, `IMAGE::Compare`, `PADSTACK::Compare`, `PLACEMENT::LookupCOMPONENT`) are in this model.
+- The footprints are flipped on copies (`FlipFOOTPRINTs` and `RevertFOOTPRINTs` cancel out in KiCad), so the board stays unchanged.
+- `netclassesInUse` is a `std::unordered_map<wxString, NETCLASS*>`: KiCad writes the in-use classes, and looks up their vias, in MSVC hash-table order. `geom::stl_unordered_map` (FNV-1a over UTF-16LE) gives that order; it matches the oracle on all three boards with several classes (vme-wren 8, jetson 6, cm5_minima 2).
+- The padstack set is a `boost::ptr_set` ordered by `PADSTACK::Compare` (hash, then id); the library gets the padstacks in that order. Images and vias keep their hash, as `m_hash` does in KiCad, so a lookup formats each element once.
+- Nets iterate by name (`NETINFO_LIST` is keyed by name, compared as UTF-16 code units).
+- `makePADSTACK` holds `static const LSET all_cu = LSET::AllCuMask( copperCount )`: the first board that a KiCad process exports fixes it for the life of the process. The port uses each board's own count, which is what a fresh KiCad process writes. The first oracle run exported 14 boards in one process that began with the 6-layer `cm5_minima`, so the 4-layer `openair-max` got `[T12B]` padstacks for flipped through-hole pads (a flipped pad keeps only the board's copper layers). A fresh process writes `[A]`, as Kelvin does. The fresh file replaced the oracle file; the old file is kept in `D:/kelvin/oracle/specctra/dsn-static-all-cu`.
+- `BOARD_ITEM::IsLocked` counts a locked parent group, at any depth; the wires and vias of such items are `fix`. No oracle board has a locked group around a track (`groups_load_save` hangs KiCad's loader).
 
 ## Corpus and tools
 
@@ -67,7 +67,7 @@ D:/KiCad/bin/python.exe tools/export_dsn.py <source_root> <work_root> <out_dir> 
 
 It copies the board's directory to a private directory under `<work_root>`, runs `pcbnew.LoadBoard` and `pcbnew.ExportSpecctraDSN`, writes `<out_dir>/<path with / as __>.dsn`, and skips outputs that exist. `SPECCTRA_STEM_ONLY=1` copies only the files that share the board's stem. `tools/gen_tokens.py` regenerates `tokens.rs` from `specctra.keywords`.
 
-Oracle output: `D:/kelvin/oracle/specctra/dsn` (demos), `D:/kelvin/oracle/specctra/dsn-qa` (QA boards). Round-trip test: `KELVIN_SPECCTRA_CORPUS=<dir>` selects the directory; the default is the demos directory.
+Oracle output: `D:/kelvin/oracle/specctra/dsn` (demos), `D:/kelvin/oracle/specctra/dsn-qa` (QA boards). On 2026-11-19 the lane added six QA boards to `dsn-qa`, one KiCad process each with a 120 s cap (`SPECCTRA_STEM_ONLY=1`): `pcbnew/padstacks`, `issue24875/issue24875`, `connect/connect`, `zone_filler`, `api_kitchen_sink`, `issue14559`. `padstacks_normal`, `groups_load_save` and `footprints_load_save` hung the loader for the full 120 s. Round-trip test: `KELVIN_SPECCTRA_CORPUS=<dir>` selects the directory; the default is the demos directory.
 
 Limits:
 
@@ -101,5 +101,10 @@ Remaining, with reasons:
 
 - Real router output (Freerouting) was not available; session coverage is by hand-written files.
 - More KiCad-written DSN files need a KiCad that does not hang on the QA fixtures; the corpus is 20 files.
-- `specctra_export.cpp` and `specctra_import.cpp` are not ported, by the brief; the function lists are above.
-- No xtask subcommand was added (outside the owned paths); the test in `tests.rs` is the gate.
+- `specctra_import.cpp` is not ported yet (lane output, next).
+
+## Gate: board to DSN
+
+`cargo xtask specctra-compare [filter]` (release build, 2026-11-19, head `81c41347`): loads each board of the oracle sets without writing next to it, exports it, and compares the text line by line with the `pcb` line masked and CRLF made LF. Result: 26 equal, 0 different, 0 failed (demos 17, QA 9). `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after the run.
+
+What the 26 files exercise: circle, rect, oval, roundrect, chamfered (positions written in hex), trapezoid and custom (convex hull and hash) padstacks; pad offsets; round keepouts; duplicate pin numbers (`@N`); empty and duplicate references (`REF**`, `_N`); images shared and renamed (`::N`); back-side places; courtyards, segments, circles, rectangles and arcs as image outlines; footprint rule areas as image keepouts; board planes with windows; netless planes (`@:no_net_N`); `keepout`, `via_keepout`, `wire_keepout`; `fix` wires; composite net class names; several in-use classes. Not exercised: wires or vias locked through a group.

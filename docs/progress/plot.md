@@ -126,14 +126,7 @@ plotted again by hand from a copy of both project directories. The replaced orac
 - Plot order: KiCad iterates `EE_RTREE`. `tree.rs` replays the parser inserts, both `UpdateLocalLibSymbolLinks` passes,
   `UpdateAllScreenReferences` per sheet, and the plotter's updates. A removal tries the item's current box, then the whole tree.
 - Symbol field positions: the file stores `GetPosition()`; the text position is the inverse symbol transform of it.
-- Bitmaps: the gate compares decoded pixels, because Kelvin's PNG encoder (`png.rs`, `miniz_oxide`) writes other bytes
-  than wxImage. The bytes are deterministic in KiCad: wxPNGHandler writes an `sBIT` chunk after `IHDR`, libpng splits the
-  data into IDAT chunks of 8,192 bytes, chooses a filter per row with its adaptive heuristic (interf_u: filters 1, 2 and 4),
-  and compresses with zlib (stream header `78 9c`). Equal bytes need ports of the libpng filter choice and of zlib's
-  deflate. (Lane `output`, round 1: the only difference of `sch export svg` in `cli-jobs-compare`, 2 of 30 cases.)
-  Decision (lane `output`, round 1): not done. Equal bytes need zlib's own deflate (its match finder and block
-  splitting, not `miniz_oxide`'s) and libpng's filter heuristic, as a port of several thousand lines of C or as a C
-  dependency. Both cases already have equal decoded pixels, so the gate keeps comparing pixels.
+- Bitmaps: solved (lane `output`, 2026-11-19). `png.rs` writes what wxImage's PNG handler writes: IHDR, `sBIT` (8 per channel), `pHYs` when the source had one (wx stores the resolution in cm, so the value is cut to a multiple of 100 pixels per metre), IDAT chunks of 8,192 bytes, IEND. libpng's adaptive filter (`png_write_find_filter`: the filter with the smallest sum of absolute values, the earlier one on a tie, first row against a zero row) chooses the filter of each row, and `zlib.rs` and `zlib_trees.rs` are a port of zlib 1.3.1 `deflate_slow` and `trees.c` at level 6 with `Z_FILTERED`, memory level 8 and the window of `png_deflate_claim` (15 bits, fewer for at most 16,384 bytes of rows). The settings were found by recompressing the decoded rows of KiCad's PNG with KiCad's own `zlib1.dll` (1.3.1): only level 6, `Z_FILTERED`, memLevel 8 gives the same 36,734 bytes; Python's zlib is zlib-ng and does not. Unit test `plot::zlib::tests` holds seven streams of `zlib1.dll`. Gate: `plot-compare svg` 433 pages equal, 0 `Pixels` (was 411 equal and 22 `Pixels`); `cli-jobs-compare "sch export svg"` 30 equal (was 28). The earlier decision to leave the bytes unequal is withdrawn.
 - Plot order in a jobset: a jobset run keeps one loaded schematic, so each plot starts from the tree that the earlier
   plots left (`ExportSchPlot::earlier_plots`, `ScreenTree::at_plot`: each earlier plot updates the references of its
   sheets, then `restoreEnvironment` those of the root). Not modelled: other schematic jobs of the run (ERC, netlist, BOM)

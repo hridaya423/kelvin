@@ -27,16 +27,19 @@ Done:
   (`plot/brditems_text.rs`, `42808521`); with that, tinytapeout-demo's "Liberation Mono" footprint text plots as
   `kicad-cli` plots it.
 
-## Why jetson (Lato) still differs
+## Lato: solved (lane `output`, 2026-11-19)
 
-skrifa's TrueType interpreter and FreeType 2.13.3 give different hinted points for Lato. In 26 of 62 glyphs tested, points that `IUP` interpolates differ by one 26.6 unit (122 nm at the board's text size) in y. Example: Lato Regular "S" point 0, FreeType (10402, 13818), skrifa (10402, 13819). Evidence:
+The cause was not the interpreter. skrifa 0.44.0 (and 0.50.0) scale the control value table (CVT) differently from FreeType 2.13.3. `tt_size_run_prep` (`src/truetype/ttobjs.c` 996) computes `FT_MulFix( face->cvt[i] / 64, size->ttmetrics.scale )`: the CVT value in font units times the full 16.16 scale. skrifa computes `Fixed( cvt * 64 ) * Fixed( scale >> 6 )`, which drops the low bits of the scale. For Lato at 358 ppem (units per em 2000, scale 750797) the CVT entries differ by one 26.6 unit in part; the prep program reads them with `RCVT`, and the difference reaches the points that `IUP` interpolates.
 
-- The FreeType reference values come from KiCad's own `freetype.dll` through ctypes (`FT_Set_Char_Size( 0, 1433, 1152, 0 )`, `FT_LOAD_NO_BITMAP`), as a diagnosis only. The result is the same at 72 dpi and at 1152 dpi, so skrifa's 72 dpi assumption for `MPS` is not the cause.
-- skrifa gives the same result at 358.0 and 358.25 ppem.
-- The `IUP` formulas of the two interpreters are the same on inspection. Lato's glyph programs branch on `MPPEM` and call `fpgm` functions; the difference comes from inside those programs, and was not found.
-- Arial, Times New Roman, Courier New, Verdana, Segoe UI, Calibri, Consolas, Georgia and the substitute fonts of the other four boards agree to the unit.
+How it was found:
 
-The one-unit difference moves a vertex, and `Fracture` and the curve flattening then give a different vertex count (jetson: 43618 against 43648 vertices). Exact parity needs either a fix in skrifa's interpreter or a port of FreeType's TrueType interpreter (`src/truetype/ttinterp.c`, about 8,000 lines); both are out of this stream's scope.
+- A FreeType 2.13.3 build from `D:/kelvin/ref/freetype/freetype-VER-2-13-3` (MSVC, CMake, Ninja, in `D:/kelvin/tmp/ft`) with a trace in `TT_RunIns`: after each instruction it prints the range, the opcode, the stack top, hashes of the glyph zone (`cur` and `org`), the CVT, and the storage area, and the reference points.
+- A copy of skrifa with the same trace in `Engine::run` (`D:/kelvin/tmp/skdbg`).
+- The first divergence is in the `prep` program: `RCVT` returns 11788 in FreeType and 11787 in skrifa. The CVT hashes differ from the first `fpgm` instruction.
+
+The fix is in a patched copy of skrifa 0.44.0, `vendor/skrifa` (workspace `[patch.crates-io]`; `vendor/skrifa/KELVIN.md` states the one change in `hint/instance.rs`). Both skrifa 0.44.0 and 0.50.0 have the old formula, so a version bump does not help. The patch could go to skrifa upstream.
+
+Numbers after the patch (release build, head of this commit): `font_oracle` 3 tests pass; `render-cache-compare`: jetson 72 of 72 identical, 43648 against 43648 vertices, largest distance 0 nm (was 2 of 72, 43618 against 43648); the other four boards unchanged at 72, 4, 6, 1 of the same count at 0 nm; `pcb-roundtrip`: identical 602 (4 up to KiCad's heap order), identical to the `kicad-cli` re-save only 47, rejected by both 3, different 0, error 0 (was 5 different, the render-cache files); `board-plot-compare jetson`: 8 of 8 cases equal (was User_Eco1 and User_Eco2 different in the Gerber and SVG cases).
 
 ## Gate numbers
 
@@ -59,7 +62,6 @@ Before the stream (pcb-io-2 baseline): the five boards differed only inside outl
 
 | Item | Reason |
 | --- | --- |
-| jetson Lato hinting | skrifa's interpreter differs from FreeType 2.13.3 by one unit on Lato (above). |
 | Text boxes | `format_text_box` still writes the stored cache. No corpus board has a text box in an outline font. |
 | Library footprints | `write_footprint` has no board, so it keeps the stored cache. No corpus footprint has an outline font. |
 | Tofu glyph, symbol charmap fonts, CFF fonts, embedded fonts | As in `font.md`. |
@@ -68,7 +70,7 @@ Before the stream (pcb-io-2 baseline): the five boards differed only inside outl
 
 | Row | Status |
 | --- | --- |
-| `13-core.md`: Outline (TrueType and OpenType) font and outline decomposer | hinting, fake bold and fake italic ported; exact against `kicad-cli` on 22 oracle cases and 4 of 5 render-cache boards; Lato differs by one unit (skrifa interpreter) |
+| `13-core.md`: Outline (TrueType and OpenType) font and outline decomposer | hinting, fake bold and fake italic ported; exact against `kicad-cli` on 22 oracle cases and on all 5 render-cache boards (jetson since the patched skrifa) |
 | `13-core.md`: Font lookup and fontconfig | partial: alias rules of KiCad's fontconfig configuration ported; embedded fonts open |
 
 No row of `14-unassigned.md` names this stream.

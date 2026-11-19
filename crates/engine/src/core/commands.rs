@@ -126,6 +126,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_symbol::SYMBOL_SET_BODY_STYLE,
     sch_fields::SYMBOL_SET_FIELDS,
     sch_find::SCHEMATIC_REPLACE_ALL,
+    sch_find::SCHEMATIC_REPLACE,
     drc_rules::DRC_RULES_SET,
     super::checks::DRC_EXCLUDE,
     super::checks::DRC_INCLUDE,

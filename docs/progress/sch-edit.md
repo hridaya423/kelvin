@@ -2,6 +2,60 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Slice 7 (2026-11-19, lane `schematic`, round 2): annotation records and messages, single replace
+
+The three items of the orchestrator's 06:12 order, from lane shell's Annotate and Find dialogs. Done in slice 7
+(tests in `core/sch_annotate/tests.rs` and `core/sch_find/tests.rs`, because `kicad-cli` runs none of these actions):
+
+- `schematic.annotate`, `annotation.clear` and `annotation.increment` record a symbol only when its change alters it
+  (`modify_symbol` in `core/sch_annotate.rs`), so a preview of an annotation on an annotated schematic changes nothing
+  and the shell's count is the true one. The rule is the one that `Commit::edit_project` and `edit_board_settings`
+  already follow.
+- `schematic.annotate` returns the messages of `AnnotateSymbols`' `REPORTER` as `messages`, each with its severity:
+  "Annotated %s as %s." or "Updated %s from %s to %s." (with "(unit %s)" for a symbol of more than one unit) for each
+  reference that `mapExistingAnnotation` did not hold or that changed, the errors of `CheckAnnotate` on the scope, and
+  the tail "Annotation complete." when there are none. `annotation.clear` returns the messages of `DeleteAnnotation`
+  ("Cleared annotation for %s." and its unit form). The value in a message is `GetValue( true, aSheet, false )`.
+- `schematic.replace` (`common.Interactive.replaceAndFindNext`): `ReplaceAndFindNext` up to its `FindNext`. The match
+  is the one that `schematic.find` returns (document, sheet path, item, field name); when it still matches
+  (`HasMatch`), its text changes as `schematic.replace_all` changes it, and `UpdateAllScreenReferences` runs on the
+  match's sheet. It returns `replaced`, false when nothing changed. `schematic.find`, `replace_all` and `replace` share
+  their argument definitions.
+- `annotation.clear` with the selection scope takes the selected symbols and sheets in selection order, as
+  `DeleteAnnotation` iterates `selection.Items()`: the symbols of a selected group stay annotated, where
+  `AnnotateSymbols` and `CheckAnnotate` take them (`getInferredSymbols`). Before, the clear took them too.
+
+Gate numbers of slice 7 (release xtask at `5cd8df18`; `a9e719c2` adds the clear fix and its test):
+
+- `cargo xtask core-fuzz qa/data/eeschema`: 27 schematics, 1,350 steps (141 of them `item.set`), 87 rejected batches,
+  168 previews, 0 failures; boards 7 files, 350 steps, 0 failures.
+- `cargo xtask core-fuzz demos`: 13 schematics, 650 steps (67 of them `item.set`), 46 rejected batches, 78 previews,
+  0 failures; boards 14 files, 700 steps, 0 failures.
+- The fuzz counts moved from slice 6 (qa: 69 rejected batches, 172 previews) because the fuzz counts no batch with
+  an empty diff as a step (`xtask/src/core.rs`) and draws more batches: an annotation that changes nothing has an
+  empty diff now.
+- `cargo xtask sch-build`: 44 calls, 50 items, 2 files; the port's annotation check 0 errors; netlist equal to
+  `kicad-cli`'s; 5 of 5 nets; `kicad-cli sch erc` 0 violations; both upgrades equal.
+- `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after the gates.
+- Tests at `1935be18` (slice 7 with `dev-next` `734b928a` merged): `cargo test -j 4 --no-fail-fast -p kelvin-engine
+  -p kelvin-cli -p xtask`: 1,510 passed, 0 failed, 2 ignored (engine library 1,385).
+
+Decisions:
+
+- KiCad's `SCH_COMMIT::Push` keeps every modified item in the undo list, also an unchanged one: its comparison
+  `*itemCopy == *schItem` is inside `#if 0` (sch_commit.cpp, the `CHT_MODIFY` case), because KiCad's `operator==` of
+  the items is not exact. The orchestrator's order named KiCad's commit as the model for recording only changes; KiCad
+  does not do that. The engine's derived equality is exact, so the annotation commands record only changed symbols,
+  as the engine's commit already does for the project file and the board settings. The effect: an annotation that
+  changes nothing makes no undo entry, where KiCad makes one and marks the schematic modified.
+- `IncrementAnnotations` modifies only the references that it renumbers, as the engine did before.
+- The repair of duplicate time stamps (`aRepairTimestamps`, "%d duplicate time stamps were found and replaced.") is
+  not ported: the engine's commit cannot change an identifier, and no corpus file or test holds two symbols or sheets
+  with one uuid.
+- The messages are built after the annotation, with the text variables of the final design, where KiCad builds each
+  message after its own reference changes. They differ only for a value that names another symbol's reference.
+- `CheckAnnotate`'s error texts lose their line end, as in the query `annotation.check`.
+
 ## Slice 6 (2026-11-19, lane `schematic`, round 2): Import Sheet, Draw Sheet from File, repeat, Copy as Text
 
 Done in slice 6 (source-derived tests in `core/sch_import_tests.rs`, because `kicad-cli` runs none of these actions):
@@ -51,7 +105,8 @@ Gate numbers of slice 6 (release xtask at `c0ad3ff8`):
 - `cargo xtask design-blocks`: equal 59, different 0, failed 0, 8 empty selections, 83 s.
 - `cargo xtask text-vars sch` (now through `execute_in_reference`): 433 files, 0 failed; 104,496 KiCad texts,
   104,496 matched, 0 on one side only. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after it.
-- Tests: TESTS
+- Tests at `a2d645c4` (slice 6 with `dev-next` `58b74277` merged): `cargo test -j 4 --no-fail-fast -p kelvin-engine
+  -p kelvin-cli -p xtask`: 1,506 passed, 0 failed, 2 ignored (engine library 1,381).
 
 Decisions:
 
@@ -503,8 +558,8 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 - Edit commands not written yet: field rotate (a field is not an addressable item yet); the root sheet's page number
   (the commit has no undo for a screen property); Assign Netclass. Repeat of sheets and tables and Copy as Text are in
   slice 6; repeat of groups is refused (slice 6 decisions).
-- The orchestrator's items of 06:12 (slice 7): annotation commands that record only the symbols that change, a single
-  replace (`ReplaceAndFindNext`), and the messages of `schematic.annotate`. Duplicate, repeat of symbols, the label swaps, the text conversions, break wire, align to grid, drag, paste, manual field autoplace, and field justification (`text.justify` with `field`) are done (slices 2 to 5).
+- The repair of duplicate time stamps in `AnnotateSymbols` (slice 7 decisions).
+- The orchestrator's items of 06:12 are done in slice 7. Duplicate, repeat of symbols, the label swaps, the text conversions, break wire, align to grid, drag, paste, manual field autoplace, and field justification (`text.justify` with `field`) are done (slices 2 to 5).
 - The oracle's 2,000 sequences (chunk 1 of seed 3 done; chunks of seeds 4 to 8, 350 sequences each, follow), the command table, parity rows.
 - For the orchestrator: the legacy-root save loss in "Surprises" is fixed in slice 2 (d40dc05), in `sch/eeschema_helpers.rs` and `Engine::save`.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.

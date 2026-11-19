@@ -16,7 +16,11 @@ tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/prog
 symbol-editor: stacked pins, Save Symbol As, the pin table's export and import reported at `394711e3` (gate numbers in
 `docs/progress/symbol-editor.md`).
 Scope sim: the `legacy_pot` placement of `Sim.Params` fixed at `be305c81` (numbers in `docs/progress/sim.md`).
-Scope in work: round 2, sch-edit slice 6.
+Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets and tables, Copy as Text) reported at
+`a2d645c4` (gate numbers in `docs/progress/sch-edit.md`).
+Scope sch-edit: slice 7 (annotation records only changed symbols and returns its messages, `schematic.replace`)
+reported at `1935be18`.
+Scope in work: round 2, sim `${OP:pin}`.
 
 
 ## Step 0: what each WIP commit held
@@ -36,12 +40,14 @@ Scope in work: round 2, sch-edit slice 6.
 
 ## Next three steps
 
-1. Round 2, sch-edit slice 6 (in work): Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text,
-   repeat of sheets, tables and groups.
-2. Round 2, sch-edit slice 7: the three items of 06:12 (annotate records only changed symbols, single replace,
-   annotate messages). Then sim `${OP:pin}` (the pins of a simulation model).
-3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
+1. Round 2, sim (in work): `${OP:pin}` (the pins of a simulation model, `SIM_LIB_MGR::CreateModel` and `SIM_MODEL::GetPins`
+   in `SCH_SYMBOL::ResolveTextVar`; without results a matching pin gives "--", another gives "?"). Two resolvers
+   need it: `sch/plot/resolve.rs` (the text-vars gate) has `${OP}` and `${OP:power}`, and
+   `sch/connectivity/text_vars.rs` (commands, netlists) has no `OP` token. No corpus file uses `${OP:pin}`: a fixture
+   with `kicad-cli sch export svg` as the oracle.
+2. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
    library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
+3. Round 2, the open items of footprint-assignment, design-blocks and sim in their progress files.
 
 Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
 `dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
@@ -86,7 +92,30 @@ correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/ge
 "pot" and "k=0.3 r=1k" twice each. The texts are no longer the cause: run the plot comparison of that one file and read
 the difference that remains.
 
-## Last report
+## Reports
+
+Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
+
+### 2026-11-19 07:02, sch-edit slice 7, head `7f937b7b` (code at `1935be18`)
+
+Round 2, scope sch-edit, slice 7, at `1935be18` (`dev-next` `734b928a` merged, clean, no `Cargo.lock` change). The
+three items of 06:12: `schematic.annotate`, `annotation.clear` and `annotation.increment` record only the symbols that
+change; annotate and clear return their `REPORTER` messages; `schematic.replace` (`ReplaceAndFindNext`). Also
+`annotation.clear` with the selection scope skips a selected group's symbols, as `DeleteAnnotation` does. KiCad's
+own commit keeps unchanged items (its comparison is `#if 0`). `core-fuzz` 0 failures (qa 1,350 steps, demos 650);
+`sch-build` passed; reference tree clean. Tests: 1,510 passed, 0 failed, 2 ignored (engine library 1,385). Ledger:
+row 148 of `03-actions-sch.md` done, row 93 of `04-actions-common.md` partial (the app's Replace button is open).
+
+### 2026-11-19 06:41, sch-edit slice 6, head `b98c74af` (code at `a2d645c4`)
+
+Round 2, scope sch-edit, slice 6, at `a2d645c4` (`dev-next` `58b74277` merged, clean, no `Cargo.lock` change).
+`sheet.import`, `sheet.add_from_file`, `item.repeat` of sheets and tables, query `clipboard.copy_as_text`, one
+`LoadSheetFromFile` port shared with the design block placements. `core-fuzz` 0 failures (qa 1,350 steps, demos 650);
+`design-blocks` equal 59, different 0; `text-vars sch` 104,496 of 104,496 matched, reference tree clean. Tests: 1,506
+passed, 0 failed, 2 ignored (engine library 1,381). Ledger: rows 77, 83, 96 of `03-actions-sch.md` and 49 of
+`04-actions-common.md` partial.
+
+### 2026-11-19, sim `legacy_pot`, head `ff85a0a3`
 
 Round 2, scope sim, at `ff85a0a3` (`dev-next` `6b9754c3` already merged). `Sim.Params` placed as
 `SIM_MODEL::MigrateSimModel` does (`be305c81`). `plot-compare` on `legacy_pot`: equal in svg, pdf, ps and dxf;
@@ -94,14 +123,31 @@ Round 2, scope sim, at `ff85a0a3` (`dev-next` `6b9754c3` already merged). `Sim.P
 failed, 2 ignored (engine library 1,375). Told the orchestrator: the plot stream's rows 40, 43, 44 and 46 of
 `01-cli.md` and row 85 of `08-formats.md` still name `legacy_pot`.
 
-Before that: round 2, scope symbol-editor, gates at `394711e3`. `lib_pin.convert_stacked`, `lib_pin.explode_stacked`,
+### 2026-11-19, symbol-editor round 2, gates at `394711e3`
+
+Round 2, scope symbol-editor, gates at `394711e3`. `lib_pin.convert_stacked`, `lib_pin.explode_stacked`,
 `lib_symbol.save_as`, query `lib_symbol.pin_table`, `lib_pin.import_table`. `cargo xtask symbol-edit`: 9 cases, 12
 files equal, 0 different, 0 cases failed, 5 s. Tests: 1,492 passed, 0 failed, 2 ignored (engine library 1,368). Ledger
 (rule 14): rows 33, 34, 126, 127 and 128 of `03-actions-sch.md` done. `dev-next` `62f3548a` merged at `3c106b62`;
 tests there: 1,500 passed, 0 failed, 2 ignored (engine library 1,375).
 
+### Earlier in round 2
+
 Before it: round 2, scope text-vars, slice 3, gates at `1ead06fb` (numbers in `docs/progress/text-vars.md`).
 Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `docs/progress/sch-edit.md`).
 
-A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its
-deletion. It holds nothing.
+## For the orchestrator
+
+- Decision to check (sch-edit slice 7): KiCad's `SCH_COMMIT::Push` keeps unchanged modified items in the undo list (the
+  comparison `*itemCopy == *schItem` is inside `#if 0`, sch_commit.cpp `CHT_MODIFY`), so the order of 06:12 named a
+  behaviour that KiCad does not have. The annotation commands now record only the symbols that change, as the engine's
+  commit does for the project file and the board settings; an annotation that changes nothing makes no undo entry, where
+  KiCad makes one and marks the schematic modified.
+- For lane shell: `schematic.annotate` and `annotation.clear` return `{"messages": [{"severity", "message"}]}` in the
+  batch output (severity `action` or `error`), for the Annotation Messages panel of row 113 of `11-dialogs.md`;
+  `schematic.replace` takes the `document`, `sheet`, `item` and, for a field, `field` (the `name`) of a `schematic.find`
+  match and returns `replaced`, for row 93 of `04-actions-common.md`.
+- For lane interchange: `crates/engine/src/import/altium/pcb_board.rs` gives two dead-code warnings
+  (`DEFAULT_BOARD_THICKNESS_MM`, `convert_component_body6_to_footprint_item`) in every engine build.
+- A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test of this lane; the removal check
+  blocked its deletion. It holds nothing.

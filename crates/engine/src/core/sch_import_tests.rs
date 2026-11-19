@@ -8,12 +8,12 @@ use crate::sch::screen::SchItem;
 
 use super::{Call, Engine};
 
-fn call(command: &str, args: Value) -> Call {
+pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
 /// A project with an empty schematic in a fresh folder.
-fn project(name: &str) -> (PathBuf, Engine) {
+pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -29,7 +29,7 @@ fn project(name: &str) -> (PathBuf, Engine) {
 }
 
 /// A resistor with a wire and a label, saved, and the root file copied to `other/src.kicad_sch`.
-fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf {
+pub(super) fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf {
     engine
         .apply_batch(&[
             call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000] })),
@@ -45,7 +45,7 @@ fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf {
     source
 }
 
-fn root_items(engine: &Engine) -> Vec<SchItem> {
+pub(super) fn root_items(engine: &Engine) -> Vec<SchItem> {
     engine.design().screen(engine.design().documents()[0]).items.clone()
 }
 

@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::process::Command;
 
-use kelvin_engine::drawing_sheet::PageSizeType;
+use kelvin_engine::drawing_sheet::{PageInfo, PageSizeType};
+use kelvin_engine::geom::V2;
+use kelvin_engine::gerber::IU_PER_MM;
 use kelvin_engine::settings::layer_ids::LAYER_DCODES;
 use kelvin_render::Rgb;
 use kelvin_render::gerber::view_scale;
@@ -12,6 +14,8 @@ use super::super::keymap::Action;
 use super::super::{GERBER, State, View};
 use super::load::Loaded;
 use super::{GERBER_DRAWLAYERS_COUNT, Highlight, theme, to_rgb};
+
+const MILS_TO_MM: f64 = 0.0254;
 
 pub enum Cleared {
     Layer { slot: usize, file: Loaded },
@@ -55,6 +59,10 @@ impl State {
                 self.repaint_gerber_detail();
                 return true;
             }
+            Action::GerbZoomPage => {
+                self.zoom_to_page();
+                return true;
+            }
             Action::GerbPageLimits | Action::GerbBorderTitleBlock | Action::GerbPageFull | Action::GerbPageA4 | Action::GerbPageA3 | Action::GerbPageA2 | Action::GerbPageA | Action::GerbPageB | Action::GerbPageC => {
                 match a {
                     Action::GerbPageLimits => g.page_limits = !g.page_limits,
@@ -68,6 +76,13 @@ impl State {
         }
         self.rebuild_gerbers();
         true
+    }
+
+    fn zoom_to_page(&mut self) {
+        let page = PageInfo::standard(self.gerbview.page_size, false);
+        let iu = |mils: f64| (mils * IU_PER_MM * MILS_TO_MM).round() as i32;
+        let insets = self.panel_insets(View::Gerber);
+        self.canvases[GERBER].fit(V2::ZERO, V2::new(iu(page.width_mils), iu(page.height_mils)), insets);
     }
 
     fn mirror_about_free_middle(&mut self, mirror: bool) {

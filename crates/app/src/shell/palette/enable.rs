@@ -69,6 +69,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
+        Action::GerbZoomPage if !s.gerbview.page_sheet => Some("Show the border and title block first."),
         Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),
         Action::GroupLeave if s.entered_group().is_none() => Some("No group is entered."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),

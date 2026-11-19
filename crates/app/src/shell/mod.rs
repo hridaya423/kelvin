@@ -1622,21 +1622,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::GerbPageLimits);
     }),
+    ("gerber-page-zoom", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbZoomPage);
+    }),
     ("gerber-page-a4", |s| {
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::GerbPageLimits);
         s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
     }),
     ("gerber-page-a3", |s| {
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::GerbPageA3);
+        s.run(Action::GerbZoomPage);
     }),
     ("gerber-page-flip", |s| {
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::GerbPageLimits);
         s.run(Action::GerbPageA4);
         s.run(Action::GerbFlipView);
+        s.run(Action::GerbZoomPage);
     }),
+    ("gerber-page-needs-sheet", |s| s.run(Action::GerbZoomPage)),
     ("gerber-page-palette", |s| {
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::Palette);

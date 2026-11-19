@@ -81,7 +81,7 @@ design-slop audit (audit mode) of the s2b files. No decorative stacking, no card
 
 Largest remaining fault: none that blocks the task. Not done: the context menu is not tested with the keyboard in a snapshot (the scene opens it at the first row as a pointer would).
 
-## Slice 3: resolution reports and library compare (2026-11-19, started)
+## Slice 3: resolution reports and library compare (2026-11-19, done; see "Slice 3: done" below)
 
 Sources: `pcbnew/tools/board_inspection_tool.cpp` (`InspectDRCError`, `InspectClearance`, `reportClearance`, `InspectConstraints`, `DiffFootprint`), `DRC_ENGINE::EvalRules` with a reporter (`drc_engine.cpp`), `eeschema/tools/sch_inspection_tool.cpp` (`DiffSymbol`).
 

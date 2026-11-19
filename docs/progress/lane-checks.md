@@ -24,7 +24,7 @@ Heads: engine and docs at `77587ceb` plus the ui-checks commits to `HEAD` of the
 
 Reference tree: `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing after each gate (one stray `v_i_sources.kicad_prl` appeared at 17:34 for under a minute while another lane ran; it was gone at the next check).
 
-Next: ui-checks slice 3 (open the rule, the clearance and constraints resolution reports, the library compare), under the new interface rule of 18:05.
+Next: see "Next steps" below.
 
 ### 2026-11-19 16:45, takeover base (model `claude-sonnet-5-5`)
 
@@ -156,12 +156,13 @@ Slice 4 (`2751ea52`, `c7bcc90c`; dev-next `62f3548a` merged at `1a618484`):
 
 Slice 5, ui-checks slice 1 (`docs/progress/ui-checks.md`): the checks panel runs the engine's DRC and ERC path on a thread with a port of `PROGRESS_REPORTER_BASE` (phases and cancel), KiCad's three DRC options, the pages as tabs with their counts, the severity filter with badges, F8 and Shift+F8, and the markers on both canvases. The app's own run code is removed. Tests: engine `reporter_cancels_and_filters_after_the_run`; app `the_panel_lists_what_the_queries_list_and_steps_through_the_shown_page`, `a_cancelled_check_keeps_what_it_found_and_says_so`. Snapshots judged in `D:/kelvin/snaps/checks/`.
 
-Next steps:
+Next steps (rewritten after ui-checks slice 3, 2026-11-19 evening):
 
-1. ui-checks slice 2 (`docs/progress/ui-checks.md`): exclusions with comments, right-click actions, delete markers, save report in both formats; gate on five projects against `kicad-cli pcb drc` and `sch erc`. App builds and tests in release only (orchestrator, 06:08).
-2. `FootprintNeedsUpdate` (`drc_test_provider_library_parity.cpp` lines 124 to 1060 with `FOOTPRINT::cmp_drawings`, `cmp_pads`, `cmp_zones` and `NormalizeForCompare`): closes sonde_xilinx 6 and multichannel 6 of `pcb drc`.
-3. Properties (orchestrator, 05:20): the layer choices of `PCB_TRACK` layer, `PCB_VIA` top and bottom layers and backdrill must-cut layers are the board's enabled copper layers (`pcb_track.cpp` property registrations); `item.set` must refuse others; add the case to `properties-sweep`; then the board lane's `Properties...` row goes back to done.
+1. ui-checks is done: slices 1, 2, 2b and 3 are in `docs/progress/ui-checks.md`. Open items there: the Visual tab of the footprint and symbol compare, the bus-syntax-help ERC entry, `Fix violation`, marker path shapes, DRC phases inside a provider. Each is recorded with its reason.
+2. `FootprintNeedsUpdate` and the layer limits of track and via properties are done (`footprint_diff.rs`; `properties::layer_limit`, `LayerLimit::EnabledCopper`).
+3. Start the next round at scope 1 (drc-clearance) of `docs/briefs/lane-checks.md`, then drc-misc, properties-2, erc, and slice 2 of drc-rule-editor (the dialog under `crates/app/src/setup/rule_editor/`). Work every row of `docs/parity/06-drc.md`, `07-erc.md` and `10-properties.md` that is not done.
 4. The other open rows: effective shapes of text boxes, tables and dimensions; mask expansion of tracks; `enclosedByArea` margins; rule file text variables and layer names; ERC rows; the 6 property rows.
+5. Procedure that holds: commit before every build; `cargo xtask comments` must print `0 forbidden`; release profile only; one cargo process at a time; keep drive C at 40 GB free or more (45 GB at this writing: prune `C:/kelvin-build/target-checks/release/deps` files older than the last build); a test that writes files uses a folder with its name and the process id.
 
 ## Last report
 

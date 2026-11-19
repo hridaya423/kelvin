@@ -38,8 +38,10 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 
 On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (engine 1,234 lib and 100 integration, app 39, render 2, cli 16). Reported as "merged dev-next" with head `59924af5`, together with ui-layers 1b, setup-panels slice 2 and the ledger rows of rule 14 (62 rows: 52 done, 10 partial).
 
+On `8d8cd46d` (setup-panels slice 3: Field Name Templates, Pin Conflicts Map, Bus Alias Definitions, Reset to Defaults; `dev-next` `8ec3e9ef` merged): 1,400 passed, 0 failed, 2 ignored (engine 1,239 lib and 100 integration, app 43, render 2, cli 16).
+
 ## Next three steps
 
-1. Report slice 3 when `D:/kelvin/shell/test-full.log` ends (full tests on `8d8cd46d`; `dev-next` `8ec3e9ef` is already merged): send scope, numbers, head, remaining.
+1. Slice 3 is reported (head `8d8cd46d`, docs after it). Next report: merge `dev-next`, run the full tests, set the ledger rows.
 2. BOM Presets (`panel_bom_presets`, `11-dialogs.md` line 155, stream dialogs-sch): drafts in the scratchpad (`bom_presets_engine.rs`, `bom_presets_app.rs`); command `bom_presets.set` on the engine's `BomPreset` and `BomFmtPreset` port; the import takes "BOM presets" and "BOM format presets" as two options of one page.
 3. Embedded Files (`panel_embedded_files`, line 200) needs zstd, base64 and MMH3 (zstd-safe is on dev-next); then the remaining slice-2 items (the zone part of Defaults, the profile choice on Net Classes).

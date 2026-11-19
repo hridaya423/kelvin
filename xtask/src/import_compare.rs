@@ -4,7 +4,8 @@
 //! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
 //! console output, the exit code, and every footprint file of the new library. A symbol library goes through
 //! `sym upgrade --output <file>.kicad_sym`: the comparison covers the console output, the exit code, and the new library
-//! file, byte for byte. Its results are kept under the library's path with `.sym` appended.
+//! file, byte for byte. A footprint library's results are kept under its path with `.fp` appended and a symbol
+//! library's with `.sym`, because one file can be a board and a library.
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
@@ -88,8 +89,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let (mut equal, mut failed) = (0, Vec::new());
     for (path, kind) in &cases {
         let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
-        if *kind == Kind::SymbolLibrary {
-            relative.push(".sym");
+        match kind {
+            Kind::Board => {}
+            Kind::Library => relative.push(".fp"),
+            Kind::SymbolLibrary => relative.push(".sym"),
         }
         let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");

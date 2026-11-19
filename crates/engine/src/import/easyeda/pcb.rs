@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_io/easyeda/pcb_io_easyeda_plugin.cpp (FindBoardInStream, CanReadBoard and
-// LoadBoard) with common/io/easyeda/easyeda_parser_structs.cpp.
+// Port of KiCad 10.0.8 pcbnew/pcb_io/easyeda/pcb_io_easyeda_plugin.cpp (FindBoardInStream, CanReadBoard, LoadBoard,
+// FootprintEnumerate and FootprintLoad) with common/io/easyeda/easyeda_parser_structs.cpp.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,18 +9,21 @@ use serde_json::Value;
 use crate::geom::util::ki_round;
 use crate::import::common::board::set_layer_name;
 use crate::import::common::wx_log::WxLog;
+use crate::import::easyedapro::pcb_board::auto_position_fields;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::layer::{Lset, PcbLayerId};
+use crate::pcb::text::FieldId;
+use crate::pcb::trigo::{EdaAngle, ANGLE_0};
 use crate::pcb::units::{mils_to_iu, mm_to_iu};
 
-use super::base::{at, wx_atoi, wx_split};
+use super::base::{at, convert, wx_atoi, wx_split};
 use crate::import::common::render_cache::fill_render_caches;
 use super::pcb_parser::{layer_to_ki, PcbParser};
-use super::structs::{DocType, Document};
+use super::structs::{json_optional_string_map, DocType, Document};
 use super::{zip, IoError};
 
 /// `FindBoardInStream`: the first board, footprint or component document in a `.json` file or in a `.zip` archive,
@@ -63,13 +66,15 @@ pub fn can_read_board(path: &Path) -> bool {
     std::fs::read(path).ok().is_some_and(|bytes| matches!(find_board_in_stream(&name, &bytes), Ok(Some(_))))
 }
 
-/// The `layers` and `DRCRULE` members of `DOCUMENT_PCB`.
+/// The `c_para` and `layers` members of `DOCUMENT_PCB`. Its `from_json` never reads `uuid`.
 struct DocumentPcb {
+    c_para: Option<BTreeMap<String, String>>,
     layers: Vec<String>,
 }
 
 impl DocumentPcb {
     fn from_json(json: &Value) -> Result<DocumentPcb, IoError> {
+        let c_para = json_optional_string_map(json.get("c_para"))?;
         let layers = json.get("layers").ok_or_else(|| IoError("[json.exception.out_of_range.403] key 'layers' not found".into()))?;
         let Value::Array(items) = layers else {
             return Err(IoError("[json.exception.type_error.302] type must be array".into()));
@@ -79,7 +84,7 @@ impl DocumentPcb {
             .map(|item| item.as_str().map(str::to_string))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| IoError("[json.exception.type_error.302] type must be string".into()))?;
-        Ok(DocumentPcb { layers })
+        Ok(DocumentPcb { c_para, layers })
     }
 }
 
@@ -173,4 +178,117 @@ pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     board.design.aux_origin = offset;
     fill_render_caches(&mut board);
     Ok(board)
+}
+
+/// A `LIB` shape as `FootprintEnumerate` and `FootprintLoad` read it: the fields of its first row, its package name,
+/// its parameters and its child shapes.
+struct LibShape {
+    params_root: Vec<String>,
+    package_name: String,
+    params: BTreeMap<String, String>,
+    children: Vec<String>,
+}
+
+impl LibShape {
+    fn parse(shape: &str) -> Option<LibShape> {
+        let replaced = shape.replace("#@$", "\n");
+        let mut parts = wx_split(&replaced, '\n');
+        if parts.is_empty() {
+            return None;
+        }
+        let params_root = wx_split(&parts.remove(0), '~');
+        if at(&params_root, 0) != "LIB" || params_root.len() < 4 {
+            return None;
+        }
+        let mut package_name = format!("Unknown_{}_{}", params_root[1], params_root[2]);
+        let mut params = BTreeMap::new();
+        for pair in wx_split(&params_root[3], '`').chunks_exact(2) {
+            if pair[0] == "package" {
+                package_name = pair[1].clone();
+            }
+            params.insert(pair[0].clone(), pair[1].clone());
+        }
+        Some(LibShape { params_root, package_name, params, children: parts })
+    }
+}
+
+/// The document of a footprint library file. `wrap` gives a JSON error the message of the caller's `catch`.
+fn library_document(path: &Path, wrap: impl Fn(IoError) -> IoError) -> Result<(Value, Document), IoError> {
+    let name = file_name(path);
+    let bytes = std::fs::read(path).unwrap_or_default();
+    find_board_in_stream(&name, &bytes)
+        .map_err(wrap)?
+        .ok_or_else(|| IoError(format!("Unable to find valid footprints in '{name}'")))
+}
+
+/// The package name of a `PCB_COMPONENT` document and the parameters that hold it: the document's `c_para`, else the
+/// head's.
+fn component_package(pcb_doc: DocumentPcb, doc: &Document) -> (String, Option<BTreeMap<String, String>>) {
+    let c_para = pcb_doc.c_para.or_else(|| doc.head.c_para.clone());
+    let package = c_para.as_ref().and_then(|c_para| c_para.get("package").cloned());
+    (package.unwrap_or_else(|| "Unknown_Unknown".to_string()), c_para)
+}
+
+/// `PCB_IO_EASYEDA::FootprintEnumerate`.
+pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
+    let name = file_name(library_path);
+    let wrap = |error: IoError| IoError(format!("Error enumerating footprints in library '{name}': {}", error.0));
+    let (json, doc) = library_document(library_path, wrap)?;
+    Ok(match doc.head.doc_type {
+        DocType::Pcb | DocType::PcbModule => doc.shape.iter().filter_map(|shape| LibShape::parse(shape)).map(|lib| lib.package_name).collect(),
+        DocType::PcbComponent => vec![component_package(DocumentPcb::from_json(&json).map_err(wrap)?, &doc).0],
+        _ => Vec::new(),
+    })
+}
+
+/// `PCB_IO_EASYEDA::FootprintLoad`: `None` when the library holds no footprint of that name.
+pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Option<Footprint>, IoError> {
+    let name = file_name(library_path);
+    let wrap =
+        |error: IoError| IoError(format!("Error reading footprint '{footprint_name}' from library '{name}': {}", error.0));
+    let (json, doc) = library_document(library_path, wrap)?;
+    let mut parser = PcbParser::new();
+    let mut footprints = BTreeMap::new();
+    let footprint = match doc.head.doc_type {
+        DocType::Pcb | DocType::PcbModule => {
+            let mut found = None;
+            for lib in doc.shape.iter().filter_map(|shape| LibShape::parse(shape)) {
+                let origin = V2D::new(convert(&lib.params_root[1])?, convert(&lib.params_root[2])?);
+                let orientation = match at(&lib.params_root, 4) {
+                    "" => ANGLE_0,
+                    text => EdaAngle(convert(text)?),
+                };
+                let layer = match at(&lib.params_root, 7) {
+                    "" => 1,
+                    text => convert(text)? as i32,
+                };
+                if lib.package_name == footprint_name {
+                    found = Some(parser.parse_footprint(origin, orientation, layer, None, lib.params, &mut footprints, &lib.children)?);
+                    break;
+                }
+            }
+            found
+        }
+        DocType::PcbComponent => match component_package(DocumentPcb::from_json(&json).map_err(wrap)?, &doc) {
+            (package, Some(c_para)) if package == footprint_name => {
+                let origin = V2D::new(doc.head.x, doc.head.y);
+                Some(parser.parse_footprint(origin, ANGLE_0, 0, None, c_para, &mut footprints, &doc.shape)?)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    Ok(footprint.map(place_library_fields))
+}
+
+/// `FootprintLoad` moves the reference and the value to the origin, upright and visible, and `AutoPositionFields`
+/// places them.
+fn place_library_fields(mut footprint: Footprint) -> Footprint {
+    for field in footprint.fields.iter_mut().filter(|field| matches!(field.id, FieldId::Reference | FieldId::Value)) {
+        field.text.base.pos = V2::default();
+        field.text.base.set_text_angle(ANGLE_0);
+        field.text.base.visible = true;
+    }
+    auto_position_fields(&Board::default(), &mut footprint);
+    footprint
 }

@@ -255,6 +255,11 @@ fn footprint_title(data: &Value) -> Result<String, IoError> {
     }
 }
 
+/// `IO_BASE::CanReadLibrary` with `GetLibraryDesc`: an `.elibz`, `.epro` or `.zip` file.
+pub fn can_read_library(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| ["elibz", "epro", "zip"].iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
 /// `PCB_IO_EASYEDAPRO::FootprintEnumerate`.
 pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
     let mut names = Vec::new();

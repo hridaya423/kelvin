@@ -75,7 +75,7 @@ fn source_counts(file: &Path) -> Result<ItemCounts, String> {
 }
 
 /// `kicad-cli sch export pdf` of the root page in `private`.
-fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
+pub(crate) fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
     let pdf = private.join(format!("{root_page}.pdf"));
     let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
     command.args(["sch", "export", "pdf", "--output"]).arg(&pdf).arg(private.join(root_page));

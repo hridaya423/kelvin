@@ -84,7 +84,7 @@ impl Painter<'_> {
         let symbol_child = base_layer == LAYER_DEVICE;
         let key = ColorKey::TextBox { text: color4d(text_box.text.color), fill: color4d(text_box.fill.color), symbol_child };
         let color = self.render_color(&key, layer, state, shadows, dimmed, false);
-        let border_width = self.line_width(self.effective_pen_width(text_box.stroke.width, symbol_child), state, shadows);
+        let border_width = f64::from(self.effective_pen_width(text_box.stroke.width, symbol_child));
         if shadows && !(state.brightened || state.selected) {
             return;
         }

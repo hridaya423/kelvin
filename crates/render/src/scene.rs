@@ -1,11 +1,16 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
 
-use crate::encode::{self, GpuPrim, GpuTri};
-use crate::hit;
+use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
+use crate::hit::{self, HitIndex, join};
+
+/// The number of primitives, or of triangles, in one entry of the hit index.
+const CHUNK: usize = 32;
+/// The bit of a chunk number that names the handle's triangles instead of its primitives.
+const TRIS: u32 = 1 << 31;
 
 pub type Rgb = [f32; 3];
 
@@ -18,6 +23,12 @@ pub struct LayerStyle {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayerId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Knockout {
+    pub group: u32,
+    pub clear: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u32);
@@ -86,6 +97,7 @@ pub(crate) struct PlacedImage {
 pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
+    pub mirror: bool,
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
     slots: Vec<Slot>,
@@ -93,6 +105,7 @@ pub struct Scene {
     pub(crate) emphasis: Pool<u32>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
+    index: OnceLock<HitIndex>,
 }
 
 pub(crate) struct Layer {
@@ -101,6 +114,8 @@ pub(crate) struct Layer {
     pub(crate) tris: Pool<GpuTri>,
     pub(crate) images: Vec<PlacedImage>,
     pub(crate) images_dirty: bool,
+    pub(crate) knockout: Option<Knockout>,
+    pub(crate) diff: bool,
 }
 
 #[derive(Clone)]
@@ -108,6 +123,7 @@ struct Slot {
     layer: u32,
     prims: Range<u32>,
     tris: Range<u32>,
+    bounds: Option<(V2, V2)>,
 }
 
 impl Scene {
@@ -115,6 +131,7 @@ impl Scene {
         Scene {
             background,
             dim_normal: false,
+            mirror: false,
             layers: Vec::new(),
             order: Vec::new(),
             slots: Vec::new(),
@@ -122,12 +139,25 @@ impl Scene {
             emphasis: Pool::default(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
+            index: OnceLock::new(),
         }
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false });
         LayerId(self.layers.len() as u32 - 1)
+    }
+
+    /// Layers that follow each other in the draw order with the same group compose as one mask in the colour of the
+    /// group's dark layers: a clear layer removes the coverage of the group's layers drawn before it, and leaves the
+    /// layers under the group as they are.
+    pub fn set_layer_knockout(&mut self, layer: LayerId, knockout: Option<Knockout>) {
+        self.layers[layer.0 as usize].knockout = knockout;
+    }
+
+    /// A difference layer composes as the absolute difference of its colour and the picture under it.
+    pub fn set_layer_diff(&mut self, layer: LayerId, diff: bool) {
+        self.layers[layer.0 as usize].diff = diff;
     }
 
     /// Bottom to top. Layers left out of the list draw after it, in creation order.
@@ -168,7 +198,7 @@ impl Scene {
         let id = match self.free_slots.pop() {
             Some(id) => id,
             None => {
-                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0 });
+                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
                 let id = self.slots.len() as u32 - 1;
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
@@ -180,9 +210,10 @@ impl Scene {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
-        self.slots[id as usize] = Slot { layer: layer.0, prims, tris };
+        self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
         self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
+        self.place_box(id);
         Handle(id)
     }
 
@@ -203,8 +234,50 @@ impl Scene {
         let target = &mut self.layers[slot.layer as usize];
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
-        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris };
+        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
         self.place_image(slot.layer, handle.0, Some(shape));
+        self.place_box(handle.0);
+    }
+
+    /// Records the box of the handle's new primitives and adds their chunks to the index; the index is dropped, to be
+    /// built again, once its stale entries outnumber the entries it was built with.
+    fn place_box(&mut self, id: u32) {
+        let (prims, tris) = self.elements(id);
+        self.slots[id as usize].bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        if self.index.get().is_none() {
+            return;
+        }
+        let chunks = self.chunk_boxes(id);
+        if let Some(index) = self.index.get_mut()
+            && !chunks.into_iter().all(|(chunk, b)| index.add((id, chunk), b))
+        {
+            self.index.take();
+        }
+    }
+
+    fn elements(&self, id: u32) -> (&[GpuPrim], &[GpuTri]) {
+        let slot = &self.slots[id as usize];
+        let layer = &self.layers[slot.layer as usize];
+        (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
+    }
+
+    /// Each chunk of the handle's primitives and of its triangles, with the box that it covers.
+    fn chunk_boxes(&self, id: u32) -> Vec<(u32, (V2, V2))> {
+        let (prims, tris) = self.elements(id);
+        let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
+        let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
+        prims.chain(tris).collect()
+    }
+
+    /// The primitives or the triangles of one chunk of the handle; none for a chunk that a change of the handle left
+    /// behind.
+    fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
+        let (prims, tris) = self.elements(id);
+        let part = |len: usize, k: u32| {
+            let start = (k as usize * CHUNK).min(len);
+            start..(start + CHUNK).min(len)
+        };
+        if chunk & TRIS == 0 { (&prims[part(prims.len(), chunk)], &[]) } else { (&[], &tris[part(tris.len(), chunk & !TRIS)]) }
     }
 
     pub fn remove(&mut self, handle: Handle) {
@@ -213,7 +286,7 @@ impl Scene {
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
         self.place_image(slot.layer, handle.0, None);
-        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
+        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.write_emphasis(handle.0, Emphasis::Normal);
         self.free_slots.push(handle.0);
     }
@@ -222,25 +295,83 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
-    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it.
-    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<Handle> {
-        let slop = f64::from(slop);
-        let hit = |slot: &Slot| {
-            let layer = &self.layers[slot.layer as usize];
-            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
-            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
-            layer.style.visible && (prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at)))
+    /// Shifts the handle's primitives by `by`, as an interactive move shows items before the edit that moves them.
+    pub fn translate(&mut self, handle: Handle, by: V2) {
+        let slot = self.slots[handle.0 as usize].clone();
+        let layer = &mut self.layers[slot.layer as usize];
+        let shift = |p: &mut [i32; 2]| {
+            p[0] = p[0].saturating_add(by.x);
+            p[1] = p[1].saturating_add(by.y);
         };
-        self.slots.iter().enumerate().filter(|(_, slot)| hit(slot)).map(|(i, _)| Handle(i as u32)).collect()
+        for prim in &mut layer.prims.items[slot.prims.start as usize..slot.prims.end as usize] {
+            match prim.kind & 0xFF {
+                KIND_SEGMENT | KIND_EDGE => [&mut prim.p0, &mut prim.p1].into_iter().for_each(shift),
+                KIND_ARC => [&mut prim.p0, &mut prim.p1, &mut prim.p2].into_iter().for_each(shift),
+                _ => shift(&mut prim.p0),
+            }
+        }
+        for tri in &mut layer.tris.items[slot.tris.start as usize..slot.tris.end as usize] {
+            tri.v.iter_mut().for_each(shift);
+        }
+        if !slot.prims.is_empty() {
+            layer.prims.mark(slot.prims.clone());
+        }
+        if !slot.tris.is_empty() {
+            layer.tris.mark(slot.tris.clone());
+        }
+        for placed in layer.images.iter_mut().filter(|p| p.handle == handle.0) {
+            placed.min += by;
+            placed.max += by;
+            layer.images_dirty = true;
+        }
+        self.place_box(handle.0);
+    }
+
+    fn index(&self) -> &HitIndex {
+        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).flat_map(|id| self.chunk_boxes(id).into_iter().map(move |(chunk, b)| ((id, chunk), b))).collect()))
+    }
+
+    /// Builds the hit index now, so that the first hit test after a load does not wait for it.
+    pub fn build_hit_index(&self) {
+        self.index();
+    }
+
+    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it, each with the distance
+    /// from `at` to the area that its primitives cover: 0 inside it.
+    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
+        let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
+        let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
+        let slop = f64::from(slop);
+        let mut found = Vec::new();
+        for run in self.index().query(lo, hi).chunk_by(|a, b| a.0 == b.0) {
+            let id = run[0].0;
+            if !self.layers[self.slots[id as usize].layer as usize].style.visible {
+                continue;
+            }
+            let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
+            if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
+                continue;
+            }
+            let distances = chunks().flat_map(|(prims, tris)| prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))));
+            found.push((Handle(id), distances.fold(f64::INFINITY, f64::min)));
+        }
+        found
+    }
+
+    /// The handles on visible layers whose boxes meet `lo`..`hi`.
+    pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
+        let meets = |id: u32| {
+            let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
+            visible && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
+        };
+        let mut ids: Vec<u32> = self.index().query(lo, hi).into_iter().map(|(id, _)| id).collect();
+        ids.dedup();
+        ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
     /// The box that the handle's primitives cover, or `None` for a handle without primitives.
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
-        let slot = &self.slots[handle.0 as usize];
-        let layer = &self.layers[slot.layer as usize];
-        let prims = layer.prims.items[slot.prims.start as usize..slot.prims.end as usize].iter().map(hit::prim_bounds);
-        let tris = layer.tris.items[slot.tris.start as usize..slot.tris.end as usize].iter().map(hit::tri_bounds);
-        prims.chain(tris).reduce(|(a0, a1), (b0, b1)| (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y))))
+        self.slots[handle.0 as usize].bounds
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {

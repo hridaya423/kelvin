@@ -1,10 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (EditPageNumber for a selected sheet, CleanupSheetPins), with
 // SCH_SHEET_PATH::SetPageNumber (eeschema/sch_sheet_path.cpp) and SCH_SHEET::HasUndefinedPins and CleanupSheet
 // (eeschema/sch_sheet.cpp), eeschema/tools/sch_drawing_tools.cpp (AutoPlaceAllSheetPins, importHierLabels,
-// createNewSheetPinFromLabel), and eeschema/sync_sheet_pin/panel_sync_sheet_pins.cpp (UpdateForms, GenericSync).
+// createNewSheetPinFromLabel), eeschema/sync_sheet_pin/panel_sync_sheet_pins.cpp (UpdateForms, GenericSync), and
+// eeschema/tools/sch_editor_control.cpp (SaveCurrSheetCopyAs) with EnsureFileExtension (common/common.cpp).
+
+use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::design_block::FileOp;
 use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
@@ -85,6 +89,38 @@ pub(super) const SHEET_SYNC_PIN: CommandDef = CommandDef {
     run: sheet_sync_pin,
 };
 
+pub(super) const SHEET_SAVE_COPY: CommandDef = CommandDef {
+    name: "sheet.save_copy",
+    title: "Save a copy of a sheet",
+    description: "Writes a schematic document as it is now to another file, as KiCad's Save Current Sheet Copy As \
+                  does; the design keeps its own files. A name whose extension is not .kicad_sch gets it. The file is \
+                  written at once and undo leaves it.",
+    args: &[
+        ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.").required(),
+        ArgDef::new("path", ArgKind::Text, "The new file, absolute or relative to the project directory.").required(),
+    ],
+    kicad_actions: &["eeschema.EditorControl.saveCurrSheetCopyAs"],
+    run: sheet_save_copy,
+};
+
+/// `SCH_EDITOR_CONTROL::SaveCurrSheetCopyAs`: `EnsureFileExtension`, then `saveSchematicFile` of the sheet's screen.
+fn sheet_save_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let doc = super::sch_create::screen_document(design, args.text("document"))?;
+    let mut name = args.text("path").to_string();
+    if name.to_lowercase().rsplit('.').next() != Some("kicad_sch") {
+        if !name.ends_with('.') {
+            name.push('.');
+        }
+        name.push_str("kicad_sch");
+    }
+    let given = Path::new(&name);
+    let path = if given.is_absolute() { given.to_path_buf() } else { design.dir.join(given) };
+    let text = design.render(doc);
+    commit.stage_files(vec![FileOp::Write { path, text }]);
+    Ok(())
+}
+
 fn sheet_of<'a>(commit: &'a Commit, id: Kiid) -> Result<(DocId, &'a Sheet), CommandError> {
     sheet_in(commit.design(), id)
 }
@@ -93,7 +129,7 @@ fn sheet_in(design: &Design, id: Kiid) -> Result<(DocId, &Sheet), CommandError> 
     let (doc, _) = design.find_one(id)?;
     let found = match doc {
         DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
+        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
         Some(SchItem::Sheet(sheet)) => Ok((doc, sheet)),

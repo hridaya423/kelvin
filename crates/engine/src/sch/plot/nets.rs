@@ -80,11 +80,12 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
         let screen_index = design.sheets[sheet].screen;
         let screen = &loaded.schematic.screens[screen_index].screen;
         for (id, item) in graph.table.items.iter().enumerate() {
-            if item.screen != screen_index || item.ty == ItemType::Pin {
+            if item.screen != screen_index {
                 continue;
             }
             let uuid = match (&screen.items[item.index], item.ty) {
                 (SchItem::Sheet(sheet_item), ItemType::SheetPin) => sheet_item.pins[item.sub].uuid,
+                (SchItem::Symbol(symbol), ItemType::Pin) => symbol.pins[item.sub].uuid,
                 (other, _) => other.uuid(),
             };
             let connection = graph.connection(id, sheet);

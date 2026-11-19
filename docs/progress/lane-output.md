@@ -60,6 +60,19 @@ gates of the board and checks lanes.
 Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
 `GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
 
+## Build directory cleanup (orchestrator, 2026-11-19 04:37)
+
+When no cargo process of the lane runs, after each `dev-next` merge that changes `Cargo.lock`, and at the start of
+each slice, run in Git Bash:
+
+```
+cd C:/kelvin-build/target-output && find debug/deps release/deps debug/examples release/examples -maxdepth 1 -type f ! -newermt "$(date -d '3 hours ago' '+%Y-%m-%d %H:%M')" \( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' \) -delete
+```
+
+Delete a `release` test binary that no gate uses. Delete nothing outside `C:/kelvin-build/target-output`. Run on
+2026-11-19 at 04:38: 574 files, 1.86 GB; drive C went from 45 GB to 47 GB free. `release` keeps only `kelvin.exe`
+and `xtask.exe`.
+
 ## Lane base
 
 Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).
@@ -175,18 +188,31 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The plot-2 tree order is solved on
-`fed5c628`; `a008064b` (parsed symbols in the netlist's load trees) is built but not measured.
+Round 1, fab-export slice. Gates on the release build o7 of `e692abcb` (`fab-export.md`, "Gates on the lane head"):
+drill 317, pos 269, ipcd356 46, gencad 90, stats 91, ipc2581 130, odb 129 equal, 0 different, 0 KiCad failed.
+Found: the drill map (`--generate-map`) is not ported and writes no file; `01-cli` 12 and `08-formats` 63 are
+`partial` with that reason. HPGL (`01-cli` 41): KiCad 10 refuses the command (`command_sch_export_plot.cpp` 129 to
+133); unit test `sch_export_hpgl_is_refused_before_the_input_is_checked`.
+
+Orchestrator 04:42: the Specctra conversion (DSN export and SES import, `pcbnew/specctra_import_export/`) is a new
+slice of this lane, after fab-export. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and
+`pcbnew.ImportSpecctraSES`, in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
 
 ## Next three steps
 
-1. After "continue": build `a008064b` or later in release, run `netlist-compare` (spice and spicemodel should reach 234
-   equal) and the four plot gates once, and `erc-compare` once (the load trees changed).
-2. Set the parity rows of the plot-2 slice with the new numbers (`08-formats` 70 to 73, 85, 92, 93; `01-cli` 40, 42,
-   43, 44, 46; `13-core` 108; `03-actions-sch` 160) and report the plot-2 slice.
-3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
+1. Port the drill map (`CreateMapFilesSet`, `genDrillMapFile`, `plotDrillMarks`) on the board-plot plotters; add
+   `--generate-map` cases in each map format to `fab-export-compare`, run `fab-export-oracle drill`, then the gate.
+2. Specctra slice: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`, `makeIMAGE`,
+   `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `buildLayerMaps`) against the oracle `D:/kelvin/oracle/specctra/dsn`
+   (17 demos) and `dsn-qa` (3); then `specctra_import.cpp` with sessions built from those DSN files.
+3. Each slice: `git merge dev-next`, the cleanup of the build directory when `Cargo.lock` changed, the tests, the
+   parity rows, the report.
 
 ## Last report
+
+"plot-2 slice", 2026-11-19, head `4d1146db` (`dev-next` `6678ba50` merged, no conflict): gates on `d44c06cc` as in
+"Now"; `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `4d1146db`: 1,424 passed, 0 failed,
+2 ignored.
 
 "merged dev-next", 2026-11-19: `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). `cargo test
 -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `6aaeb82c`: 1,404 passed, 0 failed, 2 ignored.

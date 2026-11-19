@@ -8,6 +8,7 @@ mod export3d;
 mod jobset_run;
 mod misc;
 mod pcb;
+pub mod pcb_render;
 mod sch;
 mod sch_jobs;
 mod sim;
@@ -305,9 +306,9 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
     let mut job = job.clone();
     if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_string) {
         kelvin_engine::jobs::project_files::open_project(&input);
-        let variables = kelvin_engine::jobs::project_path_variables(&std::path::absolute(&input).unwrap_or_else(|_| input.into()));
+        let project = std::path::absolute(&input).unwrap_or_else(|_| input.into());
         if let Some(base) = job.base_mut() {
-            base.path_variables = variables;
+            base.path_variables = kelvin_engine::jobs::project_path_variables(&project, &base.var_overrides);
         }
     }
     out.code = run_job(&job, &mut out);
@@ -322,6 +323,7 @@ fn run_job(job: &Job, out: &mut Outcome) -> i32 {
         .or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job))
         .or_else(|| kelvin_engine::jobs::upgrade::run(job))
         .or_else(|| kelvin_engine::jobs::sch_bom::run(job))
+        .or_else(|| pcb_render::run(job))
     {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };

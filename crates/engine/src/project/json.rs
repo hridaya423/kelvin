@@ -139,19 +139,39 @@ fn dump_float(value: f64, out: &mut String) {
     }
 }
 
-/// Looks up a value by KiCad's dotted JSON path, such as `schematic.drawing.default_text_size`.
+/// Looks up a value by KiCad's dotted JSON path, such as `schematic.drawing.default_text_size`. A number indexes an
+/// array, as in nlohmann's `json_pointer`.
 pub fn at<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
-    path.split('.').try_fold(root, |node, key| node.get(key))
+    path.split('.').try_fold(root, |node, key| match node {
+        Value::Array(items) => key.parse::<usize>().ok().and_then(|index| items.get(index)),
+        _ => node.get(key),
+    })
 }
 
-/// Sets a value at a dotted path, creating objects on the way. A node that is not an object is replaced.
+/// Sets a value at a dotted path as nlohmann's `json_pointer` does: a missing node becomes an array for the key "0"
+/// and an object for any other key, and a number indexes an array and extends it. A node of another type is replaced
+/// by an object.
 pub fn set(root: &mut Value, path: &str, value: Value) {
     let mut node = root;
     for key in path.split('.') {
-        if !node.is_object() {
-            *node = Value::Object(Map::new());
+        if node.is_null() && key == "0" {
+            *node = Value::Array(Vec::new());
         }
-        node = node.as_object_mut().expect("the node is an object").entry(key).or_insert(Value::Null);
+        node = match key.parse::<usize>().ok().filter(|_| node.is_array()) {
+            Some(index) => {
+                let items = node.as_array_mut().expect("the node is an array");
+                if items.len() <= index {
+                    items.resize(index + 1, Value::Null);
+                }
+                &mut items[index]
+            }
+            None => {
+                if !node.is_object() {
+                    *node = Value::Object(Map::new());
+                }
+                node.as_object_mut().expect("the node is an object").entry(key).or_insert(Value::Null)
+            }
+        };
     }
     *node = value;
 }
@@ -159,6 +179,16 @@ pub fn set(root: &mut Value, path: &str, value: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_numbered_path_builds_an_array_as_json_pointer_does() {
+        let mut root = Value::Null;
+        set(&mut root, "gerbview.layers.0", Value::from("a"));
+        set(&mut root, "gerbview.layers.1", Value::from("b"));
+        set(&mut root, "gerbview.axes", Value::from("c"));
+        assert_eq!(root, serde_json::json!({ "gerbview": { "layers": ["a", "b"], "axes": "c" } }));
+        assert_eq!(at(&root, "gerbview.layers.1"), Some(&Value::from("b")));
+    }
 
     #[test]
     fn floats_follow_nlohmann_layout() {

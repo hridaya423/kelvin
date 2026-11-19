@@ -109,6 +109,13 @@ impl DrcEngine {
     /// `DRC_ENGINE::InitEngine` with the rule file at `rules_path`. When the file does not parse or a condition does
     /// not compile, the engine holds the implicit rules only and the error comes back with it; `LoadBoard` drops it.
     pub fn new(board: &ExprBoard, rules_path: Option<&Path>) -> (DrcEngine, Option<RulesError>) {
+        let text = rules_path.and_then(|path| std::fs::read(path).ok()).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let source = rules_path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+        DrcEngine::with_rules_text(board, text.as_deref(), &source)
+    }
+
+    /// `new` with the text of the rule file, such as the unsaved text of the rule editor.
+    pub fn with_rules_text(board: &ExprBoard, rules: Option<&str>, source: &str) -> (DrcEngine, Option<RulesError>) {
         let mut engine = DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
@@ -121,7 +128,7 @@ impl DrcEngine {
             keepout_zones: HashMap::new(),
         };
         engine.load_implicit_rules(board);
-        let loaded = rules_path.map_or(Ok(()), |path| engine.load_rules(path)).and_then(|()| engine.compile_rules());
+        let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
         let error = loaded.err();
         if error.is_some() {
             engine.rules.clear();
@@ -214,11 +221,8 @@ impl DrcEngine {
 
     /// `DRC_ENGINE::loadRules`: the rules of the file follow the implicit rules. KiCad also expands text variables
     /// in each line; no corpus rule file holds `${` or `@{`, so the lines go to the parser as they are.
-    fn load_rules(&mut self, path: &Path) -> Result<(), RulesError> {
-        let Ok(bytes) = std::fs::read(path) else { return Ok(()) };
-        let text = String::from_utf8_lossy(&bytes);
-        let source = path.to_string_lossy();
-        let mut parser = DrcRulesParser::new(&text, &source, &PcbExprHost);
+    fn load_rules(&mut self, text: &str, source: &str) -> Result<(), RulesError> {
+        let mut parser = DrcRulesParser::new(text, source, &PcbExprHost);
         let mut rules = parser.parse(None).map_err(RulesError::Parse)?;
         self.rules.append(&mut rules);
         Ok(())

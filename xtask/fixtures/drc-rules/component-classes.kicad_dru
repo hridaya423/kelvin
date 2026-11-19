@@ -1,0 +1,57 @@
+# board: qa/data/pcbnew/component_classes.kicad_pcb
+(version 1)
+
+(rule "CAP_1"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('CAP_1')"))
+
+(rule "CAP_2"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('CAP_2')"))
+
+(rule "RES_1"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('RES_1')"))
+
+(rule "RES_2"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('RES_2')"))
+
+(rule "RES_3"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('RES_3')"))
+
+(rule "RES_4"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('RES_4')"))
+
+(rule "ANY"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('ANY')"))
+
+(rule "MULTI_REF"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('MULTI_REF')"))
+
+(rule "REF_WILDCARD"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('REF_WILDCARD')"))
+
+(rule "REF_WILDCARD2"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('REF_WILDCARD2')"))
+
+(rule "CLASS_1"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('CLASS_1')"))
+
+(rule "CLASS_3"
+	(condition "A.Type == 'Footprint'")
+	(constraint assertion "!A.hasComponentClass('CLASS_3')"))
+
+(rule "pads of a class"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.hasComponentClass('RES_3')"))
+
+(rule "back courtyard"
+	(constraint assertion "!A.intersectsBackCourtyard('R1')"))

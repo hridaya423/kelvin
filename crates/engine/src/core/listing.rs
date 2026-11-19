@@ -115,6 +115,7 @@ pub fn layers(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         "active": active,
         "opacity": local.as_ref().map(|local| local.opacity).unwrap_or_default(),
         "high_contrast_mode": local.as_ref().map_or(0, |local| local.high_contrast_mode),
+        "visible_items": local.as_ref().map(|local| local.visible_items.clone()).unwrap_or_default(),
     }))
 }
 

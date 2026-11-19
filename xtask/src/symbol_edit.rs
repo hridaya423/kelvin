@@ -115,7 +115,15 @@ fn drawing_edits(engine: &mut Engine) -> Result<(), String> {
     let diode = item_ids(engine, "D", "pin")?;
     apply(engine, "lib_item.swap", json!({ "symbol": "D", "ids": diode }))?;
     let caps = item_ids(engine, "C", "shape")?;
-    apply(engine, "lib_item.delete", json!({ "symbol": "C", "ids": [caps[0]] }))
+    apply(engine, "lib_item.delete", json!({ "symbol": "C", "ids": [caps[0]] }))?;
+    for number in ["10", "12", "11"] {
+        apply(engine, "lib_pin.add", json!({ "symbol": "7805", "at": [5080000, 0], "number": number, "orientation": "left", "type": "power_in" }))?;
+    }
+    let stacked = item_ids(engine, "7805", "pin")?;
+    apply(engine, "lib_pin.convert_stacked", json!({ "symbol": "7805", "ids": [stacked.last()] }))?;
+    apply(engine, "lib_pin.add", json!({ "symbol": "7805", "at": [5080000, 2540000], "number": "[20,22,A1]", "orientation": "left", "type": "power_in" }))?;
+    let pins = item_ids(engine, "7805", "pin")?;
+    apply(engine, "lib_pin.explode_stacked", json!({ "symbol": "7805", "id": pins.last() }))
 }
 
 const CASES: &[Case] = &[

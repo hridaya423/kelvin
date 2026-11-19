@@ -1,0 +1,470 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
+use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use crate::libeval::drc_rule::Severity;
+use crate::libeval::units::EdaUnits;
+use crate::pcb::board::Board;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::drc::code::DrcCode;
+use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::job::{DrcBoard, board_drawing_sheet, schematic_netlist};
+use crate::pcb::drc::marker_list::drc_lists;
+use crate::pcb::drc::provider::RunOptions;
+use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
+use crate::pcb::drc::run::run_tests;
+use crate::pcb::export::{BoardFile, DateTime, Reporter};
+use crate::pcb::text_vars;
+use crate::project::project_file::ProjectFile;
+use crate::rc_tree::{MarkerNode, Page};
+use crate::sch::eeschema_helpers::{LoadedSchematic, same_file};
+use crate::sch::erc::describe::Units;
+use crate::sch::erc::item::{ErcCode, Marker, RPT_SEVERITY_IGNORE};
+use crate::sch::erc::marker_list::erc_lists;
+use crate::sch::erc::settings::ErcSettings;
+use crate::sch::erc::{self, report};
+use crate::sch::hierarchy::compare_page_num;
+use crate::sch::netlist::{Netlist, with_loaded};
+use crate::sch::project_top_level_sheets;
+
+/// The parts of the project file that the checker dialogs change: the exclusions of DRC and ERC with their comments,
+/// and the severity of each test.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckSettings {
+    pub drc_exclusions: BTreeMap<String, String>,
+    pub drc_severities: BTreeMap<DrcCode, Severity>,
+    pub erc_exclusions: BTreeMap<String, String>,
+    pub erc_severities: BTreeMap<ErcCode, i32>,
+}
+
+impl CheckSettings {
+    /// `BOARD_DESIGN_SETTINGS` and `ERC_SETTINGS` as `JSON_SETTINGS::Load` reads them from the project file.
+    pub fn load(project: &ProjectFile) -> CheckSettings {
+        let drc = BoardDesignSettings::load(Some(project), &Board::default());
+        let erc = ErcSettings::from_project(Some(project));
+        CheckSettings {
+            drc_exclusions: with_comments(&drc.drc_exclusions, &drc.drc_exclusion_comments),
+            drc_severities: DrcCode::WITH_SEVERITIES.into_iter().map(|code| (code, drc.severity(code))).collect(),
+            erc_exclusions: with_comments(&erc.exclusions, &erc.exclusion_comments),
+            erc_severities: ErcCode::WITH_SEVERITIES.iter().map(|&code| (code, erc.severity(code))).collect(),
+        }
+    }
+
+    /// The `drc_exclusions`, `erc_exclusions` and `rule_severities` writers, for each part that differs from what
+    /// `project` holds.
+    pub fn write(&self, project: &mut ProjectFile) {
+        let saved = CheckSettings::load(project);
+        if saved.drc_exclusions != self.drc_exclusions {
+            project.set("board.design_settings.drc_exclusions", exclusions_json(&self.drc_exclusions));
+        }
+        if saved.drc_severities != self.drc_severities {
+            let severities = self.drc_severities.iter().map(|(code, severity)| (code.settings_key(), *severity as i32));
+            project.set("board.design_settings.rule_severities", severities_json(severities));
+        }
+        if saved.erc_exclusions != self.erc_exclusions {
+            project.set("erc.erc_exclusions", exclusions_json(&self.erc_exclusions));
+        }
+        if saved.erc_severities != self.erc_severities {
+            project.set("erc.rule_severities", severities_json(self.erc_severities.iter().map(|(code, severity)| (code.key(), *severity))));
+        }
+    }
+}
+
+fn with_comments(exclusions: &BTreeSet<String>, comments: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    exclusions.iter().map(|entry| (entry.clone(), comments.get(entry).cloned().unwrap_or_default())).collect()
+}
+
+fn exclusions_json(exclusions: &BTreeMap<String, String>) -> Value {
+    Value::Array(exclusions.iter().map(|(entry, comment)| json!([entry, comment])).collect())
+}
+
+/// `SeverityToString` of each test.
+fn severities_json<'a>(severities: impl Iterator<Item = (&'a str, i32)>) -> Value {
+    let name = |severity: i32| match severity {
+        RPT_SEVERITY_IGNORE => "ignore",
+        RPT_SEVERITY_WARNING => "warning",
+        _ => "error",
+    };
+    Value::Object(severities.map(|(key, severity)| (key.to_string(), json!(name(severity)))).collect())
+}
+
+fn project_file(engine: &Engine) -> Option<ProjectFile> {
+    engine.project.as_ref().map(|project| project.file.clone())
+}
+
+/// A change of the checkers' part of the project file.
+fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {
+    commit.edit_project(|file| {
+        let mut checks = CheckSettings::load(file);
+        change(&mut checks);
+        checks.write(file);
+        Ok(())
+    })
+}
+
+const SEVERITIES: ArgDef = ArgDef::new("severities", ArgKind::Texts, "The severity filter of the dialog: any of error, warning and exclusion.")
+    .default(r#"["error", "warning"]"#);
+const UNITS: ArgDef = ArgDef::new("units", ArgKind::Text, "The units of the item descriptions.").values(&["mm", "mils", "in"]).default(r#""mm""#);
+const ALL_TRACK_ERRORS: ArgDef = ArgDef::new("all_track_errors", ArgKind::Bool, "Report all errors of each track, not only the first.").default("false");
+const PARITY: ArgDef =
+    ArgDef::new("parity", ArgKind::Bool, "Test the parity of the board with the schematic file beside it, as saved.").default("false");
+const FORMAT: ArgDef = ArgDef::new("format", ArgKind::Text, "The report file format.").values(&["report", "json"]).default(r#""report""#);
+const MARKER: ArgDef = ArgDef::new("marker", ArgKind::Text, "The key of the marker, as the markers query gives it.").required();
+const COMMENT: ArgDef = ArgDef::new("comment", ArgKind::Text, "The comment of the exclusion.").default(r#""""#);
+const SEVERITY: ArgDef = ArgDef::new("severity", ArgKind::Text, "The new severity of the test.").required().values(&["error", "warning", "ignore"]);
+const DRC_CODE: ArgDef = ArgDef::new("code", ArgKind::Text, "The test, by its key in the report, such as clearance.").required();
+const ERC_CODE: ArgDef = ArgDef::new("code", ArgKind::Text, "The test, by its key in the report, such as pin_not_connected.").required();
+
+pub(super) const DRC_MARKERS: QueryDef = QueryDef {
+    name: "drc.markers",
+    title: "Run DRC",
+    description: "Runs the design rules check of the board as the DRC window runs it, with the zones as they are \
+                  filled, and returns the window's lists. Each page (violations, unconnected items, schematic parity) \
+                  holds the markers that the severity filter shows, errors before warnings, at most 1,000, in the \
+                  order of next and previous marker; a marker has its key for the exclusion commands, its text, its \
+                  items, and the comment of its exclusion. Also the error, warning and exclusion counts of the \
+                  badges, and the ignored tests.",
+    args: &[SEVERITIES, UNITS, ALL_TRACK_ERRORS, PARITY],
+    run: drc_markers,
+};
+
+pub(super) const DRC_REPORT: QueryDef = QueryDef {
+    name: "drc.report",
+    title: "DRC report",
+    description: "Runs the design rules check and returns the report file that Save of the DRC window writes, in the \
+                  text or JSON format of kicad-cli pcb drc, with the markers that the severity filter shows.",
+    args: &[FORMAT, SEVERITIES, UNITS, ALL_TRACK_ERRORS, PARITY],
+    run: drc_report,
+};
+
+pub(super) const ERC_MARKERS: QueryDef = QueryDef {
+    name: "erc.markers",
+    title: "Run ERC",
+    description: "Runs the electrical rules check of the schematic as the ERC window runs it, with the annotation \
+                  check, and returns the window's lists: the violations that the severity filter shows, errors before \
+                  warnings, in the order of next and previous marker, each with its key for the exclusion commands, \
+                  its text, its items, and the comment of its exclusion; the error, warning and exclusion counts; \
+                  and the ignored tests.",
+    args: &[SEVERITIES, UNITS],
+    run: erc_markers,
+};
+
+pub(super) const ERC_REPORT: QueryDef = QueryDef {
+    name: "erc.report",
+    title: "ERC report",
+    description: "Runs the electrical rules check and returns the report file that Save of the ERC window writes, in \
+                  the text or JSON format of kicad-cli sch erc, with the markers that the severity filter shows.",
+    args: &[FORMAT, SEVERITIES, UNITS],
+    run: erc_report,
+};
+
+pub(super) const DRC_EXCLUDE: CommandDef = CommandDef {
+    name: "drc.exclude",
+    title: "Exclude DRC violation",
+    description: "Excludes a DRC marker, with a comment, as Exclude this violation of the DRC window does. The \
+                  exclusion lives in the project file.",
+    args: &[MARKER, COMMENT],
+    kicad_actions: &[],
+    run: drc_exclude,
+};
+
+pub(super) const DRC_INCLUDE: CommandDef = CommandDef {
+    name: "drc.include",
+    title: "Remove DRC exclusion",
+    description: "Removes the exclusion of a DRC marker and its comment, as Remove exclusion of the DRC window does.",
+    args: &[MARKER],
+    kicad_actions: &[],
+    run: drc_include,
+};
+
+pub(super) const DRC_SET_SEVERITY: CommandDef = CommandDef {
+    name: "drc.set_severity",
+    title: "Change DRC severity",
+    description: "Sets the severity of a design rules test: error, warning, or ignore, which moves it to the ignored \
+                  tests. The severities live in the project file.",
+    args: &[DRC_CODE, SEVERITY],
+    kicad_actions: &[],
+    run: drc_set_severity,
+};
+
+pub(super) const ERC_EXCLUDE: CommandDef = CommandDef {
+    name: "erc.exclude",
+    title: "Exclude ERC violation",
+    description: "Excludes an ERC marker, with a comment, as Exclude this violation of the ERC window does. The \
+                  exclusion lives in the project file.",
+    args: &[MARKER, COMMENT],
+    kicad_actions: &[],
+    run: erc_exclude,
+};
+
+pub(super) const ERC_INCLUDE: CommandDef = CommandDef {
+    name: "erc.include",
+    title: "Remove ERC exclusion",
+    description: "Removes the exclusion of an ERC marker and its comment, as Remove exclusion of the ERC window does.",
+    args: &[MARKER],
+    kicad_actions: &[],
+    run: erc_include,
+};
+
+pub(super) const ERC_SET_SEVERITY: CommandDef = CommandDef {
+    name: "erc.set_severity",
+    title: "Change ERC severity",
+    description: "Sets the severity of an electrical rules test: error, warning, or ignore, which moves it to the \
+                  ignored tests. The severities live in the project file.",
+    args: &[ERC_CODE, SEVERITY],
+    kicad_actions: &[],
+    run: erc_set_severity,
+};
+
+fn severity_bits(args: &Args) -> Result<i32, CommandError> {
+    let mut bits = 0;
+    for name in args.texts("severities") {
+        bits |= match name.as_str() {
+            "error" => RPT_SEVERITY_ERROR,
+            "warning" => RPT_SEVERITY_WARNING,
+            "exclusion" => RPT_SEVERITY_EXCLUSION,
+            other => return Err(CommandError::argument("severities", format!("{other:?} is not error, warning or exclusion"))),
+        };
+    }
+    Ok(bits)
+}
+
+fn severity_name(severity: i32) -> &'static str {
+    match severity {
+        RPT_SEVERITY_EXCLUSION => "exclusion",
+        RPT_SEVERITY_WARNING => "warning",
+        _ => "error",
+    }
+}
+
+fn marker_json(node: &MarkerNode) -> Value {
+    let items: Vec<Value> = node.items.iter().map(|(id, text)| json!({ "id": id.to_string(), "text": text })).collect();
+    let mut entry = json!({ "key": node.key, "severity": severity_name(node.severity), "text": node.text, "items": items });
+    if let Some(comment) = &node.comment {
+        entry["comment"] = json!(comment);
+    }
+    entry
+}
+
+fn page_json(page: &Page) -> Value {
+    json!({ "title": page.title, "markers": page.markers.iter().map(marker_json).collect::<Vec<_>>() })
+}
+
+fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> &'static str) -> Value {
+    json!({ "title": title, "tests": tests.iter().map(|(code, text)| json!({ "code": key(*code), "text": text })).collect::<Vec<_>>() })
+}
+
+/// `DRC_TOOL::RunTests` on a copy of the board, with the project's settings and the unsaved text of the rule file.
+fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
+    let design = engine.design();
+    let Some((path, board)) = &design.board else {
+        return Err(CommandError::Refused("the design has no board to check".to_string()));
+    };
+    let units = match args.text("units") {
+        "mils" => EdaUnits::Mils,
+        "in" => EdaUnits::Inch,
+        _ => EdaUnits::Mm,
+    };
+    let mut board = board.clone();
+    text_vars::set_project(&mut board, path);
+    board.synchronize_properties();
+    let project = project_file(engine);
+    let drawing_sheet = board_drawing_sheet(path, project.as_ref(), &mut Reporter::default());
+    let mut drc = DrcBoard::new(path, board, project);
+    drc.state.drawing_sheet = Some(drawing_sheet);
+    let mut parity = args.bool("parity");
+    if parity {
+        match schematic_netlist(&path.with_extension("kicad_sch")) {
+            Ok(netlist) => drc.state.netlist = Some(netlist),
+            Err(_) => parity = false,
+        }
+    }
+    drc.rebuild_connectivity();
+    let expr = drc.expr_board();
+    let rules = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
+    let (checker, _) = DrcEngine::with_rules_text(&expr, design.drc_rules.as_deref(), &rules);
+    let exclusions = effective_exclusions(&expr);
+    let options = RunOptions { units, report_all_track_errors: args.bool("all_track_errors"), test_footprints: parity };
+    let mut violations = run_tests(&checker, &expr, &drc.state, options);
+    resolve_exclusions(&mut violations, &exclusions);
+    let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(path).full_name(), DateTime::now().iso8601());
+    Ok(use_run(&context, &checker, &violations, parity))
+}
+
+fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let severities = severity_bits(args)?;
+    with_drc(engine, args, |context, checker, violations, parity| {
+        let lists = drc_lists(context, checker, violations, severities, parity);
+        json!({
+            "pages": [page_json(&lists.violations), page_json(&lists.unconnected), page_json(&lists.parity)],
+            "errors": lists.errors,
+            "errors_overflowed": lists.errors_overflowed,
+            "warnings": lists.warnings,
+            "warnings_overflowed": lists.warnings_overflowed,
+            "exclusions": lists.exclusions,
+            "ignored": ignored_json(&lists.ignored_title, &lists.ignored, DrcCode::settings_key),
+        })
+    })
+}
+
+fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let severities = severity_bits(args)?;
+    let json = args.text("format") == "json";
+    with_drc(engine, args, |context, _, violations, _| {
+        let providers = Providers::new(violations, context.board.design, severities);
+        let text = if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) };
+        json!({ "format": args.text("format"), "text": text })
+    })
+}
+
+/// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
+/// schematic has several, else the project's entry for the root file, else `Root`.
+fn top_names(engine: &Engine) -> Vec<String> {
+    let design = engine.design();
+    let schematic = design.schematic();
+    let root = &schematic.screens[schematic.top_levels[0].screen].file;
+    let sheets = engine
+        .project
+        .as_ref()
+        .filter(|project| project.file.get("meta.version").is_some_and(Value::is_number))
+        .and_then(|project| std::fs::read_to_string(&project.path).ok().map(|text| project_top_level_sheets(&text, &design.dir, &project.name)))
+        .unwrap_or_default();
+    let named = sheets.iter().find(|info| same_file(&design.dir.join(&info.file_name), root));
+    if sheets.len() > 1 && named.is_some() {
+        return sheets.iter().filter(|info| design.dir.join(&info.file_name).exists()).map(|info| info.name.clone()).collect();
+    }
+    vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string())]
+}
+
+/// `DIALOG_ERC::OnRunERCClick` on the open schematic, with the hierarchy in page order.
+fn with_erc<T>(engine: &Engine, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
+    let Some(schematic) = engine.design().schematic.clone() else {
+        return Err(CommandError::Refused("the design has no schematic to check".to_string()));
+    };
+    let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
+    hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
+    let loaded = LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone() };
+    with_loaded(&loaded, |netlist| {
+        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let markers = erc::run_dialog(netlist, &settings);
+        Ok(use_run(netlist, &settings, &markers))
+    })
+    .map_err(CommandError::Refused)
+}
+
+fn erc_units(args: &Args) -> Units {
+    match args.text("units") {
+        "mils" => Units::Mils,
+        "in" => Units::Inch,
+        _ => Units::Mm,
+    }
+}
+
+fn erc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let severities = severity_bits(args)?;
+    with_erc(engine, |netlist, settings, markers| {
+        let lists = erc_lists(netlist, settings, markers, severities, erc_units(args));
+        json!({
+            "pages": [page_json(&lists.violations)],
+            "errors": lists.errors,
+            "warnings": lists.warnings,
+            "exclusions": lists.exclusions,
+            "ignored": ignored_json(&lists.ignored_title, &lists.ignored, ErcCode::key),
+        })
+    })
+}
+
+fn erc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let severities = severity_bits(args)?;
+    let units = erc_units(args);
+    with_erc(engine, |netlist, settings, markers| {
+        let text = if args.text("format") == "json" {
+            report::json_report(netlist, settings, markers, severities, units)
+        } else {
+            report::text_report(netlist, settings, markers, severities, units)
+        };
+        json!({ "format": args.text("format"), "text": text })
+    })
+}
+
+fn drc_marker(args: &Args) -> Result<&str, CommandError> {
+    let marker = args.text("marker");
+    Violation::deserialize(marker).map(|_| marker).ok_or_else(|| CommandError::argument("marker", "not the key of a DRC marker".to_string()))
+}
+
+fn erc_marker(args: &Args) -> Result<&str, CommandError> {
+    let marker = args.text("marker");
+    let key = marker.split('|').next().unwrap_or_default();
+    ErcCode::from_key(key).map(|_| marker).ok_or_else(|| CommandError::argument("marker", "not the key of an ERC marker".to_string()))
+}
+
+fn severity_arg(args: &Args) -> i32 {
+    match args.text("severity") {
+        "ignore" => RPT_SEVERITY_IGNORE,
+        "warning" => RPT_SEVERITY_WARNING,
+        _ => RPT_SEVERITY_ERROR,
+    }
+}
+
+/// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_DRC::OnDRCItemRClick`.
+fn drc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let marker = drc_marker(args)?;
+    edit_checks(commit, |checks| {
+        checks.drc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
+    })
+}
+
+/// `ID_REMOVE_EXCLUSION`.
+fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let marker = drc_marker(args)?;
+    edit_checks(commit, |checks| {
+        checks.drc_exclusions.remove(marker);
+    })
+}
+
+/// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
+fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let code = DrcCode::from_settings_key(args.text("code"))
+        .filter(|code| DrcCode::WITH_SEVERITIES.contains(code))
+        .ok_or_else(|| CommandError::argument("code", "not a design rules test with a severity".to_string()))?;
+    let severity = match severity_arg(args) {
+        RPT_SEVERITY_IGNORE => Severity::Ignore,
+        RPT_SEVERITY_WARNING => Severity::Warning,
+        _ => Severity::Error,
+    };
+    edit_checks(commit, |checks| {
+        checks.drc_severities.insert(code, severity);
+    })
+}
+
+/// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_ERC::OnERCItemRClick`.
+fn erc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let marker = erc_marker(args)?;
+    edit_checks(commit, |checks| {
+        checks.erc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
+    })
+}
+
+/// `ID_REMOVE_EXCLUSION`.
+fn erc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let marker = erc_marker(args)?;
+    edit_checks(commit, |checks| {
+        checks.erc_exclusions.remove(marker);
+    })
+}
+
+/// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
+fn erc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let code = ErcCode::from_key(args.text("code"))
+        .filter(|code| ErcCode::WITH_SEVERITIES.contains(code))
+        .ok_or_else(|| CommandError::argument("code", "not an electrical rules test with a severity".to_string()))?;
+    edit_checks(commit, |checks| {
+        checks.erc_severities.insert(code, severity_arg(args));
+    })
+}

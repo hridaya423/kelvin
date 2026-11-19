@@ -10,4 +10,5 @@ wgpu.workspace = true
 bytemuck.workspace = true
 earcut = "0.4"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 pollster = "1"

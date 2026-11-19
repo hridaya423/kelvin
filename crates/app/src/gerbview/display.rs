@@ -106,8 +106,8 @@ impl State {
 
     pub(super) fn clear_current_layer(&mut self) {
         let slot = self.gerbview.active;
+        let name = self.gerbview.display_name(slot, true);
         let Some(file) = self.gerbview.remove_slot(slot) else { return };
-        let name = file.name.clone();
         self.gerbview.cleared = Some(Cleared::Layer { slot, file });
         self.rebuild_gerbers();
         self.toast(format!("Layer {} cleared", slot + 1), name, true);
@@ -121,7 +121,7 @@ impl State {
         g.highlight = Highlight { dcode: -1, ..Highlight::default() };
         if count > 0 {
             g.cleared = Some(cleared);
-            self.toast("All layers cleared", format!("{count} files"), true);
+            self.toast("All layers cleared", if count == 1 { "1 file".to_owned() } else { format!("{count} files") }, true);
         }
         self.rebuild_gerbers();
     }
@@ -142,6 +142,7 @@ impl State {
             }
             _ => return,
         }
+        self.ui.toasts.retain(|t| !t.undo);
         self.rebuild_gerbers();
     }
 }

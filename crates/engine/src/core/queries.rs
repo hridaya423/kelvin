@@ -408,7 +408,8 @@ fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandE
     let slot = design.locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let item = design.get(doc, slot);
     let target = item_properties::Target { id, field: args.opt_text("field") };
-    let (kind, listed) = item_properties::describe(design, doc, &item, target).ok_or_else(|| match target.field {
+    let project = engine.project.as_ref().map(|project| &project.file);
+    let (kind, listed) = item_properties::describe(design, project, doc, &item, target).ok_or_else(|| match target.field {
         Some(name) => CommandError::argument("field", format!("the item has no field {name:?}")),
         None => CommandError::UnknownItem(id),
     })?;

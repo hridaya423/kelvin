@@ -338,6 +338,29 @@ fn item_set_reaches_a_pad_and_a_field_inside_a_footprint() {
 }
 
 #[test]
+fn a_footprint_component_class_adds_the_classes_of_the_project_rules_to_its_own() {
+    let dir = std::env::temp_dir().join(format!("kelvin-core-component-class-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rule = r#"{"component_class": "Alpha", "conditions": {"REFERENCE": {"primary": "R1"}}, "conditions_operator": "ALL"}"#;
+    std::fs::write(dir.join("c.kicad_pro"), format!(r#"{{"component_class_settings": {{"assignments": [{rule}]}}}}"#)).unwrap();
+    let footprint = format!(
+        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) \
+         (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"{FIELD}\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (component_classes (class \"Zed\")))"
+    );
+    let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
+    let board = format!("{}{footprint})\n", empty.trim_end().strip_suffix(')').unwrap());
+    std::fs::write(dir.join("c.kicad_pcb"), board).unwrap();
+    let class = |file: &str| {
+        let engine = Engine::open(&dir.join(file)).unwrap();
+        property(&engine.query("item.properties", &json!({ "id": FOOTPRINT })).unwrap(), "Component Class")["value"].clone()
+    };
+    assert_eq!(class("c.kicad_pro"), "Alpha,Zed");
+    std::fs::remove_file(dir.join("c.kicad_pro")).unwrap();
+    assert_eq!(class("c.kicad_pcb"), "Zed");
+}
+
+#[test]
 fn a_hierarchical_label_shape_goes_to_the_labels_of_the_same_text_and_undo_gives_it_back() {
     let mut engine = engine("set-shape");
     let label = |id: &str, y: i32| {

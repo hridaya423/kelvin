@@ -237,3 +237,14 @@ fn a_barcode_orientation_rotates_it_about_its_own_position_by_the_difference() {
     set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(same)).unwrap();
     assert_eq!(barcode, unchanged);
 }
+
+#[test]
+fn a_component_class_reads_the_combined_class_else_the_static_classes_in_name_order() {
+    let mut footprint = Footprint::new();
+    footprint.component_classes = vec!["b".into(), "A".into()];
+    let alone = Cx { has_board: true, ..Cx::default() };
+    assert_eq!(get(&alone, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,b".into())));
+    let with_rules = Cx { has_board: true, component_class: Some("A,Rule,b"), ..Cx::default() };
+    assert_eq!(get(&with_rules, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,Rule,b".into())));
+    assert_eq!(get(&alone, &ItemRef::Footprint(&Footprint::new()), "Component Class"), Ok(Value::Str(String::new())));
+}

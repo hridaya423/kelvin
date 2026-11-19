@@ -1,6 +1,7 @@
 // Getters and setters of BOARD_ITEM, BOARD_CONNECTED_ITEM, PCB_TEXT, PCB_SHAPE, PCB_TRACK, PCB_VIA and FOOTPRINT (pcbnew/board_item.cpp, board_connected_item.cpp, pcb_text.cpp, pcb_shape.cpp, pcb_track.cpp, footprint.cpp).
 
 use crate::geom::V2;
+use crate::pcb::component_class::ComponentClass;
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, Footprint};
 use crate::pcb::layer::{F_CU, Lset, PcbLayerId, UNDEFINED_LAYER};
 use crate::pcb::padstack::Teardrop;
@@ -787,10 +788,12 @@ fn footprint(name: &str) -> Option<Accessor> {
         "Library Link" => read_only(|_, i| Ok(Value::Str(footprint_of(i).fpid.format()))),
         "Library Description" => read_only(|_, i| Ok(Value::Str(footprint_of(i).lib_description.clone()))),
         "Keywords" => read_only(|_, i| Ok(Value::Str(footprint_of(i).keywords.clone()))),
-        "Component Class" => partial_read_only(
-            |_, i| Ok(Value::Str(footprint_of(i).component_classes.join(","))),
-            "the component classes that the board's component class rules assign",
-        ),
+        "Component Class" => read_only(|cx, i| {
+            Ok(Value::Str(match cx.component_class {
+                Some(name) => name.to_string(),
+                None => ComponentClass::of(footprint_of(i).component_classes.iter().map(String::as_str)).name(),
+            }))
+        }),
         "Not in Schematic" => attr!(FP_BOARD_ONLY),
         "Exclude From Position Files" => attr!(FP_EXCLUDE_FROM_POS_FILES),
         "Exclude From Bill of Materials" => attr!(FP_EXCLUDE_FROM_BOM),

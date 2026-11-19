@@ -150,6 +150,9 @@ pub struct Cx<'a> {
     pub owner: Owner,
     /// The net class values of the item, when the connection graph is clean (`IsConnectable() && !IsConnectivityDirty()`); none reads the last resolved values.
     pub net_style: Option<NetStyle>,
+    /// `FOOTPRINT::GetComponentClassAsString` when the caller has the project's component class assignment rules;
+    /// none reads the footprint's static classes.
+    pub component_class: Option<&'a str>,
     /// Where a setter sends its changes to other items.
     pub effects: Option<&'a super::effects::Sink>,
 }

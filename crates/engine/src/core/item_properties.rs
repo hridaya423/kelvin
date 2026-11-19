@@ -4,7 +4,11 @@ use crate::pcb::layer::{
     B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU,
     F_FAB, F_MASK, F_PASTE, F_SILKS, MARGIN, PcbLayerId, USER_1, copper_stack,
 };
+use crate::pcb::component_class::{ComponentClassSettings, combined_component_classes};
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::expr::ExprBoard;
 use crate::pcb::track::BoardTrack;
+use crate::project::project_file::ProjectFile;
 use crate::properties::effects::{Effect, Sink};
 use crate::properties::single::Surroundings;
 use crate::properties::symbol_view::Owner;
@@ -287,9 +291,26 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
     Ok(sink.take())
 }
 
+/// `FOOTPRINT::GetComponentClassAsString` of a board footprint after `BOARD::SynchronizeComponentClasses`, which the
+/// board editor runs at load: its static classes and the classes of the project's assignment rules that match it.
+/// None when the project has no rule, so that the static classes stand.
+fn component_class(design: &Design, project: Option<&ProjectFile>, item: &Item) -> Option<String> {
+    let Item::Board(BoardItem::Footprint(footprint)) = item else { return None };
+    let board = design.pcb();
+    let settings = ComponentClassSettings::load(project);
+    if settings.all_assignments(&board.footprints).is_empty() {
+        return None;
+    }
+    let index = board.footprints.iter().position(|candidate| candidate.uuid == footprint.uuid)?;
+    let net_settings = design.net_settings.clone().unwrap_or_default();
+    let board_settings = BoardDesignSettings::load(project, board);
+    let expr_board = ExprBoard::new(board, &board_settings, &net_settings, design.connectivity()?);
+    Some(combined_component_classes(&expr_board, &settings).swap_remove(index).name())
+}
+
 /// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
-pub fn describe(design: &Design, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
-    let around = surroundings(design, doc, item);
+pub fn describe(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
+    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, item));
     let mut item = item.clone();
     with_target(&mut item, target, &around, &Sink::default(), |item, cx| {
         let view = item.as_ref();

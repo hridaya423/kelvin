@@ -28,6 +28,7 @@ pub struct Surroundings {
     part: Option<LibSymbol>,
     view: Option<SymbolView>,
     net_style: Option<NetStyle>,
+    component_class: Option<String>,
 }
 
 impl Surroundings {
@@ -69,6 +70,12 @@ impl Surroundings {
         self
     }
 
+    /// The footprint's component class, for a caller that has the project's assignment rules.
+    pub fn with_component_class(mut self, name: Option<String>) -> Surroundings {
+        self.component_class = name;
+        self
+    }
+
     /// The cached library symbol of a symbol.
     pub fn part(&self) -> Option<&LibSymbol> {
         self.part.as_ref()
@@ -95,6 +102,7 @@ impl Surroundings {
             sheet_path: self.sheet_path.as_ref(),
             owner,
             net_style: self.net_style,
+            component_class: self.component_class.as_deref(),
             has_lib_part: self.part.is_some(),
             parent_multi_unit: self.part.as_ref().is_some_and(|part| part.unit_count > 1),
             parent_multi_body_style: self.part.as_ref().is_some_and(|part| part.is_multi_body_style()),

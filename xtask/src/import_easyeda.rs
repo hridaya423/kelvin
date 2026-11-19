@@ -1,8 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
-use std::time::Duration;
+use std::process::ExitCode;
 
 const CORPUS_DIRS: &[&str] = &["kicad/qa/data/pcbnew/plugins/easyeda", "kicad/qa/data/pcbnew/plugins/easyedapro"];
 
@@ -12,10 +11,6 @@ fn ref_root() -> PathBuf {
 
 fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-easyeda")
-}
-
-fn kicad_cli() -> String {
-    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
 }
 
 fn corpus() -> Vec<PathBuf> {
@@ -117,9 +112,13 @@ pub(crate) fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, 
 
 fn sch_compare(filter: Option<&str>) -> ExitCode {
     use kelvin_engine::import::easyeda::sch;
+    use kelvin_engine::sch::{SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
     let out_dir = work_root().join("sch");
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
-    for file in corpus() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/easyeda");
+    let mut files = corpus();
+    files.extend(fs::read_dir(fixtures).into_iter().flatten().flatten().map(|entry| entry.path()));
+    for file in files {
         let key = key(&file);
         if filter.is_some_and(|f| !key.contains(f)) {
             continue;
@@ -129,57 +128,33 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
             println!("{key}: not a schematic");
             continue;
         }
-        let screen = match sch::load_schematic_file(&file) {
-            Ok(screen) => screen,
+        let private = out_dir.join(safe_name(&key));
+        let _ = fs::remove_dir_all(&private);
+        let imported = match sch::load_schematic_file(&file, &private, "import") {
+            Ok(imported) => imported,
             Err(error) => {
                 failed += 1;
                 println!("{key}: FAIL: the import fails: {}", error.0);
                 continue;
             }
         };
-        let text = kelvin_engine::sch::write_schematic(&screen);
+        let library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() };
         let mut problems = Vec::new();
-        match kelvin_engine::sch::parse_schematic(&text) {
-            Ok(reread) => {
-                if let Some((line, a, b)) = first_line_difference(&text, &kelvin_engine::sch::write_schematic(&reread)) {
-                    problems.push(format!("Kelvin's re-save differs at line {line}: {a:?} / {b:?}"));
-                }
+        crate::import_eagle::check_import(&imported.schematic, "easyeda_import", &library, &private, &mut problems);
+        let mut ours = [0; 7];
+        for loaded in &imported.schematic.screens {
+            for (slot, count) in screen_counts(&loaded.screen).iter().enumerate() {
+                ours[slot] += count;
             }
-            Err(error) => problems.push(format!("Kelvin cannot read its output: {error}")),
         }
-        let (ours, source) = (screen_counts(&screen), source_counts(&file));
-        match &source {
-            Ok(source) if *source == ours => {}
+        match source_counts(&file) {
+            Ok(source) if source == ours => {}
             Ok(source) => problems.push(format!("item counts {ours:?}, source {source:?}")),
             Err(error) => problems.push(format!("source counts: {error}")),
         }
-        let private = out_dir.join(safe_name(&key));
-        fs::create_dir_all(&private).expect("create a private directory");
-        let ours_path = private.join("import.kicad_sch");
-        let resave_path = private.join("resave.kicad_sch");
-        fs::write(&ours_path, &text).expect("write our schematic");
-        fs::write(&resave_path, &text).expect("write the copy for KiCad");
-        let written = fs::metadata(&resave_path).and_then(|meta| meta.modified()).ok();
-        let log = private.join("resave.log");
-        let mut command = Command::new(kicad_cli());
-        command.args(["sch", "upgrade", "--force"]).arg(&resave_path);
-        command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
-        if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-            problems.push("kicad-cli timed out".into());
-        } else if fs::metadata(&resave_path).and_then(|meta| meta.modified()).ok() == written {
-            let output = fs::read_to_string(&log).unwrap_or_default();
-            problems.push(format!("KiCad did not re-save the file: {}", output.trim()));
-        } else {
-            let resaved = fs::read_to_string(&resave_path).unwrap_or_default();
-            let expected: String =
-                text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-            if let Some((line, a, b)) = first_line_difference(&expected, &resaved) {
-                problems.push(format!("KiCad's re-save differs at line {line}: ours {a:?}, KiCad {b:?}"));
-            }
-        }
         if problems.is_empty() {
             passed += 1;
-            println!("{key}: pass; items {ours:?}");
+            println!("{key}: pass; pages {}, items {ours:?}", imported.schematic.screens.len());
         } else {
             failed += 1;
             println!("{key}: FAIL");

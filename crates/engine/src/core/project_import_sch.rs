@@ -11,6 +11,7 @@ use crate::import::altium::sch_file as altium_load;
 use crate::import::cadstar::sch_load as cadstar_load;
 use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::sch_io_eagle;
+use crate::import::easyeda::sch as easyeda_load;
 use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
@@ -31,6 +32,7 @@ pub(super) enum SchematicFormat {
     Cadstar,
     Pads,
     Altium,
+    Easyeda,
 }
 
 impl SchematicFormat {
@@ -40,6 +42,7 @@ impl SchematicFormat {
             "cadstar" => Some(SchematicFormat::Cadstar),
             "pads" => Some(SchematicFormat::Pads),
             "altium" => Some(SchematicFormat::Altium),
+            "easyeda" => Some(SchematicFormat::Easyeda),
             _ => None,
         }
     }
@@ -80,6 +83,17 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, l
         }
         SchematicFormat::Altium => {
             let imported = altium_load::load_schematic_file(input, dir, project_name, log)?;
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
+                library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Easyeda => {
+            let imported = easyeda_load::load_schematic_file(input, dir, project_name).map_err(|error| error.to_string())?;
             Ok(Loaded {
                 sheet_names: vec![String::new()],
                 schematic: imported.schematic,

@@ -183,12 +183,17 @@ schematic plot root equal except `legacy_pot` (lane `schematic`); netlist eight 
 
 ## Next three steps
 
-1. Merge `dev-next`, run the tests, report the plot-2 slice, end the turn.
+1. After "continue": build the head in release and run `compare-lane.sh` for drill, pos, ipcd356, gencad, stats,
+   ipc2581 and odb (tag `o7`).
 2. fab-export (`docs/progress/fab-export.md`): run each gate (drill, position, IPC-2581, IPC-D-356, ODB++, GenCAD,
    statistics, gate 3) on the lane head, then work on the open rows by size.
 3. Each open parity row of fab-export gets a status and a written reason before its slice report.
 
 ## Last report
+
+"plot-2 slice", 2026-11-19, head `4d1146db` (`dev-next` `6678ba50` merged, no conflict): gates on `d44c06cc` as in
+"Now"; `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `4d1146db`: 1,424 passed, 0 failed,
+2 ignored.
 
 "merged dev-next", 2026-11-19: `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). `cargo test
 -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `6aaeb82c`: 1,404 passed, 0 failed, 2 ignored.

@@ -6,6 +6,7 @@ pub mod compound_file_reader;
 pub mod designer;
 pub mod parser_pcb;
 pub mod parser_pcb_records;
+pub mod parser_sch;
 pub mod parser_utils;
 pub mod pcb;
 pub mod pcb_board;

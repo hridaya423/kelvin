@@ -34,7 +34,7 @@ fn diff_symbol(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         return Err(CommandError::Refused("the design has no schematic to inspect".to_string()));
     };
     let placed = schematic.screens.iter().find_map(|screen| {
-        screen.items.iter().find_map(|item| match item {
+        screen.screen.items.iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.uuid == id => Some((screen, symbol)),
             _ => None,
         })
@@ -58,7 +58,10 @@ fn diff_symbol(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         SymbolLookup::Disabled => lines.push(format!("The library is not enabled in the current configuration.{MANAGE}")),
         SymbolLookup::Missing => lines.push(format!("The library no longer contains the item {symbol_name}.")),
         SymbolLookup::Found(library) => {
-            let mut placed = screen.lib_symbols.get(&symbol.sch_symbol_library_name()).cloned().unwrap_or_default();
+            let Some(cached) = screen.screen.lib_symbols.get(&symbol.sch_symbol_library_name()) else {
+                return Err(CommandError::Refused("The symbol has no library symbol in the schematic.".to_string()));
+            };
+            let mut placed = cached.clone();
             placed.fields = symbol.fields.clone();
             if !compare_with_report(&placed, &library, &mut lines) {
                 lines.push("No relevant differences detected.".to_string());

@@ -153,7 +153,7 @@ fn a_symbol_compare_names_the_symbol_and_its_library() {
         .unwrap()
         .screens
         .iter()
-        .find_map(|screen| screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.uuid.to_string()) } else { None }))
+        .find_map(|screen| screen.screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.uuid.to_string()) } else { None }))
         .expect("a symbol");
     let reply = engine.query("sch.diff_symbol", &json!({ "item": id })).unwrap();
     let page = lines(&reply, "Summary");

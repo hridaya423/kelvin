@@ -274,3 +274,29 @@ fn properties_opens_the_inspector_and_a_field_row_of_a_symbol_sets_the_field_as_
     assert_eq!(s.inspected("Footprint").map(|p| p.value.clone()), Some(PropValue::Text("Package_DIP:DIP-8_W7.62mm".into())));
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
 }
+
+#[test]
+fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog() {
+    use kelvin_engine::sch::screen::SchItem;
+    use super::model::SymbolAction;
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if sym.fields.iter().any(|f| f.text.text == "DB9-FEMAL"))).map(SchItem::uuid).unwrap()
+    };
+    s.set_selection(std::collections::HashSet::from([symbol]));
+    let selection = s.doc.selection.clone().expect("the symbol is described");
+    assert_eq!(selection.actions, [SymbolAction::UpdateFromLibrary, SymbolAction::Change]);
+    let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
+    let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
+    assert!(pins.props.iter().all(|p| matches!(p.edit, Edit::ReadOnly(Some(_)))), "the electrical type is the reason of a read-only row");
+
+    s.symbol_action(SymbolAction::Change);
+    let form = s.palette.form.as_ref().expect("Change symbol opens the form of symbol.update");
+    assert_eq!(form.command.name, "symbol.update");
+    assert_eq!(form.call().args["ids"], json!([symbol.to_string()]));
+    s.set_selection(std::collections::HashSet::new());
+    assert!(s.doc.selection.is_none());
+}

@@ -35,3 +35,31 @@ Open:
 - Annotate: the Annotation Messages report panel (lane schematic's `schematic.annotate` returns messages from `dev-next` `ad25eb41`).
 - Find: Regular Expression, Search the current selection only and Search net names (the engine's find has no such modes); Replace of one match and `common.Interactive.replaceAndFindNext` (no engine command replaces one match); the find and replace histories; Show search panel; `common.Control.updateFind` (KiCad brightens every match of the current sheet while the dialog is open).
 - Engine observation for lane schematic: the preview of `schematic.annotate` on an annotated schematic says "124 changed": `Commit::modify` records each symbol in scope, also when it stays equal, and the diff lists every recorded item as modified.
+
+## Slice 2: Symbol Properties (`dialog_symbol_properties`, `eeschema.EditorControl.properties`, key E)
+
+Decision: no dialog. `Properties` (E) shows the inspector on the selection (done before this slice); the inspector is the dialog's whole place. Each function of the dialog goes where the table says. A dialog above the palette form would break the rule "no dialog opens above another dialog", and every property is an edit that history can undo.
+
+| Function of KiCad's dialog | Place in Kelvin | State |
+| --- | --- | --- |
+| Fields grid: text of Reference, Value, Footprint, Datasheet, Description, user fields | Inspector, group "Fields": one row for each field, edited in place, `field.set` | done before this slice |
+| Fields grid: Show (visible), Show name, H and V align, Italic, Bold, Size, Orientation, X, Y, Font, Color, Allow autoplace, Private | Open. `field.set` takes `text`, `at` and `visible` only; the rest needs lane schematic's engine to set a field's text attributes (see the need below) | open |
+| Add Field, Delete Field, Move Up, Move Down | Open. `symbol.set_fields` adds a field to the symbols of a reference; `symbol.remove_field` removes a column of the whole table, not one symbol's field; no command deletes or reorders the field of one symbol | open |
+| General: Unit, Body style | Inspector rows "Unit" and "Body Style" (`item.set`) | done before this slice |
+| General: Angle, Mirror | Rows "Orientation" (list), "Mirror X" and "Mirror Y" | done before this slice |
+| General: Show pin numbers, Show pin names | Rows "Pin numbers" and "Pin names", and the "Pin Display" group (`SYMBOL` class) | done before this slice |
+| Attributes: Exclude from simulation, BOM, board, position files, Do not populate | Group "Attributes" (`item.set`, with the current variant) | done before this slice |
+| Library link (read-only text) | Row "Library Link" | done before this slice |
+| Update Symbol from Library | Button "Update from library" below the list: runs `symbol.update` on the selected symbol with the update defaults. One undo step, no confirmation | done |
+| Change Symbol | Button "Change symbol…": opens the palette form of `symbol.update` with the selected symbol as `ids`, the first field `new_lib_id` | done |
+| Pin table: Number, Base Name, Alternate Assignment, Electrical Type, Graphic Style | Inspector, group "Pins": one row for each pin of the symbol, sorted by `PIN_NUMBERS::Compare` (ported in `engine/src/sch/pin_numbers.rs`); the value is the alternate assignment for a pin whose library pin has alternates, else the base name; type and style are in the row's help. Left out for a symbol with several body styles, as KiCad disables the page | read-only; the alternate choice waits for the engine (below) |
+| Edit Symbol, Edit Library Symbol | Open. The app has no symbol editor view yet | open |
+| Simulation Model | Open. The `Sim.*` fields show as field rows; the model dialog (library, parameters, pin assignment) is a flow of its own and needs lane schematic's `sim` model API | open |
+| Embedded Files page | Open: the app has no embedded files panel | open |
+| Template field names not yet on the symbol | Open with the field rows | open |
+
+Needs of lane schematic (engine): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes, as `TransferDataFromWindow` does; (3) the simulation model parameters as a query and a command.
+
+Tests (`shell/dialog_tests.rs`): `a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog`; engine `sch::pin_numbers::tests::compare_gives_the_results_of_kicads_qa_cases` (the cases of `qa/tests/eeschema/test_pin_numbers.cpp`).
+
+Snapshots (`D:/kelvin/snaps/dialogs-sch/`, judged): `s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png` (the two buttons below the list), `strip-s2-pins.png` (the list scrolls to the Pins group; script `D:/kelvin/shell/scripts/symbol_pins.json`).

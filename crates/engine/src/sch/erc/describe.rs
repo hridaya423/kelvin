@@ -101,7 +101,7 @@ pub fn pin_type_text(kind: PinType) -> &'static str {
     }
 }
 
-fn pin_shape_text(shape: PinShape) -> &'static str {
+pub fn pin_shape_text(shape: PinShape) -> &'static str {
     match shape {
         PinShape::Line => "Line",
         PinShape::Inverted => "Inverted",

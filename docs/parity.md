@@ -13,24 +13,24 @@ State of the row files on 2026-11-19, computed by `cargo xtask parity 2026-11-19
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1496 | 3189 | 54.6 % | 66.3 % | 65.2 % |
-| app | 803 | 1951 | 16.7 % | 32.3 % | 23.4 % |
-| **both** | 2299 | 5140 | 40.2 % | 53.4 % | 50.6 % |
+| engine | 1496 | 3189 | 54.7 % | 66.3 % | 65.3 % |
+| app | 803 | 1951 | 17.4 % | 33.9 % | 25.3 % |
+| **both** | 2299 | 5140 | 40.5 % | 54.0 % | 51.3 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 33.3 % | 54.8 % | 33.3 % |
-| Actions: PCB editor and footprint editor | 353 | 590 | 18.8 % | 32.2 % | 22.4 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 19.0 % | 32.3 % | 22.7 % |
 | Actions: schematic editor, symbol editor and simulator | 226 | 343 | 32.9 % | 55.5 % | 43.8 % |
 | Actions: shared framework | 189 | 218 | 15.1 % | 22.7 % | 14.3 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 62.7 % | 66.0 % | 59.7 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 73.9 % | 77.2 % | 71.8 % |
 | Design rule checks | 186 | 275 | 71.3 % | 83.8 % | 77.4 % |
 | Electrical rule checks | 79 | 135 | 88.9 % | 94.4 % | 91.1 % |
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 36.5 % | 55.0 % | 44.8 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
-| Dialogs and panels | 258 | 763 | 15.7 % | 21.0 % | 18.6 % |
-| Other programs and services | 190 | 637 | 25.7 % | 40.4 % | 37.9 % |
+| Dialogs and panels | 258 | 763 | 15.7 % | 21.2 % | 18.6 % |
+| Other programs and services | 190 | 637 | 25.7 % | 42.6 % | 37.9 % |
 | Core libraries and engines | 137 | 653 | 43.8 % | 67.8 % | 62.8 % |
 <!-- weighted:end -->
 

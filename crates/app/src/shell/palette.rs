@@ -670,8 +670,9 @@ mod tests {
         let rows: Vec<(String, Target)> = s.keymap.binds.iter().map(|b| (b.name.clone(), Target::Command(b.action))).collect();
         let commands = COMMANDS.iter().flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
         for (label, target) in rows.into_iter().chain(commands) {
-            let reached = [View::Board, View::Schematic].into_iter().any(|view| {
+            let reached = [(View::Board, false), (View::Schematic, false), (View::Board, true)].into_iter().any(|(view, manager)| {
                 s.ui.view = view;
+                s.manager.shown = manager;
                 finds(&mut s, &label, &target)
             });
             assert!(reached, "{label} is not reachable from the palette");

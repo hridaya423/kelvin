@@ -29,13 +29,13 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: import-cadstar-pads, part C2 (`loadLibPart` and `loadSymdef` of `cadstar_sch_archive_loader.cpp`).
+Round 2, scope: ipc-api (the round-trip failures of `api-compare`: each kept KiCad behaviour and model gap into the comparison, then fix what is left).
 
 ## Next three steps
 
-1. import-cadstar-pads C2: port the rest of `loadLibPart`, then `loadSymdef` with `loadLibrarySymbolShapeVertices`, `SHAPE::ConvertToPolySet`, `fixUpLibraryPins`, `applyTextSettings`, `applyTextCodeIfExists`, `applyToLibraryFieldAttribute`, `FixTextPositionNoAlignment` for schematic text, `addNewFieldToSymbol`, `setFootprintOnSymbol` and the getters, into `import/cadstar/sch_loader*.rs`. The engine has the schematic text and symbol bounding boxes (`sch/bounding_box.rs`).
-2. The C2 oracle: a private `.csa` with a `LIBRARY` section of hand-written symbol definitions (figures of each shape type, terminals, texts, attribute locations), beside a copy of a parts library that names them, through `sym upgrade`; gate `import-compare cadstarschematicarchive`.
-3. ipc-api round 2 (GetConnectedItems and the next unported handlers, `docs/progress/ipc-api.md`), then vcs: the UI under `crates/app/src/vcs/` (rule 13).
+1. ipc-api round 2: run `api-compare` on a few boards of each failing kind (zone, footprint, text, text box, shape, table) to list the causes; put each kept KiCad behaviour (`UnpackPolyLine` merges a repeated last point, the zone lock that `ZONE::Deserialize` does not read, the unconnected zone net) and each model gap into the comparison; fix the port where it differs from KiCad. Gate: the whole corpus, against 2,049 failures on `92647ddc`.
+2. vcs: the UI under `crates/app/src/vcs/` (rule 13: build first), with `--snap` snapshots.
+3. Round 3, from import-eagle: the next slice of each scope; import-cadstar-pads part C3 (`Load`, the schematic) and then PADS.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -50,6 +50,11 @@ Round 2, scope: import-cadstar-pads, part C2 (`loadLibPart` and `loadSymdef` of 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+Report of 2026-11-19, 02:43 (one slice; `dev-next` is still `8ec3e9ef`, already merged):
+
+- import-cadstar-pads part C2 (`loadSymdef` and the rest of `loadLibPart` of `cadstar_sch_archive_loader.cpp`), code `b5e470f8`. `import-compare cadstarschematicarchive` equal 14 of 14: the 12 corpus libraries, and two hand-written archives with symbol definitions (`xtask/fixtures/import/cadstar/`, format versions 9 and 8) beside a parts library of four parts, byte-identical to kicad-cli (2 parts loaded with a fractured cutout, arcs, rotated, mirrored and multi-line texts, attribute fields and ten hidden pins; 2 parts refused with KiCad's two messages). The harness reads `xtask/fixtures/import` beside the corpus. Surprise, explained: in format version 8 the angles are tenths of a degree, so `ORIENT 90000` is 9000 degrees and every text of that fixture lies flat. Parity: the CADSTAR schematic rows stay partial (the schematic load, part C3, is open), with the new numbers.
+- Tests on `b5e470f8`: 1,317 passed, 0 failed, 2 ignored, in 19 binaries.
 
 Report of 2026-11-19, 02:13 (two slices; `dev-next` is still `8ec3e9ef`, already merged):
 

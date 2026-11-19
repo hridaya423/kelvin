@@ -291,3 +291,14 @@ fn replay_logged_sequence() {
     eprintln!("fresh edges {edges:?}");
     panic!("replayed");
 }
+
+#[test]
+#[ignore]
+fn arc_pair_of_sequence_349() {
+    use crate::geom::shape_arc::ShapeArc;
+    let arc7 = ShapeArc::new(V2::new(-3_540_000, 6_980_000), V2::new(-1_692_596, 6_913_842), V2::new(-1_360_000, 6_980_000), 200_000);
+    let arc8 = ShapeArc::new(V2::new(-4_732_618, 5_583_000), V2::new(-3_239_983, 5_879_903), V2::new(-1_974_558, 6_725_441), 200_000);
+    eprintln!("arc7 near arc8 {:?}", arc7.nearest_points_arc(&arc8));
+    eprintln!("arc8 near arc7 {:?}", arc8.nearest_points_arc(&arc7));
+    panic!("arcs");
+}

@@ -383,6 +383,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_select::SELECT_SHEET,
     super::pcb_snap::SNAP,
     super::pcb_inspect::STATISTICS,
+    super::pcb_inspect::HYPERLYNX,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,
     super::pcb_net_query::NETS,

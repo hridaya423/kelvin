@@ -46,6 +46,7 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod hyperlynx;
 mod render3d;
 mod router;
 mod sim;
@@ -110,6 +111,8 @@ fn main() -> ExitCode {
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
+        ["hyperlynx-check"] => hyperlynx::check(None),
+        ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),

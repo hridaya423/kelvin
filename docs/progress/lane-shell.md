@@ -6,6 +6,15 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 18:14, dialogs-sch slice 3a: the Symbol Fields Table (Edit tab)
+
+- Head `71c5c458` (engine part in `477e1b7b`; `dev-next` merged before it). Decision and per-function table: `docs/progress/dialogs-sch.md`, "Slice 3". A panel of its own over the schematic (a spreadsheet of every symbol is a task, not a property list). Engine query `symbol.fields_table` on `jobs::bom_model::DataModel` (scope, grouping, filter, sort, mixed values, as KiCad's `FIELDS_EDITOR_GRID_DATA_MODEL`). Done in the app: Show and Group by, filter, scope, Group symbols, column sort, text-cell edit for every symbol of a row, attribute flip, derived columns read-only. Open: add, rename, remove field, column labels and order, view presets, variants, Export tab (slices 3b and 3c).
+- Tests, release profile: `kelvin-app` 100 passed, 0 failed (99 before; 1 new). Engine lib 1,406 passed, 0 failed, 2 ignored (two new in `core::sch_fields_table_tests`); every other engine test binary passed. `cargo check -p kelvin-engine -p kelvin-app --all-targets`: clean.
+- Gate 4, judged: `D:/kelvin/snaps/fields-table/s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`. Faults found and corrected: checkbox labels cluttered the field list; no sort arrow for a preset without a sort field.
+- The new interface rule (18:05) came after this slice was built: slice 3a had no `design-slop` audit and no user-task note before the code. The audit of its snapshots runs together with slice 3b's.
+- Ledger: `Symbol Fields Table` in `docs/parity/11-dialogs.md`: partial.
+- Next: slice 3b under the new five-step rule.
+
 ### 2026-11-19 17:20, dialogs-sch slice 2: Symbol Properties in the inspector
 
 - Head `7407fc67`; `dev-next` `37535aad` merged in `fd5a4c21` (one conflict, `engine/src/sch/mod.rs`: both module lines kept).

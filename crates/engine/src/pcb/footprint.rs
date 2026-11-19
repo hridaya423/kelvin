@@ -720,7 +720,7 @@ impl Parser<'_> {
 }
 
 /// `FOOTPRINT::cmp_drawings`.
-fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
+pub(crate) fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
     if a.kicad_type() != b.kicad_type() {
         return a.kicad_type() < b.kicad_type();
     }
@@ -803,7 +803,7 @@ fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
 }
 
 /// `FOOTPRINT::cmp_pads`.
-fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
+pub(crate) fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
     if a.number != b.number {
         return str_num_cmp(&a.number, &b.number) < 0;
     }

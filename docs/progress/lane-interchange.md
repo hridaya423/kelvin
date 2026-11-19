@@ -37,7 +37,7 @@ Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weig
 
 1. Round 3, import-cadstar-pads: part C3, then a schematic gate on `qa/data/eeschema/io/cadstar` (private copies, rule 16), then row 55.
 2. Round 3, import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller; then PADS.
-3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`; vcs waits for lane `shell` to call `vcs::tree_entry` and `vcs::run_menu` from the project tree.
+3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`. vcs: lane shell calls `tree_entry` and `run_menu` now (`dev` `734b928a`); the four items of the orchestrator's message of 06:58 are in `docs/progress/vcs.md` ("Remaining") for the next vcs round.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 

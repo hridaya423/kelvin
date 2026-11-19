@@ -138,7 +138,8 @@ fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) 
 /// its text must read back and save byte-identical in Kelvin, and `kicad-cli sch upgrade --force` on a private copy must
 /// re-save it byte-identical. That re-save loads the page into a fresh sheet, which is not the schematic's first
 /// top-level sheet, so it writes no `(embedded_fonts ...)` (`sch_io_kicad_sexpr.cpp:537`); the line is removed from
-/// Kelvin's text first. The project library must re-save byte-identical through `kicad-cli sym upgrade --force`. The
+/// Kelvin's text first. The copy has the project file of the import beside it, so that the root page's instances keep
+/// the project name. The project library must re-save byte-identical through `kicad-cli sym upgrade --force`. The
 /// pages and the library are written to `private`. Returns the item counts of each page.
 pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &SymbolLib, private: &Path, problems: &mut Vec<String>) -> Vec<ItemCounts> {
     let mut counts = Vec::new();
@@ -158,7 +159,10 @@ pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &
         fs::write(private.join(&page_name), &text).expect("write the page");
         let expected: String =
             text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-        problems.extend(kicad_resave("sch", &private.join(format!("kicad-{}", index + 1)), &page_name, &text, &expected));
+        let resave_dir = private.join(format!("kicad-{}", index + 1));
+        fs::create_dir_all(&resave_dir).expect("create a private directory");
+        fs::write(resave_dir.join(format!("{}.kicad_pro", schematic.project_name)), "{}\n").expect("write the project file");
+        problems.extend(kicad_resave("sch", &resave_dir, &page_name, &text, &expected));
         counts.push(screen_counts(&loaded.screen));
     }
     let library_file = format!("{library_name}.kicad_sym");

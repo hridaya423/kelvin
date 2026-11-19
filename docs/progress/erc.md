@@ -89,6 +89,27 @@ The plot-2 notes say the load-time tree has another shape in KiCad and the cause
    - `check_annotation` (sch-edit) is called unchanged. Two points for sch-edit: `sheet_symbols` walks a screen in file order where `GetSymbols` walks `Items().OfType( SCH_SYMBOL_T )` (R-tree order), and `check_annotation` sorts with an unstable sort, so the order of tied references (and so which pair a duplicate names) can differ from KiCad.
    - The app calls `erc::run` (`crates/app/src/shell/checks.rs`, app-wire). For the dialog behaviour it must call `erc::run_dialog`.
 
+## Pass 4 (lane checks, round 3, 2026-11-19)
+
+Items of `docs/briefs/lane-checks.md`, erc pass 3:
+
+- (a) Oracle with `KICAD_CLI` set and the full copies. The third-pass `erc-oracle` run stopped after `demos/vme-wren/power-supply-2` (log `D:/kelvin/oracle/erc-work/erc-oracle-pass3.txt`, last line at 2026-11-17 22:52). `erc-oracle` moves the old oracle file to `top-level-oracle/` before it runs `kicad-cli`, so `power-supply-3`, `pp_driver_2x` and `pp_driver_32x` had no oracle file, 13 more vme-wren files and every `qa/data` file still had the top-level-copy oracle. The rest ran on 2026-11-19 (`erc-oracle-pass4.txt`): 83 stored, 0 failed, in 2.5 minutes.
+- The gate now masks the work directories of the gate, `erc-proof` and `erc-oracle` (`xtask/src/erc.rs`, `Masks::new`). Before, a report of `erc-oracle` kept its path `D:/kelvin/oracle/erc-work/oracle/...` in the `lib_symbol_issues` messages (`RoyalBlue54L-Feather`, 8 differences of the path alone).
+- (b) Annotation. `kicad-cli sch erc` does not call `CheckAnnotation` (third pass), so `erc-compare` counts 0 / 0 of `unannotated`, `duplicate_reference`, `extra_units` and `unit_value_mismatch`. `erc::run_dialog` is the dialog's run. New test `the_dialog_run_marks_the_first_unannotated_symbol_and_each_pair_of_equal_references_and_the_cli_run_marks_neither` (`issue25086_unannotated_pins`, four `TP?` symbols): the dialog run adds 1 `unannotated` (`CheckAnnotation` stops at the first unannotated item) and 3 `duplicate_reference` (its duplicate loop does not skip unannotated items: "Duplicate items TP?"); the CLI run adds none. The app calls `erc::run` (`crates/app/src/shell/checks.rs`); for the dialog behaviour it must call `erc::run_dialog` (ui-checks scope).
+- (c) `issue25406`. `CONNECTION_GRAPH::RunERC` calls `subgraph->ResolveDrivers( false )` for each subgraph before the bus checks. `ResolveDrivers` calls `ConfigureFromLabel` on the driver connection, and `ConfigureFromLabel` sets the name and keeps `m_prefix`, which the propagation `Clone` left at `DIRECT.`. So the net name becomes `DIRECT.` + `INPUT.EARTH`, and on the Input sheet `DIRECT.` + `DIRECT.EARTH`. `run_erc` (`connectivity/erc_checks.rs`) now makes the same call (`resolve_drivers`; KiCad's `aCheckMultipleDrivers` argument is unused). `issue25406` now equals a kept KiCad run.
+- (d) The R-tree files. `ERC_TESTER` fills `m_refMap` in its constructor (`GetMultiUnitSymbols`), before any test appends a marker to the R-tree. Kelvin built the map in each test, after the markers of the earlier tests had split tree nodes. `Erc::new` now builds it once (`Erc::ref_map`). This fixes `fpga-hd-banks`, `fpga-hp-banks`, `test_multiunit_reannotate` and `test_multiunit_reannotate_3`.
+- (e) Open rows of `docs/parity/07-erc.md`: set from gate 11 (71 done, 8 partial).
+
+Still different (4):
+
+| File | Types | Finding |
+| --- | --- | --- |
+| `issue17870` | `bus_to_net_conflict`, `pin_not_connected`, `wire_dangling` | `erc-proof issue17870 6`: the 6 KiCad runs differ among themselves in exactly these types (5 different power pins, 5 different bus and net pairs). Kelvin's `bus_to_net_conflict` pair is the pair of runs 2 and 4; its `wire_dangling` pair is the pair of runs 0, 1 and 3; its power pin `#PWR01` is in none of the 6 runs. `bus_to_net_conflict` is not added to the pointer-order types, because that would also hide `erc_test_dynamic_power_symbol_subsheet`, whose KiCad runs agree. |
+| `erc_test_dynamic_power_symbol_subsheet` | `bus_to_net_conflict` | KiCad's subgraph starts at the `REF_NODE` label, Kelvin's at the wire `79105409`. The start is the first item of the graph's item list, which follows the R-tree of the screen at `Recalculate`: the open tree-shape item of the plot lane. |
+| `netlists/video/graphic`, `rams` | `pin_not_connected` "non-existent parent sheet" | `ercCheckHierSheets` appends markers while it walks; the tree shape decides the skipped labels. |
+
+Not ported: the library-symbol texts of `TestTextVars`. The only corpus case, `issue22286/bugtest` (`${LOCATION}` and `${FUNCTION}` in a library text), resolves through the library symbol's fields (`SCH_TEXT::GetShownText` with a `LIB_SYMBOL` parent) and gives no marker, so no file or test shows the branch.
+
 ## Interface for later streams
 
 `sch::erc::run(&mut Netlist, &ErcSettings) -> Vec<Marker>` takes the loaded schematic with its connection graph and the settings, and returns every marker as a plain struct (`ErcItem` with code, message, main and auxiliary `ItemRef`, sheet; position; screen; excluded flag). `report::serialize(netlist, marker)` is the stable identifier (KiCad's `SerializeToString`: type, position, item uuids), the same key the exclusions use. A violation delta after a transaction is the set difference of these keys; `report::provider` gives the order and the dedup that the reports show.
@@ -102,6 +123,7 @@ The plot-2 notes say the load-time tree has another shape in KiCad and the cause
 
 ## Gate numbers
 
+- Gate 11 (lane checks pass 4, at `a51bba83`, `KICAD_CLI` set, oracle completed): equal 360, equal apart from KiCad's pointer order 58, different 4, kelvin failed 0, oracle unreadable 0, no oracle 2 (`issue24543`, `issue24544`). Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533. Run 5.9 minutes (dev profile). The first run after the `dev-next` merge, before the oracle was completed and before the two fixes, gave 353, 55, 11, no oracle 5. ERC tests 29 passed.
 - Gate 10 (cross-sheet pointer-order keys, proof-run match, `FillItemMap`): equal 357, equal apart from KiCad's pointer order 55, different 10, kelvin failed 0, oracle unreadable 0, no oracle 2. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533. Lists: `D:/kelvin/oracle/erc-work/differences-gate10.txt`, `pointer-order-gate10.txt`.
 - Regression on commit 2eabb3d: `cargo test -j 4 -p kelvin-engine -p xtask` 724 passed, 0 failed (engine library 701, with `issue22371_legacy_library`); `netlist-compare kicadsexpr` equal 235, different 4, kicad failed 2, kelvin failed 0; `sch-roundtrip` identical 689, different 0, error 0, rejected as newer 2.
 - Gate 9 (exclusion markers, 7 proven types, `FillItemMap`): equal 357, pointer order 49, different 16.

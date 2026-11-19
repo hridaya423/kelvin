@@ -103,6 +103,7 @@ pub fn check(form: &mut Form) {
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
+            Some(job) if job.opens => format!("Makes a new project beside {} and opens it.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(_) => format!("Writes into {}.", target.display()),
             None => format!("Writes {}.", names(&files_of(export.spec, target))),
         };
@@ -129,8 +130,15 @@ pub fn run(s: &mut State) {
     let first = PathBuf::from(export.path.text.trim());
     let args = form.query_args(&first);
     let title = form.title;
+    let mut opens = None;
     let written = match spec.job {
-        Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes)),
+        Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| {
+            if job.opens {
+                opens = files.first().map(PathBuf::from);
+            }
+            let wrote = if job.opens { format!("Imported {} and opened the project.", count(&files)) } else { format!("Wrote {} into {}.", count(&files), first.display()) };
+            (wrote, notes)
+        }),
         None => {
             let paths = files_of(spec, &first);
             let board_directory = engine.design().board.as_ref().and_then(|(board, _)| board.parent().map(Path::to_path_buf));
@@ -158,6 +166,9 @@ pub fn run(s: &mut State) {
             s.palette.form = None;
             s.ui.palette_open = false;
             s.toast(title, if notes.is_empty() { wrote } else { format!("{wrote} {}", notes.join(" ")) }, false);
+            if let Some(project) = opens {
+                crate::project_manager::open(s, &project, false);
+            }
         }
         Err(message) => form.outcome = Outcome::Failed(message),
     }
@@ -183,7 +194,7 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder("Path of the file to write", c.ink_muted)
+        .placeholder(export.spec.job.map_or("Path of the file to write", |job| job.placeholder), c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| match s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
             Some(export) => &mut export.path,

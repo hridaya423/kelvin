@@ -451,3 +451,31 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     assert!(directory.join("pic_programmer.pdf").exists(), "a PDF takes the name of the project");
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+#[test]
+fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another_file() {
+    let Some(mut s) = schematic() else { return };
+    s.import_non_kicad_schematic();
+    assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import");
+    assert_eq!(footer(&s), "missing Schematic to import");
+    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.sch");
+    if !source.exists() {
+        return;
+    }
+    let directory = std::env::temp_dir().join("kelvin-import-form-test");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let copy = directory.join("eagle-test.sch");
+    std::fs::copy(source, &copy).unwrap();
+    let set = |s: &mut State, path: &std::path::Path| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    set(&mut s, &directory.join("missing.sch"));
+    form::apply(&mut s);
+    assert!(footer(&s).starts_with("No loader can read the specified file"), "{}", footer(&s));
+    set(&mut s, &copy);
+    form::apply(&mut s);
+    assert!(directory.join("eagle-test.kicad_pro").exists() && directory.join("eagle-test.kicad_sch").exists(), "the import writes the project and its schematic");
+    let _ = std::fs::remove_dir_all(&directory);
+}

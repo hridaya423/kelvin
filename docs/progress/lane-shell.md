@@ -6,6 +6,19 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 22:10, the orchestrator's five faults of 21:48, and single Replace
+
+- Model `claude-sonnet-5-5`, `dev-next` merged (no conflict). Disk: after the first full build on the new `dev-next`, I deleted from `target-shell/release/deps` and `examples` the `.exe`, `.pdb`, `kelvin` and `xtask` files older than 21:15 (152 files, 1.4 GB); C: has 53 GB free. Rule 19: my five file-writing tests take `<name>-<pid>` folders and delete them before use.
+- Faults, each judged on `D:/kelvin/snaps/export/q-*.png` (plot-schematic, import-non-kicad, import-non-kicad-refused, export-failed, generate-bom):
+  1. Plot Schematic: Color theme offers the installed themes (the editor's theme chosen), Design variant the project's variants (the field leaves the form when the project has none). `JobSpec.options`, `JobOption`.
+  2. Helper lines that repeat a label are gone from the plot, BOM and export forms; the heads say what the file holds. The output field's fixed line ("The file that the export writes.") is gone.
+  3. Import: the footer reads "Enter the schematic to import." (one missing output: "Enter the <name>."); the refused state reads "No loader can read the specified file. The import reads Eagle .sch files." and no longer cuts off.
+  4. `(os error 3)` and the doubled full stop are out of the failed-write message.
+  5. Inspector: a colour with four zero channels (`COLOR4D::UNSPECIFIED`) reads "Default". Test `a_colour_that_is_not_set_reads_as_default_and_a_set_colour_as_css`. I did not render the two-rectangle inspector; the test covers the value.
+- Single Replace (see `dialogs-sch.md`): Replace button and `common.Interactive.replaceAndFindNext`, test `replace_changes_the_current_match_then_finds_the_next_one`.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 123 passed, 0 failed. `cargo check --all-targets`: no warnings. Commits: one for fault 5, one for faults 1 to 4 (they share `form.rs` and `form_export.rs`).
+- Open in my scopes: Annotate messages panel and preview count, 3c rest (project presets as choices, Export tab with preview, variants panel, inherited cells, cross-probe), plot (DXF units, open after plot, in-memory plot), Run Jobs, several rows selected in the tree.
+
 ### 2026-11-19 21:45, slice 3c part 1: Tools > Generate BOM
 
 - Model `claude-sonnet-5-5`, `dev-next` merged. Task note and result: `docs/progress/dialogs-sch.md`, "Slice 3c, part 1".

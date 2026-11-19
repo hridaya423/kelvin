@@ -174,7 +174,7 @@ fn the_version_control_menu_follows_the_git_settings() {
 
 #[test]
 fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_renames_and_creates_in_the_folder() {
-    let directory = std::env::temp_dir().join("kelvin-tree-ops-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-tree-ops-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(directory.join("out")).unwrap();
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();

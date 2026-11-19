@@ -412,7 +412,8 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     };
     set(&mut s, std::path::Path::new(""));
     assert_eq!(footer(&s), "missing Output file");
-    let directory = std::env::temp_dir().join("kelvin-export-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-export-form-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     set(&mut s, &directory.join("missing").join("board.emn"));
     form::apply(&mut s);
@@ -432,7 +433,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
     assert_eq!(form.name, "sch.plot");
     assert!(matches!(form.outcome, Outcome::Ready(_)));
-    let directory = std::env::temp_dir().join("kelvin-plot-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-plot-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     let set = |s: &mut State, path: &std::path::Path| {
         s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
@@ -462,7 +463,7 @@ fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another
     if !source.exists() {
         return;
     }
-    let directory = std::env::temp_dir().join("kelvin-import-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-import-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let copy = directory.join("eagle-test.sch");
@@ -486,7 +487,7 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     let Some(mut s) = schematic() else { return };
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
-    let directory = std::env::temp_dir().join("kelvin-bom-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-bom-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("bom.csv");

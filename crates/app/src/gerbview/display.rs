@@ -8,7 +8,7 @@ use kelvin_render::Rgb;
 use kelvin_render::gerber::view_scale;
 
 use super::super::keymap::Action;
-use super::super::{GERBER, State};
+use super::super::{GERBER, State, View};
 use super::load::Loaded;
 use super::{GERBER_DRAWLAYERS_COUNT, Highlight, theme, to_rgb};
 
@@ -36,7 +36,8 @@ impl State {
             }
             Action::GerbFlipView => {
                 g.flip = !g.flip;
-                self.canvases[GERBER].scene.mirror = g.flip;
+                let flip = g.flip;
+                self.mirror_about_free_middle(flip);
                 self.repaint_gerber_detail();
                 return true;
             }
@@ -44,6 +45,18 @@ impl State {
         }
         self.rebuild_gerbers();
         true
+    }
+
+    /// `VIEW::SetMirror` keeps the view centre; the Gerber view keeps the middle of the canvas that the panels leave
+    /// free.
+    fn mirror_about_free_middle(&mut self, mirror: bool) {
+        let [left, _, right, _] = self.panel_insets(View::Gerber);
+        let canvas = &mut self.canvases[GERBER];
+        let middle = [(left + canvas.viewport()[0] - right) / 2.0, canvas.viewport()[1] / 2.0];
+        let kept = canvas.world_at(middle);
+        canvas.scene.mirror = mirror;
+        let moved = canvas.world_at(middle);
+        canvas.center[0] += kept[0] - moved[0];
     }
 
     /// The D code labels that the zoom of the Gerber view shows; true when one came or went.

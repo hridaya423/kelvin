@@ -248,7 +248,7 @@ impl State {
     }
 
     /// The parts of the canvas of `view` that the open panels cover.
-    fn panel_insets(&self, view: View) -> Insets {
+    pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
         let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
         if !self.ui.panels {

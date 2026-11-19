@@ -110,6 +110,25 @@ Still different (4):
 
 Not ported: the library-symbol texts of `TestTextVars`. The only corpus case, `issue22286/bugtest` (`${LOCATION}` and `${FUNCTION}` in a library text), resolves through the library symbol's fields (`SCH_TEXT::GetShownText` with a `LIB_SYMBOL` parent) and gives no marker, so no file or test shows the branch.
 
+## Pass 5 (lane checks, round 4 slice 4, 2026-11-19)
+
+The four files of pass 4 again, with more KiCad runs (`cargo xtask erc-proof <file> <runs>`, kept in `D:/kelvin/oracle/erc-work/pointer-proof/`):
+
+| File | KiCad runs | Finding | Gate class now |
+| --- | --- | --- | --- |
+| `netlists/video/graphic` | 4 | The runs mark 59, 59, 58 and 59 of the 63 root-sheet hierarchical labels. Kelvin's whole report equals run 2. | pointer order |
+| `netlists/video/rams` | 16 | Four outcomes: 11 runs mark `WRAM-` and not `RAS7-`, 3 runs mark `CAS2-`, `CAS3-` and `RAS7-`, 1 run marks neither `WRAM-` nor `RAS7-`, and 1 run marks `RAS7-` and not `WRAM-`. That run equals Kelvin. | pointer order |
+| `issue17870` | 16 | 16 different reports: `bus_to_net_conflict`, `pin_not_connected` and `wire_dangling` choose independently. Each of Kelvin's three choices occurs in some run (`#PWR01` in 2 of the 16), but no single run holds all three. | pointer order (type by type) |
+| `erc_test_dynamic_power_symbol_subsheet` | 4 | All runs name the `REF_NODE` label; Kelvin names the wire `79105409`. | different |
+
+Cause, the same for all four: `CONNECTION_SUBGRAPH::m_items` is a `std::set<SCH_ITEM*>` (`connection_graph.h:309`), so each loop over a subgraph's items runs in heap-address order. In `ercCheckDanglingWireEndpoints` that order decides the order in which the wire-end markers enter the R-tree, and so the tree shape that `ercCheckHierSheets` walks while it appends its own markers (graphic, rams). In `ercCheckBusToNetConflicts` and the pin and wire checks it decides which item a marker names (issue17870, the dynamic power file). Kelvin's stand-in is the item index order (`Subgraph::items` is a sorted set of `ItemId`). The load-time tree is not the cause: `cargo xtask plot-order` on graphic gives KiCad's plot order for all 7 item types.
+
+`erc_test_dynamic_power_symbol_subsheet` stays different. KiCad's choice is stable there because the label and the wires are objects of different sizes, which the Windows heap serves from different regions; within one size the order changes from run to run (rams, issue17870). No KiCad code fixes the order, so a port cannot follow it, and a rule of the form "labels before wires" would be invented behaviour that the other 360 equal files would have to confirm.
+
+Gate change (`xtask/src/erc.rs`, `equals_a_proof_run`): a file is "equal apart from KiCad's pointer order" when each violation type equals that type in one kept run. Before, the whole report had to equal one run; with three independent choices, as in issue17870, 16 runs did not give one such run.
+
+`erc-compare` on the four files after the change: `netlists/video/` equal 4, pointer order 4, different 0; `issue17870` pointer order 1; `erc_test_dynamic_power_symbol_subsheet` different 1.
+
 ## Interface for later streams
 
 `sch::erc::run(&mut Netlist, &ErcSettings) -> Vec<Marker>` takes the loaded schematic with its connection graph and the settings, and returns every marker as a plain struct (`ErcItem` with code, message, main and auxiliary `ItemRef`, sheet; position; screen; excluded flag). `report::serialize(netlist, marker)` is the stable identifier (KiCad's `SerializeToString`: type, position, item uuids), the same key the exclusions use. A violation delta after a transaction is the set difference of these keys; `report::provider` gives the order and the dedup that the reports show.
@@ -123,6 +142,7 @@ Not ported: the library-symbol texts of `TestTextVars`. The only corpus case, `i
 
 ## Gate numbers
 
+- Gate 12 (lane checks pass 5, at `e4ae89ec`, proof runs matched type by type): equal 360, equal apart from KiCad's pointer order 61, different 1 (`erc_test_dynamic_power_symbol_subsheet`), kelvin failed 0, oracle unreadable 0, no oracle 2. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533, both in pointer-order files only. Debug xtask, about 7 minutes. Tests at `1a618484`: engine library 1,375 passed, 0 failed, 2 ignored; every other engine, CLI and xtask binary passed.
 - Gate 11 (lane checks pass 4, at `a51bba83`, `KICAD_CLI` set, oracle completed): equal 360, equal apart from KiCad's pointer order 58, different 4, kelvin failed 0, oracle unreadable 0, no oracle 2 (`issue24543`, `issue24544`). Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533. Run 5.9 minutes (dev profile). The first run after the `dev-next` merge, before the oracle was completed and before the two fixes, gave 353, 55, 11, no oracle 5. ERC tests 29 passed.
 - Gate 10 (cross-sheet pointer-order keys, proof-run match, `FillItemMap`): equal 357, equal apart from KiCad's pointer order 55, different 10, kelvin failed 0, oracle unreadable 0, no oracle 2. Counts that differ (kicad / kelvin): `net_not_bus_member` 1355 / 1354, `pin_not_connected` 1536 / 1533. Lists: `D:/kelvin/oracle/erc-work/differences-gate10.txt`, `pointer-order-gate10.txt`.
 - Regression on commit 2eabb3d: `cargo test -j 4 -p kelvin-engine -p xtask` 724 passed, 0 failed (engine library 701, with `issue22371_legacy_library`); `netlist-compare kicadsexpr` equal 235, different 4, kicad failed 2, kelvin failed 0; `sch-roundtrip` identical 689, different 0, error 0, rejected as newer 2.

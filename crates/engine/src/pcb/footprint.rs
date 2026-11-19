@@ -240,7 +240,7 @@ impl Footprint {
     }
 
     pub fn is_net_tie(&self) -> bool {
-        !self.net_tie_pad_groups.is_empty()
+        self.net_tie_pad_groups.iter().any(|group| !group.is_empty())
     }
 }
 

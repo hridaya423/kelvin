@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 use super::fields::{Length, input, units_label};
 use super::{Body, body_mut, dialog, toggle_menu};
 use crate::shell::{State, icons};
-use crate::theme::{radius, text as ty};
+use crate::theme::{Colors, radius, text as ty};
 
 const GAP: f32 = 6.0;
 const LAYER_W: f32 = 112.0;
-const VALUE_W: f32 = 76.0;
+const VALUE_W: f32 = 80.0;
 const BUTTON_W: f32 = 24.0;
 const NAME_W: f32 = 180.0;
 const IMPEDANCE_W: f32 = 72.0;
@@ -320,7 +320,7 @@ impl Draft {
         let mut options: Vec<String> = if none { vec![NONE.to_owned()] } else { Vec::new() };
         options.extend(self.layers.iter().map(|(_, name)| name.clone()));
         let toggle = key.clone();
-        Select::new(key.clone(), &options)
+        let select = Select::new(key.clone(), &options)
             .width(LAYER_W)
             .current(Some(current.as_str()))
             .label(label)
@@ -333,14 +333,13 @@ impl Draft {
                 let layer = d.picked(picked);
                 choose(d, layer);
             })
-            .build(k, layer)
+            .build(k, layer);
+        row().w(LAYER_W).min_w(LAYER_W).child(select)
     }
 
     fn tracks_view(&self, s: &State, k: &Kit, units: EdaUnits, layer: &mut Vec<El>, p: usize, profile: &Profile) -> El {
         let c = &s.theme.c;
-        let head = |label: &'static str, unit: Option<&'static str>, w: f32| {
-            row().w(w).min_w(w).gap(4.0).justify_center().child(text(label).font(ty::LABEL).color(c.ink_muted)).children(unit.map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
-        };
+        let head = |label, unit, w| head(c, label, unit, w);
         let value_w = VALUE_W + BUTTON_W + 2.0;
         let unit = units_label(units);
         let header = row()
@@ -393,9 +392,7 @@ impl Draft {
 
     fn vias_view(&self, s: &State, k: &Kit, layer: &mut Vec<El>, p: usize, profile: &Profile) -> El {
         let c = &s.theme.c;
-        let head = |label: &'static str, unit: Option<&'static str>, w: f32| {
-            row().w(w).min_w(w).gap(4.0).justify_center().child(text(label).font(ty::LABEL).color(c.ink_muted)).children(unit.map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
-        };
+        let head = |label, unit, w| head(c, label, unit, w);
         const TITLES: [&str; 4] = ["Signal Layer From", "Signal Layer To", "Via Layer From", "Via Layer To"];
         let header = row().gap(GAP).children(TITLES.into_iter().map(|title| head(title, None, LAYER_W))).child(head("Delay", Some("ps"), VALUE_W));
         let rows = profile.vias.iter().enumerate().map(|(r, via)| {
@@ -421,6 +418,10 @@ impl Draft {
             .children(rows.collect::<Vec<_>>())
             .child(row().child(add(k, "Add Via Override", move |s: &mut State| add_via(s, p))))
     }
+}
+
+fn head(c: &Colors, label: &'static str, unit: Option<&'static str>, w: f32) -> El {
+    row().w(w).min_w(w).pl(8.0).gap(4.0).child(text(label).font(ty::LABEL).color(c.ink_muted)).children(unit.map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
 }
 
 fn add(k: &Kit, label: &'static str, press: impl Fn(&mut State) + 'static) -> El {

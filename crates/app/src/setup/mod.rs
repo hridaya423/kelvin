@@ -36,7 +36,7 @@ use crate::shell::model::Units;
 use crate::shell::{List, State};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const WIDTH: f32 = 980.0;
+const WIDTH: f32 = 1040.0;
 const HEIGHT: f32 = 620.0;
 const TREE_W: f32 = 220.0;
 const HEADER_H: f32 = 52.0;
@@ -424,7 +424,15 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
     }
     let hover = hovered(s, List::Setup).filter(|&i| pages_at.get(i).copied().flatten().is_some_and(|page| page != d.current));
     let count = rows.len();
-    col().key("setup-tree").w(TREE_W).px(radius::SHEET_INSET).child(glide(List::Setup, hover, space::ROW_H, count, rows, c))
+    col()
+        .key("setup-tree")
+        .w(TREE_W)
+        .grow(1.0)
+        .min_h(0.0)
+        .px(radius::SHEET_INSET)
+        .pb(8.0)
+        .child(glide(List::Setup, hover, space::ROW_H, count, rows, c))
+        .scroll(ScrollSpec { stick_bottom: false })
 }
 
 fn footer(d: &Dialog, c: &Colors) -> El {

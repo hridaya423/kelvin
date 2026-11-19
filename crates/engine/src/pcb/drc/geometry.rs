@@ -28,6 +28,9 @@ use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
+use super::super::dimension_geom::dimension_effective_shape;
+use super::super::table_geom::table_effective_shape;
+use super::super::textbox_geom::textbox_effective_shape;
 use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, text_effective_shape};
 use super::super::text_vars::shown_text;
 use super::super::track::Via;
@@ -314,6 +317,15 @@ impl ExprBoard<'_> {
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
             ItemRef::PcbText(text) => self.text_effective_shape(item, text),
             ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
+            ItemRef::PcbTextBox(textbox) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                Shape::Compound(textbox_effective_shape(board, footprint, textbox))
+            }
+            ItemRef::PcbTable(table) => Shape::Compound(table_effective_shape(board, table)),
+            ItemRef::PcbDimension(dimension) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                Shape::Compound(dimension_effective_shape(board, footprint, dimension))
+            }
             ItemRef::Barcode(barcode) => {
                 let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
                 Shape::PolySet(barcode.effective_shape(board, footprint, layer))

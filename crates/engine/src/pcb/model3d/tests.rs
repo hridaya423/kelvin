@@ -51,3 +51,33 @@ fn the_board_scene_is_in_mm_centred_with_one_shape_set_per_layer() {
     assert!(near(&numbers(&model["rotation_axis"]), &[0.0, 0.0, 1.0]), "{}", model["rotation_axis"]);
     assert!((model["rotation_angle"].as_f64().unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
 }
+
+#[test]
+fn get_model_keeps_the_used_vertices_in_first_use_order_and_appearances_after_the_default_material() {
+    use super::sg::{Appearance, FaceSet, Link, Scene, Shape, Transform};
+    let transform = Transform {
+        rotation_angle: std::f64::consts::FRAC_PI_2,
+        translation: [10.0, 0.0, 0.0],
+        shapes: vec![Link::Child(0)],
+        ..Transform::default()
+    };
+    let scene = Scene {
+        transforms: vec![transform],
+        shapes: vec![Shape { appearance: Some(Link::Child(0)), face_set: Some(Link::Child(0)) }],
+        appearances: vec![Appearance { diffuse: [1.0, 0.5, 0.0], ambient: [0.5, 0.5, 0.5], ..Appearance::default() }],
+        face_sets: vec![FaceSet { coords: Some(Link::Child(0)), coord_index: Some(0), normals: Some(Link::Child(0)), colors: None }],
+        coords: vec![vec![[9.0, 9.0, 9.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]],
+        coord_indices: vec![vec![2, 1, 3, 3, 1, 2]],
+        normals: vec![vec![[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]],
+        colors: Vec::new(),
+    };
+    let model = scene.get_model().unwrap();
+    assert_eq!(model.materials.len(), 2);
+    assert_eq!(model.materials[0].diffuse, [0.6; 3]);
+    assert_eq!(model.materials[1].ambient, [0.5, 0.25, 0.0]);
+    let mesh = &model.meshes[0];
+    assert_eq!((mesh.material_idx, &mesh.face_idx), (1, &vec![0, 1, 2, 2, 1, 0]));
+    let rounded = |v: &Vec<[f32; 3]>| v.iter().map(|p| p.map(|x| (x * 1e5).round() / 1e5)).collect::<Vec<_>>();
+    assert_eq!(rounded(&mesh.positions), [[9.0, 0.0, 0.0], [10.0, 1.0, 0.0], [10.0, 0.0, 1.0]]);
+    assert_eq!(rounded(&mesh.normals), [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+}

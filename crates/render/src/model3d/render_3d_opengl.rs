@@ -16,8 +16,9 @@ use kelvin_engine::settings::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_BOT
 use super::camera::TrackBall;
 use super::create_scene::OpenglScene;
 use super::glm::{self, Mat4};
+use super::grid::{grid_size_mm, LineSegment};
 use super::layer_triangles::{RenderList, Vertex};
-use super::model_3d::{bbox_center, bbox_inside, MaterialMode, ModelMaterial, ModelVertex};
+use super::model_3d::{bbox_center, bbox_inside, make_bbox, MaterialMode, ModelMaterial, ModelVertex};
 
 /// `UNITS3D_TO_UNITSPCB`: model units (mm) to board units.
 const UNITS3D_TO_UNITSPCB: f64 = 1e6;
@@ -84,6 +85,7 @@ pub struct FrameUniform {
     pub light2: [f32; 4],
     pub background_top: [f32; 4],
     pub background_bottom: [f32; 4],
+    pub viewport: [f32; 4],
 }
 
 /// The stencil and culling state of a draw inside or outside `OPENGL_RENDER_LIST::DrawCulled`.
@@ -131,6 +133,7 @@ pub enum Command {
     ClearStencil,
     Draw { key: PipelineKey, uniform: u32, vertices: Range<u32>, stencil_reference: u32 },
     DrawModel { transparent: bool, uniform: u32, indices: Range<u32> },
+    DrawLines { depth_write: bool, uniform: u32, lines: Range<u32> },
 }
 
 /// The vertex ranges of one `OPENGL_RENDER_LIST` in the vertex buffer.
@@ -154,6 +157,8 @@ struct ModelList {
     have_transparent_meshes: bool,
     material_mode: MaterialMode,
     first_index: u32,
+    mesh_bbox_lines: Range<u32>,
+    bbox_lines: Range<u32>,
 }
 
 /// The display lists of a scene in one vertex array, named by index, and its 3D models in one vertex and one index
@@ -164,6 +169,8 @@ pub struct SceneLists {
     pub model_vertices: Vec<ModelVertex>,
     pub model_indices: Vec<u32>,
     models: HashMap<String, ModelList>,
+    pub line_segments: Vec<LineSegment>,
+    grid_lines: Vec<Range<u32>>,
     lists: Vec<ListRanges>,
     board: Option<usize>,
     anti_board: Option<usize>,
@@ -207,7 +214,13 @@ impl SceneLists {
         lists.pad_holes = lists.push_option(&scene.pad_holes);
         lists.via_front_cover = lists.push_option(&scene.via_front_cover);
         lists.via_back_cover = lists.push_option(&scene.via_back_cover);
+        for grid in &scene.grids {
+            let lines = lists.append_lines(grid);
+            lists.grid_lines.push(lines);
+        }
         for (name, model) in &scene.models {
+            let mesh_bbox_lines = lists.append_lines(&model.mesh_bbox_lines);
+            let bbox_lines = lists.append_lines(&make_bbox(&model.model_bbox, [0.0, 1.0, 0.0, 1.0]));
             let base = lists.model_vertices.len() as u32;
             let first_index = lists.model_indices.len() as u32;
             lists.model_vertices.extend_from_slice(&model.vertices);
@@ -219,10 +232,18 @@ impl SceneLists {
                 have_transparent_meshes: model.have_transparent_meshes,
                 material_mode: model.material_mode,
                 first_index,
+                mesh_bbox_lines,
+                bbox_lines,
             };
             lists.models.insert(name.clone(), list);
         }
         lists
+    }
+
+    fn append_lines(&mut self, lines: &[LineSegment]) -> Range<u32> {
+        let start = self.line_segments.len() as u32;
+        self.line_segments.extend_from_slice(lines);
+        start..self.line_segments.len() as u32
     }
 
     fn append(&mut self, vertices: &[Vertex]) -> Range<u32> {
@@ -342,6 +363,15 @@ impl Recorder<'_> {
         self.part(list, Part::BotSegmentEnds, step, stencil_reference, false);
     }
 
+    /// Lines without lighting, blended, `width` pixels wide, in the coordinates of `model`.
+    fn draw_lines(&mut self, lines: Range<u32>, model: Mat4, width: f32, depth_write: bool) {
+        if lines.is_empty() {
+            return;
+        }
+        self.draws.push(DrawUniform { model, params: [width, 0.0, 0.0, 0.0], ..DrawUniform::default() });
+        self.commands.push(Command::DrawLines { depth_write, uniform: self.draws.len() as u32 - 1, lines });
+    }
+
     /// `OPENGL_RENDER_LIST::DrawAll`.
     fn draw_all(&mut self, list: usize) {
         for part in [Part::Middle, Part::TopTriangles, Part::BotTriangles, Part::TopSegmentEnds, Part::BotSegmentEnds] {
@@ -444,9 +474,12 @@ fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
 }
 
 impl Recorder<'_> {
-    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour and the bounding boxes. With
-    /// the camera position, the material groups are drawn from back to front, a group inside another first.
-    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>) {
+    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour. With the camera position,
+    /// the material groups are drawn from back to front, a group inside another first. The model draws with
+    /// `GL_COLOR_MATERIAL`: the vertex colour is the ambient and the diffuse colour, and the alpha of the transparent
+    /// pass is the vertex alpha times the opacity of the footprint model (the texture combiner of `Redraw`). With
+    /// `show_bbox`, the boxes of the meshes (1 pixel) and of the model (4 pixels) follow.
+    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>, show_bbox: bool) {
         if mtr.opacity <= f32::EPSILON {
             return;
         }
@@ -493,13 +526,17 @@ impl Recorder<'_> {
             let indices = start..start + mat.render_idx_count;
             self.commands.push(Command::DrawModel { transparent: mtr.is_transparent, uniform: self.draws.len() as u32 - 1, indices });
         }
+        if show_bbox {
+            self.draw_lines(model.mesh_bbox_lines.clone(), mtr.model_world_mat, 1.0, !mtr.is_transparent);
+            self.draw_lines(model.bbox_lines.clone(), mtr.model_world_mat, 4.0, !mtr.is_transparent);
+        }
     }
 }
 
 /// `RENDER_3D_OPENGL::renderOpaqueModels`.
 fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter) {
     for mtr in get_3d_models(recorder.lists, adapter, false) {
-        recorder.render_model(&mtr, None);
+        recorder.render_model(&mtr, None, adapter.cfg.render_opengl_show_model_bbox);
     }
 }
 
@@ -514,7 +551,7 @@ fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, ca
         .collect();
     sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
     for (_, mtr, _) in sorted {
-        recorder.render_model(mtr, Some(camera_pos));
+        recorder.render_model(mtr, Some(camera_pos), adapter.cfg.render_opengl_show_model_bbox);
     }
 }
 
@@ -653,6 +690,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         light2: [vector_light[0], vector_light[1], -vector_light[2], 0.0],
         background_top: premultiply_alpha(adapter.bg_color_top),
         background_bottom: premultiply_alpha(adapter.bg_color_bot),
+        viewport: [camera.window_size[0] as f32, camera.window_size[1] as f32, 0.0, 0.0],
     };
     let cfg = &adapter.cfg;
     let layer_flags = adapter.visible_layers();
@@ -756,6 +794,10 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         recorder.offset = Offset::None;
     }
     render_transparent_models(&mut recorder, adapter, camera.pos);
+    if grid_size_mm(cfg.render_grid_type).is_some() {
+        let lines = lists.grid_lines[(cfg.render_grid_type - 1) as usize].clone();
+        recorder.draw_lines(lines, glm::IDENTITY, 1.0, true);
+    }
     Frame { uniform, draws: recorder.draws, commands: recorder.commands }
 }
 

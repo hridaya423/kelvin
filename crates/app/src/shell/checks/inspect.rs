@@ -246,3 +246,7 @@ impl State {
         self.diff_symbol(symbol, None);
     }
 }
+
+#[cfg(test)]
+#[path = "inspect_tests.rs"]
+mod tests;

@@ -502,6 +502,7 @@ pub fn scene(s: &mut State, name: &str) {
             s.show_page(Section::Ignored);
         }
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        name if name.starts_with("inspect-") => inspected(s, name),
         "drc" => {
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);
@@ -509,6 +510,52 @@ pub fn scene(s: &mut State, name: &str) {
             s.ui.selected_violation = s.doc.violations.first().map(|v| v.id);
         }
         _ => {}
+    }
+}
+
+/// Two tracks of different nets on one layer, as the first pair of the board.
+fn rival_tracks(s: &State) -> Option<(kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid)> {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let engine = s.engine.as_ref()?;
+    let tracks: Vec<_> = engine.design().pcb().tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some((t.uuid, t.net, t.layer)) } else { None }).collect();
+    tracks.iter().find_map(|(a, net, layer)| tracks.iter().find(|(_, other, same)| other != net && same == layer).map(|(b, _, _)| (*a, *b)))
+}
+
+fn inspected(s: &mut State, name: &str) {
+    if name == "inspect-symbol" {
+        s.set_view(super::View::Schematic);
+        let first = s.doc.components.iter().find_map(|c| c.symbols.first().map(|r| r.id));
+        s.selected.extend(first);
+        s.diff_selected_symbol();
+        return;
+    }
+    s.set_view(super::View::Board);
+    match name {
+        "inspect-violation" => {
+            s.run(Action::RunDrc);
+            s.wait_for_check();
+            let found = s.doc.violations.iter().map(|v| v.id).find(|id| {
+                s.checks.subject(*id).and_then(|subject| inspect::kind_of(Checker::Design, subject.code)).is_some_and(|kind| kind.ends_with("Resolution"))
+            });
+            if let Some(id) = found {
+                s.ui.selected_violation = Some(id);
+                s.inspect_violation(id);
+            }
+        }
+        "inspect-clearance" => {
+            s.selected.extend(rival_tracks(s).into_iter().flat_map(|(a, b)| [a, b]));
+            s.inspect_clearance();
+        }
+        "inspect-constraints" => {
+            s.selected.extend(rival_tracks(s).map(|(a, _)| a));
+            s.inspect_constraints();
+        }
+        "inspect-diff" => {
+            let footprint = s.engine.as_ref().and_then(|engine| engine.design().pcb().footprints.first().map(|fp| fp.uuid));
+            s.selected.extend(footprint);
+            s.diff_selected_footprint();
+        }
+        _ => s.inspect_clearance(),
     }
 }
 

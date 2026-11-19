@@ -33,6 +33,13 @@ Result (run 1 of 2026-11-18, before the dimension port): 60 pictures, 48 within 
 
 The output is in `D:/kelvin/views3d/gate-run2.txt`.
 
+Run 3 (2026-11-19, on dev-next `2cbb712b`, after lane output replaced `board_physical_bbox` in `init_settings` with
+its port of `BOARD::ComputeBoundingBox` and gave `transform_shape_to_polygon` the board's maximum error): 60 pictures,
+each with the same coverage and colour numbers as run 2. The first run in one process stopped after 14 pictures:
+wgpu could not create the headless device (`RequestDeviceError ... OutOfMemory`, `crates/render/src/headless.rs:104`).
+The rest ran board by board without a fault. Slice 1's single run of 60 pictures did not fail this way; other lanes
+may hold GPU memory now. Logs: `D:/kelvin/tmp/views-render3d.log`, `D:/kelvin/tmp/views-render3d-2.log`.
+
 Judged by eye (contact sheets of the top, bottom, front and left views of all ten boards; zooms of StickHub and sonde xilinx): the outline, holes, pads, tracks, zones, silkscreen, mask openings, paste and text agree on every board. The differences are the renderers':
 
 - Colours: the OpenGL lights saturate flat copper and paste (copper (255, 255, 70) against the ray tracer's (245, 215, 35)); the board body and the side faces are lighter in OpenGL.

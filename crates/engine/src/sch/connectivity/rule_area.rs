@@ -8,6 +8,7 @@ use crate::sch::label::{Label, LabelKind};
 use crate::sch::screen::SchItem;
 
 pub struct RuleArea<'a> {
+    pub area: &'a crate::sch::items::RuleArea,
     outline: &'a [V2],
     pub directives: Vec<&'a Label>,
 }
@@ -17,10 +18,11 @@ pub fn screen_rule_areas(items: &[SchItem]) -> Vec<RuleArea<'_>> {
     items
         .iter()
         .filter_map(|item| match item {
-            SchItem::RuleArea(area) => Some(area.polyline.points.as_slice()),
+            SchItem::RuleArea(area) => Some(area),
             _ => None,
         })
-        .map(|outline| {
+        .map(|area| {
+            let outline = area.polyline.points.as_slice();
             let directives = items
                 .iter()
                 .filter_map(|item| match item {
@@ -28,7 +30,7 @@ pub fn screen_rule_areas(items: &[SchItem]) -> Vec<RuleArea<'_>> {
                     _ => None,
                 })
                 .collect();
-            RuleArea { outline, directives }
+            RuleArea { area, outline, directives }
         })
         .collect()
 }

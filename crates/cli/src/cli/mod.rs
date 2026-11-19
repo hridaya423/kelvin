@@ -306,9 +306,9 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
     let mut job = job.clone();
     if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_string) {
         kelvin_engine::jobs::project_files::open_project(&input);
-        let variables = kelvin_engine::jobs::project_path_variables(&std::path::absolute(&input).unwrap_or_else(|_| input.into()));
+        let project = std::path::absolute(&input).unwrap_or_else(|_| input.into());
         if let Some(base) = job.base_mut() {
-            base.path_variables = variables;
+            base.path_variables = kelvin_engine::jobs::project_path_variables(&project, &base.var_overrides);
         }
     }
     out.code = run_job(&job, &mut out);

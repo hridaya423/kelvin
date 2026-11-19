@@ -259,3 +259,30 @@ fn a_placed_skew_pattern_regenerates_to_the_same_tracks() {
     assert_eq!(engine.design().pcb().generators.len(), 3);
     assert_eq!(placed.pattern.last_net_name, "/net3_P");
 }
+
+#[test]
+#[ignore]
+fn replay_logged_sequence() {
+    let spec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("KELVIN_REPLAY").unwrap()).unwrap()).unwrap();
+    let mut engine = corpus_board(spec["board"].as_str().unwrap());
+    for batch in spec["batches"].as_array().unwrap() {
+        let calls: Vec<_> = batch.as_array().unwrap().iter().map(|c| call(c["command"].as_str().unwrap(), c["args"].clone())).collect();
+        engine.apply_batch(&calls).unwrap();
+    }
+    let saved = engine.save().unwrap();
+    let out = std::path::PathBuf::from(spec["out"].as_str().unwrap());
+    for path in &saved {
+        std::fs::copy(path, out.join(path.file_name().unwrap())).unwrap();
+        eprintln!("saved {}", path.display());
+    }
+    let mut kept: Vec<_> = engine.design().connectivity().unwrap().unconnected_edges().into_iter().map(|e| format!("{} {:?} {:?}", e.net, e.source_pos, e.target_pos)).collect();
+    kept.sort();
+    eprintln!("kept edges {kept:?}");
+    let reloaded = Engine::open(&saved[0]).unwrap();
+    let mut board = reloaded.design().pcb().clone();
+    let fresh = crate::pcb::connectivity::ConnectivityData::build(&mut board);
+    let mut edges: Vec<_> = fresh.unconnected_edges().into_iter().map(|e| format!("{} {:?} {} {:?} {}", e.net, e.source_pos, board.item_uuid(e.source), e.target_pos, board.item_uuid(e.target))).collect();
+    edges.sort();
+    eprintln!("fresh edges {edges:?}");
+    panic!("replayed");
+}

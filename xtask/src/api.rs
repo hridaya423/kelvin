@@ -31,7 +31,7 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UN
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::pcb::polyline::LineChain;
-use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
+use kelvin_engine::pcb::shape::{poly_set_vertices, EdaShape, ShapeType};
 use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::write_board;
@@ -131,11 +131,14 @@ fn any_difference(a: &Any, b: &Any) -> String {
 /// - `UnpackPolyLine` ends with `SetClosed`, which merges a last point that repeats the first.
 /// - `SetArcGeometry` takes the arc centre from the start, `GetArcMid` and the end, so the centre that a footprint's
 ///   rotation rounded is computed again.
-/// - A shape's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
+/// - A shape's or a zone's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
 ///   (`PCB_SHAPE::operator==` does not compare nets).
 /// - `PCB_TEXTBOX::Serialize` does not pack the stroke, so a text box and a table cell keep the stroke of a new one.
+///   It packs a polygon as its first corner and its end, and `Deserialize` makes a rectangle of them.
 /// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
 ///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`).
+/// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
+///   numbers with ", ".
 ///
 /// One difference is Kelvin's: prost does not encode a double that equals 0.0, so a -0.0 of a 3D model comes back
 /// as 0.0, where KiCad's protobuf keeps the sign.
@@ -146,6 +149,9 @@ fn deserialized(board: &Board) -> Board {
     for footprint in &mut board.footprints {
         footprint.drawings.iter_mut().for_each(deserialized_drawing);
         footprint.zones.iter_mut().for_each(|zone| deserialized_zone(zone, true));
+        for group in &mut footprint.net_tie_pad_groups {
+            *group = group.split([',', ' ', '\t', '\r', '\n']).filter(|pad| !pad.is_empty()).collect::<Vec<_>>().join(", ");
+        }
         for props in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.values_mut()) {
             props.custom_shapes.iter_mut().for_each(|primitive| deserialized_shape(&mut primitive.shape.base));
         }
@@ -159,15 +165,24 @@ fn deserialized(board: &Board) -> Board {
 }
 
 fn deserialized_drawing(drawing: &mut Drawing) {
-    let new_stroke = || TextBox::default().shape.stroke;
     match drawing {
         Drawing::Shape(shape) => {
             shape.net = shape.net.max(0);
             deserialized_shape(&mut shape.base);
         }
-        Drawing::TextBox(textbox) => textbox.shape.stroke = new_stroke(),
-        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.shape.stroke = new_stroke()),
+        Drawing::TextBox(textbox) => deserialized_text_box(textbox),
+        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| deserialized_text_box(&mut cell.textbox)),
         _ => {}
+    }
+}
+
+fn deserialized_text_box(textbox: &mut TextBox) {
+    let shape = &mut textbox.shape;
+    shape.stroke = TextBox::default().shape.stroke;
+    if shape.shape == ShapeType::Poly {
+        shape.start = poly_set_vertices(&shape.poly).next().unwrap_or_default();
+        shape.shape = ShapeType::Rectangle;
+        shape.poly.clear();
     }
 }
 
@@ -180,13 +195,13 @@ fn deserialized_shape(shape: &mut EdaShape) {
 
 fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
     zone.locked = false;
+    zone.net = zone.net.max(0);
     zone.is_rule_area |= in_footprint;
     zone.outline.iter_mut().for_each(merge_closed_chain);
     zone.fills.values_mut().flat_map(|fill| fill.outlines.iter_mut()).for_each(merge_closed_chain);
     if zone.is_rule_area {
-        let new = Zone { net: 0, ..Zone::new() };
+        let new = Zone::new();
         *zone = Zone {
-            net: new.net,
             pad_connection: new.pad_connection,
             thermal_spoke_width: new.thermal_spoke_width,
             thermal_gap: new.thermal_gap,

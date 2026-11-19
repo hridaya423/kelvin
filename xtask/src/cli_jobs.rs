@@ -611,6 +611,8 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("netlist date", "<date>"),
     ("statistics report date", "- Date: "),
     ("ERC report date", "ERC report ("),
+    ("DRC report date", "** Created on "),
+    ("JSON report date", "\"date\": \""),
     ("drill file date", "; DRILL file "),
     ("position file date", "### Footprint positions - created on "),
     ("Gerber creation date", "TF.CreationDate,"),

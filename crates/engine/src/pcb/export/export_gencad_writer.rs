@@ -30,7 +30,7 @@ use crate::pcb::units::{ki_round, IU_PER_MILS};
 
 use super::hash_eda::{drawing_key, pad_key, HASH_LAYER, HASH_POS, HASH_ROT, REL_COORD};
 use super::pad_compare::pad_compare;
-use super::{BoardFile, BUILD_VERSION};
+use super::BUILD_VERSION;
 
 const SCALE_FACTOR: f64 = 1000.0 * IU_PER_MILS;
 
@@ -186,7 +186,7 @@ fn via_layer_set(board: &Board, via: &Via) -> Lset {
 
 struct GencadExporter<'a> {
     board: &'a Board,
-    board_file: &'a BoardFile,
+    file_name: &'a str,
     options: &'a GencadOptions,
     connectivity: &'a ConnectivityData,
     flipped: Vec<bool>,
@@ -216,11 +216,10 @@ impl GencadExporter<'_> {
     fn create_header_info_data(&mut self) {
         let block = &self.board.title_block;
         let origin = if self.options.store_origin_coords { (self.map_x_to(0), self.map_y_to(0)) } else { ("0".into(), "0".into()) };
-        let drawing = self.board_file.path.to_string_lossy();
         let _ = write!(
             self.out,
-            "$HEADER\nGENCAD 1.4\nUSER \"KiCad {BUILD_VERSION}\"\nDRAWING \"{drawing}\"\nREVISION \"{} {}\"\nUNITS INCH\nORIGIN {} {}\nINTERTRACK 0\n$ENDHEADER\n\n",
-            block.revision, block.date, origin.0, origin.1
+            "$HEADER\nGENCAD 1.4\nUSER \"KiCad {BUILD_VERSION}\"\nDRAWING \"{}\"\nREVISION \"{} {}\"\nUNITS INCH\nORIGIN {} {}\nINTERTRACK 0\n$ENDHEADER\n\n",
+            self.file_name, block.revision, block.date, origin.0, origin.1
         );
     }
 
@@ -746,7 +745,8 @@ fn write_outline_lines(out: &mut String, outline: &ShapePolySet, off: V2) {
 
 /// `GENCAD_EXPORTER::WriteFile`, returning the file text. Bottom footprints stay flipped: KiCad flips them back
 /// after the write. `connectivity` is the board's before the flip, as in KiCad, where the flip does not update it.
-pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, board_file: &BoardFile, options: &GencadOptions) -> String {
+/// `file_name` is `BOARD::GetFileName`: the path that the board was loaded from, as given.
+pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, file_name: &str, options: &GencadOptions) -> String {
     let mut footprints = std::mem::take(&mut board.footprints);
     let mut flipped = Vec::with_capacity(footprints.len());
     for footprint in &mut footprints {
@@ -760,7 +760,7 @@ pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, board_fi
     board.footprints = footprints;
     let mut exporter = GencadExporter {
         board,
-        board_file,
+        file_name,
         options,
         connectivity,
         flipped,

@@ -11,6 +11,7 @@ use crate::geom::V2;
 use crate::geom::rtree::RTree;
 use crate::geom::vector2d::V2D;
 use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat};
+use crate::pcb::export::jobs::native;
 use crate::plot::drawing_sheet::plot_drawing_sheet;
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
 use crate::plot::pdf::PdfPlotter;
@@ -601,25 +602,23 @@ pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// `SCH_PLOTTER::Plot` for a job: writes the files and returns their paths, with the session's error messages.
-pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), SchPlotError> {
+/// `EESCHEMA_JOBS_HANDLER::JobExportPlot` with `SCH_PLOTTER::Plot`: writes the files and returns each plotted path as
+/// the plotter reports it, with the session's error messages.
+pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
     let mut session = open_session(job)?;
-    let output = if job.base.output_path.is_empty() { String::new() } else { job.base.output_path.clone() };
-    let output_dir = if output.is_empty() {
-        session.project.root_file.parent().map(Path::to_path_buf).unwrap_or_default()
-    } else {
-        std::path::absolute(&output).unwrap_or_else(|_| PathBuf::from(&output))
-    };
-    let mut written = Vec::new();
     if job.plot.plot_format == SchPlotFormat::Pdf {
-        let file = if output.is_empty() { session.project.root_file.with_extension("pdf") } else { output_dir.clone() };
+        let mut base = job.base.clone();
+        if base.output_path.is_empty() {
+            base.output_path = session.project.root_file.with_extension("pdf").file_name().unwrap_or_default().to_string_lossy().into_owned();
+        }
+        let out_path = base.full_output_path();
+        let file = std::path::absolute(&out_path).unwrap_or_else(|_| PathBuf::from(&out_path));
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(|error| SchPlotError::Write { file: parent.to_path_buf(), error })?;
         }
         let data = session.plot_pdf(&file);
         std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
-        written.push(file);
-        return Ok((written, session.errors));
+        return Ok((vec![native(Path::new(&out_path))], session.errors));
     }
     let (extension, plot_one): (&str, fn(&SchPlotSession, usize, &Path) -> Vec<u8>) = match job.plot.plot_format {
         SchPlotFormat::Svg => ("svg", SchPlotSession::plot_one_sheet_svg),
@@ -630,13 +629,20 @@ pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<PathBuf>, Vec<String>), Sc
         }
         _ => return Err(SchPlotError::Project(format!("{:?} plotting is not ported yet", job.plot.plot_format))),
     };
+    let out_path = job.base.full_output_path();
+    let output_dir = if out_path.is_empty() {
+        std::env::current_dir().unwrap_or_default()
+    } else {
+        std::path::absolute(&out_path).unwrap_or_else(|_| PathBuf::from(&out_path))
+    };
     std::fs::create_dir_all(&output_dir).map_err(|error| SchPlotError::Write { file: output_dir.clone(), error })?;
+    let mut plotted = Vec::new();
     for index in session.plot_sheets() {
         let name = session.unique_file_name(index);
         let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
         let data = text_mode(plot_one(&session, index, &file));
         std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
-        written.push(file);
+        plotted.push(native(&file));
     }
-    Ok((written, session.errors))
+    Ok((plotted, session.errors))
 }

@@ -141,8 +141,13 @@ pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
         {
             use kelvin_engine::sch::plot::job::{SchPlotError, run_export};
             match run_export(plot) {
-                Ok((_, errors)) if errors.is_empty() => Ok(EXIT_OK),
-                Ok((_, errors)) => Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))),
+                Ok((plotted, errors)) => {
+                    for path in plotted {
+                        out.out(&format!("Plotted to '{path}'."));
+                    }
+                    out.out("Done.");
+                    if errors.is_empty() { Ok(EXIT_OK) } else { Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))) }
+                }
                 Err(error @ SchPlotError::Load(_)) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
                 Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
             }

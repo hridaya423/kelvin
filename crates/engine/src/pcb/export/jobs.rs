@@ -64,6 +64,7 @@ pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Repo
 /// `getBoard`.
 pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
+    crate::jobs::project_files::load_project(path);
     let loaded = fs::read(file)
         .map_err(|_| format!("Unable to open {path} for reading."))
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
@@ -200,7 +201,7 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if fs::write(&out_path, write_gencad(&mut board, &connectivity, &board_file, &options)).is_err() {
+    if fs::write(&out_path, write_gencad(&mut board, &connectivity, &job.filename, &options)).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }

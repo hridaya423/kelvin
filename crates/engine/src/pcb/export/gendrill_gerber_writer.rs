@@ -12,7 +12,7 @@ use crate::pcb::units::IU_PER_MM;
 
 use super::gendrill_writer_base::*;
 use super::plotter_gerber::{add_gerber_x2_header, ius_per_decimil, ApertureAttrib, GbrMetadata, GerberPlotter, GBR_NETINFO_CMP};
-use super::{BoardFile, Reporter, Severity};
+use super::{jobs::native, BoardFile, Reporter, Severity};
 
 pub struct GerberWriter<'a> {
     pub base: GendrillWriterBase<'a>,
@@ -72,21 +72,21 @@ impl<'a> GerberWriter<'a> {
             let is_non_plated = doing_npth || span.is_backdrill;
             let text = self.create_drill_file(is_non_plated, span);
             if fs::write(&full_filename, text).is_err() {
-                reporter.report(format!("Failed to create file '{}'.", full_filename.display()), Severity::Error);
+                reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                 success = false;
                 break;
             }
-            reporter.report(format!("Created file '{}'.", full_filename.display()), Severity::Action);
+            reporter.report(format!("Created file '{}'.", native(&full_filename)), Severity::Action);
             if span.is_backdrill {
                 let name = format!("{}-{}-backdrill-drl.gbr", self.base.board_file.name(), self.base.layer_pair_name(span.pair()));
                 let full_filename = plot_directory.join(name);
                 let text = self.create_drill_file(true, span);
                 if fs::write(&full_filename, text).is_err() {
-                    reporter.report(format!("Failed to create file '{}'.", full_filename.display()), Severity::Error);
+                    reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                     break;
                 }
-                reporter.report(format!("Created file '{}'.", full_filename.display()), Severity::Action);
+                reporter.report(format!("Created file '{}'.", native(&full_filename)), Severity::Action);
             }
             if doing_npth {
                 continue;
@@ -101,10 +101,10 @@ impl<'a> GerberWriter<'a> {
                 let full_filename = plot_directory.join(self.base.get_protection_file_name(span, feature));
                 let text = self.create_protection_file(feature);
                 if fs::write(&full_filename, text).is_err() {
-                    reporter.report(format!("Failed to create file '{}'.", full_filename.display()), Severity::Error);
+                    reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                 } else {
-                    reporter.report(format!("Created file '{}'.", full_filename.display()), Severity::Action);
+                    reporter.report(format!("Created file '{}'.", native(&full_filename)), Severity::Action);
                 }
             }
         }
@@ -231,7 +231,7 @@ impl<'a> GerberWriter<'a> {
             format!("{stem}-drl.gbr")
         });
         if fs::write(full_file_name, text).is_err() {
-            reporter.report(format!("Error creating drill report file '{}'", full_file_name.display()), Severity::Error);
+            reporter.report(format!("Error creating drill report file '{}'", native(&full_file_name)), Severity::Error);
             return false;
         }
         true

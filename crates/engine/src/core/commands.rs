@@ -408,6 +408,7 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_FIELD_REMOVE,
     symbol_edit::LIB_SYMBOL_UPDATE_FIELDS,
     symbol_edit::SYMBOL_LIBRARY_SAVE_AS,
+    symbol_edit::LIB_SYMBOL_SAVE_AS,
     symbol_edit::LIB_SYMBOL_EXPORT,
     symbol_edit::LIB_SYMBOL_IMPORT,
     symbol_edit::LIB_SYMBOL_MOVE_ANCHOR,

@@ -386,3 +386,53 @@ fn stacked_pin_commands_refuse_what_the_tool_refuses() {
     let plain = refused(&mut engine, "lib_pin.explode_stacked", json!({ "library": "Lib", "symbol": "U", "id": first }));
     assert!(plain.contains("does not have valid stacked notation"), "{plain}");
 }
+
+fn library_symbols(engine: &Engine, library: &str) -> Vec<(String, String, String)> {
+    let design = engine.design();
+    let lib = design.lib(design.library(library).expect("the library is open"));
+    let mut found: Vec<(String, String, String)> = lib
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let parent = if symbol.is_derived { symbol.parent_name.clone() } else { String::new() };
+            let value = symbol.field(crate::sch::field::FieldId::Value).map(|value| value.text.text.clone()).unwrap_or_default();
+            (symbol.name.clone(), parent, value)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn save_as_copies_a_symbol_with_its_parents_and_refuses_cycles_and_unanswered_conflicts() {
+    let mut engine = Engine::open(&project("save-symbol-as")).unwrap();
+    new_symbol(&mut engine, "P", 1);
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "C", "parent": "P" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "P", "field": "Value", "text": "Base" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "C", "field": "Value", "text": "C" }));
+    apply(&mut engine, "symbol_library.create", json!({ "path": "Other.kicad_sym" }));
+    let row = |name: &str, parent: &str, value: &str| (name.to_string(), parent.to_string(), value.to_string());
+    let save_as = |args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args
+    };
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_name": " C 2 " })));
+    assert_eq!(library_symbols(&engine, "Lib"), [row("C", "P", "C"), row("C_2", "P", "C_2"), row("P", "", "Base")]);
+    let ancestry = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_name": "P" })));
+    assert!(ancestry.contains("Symbol 'C' cannot replace another symbol 'P' that it descends from"), "{ancestry}");
+    let descendent = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "P", "new_name": "C" })));
+    assert!(descendent.contains("Symbol 'P' cannot replace another symbol 'C' that is a descendent of it."), "{descendent}");
+    let itself = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "conflicts": "rename" })));
+    assert!(itself.contains("Symbol 'C' already exists in library 'Lib'. Do you want to overwrite it?"), "{itself}");
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other" })));
+    assert_eq!(library_symbols(&engine, "Other"), [row("C", "P", "C"), row("P", "", "P")]);
+    let chain = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other" })));
+    assert!(chain.contains("The following symbols in the inheritance chain of 'C' already exist in library 'Other':\n  C\n  P\n"), "{chain}");
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other", "conflicts": "rename" })));
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other", "new_name": "F", "flatten": true, "conflicts": "overwrite" })));
+    assert_eq!(
+        library_symbols(&engine, "Other"),
+        [row("C", "P", "C"), row("C_1", "P_1", "C_1"), row("F", "", "F"), row("P", "", "P"), row("P_1", "", "P_1")]
+    );
+}

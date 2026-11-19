@@ -25,6 +25,7 @@ pub struct Generator {
     pub uuid: Kiid,
     pub locked: bool,
     pub layer: PcbLayerId,
+    pub name: String,
     pub members: Vec<Kiid>,
     pub update_order: i32,
     pub pattern: TuningPattern,
@@ -391,7 +392,7 @@ impl Parser<'_> {
             return Err(self.lx.error(format!("Cannot create generated object of type '{generator_type}'")));
         }
         let pattern = TuningPattern::from_properties(&Properties(props));
-        Ok(Some(Generator { uuid, locked, layer, members, update_order: 0, pattern }))
+        Ok(Some(Generator { uuid, locked, layer, name: "Tuning Pattern".to_string(), members, update_order: 0, pattern }))
     }
 
     fn need_symbol(&mut self) -> Result<()> {
@@ -449,14 +450,14 @@ impl Out<'_> {
         }
     }
 
-    /// `format( const PCB_GENERATOR* )`. The name is the type's display name: KiCad does not read it back.
+    /// `format( const PCB_GENERATOR* )`. KiCad does not read the name back: a loaded generator has the type's display name.
     fn format_generator(&mut self, generator: &Generator) {
         if generator.members.is_empty() {
             return;
         }
         self.print("(generated");
         self.format_uuid(&generator.uuid);
-        self.print(&format!("(type tuning_pattern) (name {}) (layer {})", quote("Tuning Pattern"), quote(&generator.layer.name())));
+        self.print(&format!("(type tuning_pattern) (name {}) (layer {})", quote(&generator.name), quote(&generator.layer.name())));
         if generator.locked || self.group_locked.contains(&generator.uuid) {
             self.format_bool("locked", true);
         }

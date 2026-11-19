@@ -1,16 +1,26 @@
 mod branch;
 mod history;
+mod history_config;
+mod history_limit;
+mod history_savers;
 mod index;
 mod init;
 mod local_history;
+mod pcb_merge;
 mod remote;
+mod secrets;
+mod sha256;
 mod status;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_history;
 #[cfg(test)]
+mod tests_merge;
+#[cfg(test)]
 mod tests_remote;
+#[cfg(test)]
+mod tests_savers;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -19,9 +29,13 @@ use std::time::{Duration, Instant};
 
 pub use branch::SwitchError;
 pub use history::{CommitDetails, DifferentFiles, format_commit_date};
+pub use history_config::{BackupLocation, HistoryConfig, autosave_root, local_history_dir, project_key_suffix};
+pub use history_savers::{HistoryFileData, HistoryManager, Saver, collect_autosave_file_pairs};
 pub use index::{CommitError, IndexChange, UserConfig};
 pub use init::{InitResult, initialize_repository, is_repository, remove_vcs};
 pub use local_history::{LocalHistory, Snapshot, SnapshotResult};
+pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, merge_boards, merge_pcb_text};
+pub use secrets::{delete_secret, get_secret, store_secret};
 pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
 

@@ -204,9 +204,16 @@ const NETWORK_ENV: [(&str, &str); 1] = [("GIT_SSH_COMMAND", "ssh -o BatchMode=ye
 const NETWORK_CONFIG: [&str; 4] = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30"];
 
 fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError> {
+    let login = super::secrets::address_of(git, args).and_then(|url| super::secrets::login_arguments(&url));
     let mut full: Vec<&str> = NETWORK_CONFIG.to_vec();
+    if let Some((config, _)) = &login {
+        full.extend(config.iter().map(String::as_str));
+    }
     full.extend(args);
-    let env: Vec<(&str, &str)> = if std::env::var_os("GIT_SSH_COMMAND").is_some() { Vec::new() } else { NETWORK_ENV.to_vec() };
+    let mut env: Vec<(&str, &str)> = if std::env::var_os("GIT_SSH_COMMAND").is_some() { Vec::new() } else { NETWORK_ENV.to_vec() };
+    if let Some((_, variables)) = &login {
+        env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
+    }
     git.run_with(&full, &env, b"", Some(limit))
 }
 

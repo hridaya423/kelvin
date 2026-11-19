@@ -41,6 +41,10 @@ pub struct ToolBase {
     cell: RouterCell,
 }
 
+/// SAFETY: the cell owns its board copy, its rules, the interface and the router. No reference into the cell leaves
+/// it, and it holds no reference-counted pointer, so the whole value can move to another thread.
+unsafe impl Send for ToolBase {}
+
 impl ToolBase {
     /// `TOOL_BASE::Reset`: the interface that `make_iface` makes over a copy of `board` and its rules, and a router
     /// over it with a synced world.

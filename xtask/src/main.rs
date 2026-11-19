@@ -14,12 +14,16 @@ mod cli;
 mod core;
 mod drawing_sheet;
 mod erc;
+mod import_misc;
 mod import_compare;
+mod import_qa_cadstar;
 mod legacy_lib;
 mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod import_eagle;
+mod import_easyeda;
 mod fp_assign;
 mod fp_edit;
 mod generators;
@@ -44,9 +48,11 @@ mod model3d;
 mod router;
 mod sim;
 mod rule_editor;
+mod vcs;
 mod text_vars;
 mod sync;
 mod zones;
+mod api;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -81,6 +87,7 @@ fn main() -> ExitCode {
         ["pcb-scene-compare", rest @ ..] if rest.len() <= 1 => pcb_scene::compare(rest.first().copied()),
         ["erc-proof", rest @ ..] => erc::proof(rest),
         ["legacy-lib-compare", filter @ ..] => legacy_lib::compare(filter.first().copied()),
+        ["import-misc", rest @ ..] => import_misc::compare(rest),
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
@@ -99,13 +106,18 @@ fn main() -> ExitCode {
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
+        ["import-eagle", rest @ ..] => import_eagle::run(rest),
+        ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
+        ["import-qa-cadstar"] => import_qa_cadstar::run(),
         ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
+        ["vcs"] => vcs::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
+        ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),
         ["text-vars", rest @ ..] => text_vars::run(rest),

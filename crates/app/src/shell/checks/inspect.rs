@@ -55,7 +55,7 @@ impl Inspection {
     /// The lines that answer the question of the report: what the rules resolve to.
     pub fn answer(&self) -> Vec<String> {
         const STARTS: [&str; 7] = ["Resolved", "Items belong", "Min clearance", "No '", "Item ", "Zone clearance", "Assertion"];
-        let Some(page) = self.shown() else { return Vec::new() };
+        let Some(page) = self.shown().filter(|page| page.title != "Summary") else { return Vec::new() };
         page.shown(self.layer)
             .iter()
             .filter_map(|block| match block {
@@ -67,7 +67,7 @@ impl Inspection {
 }
 
 fn unescape(text: &str) -> String {
-    text.replace("&nbsp;", " ").replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    text.replace("&nbsp;", " ").replace("&nbsp", " ").replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
 fn strip_tags(text: &str) -> String {
@@ -204,11 +204,10 @@ impl State {
     }
 
     /// `DiffFootprint` for the footprint `id`.
-    pub fn diff_footprint(&mut self, _footprint: kelvin_engine::kiid::Kiid, _marker: Option<u32>) {
-        self.toast("Compare footprint", "The footprint compare is not ready yet.", false);
+    pub fn diff_footprint(&mut self, footprint: kelvin_engine::kiid::Kiid, marker: Option<u32>) {
+        self.show_inspection("Compare Footprint with Library", "board.diff_footprint", json!({ "item": footprint.to_string() }), marker);
     }
 }
-
 
 impl State {
     /// `DiffFootprint` for the one selected footprint.

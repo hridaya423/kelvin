@@ -179,7 +179,7 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     if !vcs.is_empty() {
         rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
     }
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
 }
 
 /// The menu's commands. The Git commands show in the version control panel of the editor, as KiCad's dialogs show

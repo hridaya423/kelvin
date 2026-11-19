@@ -175,6 +175,9 @@ pub struct Menu {
     pub at: [f32; 2],
     pub rows: Vec<Row>,
     pub open: Option<usize>,
+    /// The left, top, right and bottom of the item that the menu acts on. The menu opens beside it, or above or below,
+    /// so that the user sees what the menu changes.
+    pub clear: Option<[f32; 4]>,
 }
 
 /// The palette target that runs a KiCad action here: a keymap row, else an engine command of the view.
@@ -256,7 +259,7 @@ pub fn rows(s: &State) -> Vec<Row> {
 /// (`tools::secondary`).
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
 }
 
 fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
@@ -356,12 +359,27 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
         .children(items)
 }
 
+/// Where the menu opens: at its anchor, or, when it acts on an item, beside the item on the side with room, else
+/// below the item, else above it.
+fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
+    const GAP: f32 = 6.0;
+    let Some([left, top, right, bottom]) = menu.clear else { return menu.at };
+    let fits_right = right + GAP + w <= window[0] - space::EDGE;
+    let fits_left = left - GAP - w >= space::EDGE;
+    if fits_right || fits_left {
+        return [if fits_right { right + GAP } else { left - GAP - w }, top];
+    }
+    let below = bottom + GAP;
+    [menu.at[0], if below + h <= window[1] - space::EDGE { below } else { top - GAP - h }]
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
     let h = height(&menu.rows);
     let menu_width = width(&menu.rows);
-    let x = menu.at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
-    let y = menu.at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
+    let at = placement(menu, window, menu_width, h);
+    let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
+    let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let main = sheet(s, "context-menu".into(), &menu.rows, menu.open).pin(Some(x), Some(y), None, None);
     let sub = menu.open.and_then(|i| match &menu.rows[i] {
         Row::Submenu { rows, .. } => {

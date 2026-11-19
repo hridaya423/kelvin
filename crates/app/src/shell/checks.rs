@@ -205,7 +205,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .focusable(true)
         .label(format!("{}, {}", v.rule, subject(s, v)))
         .on_press(move |s: &mut State| s.travel_to_violation(id))
-        .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
+        .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(54.0))
@@ -369,7 +369,7 @@ fn follow(s: &mut State, target: &str) {
     match target {
         "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
         "DRC" => s.run(Action::RunDrc),
-        _ => s.run(Action::BoardSetup),
+        _ => s.toast("Footprint libraries", "The library tables are the files fp-lib-table of the project and of the user settings. This build has no library manager to edit them.", false),
     }
 }
 
@@ -523,7 +523,7 @@ fn marked(s: &mut State, name: &str) {
             s.toggle_severity(RPT_SEVERITY_EXCLUSION);
             edit::exclude(s, id, "Checked by hand on the bench");
         }
-        "menu" => edit::marker_menu(s, id, [1190.0, 190.0]),
+        "menu" => edit::marker_menu(s, id, [1128.0, 172.0, 1424.0, 172.0 + space::ROW_H]),
         _ => {}
     }
 }

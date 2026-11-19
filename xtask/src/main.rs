@@ -29,6 +29,7 @@ mod fab_export;
 mod import_cadstar_sch;
 mod import_pads_sch;
 mod import_eagle;
+mod import_eagle_project;
 mod import_easyeda;
 mod fp_assign;
 mod fp_edit;

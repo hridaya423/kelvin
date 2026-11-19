@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use kelvin_engine::core::{VcsProject, vcs_call};
-use kelvin_engine::vcs::flags;
+use kelvin_engine::vcs::{flags, git_enabled, integration_disabled, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -54,7 +54,7 @@ pub struct Branch {
     pub remote: bool,
 }
 
-/// The Git status of a project file, as the project tree marks it.
+/// The Git status of a project file, as the project tree marks it. `Current` is `GIT_STATUS_CURRENT`, KiCad's check mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Modified,
@@ -64,6 +64,7 @@ pub enum Mark {
     Ahead,
     Behind,
     Untracked,
+    Current,
 }
 
 /// What the panel knows of the repository after its last refresh.
@@ -85,6 +86,11 @@ pub struct Info {
     pub last_message: String,
     pub snapshots: Vec<Snapshot>,
     pub marks: BTreeMap<String, Mark>,
+    /// `m_Git.enableGit` is off: KiCad binds no repository and shows no Version Control menu.
+    pub git_off: bool,
+    /// `m_GitIntegrationDisabled` of the project's local settings: KiCad binds no repository, and the menu offers
+    /// "Enable Git Integration".
+    pub integration_disabled: bool,
 }
 
 /// The result of a command, shown at the top of the panel until the next command. `force_push` marks a push that
@@ -207,6 +213,7 @@ fn mark(status: &str) -> Option<Mark> {
         "ahead" => Some(Mark::Ahead),
         "behind" => Some(Mark::Behind),
         "untracked" => Some(Mark::Untracked),
+        "current" => Some(Mark::Current),
         _ => None,
     }
 }
@@ -225,6 +232,12 @@ fn when(date: i64, now: i64, date_text: &str) -> String {
 
 /// Reads everything the panel shows. A repository with no commit yet has no log; that is not an error.
 fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
+    if !git_enabled() {
+        return Ok(Info { git_off: true, ..Info::default() });
+    }
+    if integration_disabled(&project.dir, &project.name) {
+        return Ok(Info { integration_disabled: true, ..Info::default() });
+    }
     let repo = call(project, "vcs.repository", json!({}))?;
     if repo["repository"] != true {
         return Ok(Info::default());
@@ -288,6 +301,8 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         last_message: last_commit.map(|commit| text(commit, "message")).unwrap_or_default(),
         snapshots,
         marks,
+        git_off: false,
+        integration_disabled: false,
     })
 }
 
@@ -474,6 +489,17 @@ impl State {
         self.vcs_refresh();
     }
 
+    /// `onGitRemoveVCS`: flips the project's `git.integration_disabled`, then reads the repository again. KiCad releases
+    /// the repository when the integration goes off and binds it again when it comes on.
+    pub fn vcs_toggle_integration(&mut self) {
+        let Some(project) = self.vcs_project() else { return };
+        let disabled = integration_disabled(&project.dir, &project.name);
+        if let Err(error) = set_integration_disabled(&project.dir, &project.name, !disabled) {
+            self.vcs.outcome = Some(Outcome { ok: false, text: error, force_push: false });
+        }
+        self.vcs_refresh();
+    }
+
     /// Switches to `name`, creating the branch first when it does not exist, as KiCad's switch dialog does.
     pub fn vcs_switch(&mut self, name: String) {
         let exists = self.vcs.info.as_ref().is_some_and(|info| info.all_branches.iter().any(|branch| branch.name == name));
@@ -524,13 +550,19 @@ pub enum MenuAction {
     CommitFile(String),
     SwitchTo(String),
     SwitchOther,
+    ToggleIntegration,
 }
 
 /// The project tree's Git status mark of `path` and the rows of its Version Control menu, as
-/// `PROJECT_TREE_PANE::onRight` builds them. `path` is relative to the root of the repository, with `/`.
+/// `PROJECT_TREE_PANE::onRight` builds them: no rows when `enableGit` is off. `path` is relative to the root of the
+/// repository, with `/`. KiCad nests the branches in a "Switch to Branch" submenu; the menu here has one level, so the
+/// branches stand in the list after Commit File.
 pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
     let none = Info::default();
     let info = s.vcs.info.as_ref().unwrap_or(&none);
+    if info.git_off {
+        return (None, Vec::new());
+    }
     let key = path.to_string_lossy().replace('\\', "/");
     let has_repo = info.repository;
     let can_commit = !info.changes.is_empty();
@@ -542,16 +574,22 @@ pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
     };
     let row = |label: &str, help: &'static str, enabled: bool, action: MenuAction| MenuRow { label: label.to_owned(), help, enabled, action };
     let mut rows = vec![
-        row("Add project to version control", "Initialize a new repository", !has_repo, MenuAction::Initialize),
-        row("Configure default remote", "Set or change the default remote URL and credentials", has_repo, MenuAction::Remote),
-        row("Commit project", "Commit changes to the local repository", can_commit, MenuAction::CommitProject),
-        row("Amend last commit", "Rewrite the most recent commit on the current branch", has_repo && info.has_head, MenuAction::Amend),
+        row("Add Project to Version Control...", "Initialize a new repository", !has_repo, MenuAction::Initialize),
+        row("Configure Default Remote...", "Set or change the default remote URL and credentials", has_repo, MenuAction::Remote),
+        row("Commit Project...", "Commit changes to the local repository", can_commit, MenuAction::CommitProject),
+        row("Amend Last Commit...", "Rewrite the most recent commit on the current branch", has_repo && info.has_head, MenuAction::Amend),
         row(&push, "Push committed local changes to remote repository", can_fetch && info.has_local_commits, MenuAction::Push),
         row(&pull, "Pull changes from remote repository into local", can_fetch, MenuAction::Pull),
-        row("Commit file", "Commit changes to the local repository", can_commit, MenuAction::CommitFile(key.clone())),
+        row("Commit File...", "Commit changes to the local repository", can_commit, MenuAction::CommitFile(key.clone())),
     ];
     rows.extend(info.branches.iter().skip(1).take(5).map(|branch| row(branch, "Switch to a different branch", has_repo, MenuAction::SwitchTo(branch.clone()))));
-    rows.push(row("Other branch", "Switch to a different branch", has_repo, MenuAction::SwitchOther));
+    rows.push(row("Other...", "Switch to a different branch", has_repo, MenuAction::SwitchOther));
+    let (toggle, help) = if info.integration_disabled {
+        ("Enable Git Integration", "Re-enable Git integration for this project")
+    } else {
+        ("Disable Git Integration", "Disable Git integration for this project")
+    };
+    rows.push(row(toggle, help, has_repo || info.integration_disabled, MenuAction::ToggleIntegration));
     (info.marks.get(&key).copied(), rows)
 }
 
@@ -574,6 +612,7 @@ pub fn run_menu(s: &mut State, action: MenuAction) {
         }
         MenuAction::SwitchTo(branch) => s.vcs_switch(branch),
         MenuAction::SwitchOther => open_on(s, Section::Branches),
+        MenuAction::ToggleIntegration => s.vcs_toggle_integration(),
     }
 }
 

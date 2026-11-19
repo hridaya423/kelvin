@@ -118,6 +118,33 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
         let (old, new) = (tracks(&before), tracks(after));
         let (missing, extra) = (surplus(&old, &new), surplus(&new, &old));
+        if args.first().is_some() {
+            for generator in &before.generators {
+                let Some(rebuilt) = after.generators.iter().find(|g| g.uuid == generator.uuid) else { continue };
+                let (a, b) = (&generator.pattern, &rebuilt.pattern);
+                println!(
+                    "  {}: length {} -> {}, status {:?} -> {:?}, members {} -> {}, differs {:?}",
+                    generator.uuid,
+                    a.tuning_length,
+                    b.tuning_length,
+                    a.status,
+                    b.status,
+                    generator.members.len(),
+                    rebuilt.members.len(),
+                    differences(a, b)
+                );
+            }
+            for (key, count) in &old {
+                if *count > new.get(key).copied().unwrap_or(0) {
+                    println!("  missing {key}");
+                }
+            }
+            for (key, count) in &new {
+                if *count > old.get(key).copied().unwrap_or(0) {
+                    println!("  extra {key}");
+                }
+            }
+        }
         if missing == 0 && extra == 0 && equal == before.generators.len() {
             equal_boards += 1;
         } else {

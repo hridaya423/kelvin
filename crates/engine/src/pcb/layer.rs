@@ -127,6 +127,19 @@ pub fn copper_stack(copper_layer_count: i32) -> Vec<PcbLayerId> {
     layers
 }
 
+/// `IsCopperLayerLowerThan`.
+pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
+    if a == b {
+        false
+    } else if a == B_CU {
+        true
+    } else if b == B_CU {
+        false
+    } else {
+        a.0 > b.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Lset(pub u128);
 

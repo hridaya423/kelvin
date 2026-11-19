@@ -119,8 +119,8 @@ Logs in `D:/kelvin/cli-jobs`: the full run on the build of `43f77806` (`full-*.t
 | `sch export python-bom` | 30 | 0 | |
 | `sch export pdf`, `ps`, `dxf` | 30 each | 0 | |
 | `sch export svg` | 28 | 2 | interf_u: the PNG bytes of the embedded image (`plot.md`, "Bitmaps") |
-| `sch erc` | 28 | 2 | lane `checks`: the wire length of a JSON item description ignores `--units mils` |
-| `pcb drc` | 2 | 21 | lane `checks`: violations, the missing-board message, the report header (`lane-output.md`) |
+| `sch erc` | 58 | 2 | lane `checks`, round 4 (6 option sets): openair-max `--severity-all`, one `multiple_net_names` driver (`lane-checks.md`) |
+| `pcb drc` | 48 | 25 | lane `checks`, round 4 (8 option sets): net tie `shorting_items` (microwave), `lib_footprint_mismatch` (sonde_xilinx, multichannel), violation order (openair-max; KiCad's own order changes between runs) (`lane-checks.md`) |
 | `pcb export drill`, `pos`, `ipcd356`, `stats`, `gencad` | 23 each | 0 | |
 | board plot jobs | see the table above | | |
 | `jobset run` | 59 | 11 | the 10 `every-job` cases differ only in the DRC job (lane `checks`; interf_u also in its SVG image); openair-max `all-destinations` only in the ERC report order (lane `checks`) |

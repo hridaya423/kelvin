@@ -73,17 +73,25 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 
 - `3d-model` slice 2, HyperLynx part: the port of `export_hyperlynx.cpp` and the query `board.export_hyperlynx`.
   `cargo xtask hyperlynx-check`: 304 boards exported, 0 failed; KiCad has no HyperLynx command in kicad-cli or Python,
-  so the gate checks the format and the board's counts (`docs/progress/3d-model.md`, section "Slice 2"). IDF is next.
+  so the gate checks the format and the board's counts (`docs/progress/3d-model.md`, section "Slice 2").
+- `3d-model` slice 2, IDF part: the port of `export_idf.cpp` with the board file writer of `utils/idftools`, and the
+  query `board.export_idf`. `cargo xtask idf-check`: 304 boards in mm and in thou, 0 failed (604 loops, 17,909
+  holes); unit tests `export_idf::tests` 2 passed. Open with reasons: `.idf` component models (no corpus board has
+  one), the app's File > Export entries and the Export IDFv3 dialog.
+- `3d-viewer`: `render3d-compare` after the merge of lane output (dev-next `2cbb712b`): 60 pictures, each with the
+  same numbers as before (`docs/progress/3d-viewer.md`, run 3).
 
 ## Next three steps
 
-1. Round 2: `3d-model` slice 2, IDF export (`export_idf.cpp`, `utils/idftools`); then `3d-viewer` slice 2 (models).
+1. Round 2: `3d-viewer` slice 2 (footprint 3D models in the viewer, the model cache, appearance presets).
 2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
 3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
 
 ## Last report
 
-"merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
+"3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
+merged): engine, CLI and xtask 1,426 passed, 0 failed, 2 ignored; app 36 passed, 0 failed; `hyperlynx-check` 304 boards, 0 failed; `idf-check` 304 boards
+in mm and thou, 0 failed; `render3d-compare` 60 pictures unchanged. Before it: "merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
 engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
 merged): app 36 passed, 0 failed (25 of them calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550` (no engine, CLI, render or
 xtask change after it); 48 snapshots judged. Before it: "drawing-sheet-editor slice 2", head `da46c486`;

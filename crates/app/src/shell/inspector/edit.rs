@@ -1,0 +1,299 @@
+// Port of KiCad 10.0.8 pcbnew/widgets/pcb_properties_panel.cpp and eeschema/widgets/sch_properties_panel.cpp (valueChanging, valueChanged) and common/widgets/properties_panel.cpp (onCharHook).
+
+use kelvin_engine::core::{Author, Call, CommandError, Transaction};
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::properties::value::Rgba;
+use kelvin_engine::properties::{self, Property as Prop, Value};
+use kelvin_engine::settings::color4d::Color4d;
+use rune::{TextEdit, Tx};
+use serde_json::{Value as Json, json};
+
+use super::super::model::{PropValue, Property, Units};
+use super::super::props::{self, ChoiceList, Edit, Picked};
+use super::super::{State, View};
+use super::choose::{self, Choice};
+use super::color::{Host, Picker};
+use super::value::{self, Doc};
+use super::{cell_key, row_key};
+
+/// The label of the undo entry that `valueChanged` pushes.
+pub const LABEL: &str = "Edit Properties";
+
+/// The row being edited and what it holds until it commits.
+#[derive(Default)]
+pub struct Draft {
+    pub row: Option<String>,
+    /// The items the edit writes, fixed when it starts.
+    pub ids: Vec<Kiid>,
+    pub field: TextEdit,
+    /// KiCad's message for the value that `row` refused.
+    pub error: Option<String>,
+    pub popup: Option<Popup>,
+}
+
+pub enum Popup {
+    Choice { list: ChoiceList, mixed: bool, search: TextEdit, index: usize, options: Vec<Choice> },
+    Color(Picker),
+}
+
+/// `item.set` on each item as one transaction by the user, as `valueChanged` pushes one commit.
+pub fn transaction(property: &str, ids: &[Kiid], value: &Json) -> Transaction {
+    let calls = ids.iter().map(|id| Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": property, "value": value }) }).collect();
+    Transaction { label: LABEL.into(), author: Author::Human, calls }
+}
+
+/// The engine's refusal in the panel's `"%s: %s"` form.
+fn refused(error: &CommandError) -> String {
+    match error {
+        CommandError::PropertyOutOfRange { name, reason } => format!("{name}: {reason}"),
+        other => other.to_string(),
+    }
+}
+
+/// The transaction that sets `name` of `items` to the value `make` gives, after the validator of the first item, as
+/// `valueChanging` checks the front item; none when every item holds the value already.
+pub fn prepare(items: &[Picked], ids: &[Kiid], name: &str, doc: Doc, make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<Option<Transaction>, String> {
+    let Some(front) = items.first() else { return Ok(None) };
+    let cx = front.cx();
+    let Some(listed) = properties::find_for(&cx, &front.item, name) else { return Ok(None) };
+    let prop = listed.prop;
+    let value = make(prop)?;
+    if let Some(validator) = prop.validator {
+        validator.check(&cx, &front.item, &value).map_err(|error| value::refusal(prop, &value, &error, doc))?;
+    }
+    if items.iter().all(|p| properties::get(&p.cx(), &p.item, name).is_ok_and(|v| v == value)) {
+        return Ok(None);
+    }
+    Ok(Some(transaction(prop.name, ids, &value::to_json(prop, &value, doc))))
+}
+
+impl State {
+    pub fn doc_kind(&self) -> Doc {
+        let units = match self.doc.cursor.units {
+            Units::Mm => EdaUnits::Mm,
+            Units::Mil => EdaUnits::Mils,
+        };
+        Doc { schematic: self.ui.view == View::Schematic, units }
+    }
+
+    fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
+        let Some(engine) = &self.engine else { return Vec::new() };
+        let design = engine.design();
+        match (self.ui.view, &self.sheets, &design.schematic, &design.board) {
+            (View::Schematic, Some(sheets), Some(schematic), _) => {
+                props::screen_items(sheets.screen(schematic), ids, &schematic.hierarchy[sheets.current].path)
+            }
+            (View::Board, _, _, Some((_, board))) => props::board_items(board, &ids.iter().copied().collect()),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn inspected(&self, name: &str) -> Option<&Property> {
+        self.doc.selection.as_ref()?.groups.iter().flat_map(|g| &g.props).find(|p| p.name == name)
+    }
+
+    /// The value of `name` on the first of the edited items.
+    pub fn front_value(&self, name: &str) -> Option<Value> {
+        let picked = self.picked(&self.ui.inspect.ids);
+        let front = picked.first()?;
+        properties::get(&front.cx(), &front.item, name).ok()
+    }
+
+    /// Sets the property on the items as one transaction and shows the result; the message when it is refused.
+    fn write(&mut self, name: &str, ids: &[Kiid], make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<(), String> {
+        let doc = self.doc_kind();
+        let Some(tx) = prepare(&self.picked(ids), ids, name, doc, make)? else { return Ok(()) };
+        let Some(engine) = self.engine.as_mut() else { return Ok(()) };
+        let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
+        if !applied.diff.is_empty() {
+            let board = self.touches_board(&applied.diff);
+            self.refresh(board);
+        }
+        Ok(())
+    }
+
+    /// Ends the edit, or keeps it open with the refusal under the row and the row in view.
+    fn settle(&mut self, name: &str, result: Result<(), String>, tx: &mut Tx) -> bool {
+        match result {
+            Ok(()) => {
+                self.ui.inspect = Draft::default();
+                true
+            }
+            Err(message) => {
+                self.ui.inspect.row = Some(name.to_owned());
+                self.ui.inspect.error = Some(message);
+                self.ui.inspect.field.focused = self.ui.inspect.popup.is_none() && self.inspected(name).is_some_and(|p| p.edit == Edit::Field);
+                tx.scroll_into_view(row_key(name));
+                false
+            }
+        }
+    }
+
+    /// Opens the row's editor: a field with its text selected, a list, or the colour picker; a toggle flips at once.
+    pub fn begin_edit(&mut self, name: &str, tx: &mut Tx) {
+        if self.ui.inspect.row.as_deref() == Some(name) && self.ui.inspect.popup.is_none() && self.ui.inspect.field.focused {
+            return;
+        }
+        if !self.commit_edit(tx) {
+            return;
+        }
+        let Some(p) = self.inspected(name).cloned() else { return };
+        let ids = self.shown_selection();
+        tx.scroll_into_view(row_key(name));
+        let draft = Draft { row: Some(p.name.clone()), ids: ids.clone(), ..Draft::default() };
+        match p.edit {
+            Edit::ReadOnly(_) => {}
+            Edit::Toggle => {
+                let on = p.value != PropValue::Flag(true);
+                let result = self.write(&p.name, &ids, |_| Ok(Value::Bool(on)));
+                self.settle(&p.name, result, tx);
+                tx.focus(cell_key(&p.name), tx.by_keys());
+            }
+            Edit::Field => {
+                self.ui.inspect = draft;
+                let text = match self.front_value(&p.name) {
+                    Some(v) if p.value != PropValue::Mixed => props_text(self, &p.name, &v),
+                    _ => String::new(),
+                };
+                let mut field = TextEdit::new(text);
+                field.set_selection(0, field.text.len());
+                field.focused = true;
+                self.ui.inspect.field = field;
+            }
+            Edit::Choice { list, current } => {
+                self.ui.inspect = draft;
+                let mixed = p.value == PropValue::Mixed;
+                let options = choose::options(self, list, "", mixed);
+                let index = options.iter().position(|o| Some(o.value) == current).unwrap_or(0);
+                let mut search = TextEdit::new("");
+                search.focused = list == ChoiceList::Nets;
+                self.ui.inspect.popup = Some(Popup::Choice { list, mixed, search, index, options });
+                tx.scroll_into_view(choose::option_key(index));
+            }
+            Edit::Color => {
+                self.ui.inspect = draft;
+                let color = match self.front_value(&p.name) {
+                    Some(Value::Color(c)) if p.value != PropValue::Mixed => c,
+                    _ => Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                };
+                let previous = Color4d::new(color.r, color.g, color.b, color.a);
+                self.ui.inspect.popup = Some(Popup::Color(Picker::new(previous, Color4d::UNSPECIFIED, Host::Inspector)));
+            }
+        }
+    }
+
+    /// Writes the open field, as the grid commits its editor; false when the value is refused and the field stays open.
+    /// A refused value that the user left is dropped.
+    pub fn commit_edit(&mut self, tx: &mut Tx) -> bool {
+        let d = &self.ui.inspect;
+        let Some(name) = d.row.clone() else { return true };
+        let field_open = d.popup.is_none() && self.inspected(&name).is_none_or(|p| p.edit == Edit::Field);
+        let abandoned = d.error.is_some() && !d.field.focused;
+        if !field_open || abandoned {
+            self.ui.inspect = Draft::default();
+            return true;
+        }
+        let text = d.field.text.clone();
+        let ids = d.ids.clone();
+        if self.inspected(&name).is_some_and(|p| p.value == PropValue::Mixed) && text.trim().is_empty() {
+            self.ui.inspect = Draft::default();
+            return true;
+        }
+        let doc = self.doc_kind();
+        let result = self.write(&name, &ids, |prop| value::parse(prop, &text, doc));
+        self.settle(&name, result, tx)
+    }
+
+    /// Escape: the row shows its value again.
+    pub fn cancel_edit(&mut self, tx: &mut Tx) {
+        if let Some(name) = self.ui.inspect.row.take() {
+            tx.focus(cell_key(&name), true);
+        }
+        self.ui.inspect = Draft::default();
+    }
+
+    pub fn choose(&mut self, value: i32, tx: &mut Tx) {
+        if value == choose::KEEP {
+            return self.cancel_edit(tx);
+        }
+        let Some(name) = self.ui.inspect.row.clone() else { return };
+        let ids = self.ui.inspect.ids.clone();
+        self.ui.inspect.popup = None;
+        let result = self.write(&name, &ids, |_| Ok(Value::Enum(value)));
+        self.settle(&name, result, tx);
+        tx.focus(cell_key(&name), tx.by_keys());
+    }
+
+    pub fn apply_color(&mut self, tx: &mut Tx) {
+        let (Some(name), Some(Popup::Color(picker))) = (self.ui.inspect.row.clone(), &self.ui.inspect.popup) else { return };
+        let color = picker.rgba();
+        let ids = self.ui.inspect.ids.clone();
+        self.ui.inspect.popup = None;
+        let result = self.write(&name, &ids, |_| Ok(Value::Color(color)));
+        self.settle(&name, result, tx);
+        tx.focus(cell_key(&name), tx.by_keys());
+    }
+
+    /// The editable rows in the panel's order.
+    fn editable(&self) -> Vec<String> {
+        let Some(sel) = &self.doc.selection else { return Vec::new() };
+        sel.groups.iter().flat_map(|g| &g.props).filter(|p| !matches!(p.edit, Edit::ReadOnly(_))).map(|p| p.name.clone()).collect()
+    }
+
+    /// Tab and Shift+Tab: commit, then the next or previous editable row, wrapping at the ends (`onCharHook`).
+    pub fn travel(&mut self, from: &str, forward: bool, tx: &mut Tx) {
+        if !self.commit_edit(tx) {
+            return;
+        }
+        let rows = self.editable();
+        if rows.is_empty() {
+            return;
+        }
+        let at = rows.iter().position(|r| r == from);
+        let next = match (at, forward) {
+            (Some(i), true) => (i + 1) % rows.len(),
+            (Some(i), false) => (i + rows.len() - 1) % rows.len(),
+            (None, true) => 0,
+            (None, false) => rows.len() - 1,
+        };
+        let name = rows[next].clone();
+        tx.scroll_into_view(row_key(&name));
+        if self.inspected(&name).is_some_and(|p| p.edit == Edit::Field) {
+            self.begin_edit(&name, tx);
+        } else {
+            tx.focus_when_shown(cell_key(&name), true);
+        }
+    }
+
+    /// Whether the edited items are still selected.
+    pub fn draft_live(&self) -> bool {
+        self.ui.inspect.ids.iter().all(|id| self.selected.contains(id))
+    }
+
+    /// A field that lost focus to a press elsewhere commits, as the grid commits on focus loss; an edit whose items
+    /// are no longer selected ends.
+    pub fn commit_blurred(&mut self, tx: &mut Tx) -> bool {
+        let d = &self.ui.inspect;
+        let Some(name) = d.row.as_deref() else { return false };
+        if !self.draft_live() {
+            self.commit_edit(tx);
+            self.ui.inspect = Draft::default();
+            return true;
+        }
+        if d.popup.is_some() || d.field.focused || self.inspected(name).is_some_and(|p| p.edit != Edit::Field) {
+            return false;
+        }
+        self.commit_edit(tx);
+        true
+    }
+}
+
+fn props_text(s: &State, name: &str, value: &Value) -> String {
+    let picked = s.picked(&s.ui.inspect.ids);
+    let Some(front) = picked.first() else { return String::new() };
+    match properties::find_for(&front.cx(), &front.item, name) {
+        Some(listed) => value::field_text(listed.prop, value, s.doc_kind()),
+        None => String::new(),
+    }
+}

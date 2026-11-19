@@ -41,6 +41,13 @@ Scope in work: round 2, text-vars.
 3. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
    sheets, tables and groups.
 
+Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
+`dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
+`C:/kelvin-build/target-schematic` with `find debug/deps release/deps debug/examples release/examples -maxdepth 1 -type
+f ! -newermt "<3 hours ago>" ( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' ) -delete`, and
+delete release test binaries that no gate uses. Nothing outside the lane's build directory. First run at 04:40: 565
+files, 2.09 GB; drive C then had 54 GB free.
+
 Orchestrator task for the round 2 sim slice (04:01 on 2026-11-19): settle the `legacy_pot` plot difference (the one
 different file of each schematic plot format in lane output's gates), state which side is wrong with the evidence, and
 correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/gen.sh` copies `*.lib` and `*.mod` since

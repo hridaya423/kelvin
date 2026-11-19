@@ -1,0 +1,323 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::project::archiver::{self, Report};
+use crate::project::backup::{self, AutoBackup};
+use crate::project::create::{self, new_project_file};
+use crate::project::env_vars::Environment;
+use crate::project::history::ManagerSettings;
+use crate::project::lockfile::lock_path;
+use crate::project::platform::LocalTime;
+use crate::project::template::{Category, ProjectTemplate, TemplateFolders};
+use crate::project::tree::{self, in_git_repository};
+
+use super::CommandError;
+use super::project_pcm as pcm;
+use super::args::{ArgDef, ArgKind, Args};
+
+/// An operation of the project manager. It works on project folders and files, not on an open design, so it needs no
+/// engine and has no undo.
+pub struct ProjectOpDef {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub args: &'static [ArgDef],
+    pub run: fn(&Args) -> Result<Value, CommandError>,
+}
+
+const PROJECT: ArgDef = ArgDef::new("project", ArgKind::Text, "The .kicad_pro file.").required();
+
+pub static PROJECT_OPS: &[ProjectOpDef] = &[
+    ProjectOpDef {
+        name: "project.templates",
+        title: "Project templates",
+        description: "Lists the project templates as KiCad's template selector does: the user folder (KICAD_USER_TEMPLATE_DIR), \
+                      the stock folder (KICAD10_TEMPLATE_DIR), an optional browsed folder, and the built-in default template; \
+                      sorted by title with default first. A template is a folder with a meta/info.html file.",
+        args: &[ArgDef::new("browsed", ArgKind::Text, "Another folder of templates to scan.")],
+        run: templates,
+    },
+    ProjectOpDef {
+        name: "project.new",
+        title: "New project",
+        description: "Creates an empty project as KiCad's project manager does: the stock kicad.kicad_pro (or {} when KiCad's \
+                      template folder is unknown), an empty schematic and an empty board. Returns the project file.",
+        args: &[
+            ArgDef::new("path", ArgKind::Text, "The project file or the path the new-project dialog gives; .kicad_pro is added.").required(),
+            ArgDef::new("create_folder", ArgKind::Json, "true puts the project in a new folder of its name.").default("false"),
+        ],
+        run: new,
+    },
+    ProjectOpDef {
+        name: "project.from_template",
+        title: "New project from template",
+        description: "Creates a project from a template folder with KiCad's rules: every file is copied, and the template's \
+                      project name is replaced by the new name in file and folder names, except drawing sheets, legacy \
+                      symbol libraries and the files of .pretty folders. Then the missing schematic and board are added. \
+                      Refuses to overwrite files unless `overwrite` is true; the error lists them.",
+        args: &[
+            ArgDef::new("template", ArgKind::Text, "The template folder, as project.templates lists it.").required(),
+            ArgDef::new("path", ArgKind::Text, "The project file or the path the new-project dialog gives; .kicad_pro is added.").required(),
+            ArgDef::new("create_folder", ArgKind::Json, "true puts the project in a new folder of its name.").default("false"),
+            ArgDef::new("overwrite", ArgKind::Json, "true replaces files that already exist.").default("false"),
+        ],
+        run: from_template,
+    },
+    ProjectOpDef {
+        name: "project.tree",
+        title: "Project tree",
+        description: "Lists one folder of the project tree as KiCad's project manager shows it: the file kinds it shows, \
+                      folders first, then the project's own files, then by name. Without `dir` it lists the project folder.",
+        args: &[PROJECT, ArgDef::new("dir", ArgKind::Text, "A folder inside the project to list.")],
+        run: project_tree,
+    },
+    ProjectOpDef {
+        name: "project.recent",
+        title: "Recent projects",
+        description: "Lists the recently opened projects of KiCad's project manager (kicad.json, system.file_history), \
+                      newest first, with whether each file still exists.",
+        args: &[],
+        run: recent,
+    },
+    ProjectOpDef {
+        name: "project.remember",
+        title: "Add to recent projects",
+        description: "Puts a project file at the top of the recent projects, as opening it in the project manager does.",
+        args: &[PROJECT],
+        run: remember,
+    },
+    ProjectOpDef {
+        name: "project.forget",
+        title: "Remove from recent projects",
+        description: "Removes a project file from the recent projects.",
+        args: &[PROJECT],
+        run: forget,
+    },
+    ProjectOpDef {
+        name: "project.archive",
+        title: "Archive project",
+        description: "Writes a zip of the project folder as KiCad's Archive Project does: KiCad files, library tables, \
+                      and with `extra` also fabrication outputs, 3D models, legacy files, netlists and reports.",
+        args: &[
+            PROJECT,
+            ArgDef::new("output", ArgKind::Text, "The zip file. Default: <project>.zip in the project folder."),
+            ArgDef::new("extra", ArgKind::Json, "false archives only the files a backup holds.").default("true"),
+        ],
+        run: archive,
+    },
+    ProjectOpDef {
+        name: "project.unarchive",
+        title: "Unarchive project",
+        description: "Extracts a zip archive into a folder, refusing entries that point outside it.",
+        args: &[
+            ArgDef::new("archive", ArgKind::Text, "The zip file.").required(),
+            ArgDef::new("dest", ArgKind::Text, "The folder to extract into.").required(),
+        ],
+        run: unarchive,
+    },
+    ProjectOpDef {
+        name: "project.backup",
+        title: "Back up project",
+        description: "Runs KiCad's automatic backup for a project with the settings of kicad_common.json: a new \
+                      <project>-<date>.zip in the backups folder unless it equals the newest one, then the size limit. With \
+                      `force` it writes a backup whatever the settings say.",
+        args: &[PROJECT, ArgDef::new("force", ArgKind::Json, "true always writes a new archive.").default("false")],
+        run: backup,
+    },
+    ProjectOpDef {
+        name: "project.lock",
+        title: "Lock owner",
+        description: "Returns the lock file of a project or document file and who holds it, if a lock file exists.",
+        args: &[ArgDef::new("file", ArgKind::Text, "The .kicad_pro, .kicad_sch or .kicad_pcb file.").required()],
+        run: lock,
+    },
+    ProjectOpDef {
+        name: "pcm.repositories",
+        title: "Package repositories",
+        description: "Lists the repositories of the plugin and content manager (kicad.json, pcm.repositories) with their ids.",
+        args: &[],
+        run: pcm::repositories,
+    },
+    ProjectOpDef {
+        name: "pcm.packages",
+        title: "Repository packages",
+        description: "Reads a repository as KiCad's plugin and content manager does (the local cache when it is current) and                       lists its packages with their versions, compatibility with this KiCad, and state: available,                       unavailable, installed or update_available. With `search` it ranks them as KiCad's search box does.",
+        args: &[
+            ArgDef::new("repository", ArgKind::Text, "The repository id, name or URL.").required(),
+            ArgDef::new("search", ArgKind::Text, "Words to search for."),
+        ],
+        run: pcm::packages,
+    },
+    ProjectOpDef {
+        name: "pcm.installed",
+        title: "Installed packages",
+        description: "Lists the installed packages (installed_packages.json and the package folders of KICAD10_3RD_PARTY).",
+        args: &[],
+        run: pcm::installed,
+    },
+    ProjectOpDef {
+        name: "pcm.install",
+        title: "Install package",
+        description: "Downloads a package version from a repository, checks its SHA-256, extracts it into the package folders                       and records it. Without `version` it takes the newest compatible version. An installed package is                       updated: its files go, except those its keep_on_update patterns match.",
+        args: &[
+            ArgDef::new("repository", ArgKind::Text, "The repository id, name or URL.").required(),
+            ArgDef::new("package", ArgKind::Text, "The package identifier.").required(),
+            ArgDef::new("version", ArgKind::Text, "The version to install."),
+        ],
+        run: pcm::install,
+    },
+    ProjectOpDef {
+        name: "pcm.install_file",
+        title: "Install package from file",
+        description: "Installs a package archive whose metadata.json defines one version, as KiCad's Install from File does.",
+        args: &[ArgDef::new("archive", ArgKind::Text, "The package zip.").required()],
+        run: pcm::install_file,
+    },
+    ProjectOpDef {
+        name: "pcm.uninstall",
+        title: "Uninstall package",
+        description: "Removes an installed package's folders and its record.",
+        args: &[ArgDef::new("package", ArgKind::Text, "The package identifier.").required()],
+        run: pcm::uninstall,
+    },
+    ProjectOpDef {
+        name: "pcm.pin",
+        title: "Pin package",
+        description: "Pins or unpins an installed package; KiCad's update all leaves a pinned package as it is.",
+        args: &[
+            ArgDef::new("package", ArgKind::Text, "The package identifier.").required(),
+            ArgDef::new("pinned", ArgKind::Json, "true or false.").required(),
+        ],
+        run: pcm::pin,
+    },
+];
+
+pub fn find_project_op(name: &str) -> Option<&'static ProjectOpDef> {
+    PROJECT_OPS.iter().find(|def| def.name == name)
+}
+
+/// Runs one project-manager operation with its arguments as JSON.
+pub fn project_op(name: &str, args: &Value) -> Result<Value, CommandError> {
+    let def = find_project_op(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+    (def.run)(&Args::parse(def.args, args)?)
+}
+
+fn flag(args: &Args, name: &str) -> Result<bool, CommandError> {
+    args.json(name).as_bool().ok_or_else(|| CommandError::argument(name, "expected true or false".into()))
+}
+
+fn existing_project(args: &Args) -> Result<PathBuf, CommandError> {
+    let path = PathBuf::from(args.text("project"));
+    if path.extension().is_none_or(|e| e != "kicad_pro") {
+        return Err(CommandError::argument("project", "expected a .kicad_pro file".into()));
+    }
+    Ok(path)
+}
+
+fn reports(list: Vec<Report>) -> Value {
+    Value::Array(
+        list.into_iter()
+            .map(|r| match r {
+                Report::Info(text) => json!({ "severity": "info", "message": text }),
+                Report::Error(text) => json!({ "severity": "error", "message": text }),
+            })
+            .collect(),
+    )
+}
+
+fn to_json<T: serde::Serialize>(value: T) -> Value {
+    serde_json::to_value(value).expect("project results serialize")
+}
+
+fn templates(args: &Args) -> Result<Value, CommandError> {
+    let folders = TemplateFolders::resolve(&Environment::from_process());
+    let list = folders.templates(args.opt_text("browsed").map(Path::new));
+    Ok(json!({ "folders": to_json(&folders), "templates": to_json(list) }))
+}
+
+fn refused(error: impl std::fmt::Display) -> CommandError {
+    CommandError::Refused(error.to_string())
+}
+
+fn new(args: &Args) -> Result<Value, CommandError> {
+    let file = new_project_file(Path::new(args.text("path")), flag(args, "create_folder")?);
+    create::create_new_project(&file, true, &Environment::from_process()).map_err(refused)?;
+    Ok(json!({ "project": file }))
+}
+
+fn from_template(args: &Args) -> Result<Value, CommandError> {
+    let dir = PathBuf::from(args.text("template"));
+    let template = ProjectTemplate::new(&dir, Category::Browsed);
+    if let Some(error) = &template.error {
+        return Err(CommandError::Refused(error.clone()));
+    }
+    let file = new_project_file(Path::new(args.text("path")), flag(args, "create_folder")?);
+    let existing = create::overwritten_files(&template, &file);
+    if !existing.is_empty() && !flag(args, "overwrite")? {
+        let names: Vec<String> = existing.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        return Err(CommandError::Refused(format!("Similar files already exist in the destination folder.\nOverwriting files:\n\n{}", names.join("\n"))));
+    }
+    create::create_from_template(&template, &file, &Environment::from_process()).map_err(refused)?;
+    ManagerSettings::load().push_template(&dir);
+    Ok(json!({ "project": file }))
+}
+
+fn project_tree(args: &Args) -> Result<Value, CommandError> {
+    let project = existing_project(args)?;
+    let all = in_git_repository(&project);
+    Ok(match args.opt_text("dir") {
+        Some(dir) => json!({ "items": to_json(tree::list_dir(Path::new(dir), &project, all)) }),
+        None => to_json(tree::project_tree(&project, all)),
+    })
+}
+
+fn recent(_: &Args) -> Result<Value, CommandError> {
+    let settings = ManagerSettings::load();
+    let list: Vec<Value> = settings.file_history().iter().map(|f| json!({ "project": f, "exists": Path::new(f).is_file() })).collect();
+    Ok(Value::Array(list))
+}
+
+fn remember(args: &Args) -> Result<Value, CommandError> {
+    let project = existing_project(args)?;
+    let mut settings = ManagerSettings::load();
+    settings.push_project(&project);
+    Ok(to_json(settings.file_history()))
+}
+
+fn forget(args: &Args) -> Result<Value, CommandError> {
+    let mut settings = ManagerSettings::load();
+    settings.remove_project(args.text("project"));
+    Ok(to_json(settings.file_history()))
+}
+
+fn archive(args: &Args) -> Result<Value, CommandError> {
+    let project = existing_project(args)?;
+    let output = args.opt_text("output").map(PathBuf::from).unwrap_or_else(|| project.with_extension("zip"));
+    let dir = project.parent().unwrap_or(Path::new(""));
+    let list = archiver::archive(dir, &output, true, flag(args, "extra")?).map_err(refused)?;
+    Ok(json!({ "archive": output, "report": reports(list) }))
+}
+
+fn unarchive(args: &Args) -> Result<Value, CommandError> {
+    let list = archiver::unarchive(Path::new(args.text("archive")), Path::new(args.text("dest"))).map_err(refused)?;
+    Ok(json!({ "report": reports(list) }))
+}
+
+fn backup(args: &Args) -> Result<Value, CommandError> {
+    let project = existing_project(args)?;
+    let settings = AutoBackup::load();
+    let now = LocalTime::now();
+    if flag(args, "force")? {
+        let root = backup::backup_root(&project, settings.location).ok_or_else(|| CommandError::Refused("KiCad's settings folder is unknown".into()))?;
+        let file = backup::backup_project(&project, &root, now).map_err(refused)?;
+        return Ok(json!({ "outcome": "written", "file": file, "removed": [] }));
+    }
+    Ok(to_json(backup::trigger_backup_if_needed(&project, &settings, now).map_err(refused)?))
+}
+
+fn lock(args: &Args) -> Result<Value, CommandError> {
+    let path = lock_path(Path::new(args.text("file")));
+    let owner: Option<Value> = std::fs::read_to_string(&path).ok().map(|text| serde_json::from_str(&text).unwrap_or(Value::Null));
+    Ok(json!({ "lock_file": path, "exists": path.is_file(), "owner": owner }))
+}

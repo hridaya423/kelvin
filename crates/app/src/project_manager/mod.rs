@@ -1,0 +1,397 @@
+mod files;
+mod new;
+mod view;
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::project_op;
+use kelvin_engine::project::backup::{self, AutoBackup};
+use kelvin_engine::project::history::ManagerSettings;
+use kelvin_engine::project::lockfile::Lockfile;
+use kelvin_engine::project::platform::{LocalTime, default_user_projects_path};
+use kelvin_engine::project::template::ProjectTemplate;
+use rune::{FileDialogOptions, TextEdit, Tx};
+use serde_json::json;
+
+use crate::shell::State;
+use crate::shell::keymap::Action;
+
+pub use files::Files;
+pub use view::{identity, prompt, view};
+
+/// What the right side of the project manager shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    New,
+    Files,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recent {
+    pub file: PathBuf,
+    pub name: String,
+    pub folder: String,
+    pub exists: bool,
+}
+
+/// A question the manager asks before it goes on, with KiCad's wording.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    Locked { file: PathBuf, user: String, host: String },
+    Overwrite { project: PathBuf, files: Vec<String> },
+    Missing { file: String },
+    Failed { title: String, message: String },
+}
+
+/// A native dialog that a handler without a `Tx` asked for; `poll` shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    OpenProject,
+    OpenDemo,
+    Folder,
+    Archive,
+    Unarchive,
+}
+
+pub struct Manager {
+    pub shown: bool,
+    pub pane: Pane,
+    pub recent: Vec<Recent>,
+    pub templates: Vec<ProjectTemplate>,
+    pub template: Option<usize>,
+    pub name: TextEdit,
+    pub folder: TextEdit,
+    pub new_folder: bool,
+    pub form_error: Option<String>,
+    pub files: Option<Files>,
+    pub prompt: Option<Prompt>,
+    ask: Option<Ask>,
+    locks: Vec<Lockfile>,
+}
+
+impl Default for Manager {
+    fn default() -> Manager {
+        Manager {
+            shown: false,
+            pane: Pane::New,
+            recent: Vec::new(),
+            templates: Vec::new(),
+            template: None,
+            name: TextEdit::new(""),
+            folder: TextEdit::new(""),
+            new_folder: true,
+            form_error: None,
+            files: None,
+            prompt: None,
+            ask: None,
+            locks: Vec::new(),
+        }
+    }
+}
+
+/// A headless run (`--snap`, `--script`) is tooling: it writes no lock files, no history and no backups, so that a
+/// snapshot of a reference project leaves its folder as it was.
+fn session() -> bool {
+    !rune::is_headless()
+}
+
+fn project_of(path: &Path) -> PathBuf {
+    crate::shell::open::project_file(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+impl Manager {
+    pub fn load_recent(&mut self) {
+        let settings = ManagerSettings::load();
+        self.recent = settings
+            .file_history()
+            .iter()
+            .map(|f| {
+                let file = PathBuf::from(f);
+                Recent {
+                    name: file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    folder: file.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+                    exists: file.is_file(),
+                    file,
+                }
+            })
+            .collect();
+    }
+
+    fn project(&self) -> Option<&Path> {
+        self.files.as_ref().map(|f| f.project.as_path())
+    }
+}
+
+/// The start screen: the manager shows when no project opens.
+pub fn start(s: &mut State) {
+    s.manager.load_recent();
+    new::load_templates(s);
+    s.manager.shown = true;
+    s.manager.pane = Pane::New;
+}
+
+/// The locks of the project file and of its root schematic and board, as the project manager and the two editors
+/// take them. `None` when another user holds the project's lock; the prompt then asks.
+fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockfile>> {
+    if !session() {
+        return Some(Vec::new());
+    }
+    let mut locks = Vec::new();
+    let documents = [file.with_extension("kicad_sch"), file.with_extension("kicad_pcb")];
+    let is_project = file.extension().is_some_and(|e| e == "kicad_pro");
+    let wanted: Vec<PathBuf> = if is_project { std::iter::once(file.to_path_buf()).chain(documents.into_iter().filter(|d| d.is_file())).collect() } else { vec![file.to_path_buf()] };
+    for (i, path) in wanted.iter().enumerate() {
+        let mut lock = Lockfile::new(path);
+        if !lock.valid() && (lock.is_locked_by_me() || override_foreign) {
+            lock.override_lock(true);
+        }
+        if !lock.valid() && i == 0 {
+            s.manager.prompt = Some(Prompt::Locked { file: file.to_path_buf(), user: lock.username.clone(), host: lock.hostname.clone() });
+            s.manager.shown = true;
+            return None;
+        }
+        locks.push(lock);
+    }
+    Some(locks)
+}
+
+/// A project named on the command line: its locks, or the start screen with the lock question.
+pub fn claim_at_launch(s: &mut State, path: &Path) -> bool {
+    let file = project_of(path);
+    match claim(s, &file, false) {
+        Some(locks) => {
+            remember(&file);
+            s.manager.locks = locks;
+            s.manager.files = Some(Files::load(&file));
+            s.manager.pane = Pane::Files;
+            true
+        }
+        None => {
+            s.manager.load_recent();
+            new::load_templates(s);
+            false
+        }
+    }
+}
+
+fn remember(file: &Path) {
+    if session() && file.extension().is_some_and(|e| e == "kicad_pro") {
+        let _ = project_op("project.remember", &json!({ "project": file }));
+    }
+}
+
+/// `KICAD_MANAGER_FRAME::CloseProject`: the backup the settings ask for, then the locks go.
+fn close_current(s: &mut State) {
+    if let Some(project) = s.manager.project().map(Path::to_path_buf)
+        && session()
+        && project.extension().is_some_and(|e| e == "kicad_pro")
+    {
+        let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+    }
+    s.manager.locks.clear();
+    s.manager.files = None;
+}
+
+/// `KICAD_MANAGER_FRAME::LoadProject` in one window: the lock question, the old project closed, the new one opened.
+pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
+    let file = project_of(path);
+    if !file.exists() {
+        s.manager.prompt = Some(Prompt::Missing { file: file.display().to_string() });
+        return;
+    }
+    if s.manager.project() == Some(file.as_path()) {
+        s.manager.shown = false;
+        return;
+    }
+    close_current(s);
+    let Some(locks) = claim(s, &file, override_foreign) else { return };
+    remember(&file);
+    s.manager.locks = locks;
+    s.manager.files = Some(Files::load(&file));
+    s.manager.pane = Pane::Files;
+    s.manager.shown = false;
+    s.manager.prompt = None;
+    s.switch_project(Some(file));
+    s.manager.load_recent();
+}
+
+pub fn close(s: &mut State) {
+    close_current(s);
+    s.switch_project(None);
+    start(s);
+}
+
+/// After a save in the editor: `TriggerBackupIfNeeded`, on its own thread because it zips the project folder.
+pub fn saved(s: &State) {
+    let Some(project) = s.manager.project().map(Path::to_path_buf) else { return };
+    if !session() || project.extension().is_none_or(|e| e != "kicad_pro") {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+    });
+}
+
+fn default_folder(s: &State) -> PathBuf {
+    s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path).unwrap_or_default()
+}
+
+pub fn run(s: &mut State, action: Action) {
+    match action {
+        Action::ProjectManager => {
+            s.manager.shown = !s.manager.shown || s.engine.is_none();
+            if s.manager.shown {
+                s.manager.load_recent();
+                if let Some(files) = s.manager.files.as_mut() {
+                    files.refresh();
+                }
+                s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+            }
+        }
+        Action::NewProject => {
+            new::load_templates(s);
+            s.manager.load_recent();
+            s.manager.shown = true;
+            s.manager.pane = Pane::New;
+        }
+        Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
+        Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
+        Action::CloseProject => close(s),
+        Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
+        Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
+        Action::BrowseProject => {
+            if let Some(dir) = s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path) {
+                files::launch(&dir);
+            }
+        }
+        Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
+        Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
+        _ => {}
+    }
+}
+
+/// `KICAD_MANAGER_CONTROL::ShowPlayer` in one window: the manager gives way to the project's editor view.
+fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
+    if s.manager.project().is_none() {
+        let title = s.keymap.binding(action).name.clone();
+        s.toast(title, inactive, false);
+        return;
+    }
+    s.manager.shown = false;
+    s.run(view);
+}
+
+pub fn ask_folder(s: &mut State) {
+    s.manager.ask = Some(Ask::Folder);
+}
+
+fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_engine::core::CommandError>, done: impl FnOnce(&serde_json::Value) -> String) {
+    match result {
+        Ok(value) => {
+            let errors: Vec<String> = value["report"].as_array().into_iter().flatten().filter(|r| r["severity"] == "error").filter_map(|r| r["message"].as_str().map(str::to_string)).collect();
+            if errors.is_empty() {
+                s.toast(title, done(&value), false);
+            } else {
+                s.manager.prompt = Some(Prompt::Failed { title: title.to_string(), message: errors.join("\n") });
+            }
+        }
+        Err(error) => s.manager.prompt = Some(Prompt::Failed { title: title.to_string(), message: error.to_string() }),
+    }
+}
+
+/// Shows a dialog that an action asked for. True when the state changed.
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(ask) = s.manager.ask.take() else { return false };
+    let project = s.manager.project().map(Path::to_path_buf);
+    match ask {
+        Ask::OpenProject | Ask::OpenDemo => {
+            let directory = match ask {
+                Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
+                _ => project.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path),
+            };
+            let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
+            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
+            tx.open_file(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    open(s, &path, false);
+                }
+            });
+        }
+        Ask::Folder => {
+            let options = FileDialogOptions { title: "New Project Folder".into(), directory: Some(PathBuf::from(&s.manager.folder.text)), ..Default::default() };
+            tx.open_folder(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    s.manager.folder = TextEdit::new(path.display().to_string());
+                }
+            });
+        }
+        Ask::Archive => {
+            let Some(project) = project else { return true };
+            let options = FileDialogOptions {
+                title: "Archive Project Files".into(),
+                directory: project.parent().map(Path::to_path_buf),
+                file_name: Some(format!("{}.zip", project.file_stem().unwrap_or_default().to_string_lossy())),
+                ..Default::default()
+            }
+            .filter("Zip file", &["zip"]);
+            tx.save_file(options, move |s: &mut State, result, _| {
+                if let Ok(Some(zip)) = result {
+                    let result = project_op("project.archive", &json!({ "project": project, "output": zip }));
+                    report(s, "Project archived", result, |v| v["archive"].as_str().unwrap_or_default().to_string());
+                    if let Some(files) = s.manager.files.as_mut() {
+                        files.refresh();
+                    }
+                }
+            });
+        }
+        Ask::Unarchive => {
+            let options = FileDialogOptions { title: "Unarchive Project".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Zip file", &["zip"]);
+            tx.open_file(options, |s: &mut State, result, tx| {
+                let Ok(Some(zip)) = result else { return };
+                let directory = s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(|| zip.parent().map(Path::to_path_buf));
+                let options = FileDialogOptions { title: "Target Directory".into(), directory, ..Default::default() };
+                tx.open_folder(options, move |s: &mut State, result, _| {
+                    let Ok(Some(dest)) = result else { return };
+                    let result = project_op("project.unarchive", &json!({ "archive": zip, "dest": dest }));
+                    report(s, "Project unarchived", result, |_| dest.display().to_string());
+                    if let Some(files) = s.manager.files.as_mut() {
+                        files.refresh();
+                    }
+                });
+            });
+        }
+    }
+    true
+}
+
+/// The states that `--scene` shows for snapshots.
+pub fn scene(s: &mut State, name: &str) {
+    start(s);
+    match name {
+        "files" => {
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+        }
+        "locked" => {
+            let file = s.manager.files.as_ref().map_or_else(|| PathBuf::from("pic_programmer.kicad_pro"), |f| f.project.clone());
+            s.manager.prompt = Some(Prompt::Locked { file, user: "jlee".into(), host: "BENCH-04".into() });
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+        }
+        "overwrite" => {
+            let project = PathBuf::from("my-board.kicad_pro");
+            s.manager.prompt = Some(Prompt::Overwrite { project, files: vec!["my-board.kicad_pro".into(), "my-board.kicad_sch".into(), "my-board.kicad_pcb".into()] });
+        }
+        "error" => {
+            s.manager.name = TextEdit::new("");
+            new::create(s, false);
+            let missing = s.manager.recent.iter().find(|r| !r.exists).map(|r| r.file.display().to_string());
+            if let Some(file) = missing {
+                s.manager.prompt = Some(Prompt::Missing { file });
+            }
+        }
+        "template" => {
+            new::select_template(s, "Arduino_Uno");
+            s.manager.name = TextEdit::new("shield-rev-b");
+        }
+        _ => {}
+    }
+}

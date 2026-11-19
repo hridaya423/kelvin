@@ -454,7 +454,7 @@ impl State {
         let Some(drawn) = &g.drawn else { return };
         let order = g.draw_order();
         let rank = |file: usize| order.iter().position(|&f| f == file).unwrap_or(0);
-        let hit = canvas.scene.hit_test(at, slop).into_iter().filter_map(|h| drawn.owner(h)).filter(|&(f, i)| g.selectable(f, i)).max_by_key(|&(f, i)| (rank(f), i));
+        let hit = canvas.scene.hit_test(at, slop).into_iter().filter_map(|(h, _)| drawn.owner(h)).filter(|&(f, i)| g.selectable(f, i)).max_by_key(|&(f, i)| (rank(f), i));
         self.gerbview.selected = hit;
         self.show_gerbers();
     }

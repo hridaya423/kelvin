@@ -139,6 +139,8 @@ pub struct SchematicSettings {
     pub dashed_line_dash_ratio: f64,
     pub dashed_line_gap_ratio: f64,
     pub font_metrics: Metrics,
+    /// The names of the project's `m_TemplateFieldNames`.
+    pub template_field_names: Vec<String>,
 }
 
 /// `PARAM_SCALED<int>` in mils with a range: a value outside the range takes the default.
@@ -176,6 +178,7 @@ impl SchematicSettings {
                 overbar_height: drawing.overbar_offset_ratio.unwrap_or(Metrics::DEFAULT.overbar_height),
                 ..Metrics::DEFAULT
             },
+            template_field_names: Vec::new(),
         }
     }
 

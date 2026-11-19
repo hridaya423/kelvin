@@ -1,0 +1,650 @@
+// Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp and eeschema/menubar.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
+
+use kelvin_engine::action::find_action;
+use kelvin_render::pcb::HighContrastMode;
+
+use super::super::keymap::Action;
+use super::super::{State, View};
+use super::menu::target_of;
+use super::{Group, Hit, Target, disabled, fuzzy};
+
+#[derive(Clone, Copy)]
+pub enum Item {
+    A(&'static str),
+    L(&'static str, &'static str),
+    S(&'static str, &'static [Item]),
+    Sep,
+    Close,
+    Language,
+}
+
+use Item::*;
+
+pub struct Menu(pub &'static str, pub &'static [Item]);
+
+pub const STEP: &str = " \u{203a} ";
+
+const HELP: Menu = Menu(
+    "Help",
+    &[
+        A("common.SuiteControl.help"),
+        A("common.SuiteControl.gettingStarted"),
+        A("common.SuiteControl.listHotKeys"),
+        A("common.SuiteControl.getInvolved"),
+        A("common.SuiteControl.donate"),
+        A("common.SuiteControl.reportBug"),
+        Sep,
+        A("common.SuiteControl.about"),
+    ],
+);
+
+pub const BOARD: &[Menu] = &[
+    Menu(
+        "File",
+        &[
+            A("pcbnew.EditorControl.appendBoard"),
+            Sep,
+            A("common.Control.save"),
+            A("common.Control.saveCopy"),
+            A("common.Control.revert"),
+            Sep,
+            A("pcbnew.EditorControl.rescueAutosave"),
+            Sep,
+            S(
+                "Import",
+                &[
+                    L("pcbnew.EditorControl.importNetlist", "Netlist..."),
+                    L("pcbnew.EditorControl.importSpecctraSession", "Specctra Session..."),
+                    L("pcbnew.InteractiveDrawing.placeImportedGraphics", "Graphics..."),
+                    A("pcbnew.EditorControl.openNonKicadBoard"),
+                ],
+            ),
+            S(
+                "Export",
+                &[
+                    L("pcbnew.EditorControl.exportSpecctraDSN", "Specctra DSN..."),
+                    L("pcbnew.EditorControl.exportGenCAD", "GenCAD..."),
+                    L("pcbnew.EditorControl.exportVRML", "VRML..."),
+                    L("pcbnew.EditorControl.exportIDF", "IDFv3..."),
+                    L("pcbnew.EditorControl.exportSTEP", "STEP/GLB/BREP/XAO/PLY/STL..."),
+                    L("pcbnew.EditorControl.exportFootprintAssociations", "Footprint Association (.cmp) File..."),
+                    L("pcbnew.EditorControl.exportHyperlynx", "Hyperlynx..."),
+                    Sep,
+                    L("pcbnew.EditorControl.exportFootprints", "Footprints..."),
+                ],
+            ),
+            S(
+                "Fabrication Outputs",
+                &[
+                    A("pcbnew.EditorControl.generateGerbers"),
+                    A("pcbnew.EditorControl.generateDrillFiles"),
+                    A("pcbnew.EditorControl.generateIPC2581File"),
+                    A("pcbnew.EditorControl.generateODBPPFile"),
+                    A("pcbnew.EditorControl.generatePosFile"),
+                    A("pcbnew.EditorControl.generateReportFile"),
+                    A("pcbnew.EditorControl.generateD356File"),
+                    A("pcbnew.EditorControl.generateBOM"),
+                ],
+            ),
+            Sep,
+            A("pcbnew.EditorControl.boardSetup"),
+            Sep,
+            A("common.Control.pageSettings"),
+            A("common.Control.print"),
+            A("common.Control.plot"),
+            Sep,
+            Close,
+        ],
+    ),
+    Menu(
+        "Edit",
+        &[
+            A("common.Interactive.undo"),
+            A("common.Interactive.redo"),
+            Sep,
+            A("common.Interactive.cut"),
+            A("common.Interactive.copy"),
+            A("common.Interactive.paste"),
+            A("common.Interactive.pasteSpecial"),
+            A("common.Interactive.delete"),
+            Sep,
+            S("Select", &[A("common.Interactive.selectAll"), A("common.Interactive.unselectAll")]),
+            Sep,
+            A("common.Interactive.find"),
+            Sep,
+            A("pcbnew.GlobalEdit.editTracksAndVias"),
+            A("pcbnew.GlobalEdit.editTextAndGraphics"),
+            A("pcbnew.GlobalEdit.editTeardrops"),
+            A("pcbnew.GlobalEdit.changeFootprints"),
+            A("pcbnew.GlobalEdit.swapLayers"),
+            A("common.Control.editGridOrigin"),
+            Sep,
+            A("pcbnew.ZoneFiller.zoneFillAll"),
+            A("pcbnew.ZoneFiller.zoneUnfillAll"),
+            A("pcbnew.Generator.regenerateAllTuning"),
+            Sep,
+            A("common.Interactive.deleteTool"),
+            A("pcbnew.GlobalEdit.globalDeletions"),
+        ],
+    ),
+    Menu(
+        "View",
+        &[
+            S(
+                "Panels",
+                &[
+                    A("common.Control.showProperties"),
+                    A("common.Interactive.search"),
+                    A("pcbnew.Control.showLayersManager"),
+                    A("pcbnew.Control.showNetInspector"),
+                    L("pcbnew.PcbDesignBlockControl.showDesignBlockPanel", "Design Blocks"),
+                ],
+            ),
+            Sep,
+            A("common.Control.showFootprintBrowser"),
+            A("common.Control.show3DViewer"),
+            Sep,
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomFitObjects"),
+            A("common.Control.zoomFitSelection"),
+            A("common.Control.zoomTool"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            S(
+                "Drawing Mode",
+                &[
+                    A("pcbnew.Control.zoneDisplayEnable"),
+                    A("pcbnew.Control.zoneDisplayDisable"),
+                    Sep,
+                    A("pcbnew.Control.padDisplayMode"),
+                    A("pcbnew.Control.viaDisplayMode"),
+                    A("pcbnew.Control.trackDisplayMode"),
+                    Sep,
+                    A("pcbnew.Control.graphicOutlines"),
+                    A("pcbnew.Control.textOutlines"),
+                ],
+            ),
+            S("Contrast Mode", &[A("common.Control.highContrastMode"), A("pcbnew.Control.layerAlphaDec"), A("pcbnew.Control.layerAlphaInc")]),
+            A("pcbnew.Control.flipBoard"),
+        ],
+    ),
+    Menu(
+        "Place",
+        &[
+            A("pcbnew.EditorControl.placeFootprint"),
+            A("pcbnew.InteractiveDrawing.via"),
+            A("pcbnew.InteractiveDrawing.zone"),
+            A("pcbnew.InteractiveDrawing.ruleArea"),
+            S(
+                "Draw Microwave Shapes",
+                &[
+                    A("pcbnew.MicrowaveTool.createLine"),
+                    A("pcbnew.MicrowaveTool.createGap"),
+                    A("pcbnew.MicrowaveTool.createStub"),
+                    A("pcbnew.MicrowaveTool.createStubArc"),
+                    A("pcbnew.MicrowaveTool.createFunctionShape"),
+                ],
+            ),
+            Sep,
+            A("pcbnew.InteractiveDrawing.line"),
+            A("pcbnew.InteractiveDrawing.arc"),
+            A("pcbnew.InteractiveDrawing.rectangle"),
+            A("pcbnew.InteractiveDrawing.circle"),
+            A("pcbnew.InteractiveDrawing.graphicPolygon"),
+            A("pcbnew.InteractiveDrawing.bezier"),
+            A("pcbnew.InteractiveDrawing.placeReferenceImage"),
+            A("pcbnew.InteractiveDrawing.text"),
+            A("pcbnew.InteractiveDrawing.textbox"),
+            A("pcbnew.InteractiveDrawing.drawTable"),
+            A("pcbnew.InteractiveDrawing.placePoint"),
+            A("pcbnew.InteractiveDrawing.barcode"),
+            Sep,
+            S(
+                "Draw Dimensions",
+                &[
+                    A("pcbnew.InteractiveDrawing.orthogonalDimension"),
+                    A("pcbnew.InteractiveDrawing.alignedDimension"),
+                    A("pcbnew.InteractiveDrawing.centerDimension"),
+                    A("pcbnew.InteractiveDrawing.radialDimension"),
+                    A("pcbnew.InteractiveDrawing.leader"),
+                ],
+            ),
+            Sep,
+            A("pcbnew.InteractiveDrawing.placeCharacteristics"),
+            A("pcbnew.InteractiveDrawing.placeStackup"),
+            Sep,
+            A("pcbnew.EditorControl.drillOrigin"),
+            A("pcbnew.EditorControl.drillResetOrigin"),
+            A("common.Control.gridSetOrigin"),
+            A("common.Control.gridResetOrigin"),
+            Sep,
+            S("Auto-Place Footprints", &[A("pcbnew.Autoplacer.autoplaceOffboard"), A("pcbnew.Autoplacer.autoplaceSelected")]),
+        ],
+    ),
+    Menu(
+        "Route",
+        &[
+            A("pcbnew.InteractiveRouter.SelectLayerPair"),
+            Sep,
+            A("pcbnew.InteractiveRouter.SingleTrack"),
+            A("pcbnew.InteractiveRouter.DiffPair"),
+            Sep,
+            A("pcbnew.LengthTuner.TuneSingleTrack"),
+            A("pcbnew.LengthTuner.TuneDiffPair"),
+            A("pcbnew.LengthTuner.TuneDiffPairSkew"),
+            Sep,
+            A("pcbnew.InteractiveRouter.SettingsDialog"),
+        ],
+    ),
+    Menu(
+        "Inspect",
+        &[
+            A("pcbnew.InspectionTool.ShowBoardStatistics"),
+            A("common.Interactive.measureTool"),
+            Sep,
+            A("pcbnew.DRCTool.runDRC"),
+            A("common.Checker.prevMarker"),
+            A("common.Checker.nextMarker"),
+            A("common.Checker.excludeMarker"),
+            Sep,
+            A("pcbnew.InspectionTool.InspectClearance"),
+            A("pcbnew.InspectionTool.InspectConstraints"),
+            A("pcbnew.InspectionTool.ShowFootprintAssociations"),
+            A("pcbnew.InspectionTool.DiffFootprint"),
+        ],
+    ),
+    Menu(
+        "Tools",
+        &[
+            A("common.Control.updatePcbFromSchematic"),
+            A("pcbnew.EditorControl.showEeschema"),
+            A("common.Control.showProjectManager"),
+            A("common.Control.showCalculatorTools"),
+            Sep,
+            A("pcbnew.DRETool.drcRuleEditor"),
+            Sep,
+            A("common.Control.showFootprintEditor"),
+            A("pcbnew.GlobalEdit.updateFootprints"),
+            A("pcbnew.GlobalEdit.migrate3DModels"),
+            Sep,
+            A("pcbnew.Control.zonesManager"),
+            Sep,
+            A("pcbnew.GlobalEdit.cleanupTracksAndVias"),
+            A("pcbnew.GlobalEdit.removeUnusedPads"),
+            A("pcbnew.GlobalEdit.cleanupGraphics"),
+            A("pcbnew.Control.repairBoard"),
+            Sep,
+            A("pcbnew.EditorControl.collect3DModels"),
+            Sep,
+            A("pcbnew.ReannotateTool.ShowReannotateDialog"),
+            A("common.Control.updateSchematicFromPCB"),
+            Sep,
+            A("pcbnew.Control.showPythonConsole"),
+            S("Multi-Channel", &[A("pcbnew.Multichannel.generatePlacementRuleAreas"), A("pcbnew.Multichannel.repeatLayout")]),
+            Sep,
+            S("External Plugins", &[A("common.API.pluginsReload"), A("pcbnew.ScriptingTool.pluginsShowFolder"), Sep]),
+        ],
+    ),
+    Menu(
+        "Preferences",
+        &[
+            A("common.SuiteControl.configurePaths"),
+            A("common.SuiteControl.showFootprintLibTable"),
+            A("common.SuiteControl.showDesignBLockLibTable"),
+            A("common.SuiteControl.openPreferences"),
+            Sep,
+            Language,
+        ],
+    ),
+    HELP,
+];
+
+pub const SCHEMATIC: &[Menu] = &[
+    Menu(
+        "File",
+        &[
+            A("common.Control.save"),
+            A("eeschema.EditorControl.saveCurrSheetCopyAs"),
+            A("common.Control.revert"),
+            Sep,
+            S(
+                "Import",
+                &[
+                    L("eeschema.EditorControl.importNonKicadSchematic", "Non-KiCad Schematic..."),
+                    L("eeschema.EditorControl.importFPAssignments", "Footprint Assignments..."),
+                    L("eeschema.EditorControl.importGraphics", "Graphics..."),
+                ],
+            ),
+            S(
+                "Export",
+                &[
+                    L("eeschema.EditorControl.drawSheetOnClipboard", "Drawing to Clipboard"),
+                    L("eeschema.EditorControl.exportNetlist", "Netlist..."),
+                    L("eeschema.EditorControl.exportSymbolsToLibrary", "Symbols..."),
+                ],
+            ),
+            Sep,
+            A("eeschema.EditorControl.schematicSetup"),
+            Sep,
+            A("common.Control.pageSettings"),
+            A("common.Control.print"),
+            A("common.Control.plot"),
+            Sep,
+            Close,
+        ],
+    ),
+    Menu(
+        "Edit",
+        &[
+            A("common.Interactive.undo"),
+            A("common.Interactive.redo"),
+            Sep,
+            A("common.Interactive.cut"),
+            A("common.Interactive.copy"),
+            A("common.Interactive.copyAsText"),
+            A("common.Interactive.paste"),
+            A("common.Interactive.pasteSpecial"),
+            A("common.Interactive.delete"),
+            Sep,
+            A("common.Interactive.selectAll"),
+            A("common.Interactive.unselectAll"),
+            Sep,
+            A("common.Interactive.find"),
+            A("common.Interactive.findAndReplace"),
+            Sep,
+            A("common.Interactive.deleteTool"),
+            A("eeschema.InteractiveEdit.editTextAndGraphics"),
+            A("eeschema.InteractiveEdit.changeSymbols"),
+            A("eeschema.EditorControl.editPageNumber"),
+            S(
+                "Attributes",
+                &[
+                    A("eeschema.EditorControl.setExcludeFromSimulation"),
+                    A("eeschema.EditorControl.setExcludeFromBOM"),
+                    A("eeschema.EditorControl.setExcludeFromBoard"),
+                    A("eeschema.EditorControl.setExcludeFromPosFiles"),
+                    A("eeschema.EditorControl.setDNP"),
+                ],
+            ),
+        ],
+    ),
+    Menu(
+        "View",
+        &[
+            S(
+                "Panels",
+                &[
+                    A("common.Control.showProperties"),
+                    A("common.Interactive.search"),
+                    A("eeschema.EditorTool.showHierarchy"),
+                    A("eeschema.EditorControl.showNetNavigator"),
+                    L("eeschema.SchDesignBlockControl.showDesignBlockPanel", "Design Blocks"),
+                    L("eeschema.RemoteSymbols.showPanel", "Remote Symbols"),
+                ],
+            ),
+            Sep,
+            A("common.Control.showSymbolBrowser"),
+            Sep,
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomFitObjects"),
+            A("common.Control.zoomFitSelection"),
+            A("common.Control.zoomTool"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            A("eeschema.NavigateTool.back"),
+            A("eeschema.NavigateTool.up"),
+            A("eeschema.NavigateTool.forward"),
+            A("eeschema.NavigateTool.previous"),
+            A("eeschema.NavigateTool.next"),
+            Sep,
+            A("eeschema.EditorControl.showHiddenPins"),
+            A("eeschema.EditorControl.showHiddenFields"),
+            A("eeschema.EditorControl.showDirectiveLabels"),
+            A("eeschema.EditorControl.showERCErrors"),
+            A("eeschema.EditorControl.showERCWarnings"),
+            A("eeschema.EditorControl.showERCExclusions"),
+            A("eeschema.EditorControl.markSimExclusions"),
+            A("eeschema.EditorControl.showOperatingPointVoltages"),
+            A("eeschema.EditorControl.showOperatingPointCurrents"),
+            A("eeschema.EditorControl.togglePinAltIcons"),
+        ],
+    ),
+    Menu(
+        "Place",
+        &[
+            A("eeschema.InteractiveDrawing.placeSymbol"),
+            A("eeschema.InteractiveDrawing.placePowerSymbol"),
+            A("eeschema.InteractiveDrawingLineWireBus.drawWires"),
+            A("eeschema.InteractiveDrawingLineWireBus.drawBuses"),
+            A("eeschema.InteractiveDrawing.placeBusWireEntry"),
+            A("eeschema.InteractiveDrawing.placeNoConnect"),
+            A("eeschema.InteractiveDrawing.placeJunction"),
+            A("eeschema.InteractiveDrawing.placeLabel"),
+            A("eeschema.InteractiveDrawing.placeGlobalLabel"),
+            A("eeschema.InteractiveDrawing.placeClassLabel"),
+            A("eeschema.InteractiveDrawing.drawRuleArea"),
+            Sep,
+            A("eeschema.InteractiveDrawing.placeHierarchicalLabel"),
+            A("eeschema.InteractiveDrawing.drawSheet"),
+            A("eeschema.InteractiveDrawing.placeSheetPin"),
+            A("eeschema.InteractiveDrawing.syncAllSheetsPins"),
+            A("eeschema.InteractiveDrawing.importSheet"),
+            Sep,
+            A("eeschema.InteractiveDrawing.placeSchematicText"),
+            A("eeschema.InteractiveDrawing.drawTextBox"),
+            A("eeschema.InteractiveDrawing.drawTable"),
+            A("eeschema.InteractiveDrawing.drawRectangle"),
+            A("eeschema.InteractiveDrawing.drawCircle"),
+            A("eeschema.InteractiveDrawing.drawArc"),
+            A("eeschema.InteractiveDrawing.drawBezier"),
+            A("eeschema.InteractiveDrawingLineWireBus.drawLines"),
+            A("eeschema.InteractiveDrawing.placeImage"),
+        ],
+    ),
+    Menu(
+        "Inspect",
+        &[
+            A("eeschema.InspectionTool.showBusSyntaxHelp"),
+            Sep,
+            A("eeschema.InspectionTool.runERC"),
+            A("common.Checker.prevMarker"),
+            A("common.Checker.nextMarker"),
+            A("common.Checker.excludeMarker"),
+            Sep,
+            A("eeschema.InspectionTool.diffSymbol"),
+            Sep,
+            A("eeschema.EditorControl.showSimulator"),
+        ],
+    ),
+    Menu(
+        "Tools",
+        &[
+            A("common.Control.updatePcbFromSchematic"),
+            A("eeschema.EditorControl.showPcbNew"),
+            A("common.Control.showProjectManager"),
+            A("common.Control.showCalculatorTools"),
+            Sep,
+            A("common.Control.showSymbolEditor"),
+            A("eeschema.InteractiveEdit.updateSymbols"),
+            Sep,
+            A("eeschema.EditorControl.rescueSymbols"),
+            A("eeschema.EditorControl.remapSymbols"),
+            Sep,
+            A("eeschema.EditorControl.editSymbolFields"),
+            A("eeschema.EditorControl.editSymbolLibraryLinks"),
+            Sep,
+            A("eeschema.EditorControl.annotate"),
+            A("eeschema.EditorControl.incrementAnnotations"),
+            Sep,
+            A("eeschema.EditorControl.assignFootprints"),
+            A("eeschema.EditorControl.generateBOM"),
+            A("eeschema.EditorControl.generateBOMLegacy"),
+            Sep,
+            A("common.Control.updateSchematicFromPCB"),
+            Sep,
+            S(
+                "Variants",
+                &[A("eeschema.EditorControl.addVariant"), A("eeschema.EditorControl.removeVariant"), A("eeschema.EditorControl.editVariantDescription")],
+            ),
+            Sep,
+            A("common.API.pluginsReload"),
+        ],
+    ),
+    Menu(
+        "Preferences",
+        &[
+            A("common.SuiteControl.configurePaths"),
+            A("common.SuiteControl.showSymbolLibTable"),
+            A("common.SuiteControl.showDesignBLockLibTable"),
+            A("common.SuiteControl.openPreferences"),
+            Sep,
+            Language,
+        ],
+    ),
+    HELP,
+];
+
+/// The items that the menu bars add with `ACTION_MENU::CHECK`, without the two zone modes that only the advanced setting
+/// `m_ExtraZoneDisplayModes` shows.
+const CHECKS: &[&str] = &[
+    "common.Control.showProperties",
+    "common.Interactive.search",
+    "pcbnew.Control.showLayersManager",
+    "pcbnew.Control.showNetInspector",
+    "pcbnew.PcbDesignBlockControl.showDesignBlockPanel",
+    "pcbnew.Control.zoneDisplayEnable",
+    "pcbnew.Control.zoneDisplayDisable",
+    "pcbnew.Control.padDisplayMode",
+    "pcbnew.Control.viaDisplayMode",
+    "pcbnew.Control.trackDisplayMode",
+    "pcbnew.Control.graphicOutlines",
+    "pcbnew.Control.textOutlines",
+    "common.Control.highContrastMode",
+    "pcbnew.Control.flipBoard",
+    "eeschema.EditorControl.setExcludeFromSimulation",
+    "eeschema.EditorControl.setExcludeFromBOM",
+    "eeschema.EditorControl.setExcludeFromBoard",
+    "eeschema.EditorControl.setExcludeFromPosFiles",
+    "eeschema.EditorControl.setDNP",
+    "eeschema.EditorTool.showHierarchy",
+    "eeschema.EditorControl.showNetNavigator",
+    "eeschema.RemoteSymbols.showPanel",
+    "eeschema.EditorControl.showHiddenPins",
+    "eeschema.EditorControl.showHiddenFields",
+    "eeschema.EditorControl.showDirectiveLabels",
+    "eeschema.EditorControl.showERCErrors",
+    "eeschema.EditorControl.showERCWarnings",
+    "eeschema.EditorControl.showERCExclusions",
+    "eeschema.EditorControl.markSimExclusions",
+    "eeschema.EditorControl.showOperatingPointVoltages",
+    "eeschema.EditorControl.showOperatingPointCurrents",
+    "eeschema.EditorControl.togglePinAltIcons",
+];
+
+/// The check mark of a handled `CHECK` item, from the condition that the frame registers for it.
+fn checked(s: &State, action: Action) -> Option<bool> {
+    match action {
+        Action::ToggleInspector => Some(s.ui.inspector_open),
+        Action::ToggleLayers => Some(s.ui.layers_open),
+        Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
+        Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
+        Action::FlipBoard => Some(s.appearance.flipped),
+        _ => None,
+    }
+}
+
+pub fn bar(s: &State) -> &'static [Menu] {
+    if s.ui.view == View::Schematic { SCHEMATIC } else { BOARD }
+}
+
+fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
+    match *item {
+        A(name) => find_action(name).map(|a| (name, a.get_menu_label())),
+        L(name, label) => Some((name, label)),
+        Close => Some(("", "Close")),
+        Language => Some(("", "Set Language")),
+        S(..) | Sep => None,
+    }
+}
+
+fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
+    for item in items {
+        if let S(title, sub) = item {
+            walk(s, q, &format!("{path}{title}{STEP}"), sub, hits);
+            continue;
+        }
+        let Some((name, menu_label)) = label_of(item) else { continue };
+        let label = format!("{path}{menu_label}");
+        let Some((score, matched)) = fuzzy(q, &label) else { continue };
+        let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
+        let disabled = disabled(s, &target);
+        let meta = match (&target, disabled) {
+            (Target::Menu(_), _) => String::new(),
+            (_, Some(reason)) => reason.to_owned(),
+            (Target::Command(action), None) if CHECKS.contains(&name) => checked(s, *action).map_or_else(String::new, |on| if on { "On" } else { "Off" }.to_owned()),
+            (_, None) => String::new(),
+        };
+        hits.push(Hit { target, label, matched, meta, score, disabled });
+    }
+}
+
+/// The menu bar of the view as palette groups, one per menu in KiCad's order. A submenu item carries its submenu
+/// in its label; separators are not rows.
+pub fn groups(s: &State, q: &str) -> Vec<Group> {
+    bar(s)
+        .iter()
+        .map(|menu| {
+            let mut hits = Vec::new();
+            walk(s, q, "", menu.1, &mut hits);
+            Group { title: menu.0, hits }
+        })
+        .filter(|g| !g.hits.is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(items: &'static [Item], out: &mut Vec<&'static str>) {
+        for item in items {
+            match *item {
+                A(name) | L(name, _) => out.push(name),
+                S(_, sub) => names(sub, out),
+                Sep | Close | Language => {}
+            }
+        }
+    }
+
+    #[test]
+    fn every_check_item_is_on_a_menu_bar() {
+        let mut all = Vec::new();
+        for bar in [BOARD, SCHEMATIC] {
+            bar.iter().for_each(|menu| names(menu.1, &mut all));
+        }
+        let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn every_menu_item_is_a_kicad_action() {
+        for bar in [BOARD, SCHEMATIC] {
+            let mut all = Vec::new();
+            for menu in bar {
+                names(menu.1, &mut all);
+            }
+            let missing: Vec<_> = all.iter().filter(|n| find_action(n).is_none()).collect();
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+        let count = |bar: &'static [Menu]| {
+            let mut all = Vec::new();
+            bar.iter().for_each(|menu| names(menu.1, &mut all));
+            all.len()
+        };
+        assert_eq!((count(BOARD), count(SCHEMATIC)), (158, 126));
+    }
+}

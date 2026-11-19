@@ -1,0 +1,354 @@
+// Port of KiCad 10.0.8 pcbnew/board_stackup_manager/panel_board_stackup.cpp (buildLayerStackPanel,
+// synchronizeWithBoard, showOnlyActiveLayers, transferDataFromUIToStackup, TransferDataFromWindow),
+// pcbnew/board_stackup_manager/panel_board_finish.cpp, the finish list of
+// pcbnew/board_stackup_manager/stackup_predefined_prms.cpp, and the copper layer count part of
+// pcbnew/dialogs/panel_setup_layers.cpp (transferDataFromWindow).
+
+use serde_json::{Value, json};
+
+use crate::pcb::board::Board;
+use crate::pcb::board_stackup::{board_stackup, panel_stackup_items, stackup_allowed_brd_layers};
+use crate::pcb::layer::*;
+use crate::pcb::setup::{DielectricPrms, NOT_SPECIFIED_PRM, StackupItem, StackupItemType, is_prm_specified};
+
+use super::super::args::{ArgDef, ArgKind, Args};
+use super::super::commands::CommandDef;
+use super::super::commit::Commit;
+use super::super::CommandError;
+use super::layers::{MANDATORY, removed_layers_with_items, through_hole_pads_on_inner_layers};
+
+/// `copperFinishType`: the names that the board file and the `.gbrjob` file use. The last entry stands for any other
+/// name.
+pub const FINISHES: [&str; 14] = [
+    NOT_SPECIFIED_PRM,
+    "ENIG",
+    "ENEPIG",
+    "HAL SnPb",
+    "HAL lead-free",
+    "Hard gold",
+    "Immersion tin",
+    "Immersion nickel",
+    "Immersion silver",
+    "Immersion gold",
+    "HT_OSP",
+    "OSP",
+    "None",
+    "User defined",
+];
+
+/// `BS_EDGE_CONNECTOR_CONSTRAINTS` by the keyword the board file writes.
+pub const EDGE_CONNECTORS: [&str; 3] = ["none", "yes", "bevelled"];
+
+fn type_key(item_type: StackupItemType) -> &'static str {
+    match item_type {
+        StackupItemType::Copper => "copper",
+        StackupItemType::Dielectric => "dielectric",
+        StackupItemType::SolderPaste => "solderpaste",
+        StackupItemType::SolderMask => "soldermask",
+        StackupItemType::Silkscreen => "silkscreen",
+    }
+}
+
+/// `updateCopperLayerCount`: the enabled layers with the copper layers of a board of `copper_count` layers.
+fn with_copper(enabled: Lset, copper_count: i32) -> Lset {
+    enabled.without(Lset::all_cu()).or(Lset::all_cu_mask(copper_count))
+}
+
+/// `showOnlyActiveLayers`: a dielectric shows while its number is below the copper count, another item while its
+/// layer is enabled.
+fn item_enabled(item: &StackupItem, enabled: Lset, copper_count: i32) -> bool {
+    if item.item_type == StackupItemType::Dielectric { item.dielectric_layer_id < copper_count } else { enabled.contains(item.layer) }
+}
+
+/// `buildLayerStackPanel( true )`: KiCad's stackup of 32 copper layers, holding the board's item where the board has
+/// one.
+fn panel_items(board: &Board) -> Vec<StackupItem> {
+    let current = board_stackup(board);
+    let mut items = panel_stackup_items(board.copper_layer_count);
+    for item in &mut items {
+        let found = current.items.iter().find(|board_item| {
+            if item.layer != UNDEFINED_LAYER {
+                board_item.layer == item.layer
+            } else {
+                board_item.layer == UNDEFINED_LAYER && board_item.dielectric_layer_id == item.dielectric_layer_id
+            }
+        });
+        if let Some(board_item) = found {
+            *item = board_item.clone();
+        }
+    }
+    items
+}
+
+fn sublayer_json(prms: &DielectricPrms) -> Value {
+    json!({
+        "material": prms.material,
+        "thickness": prms.thickness,
+        "locked": prms.thickness_locked,
+        "color": prms.color,
+        "epsilon_r": prms.epsilon_r,
+        "loss_tangent": prms.loss_tangent,
+    })
+}
+
+pub fn read_stackup(board: Option<&Board>) -> Value {
+    let Some(board) = board else { return json!({ "items": [] }) };
+    let enabled = board.enabled_layers.and(stackup_allowed_brd_layers());
+    let items: Vec<Value> = panel_items(board)
+        .iter()
+        .map(|item| {
+            let dielectric = item.layer == UNDEFINED_LAYER;
+            json!({
+                "type": type_key(item.item_type),
+                "layer": (!dielectric).then(|| item.layer.name()),
+                "name": if dielectric { format!("Dielectric {}", item.dielectric_layer_id) } else { board.layer_name(item.layer) },
+                "copper_index": item.layer.is_copper().then(|| board_copper_index(item.layer)),
+                "dielectric_id": dielectric.then_some(item.dielectric_layer_id),
+                "type_name": item.type_name,
+                "enabled": item_enabled(item, enabled, board.copper_layer_count),
+                "sublayers": item.sublayers.iter().map(sublayer_json).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({
+        "copper_layers": board.copper_layer_count,
+        "impedance_controlled": board_stackup(board).has_dielectric_constrains,
+        "items": items,
+    })
+}
+
+/// The position of a copper layer in `CuStack` order: F.Cu is 0, In1.Cu to In30.Cu are 1 to 30, B.Cu is 31.
+fn board_copper_index(layer: PcbLayerId) -> usize {
+    Lset::all_cu().cu_stack().iter().position(|&l| l == layer).unwrap_or(0)
+}
+
+pub fn read_finish(board: Option<&Board>) -> Value {
+    let Some(board) = board else { return json!({}) };
+    let stackup = board_stackup(board);
+    let finish = FINISHES.iter().position(|name| *name == stackup.finish_type).unwrap_or(FINISHES.len() - 1);
+    json!({
+        "finish": FINISHES[finish],
+        "edge_connector": EDGE_CONNECTORS[stackup.edge_connector_constraints.clamp(0, 2) as usize],
+        "edge_plating": stackup.edge_plating,
+    })
+}
+
+pub const STACKUP: CommandDef = CommandDef {
+    name: "board_stackup.set",
+    title: "Set the physical stackup",
+    description: "Sets the board's physical stackup, as the Physical Stackup page of Board Setup does: the number of \
+                  copper layers (an even number from 2 to 32), impedance control, and the stackup items. An item entry \
+                  names a layer by its standard name (F.Cu, In1.Cu, F.Mask, F.SilkS, ...) or a dielectric by \
+                  dielectric_id, and gives type_name (core or prepreg, for a dielectric) and sublayers: a list of \
+                  objects with material, thickness (nanometres), locked, color, epsilon_r and loss_tangent; a \
+                  dielectric may have several sublayers. An absent field keeps its value. The board thickness becomes \
+                  the sum of the item thicknesses. A copper layer that still holds board items is not removed. The \
+                  setup query with page board_stackup returns the items of a 32-layer stackup with enabled flags.",
+    args: &[
+        ArgDef::new("copper_layers", ArgKind::Integer, "The number of copper layers: an even number from 2 to 32."),
+        ArgDef::new("impedance_controlled", ArgKind::Bool, "Impedance controlled: loss tangent and epsilon R join the constraints."),
+        ArgDef::new("items", ArgKind::Json, "The stackup items to change: objects with layer or dielectric_id, type_name, and sublayers."),
+    ],
+    kicad_actions: &[],
+    run: stackup_set,
+};
+
+fn number(value: &Value, field: &str, arg: &str) -> Result<Option<f64>, CommandError> {
+    match value.get(field) {
+        None => Ok(None),
+        Some(v) => v.as_f64().map(Some).ok_or_else(|| CommandError::argument(arg, format!("{field} is a number"))),
+    }
+}
+
+/// One entry of `items`: the fields that the page's controls of the item hold.
+fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), CommandError> {
+    if let Some(name) = entry.get("type_name").and_then(Value::as_str)
+        && name != item.type_name
+    {
+        if item.item_type != StackupItemType::Dielectric {
+            return Err(CommandError::argument(arg, "only a dielectric layer has a type to choose".to_string()));
+        }
+        if name != "core" && name != "prepreg" {
+            return Err(CommandError::argument(arg, format!("a dielectric type is core or prepreg, not {name:?}")));
+        }
+        item.type_name = name.to_string();
+    }
+    let Some(sublayers) = entry.get("sublayers") else { return Ok(()) };
+    let Value::Array(sublayers) = sublayers else {
+        return Err(CommandError::argument(arg, "sublayers is a list".to_string()));
+    };
+    if sublayers.is_empty() || (item.item_type != StackupItemType::Dielectric && sublayers.len() > 1) {
+        return Err(CommandError::argument(arg, "a dielectric has one or more sublayers, another item has one".to_string()));
+    }
+    let previous = std::mem::take(&mut item.sublayers);
+    for (index, given) in sublayers.iter().enumerate() {
+        let mut prms = previous.get(index).cloned().unwrap_or_default();
+        if item.is_material_editable()
+            && let Some(material) = given.get("material").and_then(Value::as_str)
+        {
+            prms.material = if is_prm_specified(material) { material.to_string() } else { NOT_SPECIFIED_PRM.to_string() };
+        }
+        if item.is_thickness_editable()
+            && let Some(thickness) = number(given, "thickness", arg)?
+        {
+            prms.thickness = thickness as i32;
+        }
+        if item.item_type == StackupItemType::Dielectric
+            && let Some(locked) = given.get("locked").and_then(Value::as_bool)
+        {
+            prms.thickness_locked = locked;
+        }
+        if item.is_material_editable()
+            && let Some(color) = given.get("color").and_then(Value::as_str)
+        {
+            prms.color = color.to_string();
+        }
+        if item.has_epsilon_r_value()
+            && let Some(epsilon) = number(given, "epsilon_r", arg)?
+        {
+            prms.epsilon_r = epsilon;
+        }
+        if item.has_epsilon_r_value()
+            && let Some(loss) = number(given, "loss_tangent", arg)?
+        {
+            prms.loss_tangent = loss;
+        }
+        item.sublayers.push(prms);
+    }
+    Ok(())
+}
+
+/// `transferDataFromUIToStackup`: KiCad's messages for each sublayer, joined as KiCad joins them.
+fn check_items(items: &[StackupItem]) -> Result<(), CommandError> {
+    let mut error_msg = String::new();
+    for item in items {
+        for prms in &item.sublayers {
+            if item.has_epsilon_r_value() && prms.epsilon_r < 0.0 {
+                error_msg.push_str("Incorrect value for Epsilon R (Epsilon R must be positive or null if not used)");
+            }
+            if item.has_epsilon_r_value() && prms.loss_tangent < 0.0 {
+                if !error_msg.is_empty() {
+                    error_msg.push('\n');
+                }
+                error_msg.push_str("Incorrect value for Loss tg (Loss tg must be positive or null if not used)");
+            }
+            if item.is_thickness_editable() && prms.thickness < 0 {
+                if !error_msg.is_empty() {
+                    error_msg.push('\n');
+                }
+                error_msg.push_str("A layer thickness is < 0. Fix it");
+            }
+        }
+    }
+    if error_msg.is_empty() { Ok(()) } else { Err(CommandError::Refused(error_msg)) }
+}
+
+fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
+    let count = match args.opt_int("copper_layers") {
+        Some(n) if (2..=32).contains(&n) && n % 2 == 0 => n as i32,
+        Some(_) => return Err(CommandError::argument("copper_layers", "the value is an even number from 2 to 32".to_string())),
+        None => board.copper_layer_count,
+    };
+    let mut items = panel_items(board);
+    if let Some(given) = args.opt_json("items") {
+        let Value::Array(given) = given else {
+            return Err(CommandError::argument("items", "the value is a list".to_string()));
+        };
+        for (index, entry) in given.iter().enumerate() {
+            let arg = format!("items[{index}]");
+            let target = match (entry.get("layer").and_then(Value::as_str), entry.get("dielectric_id").and_then(Value::as_i64)) {
+                (Some(name), _) => {
+                    let layer = PcbLayerId::name_to_layer(name).ok_or_else(|| CommandError::argument(&arg, format!("no layer is named {name:?}")))?;
+                    items.iter_mut().find(|item| item.layer == layer)
+                }
+                (None, Some(id)) => items.iter_mut().find(|item| item.layer == UNDEFINED_LAYER && i64::from(item.dielectric_layer_id) == id),
+                (None, None) => None,
+            };
+            let target = target.ok_or_else(|| CommandError::argument(&arg, "the entry names no stackup item".to_string()))?;
+            apply_entry(target, entry, &arg)?;
+        }
+    }
+    let enabled = with_copper(board.enabled_layers, count);
+    let shown = enabled.and(stackup_allowed_brd_layers());
+    let chosen: Vec<StackupItem> = items.into_iter().filter(|item| item_enabled(item, shown, count)).collect();
+    check_items(&chosen)?;
+    let impedance = args.opt_bool("impedance_controlled").unwrap_or_else(|| board_stackup(board).has_dielectric_constrains);
+    let removed = removed_layers_with_items(board, enabled);
+    if !removed.is_empty() {
+        return Err(CommandError::Refused(format!(
+            "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
+            removed.join(", ")
+        )));
+    }
+    let thickness: i32 = chosen.iter().filter(|item| item.is_thickness_editable()).flat_map(|item| &item.sublayers).map(|prms| prms.thickness).sum();
+    let layers_changed = enabled != board.enabled_layers;
+    let source = board_stackup(board);
+    commit.edit_board_settings(|settings| {
+        if layers_changed {
+            let mut mask = enabled;
+            for layer in MANDATORY {
+                mask.set(layer);
+            }
+            settings.enabled_layers = mask;
+            settings.copper_layer_count = count;
+        }
+        if !settings.design.has_stackup {
+            settings.design.stackup = source;
+        }
+        settings.design.stackup.items = chosen;
+        settings.design.stackup.has_dielectric_constrains = impedance;
+        settings.design.board_thickness = thickness;
+        settings.design.has_stackup = true;
+        Ok(())
+    })?;
+    if layers_changed {
+        through_hole_pads_on_inner_layers(commit)?;
+    }
+    Ok(())
+}
+
+pub const FINISH: CommandDef = CommandDef {
+    name: "board_finish.set",
+    title: "Set the board finish",
+    description: "Sets the copper finish, the edge card connector option and the plated board edge, as the Board \
+                  Finish page of Board Setup does. The finish is one of: Not specified, ENIG, ENEPIG, HAL SnPb, HAL \
+                  lead-free, Hard gold, Immersion tin, Immersion nickel, Immersion silver, Immersion gold, HT_OSP, OSP, \
+                  None, User defined. The edge connector is none, yes, or bevelled. An absent argument keeps its value. \
+                  The setup query with page board_finish returns them.",
+    args: &[
+        ArgDef::new("finish", ArgKind::Text, "The copper finish."),
+        ArgDef::new("edge_connector", ArgKind::Text, "Edge card connectors: none, yes, or bevelled."),
+        ArgDef::new("edge_plating", ArgKind::Bool, "Plated board edge."),
+    ],
+    kicad_actions: &[],
+    run: finish_set,
+};
+
+/// `PANEL_SETUP_BOARD_FINISH::TransferDataFromWindow`. A board without a stackup section gets the stackup that KiCad
+/// holds for it, so that the board file keeps the finish.
+fn finish_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
+    let mut stackup = board_stackup(board);
+    if let Some(name) = args.opt_text("finish") {
+        if !FINISHES.contains(&name) {
+            return Err(CommandError::argument("finish", format!("no copper finish is named {name:?}")));
+        }
+        stackup.finish_type = name.to_string();
+    }
+    if let Some(name) = args.opt_text("edge_connector") {
+        let index = EDGE_CONNECTORS.iter().position(|e| *e == name).ok_or_else(|| CommandError::argument("edge_connector", "the value is none, yes, or bevelled".to_string()))?;
+        stackup.edge_connector_constraints = index as i32;
+    }
+    if let Some(plated) = args.opt_bool("edge_plating") {
+        stackup.edge_plating = plated;
+    }
+    if stackup == board_stackup(board) {
+        return Ok(());
+    }
+    commit.edit_board_settings(|settings| {
+        settings.design.stackup = stackup;
+        settings.design.has_stackup = true;
+        Ok(())
+    })
+}

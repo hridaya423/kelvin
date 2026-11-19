@@ -315,6 +315,29 @@ impl ProjectFile {
         json::set(&mut self.document, path, value);
     }
 
+    /// The dotted paths, at most three keys deep, whose values differ between the two files.
+    pub fn changed_sections(&self, other: &ProjectFile) -> Vec<String> {
+        fn walk(a: &Value, b: &Value, path: &str, depth: usize, out: &mut Vec<String>) {
+            match (a, b) {
+                (Value::Object(a), Value::Object(b)) if depth < 3 => {
+                    let keys: std::collections::BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+                    for key in keys {
+                        let at = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                        match (a.get(key), b.get(key)) {
+                            (Some(x), Some(y)) => walk(x, y, &at, depth + 1, out),
+                            _ => out.push(at),
+                        }
+                    }
+                }
+                _ if a != b => out.push(path.to_string()),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.document, &other.document, "", 0, &mut out);
+        out
+    }
+
     fn get_as<T: serde::de::DeserializeOwned>(&self, path: &str) -> Option<T> {
         serde_json::from_value(self.get(path)?.clone()).ok()
     }

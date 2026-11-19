@@ -79,7 +79,7 @@ pub fn pad_solder_paste_margin(board: &Board, footprint: &Footprint, pad: &Pad, 
 }
 
 /// `FOOTPRINT::TransformPadsToPolySet` for one board layer.
-fn transform_pads_to_poly_set(
+pub(crate) fn transform_pads_to_poly_set(
     board: &Board,
     connectivity: &ConnectivityData,
     fp_index: usize,
@@ -135,7 +135,7 @@ fn transform_fp_shapes_to_poly_set(
             Drawing::Shape(shape) if shape.base.is_hatched_fill() => return Err(unported("A hatched footprint shape", board, layer)),
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(buffer, 0, error, error_loc, false),
             Drawing::TextBox(_) => return Err(unported("A footprint text box", board, layer)),
-            Drawing::Barcode(_) => return Err(unported("A footprint barcode", board, layer)),
+            Drawing::Barcode(barcode) => barcode.transform_shape_to_polygon(board, Some(footprint), buffer, layer, 0, error, error_loc),
             _ => {}
         }
     }
@@ -198,7 +198,7 @@ pub fn convert_brd_layer_to_polygonal_contours(
             Drawing::TextBox(_) => return Err(unported("A text box", board, layer)),
             Drawing::Table(_) => return Err(unported("A table", board, layer)),
             Drawing::Dimension(_) => return Err(unported("A dimension", board, layer)),
-            Drawing::Barcode(_) => return Err(unported("A barcode", board, layer)),
+            Drawing::Barcode(barcode) => barcode.transform_shape_to_polygon(board, None, outlines, layer, 0, max_error, error_loc),
             Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
     }

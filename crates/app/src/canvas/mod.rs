@@ -5,7 +5,7 @@ use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
-pub use compositor::CanvasCompositor;
+pub use compositor::{CanvasCompositor, slot_rect};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
 const ZOOM_PER_POINT: f64 = 0.004;
@@ -91,10 +91,14 @@ impl Canvas {
         }
     }
 
+    fn mirror_x(&self) -> f64 {
+        if self.scene.mirror { -1.0 } else { 1.0 }
+    }
+
     /// The world point under a point of the canvas element.
     pub fn world_at(&self, point: [f64; 2]) -> [f64; 2] {
         [
-            self.center[0] + (point[0] - self.viewport[0] / 2.0) / self.points_per_nm,
+            self.center[0] + self.mirror_x() * (point[0] - self.viewport[0] / 2.0) / self.points_per_nm,
             self.center[1] + (point[1] - self.viewport[1] / 2.0) / self.points_per_nm,
         ]
     }
@@ -111,7 +115,7 @@ impl Canvas {
     pub fn centring(&self, min: V2, max: V2, insets: Insets, zoom: f64) -> [f64; 2] {
         let [left, top, right, bottom] = insets;
         [
-            (f64::from(min.x) + f64::from(max.x)) / 2.0 - (left - right) / 2.0 / zoom,
+            (f64::from(min.x) + f64::from(max.x)) / 2.0 - self.mirror_x() * (left - right) / 2.0 / zoom,
             (f64::from(min.y) + f64::from(max.y)) / 2.0 - (top - bottom) / 2.0 / zoom,
         ]
     }
@@ -132,14 +136,14 @@ impl Canvas {
     pub fn zoom_about(&mut self, point: [f64; 2], factor: f64) {
         self.flight = None;
         let fixed = self.world_at(point);
-        let offset = [point[0] - self.viewport[0] / 2.0, point[1] - self.viewport[1] / 2.0];
+        let offset = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
         self.points_per_nm = (self.points_per_nm * factor).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
         self.center = [fixed[0] - offset[0] / self.points_per_nm, fixed[1] - offset[1] / self.points_per_nm];
     }
 
     pub fn pan_by(&mut self, dx: f64, dy: f64) {
         self.flight = None;
-        self.center = [self.center[0] - dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
+        self.center = [self.center[0] - self.mirror_x() * dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
     }
 
     pub fn drag(&mut self, drag: &Drag, clock: f64) {
@@ -153,7 +157,7 @@ impl Canvas {
             }
             Phase::Move => {
                 let Some(start) = self.grab else { return };
-                self.center = [start[0] - f64::from(drag.dx) / self.points_per_nm, start[1] - f64::from(drag.dy) / self.points_per_nm];
+                self.center = [start[0] - self.mirror_x() * f64::from(drag.dx) / self.points_per_nm, start[1] - f64::from(drag.dy) / self.points_per_nm];
                 self.trail.push((clock, self.center));
                 self.trail.retain(|(t, _)| clock - t <= VELOCITY_WINDOW_SECONDS);
             }

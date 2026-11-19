@@ -4,6 +4,9 @@
 
 use kelvin_engine::font;
 use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
+use kelvin_engine::geom::shape::ErrorLoc;
+use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
 use kelvin_engine::geom::eda_angle::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
 use kelvin_engine::geom::roundrect::RoundRect;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
@@ -224,6 +227,43 @@ pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
     }
 }
 
+/// `EDA_SHAPE::UpdateHatching`'s hatch lines for a schematic shape whose `GetEffectiveWidth` is `effective_width`:
+/// `SCH_SHAPE::GetHatchLineSpacing` is 40 hatch line widths, and a schematic shape has no knockouts.
+pub fn hatch_lines(shape: &Shape, effective_width: i32) -> Vec<(V2, V2)> {
+    let slopes: &[f64] = match shape.fill.kind {
+        FillType::CrossHatch => &[1.0, -1.0],
+        FillType::Hatch => &[-1.0],
+        FillType::ReverseHatch => &[1.0],
+        _ => return Vec::new(),
+    };
+    let mut spacing = effective_width / 2 * 40;
+    if spacing == 0 {
+        return Vec::new();
+    }
+    let mut buffer = ShapePolySet::new();
+    match shape.kind {
+        ShapeKind::Arc | ShapeKind::Bezier => return Vec::new(),
+        ShapeKind::Rectangle => {
+            let rect = ShapeRect::from_pos_size(shape.start, shape.end.x - shape.start.x, shape.end.y - shape.start.y);
+            RoundRect::new(rect, shape.corner_radius, false).transform_to_polygon(&mut buffer, SCH_MAX_ERROR);
+        }
+        ShapeKind::Circle => transform_circle_to_polygon(&mut buffer, shape.start, shape.radius(), SCH_MAX_ERROR, ErrorLoc::Inside),
+        ShapeKind::Poly => {
+            if shape.points.is_empty() {
+                return Vec::new();
+            }
+            buffer.add_outline(&ShapeLineChain::from_points(&shape.points, true));
+        }
+    }
+    buffer.clear_arcs();
+    let extents = buffer.bbox(0);
+    let major_axis = extents.width().max(extents.height()) as i32;
+    if major_axis / spacing > 100 {
+        spacing = major_axis / 100;
+    }
+    buffer.generate_hatch_lines(slopes, spacing, -1).into_iter().map(|s| (s.a, s.b)).collect()
+}
+
 /// `EDA_SHAPE::MakeEffectiveShapesForStroking`, the outline only. A rounded rectangle gives its polygon as one chain.
 pub fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
     match shape.kind {
@@ -286,6 +326,20 @@ impl Painter<'_> {
             draw_shape_geometry(&mut gal, shape);
         } else if matches!(layer, LAYER_DEVICE_BACKGROUND | LAYER_NOTES_BACKGROUND | LAYER_SHAPES_BACKGROUND) {
             let plotted_alone = self.settings.plotter_black_and_white && shape.fill.kind == FillType::Color && pen <= 0;
+            if matches!(shape.fill.kind, FillType::Hatch | FillType::ReverseHatch | FillType::CrossHatch) {
+                gal.is_fill = false;
+                gal.is_stroke = true;
+                gal.stroke_color = color.clone();
+                let effective_width = match shape.stroke.width {
+                    w if w > 0 => w,
+                    w if w < 0 => 0,
+                    _ => self.schematic.default_line_width,
+                };
+                gal.line_width = f64::from(effective_width / 2);
+                for (a, b) in hatch_lines(shape, effective_width) {
+                    gal.draw_line(V2D::from(a), V2D::from(b));
+                }
+            }
             if matches!(shape.fill.kind, FillType::Color | FillType::Background) && (!self.settings.print_black_and_white || plotted_alone) {
                 gal.is_fill = true;
                 gal.is_stroke = false;

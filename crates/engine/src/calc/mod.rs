@@ -14,6 +14,7 @@ pub mod galvanic_corrosion;
 pub mod microstrip;
 pub mod rect_waveguide;
 pub mod regulator;
+pub mod regulator_data;
 pub mod resistor_combination;
 pub mod standard_lists;
 pub mod stripline;

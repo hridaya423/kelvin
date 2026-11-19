@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (CONTEXT, UOP, UCODE, VAR_REF).
 
 use std::any::Any;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::units::EdaUnits;
 use super::value::{Value, VarType};
@@ -28,7 +28,7 @@ pub const TR_UOP_PUSH_VALUE: i32 = 2;
 pub const TR_OP_JZ: i32 = 0x401;
 pub const TR_OP_JNZ: i32 = 0x402;
 
-pub type ErrorCallback = Box<dyn FnMut(&str, i32)>;
+pub type ErrorCallback = Box<dyn FnMut(&str, i32) + Send>;
 
 /// The per-evaluation state of a `CONTEXT` subclass, as a type that may borrow what it evaluates against.
 /// Compiled code names the family, so it holds no borrow itself.
@@ -46,7 +46,7 @@ pub trait VarRef<F: EnvFamily> {
     fn as_any(&self) -> &dyn Any;
 }
 
-pub type FuncCall<F> = Rc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>)>;
+pub type FuncCall<F> = Arc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>) + Send + Sync>;
 
 /// The extension points of `UCODE`: `CreateVarRef` and `CreateFuncCall`.
 pub trait Resolver<F: EnvFamily> {
@@ -72,7 +72,7 @@ impl<F: EnvFamily> Resolver<F> for NullResolver {
 }
 
 pub struct Context<'a, F: EnvFamily> {
-    stack: Vec<Rc<Value>>,
+    stack: Vec<Arc<Value>>,
     error_callback: Option<ErrorCallback>,
     thrown: bool,
     pub env: F::Env<'a>,
@@ -88,26 +88,26 @@ impl<'a, F: EnvFamily> Context<'a, F> {
         self.error_callback = None;
     }
 
-    pub fn push(&mut self, value: Rc<Value>) {
+    pub fn push(&mut self, value: Arc<Value>) {
         self.stack.push(value);
     }
 
-    pub fn pop(&mut self) -> Rc<Value> {
+    pub fn pop(&mut self) -> Arc<Value> {
         match self.stack.pop() {
             Some(value) => value,
             None => {
                 self.report_error("Malformed expression");
-                Rc::new(Value::undefined())
+                Arc::new(Value::undefined())
             }
         }
     }
 
-    pub fn top(&mut self) -> Rc<Value> {
+    pub fn top(&mut self) -> Arc<Value> {
         match self.stack.last() {
             Some(value) => value.clone(),
             None => {
                 self.report_error("Malformed expression");
-                Rc::new(Value::undefined())
+                Arc::new(Value::undefined())
             }
         }
     }
@@ -141,7 +141,7 @@ pub struct Uop<F: EnvFamily> {
     jump_target: i32,
     func: Option<FuncCall<F>>,
     vref: Option<Box<dyn VarRef<F>>>,
-    value: Option<Rc<Value>>,
+    value: Option<Arc<Value>>,
 }
 
 fn format_op_name(op: i32) -> &'static str {
@@ -173,11 +173,11 @@ fn result_units(a: &Value, b: &Value) -> EdaUnits {
     b.units()
 }
 
-fn number_result(value: f64, units: EdaUnits) -> Rc<Value> {
+fn number_result(value: f64, units: EdaUnits) -> Arc<Value> {
     let mut result = Value::undefined();
     result.set_f64(value);
     result.set_units(units);
-    Rc::new(result)
+    Arc::new(result)
 }
 
 impl<F: EnvFamily> Uop<F> {
@@ -186,7 +186,7 @@ impl<F: EnvFamily> Uop<F> {
     }
 
     pub fn with_value(op: i32, value: Value) -> Uop<F> {
-        Uop { value: Some(Rc::new(value)), ..Uop::bare(op) }
+        Uop { value: Some(Arc::new(value)), ..Uop::bare(op) }
     }
 
     pub fn with_ref(op: i32, vref: Option<Box<dyn VarRef<F>>>) -> Uop<F> {
@@ -227,7 +227,7 @@ impl<F: EnvFamily> Uop<F> {
             TR_OP_JZ => {
                 if ctx.top().as_double() == 0.0 {
                     ctx.pop();
-                    ctx.push(Rc::new(Value::from_f64(0.0)));
+                    ctx.push(Arc::new(Value::from_f64(0.0)));
                     return self.jump_target;
                 }
                 return -1;
@@ -235,15 +235,15 @@ impl<F: EnvFamily> Uop<F> {
             TR_OP_JNZ => {
                 if ctx.top().as_double() != 0.0 {
                     ctx.pop();
-                    ctx.push(Rc::new(Value::from_f64(1.0)));
+                    ctx.push(Arc::new(Value::from_f64(1.0)));
                     return self.jump_target;
                 }
                 return -1;
             }
             TR_UOP_PUSH_VAR => {
                 let value = match &self.vref {
-                    Some(vref) => Rc::new(vref.get_value(ctx)),
-                    None => Rc::new(Value::undefined()),
+                    Some(vref) => Arc::new(vref.get_value(ctx)),
+                    None => Arc::new(Value::undefined()),
                 };
                 ctx.push(value);
                 return -1;
@@ -371,13 +371,13 @@ impl<F: EnvFamily> Ucode<F> {
         self.ops.iter().map(|op| format!("{}\n", op.format())).collect()
     }
 
-    pub fn run(&self, ctx: &mut Context<'_, F>) -> Rc<Value> {
+    pub fn run(&self, ctx: &mut Context<'_, F>) -> Arc<Value> {
         ctx.thrown = false;
         let mut ip = 0usize;
         while ip < self.ops.len() {
             let next = self.ops[ip].exec(ctx);
             if ctx.thrown {
-                return Rc::new(Value::from_f64(0.0));
+                return Arc::new(Value::from_f64(0.0));
             }
             if self.has_jumps {
                 assert!(next < 0 || next as usize > ip, "short-circuit jump must go forward");
@@ -390,7 +390,7 @@ impl<F: EnvFamily> Ucode<F> {
         if ctx.sp() == 1 {
             ctx.pop()
         } else {
-            Rc::new(Value::from_f64(0.0))
+            Arc::new(Value::from_f64(0.0))
         }
     }
 }

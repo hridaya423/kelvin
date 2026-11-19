@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::drc_rule::{DrcConstraintType, ExprHost, Reporter, Severity};
 use super::drc_rules_parser::DrcRulesParser;
@@ -70,11 +70,11 @@ impl Resolver<()> for Permissive {
 
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<()>> {
         let (_, arity) = *FUNCTIONS.iter().find(|(n, _)| *n == name.to_lowercase())?;
-        Some(Rc::new(move |ctx: &mut Context<'_, ()>, _| {
+        Some(Arc::new(move |ctx: &mut Context<'_, ()>, _| {
             for _ in 0..arity {
                 ctx.pop();
             }
-            ctx.push(Rc::new(Value::from_f64(0.0)));
+            ctx.push(Arc::new(Value::from_f64(0.0)));
         }))
     }
 }

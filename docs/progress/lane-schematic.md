@@ -15,7 +15,8 @@ Round 2. Scope sch-edit: slice 5 (align to grid, tables, rule areas, images, she
 tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`). Scope
 symbol-editor: stacked pins, Save Symbol As, the pin table's export and import reported at `394711e3` (gate numbers in
 `docs/progress/symbol-editor.md`).
-Scope in work: round 2, sim (the `legacy_pot` placement of `Sim.Params`).
+Scope sim: the `legacy_pot` placement of `Sim.Params` fixed at `be305c81` (numbers in `docs/progress/sim.md`).
+Scope in work: round 2, sch-edit slice 6.
 
 
 ## Step 0: what each WIP commit held
@@ -35,12 +36,9 @@ Scope in work: round 2, sim (the `legacy_pot` placement of `Sim.Params`).
 
 ## Next three steps
 
-1. Round 2, sim (in work): `migrate_sim_model` places `Sim.Params` after the name field as
-   `SIM_MODEL::MigrateSimModel` does (sim_model.cpp lines 1831 to 1849: plus the width of `nameField.GetBoundingBox()`,
-   then plus or, for a right-justified name, minus the width and 1.25 times the height); then
-   `xtask plot-compare svg default qa/data/eeschema/spice_netlists/legacy_pot` and the other formats.
-2. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
-   sheets, tables and groups.
+1. Round 2, sch-edit slice 6 (in work): Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text,
+   repeat of sheets, tables and groups.
+2. Round 2, sim: `${OP:pin}` (the pins of a simulation model).
 3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
    library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
 

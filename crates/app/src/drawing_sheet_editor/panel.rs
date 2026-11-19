@@ -576,30 +576,33 @@ fn mode_row(s: &State) -> El {
         )
 }
 
-/// `PANEL_PL_EDITOR_COLOR_SETTINGS`: the colour theme of the page.
+/// `PANEL_PL_EDITOR_COLOR_SETTINGS`: the list of colour themes of the page.
 fn theme_row(s: &State) -> El {
     let c = &s.theme.c;
-    let segments = LayerPalette::ALL.map(|palette| {
+    let themes = LayerPalette::ALL.map(|palette| {
         let on = s.ui.layer_colors == palette;
         row().key(format!("ds-theme-{}", palette.name()))
-            .h(FIELD_H - 4.0)
+            .h(FIELD_H)
             .px(8.0)
             .items_center()
             .radius(radius::INSET)
-            .fill(if on { c.active } else { Color::TRANSPARENT })
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
             .hover(c.hover)
             .cursor(Cursor::Pointer)
             .motion(motion::FAST)
+            .role("radio")
+            .checked(on)
+            .label(palette.name())
             .on_press(move |s: &mut State| super::set_palette(s, palette))
-            .child(text(palette.name()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+            .child(text(palette.name()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
     });
     row().key("ds-theme-row")
-        .min_h(space::ROW_H)
         .px(space::ROW_PAD)
+        .py((space::ROW_H - FIELD_H) / 2.0)
         .gap(8.0)
-        .items_center()
-        .child(text("Colours").font(ty::LABEL).color(c.ink_muted).w(LABEL_W))
-        .child(row().h(FIELD_H).px(2.0).gap(2.0).items_center().radius(radius::INSET).fill(c.well).border(0.5, c.edge).children(segments))
+        .items_start()
+        .child(row().w(LABEL_W).h(FIELD_H).items_center().child(text("Colours").font(ty::LABEL).color(c.ink_muted)))
+        .child(col().grow(1.0).gap(2.0).role("radiogroup").label("Colours").children(themes))
 }
 
 fn append_rows(s: &State) -> Vec<El> {

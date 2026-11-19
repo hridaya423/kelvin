@@ -4,12 +4,14 @@
 use rune::{El, Icon, col, edit_access, row, text, text_input};
 
 use super::tools::{self, Kind};
-use super::{Action, State};
+use super::{Action, SHEET, State};
 use crate::shell::chrome::{icon_button, pill, surface};
 use crate::shell::icons;
 use crate::theme::{motion, radius, space, text as ty};
 
 const BUTTON: f32 = 28.0;
+const FIELD_W: f32 = 352.0;
+const FIELD_MIN_W: f32 = 200.0;
 
 fn glyph(kind: Kind) -> &'static Icon {
     match kind {
@@ -46,15 +48,24 @@ pub fn view(s: &State) -> El {
     strip
 }
 
+/// The width of the file field: it stays between the panels at the sides of the canvas.
+fn field_width(s: &State) -> f32 {
+    let [left, _, right, _] = super::insets(s);
+    let free = s.canvases[SHEET].viewport()[0] - 2.0 * (left.max(right) + f64::from(space::EDGE));
+    (free as f32).clamp(FIELD_MIN_W, FIELD_W)
+}
+
 /// The PNG file that Place Bitmaps places: KiCad asks for it in a file dialog on the first click.
 fn image_field(s: &State) -> El {
     let c = &s.theme.c;
     let ed = s.ds.as_ref().expect("the editor is open");
+    let inner = field_width(s) - 2.0 * space::ROW_PAD;
     let input = text_input(&ed.tools.image_path, ty::FIGURE)
         .key("ds-image-path")
         .label("PNG file to place")
         .single_line()
-        .w(320.0)
+        .grow(1.0)
+        .min_w(0.0)
         .color(c.ink)
         .placeholder("Path of a PNG file", c.ink_muted)
         .caret(c.accent, c.accent_wash)
@@ -63,7 +74,7 @@ fn image_field(s: &State) -> El {
             tx.instant();
             tools::load_image(s);
         });
-    let error = ed.tools.image_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).max_w(320.0).wrap());
+    let error = ed.tools.image_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).max_w(inner).wrap());
     surface(c)
         .key("ds-image")
         .radius(radius::PANEL)
@@ -71,6 +82,6 @@ fn image_field(s: &State) -> El {
         .px(space::ROW_PAD)
         .py(space::ROW_PAD)
         .gap(6.0)
-        .child(row().h(space::ROW_H).px(8.0).items_center().radius(radius::INSET).fill(c.well).border(0.5, c.edge).child(input))
+        .child(row().w(inner).h(space::ROW_H).px(8.0).items_center().radius(radius::INSET).fill(c.well).border(0.5, c.edge).child(input))
         .children(error)
 }

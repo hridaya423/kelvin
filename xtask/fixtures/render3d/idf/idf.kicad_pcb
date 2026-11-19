@@ -1,0 +1,204 @@
+(kicad_pcb
+	(version 20250901)
+	(generator "pcbnew")
+	(generator_version "9.99")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+		(tenting
+			(front yes)
+			(back yes)
+		)
+		(covering
+			(front no)
+			(back no)
+		)
+		(plugging
+			(front no)
+			(back no)
+		)
+		(capping no)
+		(filling no)
+		(pcbplotparams
+			(layerselection 0x00000000_00000000_55555555_5755f5ff)
+			(plot_on_all_layers_selection 0x00000000_00000000_00000000_00000000)
+			(disableapertmacros no)
+			(usegerberextensions no)
+			(usegerberattributes yes)
+			(usegerberadvancedattributes yes)
+			(creategerberjobfile yes)
+			(dashed_line_dash_ratio 12)
+			(dashed_line_gap_ratio 3)
+			(svgprecision 4)
+			(plotframeref no)
+			(mode 1)
+			(useauxorigin no)
+			(pdf_front_fp_property_popups yes)
+			(pdf_back_fp_property_popups yes)
+			(pdf_metadata yes)
+			(pdf_single_document no)
+			(dxfpolygonmode yes)
+			(dxfimperialunits yes)
+			(dxfusepcbnewfont yes)
+			(psnegative no)
+			(psa4output no)
+			(plot_black_and_white yes)
+			(sketchpadsonfab no)
+			(plotpadnumbers no)
+			(hidednponfab no)
+			(sketchdnponfab yes)
+			(crossoutdnponfab yes)
+			(subtractmaskfromsilk no)
+			(outputformat 1)
+			(mirror no)
+			(drillshape 1)
+			(scaleselection 1)
+			(outputdirectory "")
+		)
+	)
+	(net 0 "")
+	(footprint "fixture:cs13_a"
+		(layer "F.Cu")
+		(uuid "3d85bdb4-2293-5b04-8462-f69e4fcfc452")
+		(at 10 12)
+		(attr through_hole)
+		(model "${KIPRJMOD}/cs13_a.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:conn_din24"
+		(layer "F.Cu")
+		(uuid "9b6493a4-07f2-53b8-9f65-9192b19595a2")
+		(at 60 20)
+		(attr through_hole)
+		(model "${KIPRJMOD}/conn_din24.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:plcc_20"
+		(layer "F.Cu")
+		(uuid "06d68a0d-f7a8-502c-8720-51e89346dfa2")
+		(at 85 15)
+		(attr through_hole)
+		(model "${KIPRJMOD}/plcc_20.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:cylv_mm"
+		(layer "F.Cu")
+		(uuid "ece0c115-e9a8-52b9-8b1d-f760f7db07c7")
+		(at 15 45)
+		(attr through_hole)
+		(model "${KIPRJMOD}/cylv_mm.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:cylv_mm_l"
+		(layer "F.Cu")
+		(uuid "49ef2e27-7a5b-5d95-9ad0-838e4fbaee98")
+		(at 40 45)
+		(attr through_hole)
+		(model "${KIPRJMOD}/cylv_mm_l.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:cylv_mm_r"
+		(layer "F.Cu")
+		(uuid "32a12ffc-cbfd-54c4-9d13-ba5857e10ab3")
+		(at 52 45)
+		(attr through_hole)
+		(model "${KIPRJMOD}/cylv_mm_r.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:cs13_a"
+		(layer "F.Cu")
+		(uuid "d7ffe0c7-0bea-5c1b-a6cf-27d3618e8978")
+		(at 70 55 30)
+		(attr through_hole)
+		(model "${KIPRJMOD}/cs13_a.idf"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(gr_rect
+		(start 0 0)
+		(end 100 70)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "b0fdd9b4-b550-53e7-9c6e-29eac3c6b1df")
+	)
+	(embedded_fonts no)
+)

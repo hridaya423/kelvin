@@ -2,6 +2,8 @@
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
 pub mod cache;
+mod idf;
+pub mod idf_outlines;
 pub mod placement;
 pub mod resolver;
 pub mod s3d_model;
@@ -24,10 +26,29 @@ use crate::pcb::export::vrml::export_board_scene;
 use crate::pcb::export::{ExportError, Reporter};
 use crate::project::project_file::ProjectFile;
 
-/// `S3D_PLUGIN_MANAGER::Load3DModel` with the plugins that are ported: the VRML plugin for `.wrl` and `.wrz` files.
-pub fn load_3d_model(path: &Path) -> Option<sg::Scene> {
-    let ext = path.extension()?.to_string_lossy().to_lowercase();
-    if ext == "wrl" || ext == "wrz" { vrml::load_vrml(path) } else { None }
+/// `S3D_PLUGIN_MANAGER` with the plugins that are ported: VRML for `.wrl` and `.wrz` files, IDF for `.idf` component
+/// outlines. The IDF plugin's palette counter is a static of the plugin in KiCad; here it lives as long as the manager.
+pub struct PluginManager {
+    idf_color: i32,
+}
+
+impl Default for PluginManager {
+    fn default() -> Self {
+        PluginManager { idf_color: 1 }
+    }
+}
+
+impl PluginManager {
+    /// `Load3DModel`: the plugin of the file's extension, matched without case as on Windows. The IDF plugin's `Load`
+    /// takes only `idf` and `IDF`.
+    pub fn load_3d_model(&mut self, path: &Path) -> Option<sg::Scene> {
+        let ext = path.extension()?.to_string_lossy().into_owned();
+        match ext.to_lowercase().as_str() {
+            "wrl" | "wrz" => vrml::load_vrml(path),
+            "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
+            _ => None,
+        }
+    }
 }
 
 /// The centre of `BOARD::ComputeBoundingBox( true, true )` in mm: the origin of a VRML export without a user origin.

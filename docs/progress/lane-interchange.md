@@ -29,13 +29,13 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: ipc-api (the round-trip failures of `api-compare`: each kept KiCad behaviour and model gap into the comparison, then fix what is left).
+Round 2, scope: vcs (the UI under `crates/app/src/vcs/`, rule 13: build first).
 
 ## Next three steps
 
-1. ipc-api round 2: run `api-compare` on a few boards of each failing kind (zone, footprint, text, text box, shape, table) to list the causes; put each kept KiCad behaviour (`UnpackPolyLine` merges a repeated last point, the zone lock that `ZONE::Deserialize` does not read, the unconnected zone net) and each model gap into the comparison; fix the port where it differs from KiCad. Gate: the whole corpus, against 2,049 failures on `92647ddc`.
-2. vcs: the UI under `crates/app/src/vcs/` (rule 13: build first), with `--snap` snapshots.
-3. Round 3, from import-eagle: the next slice of each scope; import-cadstar-pads part C3 (`Load`, the schematic) and then PADS.
+1. vcs: the engine half is written (`VcsProject` and `vcs_call` in `core/vcs.rs`, so that the app runs Git off the interface thread; test `a_call_without_the_engine_answers_every_query_as_the_engine_does`). Next: `crates/app/src/vcs/` with a worker thread, the version control panel from the identity pill (branch, ahead and behind, pull, push, changes with check boxes, message, commit, amend, switch and new branch, remote, local history with restore), the no-repository state, and `tree_entry` for the project tree of lane `shell`; then `--snap` scenes on a fixture repository under `D:/kelvin/snaps/vcs/`.
+2. vcs: judge every snapshot by eye against `docs/design-bar.md`, run the tests, report.
+3. Round 3, from import-eagle: the next slice of each scope; import-cadstar-pads part C3 (`Load`, the schematic) and then PADS; ipc-api waits for the typed item replace of lane `board`.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -50,6 +50,13 @@ Round 2, scope: ipc-api (the round-trip failures of `api-compare`: each kept KiC
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+Report of 2026-11-19 (ipc-api round 2; `dev-next` `b95d2c48` merged, clean, head `4c7d9936`):
+
+- ipc-api round 2 (the round-trip and commit-script failures of `api-compare`), code `d62602ff`, records `bd701f14`. Whole corpus on `d62602ff`: 295 boards; every round-trip message and object equal (zone 2,368 of 2,368, footprint 3,935, text 1,108, textbox 14, shape 7,325, table 3, and the rest), against 1,506, 3,527, 1,030, 0, 7,323 and 0 equal objects on `92647ddc`; responses 41,608, equal 41,543; failures 65, against 2,049. The gate now compares with the board as KiCad's unpack gives it back (`xtask/src/api/expected.rs`: chain rebuild, zone unpack rules, padstack and footprint fields that KiCad does not pack), leaves items with shared uuids out of the commit script, and checks every item after the update. Port fixes: a zone's net and a footprint zone's rule-area start as in `ZONE::ZONE`, render caches on the commit path, the teardrop zone uuid, a fill only for a layer with polygons.
+- All 65 remaining failures are losses of the engine's text step: `item.replace` and `item.add` write the item and parse it again, while KiCad keeps the deserialized item. They lose a footprint's embedded file data (2 boards), pad custom-shape uuids (21 boards), the order of footprint drawings on 7 hand-edited boards, a footprint zone's layers outside the enabled ones (1 board) and the hatch smoothing ratio (1 board). Need for lane `board` (rule 11): an engine add and replace from the typed item; details in `docs/progress/ipc-api.md`, "Remaining".
+- Parity (`12-programs.md`): BeginCommit done; EndCommit, CreateItems, UpdateItems and DeleteItems stay in progress with the gate numbers and the need in the note.
+- Tests on `4c7d9936` (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask -p kelvin-api`): 1,404 passed, 0 failed, 2 ignored, in 21 binaries (`kelvin-api` is in the run now).
 
 Report of 2026-11-19, 02:43 (one slice; `dev-next` is still `8ec3e9ef`, already merged):
 

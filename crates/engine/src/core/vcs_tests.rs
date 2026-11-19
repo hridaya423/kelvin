@@ -83,3 +83,18 @@ fn the_local_history_commands_snapshot_and_restore_the_project() {
     assert_eq!(run(&engine, "vcs.history_tag_save", json!({}))["tagged"], true);
     assert!(matches!(vcs_command(Some(&engine), "vcs.history_restore", &json!({ "hash": "nope" })), Err(CommandError::Refused(_))));
 }
+
+#[test]
+fn a_call_without_the_engine_answers_every_query_as_the_engine_does() {
+    let engine = project("call");
+    run(&engine, "vcs.init", json!({}));
+    run(&engine, "vcs.commit", json!({ "paths": [".gitignore", "t.kicad_pro", "t.kicad_sch"], "message": "First", "author_name": "Ada", "author_email": "ada@example.com" }));
+    let project = VcsProject::of(&engine);
+    for def in VCS_QUERIES {
+        let args = if def.name == "vcs.pcb_merge" { json!({ "path": "t.kicad_pcb" }) } else { json!({}) };
+        let by_engine = engine.query(def.name, &args).map_err(|error| error.to_string());
+        let by_call = vcs_call(Some(&project), def.name, &args).map_err(|error| error.to_string());
+        assert_eq!(by_call, by_engine, "{}", def.name);
+    }
+    assert!(matches!(vcs_call(None, "vcs.status", &json!({})), Err(CommandError::Refused(_))));
+}

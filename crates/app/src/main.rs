@@ -4,6 +4,7 @@ mod setup;
 mod project_manager;
 mod shell;
 mod theme;
+mod vcs;
 
 use std::time::Instant;
 

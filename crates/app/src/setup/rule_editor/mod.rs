@@ -49,7 +49,7 @@ pub struct RuleEditor {
     pub kit: Kit,
 }
 
-fn kit(c: &Colors) -> Kit {
+pub fn kit(c: &Colors) -> Kit {
     let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
     kit.c.submit_fg = c.accent_ink;
     kit.c.submit_icon = c.accent_ink;

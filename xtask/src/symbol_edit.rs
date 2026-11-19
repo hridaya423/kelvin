@@ -126,6 +126,15 @@ fn drawing_edits(engine: &mut Engine) -> Result<(), String> {
     apply(engine, "lib_pin.explode_stacked", json!({ "symbol": "7805", "id": pins.last() }))
 }
 
+fn save_symbol_as(engine: &mut Engine) -> Result<(), String> {
+    apply(engine, "symbol_library.create", json!({ "path": "Other.kicad_sym" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "CAPAPOL", "new_library": "Other" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "CAPAPOL", "new_library": "Other", "conflicts": "rename" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "+3,3V", "new_library": "Other", "flatten": true }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "MC33064P", "new_library": "Other", "new_name": "MC33064" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "MAX202", "new_name": "MAX202 B" }))
+}
+
 const CASES: &[Case] = &[
     Case { name: "new_symbol", source: None, run: new_symbol_with_every_item, written: &[] },
     Case { name: "properties", source: Some(PIC), run: symbol_properties, written: &[] },
@@ -134,6 +143,7 @@ const CASES: &[Case] = &[
     Case { name: "library", source: Some(COLDFIRE), run: library_operations, written: &["exported.kicad_sym", "saved_as.kicad_sym"] },
     Case { name: "import", source: Some(PIC), run: import, written: &[] },
     Case { name: "drawing", source: Some(PIC), run: drawing_edits, written: &[] },
+    Case { name: "save_as", source: Some(COLDFIRE), run: save_symbol_as, written: &["Other.kicad_sym"] },
 ];
 
 fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {

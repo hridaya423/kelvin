@@ -105,13 +105,16 @@ pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
-    let in_view = |scope: Scope| match scope {
-        Scope::Everywhere => true,
-        Scope::Board => !schematic,
-        Scope::Schematic => schematic,
-    };
+    let here = if s.ds.is_some() { Scope::DrawingSheet } else { s.ui.view.scope() };
+    let in_view = |scope: Scope| scope == Scope::Everywhere || scope == here;
     let mut groups = Vec::new();
-    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+    let meta = |b: &Binding| {
+        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        match s.checked(b.action) {
+            Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
+            None => meta,
+        }
+    };
     if q.is_empty() && prefix.is_none() {
         let hits = SUGGESTED
             .iter()
@@ -308,7 +311,7 @@ pub fn view(s: &State, window_h: f32) -> El {
         });
     let empty = (total == 0).then(|| {
         let hint = match scope_of(&s.ui.query.text) {
-            (Some('>'), q) => format!("No command of the {} view matches \u{201c}{q}\u{201d}.", if s.ui.view == View::Schematic { "schematic" } else { "board" }),
+            (Some('>'), q) => format!("No command of the {} view matches \u{201c}{q}\u{201d}.", s.ui.view.name()),
             (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
             _ => "No matches.".to_owned(),
         };

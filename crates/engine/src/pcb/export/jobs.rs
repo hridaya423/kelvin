@@ -62,7 +62,7 @@ pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Repo
 }
 
 /// `getBoard`.
-pub(crate) fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
     let loaded = fs::read(file)
@@ -97,12 +97,12 @@ pub(crate) fn absolute(path: &Path) -> PathBuf {
 }
 
 /// `JOB::GetFullOutputPath`.
-pub(crate) fn full_output_path(base: &JobBase) -> PathBuf {
+pub fn full_output_path(base: &JobBase) -> PathBuf {
     PathBuf::from(base.full_output_path())
 }
 
 /// `PATHS::EnsurePathExists`: for a file path, its directory.
-pub(crate) fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
+pub fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
     let dir = if path_to_file { path.parent().unwrap_or(Path::new("")) } else { path };
     dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_ok()
 }

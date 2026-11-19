@@ -671,7 +671,8 @@ impl VrmlLayer {
                 wall(out, &separator, pair[1], pair[0]);
                 mark = ',';
             }
-            let separator = if wraps(&mut i, 3, 2) { ",\n" } else { ", " };
+            let separator = if i & 3 == 2 { ",\n" } else { ", " };
+            i += 1;
             wall(out, separator, points[0], *points.last().expect("three points"));
         }
     }

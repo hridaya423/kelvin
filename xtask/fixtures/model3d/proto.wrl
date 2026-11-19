@@ -1,0 +1,7 @@
+#VRML V2.0 utf8
+# KiCad's reader discards only the interface list of a PROTO; the body stops the reader, so the file gives no model.
+PROTO Unused [ field SFFloat size 1 ] { Group { } }
+Shape {
+  appearance Appearance { material Material { diffuseColor 0.3 0.3 0.3 } }
+  geometry Box { }
+}

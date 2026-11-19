@@ -44,6 +44,10 @@ impl PageSizeType {
         NAMES.iter().find(|(kind, _)| *kind == self).expect("every type has a name").1
     }
 
+    pub fn names() -> Vec<&'static str> {
+        NAMES.iter().map(|(_, name)| *name).collect()
+    }
+
     pub fn from_name(name: &str) -> Option<PageSizeType> {
         NAMES.iter().find(|(_, candidate)| candidate.eq_ignore_ascii_case(name)).map(|(kind, _)| *kind)
     }

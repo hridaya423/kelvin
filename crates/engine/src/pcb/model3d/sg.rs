@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_cache/sg/scenegraph.cpp, sg_shape.cpp, sg_appearance.cpp, sg_faceset.cpp,
 // sg_coords.cpp, sg_normals.cpp, sg_index.cpp, sg_node.cpp (node names), sg_base.cpp (SGVECTOR), sg_helpers.cpp
-// (FormatFloat, FormatPoint, FormatOrientation, degenerate) and ifsg_api.cpp (WriteVRML, CalcTriNorm).
+// (FormatFloat, FormatPoint, FormatOrientation, degenerate), sg_colors.cpp and ifsg_api.cpp (WriteVRML, CalcTriNorm).
 
 use std::fmt::Write;
 
@@ -28,6 +28,26 @@ impl Link {
             Link::Ref(_) => None,
         }
     }
+
+    fn shifted(self, base: usize) -> Link {
+        match self {
+            Link::Child(i) => Link::Child(i + base),
+            Link::Ref(i) => Link::Ref(i + base),
+        }
+    }
+}
+
+fn children(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
+    links.iter().filter_map(|l| l.child())
+}
+
+/// The order in which `SCENEGRAPH::WriteVRML` writes a node list: the owned nodes, then the referenced ones.
+fn owned_then_referenced(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
+    let referenced = links.iter().filter_map(|l| match l {
+        Link::Ref(i) => Some(*i),
+        Link::Child(_) => None,
+    });
+    children(links).chain(referenced)
 }
 
 /// `SCENEGRAPH`: a VRML `Transform` node. Coordinates are in mm.
@@ -40,8 +60,8 @@ pub struct Transform {
     pub scale_axis: [f64; 3],
     pub scale_angle: f64,
     pub translation: [f64; 3],
-    pub transforms: Vec<usize>,
-    pub shapes: Vec<usize>,
+    pub transforms: Vec<Link>,
+    pub shapes: Vec<Link>,
 }
 
 impl Default for Transform {
@@ -91,12 +111,13 @@ impl Default for Appearance {
     }
 }
 
-/// `SGFACESET`: an indexed triangle set with per-vertex normals.
+/// `SGFACESET`: an indexed triangle set with per-vertex normals and, from a model file, per-vertex colours.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FaceSet {
     pub coords: Option<Link>,
     pub coord_index: Option<usize>,
     pub normals: Option<Link>,
+    pub colors: Option<Link>,
 }
 
 /// The scene graph: every node lives in the list of its type, and `transforms[0]` is the top node.
@@ -109,6 +130,7 @@ pub struct Scene {
     pub coords: Vec<Vec<[f64; 3]>>,
     pub coord_indices: Vec<Vec<i32>>,
     pub normals: Vec<Vec<[f64; 3]>>,
+    pub colors: Vec<Vec<[f32; 3]>>,
 }
 
 /// `SGVECTOR`: normalised on construction, (0, 0, 1) when too short.
@@ -168,65 +190,73 @@ fn to_vrml_units(p: [f64; 3]) -> [f64; 3] {
     [p[0] / 2.54, p[1] / 2.54, p[2] / 2.54]
 }
 
-#[derive(Default)]
-struct Names {
-    transforms: Vec<String>,
-    shapes: Vec<String>,
-    appearances: Vec<String>,
-    face_sets: Vec<String>,
-    coords: Vec<String>,
-    normals: Vec<String>,
-    counts: [usize; 6],
-}
-
-impl Names {
-    fn next(&mut self, kind: usize, prefix: &str) -> String {
-        self.counts[kind] += 1;
-        format!("{prefix}_{}", self.counts[kind])
-    }
-}
-
-struct Writer<'a> {
-    scene: &'a Scene,
-    names: Names,
-    written: [Vec<bool>; 6],
-    out: String,
-}
-
 const TXFM: usize = 0;
 const SHAPE: usize = 1;
 const APP: usize = 2;
 const FACE: usize = 3;
 const COORD: usize = 4;
 const NORM: usize = 5;
+const COL: usize = 6;
+const PREFIXES: [&str; 7] = ["TXFM", "SHAPE", "APP", "FACE", "COORD", "NORM", "COL"];
+
+/// The node names of `ReNameNodes` and `GetName`: one counter per node type, as `node_counts`.
+struct Names {
+    names: [Vec<String>; 7],
+    counts: [usize; 7],
+}
+
+impl Names {
+    fn rename(&mut self, kind: usize, index: usize) {
+        self.counts[kind] += 1;
+        self.names[kind][index] = format!("{}_{}", PREFIXES[kind], self.counts[kind]);
+    }
+
+    /// `GetName`: a node that no rename reached takes the next name when it is written.
+    fn get(&mut self, kind: usize, index: usize) -> String {
+        if self.names[kind][index].is_empty() {
+            self.rename(kind, index);
+        }
+        self.names[kind][index].clone()
+    }
+}
+
+struct Writer<'a> {
+    scene: &'a Scene,
+    names: Names,
+    written: [Vec<bool>; 7],
+    out: String,
+}
 
 impl Writer<'_> {
-    /// `ReNameNodes` from the top node, with `ResetNodeIndex` before it.
+    /// `ReNameNodes` from the top node, with `ResetNodeIndex` before it: the owned shapes, then the owned transforms.
     fn rename_transform(&mut self, t: usize) {
-        self.names.transforms[t] = self.names.next(TXFM, "TXFM");
+        self.names.rename(TXFM, t);
         let transform = &self.scene.transforms[t];
-        for &s in &transform.shapes {
+        for s in children(&transform.shapes) {
             self.rename_shape(s);
         }
-        for &child in &transform.transforms {
+        for child in children(&transform.transforms) {
             self.rename_transform(child);
         }
     }
 
     fn rename_shape(&mut self, s: usize) {
-        self.names.shapes[s] = self.names.next(SHAPE, "SHAPE");
+        self.names.rename(SHAPE, s);
         let shape = &self.scene.shapes[s];
         if let Some(a) = shape.appearance.and_then(Link::child) {
-            self.names.appearances[a] = self.names.next(APP, "APP");
+            self.names.rename(APP, a);
         }
         if let Some(f) = shape.face_set.and_then(Link::child) {
-            self.names.face_sets[f] = self.names.next(FACE, "FACE");
+            self.names.rename(FACE, f);
             let face_set = &self.scene.face_sets[f];
+            if let Some(c) = face_set.colors.and_then(Link::child) {
+                self.names.rename(COL, c);
+            }
             if let Some(c) = face_set.coords.and_then(Link::child) {
-                self.names.coords[c] = self.names.next(COORD, "COORD");
+                self.names.rename(COORD, c);
             }
             if let Some(n) = face_set.normals.and_then(Link::child) {
-                self.names.normals[n] = self.names.next(NORM, "NORM");
+                self.names.rename(NORM, n);
             }
         }
     }
@@ -241,21 +271,22 @@ impl Writer<'_> {
         if transform.transforms.is_empty() && transform.shapes.is_empty() {
             return;
         }
+        let name = self.names.get(TXFM, t);
         if !self.first_write(TXFM, t) {
-            let _ = writeln!(self.out, "USE {}", self.names.transforms[t]);
+            let _ = writeln!(self.out, "USE {name}");
             return;
         }
-        let _ = writeln!(self.out, "DEF {} Transform {{", self.names.transforms[t]);
+        let _ = writeln!(self.out, "DEF {name} Transform {{");
         let _ = writeln!(self.out, "  center {}", format_triplet(to_vrml_units(transform.center)));
         let _ = writeln!(self.out, "  rotation {}", format_orientation(transform.rotation_axis, transform.rotation_angle));
         let _ = writeln!(self.out, "  scale {}", format_triplet(transform.scale));
         let _ = writeln!(self.out, "  scaleOrientation {}", format_orientation(transform.scale_axis, transform.scale_angle));
         let _ = writeln!(self.out, "  translation {}", format_triplet(to_vrml_units(transform.translation)));
         self.out.push_str(" children [\n");
-        for &child in &transform.transforms {
+        for child in owned_then_referenced(&transform.transforms) {
             self.write_transform(child);
         }
-        for &s in &transform.shapes {
+        for s in owned_then_referenced(&transform.shapes) {
             self.write_shape(s);
         }
         self.out.push_str("] }\n");
@@ -266,11 +297,12 @@ impl Writer<'_> {
         if shape.appearance.is_none() && shape.face_set.is_none() {
             return;
         }
+        let name = self.names.get(SHAPE, s);
         if !self.first_write(SHAPE, s) {
-            let _ = writeln!(self.out, " USE {}", self.names.shapes[s]);
+            let _ = writeln!(self.out, " USE {name}");
             return;
         }
-        let _ = writeln!(self.out, "DEF {} Shape {{", self.names.shapes[s]);
+        let _ = writeln!(self.out, "DEF {name} Shape {{");
         if let Some(a) = shape.appearance {
             self.write_appearance(a.index());
         }
@@ -281,11 +313,12 @@ impl Writer<'_> {
     }
 
     fn write_appearance(&mut self, a: usize) {
+        let name = self.names.get(APP, a);
         if !self.first_write(APP, a) {
-            let _ = writeln!(self.out, " appearance USE {}", self.names.appearances[a]);
+            let _ = writeln!(self.out, " appearance USE {name}");
             return;
         }
-        let _ = writeln!(self.out, " appearance DEF {} Appearance {{", self.names.appearances[a]);
+        let _ = writeln!(self.out, " appearance DEF {name} Appearance {{");
         self.out.push_str("  material Material {\n");
         let app = &self.scene.appearances[a];
         let luminance = |c: [f32; 3]| (0.212671 * f64::from(c[0]) + 0.71516 * f64::from(c[1]) + 0.072169 * f64::from(c[2])) as f32;
@@ -313,39 +346,43 @@ impl Writer<'_> {
         let (Some(coords), Some(coord_index)) = (face_set.coords, face_set.coord_index) else {
             return;
         };
+        let name = self.names.get(FACE, f);
         if !self.first_write(FACE, f) {
-            let _ = writeln!(self.out, "USE {}", self.names.face_sets[f]);
+            let _ = writeln!(self.out, "USE {name}");
             return;
         }
-        let _ = writeln!(self.out, " geometry DEF {} IndexedFaceSet {{", self.names.face_sets[f]);
-        self.write_points(COORD, coords.index(), "  coord", "Coordinate { point");
+        let _ = writeln!(self.out, " geometry DEF {name} IndexedFaceSet {{");
+        let points: Vec<String> = self.scene.coords[coords.index()].iter().map(|&p| format_triplet(to_vrml_units(p))).collect();
+        self.write_list(COORD, coords.index(), &points, "  coord", "Coordinate { point");
         self.write_coord_index(coord_index);
         if let Some(normals) = face_set.normals {
             self.out.push_str("  normalPerVertex TRUE\n");
-            self.write_points(NORM, normals.index(), "  normal", "Normal { vector");
+            let vectors: Vec<String> = self.scene.normals[normals.index()].iter().map(|&n| format_triplet(n)).collect();
+            self.write_list(NORM, normals.index(), &vectors, "  normal", "Normal { vector");
+        }
+        if let Some(colors) = face_set.colors {
+            let color = |c: &[f32; 3]| format_triplet([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+            let values: Vec<String> = self.scene.colors[colors.index()].iter().map(color).collect();
+            self.write_list(COL, colors.index(), &values, "color", "Color { color");
         }
         self.out.push_str("}\n");
     }
 
-    fn write_points(&mut self, kind: usize, index: usize, field: &str, node: &str) {
-        let (points, name, units) = if kind == COORD {
-            (&self.scene.coords[index], &self.names.coords[index], true)
-        } else {
-            (&self.scene.normals[index], &self.names.normals[index], false)
-        };
-        if points.is_empty() {
+    /// `SGCOORDS::WriteVRML`, `SGNORMALS::WriteVRML` and `SGCOLORS::WriteVRML`: two values per line.
+    fn write_list(&mut self, kind: usize, index: usize, values: &[String], field: &str, node: &str) {
+        if values.is_empty() {
             return;
         }
-        if self.written[kind][index] {
+        let name = self.names.get(kind, index);
+        if !self.first_write(kind, index) {
             let _ = writeln!(self.out, "{field} USE {name}");
             return;
         }
-        self.written[kind][index] = true;
         let _ = write!(self.out, "{field} DEF {name} {node} [\n  ");
         let mut nline = false;
-        for (i, &p) in points.iter().enumerate() {
-            self.out.push_str(&format_triplet(if units { to_vrml_units(p) } else { p }));
-            if i + 1 < points.len() {
+        for (i, value) in values.iter().enumerate() {
+            self.out.push_str(value);
+            if i + 1 < values.len() {
                 self.out.push(',');
                 if nline {
                     self.out.push_str("\n  ");
@@ -388,28 +425,48 @@ impl Writer<'_> {
 impl Scene {
     /// `S3D::WriteVRML( file, true, top, true, true )`: the text of the file, with nodes renamed and reused.
     pub fn write_vrml(&self) -> String {
-        let blank = |n: usize| vec![String::new(); n];
-        let names = Names {
-            transforms: blank(self.transforms.len()),
-            shapes: blank(self.shapes.len()),
-            appearances: blank(self.appearances.len()),
-            face_sets: blank(self.face_sets.len()),
-            coords: blank(self.coords.len()),
-            normals: blank(self.normals.len()),
-            counts: [0; 6],
-        };
-        let flags = |n: usize| vec![false; n];
-        let written = [
-            flags(self.transforms.len()),
-            flags(self.shapes.len()),
-            flags(self.appearances.len()),
-            flags(self.face_sets.len()),
-            flags(self.coords.len()),
-            flags(self.normals.len()),
+        let sizes = [
+            self.transforms.len(),
+            self.shapes.len(),
+            self.appearances.len(),
+            self.face_sets.len(),
+            self.coords.len(),
+            self.normals.len(),
+            self.colors.len(),
         ];
+        let names = Names { names: sizes.map(|n| vec![String::new(); n]), counts: [0; 7] };
+        let written = sizes.map(|n| vec![false; n]);
         let mut writer = Writer { scene: self, names, written, out: String::from("#VRML V2.0 utf8\n") };
         writer.rename_transform(0);
         writer.write_transform(0);
         writer.out
+    }
+
+    /// Appends the nodes of another scene graph and returns the index of its top transform here.
+    pub fn graft(&mut self, other: Scene) -> usize {
+        let top = self.transforms.len();
+        let (shapes, appearances, face_sets) = (self.shapes.len(), self.appearances.len(), self.face_sets.len());
+        let (coords, coord_indices, normals, colors) = (self.coords.len(), self.coord_indices.len(), self.normals.len(), self.colors.len());
+        self.transforms.extend(other.transforms.into_iter().map(|t| Transform {
+            transforms: t.transforms.iter().map(|l| l.shifted(top)).collect(),
+            shapes: t.shapes.iter().map(|l| l.shifted(shapes)).collect(),
+            ..t
+        }));
+        self.shapes.extend(other.shapes.into_iter().map(|s| Shape {
+            appearance: s.appearance.map(|l| l.shifted(appearances)),
+            face_set: s.face_set.map(|l| l.shifted(face_sets)),
+        }));
+        self.appearances.extend(other.appearances);
+        self.face_sets.extend(other.face_sets.into_iter().map(|f| FaceSet {
+            coords: f.coords.map(|l| l.shifted(coords)),
+            coord_index: f.coord_index.map(|i| i + coord_indices),
+            normals: f.normals.map(|l| l.shifted(normals)),
+            colors: f.colors.map(|l| l.shifted(colors)),
+        }));
+        self.coords.extend(other.coords);
+        self.coord_indices.extend(other.coord_indices);
+        self.normals.extend(other.normals);
+        self.colors.extend(other.colors);
+        top
     }
 }

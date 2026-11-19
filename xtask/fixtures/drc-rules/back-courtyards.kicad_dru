@@ -1,0 +1,9 @@
+# board: qa/data/pcbnew/issue11814.kicad_pcb
+(version 1)
+
+(rule "insideBackCourtyard"
+	(constraint assertion "!A.insideBackCourtyard('J1')"))
+
+(rule "intersectsBackCourtyard"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.intersectsBackCourtyard('J1')"))

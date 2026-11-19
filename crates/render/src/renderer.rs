@@ -42,6 +42,7 @@ pub struct Renderer {
     composite_bind: Option<wgpu::BindGroup>,
     visible: u32,
     background: [f32; 3],
+    mirror: bool,
 }
 
 struct Grown {
@@ -96,6 +97,8 @@ struct Placement {
     linear_out: u32,
     layer_count: u32,
     background: [f32; 4],
+    mirror: u32,
+    pad: [u32; 3],
 }
 
 impl Renderer {
@@ -227,6 +230,7 @@ impl Renderer {
             composite_bind: None,
             visible: 0,
             background: [0.0; 3],
+            mirror: false,
         }
     }
 
@@ -359,12 +363,17 @@ impl Renderer {
         }
         let tones: Vec<Tone> = visible
             .iter()
-            .map(|&i| {
+            .enumerate()
+            .map(|(k, &i)| {
                 let style = scene.layers[i].style;
                 let lift = |c: f32| c + (1.0 - c) * HIGHLIGHT_LIFT;
                 let [r, g, b] = style.color;
                 let paint = self.painted.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
-                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], paint: [paint, 0, 0, 0] }
+                let knockout = scene.layers[i].knockout;
+                let mode = knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
+                let group = |index: Option<&usize>| index.and_then(|&j| scene.layers[j].knockout).map(|k| k.group);
+                let last = knockout.is_some() && group(visible.get(k + 1)) != knockout.map(|k| k.group);
+                Tone { color: [r, g, b, style.opacity.clamp(0.0, 1.0)], bright: [lift(r), lift(g), lift(b), 1.0], paint: [paint, mode, i32::from(last), i32::from(scene.layers[i].diff)] }
             })
             .collect();
         if self.tones.write(device, queue, &tones, None) {
@@ -372,6 +381,7 @@ impl Renderer {
         }
         self.visible = visible.len() as u32;
         self.background = scene.background;
+        self.mirror = scene.mirror;
         self.placement_cursor = 0;
         if self.shared.is_none() {
             self.shared = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -480,6 +490,8 @@ impl Renderer {
             linear_out: u32::from(target.linear),
             layer_count: self.visible,
             background: [r, g, b, 1.0],
+            mirror: u32::from(self.mirror),
+            pad: [0; 3],
         };
         let offset = u64::from(self.placement_cursor % PLACEMENTS) * PLACEMENT_STRIDE;
         self.placement_cursor += 1;

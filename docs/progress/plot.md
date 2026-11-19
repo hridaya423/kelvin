@@ -503,10 +503,13 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   `legacy_sources`, `sources` (SVG `Style`); PS and DXF `Order`, PDF `Different`. A KiCad plot of a full copy of
   each directory equals the oracle, so the SPICE libraries are not the cause. The tree replay must insert the parsed
   fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from `UpdateAllScreenReferences` on, because
-  `MigrateSimModels` changes fields without a re-insert. A lead for this item and the one above, not yet measured:
-  `SCH_FIELD::GetBoundingBox` goes through the `EDA_TEXT::GetTextBox` cache (see "Output lane, round 1: text box
-  cache"), and `UpdateAllScreenReferences` re-inserts each symbol after `SetText` of the reference field only, so the
-  re-insert takes the other field boxes from the cache.
+  `MigrateSimModels` changes fields without a re-insert. A lead for this item: `SCH_FIELD::GetBoundingBox` goes
+  through the `EDA_TEXT::GetTextBox` cache (see "Output lane, round 1: text box cache"), and
+  `UpdateAllScreenReferences` re-inserts each symbol after `SetText` of the reference field only, so the re-insert
+  takes the other field boxes from the cache. That differs from a fresh box only for a field whose shown text changes
+  between two inserts without a `SetText`, such as a field with a text variable. Excluded on reading: no field of
+  `issue19646` (1,531 properties) or of the five legacy SPICE roots holds a text variable, and the `${SIM.NAME}` that
+  `MigrateSimModel` writes into a `Value` field comes through `SetText`, which clears the cache.
 - `legacy_pot` (`Different` in every format): `MigrateSimModel` moves the new `Sim.Params` field to the right of the
   `Sim.Name` field when the model is in a library (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gets the width of the name
   field's box, then the width plus `KiROUND( 1.25 * height )` again, or minus that for a right-justified name).

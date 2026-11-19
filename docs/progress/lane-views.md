@@ -86,6 +86,9 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   0 failed (`docs/progress/3d-viewer.md`, section "Slice 2"). 15 rows done, 6 in part.
 - `3d-model`: File > Export > IDFv3 and Hyperlynx in the board view run `board.export_idf` and
   `board.export_hyperlynx` with the first values of KiCad's dialogs (snapshots `export-idf`, `export-hyperlynx`).
+- `3d-viewer` slice 2, part 2: IDF component outlines (`.idf`) as footprint 3D models, with the `PluginManager`.
+  `render3d-compare-models idf` (fixture board `xtask/fixtures/render3d/idf`): 6 of 6 within 2 % coverage (0.00 %
+  each), largest colour difference 42.6; `model3d-compare` byte-identical in all six formats. Open: the `.emn` path.
 
 ## Rule 16 check (2026-11-19, orchestrator message of 06:11)
 
@@ -95,30 +98,57 @@ Both direct calls of `kelvin_cli::cli::execute` in this lane run on private copi
 - `xtask/src/model3d.rs` line 668 (`model3d-compare`): the board argument is `copy`, which `prepare` writes to
   `$KELVIN_ORACLE/<directory>/<board>/` (`D:/kelvin/oracle`), with the project files and the project models. The gate
   only reads files in `D:/kelvin/ref`. `kicad-cli` gets the same copy.
-- `xtask/src/render3d.rs` line 226 (`render3d-compare`, `render3d-compare-models`): the board argument is `copy` from
-  the same `prepare`, under `D:/kelvin/oracle/3d-render` or `3d-render-models`. `library_models` only reads the
-  reference board.
+- `xtask/src/render3d.rs` line 226, line 246 since the IDF fixture (`render3d-compare`, `render3d-compare-models`): the
+  board argument is `copy` from the same `prepare`, under `D:/kelvin/oracle/3d-render` or `3d-render-models`, or for a
+  fixture board the copy that `copy_fixture` writes there from `xtask/fixtures/render3d`. `library_models` only reads
+  the reference board.
 
 After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
 
 ## Next three steps
 
-1. Round 2: the `.idf` model loader (`plugins/3d/idf` with the outline reader of `utils/idftools`), then the
-   appearance manager and its presets in `3d-viewer`.
-2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
-3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
+1. Round 2: the appearance manager and its presets in `3d-viewer` (orchestrator order of 06:18).
+2. Round 2, orchestrator decisions of 06:18: the STEP reader evaluation (`truck` crates on 20 library models of
+   different kinds, with the measures in this file), and the VRML export of the edited board in memory with
+   `model3d-compare` byte-identical.
+3. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits, `drawing-sheet-editor` clipboard when the common
+   actions exist; `calculator-ui` has no open row of its own.
 
-## Last report
+## Reports
 
-"3d-viewer slice 2", 2026-11-19, head of the commit that holds this line (code at `ff244eaf`, dev-next `6b9754c3`
-merged at `a06caf17`): `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine warnings from the
-Altium importer of dev-next); engine, CLI and xtask 1,501 passed, 0 failed, 2 ignored; app 80 passed, 0 failed;
-`render3d-compare-models` 30 of 30 within 2 % coverage, largest colour difference 132.9, 0 failed; 14 snapshots judged.
-Before it: "3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
-merged): engine, CLI and xtask 1,426 passed, 0 failed, 2 ignored; app 36 passed, 0 failed; `hyperlynx-check` 304 boards, 0 failed; `idf-check` 304 boards
-in mm and thou, 0 failed; `render3d-compare` 60 pictures unchanged. Before it: "merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
-engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
-merged): app 36 passed, 0 failed (25 of them calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550` (no engine, CLI, render or
-xtask change after it); 48 snapshots judged. Before it: "drawing-sheet-editor slice 2", head `da46c486`;
-"gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
-head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.
+Newest first (rule 17 of `docs/briefs/lanes.md`).
+
+- 2026-11-19 06:48, "3d-viewer slice 2, part 2 (IDF models)", head `bd7621e5` (code `c320681d`, dev-next `58b74277`
+  merged at `73cc48be`). Checks: `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine
+  warnings from the Altium importer of dev-next). Tests: engine, CLI and xtask 1,503 passed, 0 failed, 2 ignored; app 84
+  passed, 0 failed. Gates: `render3d-compare-models idf` 6 of 6 within 2 % coverage (0.00 % each), largest colour
+  difference 42.6; `model3d-compare` byte-identical in its six formats (10, 10, 5, 5, 5, 1 boards). Ledger: 12-programs
+  "3D model cache and loaders" stays partial with the IDF loader added. Judged: `compare-top.png` and
+  `compare-front.png` in `D:/kelvin/oracle/3d-render-models/idf/`. The colour note (yellow against orange) is answered in
+  `docs/progress/3d-viewer.md`: Kelvin follows KiCad's OpenGL renderer, whose formula gives yellow too.
+- 2026-11-19, "3d-viewer slice 2", head `3474dcd3` (code `ff244eaf`, dev-next `6b9754c3` merged at `a06caf17`). Checks
+  pass (the same 2 Altium warnings). Tests: engine, CLI and xtask 1,501 passed, 0 failed, 2 ignored; app 80 passed, 0
+  failed. Gate: `render3d-compare-models` 30 of 30 within 2 % coverage, largest colour difference 132.9, 0 failed.
+  Ledger: 15 rows done, 6 partial. Judged: 14 snapshots in `D:/kelvin/snaps/3d-viewer/` (listed in
+  `docs/progress/3d-viewer.md`, slice 2).
+- 2026-11-19, "3d-model slice 2", code `bbf84d2a` (dev-next `bf7520a5` merged): engine, CLI and xtask 1,426 passed, 0
+  failed, 2 ignored; app 36 passed, 0 failed; `hyperlynx-check` 304 boards, 0 failed; `idf-check` 304 boards in mm and
+  thou, 0 failed; `render3d-compare` 60 pictures unchanged.
+- 2026-11-19, "merged dev-next" (dev-next `72dbd027` at `43bf1729`): engine, CLI and xtask 1,404 passed, 0 failed, 2
+  ignored; app 36 passed, 0 failed.
+- 2026-11-19, "calculator-ui slice 2", code `d85c2b48` (dev-next `8ec3e9ef` merged): app 36 passed, 0 failed (25 of them
+  calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550`; 48 snapshots judged.
+- Older: "drawing-sheet-editor slice 2", head `da46c486`; "gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2",
+  head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1", head `0f5d9bfb`; "3d-model slice 3", head
+  `17ac44e7`.
+
+## For the orchestrator
+
+- Need for lane shell (routed at 06:18): a palette form that runs queries, so that File > Export > IDFv3 and Hyperlynx
+  can take their settings. Until then the exports use the first values of KiCad's dialogs.
+- Decision to check: the IDF plugin's palette counter (a static of the plugin in KiCad) lives in the `PluginManager` of
+  each model cache, so a Kelvin run gives the colours of a kicad-cli run; in KiCad's GUI the counter runs on across
+  boards for the life of the process.
+- Note: the 2 warnings of `kelvin-engine` (`DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item`
+  never used, `crates/engine/src/import/altium/pcb_board.rs` lines 32 and 540) came in with dev-next; this lane does not
+  touch that file.

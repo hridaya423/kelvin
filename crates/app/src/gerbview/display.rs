@@ -60,7 +60,9 @@ impl State {
                 return true;
             }
             Action::GerbZoomPage => {
-                self.zoom_to_page();
+                if self.gerbview.page_sheet {
+                    self.zoom_to_page();
+                }
                 return true;
             }
             Action::GerbPageLimits | Action::GerbBorderTitleBlock | Action::GerbPageFull | Action::GerbPageA4 | Action::GerbPageA3 | Action::GerbPageA2 | Action::GerbPageA | Action::GerbPageB | Action::GerbPageC => {

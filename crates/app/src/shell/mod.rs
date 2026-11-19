@@ -1644,7 +1644,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::GerbFlipView);
         s.run(Action::GerbZoomPage);
     }),
-    ("gerber-page-needs-sheet", |s| s.run(Action::GerbZoomPage)),
+    ("gerber-page-needs-sheet", |s| {
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">zoom to page");
+    }),
+    ("gerber-page-kicad", |s| {
+        s.run(Action::CycleLayerColors);
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
+    }),
     ("gerber-page-palette", |s| {
         s.run(Action::GerbBorderTitleBlock);
         s.run(Action::Palette);

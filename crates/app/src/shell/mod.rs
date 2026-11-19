@@ -1228,6 +1228,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
+    ("route-shove", |s| tools::route_scene(s, "shove", false)),
+    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;

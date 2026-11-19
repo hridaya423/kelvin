@@ -1,4 +1,4 @@
-// Ports of the KiCad 10.0.8 geometry queries that PCB_PAINTER calls: pcbnew/pcb_track.cpp (PCB_VIA layer set, flashing, drill),
+// Port of the KiCad 10.0.8 geometry queries that PCB_PAINTER calls: pcbnew/pcb_track.cpp (PCB_VIA layer set, flashing, drill),
 // pcbnew/pad.cpp (ShapePos, FlashLayer, GetSolderMaskExpansion, GetSolderPasteMargin, hole shape), include/layer_range.h.
 
 use kelvin_engine::geom::V2;

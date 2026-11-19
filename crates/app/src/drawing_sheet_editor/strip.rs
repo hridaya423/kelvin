@@ -1,4 +1,4 @@
-// The tool strip of the drawing sheet editor: KiCad's right toolbar (selection, Draw Lines, Draw Rectangles, Draw Text,
+// Port of KiCad 10.0.8 pagelayout_editor, the tool strip of the drawing sheet editor: KiCad's right toolbar (selection, Draw Lines, Draw Rectangles, Draw Text,
 // Place Bitmaps) above the page, with the hint of the running tool and the file of Place Bitmaps.
 
 use rune::{El, Icon, col, edit_access, row, text, text_input};

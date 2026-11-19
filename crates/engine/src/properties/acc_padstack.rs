@@ -1,4 +1,4 @@
-// Getters and setters that PAD and PCB_VIA share through their padstack: backdrill and post-machining (pcbnew/pad.h, pcbnew/pcb_track.h, pcbnew/padstack.cpp).
+// Port of KiCad 10.0.8 pcbnew/pad.h, pcbnew/pcb_track.h, pcbnew/padstack.cpp: the getters and setters that PAD and PCB_VIA share through their padstack: backdrill and post-machining.
 
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::padstack::{Padstack, PostMachining, PostMachiningMode};

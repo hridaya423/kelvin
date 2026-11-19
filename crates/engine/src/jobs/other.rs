@@ -46,7 +46,7 @@ job_params! {
 json_enum! {
     pub enum RenderFormat { Jpeg = "jpeg", Png = "png" }
 }
-// KiCad writes JobSettings as the first table entry, because it is not in the serialization table.
+// Forced by KiCad: it writes JobSettings as the first table entry, because it is not in the serialization table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RenderQuality {
     #[default]

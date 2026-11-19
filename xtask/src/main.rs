@@ -11,6 +11,7 @@ use std::{env, fs, thread};
 use kelvin_engine::sexpr::{self, FormatMode};
 
 mod board_plot;
+mod comments;
 mod fp_svg;
 mod cli;
 mod cli_jobs;
@@ -127,6 +128,7 @@ fn main() -> ExitCode {
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["parity", date] => parity::report(date),
+        ["comments", rest @ ..] => comments::run(rest),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),

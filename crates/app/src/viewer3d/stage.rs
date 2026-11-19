@@ -81,7 +81,6 @@ impl Viewer3d {
 fn canvas() -> El {
     let slot = rune::effect(MARK)
         .key("viewer3d")
-        .w_full()
         .h_full()
         .pointer_buttons([PointerButton::Middle])
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
@@ -132,12 +131,22 @@ fn cancel_button(s: &State) -> El {
         .child(caps(c, &s.keymap.caps(Action::ClearSelection)))
 }
 
+/// The canvas to the right of the appearance manager, as the frame's AUI pane leaves it: the panel never covers the
+/// picture or the navigator.
+fn beside_panel(s: &State, canvas: El) -> El {
+    if !s.viewer3d.panel_shown() {
+        return canvas.w_full();
+    }
+    let inset = space::EDGE + super::appearance::WIDTH + space::EDGE;
+    row().w_full().h_full().child(el().w(inset).h_full()).child(canvas.grow(1.0).min_w(0.0))
+}
+
 pub fn stage(s: &State) -> El {
     let viewer = &s.viewer3d;
     let has_board = s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some());
     let content = match (&viewer.built, &viewer.failed) {
         _ if !has_board => notice(s, "viewer3d-notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
-        (Some(_), _) => canvas(),
+        (Some(_), _) => beside_panel(s, canvas()),
         (None, Some(message)) => {
             let detail = if message.ends_with('.') { message.clone() } else { format!("{message}.") };
             notice(s, "viewer3d-notice", "The 3D view was not built".into(), detail, false)

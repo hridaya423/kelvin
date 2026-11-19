@@ -744,7 +744,7 @@ impl State {
             Action::Move => tools::start_move(self),
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
-            Action::ExportIdf | Action::ExportHyperlynx => self.export_board(a),
+            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),

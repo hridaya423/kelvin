@@ -397,6 +397,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_inspect::STATISTICS,
     super::pcb_inspect::HYPERLYNX,
     super::pcb_inspect::IDF,
+    super::pcb_inspect::VRML,
     super::pcb_inspect::SPECCTRA_DSN,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,

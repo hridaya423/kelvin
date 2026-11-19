@@ -401,7 +401,7 @@ fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags
             .radius(radius::TIP)
             .cursor(Cursor::Pointer)
             .hover(c.hover)
-            .help(format!("Show or hide {}", label.to_lowercase()))
+            .help(format!("Show or hide {label}"))
             .on_press(move |s: &mut State| s.set_layer_shown_3d(id, !shown))
             .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !shown, 16.0, if shown { c.ink_muted } else { c.ink_muted.alpha(0.7) }))
     } else {

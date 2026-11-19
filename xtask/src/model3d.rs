@@ -74,7 +74,25 @@ const FORMATS: &[(&str, Models, &[&str])] = &[
     ("vrml-nodes", Models::Nodes, &["--units", "mm"]),
     ("vrml-nodes-inline", Models::Nodes, LINKED),
     ("vrml-nodes-filtered", Models::Nodes, &["--units", "mm", "--no-dnp", "--no-unspecified"]),
+    ("vrml-memory", Models::None, &["--units", "mm"]),
+    ("vrml-inline-memory", Models::None, LINKED),
+    ("vrml-models-memory", Models::Project, &["--units", "mm"]),
+    ("vrml-models-relative-memory", Models::Project, &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
+    ("vrml-nodes-filtered-memory", Models::Nodes, &["--units", "mm", "--no-dnp", "--no-unspecified"]),
 ];
+
+/// The arguments of the query `board.export_vrml` that the options of `kicad-cli pcb export vrml` mean.
+fn memory_query(options: &[&str], path: &Path) -> serde_json::Value {
+    let value_of = |flag: &str| options.iter().position(|option| *option == flag).and_then(|at| options.get(at + 1)).copied();
+    serde_json::json!({
+        "units": value_of("--units").unwrap_or("m"),
+        "models_dir": value_of("--models-dir").unwrap_or(""),
+        "relative_paths": options.contains(&"--models-relative"),
+        "include_dnp": !options.contains(&"--no-dnp"),
+        "include_unspecified": !options.contains(&"--no-unspecified"),
+        "path": path.to_string_lossy(),
+    })
+}
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -611,6 +629,24 @@ fn without_title(text: &str) -> String {
     text.lines().filter(|line| !line.starts_with("  title \"")).collect::<Vec<_>>().join("\n")
 }
 
+/// The VRML export of the design that `Engine::open` holds in memory, written like `kicad-cli` writes it.
+fn export_in_memory(board: &Path, options: &[&str], out: &Path) -> kelvin_cli::cli::Outcome {
+    let engine = match kelvin_engine::core::Engine::open(board) {
+        Ok(engine) => engine,
+        Err(error) => return kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+    };
+    match engine.query("board.export_vrml", &memory_query(options, out)) {
+        Ok(result) => {
+            let text = result["text"].as_str().unwrap_or_default();
+            match fs::write(out, text) {
+                Ok(()) => kelvin_cli::cli::Outcome { code: 0, stdout: String::new(), stderr: String::new() },
+                Err(error) => kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+            }
+        }
+        Err(error) => kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+    }
+}
+
 pub fn compare(rest: &[&str]) -> ExitCode {
     let (format, filter) = match rest {
         [] => ("vrml", None),
@@ -622,6 +658,8 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         eprintln!("model3d-compare: the formats are: {}", names.join(", "));
         return ExitCode::FAILURE;
     };
+    let memory = format.ends_with("-memory");
+    let base_format = format.trim_end_matches("-memory");
     let linked = options.contains(&"--models-dir");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let (directory, board_list) = match models {
@@ -638,7 +676,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
         let copy = prepare(&board, &work, models, &demos, &cli);
-        let suffix = &format["vrml".len()..];
+        let suffix = &base_format["vrml".len()..];
         let expected_path = work.join(format!("kicad{suffix}.wrl"));
         if !expected_path.exists() {
             let _ = fs::remove_dir_all(work.join("shapes3D"));
@@ -652,20 +690,24 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                 fs::rename(work.join("shapes3D"), work.join("shapes3D-kicad")).expect("keep kicad-cli's model directory");
             }
         }
-        let actual_path = work.join(format!("kelvin{suffix}.wrl"));
+        let actual_path = work.join(format!("kelvin{}{suffix}.wrl", if memory { "-memory" } else { "" }));
         let _ = fs::remove_file(&actual_path);
         if linked {
             let _ = fs::remove_dir_all(work.join("shapes3D"));
         }
         let started = Instant::now();
-        let argv: Vec<String> = ["kelvin", "pcb", "export", "vrml"]
-            .iter()
-            .chain(options)
-            .chain(&["-o"])
-            .map(|s| s.to_string())
-            .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
-            .collect();
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = if memory {
+            export_in_memory(&copy, options, &actual_path)
+        } else {
+            let argv: Vec<String> = ["kelvin", "pcb", "export", "vrml"]
+                .iter()
+                .chain(options)
+                .chain(&["-o"])
+                .map(|s| s.to_string())
+                .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
+                .collect();
+            kelvin_cli::cli::execute(&argv)
+        };
         let seconds = started.elapsed().as_secs_f64();
         let (Ok(expected), Ok(actual)) = (fs::read_to_string(&expected_path), fs::read_to_string(&actual_path)) else {
             failed.push(format!("{stem}: an output is missing (Kelvin exit {}: {}{})", outcome.code, outcome.stdout, outcome.stderr));

@@ -279,6 +279,8 @@ mod library_tests {
             description: String::new(),
             disabled: false,
             hidden: false,
+            scope: crate::library::tables::LibraryScopeName::Project,
+            table: std::path::PathBuf::new(),
         };
         let libraries = [crate::library::footprint::FootprintLibrary::load(&row).map(std::sync::Arc::new).map_err(|error| error.to_string())];
         let component = |reference: &str, filters: &[&str], id: &str| Component {

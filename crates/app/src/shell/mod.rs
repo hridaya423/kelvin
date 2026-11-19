@@ -128,6 +128,8 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    /// Properties asks for the first editable row of the inspector to take the keyboard.
+    pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
     pub technical_open: bool,
@@ -258,6 +260,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
                 technical_open: false,
@@ -712,6 +715,13 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
+            Action::Properties => {
+                if !self.shown_selection().is_empty() {
+                    self.ui.panels = true;
+                    self.ui.inspector_open = true;
+                    self.ui.focus_properties = true;
+                }
+            }
             Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
             Action::RunErc => self.run_erc(),
             Action::CancelCheck => self.cancel_check(),
@@ -962,6 +972,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
+    if std::mem::take(&mut s.ui.focus_properties)
+        && let Some(first) = s.editable().into_iter().next()
+    {
+        tx.focus_when_shown(inspector::cell_key(&first), true);
+    }
     opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
@@ -1267,6 +1282,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-text-edit", |s| inspector::scene(s, "text", true)),
     ("inspect-symbol", |s| inspector::scene(s, "symbol", false)),
     ("inspect-symbol-edit", |s| inspector::scene(s, "symbol", true)),
+    ("inspect-symbol-field", |s| inspector::scene(s, "symbol-field", true)),
     ("inspect-label", |s| inspector::scene(s, "label", false)),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),

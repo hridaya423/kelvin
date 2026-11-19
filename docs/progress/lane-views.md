@@ -87,6 +87,20 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 - `3d-model`: File > Export > IDFv3 and Hyperlynx in the board view run `board.export_idf` and
   `board.export_hyperlynx` with the first values of KiCad's dialogs (snapshots `export-idf`, `export-hyperlynx`).
 
+## Rule 16 check (2026-11-19, orchestrator message of 06:11)
+
+Both direct calls of `kelvin_cli::cli::execute` in this lane run on private copies only, so neither needs
+`execute_in_reference`:
+
+- `xtask/src/model3d.rs` line 668 (`model3d-compare`): the board argument is `copy`, which `prepare` writes to
+  `$KELVIN_ORACLE/<directory>/<board>/` (`D:/kelvin/oracle`), with the project files and the project models. The gate
+  only reads files in `D:/kelvin/ref`. `kicad-cli` gets the same copy.
+- `xtask/src/render3d.rs` line 226 (`render3d-compare`, `render3d-compare-models`): the board argument is `copy` from
+  the same `prepare`, under `D:/kelvin/oracle/3d-render` or `3d-render-models`. `library_models` only reads the
+  reference board.
+
+After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
+
 ## Next three steps
 
 1. Round 2: the `.idf` model loader (`plugins/3d/idf` with the outline reader of `utils/idftools`), then the

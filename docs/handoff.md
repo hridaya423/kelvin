@@ -44,7 +44,23 @@ The worktree of each lane is listed by `git worktree list`. Uncommitted files st
 
 ### Lane agents since the resume
 
-LANE-TABLE-PLACEHOLDER
+The seven lane agents started between 16:32 and 16:34 on 2026-11-19 from `dev` `d52a61da`. Each `delegate_task` response and the thread list report `claude-sonnet-5-5` for all seven. A lane thread id is `thread:delegated-task:command%3Amcp%3A1203fe39-c617-4d8b-92d2-0e8e77099105%3Adelegate-task%3A<task id>`; the task id of `task_cancel` is the same string with `node:` in place of `thread:`. The worktrees are under `C:/Users/mukes/.t3/worktrees/kicadrust/`.
+
+| Lane | Lane branch (new) | Worktree (new) | Task id | Old lane branch (merged first, then kept) |
+| --- | --- | --- | --- | --- |
+| board | `t3/footprint-editor-tools` | `t3-1b4a2fe5-681fdc76393f0fda` | `82136ac9-bd25-4e5d-9b55-8736a016801c` | `t3/board-lane-port` |
+| schematic | `t3/schematic-lane-implementation` | `t3-87caedbd-7e8151f9bdb521f2` | `aa2464fe-32b8-4b72-b9a5-1b8f582e0548` | `t3/schematic-lane-port` |
+| checks | `t3/lane-checks-continuation` | `t3-b3f9efd7-8c516458ebbcce11` | `5fd05734-417b-470c-b40e-d62beca3d8d5` | `t3/port-checks-lane` |
+| output | `t3/specctra-ses-import` | `t3-d770cb6b-0c243262f3a8983d` | `234ac3e7-13c2-4526-88ed-13657d94cfc8` | `t3/output-lane-port` |
+| shell | `t3/shell-symbol-properties` | `t3-5d952b1e-98a44ebbb5eedc1c` | `ada074c9-10d1-43eb-9610-d7e3ecef9b02` | `t3/shell-lane-implementation` |
+| views | `t3/resume-views-lane` | `t3-d3e53ca0-98e4f8cb8a8319df` | `46384745-fe69-4055-ad16-69d00b08f5bb` | `t3/views-lane-implementation` |
+| interchange | `t3/altium-footprint-import` | `t3-0853f0dd-91ba15fc08728c3c` | `78530e5c-5629-47d6-861d-4d9ad65f8935` | `t3/interchange-lane-port` |
+
+The sweep and the merge round use the new lane branches: `t3/footprint-editor-tools t3/schematic-lane-implementation t3/lane-checks-continuation t3/specctra-ses-import t3/shell-symbol-properties t3/resume-views-lane t3/altium-footprint-import`. The title of each lane thread is "Kelvin lane <lane> (Sonnet 5.5)". The task text of each lane names the open orders at the stop; the lane agent writes its first report (model id, branch, merge result, test numbers, the fate of the uncommitted files) under `## Reports` in `docs/progress/lane-<lane>.md`.
+
+To start a lane again after its agent ends: `t3_thread_send` to its thread (the model of the thread stays `claude-sonnet-5-5`), or a new `delegate_task` with the same target and a task text that names the present lane branch as the old one (rule 18).
+
+Quality record of the Sonnet 5.5 lanes (for the relay; add a line per merge round): none yet.
 
 ## Lanes (since 2026-11-18): read this before anything else
 

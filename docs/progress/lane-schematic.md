@@ -138,16 +138,19 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
-- Decision to check (sch-edit slice 7): KiCad's `SCH_COMMIT::Push` keeps unchanged modified items in the undo list (the
-  comparison `*itemCopy == *schItem` is inside `#if 0`, sch_commit.cpp `CHT_MODIFY`), so the order of 06:12 named a
-  behaviour that KiCad does not have. The annotation commands now record only the symbols that change, as the engine's
-  commit does for the project file and the board settings; an annotation that changes nothing makes no undo entry, where
-  KiCad makes one and marks the schematic modified.
-- For lane shell: `schematic.annotate` and `annotation.clear` return `{"messages": [{"severity", "message"}]}` in the
-  batch output (severity `action` or `error`), for the Annotation Messages panel of row 113 of `11-dialogs.md`;
-  `schematic.replace` takes the `document`, `sheet`, `item` and, for a field, `field` (the `name`) of a `schematic.find`
-  match and returns `replaced`, for row 93 of `04-actions-common.md`.
-- For lane interchange: `crates/engine/src/import/altium/pcb_board.rs` gives two dead-code warnings
-  (`DEFAULT_BOARD_THICKNESS_MM`, `convert_component_body6_to_footprint_item`) in every engine build.
-- A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test of this lane; the removal check
-  blocked its deletion. It holds nothing.
+Open: none.
+
+Answered at 07:14, and done:
+
+- The annotation commit is back to KiCad's behaviour at `5b997156`. `schematic.annotate`, `annotation.clear` and
+  `annotation.increment` record every symbol that they visit, as `SCH_COMMIT::Push` does, so an annotation that changes
+  nothing makes an undo entry and marks the schematic modified. Each returns `changed`, the number of symbols whose
+  reference or unit changes, computed by comparison. Test
+  `annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones` pins both facts.
+- For lane shell (passed on): the batch output of `schematic.annotate` and `annotation.clear` is
+  `{"messages": [{"severity", "message"}], "changed": n}`, and of `annotation.increment` it is `{"changed": n}`.
+- The stray file `D:/kelvin<TAB>mp` came from an ad-hoc probe command of this lane at 02:37:16, not from a test or a
+  script in the repository. The probe gave ngspice the path `D:\kelvin\tmp\ngq\out.spice` with backslashes, and `\t`
+  became a tab. The simulation runner's `command_word` writes forward slashes since `e27cc448`. The probe folder
+  `D:/kelvin/tmp/ngq` is removed. Probes of this lane go through a script file, with forward slashes.
+- The two Altium dead-code warnings are known (lane interchange).

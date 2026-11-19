@@ -110,4 +110,6 @@ Next steps:
 
 ## Last report
 
-"Round 4 slice 1, gate drc-rules" (2026-11-19): head `a9b74c54` + this line; dev-next `2cbb712b` is merged. Tests at `a9b74c54`: engine library 1,300 passed, 0 failed, 2 ignored; every other binary passed. `drc-rules`: equal 18 of 18. Ledger as in slice 1 above.
+"Round 4 slices 2 and 3" (2026-11-19 05:20): head `d8523593` + this line; dev-next `1ead06fb` is merged. Tests at `d8523593`: engine library 1,367 passed, 0 failed, 2 ignored; every other engine, CLI and xtask binary passed. `cli-jobs-compare`: `pcb drc` 48 equal, 25 different of 73; `sch erc` 58 equal, 2 different of 60. Ledger: 01-cli `kicad-cli pcb drc` and `kicad-cli sch erc` partial with new notes; 02-actions-pcb Design Rules Checker partial; 04-actions-common Exclude Marker done, Previous and Next Marker partial.
+
+Before: "Round 4 slice 1, gate drc-rules": head `a9b74c54`, `drc-rules` equal 18 of 18.

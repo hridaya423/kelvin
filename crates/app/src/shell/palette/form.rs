@@ -91,6 +91,8 @@ pub struct JobSpec {
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
     /// The first file written is a project file, and the project opens.
     pub opens: bool,
+    /// The output is one file, not a directory.
+    pub file: bool,
     /// What the button and the footer call the action, and what the output field shows when it is empty.
     pub verb: &'static str,
     pub placeholder: &'static str,

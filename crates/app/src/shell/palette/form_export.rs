@@ -104,6 +104,7 @@ pub fn check(form: &mut Form) {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
             Some(job) if job.opens => format!("Makes a new project beside {} and opens it.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Some(job) if job.file => format!("Writes {}.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(_) => format!("Writes into {}.", target.display()),
             None => format!("Writes {}.", names(&files_of(export.spec, target))),
         };

@@ -38,6 +38,7 @@ const JOB: JobSpec = JobSpec {
     notice,
     run,
     opens: false,
+    file: false,
     verb: "Plot",
     placeholder: "Path of the directory to write",
 };

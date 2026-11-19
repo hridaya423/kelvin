@@ -19,6 +19,7 @@ const JOB: JobSpec = JobSpec {
     notice,
     run,
     opens: true,
+    file: true,
     verb: "Import",
     placeholder: "Path of the .sch file",
 };

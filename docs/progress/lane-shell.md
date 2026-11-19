@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 21:45, slice 3c part 1: Tools > Generate BOM
+
+- Model `claude-sonnet-5-5`, `dev-next` merged. Task note and result: `docs/progress/dialogs-sch.md`, "Slice 3c, part 1".
+- What it is: the BOM job as an argument form (`shell/bom.rs`), reachable from Tools > Generate BOM; Enter writes the CSV.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 121 passed, 0 failed. `cargo check --all-targets`: no warnings. Snapshot judged: `D:/kelvin/snaps/export/b-generate-bom.png`; `design-slop` audit: clean.
+- Open: see the slice note (project presets as choices, the Export tab with preview, variants, cross-probe).
+
 ### 2026-11-19 21:36, order (e): the project tree's file rows
 
 - Model `claude-sonnet-5-5`, `dev-next` (`8e2020d1`) merged at 21:20 with no conflict. Details and task note: `docs/progress/project-manager.md`, "The tree's file rows". The orchestrator's note 1 is done: `props.rs` `copper_only` calls `properties::layer_limit`; the copy of the table is gone.

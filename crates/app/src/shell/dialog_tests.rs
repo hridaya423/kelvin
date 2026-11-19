@@ -480,3 +480,23 @@ fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another
     let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": directory.join("eagle-test.kicad_pro") }));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
+    let Some(mut s) = schematic() else { return };
+    s.generate_bom();
+    assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    let directory = std::env::temp_dir().join("kelvin-bom-form-test");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("bom.csv");
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a written BOM closes the form: {}", s.ui.toasts.last().map(|t| t.detail.clone()).unwrap_or_default());
+    let text = std::fs::read_to_string(&file).unwrap();
+    let first = text.lines().next().unwrap_or_default();
+    assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
+    assert!(text.lines().count() > 3, "the BOM lists the groups of the design");
+    let _ = std::fs::remove_dir_all(&directory);
+}

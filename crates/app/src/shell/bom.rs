@@ -1,0 +1,114 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp (the Export tab: OnExport, GetCurrentBomFmtSettings) and eeschema/eeschema_jobs_handler.cpp (JobExportBom): Tools > Generate BOM as the argument form of the BOM job.
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::jobs::{ExportSchBom, Job, sch_bom};
+use kelvin_engine::pcb::export::Severity;
+use serde_json::Value;
+
+use super::palette::form::{ExportSpec, Form, JobSpec, always};
+use super::plot::unsaved;
+use super::{State, View};
+
+const ARGS: [ArgDef; 8] = [
+    ArgDef::new("bom_preset_name", ArgKind::Text, "The BOM preset that sets the fields, their order, the grouping and the sort.")
+        .values(&["Default Editing", "Grouped By Value", "Grouped By Value and Footprint", "Attributes"])
+        .default("\"Grouped By Value\""),
+    ArgDef::new("bom_format_preset_name", ArgKind::Text, "The format preset that sets the delimiters.").values(&["CSV", "TSV", "Semicolons"]).default("\"CSV\""),
+    ArgDef::new("exclude_dnp", ArgKind::Bool, "Leave out the symbols that are marked Do not populate.").default("false"),
+    ArgDef::new("variant_name", ArgKind::Text, "The design variant; empty takes the current variant."),
+    ArgDef::new("field_delimiter", ArgKind::Text, "Replaces the field delimiter of the format preset when it is not empty."),
+    ArgDef::new("string_delimiter", ArgKind::Text, "Replaces the string delimiter of the format preset when it is not empty."),
+    ArgDef::new("ref_delimiter", ArgKind::Text, "Replaces the delimiter between references when it is not empty."),
+    ArgDef::new("ref_range_delimiter", ArgKind::Text, "Makes a run of references a range with this delimiter; empty lists them all."),
+];
+
+const JOB: JobSpec = JobSpec {
+    title: "Generate BOM",
+    name: "sch.bom",
+    args: &ARGS,
+    output: "Output file",
+    output_note: "The file that the bill of materials is written to.",
+    default_output: output_file,
+    notice,
+    run,
+    opens: false,
+    file: true,
+    verb: "Export",
+    placeholder: "Path of the file to write",
+};
+
+const SPEC: ExportSpec = ExportSpec {
+    shown: always,
+    job: Some(&JOB),
+    query: "",
+    files: &[],
+    initial: &[],
+    about: "Writes the bill of materials of the schematic with a BOM preset and a format preset, as the Export tab of the Symbol Fields Table and kicad-cli sch export bom do.",
+    labels: &[
+        ("bom_preset_name", "BOM preset"),
+        ("bom_format_preset_name", "Format preset"),
+        ("exclude_dnp", "Exclude DNP"),
+        ("variant_name", "Design variant"),
+        ("field_delimiter", "Field delimiter"),
+        ("string_delimiter", "String delimiter"),
+        ("ref_delimiter", "Reference delimiter"),
+        ("ref_range_delimiter", "Reference range delimiter"),
+    ],
+    choices: &[],
+};
+
+fn root_file(engine: &Engine) -> Option<PathBuf> {
+    engine.design().schematic.as_ref()?;
+    Some(engine.design().file(DocId::Screen(0)).to_path_buf())
+}
+
+fn output_file(engine: &Engine) -> Option<String> {
+    Some(root_file(engine)?.with_extension("csv").to_string_lossy().into_owned())
+}
+
+/// The BOM job reads the saved files; the dialog exports the schematic in memory.
+fn notice(engine: &Engine) -> Option<String> {
+    unsaved(engine).then(|| "Unsaved changes are not in the BOM: save first.".to_owned())
+}
+
+fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    let root = root_file(engine).ok_or("The project has no schematic.")?;
+    let mut job = ExportSchBom::default();
+    job.read_params(args).map_err(|error| error.to_string())?;
+    job.filename = root.to_string_lossy().into_owned();
+    job.base.output_path = file.to_string_lossy().into_owned();
+    let variant = args["variant_name"].as_str().unwrap_or_default();
+    job.variant_names = if variant.is_empty() { Vec::new() } else { vec![variant.to_owned()] };
+    let outcome = sch_bom::run(&Job::ExportSchBom(job)).ok_or("The BOM job did not run.")?;
+    let message = |wanted: Severity| outcome.reporter.messages.iter().filter(|(severity, _)| *severity == wanted).map(|(_, text)| text.trim().to_owned()).collect::<Vec<_>>();
+    if outcome.code != 0 {
+        return Err(message(Severity::Error).join(" "));
+    }
+    Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
+}
+
+impl State {
+    pub(super) fn generate_bom(&mut self) {
+        if self.ui.view != View::Schematic {
+            self.toast("Generate BOM", "The bill of materials is made from the schematic here; the board's BOM is not in the shell yet.", false);
+            return;
+        }
+        let Some(form) = Form::of_export(self, &SPEC) else {
+            self.toast("Generate BOM", "The project has no schematic.", false);
+            return;
+        };
+        self.ui.palette_open = true;
+        self.palette.form = Some(form);
+    }
+}
+
+pub mod scenes {
+    use super::super::{State, View};
+
+    pub fn open(s: &mut State) {
+        s.set_view(View::Schematic);
+        s.generate_bom();
+    }
+}

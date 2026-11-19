@@ -6,7 +6,57 @@ section `sch-scene-2`.
 
 ## State
 
-Slice 1: every item below is written, built and committed; tests, gate and pictures are below.
+Slice 1 (the painter items) and slice 2 (the app: view toggles, ERC markers on the sheet, net cross-probe) are done,
+gated and judged. Open: group boxes, the rule-area tokens of directive labels, and the symbol editor's two toggles
+(below, "Remains").
+
+## Slice 2: the painter's settings in the app (lane views, 2026-11-19)
+
+- The seven appearance toggles of the schematic editor, `SCH_EDITOR_CONTROL::ToggleHiddenPins`, `ToggleHiddenFields`,
+  `ToggleDirectiveLabels`, `ToggleERCWarnings`, `ToggleERCErrors`, `ToggleERCExclusions` and `TogglePinAltIcons`: actions
+  in the command search under KiCad's names (no default keys, as in KiCad), group View, scope Schematic. Each flips its
+  setting of `EESCHEMA_SETTINGS` (`State::ui.eeschema`, KiCad's defaults) and draws the sheet again. The command search
+  shows each toggle's state ("View · On"), as KiCad's menu shows a check mark (`setupUIConditions`).
+- `SchRenderSettings::apply_appearance` (render `settings.rs`): the settings that the painter reads through `eeconfig()`
+  and that `SCH_EDIT_FRAME` copies to the render settings and the marker layers.
+- ERC markers on the sheet: the app's check keeps the markers of `erc::run` as `ScreenMarker` (render `markers.rs`:
+  `GetColorLayer`, and `ViewGetLayers` for an ignored code and for a marker specific to another sheet). The shown sheet
+  draws the markers of its screen. The markers stay until the next check, also across edits, as KiCad's markers do.
+- Net highlight in the app: `PCB_EDIT_FRAME::SendCrossProbeNetName` and the `$NET:` command of
+  `SCH_EDIT_FRAME::ExecuteRemoteCommand`. A net highlight on the board (backquote, `#net` in the search) sets the
+  schematic's highlighted connection (`cross_probe_connection`: `FindFirstSubgraphByName`, the driver connection), and
+  `UpdateNetHighlighting` runs on every sheet (`net_highlights`). An edit runs it again on the new design.
+  Clearing the board highlight clears it.
+
+Snapshots judged (`D:/kelvin/snaps/sch-scene-2/`, script `D:/kelvin/views/sch2-snaps.sh` and the commands in this
+section; project copies under `D:/kelvin/views/sch2/`):
+
+| Snapshot | Shows |
+| --- | --- |
+| `app-ch-sheet-markers` | complex_hierarchy after the check: 25 warnings; the six warning markers of the root sheet at C101 to C105 and U102 |
+| `app-ch-sheet-markers-errors` | the same with Show ERC Warnings off: the six markers are gone (109 pixels differ, all at the markers) |
+| `app-ch-sheet-hidden` | Show Hidden Pins and Show Hidden Fields: the `#PWR` references and the hidden pins in the hidden colour |
+| `app-ch-sheet-net-probe` | the board's GND net highlighted, then the schematic: the GND pins of U101 and U102 and the wires to C102 and C103 brightened |
+| `app-ch-sheet-view-palette` | `>show`: the seven toggles with their state |
+| `app-pinnc-markers`, `app-pinnc-errors-hidden` | erc_pin_not_connected_basic: two error markers at R1's pins, gone with Show ERC Errors off; the warning stays |
+| `app-i22371-markers`, `app-i22371-exclusions`, `app-i22371-errors-hidden` | issue22371: the excluded violations draw only with Show ERC Exclusions on |
+| `app-cm5-alt-icons`, `app-cm5-alt-icons-off` | cm5_minima IO sheet: the alternate icons at SDO, SDI and SPC of the LIS3DH, gone with the toggle off |
+| `app-jetson-directive`, `app-jetson-directive-hidden` | the first jetson sheet with directive labels: the net class flags, gone with Show Directive Labels off |
+| `app-dirlabel-markers` | erc_directive_label_not_connected after the check: the error markers at the directive labels |
+
+Gate on the slice 2 head (`SCH_SCENE_ORACLE=D:/kelvin/oracle/sch-scene-2 cargo xtask sch-scene-compare`, debug,
+`D:/kelvin/oracle/sch-scene-2/gate-slice2.txt`): passed 48, failed 0; every case row equals the lane base run.
+
+Decisions of slice 2:
+
+- The toggles keep KiCad's settings for the session and start from KiCad's defaults. Kelvin has no settings file yet,
+  and the lane rules forbid writing KiCad's `eeschema.json`.
+- The cross-probe always runs: `cross_probing.auto_highlight` is true by default and the engine has no setting for it.
+- The schematic's own `highlightNet` tool (`SCH_SELECTION_TOOL::GetNode`: the connectable item under the cursor at four
+  thresholds) belongs to the `highlightNet` row of lane shell (scope ui-layers); the sheet draws its result through
+  `Sheets::highlight` once that tool exists. Not written here, so that it is not written twice.
+- The snapshot scenes `sheet-directive` and `sheet-alt-icons` open the first sheet that has a directive label, or a
+  symbol whose library pins have alternates.
 
 ## Done (code)
 
@@ -67,6 +117,8 @@ Slice 1: every item below is written, built and committed; tests, gate and pictu
 
 ## Remains
 
+- Show Hidden Pins and Show Hidden Fields of the symbol editor (`eeschema.SymbolLibraryControl.*`): the painter takes
+  both settings; the symbol editor's view is lane schematic's scope `symbol-editor`, and its toggles go with that view.
 - Group boxes: `draw( SCH_GROUP )` on `LAYER_SCHEMATIC_ANCHOR` needs the bounding box of every member item outside
   `PlotContext`; it is a selection affordance, so it waits for the selection tools of the app.
 - Label net tokens and `INTERSHEET_REFS`: move to the engine resolvers when text-vars merges.

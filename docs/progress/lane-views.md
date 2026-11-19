@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3 and `3d-viewer` slice 1 are done; `sch-scene-2` is next.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1 and `sch-scene-2` slice 2 are done; `gerbview-ui` is next.
 
 ## Lane base (2026-11-18)
 
@@ -49,13 +49,17 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   `cargo xtask render3d-compare`: 60 pictures, 60 within 2 % coverage, largest colour difference 31.3. Frame time on
   jetson-agx-thor-baseboard: median 1.68 ms on the RTX 4070 Ti, 30.15 ms on the Intel UHD 770; load 27.5 s. Numbers,
   snapshots and decisions in `docs/progress/3d-viewer.md`.
+- `sch-scene-2` slice 2: done. The seven view toggles of the schematic editor, ERC markers on the sheet, the board net
+  cross-probe to the schematic. Gate `sch-scene-compare` 48 passed, 0 failed, rows equal to the lane base. 19 snapshots
+  judged (`docs/progress/sch-scene-2.md`).
 
 ## Next three steps
 
-1. `sch-scene-2`: its next slice from `docs/progress/sch-scene-2.md`.
-2. `gerbview-ui`: the remaining items of slice 2.
-3. `drawing-sheet-editor` slice 2, then `calculator-ui`; round 2 starts with `3d-viewer` slice 2 (models).
+1. `gerbview-ui`: the remaining items of slice 2.
+2. `drawing-sheet-editor` slice 2.
+3. `calculator-ui`; round 2 starts with `3d-model` and `3d-viewer` slice 2 (models).
 
 ## Last report
 
-"3d-model slice 3", 2026-11-18, head `17ac44e7`. Before it: "lane base", head `6c7b9adb`.
+"merged dev-next", 2026-11-19, head `943305f0` (dev-next `8ec3e9ef`; rule 14 rows of 3d-model 3, 3d-viewer 1 and the
+sch-scene-2 painter). Before it: "3d-viewer slice 1", head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.

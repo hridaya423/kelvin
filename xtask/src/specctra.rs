@@ -175,7 +175,9 @@ fn make_session(stem: &str, dsn: &str) -> Result<String, String> {
         out += "    )\n";
     }
     out += "  )\n  (routes\n    (resolution um 10)\n    (library_out\n";
-    for via in pcb.library.iter().flat_map(|library| &library.vias) {
+    let library = pcb.library.as_ref().ok_or("no library")?;
+    let via_ids = pcb.structure.as_ref().and_then(|structure| structure.via.as_ref()).map_or(&[][..], |via| via.padstacks.as_slice());
+    for via in via_ids.iter().filter_map(|id| library.find_padstack(id)) {
         let _ = writeln!(out, "      (padstack {}", quoted(&via.padstack_id));
         for shape in &via.kids {
             if let Some(ShapeDescriptor::Circle(circle)) = &shape.shape {

@@ -167,6 +167,23 @@ Open:
   skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
   A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
 
+## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
+
+Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).
+
+The 20 models (`D:/kelvin/views/step-models.txt`, results `D:/kelvin/views/step-eval-results.txt`): 20 of 20 load, 0 errors, 0 panics, 0 failed shells. In every file the number of meshed faces equals the number of `ADVANCED_FACE` entities. Time per file (read, parse, tessellate) 0.1 to 1.0 s (the process wall time includes the start). Kinds and sizes (triangles; bounding box in mm): R_0603 148 (1.60 x 0.80 x 0.45), C_0805 188, SOT-23 344 (2.50 x 3.00 x 1.20), SOIC-8 776, DIP-8 625, LQFP-100 6,908 (1,535 faces; 16.00 x 16.00 x 1.50), BGA-165 13,268, TO-220 252 (10.25 x 4.46 x 28.53), 1x04 pin header 292, USB-A Molex 4,044 (10 shells), barrel jack 1,367 (5 shells), HC49 crystal 424, 5 mm LED 591, radial capacitor D10 17,212, L_1210 140, DPDT relay 220, transformer 2,734 (8 shells), heatsink 692, 7-segment display 600, Raspberry Pi Pico 4,872 (473 faces; 21.00 x 52.30 x 3.70). The bounding boxes agree with the part names and data sheets.
+
+A wider sample (every 50th of the 7,141 `.step` files of the install, 143 files, `D:/kelvin/views/step-sample-results.txt`): 142 load (median 0.27 s of wall time, at most 2.2 s; median 1,044 triangles, at most 34,174; no zero-triangle result, no failed shell, no face count mismatch). One file does not finish in 120 s: `Connector_Stocko.3dshapes/Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step` (1.4 MB). A reader in the product needs a time limit per model, which `S3D_CACHE` does not have either.
+
+What the reader does not give (the work that a Kelvin loader adds):
+
+- Colours. KiCad's library models carry one `COLOUR_RGB` per face through `STYLED_ITEM`s (143 of 143 sampled files; LQFP-100 has 1,535 `STYLED_ITEM`s). `truck-stepio` reads no colour: its source has no `colour`, `styled_item`, `mapped_item` or transformation of an assembly. A colour pass over the entities of `ruststep`'s parse (`STYLED_ITEM` to `ADVANCED_FACE` to `COLOUR_RGB`) is needed; `S3D_PLUGIN_OCC` reads them through `STEPCAFControl_Reader`.
+- The mesh differs from OpenCASCADE's (`BRepMesh_IncrementalMesh` with KiCad's deflection), so a byte-equal VRML or STEP export is not possible from this reader; the viewer's picture and the exports that need only the shape are.
+- Dependency weight: 135 packages in the scratch lock file, among them `nom` 3.2.1 and `quick-xml` 0.22.0, which Cargo warns "will be rejected by a future version of Rust".
+- The measure is the shape of the geometry only; the exact edge and face geometry (NURBS, trimmed surfaces) is truck's own.
+
+Conclusion: the pure-Rust reader is enough for the 3D viewer and for the model data of the exports, after a colour pass and a time limit. A binding to OpenCASCADE is not needed for these, and it stays an option for the byte-equal STEP export only. Next in this scope: the colour pass and the loader that gives `S3D::GetModel` a mesh per colour; then the viewer shows the library models.
+
 ## Parity rows
 
 | File | Row | State |

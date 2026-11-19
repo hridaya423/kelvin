@@ -161,6 +161,33 @@ The VRML export loads through the new `PluginManager`; `model3d-compare` stays b
 - The `.idf` models now also reach the inline VRML export (`exporter_vrml`), as in KiCad, where `S3D_CACHE::Load` loads every format. Open: the linked VRML export (`--models-dir`) writes a non-VRML model with `S3D::WriteVRML`; the port copies only `.wrl` and `.wrz` files.
 - Open: the `.emn` path of the plugin (`loadIDFBoard`: an IDF board file as a model), which needs `IDF3_BOARD::ReadFile` with the `.emp` library reader of `idf_parser.cpp` (about 4,400 lines). No corpus board uses it.
 
+## Slice 2, part 3: layer presets and the appearance manager
+
+### Gate
+
+`cargo xtask render3d-compare-presets` (three boards without models, `xtask/fixtures/render3d/presets/3d_viewer.json` as the user's `3d_viewer.json` of a private `KICAD_CONFIG_HOME`, `D:/kelvin/oracle/3d-render-presets/`): 18 pictures (the presets `Blue mask`, `Bare copper` and `legacy colors`, from the top and from the bottom), 18 within 2 % coverage (at most 0.36 %), largest colour difference 25.6, 0 failed. Per board: pic_programmer 25.4, microwave 25.6, StickHub 22.2. The colour difference is the renderer's (OpenGL against the ray tracer), as in the other gates. Judged by eye: `compare-Blue-mask-top.png` of pic_programmer: the preset's mask, silkscreen and copper colours show in both pictures. After the gate, `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+
+Unit test: `settings::tests::layer_presets_read_and_write_as_param_layer_preset_3d` (the JSON of `PARAM_LAYER_PRESET_3D`: unknown layer names and entries without a name dropped, the default colours of `LAYER_PRESET_3D( name )`, the written order, an empty list keeps the presets). App unit tests `viewer3d::appearance::tests` (the cases of `OnLayerVisibilityChanged`).
+
+### Done
+
+- `eda_3d_viewer_settings.rs`: `LAYER_PRESET_3D`, `PARAM_LAYER_PRESET_3D` (`LayerPresets3d`), `FindPreset`.
+- `board_adapter.rs`: `GetDefaultColors`, `GetDefaultVisibleLayers`, `GetLayerColors` with the current preset, `SetLayerColors` (the colours go into the adapter's theme `color_settings`), the preset branch of `GetVisibleLayers`, the plot-settings flags of the footprint texts.
+- `kelvin pcb render`: the user's `3d_viewer.json` (`m_Render`, `m_Camera`, `m_LayerPresets`) and theme, `--preset NAME` with the preset's layers and colours, `legacy colors` without the stackup colours. Kelvin reads these files and never writes them from the job.
+- The appearance manager of the 3D view (`crates/app/src/viewer3d/appearance.rs`, a port of `appearance_controls_3D.cpp`): a panel left of the canvas with the layer rows of `s_layerSettings` (a colour swatch, an eye, the board's layer name; user layers only when the board enables them), the model rows, the footprint text rows, the navigator and the two background colours; `Use board stackup colors` and `Use PCB editor copper colors`; the presets. `OnLayerVisibilityChanged` (footprint text drags references and values, the model layers refresh fast, a layer edit ends a follow preset and finds the preset that now equals the layers and colours), `onColorSwatchChanged` (the three copper ids share one colour; the picker is the shell's colour dialog, `Host::Viewer3d`), `doApplyLayerPreset`, `syncLayerPresetSelection`, `LoadSettings` (the legacy flag becomes the preset `legacy colors` and `FOLLOW_PLOT_SETTINGS`), `ToggleAppearanceManager` (`3DViewer.Control.showLayersManager`, with its check mark).
+- The settings are read from the user's `3d_viewer.json` when the 3D view first shows, and `Save preset` and the delete button write the file.
+
+### Decisions
+
+- Placement (design bar section 2): the presets are a list in the panel, not a choice box with `Save preset...` and `Delete preset...` entries and dialogs. A row applies a preset. `Save preset` is a name field and a button that names the consequence (`Save NAME`, `Overwrite NAME`); a deleted preset needs no confirmation, as in KiCad, whose delete dialog is a list pick. Each row has a delete button.
+- A press on a swatch opens the picker (KiCad: double click or middle click; the middle click works too). A read-only swatch (stackup colours on) shows the note of KiCad's info bar as a toast.
+- The canvas sits to the right of the panel, so that the panel never covers the picture or the navigator (the AUI pane of the frame does the same).
+- `SetLayerColors` keeps the colours in memory, in the viewer's `color_settings`. KiCad also saves the `3d_viewer` colours into its colour theme file; Kelvin has no theme editor for them yet.
+- The viewer starts from the built-in theme `default` for the user layers' colours (KiCad: `GetColorSettings( DEFAULT_THEME )`, the user's theme).
+- Open: the Viewports list (`m_Viewports3D` of the project file, Alt+Tab) and the preset switcher key (Ctrl+Tab); the panel width is fixed.
+
+Snapshots judged (`D:/kelvin/snaps/3d-viewer/`, script `D:/kelvin/views/3d-snaps-3.sh`, input scripts `D:/kelvin/views3d/scripts/appearance-*.json`): `appearance-3d-appearance` (the panel and the navigator beside it), `appearance-3d-appearance-presets` (the list open: Follow PCB editor, Follow plot settings checked, legacy colors with its delete button, the name field), `appearance-3d-appearance-collapsed` (the pill), `appearance-picker` (a press on the top copper swatch), `appearance-stackup` (stackup colours on: the board body takes the stackup colour, a press on a read-only swatch shows the toast), `appearance-hide-mask` (F.Mask shown: the preset becomes "Custom"). The first run showed the panel over the navigator; the canvas inset fixed it.
+
 ### Parity rows of the scope (59)
 
 Done in slice 1 (24): `common.Control.show3DViewer`; in `05-actions-apps.md` the internal `3DViewer.Control`, Set Pivot, the six rotations, the four moves, Home View, Flip Board, Toggle Orthographic Projection and the six views. In part: `kicad-cli pcb render` and "3D render to PNG or JPEG" (the OpenGL picture; the ray tracer is slice 3); the programs "OpenGL renderer" (without models), "Board 3D geometry builder", "Camera" (without the space mouse) and "3D viewer settings" (the defaults).

@@ -283,6 +283,18 @@ fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
 }
 
 #[test]
+fn save_as_with_the_replace_option_points_the_library_row_at_the_new_file() {
+    let path = project("replace");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Moved.kicad_sym", "table": "replace" }));
+    let table = std::fs::read_to_string(dir.join("sym-lib-table")).unwrap();
+    assert!(table.contains("(name \"Lib\")") && table.contains("${KIPRJMOD}/Moved.kicad_sym") && !table.contains("/Lib.kicad_sym"), "{table}");
+    assert!(std::fs::read_to_string(dir.join("Moved.kicad_sym")).unwrap().contains("(symbol \"Base\""));
+}
+
+#[test]
 fn save_as_export_and_import_write_and_read_library_files() {
     let path = project("files");
     let dir = path.parent().unwrap().to_path_buf();
@@ -471,4 +483,107 @@ fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
     assert_eq!((added["name"].as_str(), added["visible"].as_bool(), added["unit"].as_i64()), (Some("VCC"), Some(false), Some(2)));
     assert_eq!(added["type"], "unspecified");
     assert_eq!(pins(&engine, "U").len(), 3);
+}
+
+fn fields_of(engine: &Engine, symbol: &str) -> Vec<(String, String)> {
+    let design = engine.design();
+    let lib = design.lib(design.library("Lib").unwrap());
+    lib.symbol(symbol).unwrap().ordered_fields().into_iter().map(|field| (field.display_name(), field.text.text.clone())).collect()
+}
+
+#[test]
+fn the_fields_table_applies_cells_columns_and_derived_symbols_as_the_dialog_does() {
+    let mut engine = Engine::open(&project("fields-table")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Other" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Base", "field": "MPN", "text": "A1" }));
+    let table = engine.query("symbol_library.fields_table", &json!({ "library": "Lib" })).unwrap();
+    let columns: Vec<&str> = table["columns"].as_array().unwrap().iter().map(|column| column["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        columns,
+        ["Symbol Name", "Reference", "Value", "Footprint", "Datasheet", "Description", "Keywords", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_SIM}", "${EXCLUDE_FROM_BOARD}", "Power", "LocalPower", "MPN"]
+    );
+    assert_eq!(table["rows"][0]["values"]["MPN"], "A1");
+    assert_eq!(table["rows"][1]["values"]["MPN"], "");
+
+    let field = |engine: &Engine, symbol: &str, name: &str| fields_of(engine, symbol).into_iter().find(|(field, _)| field == name).map(|(_, text)| text);
+    let other_value = field(&engine, "Other", "Value");
+    apply(
+        &mut engine,
+        "symbol_library.apply_fields_table",
+        json!({
+            "library": "Lib",
+            "derive": [{ "symbol": "Base", "name": "Kid" }],
+            "add_fields": ["Tol"],
+            "values": {
+                "Base": { "Value": "BaseV", "MPN": "B2", "${EXCLUDE_FROM_BOM}": "1", "Reference": "X" },
+                "Other": { "Keywords": "k", "Value": "" },
+                "Kid": { "Tol": "1%" }
+            }
+        }),
+    );
+    assert_eq!(field(&engine, "Base", "Value").as_deref(), Some("BaseV"));
+    assert_eq!(field(&engine, "Base", "MPN").as_deref(), Some("B2"));
+    assert_eq!(field(&engine, "Base", "Reference").as_deref(), Some("U"));
+    assert_eq!(field(&engine, "Base", "Tol").as_deref(), Some(""));
+    assert_eq!(field(&engine, "Other", "Tol").as_deref(), Some(""));
+    assert_eq!(field(&engine, "Other", "Value"), other_value);
+    assert_eq!(field(&engine, "Kid", "Tol").as_deref(), Some("1%"));
+    assert_eq!(field(&engine, "Kid", "Value").as_deref(), Some("Kid"));
+    assert_eq!(field(&engine, "Kid", "MPN").as_deref(), Some("A1"));
+    assert_eq!(library_symbols(&engine, "Lib"), [
+        ("Base".to_string(), String::new(), "BaseV".to_string()),
+        ("Kid".to_string(), "Base".to_string(), "Kid".to_string()),
+        ("Other".to_string(), String::new(), other_value.clone().unwrap()),
+    ]);
+    let design = engine.design();
+    let lib = design.lib(design.library("Lib").unwrap());
+    assert!(lib.symbol("Base").unwrap().excluded_from_bom);
+    assert_eq!(lib.symbol("Other").unwrap().keywords, "k");
+
+    apply(
+        &mut engine,
+        "symbol_library.apply_fields_table",
+        json!({
+            "library": "Lib",
+            "remove_fields": ["MPN"],
+            "rename_fields": [{ "from": "Tol", "to": "Tolerance" }],
+            "values": { "Other": { "Tolerance": "5%" } }
+        }),
+    );
+    assert_eq!(field(&engine, "Base", "MPN"), None);
+    assert_eq!(field(&engine, "Kid", "MPN"), None);
+    assert_eq!(field(&engine, "Base", "Tol"), None);
+    assert_eq!(field(&engine, "Base", "Tolerance"), None);
+    assert_eq!(field(&engine, "Other", "Tolerance").as_deref(), Some("5%"));
+    assert_eq!(field(&engine, "Kid", "Tolerance").as_deref(), Some("1%"));
+
+    assert!(refused(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "add_fields": ["Value"] })).contains("already in use"));
+    assert!(refused(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "derive": [{ "symbol": "Base", "name": "kid" }] })).contains("already exists"));
+    assert!(refused(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "values": { "Base": { "Nope": "x" } } })).contains("no column"));
+
+    engine.undo().unwrap();
+    assert_eq!(field(&engine, "Base", "MPN").as_deref(), Some("B2"));
+}
+
+#[test]
+fn the_fields_table_scopes_to_related_symbols_and_applies_power_cells_in_column_order() {
+    let mut engine = Engine::open(&project("fields-table-power")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Rail" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Rail2", "parent": "Rail" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Plain" }));
+    apply(&mut engine, "lib_symbol.set_properties", json!({ "library": "Lib", "symbol": "Rail", "power": "local" }));
+    let table = engine.query("symbol_library.fields_table", &json!({ "library": "Lib", "related_to": "Rail2" })).unwrap();
+    let rows: Vec<&str> = table["rows"].as_array().unwrap().iter().map(|row| row["symbol"].as_str().unwrap()).collect();
+    assert_eq!(rows, ["Rail", "Rail2"]);
+    assert_eq!(table["rows"][1]["values"]["LocalPower"], "1");
+    apply(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "related_to": "Rail" }));
+    let design = engine.design();
+    let lib = design.lib(design.library("Lib").unwrap());
+    assert_eq!(lib.symbol("Rail").unwrap().power, crate::sch::lib_symbol::PowerKind::Global);
+    assert_eq!(lib.symbol("Plain").unwrap().power, crate::sch::lib_symbol::PowerKind::Normal);
+    apply(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "values": { "Rail2": { "Power": "0" } } }));
+    let design = engine.design();
+    let lib = design.lib(design.library("Lib").unwrap());
+    assert_eq!(lib.symbol("Rail").unwrap().power, crate::sch::lib_symbol::PowerKind::Normal);
 }

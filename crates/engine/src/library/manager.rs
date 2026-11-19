@@ -95,6 +95,11 @@ impl LibraryManager {
         LibraryManager::new(Environment::from_process(), project_dir, user_settings_dir().as_deref(), stock_data_dir().as_deref())
     }
 
+    /// The user's table of a kind in the settings directory, which a new global library is added to.
+    pub fn global_table_file(&self, kind: LibraryKind) -> Option<PathBuf> {
+        self.settings_dir.as_ref().map(|dir| dir.join(kind.table_file()))
+    }
+
     pub fn rows(&self, kind: LibraryKind) -> &[LibraryRow] {
         match kind {
             LibraryKind::Symbol => &self.symbol_rows,

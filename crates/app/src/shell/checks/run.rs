@@ -446,6 +446,13 @@ impl State {
         true
     }
 
+    /// Waits for the running check and shows its outcome: the snapshot scenes need the lists at once.
+    pub(super) fn wait_for_check(&mut self) {
+        if let Some(Ok(result)) = self.checks.running.as_ref().map(|running| running.result.recv()) {
+            self.finish_check(result);
+        }
+    }
+
     /// Shows the outcome of the check that ran: its lists, its markers on the canvases, and a toast.
     fn finish_check(&mut self, result: Result<Outcome, String>) {
         let Some(running) = self.checks.running.take() else { return };

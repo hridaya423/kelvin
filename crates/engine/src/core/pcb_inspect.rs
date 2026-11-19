@@ -9,6 +9,9 @@ use crate::geom::vector2d::V2D;
 
 use crate::pcb::export::board_statistics_report::{BoardStatisticsOptions, Units, board_statistics};
 use crate::pcb::export::export_hyperlynx::write_hyperlynx;
+use crate::jobs::{ExportPcb3d, MillimetresInFile, VrmlUnits};
+use crate::pcb::export::vrml::board_vrml_text;
+use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfOptions};
 use crate::pcb::export::idf_common::IdfUnit;
 use crate::pcb::export::DateTime;
@@ -108,6 +111,58 @@ fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let options = IdfOptions { unit, x_ref, y_ref, include_unspecified: args.bool("include_unspecified"), include_dnp: args.bool("include_dnp") };
     let files = export_idf3(board, design.file(DocId::Board), &options, &DateTime::now()).map_err(|error| CommandError::Refused(format!("IDF Export Failed:\n{error}")))?;
     Ok(json!({ "emn": files.board, "emp": files.library }))
+}
+
+pub(super) const VRML: QueryDef = QueryDef {
+    name: "board.export_vrml",
+    title: "Export VRML",
+    description: "The VRML file that `kicad-cli pcb export vrml` writes for the board as it is now, with the edits that are not \
+                  saved: the board body, the copper, the silkscreen and the footprint 3D models. `text` is the file; `messages` \
+                  holds what KiCad reports. With `models_dir`, the model files are copied into that directory (a relative path \
+                  is relative to the directory of `path`) and the file links them, as `--models-dir` does.",
+    args: &[
+        ArgDef::new("units", ArgKind::Text, "The units of the file.").default("\"mm\"").values(&["mm", "m", "tenths", "in"]),
+        ArgDef::new("origin", ArgKind::Point, "The user origin, [x, y] in nanometres. Without it, the centre of the board edges."),
+        ArgDef::new("include_unspecified", ArgKind::Bool, "Export footprints that are neither through-hole nor SMD.").default("true"),
+        ArgDef::new("include_dnp", ArgKind::Bool, "Export footprints marked Do not populate.").default("true"),
+        ArgDef::new("variant", ArgKind::Text, "The design variant; empty for the default variant.").default("\"\""),
+        ArgDef::new("models_dir", ArgKind::Text, "The directory for the model files; empty puts the models into the file.").default("\"\""),
+        ArgDef::new("relative_paths", ArgKind::Bool, "Link the model files with paths relative to the file.").default("false"),
+        ArgDef::new("path", ArgKind::Text, "The path that the file will have. Without it, the board file with the extension .wrl."),
+    ],
+    run: vrml,
+};
+
+fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let board_path = design.file(DocId::Board);
+    let out_path = args.opt_text("path").map_or_else(|| board_path.with_extension("wrl"), std::path::PathBuf::from);
+    let mut job = ExportPcb3d::default();
+    job.vrml_units = match args.text("units") {
+        "m" => VrmlUnits::Meters,
+        "tenths" => VrmlUnits::Tenths,
+        "in" => VrmlUnits::Inch,
+        _ => VrmlUnits::Mm,
+    };
+    if let Some([x, y]) = args.opt_point("origin") {
+        job.has_user_origin = true;
+        job.origin_x = MillimetresInFile(x as f64);
+        job.origin_y = MillimetresInFile(y as f64);
+    }
+    job.include_unspecified = args.bool("include_unspecified");
+    job.include_dnp = args.bool("include_dnp");
+    job.variant = args.text("variant").to_string();
+    job.vrml_model_dir = args.text("models_dir").to_string();
+    job.vrml_relative_paths = args.bool("relative_paths");
+    let mut reporter = Reporter::default();
+    let text = board_vrml_text(design.pcb(), board_path, engine.project.as_ref(), &job, &out_path, &mut reporter)
+        .map_err(|error| CommandError::Refused(error.message))?
+        .ok_or_else(|| CommandError::Refused("the model directory could not be made".to_string()))?;
+    let messages: Vec<String> = reporter.messages.iter().filter(|(severity, _)| *severity != Severity::Info).map(|(_, message)| message.clone()).collect();
+    Ok(json!({ "text": text, "messages": messages }))
 }
 
 pub(super) const SPECCTRA_DSN: QueryDef = QueryDef {

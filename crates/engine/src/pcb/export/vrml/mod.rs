@@ -45,6 +45,50 @@ pub fn export_board_scene(
     ExporterPcbVrml::new(&board, &connectivity).export(&VrmlOptions { mm_to_wrml_unit, x_ref, y_ref }, reporter)
 }
 
+/// `JobExportStep` with `FORMAT::VRML` for a board that is already loaded: the text of the VRML file that the job writes
+/// to `out_path`, from the options of the job. A linked export (`vrml_model_dir`) also copies the model files into that
+/// directory. `None` when the model directory cannot be made.
+pub fn board_vrml_text(
+    board: &Board,
+    board_path: &Path,
+    project: Option<&Project>,
+    job: &ExportPcb3d,
+    out_path: &Path,
+    reporter: &mut Reporter,
+) -> Result<Option<String>, ExportError> {
+    let scale = match job.vrml_units {
+        VrmlUnits::Mm => 1.0,
+        VrmlUnits::Meters => 0.001,
+        VrmlUnits::Tenths => 10.0 / 25.4,
+        VrmlUnits::Inch => 1.0 / 25.4,
+    };
+    let (board, connectivity) = loaded_board(board, project.map(|project| &project.file));
+    let (x_ref, y_ref) = if job.has_user_origin { (job.origin_x.0 / 1e6, job.origin_y.0 / 1e6) } else { board_centre_mm(&board) };
+    let options = VrmlOptions { mm_to_wrml_unit: scale, x_ref, y_ref };
+    let board_dir = board_path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
+    let out_dir = out_path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let models = ModelOptions {
+        resolver: FilenameResolver::new(environment, Some(&board_dir)),
+        footprint_libraries: project
+            .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
+            .unwrap_or_default(),
+        include_unspecified: job.include_unspecified,
+        include_dnp: job.include_dnp,
+        variant: job.variant.clone(),
+        subdir: std::path::absolute(out_dir.join(&job.vrml_model_dir)).unwrap_or_else(|_| out_dir.join(&job.vrml_model_dir)),
+        relative_paths: job.vrml_relative_paths,
+    };
+    let exporter = ExporterPcbVrml::new(&board, &connectivity).with_models(&models);
+    if job.vrml_model_dir.is_empty() {
+        exporter.export(&options, reporter).map(|scene| Some(scene.scene.write_vrml()))
+    } else if !models.subdir.is_dir() && fs::create_dir(&models.subdir).is_err() {
+        Ok(None)
+    } else {
+        exporter.export_inline(&options, &out_path.to_string_lossy(), reporter).map(Some)
+    }
+}
+
 /// `JobExportStep` with `FORMAT::VRML`.
 pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
@@ -57,42 +101,9 @@ pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let scale = match job.vrml_units {
-        VrmlUnits::Mm => 1.0,
-        VrmlUnits::Meters => 0.001,
-        VrmlUnits::Tenths => 10.0 / 25.4,
-        VrmlUnits::Inch => 1.0 / 25.4,
-    };
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
-    let (board, connectivity) = loaded_board(&board, project.as_ref().map(|project| &project.file));
-    let (x_ref, y_ref) = if job.has_user_origin { (job.origin_x.0 / 1e6, job.origin_y.0 / 1e6) } else { board_centre_mm(&board) };
-    let options = VrmlOptions { mm_to_wrml_unit: scale, x_ref, y_ref };
-    let board_dir = board_file.path.parent().unwrap_or(Path::new("")).to_path_buf();
-    let environment = project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
-    let out_dir = out_path.parent().unwrap_or(Path::new("")).to_path_buf();
-    let models = ModelOptions {
-        resolver: FilenameResolver::new(environment, Some(&board_dir)),
-        footprint_libraries: project
-            .as_ref()
-            .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
-            .unwrap_or_default(),
-        include_unspecified: job.include_unspecified,
-        include_dnp: job.include_dnp,
-        variant: job.variant.clone(),
-        subdir: std::path::absolute(out_dir.join(&job.vrml_model_dir)).unwrap_or_else(|_| out_dir.join(&job.vrml_model_dir)),
-        relative_paths: job.vrml_relative_paths,
-    };
-    let exporter = ExporterPcbVrml::new(&board, &connectivity).with_models(&models);
-    let written = if job.vrml_model_dir.is_empty() {
-        exporter.export(&options, reporter).map(|scene| {
-            let _ = fs::write(&out_path, scene.scene.write_vrml());
-            true
-        })
-    } else if !models.subdir.is_dir() && fs::create_dir(&models.subdir).is_err() {
-        Ok(false)
-    } else {
-        exporter.export_inline(&options, &out_path.to_string_lossy(), reporter).map(|text| fs::write(&out_path, text).is_ok())
-    };
+    let written = board_vrml_text(&board, &board_file.path, project.as_ref(), job, &out_path, reporter)
+        .map(|text| text.is_some_and(|text| fs::write(&out_path, text).is_ok()));
     match written {
         Ok(true) => {
             reporter.report(format!("Successfully exported VRML to {}", out_path.to_string_lossy()), Severity::Info);

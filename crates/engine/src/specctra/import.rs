@@ -7,6 +7,7 @@ use crate::core::pcb_item::move_footprint;
 use crate::geom::trigo::calc_arc_mid;
 use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::build_connectivity;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::footprint_rotate::set_footprint_orientation;
@@ -47,13 +48,16 @@ impl fmt::Display for SessionError {
 impl std::error::Error for SessionError {}
 
 /// `DSN::ImportSpecctraSession`: the session's placement and routes replace the board's footprint positions and its
-/// unlocked tracks and vias. Returns the number of skipped session items, which KiCad reports as "%d session item(s)
+/// unlocked tracks and vias. The board's connectivity is built at the end, as KiCad does (`BuildConnectivity`), which gives a free via and the tracks
+/// that it joins the net of the zone or pad that they touch. Returns the number of skipped session items, which KiCad reports as "%d session item(s)
 /// were skipped due to unresolved reference, layer, or padstack.".
 pub fn import_specctra_session(board: &mut Board, project: Option<&ProjectFile>, text: &str) -> Result<usize, SessionError> {
     let mut db = SpecctraDb::default();
     db.load_session(text).map_err(SessionError::Parse)?;
     let session = db.session.as_ref().expect("LoadSESSION sets the session");
-    from_session(board, project, session)
+    let skipped = from_session(board, project, session)?;
+    build_connectivity(board);
+    Ok(skipped)
 }
 
 /// `scale`: a session distance in units of `resolution` to internal units.

@@ -350,6 +350,7 @@ fn status(s: &State, k: &Kit, c: &Colors) -> Option<El> {
         Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
     };
     let actions = row()
+        .flex_wrap()
         .gap(2.0)
         .child(action("checks-save", "Save report", CheckPick::Save))
         .child(action("checks-delete-all", "Delete all markers", CheckPick::DeleteAll(false)))
@@ -385,6 +386,23 @@ pub fn scene(s: &mut State, name: &str) {
             s.run(Action::RunErc);
             s.show_page(Section::Ignored);
         }
+        "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        _ => {}
+    }
+}
+
+fn marked(s: &mut State, name: &str) {
+    s.run(Action::RunErc);
+    s.wait_for_check();
+    let Some(id) = s.doc.violations.first().map(|v| v.id) else { return };
+    s.ui.selected_violation = Some(id);
+    match name {
+        "comment" => edit::pick_now(s, CheckPick::Comment(id)),
+        "excluded" => {
+            s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+            edit::exclude(s, id, "Checked by hand on the bench");
+        }
+        "menu" => edit::marker_menu(s, id, [40.0, 160.0]),
         _ => {}
     }
 }

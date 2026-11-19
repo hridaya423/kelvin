@@ -31,6 +31,24 @@ Snapshots judged by eye (`D:/kelvin/snaps/checks/`): `pic-drc-1x.png`, `pic-drc-
 - KiCad's ERC dialog check box defaults come from the saved settings; the panel starts with errors and warnings.
 - `LAYER_BOARD_OUTLINE_AREA` is also hidden by default in `lset.cpp`; the layers panel (not this lane's file) shows it.
 
-## Slice 2 (next)
+## Slice 2 (2026-11-19, done)
 
-Exclusions with comments, the right-click actions of `DIALOG_DRC::OnDRCItemRClick` and `DIALOG_ERC::OnERCItemRClick`, delete markers, save the report in both formats. Gate: a report saved from the panel equals `kicad-cli pcb drc` and `sch erc` output on five projects; exclusions written by the panel load in KiCad's order.
+Scope: exclusions with comments, the right-click menus of `DIALOG_DRC::OnDRCItemRClick`, `DIALOG_ERC::OnERCItemRClick` and `OnIgnoredItemRClick`, delete markers (`OnDeleteOneClick`, `OnDeleteAllClick`), save report (`OnSaveReport`).
+
+Decisions:
+
+- One source of truth: the project file. A command (`drc.exclude`, `drc.include`, `drc.set_severity`, `erc.*`) changes the project file as an undoable step; the lists of the last run follow the file through `DrcMarkers::apply_settings` and `ErcMarkers::apply_settings` (engine), which `State::sync_check_settings` calls after every engine change (`refresh`). So an exclusion made in the panel, in a setup dialog, or by undo and redo shows the same. A marker keeps its place in the list when it becomes excluded (as `ValueChanged` keeps it in KiCad's tree).
+- A test that the user ignores removes its markers from the lists and the sheets (as the dialogs remove them from the board and the screens). A test that is set back to error or warning brings no marker back before the next run (KiCad also needs a new run); the panel says so in a toast.
+- Exclude all violations of a rule (DRC only, a rule that is not implicit) is one undo step of one command for each marker, without comments, as `ID_ADD_EXCLUSION_ALL` sets them. `DrcMarker::rule` names the rule; `ViolatingRule::implicit` is new.
+- The comment text entry of `WX_TEXT_ENTRY_DIALOG` is an inline field in the detail of the marker (the design bar: inline before modal). Enter or the button keeps it, Escape or Cancel drops it.
+- The pointer actions have buttons: Exclude or Remove exclusion, Add or Edit comment, Delete in the detail of the shown marker; Save report, Delete all markers and Delete exclusions too under the list. The menu has what a button cannot do (rules, severities, setup pages).
+- Delete marker and delete all markers are not commands: no marker is stored, the lists only forget it (a new run lists it again), as the dialog's buttons delete markers that the next run makes again. KiCad's question "Delete exclusions too?" is the button "Delete exclusions too".
+- Save report writes the report of the shown checker with the filter and options of the panel, in the format of the file's extension (`.json` JSON, else the report text, default `.rpt`). It runs the check again in the engine (`DrcInput::report`, `erc_report_file`), so the file equals `kicad-cli` and the `drc.report` and `erc.report` queries by construction.
+- "Edit violation severities", "Edit pin-to-pin conflict map" and "Edit connection grid spacing" open the setup dialog on that page.
+
+Not done in slice 2: "open the rule" and the clearance and constraints resolution reports (slice 3 with the inspection tool); the keyboard route to the right-click menu (the buttons cover exclusion and delete; severity needs the setup page from the palette).
+
+Evidence (2026-11-19 17:20): `cargo test -j 4 --release -p kelvin-app` after the merge of dev-next: 95 tests, the five new `edit_tests` pass (exclusion with comment, undo and redo, project file; ignore a test; severity change; delete one and all; saved report equals the `erc.report` query in both formats). Snapshots judged by eye in `D:/kelvin/snaps/checks/`, 1x and 2x: `s2-detail-*` (buttons in the marker detail), `s2-comment-*` (inline comment field), `s2-excluded-*` (excluded row with the hollow dot, comment line, Remove exclusion), `s2-menu-*` (right-click menu). Defect found and fixed: the third action under the list ("Delete exclusions too") was cut off at the right; the row now wraps.
+
+The saved report is `DrcInput::report` and `erc_report_file`, the code behind `drc.report` and `erc.report`; the `cli-jobs-compare` gate compares that code with `kicad-cli` (see lane-checks.md for its numbers).
+

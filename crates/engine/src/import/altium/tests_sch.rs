@@ -1,0 +1,307 @@
+// Port of KiCad 10.0.8 qa/tests/eeschema/sch_io/altium/test_altium_parser_sch.cpp and test_altium_sch_import.cpp. The
+// project import case of issue 24861 and the two sheet name validation cases wait for the project loader and the field
+// validators.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+
+use super::parser_sch::{justification, orientation, read_kicad_unit_frac, AschSymbol};
+use super::props_utils::Props;
+use super::sch_file::load_schematic_file;
+use super::sch_helpers::{adjust_text_for_symbol_orientation, flip_h, flip_v, set_text_positioning};
+use super::sch_lib::enumerate_symbol_lib;
+use super::sch_post::{altium_derive_sheet_name, altium_wrap_bus_label, has_extension, resolve_sheet_file_name};
+use crate::import::common::wx_log::WxLog;
+use crate::sch::common::{EdaText, HAlign};
+use crate::sch::connectivity::connection::parse_bus_group;
+use crate::sch::format::mils_to_iu;
+use crate::sch::items::LineLayer;
+use crate::sch::lib_symbol::PinType;
+use crate::sch::screen::SchItem;
+use crate::sch::symbol::{SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
+use crate::sch::transform::text_rotate90;
+use crate::sch::wires::symbol_pins;
+use crate::geom::V2;
+
+fn corpus(relative: &str) -> PathBuf {
+    PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data").join(relative)
+}
+
+fn private_dir(name: &str) -> PathBuf {
+    let directory = PathBuf::from(std::env::var("TMP").unwrap_or_else(|_| std::env::temp_dir().display().to_string())).join(format!("kelvin-altium-sch-{name}"));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("create a private directory");
+    directory
+}
+
+#[test]
+fn properties_read_kicad_unit_frac_conversion() {
+    let cases: [(&str, &str, i32); 17] = [
+        ("0", "0", 0),
+        ("1", "0", 2540),
+        ("2", "0", 5080),
+        ("-1", "0", -2540),
+        ("-2", "0", -5080),
+        ("0", "1", 0),
+        ("0", "10", 0),
+        ("0", "100", 0),
+        ("0", "1000", 30),
+        ("0", "10000", 250),
+        ("1", "10000", 2790),
+        ("0", "-1", 0),
+        ("0", "-10", 0),
+        ("0", "-100", 0),
+        ("0", "-1000", -30),
+        ("0", "-10000", -250),
+        ("-1", "-10000", -2790),
+    ];
+    for (input, frac, expected) in cases {
+        let props: Props = [("TEST".to_string(), input.to_string()), ("TEST_FRAC".to_string(), frac.to_string())].into_iter().collect();
+        assert_eq!(read_kicad_unit_frac(&props, "TEST"), expected, "{input} FRAC {frac}");
+    }
+}
+
+#[test]
+fn sheet_name_slash_sanitization() {
+    let cases = [
+        ("SimpleSheet", "SimpleSheet"),
+        ("POWER PROTECTION/MONITORING", "POWER PROTECTION_MONITORING"),
+        ("A/B/C", "A_B_C"),
+        ("/", "_"),
+        ("no_slash_here", "no_slash_here"),
+        ("trailing/", "trailing_"),
+        ("/leading", "_leading"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(input.replace('/', "_"), expected);
+    }
+}
+
+#[test]
+fn extensionless_filename_detection() {
+    assert!(has_extension("6_power.SchDoc"));
+    assert!(has_extension("my_sheet.SCHDOC"));
+    assert!(!has_extension("6_power"));
+    assert!(!has_extension("POWER MANAGEMENT"));
+    assert!(!has_extension(""));
+}
+
+#[test]
+fn extensionless_base_name_matching() {
+    let directory = private_dir("basename");
+    for name in ["6_POWER.SCHDOC", "7_other.SchDoc", "6_power.txt"] {
+        fs::write(directory.join(name), "").expect("write a candidate");
+    }
+    let resolved = resolve_sheet_file_name(&directory, "6_power");
+    let resolved_name = resolved.file_name().and_then(|name| name.to_str()).map(str::to_lowercase);
+    assert_eq!(resolved_name.as_deref(), Some("6_power.schdoc"));
+    let missing = resolve_sheet_file_name(&directory, "8_missing");
+    assert_eq!(missing, directory.join("8_missing"));
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn sheet_name_derivation_from_filename() {
+    let none = BTreeSet::new();
+    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &none), "6_power");
+    assert_eq!(altium_derive_sheet_name("POWER.SchDoc", &none), "POWER");
+    let mut existing: BTreeSet<String> = ["6_power".to_string()].into_iter().collect();
+    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_1");
+    existing.insert("6_power_1".to_string());
+    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_2");
+}
+
+fn test_symbol(orientation: i32, mirrored: bool) -> AschSymbol {
+    let props: Props = [
+        ("RECORD", "1".to_string()),
+        ("ORIENTATION", orientation.to_string()),
+        ("ISMIRRORED", if mirrored { "T" } else { "F" }.to_string()),
+        ("CURRENTPARTID", "1".to_string()),
+        ("PARTCOUNT", "2".to_string()),
+        ("DISPLAYMODECOUNT", "1".to_string()),
+        ("LOCATION.X", "0".to_string()),
+        ("LOCATION.Y", "0".to_string()),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_string(), value))
+    .collect();
+    AschSymbol::new(&props)
+}
+
+/// The angle and justification part of `OrientAndMirrorSymbolItems` at render time.
+fn simulate_render_transform(text: &mut EdaText, altium_orientation: i32, mirrored: bool) {
+    for _ in 0..altium_orientation % 4 {
+        text_rotate90(text, false);
+    }
+    if mirrored {
+        if text.angle == 0.0 {
+            text.h_align = flip_h(text.h_align);
+        } else {
+            text.v_align = flip_v(text.v_align);
+        }
+    }
+}
+
+#[test]
+fn text_orientation_compensation() {
+    use justification::{BOTTOM_LEFT, BOTTOM_RIGHT};
+    use orientation::{DOWNWARDS, LEFTWARDS, RIGHTWARDS, UPWARDS};
+    let cases: [(i32, i32, i32, bool, f64, HAlign); 20] = [
+        (RIGHTWARDS, BOTTOM_LEFT, 0, false, 0.0, HAlign::Left),
+        (RIGHTWARDS, BOTTOM_LEFT, 1, false, 0.0, HAlign::Left),
+        (RIGHTWARDS, BOTTOM_LEFT, 2, false, 0.0, HAlign::Left),
+        (RIGHTWARDS, BOTTOM_LEFT, 3, false, 0.0, HAlign::Left),
+        (UPWARDS, BOTTOM_LEFT, 0, false, 90.0, HAlign::Left),
+        (UPWARDS, BOTTOM_LEFT, 1, false, 90.0, HAlign::Left),
+        (UPWARDS, BOTTOM_LEFT, 2, false, 90.0, HAlign::Left),
+        (UPWARDS, BOTTOM_LEFT, 3, false, 90.0, HAlign::Left),
+        (RIGHTWARDS, BOTTOM_RIGHT, 0, false, 0.0, HAlign::Right),
+        (RIGHTWARDS, BOTTOM_RIGHT, 1, false, 0.0, HAlign::Right),
+        (RIGHTWARDS, BOTTOM_RIGHT, 2, false, 0.0, HAlign::Right),
+        (RIGHTWARDS, BOTTOM_RIGHT, 3, false, 0.0, HAlign::Right),
+        (RIGHTWARDS, BOTTOM_LEFT, 0, true, 0.0, HAlign::Left),
+        (RIGHTWARDS, BOTTOM_LEFT, 1, true, 0.0, HAlign::Left),
+        (UPWARDS, BOTTOM_RIGHT, 0, true, 90.0, HAlign::Right),
+        (UPWARDS, BOTTOM_RIGHT, 2, true, 90.0, HAlign::Right),
+        (LEFTWARDS, BOTTOM_LEFT, 0, false, 0.0, HAlign::Right),
+        (LEFTWARDS, BOTTOM_LEFT, 3, false, 0.0, HAlign::Right),
+        (DOWNWARDS, BOTTOM_LEFT, 0, false, 90.0, HAlign::Right),
+        (DOWNWARDS, BOTTOM_LEFT, 3, false, 90.0, HAlign::Right),
+    ];
+    for (index, (text_orientation, justification, symbol_orientation, mirrored, angle, h_align)) in cases.into_iter().enumerate() {
+        let mut text = EdaText::new("TEST");
+        set_text_positioning(&mut text, justification, text_orientation);
+        let symbol = test_symbol(symbol_orientation, mirrored);
+        adjust_text_for_symbol_orientation(&mut text, symbol.orientation, symbol.is_mirrored);
+        simulate_render_transform(&mut text, symbol_orientation, mirrored);
+        assert_eq!(text.angle, angle, "case {index}");
+        assert_eq!(text.h_align, h_align, "case {index}");
+    }
+}
+
+#[test]
+fn bus_label_wrapping() {
+    assert_eq!(altium_wrap_bus_label("I2C"), "{I2C}");
+    assert_eq!(altium_wrap_bus_label("SPI"), "{SPI}");
+    assert_eq!(altium_wrap_bus_label("MOSI"), "{MOSI}");
+    assert_eq!(altium_wrap_bus_label("{SPI}"), "{SPI}");
+    assert_eq!(altium_wrap_bus_label("DATA[0..7]"), "DATA[0..7]");
+    assert_eq!(altium_wrap_bus_label("I2C{I2C}"), "I2C{I2C}");
+    for name in ["Net 1", "A,B"] {
+        let wrapped = altium_wrap_bus_label(name);
+        let (_, members) = parse_bus_group(&wrapped).expect("the wrapped label is a bus group");
+        assert_eq!(members.len(), 1, "{wrapped}");
+    }
+}
+
+#[test]
+fn sheet_name_derivation() {
+    let none = BTreeSet::new();
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &none), "power");
+    assert_eq!(altium_derive_sheet_name("my_sheet.SchDoc", &none), "my_sheet");
+    assert_eq!(altium_derive_sheet_name("", &none), "Sheet");
+    let mut existing: BTreeSet<String> = ["power".to_string()].into_iter().collect();
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_1");
+    existing.insert("power_1".to_string());
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_2");
+    let sheet: BTreeSet<String> = ["Sheet".to_string()].into_iter().collect();
+    assert_eq!(altium_derive_sheet_name("", &sheet), "Sheet_1");
+}
+
+#[test]
+fn issue22943_source_library_symbol_lib_id() {
+    let mut log = WxLog::default();
+    let directory = private_dir("issue22943");
+    let imported = load_schematic_file(&corpus("eeschema/plugins/altium/issue22943/1_cover.SchDoc"), &directory, "1_cover", &mut log).expect("the import loads");
+    let names: BTreeSet<String> = enumerate_symbol_lib(&corpus("eeschema/plugins/altium/issue22943/mounting_holes.SchLib"), &mut log)
+        .expect("the library loads")
+        .into_iter()
+        .map(|symbol| symbol.name)
+        .collect();
+    assert!(names.contains("MH M3"));
+
+    let from_mounting_holes: Vec<_> = imported.schematic.screens[0]
+        .screen
+        .items
+        .iter()
+        .filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
+        .filter(|symbol| symbol.lib_id.lib_nickname == "mounting_holes")
+        .collect();
+    assert!(!from_mounting_holes.is_empty());
+    for symbol in from_mounting_holes {
+        assert!(symbol.lib_id.is_valid());
+        assert!(names.contains(&symbol.lib_id.item_name), "'{}' does not resolve in mounting_holes.SchLib", symbol.lib_id.format());
+    }
+}
+
+#[test]
+fn issue24843_symbol_orientation_matches_altium() {
+    let mut log = WxLog::default();
+    let directory = private_dir("issue24843");
+    let imported =
+        load_schematic_file(&corpus("pcbnew/plugins/altium/eDP_adapter_dvt1_source/power.SchDoc"), &directory, "power", &mut log).expect("the import loads");
+    let expected = [("L10P", SYM_ORIENT_0), ("C10P", SYM_ORIENT_90), ("R10P", SYM_ORIENT_180), ("C13P", SYM_ORIENT_270)];
+    let schematic = &imported.schematic;
+    for (reference, angle) in expected {
+        let mut found = None;
+        for path in &schematic.hierarchy {
+            for item in &schematic.screens[path.screen].screen.items {
+                let SchItem::Symbol(symbol) = item else { continue };
+                if symbol.instance(&path.path).is_some_and(|instance| instance.reference == reference) {
+                    found = Some(symbol.transform.orientation());
+                }
+            }
+        }
+        assert_eq!(found, Some(angle), "symbol '{reference}'");
+    }
+}
+
+#[test]
+fn issue16903_import_keeps_geometry_on_grid() {
+    let mut log = WxLog::default();
+    let directory = private_dir("issue16903");
+    let imported = load_schematic_file(&corpus("eeschema/plugins/altium/issue16903/hierarchical_schematic_top.SchDoc"), &directory, "hierarchical_schematic_top", &mut log)
+        .expect("the import loads");
+    let grid = mils_to_iu(50.0);
+    let off = |point: V2| point.x % grid != 0 || point.y % grid != 0;
+    let mut off_grid = 0;
+    for loaded in &imported.schematic.screens {
+        for item in &loaded.screen.items {
+            match item {
+                SchItem::Line(line) if line.layer != LineLayer::Notes => off_grid += usize::from(off(line.start) || off(line.end)),
+                SchItem::BusEntry(entry) => off_grid += usize::from(off(entry.position) || off(entry.position + entry.size)),
+                SchItem::Symbol(symbol) => {
+                    let lib = loaded.screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                    off_grid += symbol_pins(symbol, lib).iter().filter(|pin| pin.kind != PinType::Nc).any(|pin| off(pin.position)) as usize;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(off_grid, 0);
+}
+
+#[test]
+fn issue22908_specific_no_erc_is_not_no_connect() {
+    let mut log = WxLog::default();
+    let directory = private_dir("issue22908");
+    let imported = load_schematic_file(&corpus("eeschema/plugins/altium/issue22908/3_mpcie.SchDoc"), &directory, "3_mpcie", &mut log).expect("the import loads");
+    let screen = &imported.schematic.screens[0].screen;
+
+    let crosses: [(i32, i32); 34] = [
+        (360, 500), (360, 540), (360, 610), (360, 600), (360, 620), (360, 530), (360, 460), (360, 450), (170, 550), (170, 540),
+        (170, 520), (170, 510), (170, 610), (170, 590), (170, 580), (880, 500), (880, 540), (880, 610), (880, 600), (880, 620),
+        (880, 530), (880, 460), (880, 450), (690, 550), (690, 540), (690, 520), (690, 510), (690, 610), (690, 590), (690, 580),
+        (480, 650), (1000, 650), (290, 340), (810, 340),
+    ];
+    let grid = mils_to_iu(50.0);
+    let page_height = (screen.page.height_mils * crate::sch::format::IU_PER_MILS) as i32;
+    let flip_y = (page_height / grid) * grid;
+    let expected: BTreeSet<(i32, i32)> = crosses.iter().map(|&(x, y)| (mils_to_iu(f64::from(x * 10)), flip_y - mils_to_iu(f64::from(y * 10)))).collect();
+
+    let actual: Vec<(i32, i32)> =
+        screen.items.iter().filter_map(|item| if let SchItem::NoConnect(flag) = item { Some((flag.position.x, flag.position.y)) } else { None }).collect();
+    assert_eq!(actual.len(), crosses.len());
+    assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), expected);
+}

@@ -7,6 +7,7 @@ pub mod designer;
 pub mod parser_pcb;
 pub mod parser_pcb_records;
 pub mod parser_sch;
+pub mod parser_sch_items;
 pub mod parser_utils;
 pub mod pcb;
 pub mod pcb_board;
@@ -33,6 +34,8 @@ pub mod sch_sheet;
 pub mod solidworks;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_sch;
 
 use std::fmt;
 

@@ -100,7 +100,7 @@ fn is_readable_file(path: &Path) -> bool {
     path.is_file() && fs::File::open(path).is_ok()
 }
 
-fn has_extension(file_name: &str) -> bool {
+pub fn has_extension(file_name: &str) -> bool {
     let name = file_name.rsplit(['\\', '/']).next().unwrap_or("");
     name.rfind('.').is_some_and(|at| at > 0)
 }

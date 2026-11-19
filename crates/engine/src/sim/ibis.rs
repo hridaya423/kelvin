@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use super::library::SimLibrary;
-use super::model::{Category, IbisData, Kind, ParamInfo, SimModel, SimModelPin};
+use super::generator::SpiceItem;
+use super::kibis::waveform::{KibisWaveform, KibisWaveformKind};
+use super::kibis::{Kibis, KibisParameter, corner_from_string};
+use super::lib_mgr::SimLibMgr;
+use super::library::{LIBRARY_FIELD, NAME_FIELD, SimLibrary};
+use super::model::{Category, IBIS_DIFF_FIELD, IBIS_MODEL_FIELD, IBIS_PIN_FIELD, IbisData, Kind, ParamInfo, SimModel, SimModelPin, get_field_value};
 use super::types::Type;
-use super::value::ValueType;
-use super::{Reporter, Severity};
-
-pub const PIN_FIELD: &str = "Sim.Ibis.Pin";
-pub const MODEL_FIELD: &str = "Sim.Ibis.Model";
-pub const DIFF_FIELD: &str = "Sim.Ibis.Diff";
+use super::value::{ValueType, to_double, to_int};
+use super::{Reporter, Severity, SimError};
 
 fn info(name: &str, value_type: ValueType, unit: &str, category: Category, default: &str, description: &str, enum_values: &[&str]) -> Arc<ParamInfo> {
     Arc::new(ParamInfo {
@@ -76,8 +76,97 @@ pub fn switch_single_ended_diff(model: &mut SimModel, diff: bool) {
     }
 }
 
-/// `SIM_LIBRARY_IBIS::ReadFile`. The IBIS parser (`kibis/ibis_parser.cpp`) is not ported, so every IBIS library
-/// reads as invalid.
+/// `SIM_LIBRARY_IBIS::ReadFile`: a device model per component, with the component's pins (`InitModel`). The
+/// library keeps no KIBIS and no list of differential pins: only the model dialog reads them (`ChangePin`,
+/// `isPinDiff`).
 pub fn read_library(library: &mut SimLibrary, reporter: &mut Reporter) {
-    reporter.report(&format!("Invalid IBIS file '{}'", library.file_path), Severity::Error);
+    let kibis = Kibis::new(&library.file_path, reporter);
+    if !kibis.valid {
+        reporter.report(&format!("Invalid IBIS file '{}'", library.file_path), Severity::Error);
+        return;
+    }
+    let pins = ["1".to_string(), "2".to_string()];
+    for kcomp in &kibis.components {
+        let mut model = SimModel::create_with_pins(Type::KibisDevice, &pins);
+        let first = kibis.components.iter().find(|component| component.name == kcomp.name).unwrap_or(kcomp);
+        if let Some(data) = model.ibis_mut() {
+            data.component_name = first.name.clone();
+            data.ibis_pins = first.pins.iter().map(|pin| (pin.pin_number.clone(), pin.signal_name.clone())).collect();
+        }
+        library.model_names.push(kcomp.name.clone());
+        library.models.push(Some(Arc::new(model)));
+    }
+}
+
+/// `SPICE_GENERATOR_IBIS::IbisDevice`: the subcircuit of an IBIS symbol, generated from its library file. The
+/// messages of the pin go nowhere, as KiCad's KIBIS here has no reporter; the waveform's go to `reporter`.
+pub fn ibis_device(model: &SimModel, item: &SpiceItem, lib_mgr: &SimLibMgr, cache_dir: &str, reporter: &mut Reporter) -> Result<String, SimError> {
+    let field = |name: &str| get_field_value(Some(&item.fields), name, None, 0);
+    let ibis_lib_filename = field(LIBRARY_FIELD);
+    let ibis_comp_name = field(NAME_FIELD);
+    let ibis_pin_name = field(IBIS_PIN_FIELD);
+    let ibis_model_name = field(IBIS_MODEL_FIELD);
+    let diff_mode = field(IBIS_DIFF_FIELD) == "1";
+    let mut path_reporter = Reporter::default();
+    let path = lib_mgr.resolve_library_path(&ibis_lib_filename, &mut path_reporter);
+    if path_reporter.has_message() {
+        return Err(SimError(path_reporter.text()));
+    }
+    let mut kibis = Kibis::new(&path, &mut Reporter::default());
+    kibis.cache_dir = cache_dir.to_string();
+    if !kibis.valid {
+        return Err(SimError(format!("Invalid IBIS file '{ibis_lib_filename}'")));
+    }
+    let kcomp = kibis.get_component(&ibis_comp_name).map(|index| &kibis.components[index]);
+    let Some(kcomp) = kcomp else { return Err(SimError(format!("Could not find IBIS component '{ibis_comp_name}'"))) };
+    let Some(kpin) = kcomp.get_pin(&ibis_pin_name).map(|index| &kcomp.pins[index]) else {
+        return Err(SimError(format!("Could not find IBIS pin '{ibis_pin_name}' in component '{ibis_comp_name}'")));
+    };
+    let Some(kmodel) = kibis.get_model(&ibis_model_name).map(|index| &kibis.models[index]) else {
+        return Err(SimError(format!("Could not find IBIS model '{ibis_model_name}'")));
+    };
+    let param = |name: &str| model.find_param(name).map(|param| param.value.as_str());
+    let mut kparams = KibisParameter::default();
+    for (name, corner) in [("vcc", &mut kparams.supply), ("rpin", &mut kparams.rpin), ("lpin", &mut kparams.lpin), ("cpin", &mut kparams.cpin)] {
+        if let Some(value) = param(name) {
+            *corner = corner_from_string(value);
+        }
+    }
+    let double = |name: &str, default: f64| param(name).map_or(default, |value| to_double(value, 0.0));
+    kparams.waveform = match model.get_type() {
+        Type::KibisDevice => None,
+        Type::KibisDriverDc => match param("dc").unwrap_or_default() {
+            "hi-Z" => Some(KibisWaveformKind::HighZ),
+            "low" => Some(KibisWaveformKind::StuckLow),
+            "high" => Some(KibisWaveformKind::StuckHigh),
+            _ => None,
+        },
+        Type::KibisDriverRect => Some(KibisWaveformKind::Rectangular {
+            ton: double("ton", 100e-9),
+            toff: double("toff", 100e-9),
+            delay: double("td", 0.0),
+            cycles: param("n").map_or(1, |value| to_int(value, 1)),
+        }),
+        Type::KibisDriverPrbs => Some(KibisWaveformKind::Prbs {
+            bitrate: double("f0", 10e6),
+            delay: double("td", 0.0),
+            bits: param("n").map_or(10, |value| to_int(value, 0).wrapping_abs()),
+        }),
+        _ => return Ok(String::new()),
+    }
+    .map(KibisWaveform::new);
+    let mut result = String::new();
+    let mut pin_reporter = Reporter::default();
+    if model.get_type() == Type::KibisDevice {
+        if diff_mode {
+            kpin.write_spice_diff_device(&mut result, &item.model_name, kmodel, &kparams, &mut pin_reporter);
+        } else {
+            kpin.write_spice_device(&mut result, &item.model_name, kmodel, &kparams, &mut pin_reporter);
+        }
+    } else if diff_mode {
+        kpin.write_spice_diff_driver(&mut result, &item.model_name, kmodel, &kparams, &kibis.cache_dir, &mut pin_reporter, reporter)?;
+    } else {
+        kpin.write_spice_driver(&mut result, &item.model_name, kmodel, &kparams, &kibis.cache_dir, &mut pin_reporter, reporter)?;
+    }
+    Ok(result)
 }

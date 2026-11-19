@@ -302,7 +302,7 @@ fn item_variant(design: &Design, doc: DocId, args: &Args) -> Result<String, Comm
 }
 
 /// The sheet path of the item's instance: the argument, else the first sheet path that shows the item's screen.
-fn instance_path(design: &Design, doc: DocId, args: &Args) -> Result<KiidPath, CommandError> {
+pub(super) fn instance_path(design: &Design, doc: DocId, args: &Args) -> Result<KiidPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a board item has no sheet path") };
     let schematic = design.schematic();
     match args.opt_text("sheet_path") {

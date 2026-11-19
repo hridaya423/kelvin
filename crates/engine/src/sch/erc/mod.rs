@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (ERC_TESTER::RunTests).
 
+pub mod annotation;
 mod connections;
 pub mod describe;
 mod geometry;
@@ -18,6 +19,7 @@ mod tests;
 mod texts;
 mod units;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::geom::V2;
@@ -38,6 +40,7 @@ pub struct Erc<'n, 'a> {
     pub settings: &'n ErcSettings,
     pub dangling: Dangling,
     pub screens: Screens,
+    ref_map: BTreeMap<String, Vec<units::Reference>>,
 }
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
@@ -64,13 +67,28 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Re
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
 /// on the screens of the schematic, with a marker for each exclusion that no marker matches.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
+    run_tests_and_exclusions(Erc::new(netlist, settings))
+}
+
+/// `DIALOG_ERC::OnRunERCClick`, the ERC of the schematic editor: the annotation markers of `CheckAnnotate`, then
+/// `run`. `kicad-cli sch erc` does not check the annotation.
+pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
+    let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist));
     let mut erc = Erc::new(netlist, settings);
+    for marker in markers {
+        erc.screens.add(marker);
+    }
+    run_tests_and_exclusions(erc)
+}
+
+fn run_tests_and_exclusions(mut erc: Erc) -> Vec<Marker> {
     erc.run_tests();
+    let settings = erc.settings;
     for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
         erc.screens.add(marker);
     }
     let mut markers = erc.screens.into_markers();
-    report::resolve_exclusions(netlist, &mut markers, settings);
+    report::resolve_exclusions(erc.netlist, &mut markers, settings);
     markers
 }
 
@@ -90,7 +108,9 @@ impl<'n, 'a> Erc<'n, 'a> {
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
         let screens = Screens::new(netlist.load_trees(), item_counts);
-        Erc { netlist, settings, dangling, screens }
+        let mut erc = Erc { netlist, settings, dangling, screens, ref_map: BTreeMap::new() };
+        erc.ref_map = erc.multi_unit_symbols();
+        erc
     }
 
     /// `CONNECTION_GRAPH::RunERC`.

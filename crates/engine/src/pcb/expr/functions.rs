@@ -92,11 +92,15 @@ fn board_and_item<'b>(ctx: &PcbContext<'b>, vref: Option<&dyn VarRef<PcbExpr>>) 
     Some((ctx.env.board?, item))
 }
 
-/// `fromTo`: it needs the `FROM_TO_CACHE` that only the length tuner builds; without it KiCad warns and gives 0.
-fn from_to(ctx: &mut PcbContext, _vref: Option<&dyn VarRef<PcbExpr>>) {
-    ctx.pop();
-    ctx.pop();
-    push_number(ctx, false);
+fn from_to(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    let item = object_of(ctx, vref);
+    let to = ctx.pop().as_string();
+    let from = ctx.pop().as_string();
+    let on_path = match (item, ctx.env.board) {
+        (Some(item), Some(board)) => board.is_on_from_to_path(item, &from, &to),
+        _ => false,
+    };
+    push_number(ctx, on_path);
 }
 
 fn exists_on_layer(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

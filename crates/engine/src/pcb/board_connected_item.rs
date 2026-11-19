@@ -14,7 +14,7 @@ use super::shape::Shape;
 use super::track::{BoardTrack, Track, Via};
 use super::zone::Zone;
 
-/// `NETINFO_LIST::ORPHANED`: the net code of an item without a net.
+/// `NETINFO_LIST::ORPHANED`, and the `GetNetCode` of an item whose code the board does not have.
 pub const ORPHANED: i32 = -1;
 /// `NETINFO_LIST::UNCONNECTED`.
 pub const UNCONNECTED: i32 = 0;
@@ -76,11 +76,18 @@ impl Board {
         }
     }
 
-    /// `BOARD_CONNECTED_ITEM::SetNetCode`: off copper the code is 0, and a code the board does not have orphans the item.
+    /// `BOARD_CONNECTED_ITEM::SetNetCode`: off copper the code is 0, a negative code gives the orphaned item of code 0,
+    /// and a code the board does not have leaves no net info.
     pub fn set_item_net(&mut self, item: ItemRef, code: i32) {
         let on_copper = self.item_is_on_copper(item);
         let code = if on_copper { code } else { UNCONNECTED };
-        let code = if code >= 0 && (code as usize) < self.nets.len() { code } else { ORPHANED };
+        let code = if code < 0 {
+            UNCONNECTED
+        } else if (code as usize) < self.nets.len() {
+            code
+        } else {
+            ORPHANED
+        };
         match item {
             ItemRef::Pad { footprint, pad } => self.footprints[footprint as usize].pads[pad as usize].net = code,
             ItemRef::Track(i) => match &mut self.tracks[i as usize] {

@@ -140,7 +140,7 @@ fn lines_apart(want: &str, got: &str) -> String {
                 only_got.push(b.trim());
                 j += 1;
             }
-            (None, None) => unreachable!(),
+            (Some(_), None) | (None, None) => unreachable!(),
         }
     }
     let shown = |lines: &[&str]| format!("{} {:?}", lines.len(), &lines[..lines.len().min(6)]);

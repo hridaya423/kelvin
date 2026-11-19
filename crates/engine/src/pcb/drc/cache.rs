@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::geom::box2::Box2I;
 use crate::libeval::drc_rule::DrcConstraintType;
 
 use super::super::expr::item::ItemId;
@@ -16,6 +17,7 @@ use super::super::item::{
 use super::super::layer::Lset;
 use super::engine::DrcEngine;
 use super::eval::maximum_clearance;
+use super::geometry::zone_bbox;
 use super::item_props::{clearance_overrides, is_on_copper_layer, zone_of};
 use super::provider::for_each_geometry_item;
 use super::rtree::DrcRtree;
@@ -28,6 +30,7 @@ pub struct DrcCaches {
     pub max_physical_clearance: i32,
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
+    zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: RefCell<Option<Rc<DrcRtree>>>,
     copper_zone_trees: RefCell<HashMap<ItemId, Rc<DrcRtree>>>,
 }
@@ -130,6 +133,7 @@ impl DrcCaches {
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
         let mut zones = Vec::new();
         let mut copper_zones = Vec::new();
+        let mut zone_bboxes = HashMap::new();
         let board_zones = (0..pcb.zones.len() as u32).map(ItemId::Zone);
         let footprint_zones = pcb
             .footprints
@@ -142,6 +146,7 @@ impl DrcCaches {
                 continue;
             }
             zones.push(item);
+            zone_bboxes.insert(item, zone_bbox(zone));
             if zone.layers.and(copper).any() {
                 copper_zones.push(item);
             }
@@ -151,9 +156,15 @@ impl DrcCaches {
             max_physical_clearance: largest_physical,
             zones,
             copper_zones,
+            zone_bboxes,
             copper_items: RefCell::new(None),
             copper_zone_trees: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// `ZONE::GetBoundingBox` through `BOARD::m_ZoneBBoxCache`, for a zone of `zones`.
+    pub fn zone_bbox(&self, zone: ItemId) -> Box2I {
+        self.zone_bboxes[&zone]
     }
 
     /// `m_CopperItemRTreeCache`: the copper items on each board copper layer, a pad with a hole on every copper

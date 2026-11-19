@@ -1,10 +1,12 @@
 //! `cargo xtask import-compare <format> [filter]`: imports every corpus file that the format's plugins read, with
-//! kicad-cli and with Kelvin, and compares the results. A board goes through `pcb import`: the comparison covers the
+//! kicad-cli and with Kelvin, and compares the results. The hand-written inputs in `xtask/fixtures/import` join the
+//! corpus, for code that no corpus file reaches. A board goes through `pcb import`: the comparison covers the
 //! saved board, the JSON report, the console output, the exit code, and the design rules file that an import may write
 //! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
 //! console output, the exit code, and every footprint file of the new library. A symbol library goes through
 //! `sym upgrade --output <file>.kicad_sym`: the comparison covers the console output, the exit code, and the new library
-//! file, byte for byte. Its results are kept under the library's path with `.sym` appended.
+//! file, byte for byte. A footprint library's results are kept under its path with `.fp` appended and a symbol
+//! library's with `.sym`, because one file can be a board and a library.
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
@@ -15,6 +17,8 @@
 //! and polygon sizes, and their points must agree within `RENDER_CACHE_TOLERANCE` millimetres.
 //! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`) or by its `--format` value; one that
 //! `kicad-cli` reaches only by detection runs with `--format auto`.
+//! A case where kicad-cli dies of an access violation counts apart: its exit code is not compared, and Kelvin's library
+//! must hold every footprint file that kicad-cli wrote before it died, equal.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -29,6 +33,8 @@ use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
+/// The exit code of kicad-cli on Windows when it dies of an access violation (0xC0000005).
+const KICAD_CRASH: &str = "-1073741819";
 const BOARD: &str = "board.kicad_pcb";
 const REPORT: &str = "report.json";
 const LIBRARY: &str = "lib.pretty";
@@ -85,11 +91,18 @@ pub fn compare(args: &[&str]) -> ExitCode {
             kinds
         })
         .collect();
-    let (mut equal, mut failed) = (0, Vec::new());
+    let (mut equal, mut failed, mut crashed_cases) = (0, Vec::new(), Vec::new());
     for (path, kind) in &cases {
-        let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
-        if *kind == Kind::SymbolLibrary {
-            relative.push(".sym");
+        let mut relative = path
+            .strip_prefix(&ref_root)
+            .or_else(|_| path.strip_prefix(env!("CARGO_MANIFEST_DIR")))
+            .expect("corpus files are under the reference root or the fixtures")
+            .as_os_str()
+            .to_owned();
+        match kind {
+            Kind::Board => {}
+            Kind::Library => relative.push(".fp"),
+            Kind::SymbolLibrary => relative.push(".sym"),
         }
         let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -100,8 +113,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         let ours = root.join("kelvin").join(relative);
         run_kelvin(&cli_format, *kind, path, &ours, &root.join("work-kelvin"));
-        let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative));
-        if differences.is_empty() {
+        let crashed = read_text(&oracle.join("code.txt")).trim() == KICAD_CRASH;
+        let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative), crashed);
+        if differences.is_empty() && crashed {
+            crashed_cases.push(shown);
+        } else if differences.is_empty() {
             equal += 1;
         } else {
             failed.push(format!("{shown}:\n    {}", differences.join("\n    ")));
@@ -115,6 +131,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         count(Kind::Library),
         count(Kind::SymbolLibrary)
     );
+    if !crashed_cases.is_empty() {
+        println!("kicad-cli crashed on {}; Kelvin's output holds everything it wrote before:", crashed_cases.len());
+    }
+    for case in &crashed_cases {
+        println!("CRASH {case}");
+    }
     for failure in &failed {
         println!("FAIL {failure}");
     }
@@ -128,7 +150,7 @@ fn slug(name: &str) -> String {
 
 fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let mut pending = vec![ref_root.join("demos"), ref_root.join("qa/data")];
+    let mut pending = vec![ref_root.join("demos"), ref_root.join("qa/data"), Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import")];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
             let path = entry.path();
@@ -276,9 +298,9 @@ fn read_text(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned()
 }
 
-fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
+fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path, crashed: bool) -> Vec<String> {
     let mut found = Vec::new();
-    for name in CONSOLE.iter().copied().chain([RULES_FILE]) {
+    for name in CONSOLE.iter().copied().chain([RULES_FILE]).filter(|&name| !(crashed && name == "code.txt")) {
         let (theirs, mine) = (mask_clock(&read_text(&oracle.join(name)).replace("\r\n", "\n")), mask_clock(&read_text(&ours.join(name))));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
@@ -296,7 +318,8 @@ fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<S
         }
         Kind::Library => {
             let (theirs, mine) = (library_files(&oracle.join(LIBRARY)), library_files(&ours.join(LIBRARY)));
-            if theirs.keys().ne(mine.keys()) {
+            let missing = if crashed { theirs.keys().any(|name| !mine.contains_key(name)) } else { theirs.keys().ne(mine.keys()) };
+            if missing {
                 found.push(format!("footprint files: kicad {:?}, kelvin {:?}", theirs.keys().collect::<Vec<_>>(), mine.keys().collect::<Vec<_>>()));
             }
             for (name, text) in &theirs {

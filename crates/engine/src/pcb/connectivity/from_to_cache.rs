@@ -83,7 +83,7 @@ impl FromToCache {
         }
     }
 
-    fn cache_from_to_paths(&mut self, board: &mut Board, connectivity: &mut ConnectivityData, from: &str, to: &str) {
+    fn cache_from_to_paths(&mut self, board: &Board, connectivity: &ConnectivityData, from: &str, to: &str) {
         let mut paths: Vec<FtPath> = self
             .endpoints
             .iter()
@@ -103,7 +103,7 @@ impl FromToCache {
         for path in &mut paths {
             let mut count = 0;
             let from_name = pad_name(board, path.from);
-            for pitem in connectivity.connected_items(board, path.from, false, true) {
+            for pitem in connectivity.connected_items_clean(board, path.from, false, true) {
                 if pitem == path.from || !matches!(pitem, ItemRef::Pad { .. }) {
                     continue;
                 }
@@ -140,8 +140,8 @@ impl FromToCache {
     /// `FROM_TO_CACHE::IsOnFromToPath`: the `fromTo()` function of DRC rule expressions.
     pub fn is_on_from_to_path(
         &mut self,
-        board: &mut Board,
-        connectivity: &mut ConnectivityData,
+        board: &Board,
+        connectivity: &ConnectivityData,
         item: ItemRef,
         from: &str,
         to: &str,
@@ -195,17 +195,17 @@ mod tests {
     #[test]
     fn from_to_paths_follow_kicad() {
         let mut board = crate::pcb::parse_board(BOARD).expect("the test board parses");
-        let mut connectivity = build_connectivity(&mut board);
+        let connectivity = build_connectivity(&mut board);
         let mut cache = FromToCache::default();
         cache.rebuild(&board);
         let first = ItemRef::Track(0);
-        assert!(cache.is_on_from_to_path(&mut board, &mut connectivity, first, "R1-1", "R3-1"));
-        assert!(!cache.is_on_from_to_path(&mut board, &mut connectivity, first, "R2-1", "R3-1"));
+        assert!(cache.is_on_from_to_path(&board, &connectivity, first, "R1-1", "R3-1"));
+        assert!(!cache.is_on_from_to_path(&board, &connectivity, first, "R2-1", "R3-1"));
         let pads = |f| ItemRef::Pad { footprint: f, pad: 0 };
         let items = BTreeSet::from([pads(0), pads(2), ItemRef::Track(0), ItemRef::Track(1)]);
         let path = cache.query_from_to_path(&items).expect("the R1-1 to R3-1 path is cached");
         assert!(path.is_unique);
         assert_eq!((path.from_name.as_str(), path.to_name.as_str()), ("R1-1", "R3-1"));
-        assert!(!cache.is_on_from_to_path(&mut board, &mut connectivity, first, "R1-1", "R3*"));
+        assert!(!cache.is_on_from_to_path(&board, &connectivity, first, "R1-1", "R3*"));
     }
 }

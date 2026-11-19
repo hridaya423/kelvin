@@ -21,6 +21,7 @@ pub mod pcb_loader_nets;
 pub mod pcb_parser;
 pub mod sch_io;
 pub mod sch_loader;
+pub mod sch_loader_symdef;
 pub mod sch_parser;
 pub mod sch_schematic;
 #[cfg(test)]

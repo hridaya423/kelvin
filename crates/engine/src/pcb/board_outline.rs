@@ -704,7 +704,7 @@ pub fn test_board_outlines_graphic_items(
     for (index, shape) in shapes.iter().enumerate() {
         let small = match shape.shape {
             ShapeType::Rectangle => Some(("rectangle has null or very small size", (shape.end - shape.start).euclidean_norm())),
-            ShapeType::Circle => Some(("circle has null or very small radius", shape_radius(shape))),
+            ShapeType::Circle => Some(("circle has null or very small radius", shape.radius())),
             ShapeType::Segment => Some(("segment has null or very small length", (shape.end - shape.start).euclidean_norm())),
             ShapeType::Arc => {
                 let mid = shape.arc_mid();

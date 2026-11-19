@@ -24,7 +24,7 @@ use crate::router::pns_node::World;
 use crate::router::pns_router::Router;
 use crate::router::pns_tool_base::ToolBase;
 
-use super::{pick_segment, snap_to_nearest_track, track_net, PcbTuningPattern, Regenerated};
+use super::{pick_segment, snap_to_nearest_track, track_net, PatternChange, PcbTuningPattern, Regenerated};
 
 /// `read_settings` of one entry of `tuning_pattern_settings`: the settings of `MEANDER_SETTINGS()` with the entry's
 /// values over them.
@@ -192,7 +192,7 @@ pub fn place(
     })
     .map_err(|e| e.to_string())?;
 
-    let changes = tool.with(|iface, router| -> Result<_, String> {
+    let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
         for _ in 0..2 {
             pattern.end = to;
             pattern.update_side_from_end = true;

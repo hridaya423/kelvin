@@ -47,6 +47,7 @@ pub struct Button {
 }
 
 pub struct Dialog {
+    pub report: &'static str,
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],

@@ -54,6 +54,7 @@ mod route_steps;
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
+mod project_import_sch;
 mod project_pcm;
 pub mod queries;
 pub mod sch_align;
@@ -77,6 +78,7 @@ mod sch_fields_table_tests;
 pub mod sch_find;
 pub mod sch_import;
 pub mod sch_grid;
+pub mod sch_terminal;
 pub mod sch_increment;
 pub mod sch_item;
 pub mod sch_justify;
@@ -487,6 +489,13 @@ impl Engine {
 
     pub fn preview_batch(&mut self, calls: &[Call]) -> Result<Diff, BatchError> {
         self.preview_batch_with(calls, |_, _| ()).map(|(diff, ())| diff)
+    }
+
+    pub fn preview_batch_output(&mut self, calls: &[Call]) -> Result<(Diff, Vec<Value>), BatchError> {
+        let (pickers, output, _) = self.run(calls)?;
+        let diff = self.diff(&pickers);
+        self.put_back(pickers);
+        Ok((diff, output))
     }
 
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {

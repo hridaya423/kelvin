@@ -49,7 +49,7 @@ Results are in the section "Numbers" of this file.
 
 ## Not done, with the reason
 
-- `sch export svg` of interf_u (2 of 30 cases): the bytes of the embedded PNG differ; the decoded pixels are equal. Equal
+- `sch export svg` of interf_u: solved on 2026-11-19, see `plot.md`, "Bitmaps" (30 of 30 equal). Was: the bytes of the embedded PNG differ; the decoded pixels are equal. Equal
   bytes need zlib's deflate and libpng's filter heuristic; `plot.md`, "Bitmaps", records the decision.
 - The BOM from the board (`pcbnew/build_BOM_from_board.cpp`): the text is ported
   (`pcb::export::build_bom_from_board`, test `bom_of_issue2528`; see `fab-export.md`). No `kicad-cli` command writes it,
@@ -118,7 +118,7 @@ Logs in `D:/kelvin/cli-jobs`: the full run on the build of `43f77806` (`full-*.t
 | `sch export netlist` | 40 | 0 | |
 | `sch export python-bom` | 30 | 0 | |
 | `sch export pdf`, `ps`, `dxf` | 30 each | 0 | |
-| `sch export svg` | 28 | 2 | interf_u: the PNG bytes of the embedded image (`plot.md`, "Bitmaps") |
+| `sch export svg` | 30 | 0 | (28 and 2 before the PNG writer of 2026-11-19) |
 | `sch erc` | 58 | 2 | lane `checks`, round 4 (6 option sets): openair-max `--severity-all`, one `multiple_net_names` driver (`lane-checks.md`) |
 | `pcb drc` | 48 | 25 | lane `checks`, round 4 (8 option sets): net tie `shorting_items` (microwave), `lib_footprint_mismatch` (sonde_xilinx, multichannel), violation order (openair-max; KiCad's own order changes between runs) (`lane-checks.md`) |
 | `pcb export drill`, `pos`, `ipcd356`, `stats`, `gencad` | 23 each | 0 | |

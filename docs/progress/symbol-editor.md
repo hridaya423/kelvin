@@ -299,10 +299,12 @@ palette for the whole app, see the correction above).
 The user's task: after the user opened a symbol and read it, change the drawing. Who: a hardware engineer who fixes a
 symbol that does not match a datasheet (a moved pin, a body too small, a missing label, a new pin), mostly in a symbol
 of a user library or a copy of a stock symbol. How often: the field edit of slice 1 is the common edit; shape edits
-come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: point at
-an item and it highlights; press to select it; drag to move it (the grid snaps the move); Delete removes it; R rotates
-and X mirrors the selection. To add: press the tool key (P pin, R rectangle, C circle, A arc, L polyline, T text),
-press on the canvas, and the item appears at the grid point; Escape leaves the tool. Every edit is one engine command
+come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: press an
+item to select it (it brightens and the rest dims, as in the schematic; the side panel names it); drag it to move it
+(the grid snaps the move, and a pin snaps to the end of another); Delete removes it; R rotates and X and Y mirror the
+selection; M moves it with the pointer. To add: press a tool of the strip at the top of the view (or P for a pin, which is KiCad's only
+default key in the symbol editor; the others are on the strip and in the palette), then press on the canvas, and the
+item appears at the grid point; Escape drops an item under way, and a second Escape leaves the tool. Every edit is one engine command
 (`lib_item.move`, `lib_item.rotate`, `lib_item.mirror`, `lib_item.delete`, `lib_pin.add`, `lib_shape.add`,
 `lib_text.add`), so Undo and the Save button already work; the pin list of the side panel follows the selection and
 the selection follows the pin list.
@@ -311,8 +313,49 @@ States to design: nothing selected (side panel as in slice 1, hint line in the s
 item selected (the highlight, and the side panel names the item: "Pin 3 · IN+", "Rectangle", "Text"), several selected
 (count), moving (the items follow the pointer; the status bar shows the offset), a draw tool active (cursor and a
 status hint that names the next press), a refusal of the engine (the reason in the status bar, the drawing unchanged),
-the library symbol read-only (a derived symbol or a locked library: the tools stay off and the status bar names why),
+the library symbol read-only (a derived symbol: the strip dims its tools and names why, and the engine refuses edits of draw items),
 a symbol with 500 pins (hit test and highlight stay fast).
+
+### UI slice 2, built (2026-11-19 21:45)
+
+- Render (lane `views` owns `crates/render/src/sch/`; the smallest edit): `Prim.part` (`NO_PART` for none), `tag_part`
+  in `gal.rs`; `SchRenderSettings.tag_parts` (off by default; the symbol editor's scene sets it); `draw_symbol` tags the
+  primitives of each draw item (its index in the library symbol) and each field (item count plus its index);
+  `SheetScene.parts: Vec<PartHandles { item, part, handles }>`; `SymbolScene` adds `parts` and `backgrounds`.
+  `SheetContext::library_field_text`: the fields of a library symbol show their plain text (KiCad
+  `SCH_FIELD::getUnescapedText` adds the unit letter only for a `SCH_SYMBOL_T` parent), so LM358 unit A reads `U`.
+  Test `a_library_symbols_reference_shows_without_the_unit_letter_that_a_placed_symbol_gets`.
+- App: `symbol_editor/parts.rs` (one `Part` per draw item and field: id, label, handles, snap anchors; a field has no
+  uuid, so `field_id` hashes its name), `symbol_editor/edit.rs` (one engine command per edit; a refusal is a toast),
+  `symbol_editor/strip.rs` (the tool strip, as the drawing sheet editor has: Select, Draw Pins, Rectangles, Circles, Arcs,
+  Lines, Text; the strip dims on a derived symbol and says why), `shell/tools/symbol.rs` (the `Editor` of the view:
+  the closest part wins, the smallest at a tie; box and lasso; anchors; move set), `shell/tools/symbol_draw.rs` (the
+  drawing tool: pin, rectangle, circle, arc, lines, text; the preview draws at the width of the real item; the tool stays
+  after each item; Escape drops the item, a second Escape leaves). Move, Delete, Rotate (R, Shift+R), Mirror (X, Y)
+  use `lib_item.*`; draw uses `lib_pin.add` (next free number, facing the body, the shown unit and body style),
+  `lib_shape.add`; Text opens the `lib_text.add` form with the point filled in. Library coordinates are the canvas's
+  (the engine holds y down, as KiCad's reader leaves it), so no flip.
+- Actions `PlacePin` (P, KiCad's only default key here), `SymbolRectangle`, `SymbolCircle`, `SymbolArc`, `SymbolLines`,
+  `PlaceText`, `Rotate`, `RotateCw`, `MirrorH`, `MirrorV` (keys of the schematic scope: they act in the symbol view only;
+  the palette says "The symbol editor draws this." elsewhere). Select All, Delete and Undo work in the view; a view
+  change ends the running tool.
+- Side panel: a selection card (what is selected, Move, Rotate, Delete with their keys); a pressed pin row selects the
+  pin on the canvas, and the pin and field rows of the selection are tinted; the pin number column fits the longest
+  number (BGA numbers were cut); the pin list takes the room that is left.
+- Focus: the field being edited has an accent border (a focused input had only the darker well).
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900 unless named): `symbol-selected`, `symbol-selected-field`,
+`symbol-selected-all`, `symbol-tool-pin`, `symbol-tool-rectangle`, `symbol-tool-circle`, `symbol-tool-arc`,
+`symbol-tool-lines`, `symbol-de-morgan` (74LS00, body style "Alternate 2 of 2"), `symbol-derived` (7400, tools dimmed
+with the reason), `symbol-many-pins` (1924-pin FPGA symbol, 113 pins in unit A), `symbol-many-pins-700` (1440x700),
+`symbol-field-2x` (focus ring). Faults found and corrected: the pin ghost had a length of 0.1 mm (it was drawn in
+the wrong unit); the preview lines were 2 px at 1484% zoom, while the items are 14 px (now the real width); the number
+column cut BGA numbers ("AH..."); the pin list stopped at five rows on a 900 px window (the estimate of the other
+sections was 100 px too large); "Delete" showed twice in the selection card (the key reads "Del"); the derived hint wrapped
+into two lines; the Reference read `UA`. Not judged: the light theme (waits).
+
+Numbers (release): the many-pins symbol opens in 0.50 s and a pick takes 0.23 ms (test
+`a_symbol_of_hundreds_of_pins_picks_within_a_second_and_opens_within_a_minute (open 1.2 s alone, 13 to 18 s beside the other tests of a loaded machine)`).
 
 ## Remaining
 

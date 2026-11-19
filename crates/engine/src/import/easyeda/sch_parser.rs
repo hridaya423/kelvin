@@ -538,8 +538,7 @@ impl SchParser {
         (symbol, flip)
     }
 
-    pub fn parse_schematic(&mut self, screen: &mut Screen, shapes: &[String]) -> Result<(), IoError> {
-        let sheet_path = KiidPath(vec![screen.uuid]);
+    pub fn parse_schematic(&mut self, screen: &mut Screen, sheet_path: &KiidPath, shapes: &[String]) -> Result<(), IoError> {
         let mut names_counter: BTreeMap<String, i32> = BTreeMap::new();
         let mut created: Vec<Created> = Vec::new();
 
@@ -564,12 +563,12 @@ impl SchParser {
                     let lib = self.parse_symbol(origin, &params, &parts)?;
                     let reference = lib.field(FieldId::Reference).map(|field| field.text.text.clone()).unwrap_or_default();
                     self.base.rel_origin = pcb_origin;
-                    let mut symbol = new_symbol(&lib, easyeda_to_kicad_lib_id(&symbol_name), &sheet_path, 0);
+                    let mut symbol = new_symbol(&lib, easyeda_to_kicad_lib_id(&symbol_name), sheet_path, 0);
                     set_symbol_position(&mut symbol, self.base.rel_pos_i(origin));
-                    set_ref(&mut symbol, &sheet_path, &reference, false);
+                    set_ref(&mut symbol, sheet_path, &reference, false);
                     created.push(Created::Symbol(symbol, lib));
                 }
-                "F" => self.parse_flag(&parts[0], &arr, &sheet_path, &mut created)?,
+                "F" => self.parse_flag(&parts[0], &arr, sheet_path, &mut created)?,
                 "W" => {
                     let pt_arr = wx_split(at(&arr, 1), ' ');
                     let mut chain = ShapeLineChain::new();

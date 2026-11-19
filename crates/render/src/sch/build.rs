@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_view.h (SCH_LAYER_ORDER), eeschema/sch_view.cpp (DisplaySheet) and the
 // ViewGetLayers functions of the schematic items: the scene of one sheet.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -14,7 +14,7 @@ use crate::scene::{Handle, LayerId, LayerStyle, Scene, Shape};
 
 use super::context::SheetContext;
 use super::dangling::Dangling;
-use super::gal::Prim;
+use super::gal::{NO_PART, Prim};
 use super::inputs::Connectivity;
 use super::painter::{Painter, is_background_layer};
 use super::settings::{SchRenderSettings, SchematicSettings};
@@ -69,6 +69,13 @@ pub const SCH_LAYER_ORDER: [i32; 39] = [
 const OVERLAY_LAYERS: [i32; 5] = [LAYER_GP_OVERLAY, LAYER_SELECT_OVERLAY, LAYER_OP_VOLTAGES, LAYER_OP_CURRENTS, LAYER_SELECTION_SHADOWS];
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PartHandles {
+    pub item: usize,
+    pub part: u32,
+    pub handles: Vec<Handle>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ItemHandles {
     pub uuid: Kiid,
     pub handles: Vec<Handle>,
@@ -78,6 +85,7 @@ pub struct SheetScene {
     pub scene: Scene,
     pub items: Vec<ItemHandles>,
     pub markers: Vec<ItemHandles>,
+    pub parts: Vec<PartHandles>,
     pub drawing_sheet: Vec<Handle>,
     pub page_size: V2,
     pub backgrounds: HashSet<Handle>,
@@ -129,6 +137,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     let mut items: Vec<ItemHandles> = sheet.items().iter().map(|item| ItemHandles { uuid: item.uuid(), handles: Vec::new() }).collect();
     let mut markers: Vec<ItemHandles> = conn.markers.iter().map(|marker| ItemHandles { uuid: marker.uuid, handles: Vec::new() }).collect();
     let mut drawing_sheet = Vec::new();
+    let mut parts: BTreeMap<(usize, u32), Vec<Handle>> = BTreeMap::new();
     let mut backgrounds = HashSet::new();
     for view_layer in draw_order() {
         let Some(indices) = by_layer.get(&view_layer) else { continue };
@@ -146,6 +155,9 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
                 markers[prim.item - item_count].handles.push(handle);
             } else {
                 items[prim.item].handles.push(handle);
+                if prim.part != NO_PART {
+                    parts.entry((prim.item, prim.part)).or_default().push(handle);
+                }
                 if is_background_layer(view_layer) {
                     backgrounds.insert(handle);
                 }
@@ -153,7 +165,8 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         }
     }
     let page_size = sheet.page_size();
-    SheetScene { scene, items, markers, drawing_sheet, page_size, backgrounds, bounds }
+    let parts = parts.into_iter().map(|((item, part), handles)| PartHandles { item, part, handles }).collect();
+    SheetScene { scene, items, markers, parts, drawing_sheet, page_size, backgrounds, bounds }
 }
 
 impl Painter<'_> {

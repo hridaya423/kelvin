@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, E
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::form_export;
 use super::super::chrome::caps;
@@ -53,6 +53,8 @@ pub struct Form {
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
+    pub messages: Vec<(String, String)>,
+    pub changed: Option<usize>,
 }
 
 pub struct Export {
@@ -68,6 +70,12 @@ impl Export {
     }
 }
 
+pub struct JobOption {
+    pub arg: &'static str,
+    pub values: Vec<String>,
+    pub chosen: Option<usize>,
+}
+
 pub struct JobSpec {
     pub title: &'static str,
     pub name: &'static str,
@@ -78,6 +86,8 @@ pub struct JobSpec {
     pub notice: fn(&Engine) -> Option<String>,
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
     pub opens: bool,
+    pub file: bool,
+    pub options: fn(&Engine) -> Vec<JobOption>,
     pub verb: &'static str,
     pub placeholder: &'static str,
 }
@@ -111,6 +121,11 @@ impl Field {
             Input::Text(TextEdit::new(""))
         };
         field
+    }
+
+    pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
+        self.schema = json!({ "type": "string", "enum": values });
+        self.input = Input::Choice(chosen);
     }
 
     fn kind(&self) -> Option<&str> {
@@ -293,6 +308,8 @@ impl Form {
             document: None,
             page: None,
             export: None,
+            messages: Vec::new(),
+            changed: None,
         }
     }
 
@@ -316,7 +333,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), changed: None })
     }
 
     pub fn values(&self) -> Values {
@@ -412,6 +429,23 @@ impl Form {
         Some((self.fields.iter().position(|f| f.def.name == control)?, message))
     }
 
+    pub fn preset_point(&mut self, name: &str, nm: [i64; 2]) {
+        let units = self.units;
+        let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
+        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            *edit = TextEdit::new(&raw);
+        }
+    }
+
+    pub fn preset_choice(&mut self, name: &str, value: &str) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            let index = field.choices().iter().position(|c| c.as_str() == Some(value));
+            if let (Input::Choice(chosen), Some(index)) = (&mut field.input, index) {
+                *chosen = Some(index);
+            }
+        }
+    }
+
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());
@@ -465,8 +499,12 @@ pub fn check(s: &mut State) {
         form.outcome = Outcome::Invalid;
         return;
     }
-    form.outcome = match engine.preview_batch(&[form.call()]) {
-        Ok(diff) => Outcome::Preview(diff),
+    form.changed = None;
+    form.outcome = match engine.preview_batch_output(&[form.call()]) {
+        Ok((diff, output)) => {
+            form.changed = output.first().and_then(|answer| answer["changed"].as_u64()).map(|n| n as usize);
+            Outcome::Preview(diff)
+        }
         Err(failure) => {
             let at = match &failure.error {
                 CommandError::Argument { name, .. } => {
@@ -507,7 +545,20 @@ pub fn apply(s: &mut State) {
     s.palette.remember(target);
     s.engine_call(call);
     if modeless {
+        record_messages(s);
         check(s);
+    }
+}
+
+pub fn record_messages(s: &mut State) {
+    let messages: Vec<(String, String)> = s.last_output["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
+        .collect();
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
+        form.messages = messages;
     }
 }
 
@@ -534,7 +585,12 @@ fn changed(s: &mut State, name: &'static str) {
     check(s);
 }
 
-fn summary(diff: &Diff) -> String {
+fn summary(diff: &Diff, changed: Option<usize>) -> String {
+    match changed {
+        Some(0) => return "No reference changes.".into(),
+        Some(n) => return format!("{n} {} changed", if n == 1 { "symbol" } else { "symbols" }),
+        None => {}
+    }
     let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
     if added + removed + modified == 0 {
         return "No item changes.".into();
@@ -679,10 +735,10 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
         .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
         .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
     let note = match &field.error {
-        Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
-        None => text(field.note(form.units)).font(ty::LABEL).color(c.ink_muted).wrap(),
+        Some(error) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
+        None => Some(field.note(form.units)).filter(|note| !note.is_empty()).map(|note| text(note).font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
+    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).children(note)
 }
 
 fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
@@ -723,11 +779,41 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     fields
 }
 
+fn report_panel(form: &Form, c: &Colors) -> Option<El> {
+    let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
+    let lines: Vec<El> = if form.messages.is_empty() {
+        vec![text("Annotate or Clear Annotation reports here.").font(ty::LABEL).color(c.ink_muted)]
+    } else {
+        form.messages
+            .iter()
+            .map(|(severity, message)| {
+                let color = match severity.as_str() {
+                    "error" => c.error,
+                    "warning" => c.warning,
+                    _ => c.ink,
+                };
+                text(message.clone()).font(ty::LABEL).color(color).wrap().w_full()
+            })
+            .collect()
+    };
+    let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    Some(col().px(12.0).pb(10.0).gap(6.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well))
+}
+
+const DIALOG_MESSAGES_H: f32 = 120.0;
+
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
-        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), form.export.as_ref().map_or("preview".to_owned(), |export| export.verb().to_lowercase())), c.ink_muted),
-        Outcome::Preview(diff) => (summary(diff), c.ink),
+        Outcome::Missing(names) => (
+            match (&form.export, names.as_slice()) {
+                (Some(_), [one]) => format!("Enter the {}.", one.to_lowercase()),
+                (Some(export), _) => format!("Fill {} to {}.", names.join(", "), export.verb().to_lowercase()),
+                (None, _) => format!("Fill {} to preview.", names.join(", ")),
+            },
+            c.ink_muted,
+        ),
+        Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
         Outcome::Failed(message) => (message.clone(), c.error),
@@ -788,6 +874,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
+        .children(report_panel(form, c))
         .children(empty)
         .child(footer(form, c))
         .on_key(|s: &mut State, ev, tx| match ev.key {

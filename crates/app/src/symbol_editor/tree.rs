@@ -36,7 +36,9 @@ pub(super) fn rows(libraries: &LibraryManager, filter: &str, expanded: &[String]
     let mut rows = Vec::new();
     for nickname in nicknames {
         rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
-        if let (true, Ok(loaded)) = (expanded.contains(nickname), libraries.symbol_library(nickname)) {
+        if expanded.contains(nickname)
+            && let Ok(loaded) = libraries.symbol_library(nickname)
+        {
             rows.extend(loaded.infos.iter().map(|info| TreeRow::Symbol { nickname: nickname.clone(), name: info.name.clone() }));
         }
     }

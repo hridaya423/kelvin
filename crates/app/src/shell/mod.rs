@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod bom;
 mod import;
 mod plot;
 mod agent;
@@ -31,6 +32,8 @@ pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;
+mod chooser;
+mod sheet_strip;
 mod sheets;
 mod stage;
 mod toasts;
@@ -191,11 +194,13 @@ pub struct State {
     pub gerbview: gerbview::Gerbview,
     pub footprint_editor: footprint_editor::FootprintEditor,
     pub symbol_editor: symbol_editor::SymbolEditor,
+    pub chooser: Option<chooser::Chooser>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
+    pub last_output: serde_json::Value,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -315,11 +320,13 @@ impl State {
             gerbview: gerbview::Gerbview::default(),
             footprint_editor: footprint_editor::FootprintEditor::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
+            chooser: None,
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
             fields_table: None,
             find: crate::dialogs::sch::find::Tool::default(),
+            last_output: serde_json::Value::Null,
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -615,7 +622,7 @@ impl State {
             View::Gerber => keymap::Area::Gerber,
             View::Board3d => keymap::Area::Viewer3d,
             View::Footprint => keymap::Area::Board,
-            View::Symbol => keymap::Area::Schematic,
+            View::Symbol => keymap::Area::Symbol,
         }
     }
 
@@ -623,6 +630,7 @@ impl State {
         if self.ui.view == view {
             return;
         }
+        tools::selection_tool(self);
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
@@ -650,8 +658,12 @@ impl State {
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => Ok(None),
+            Ok(applied) if applied.diff.is_empty() => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
+                Ok(None)
+            }
             Ok(applied) => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -710,6 +722,9 @@ impl State {
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
+        if self.ui.view == View::Schematic && tools::sheet_draw_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
@@ -761,17 +776,71 @@ impl State {
             Action::SelectNet => tools::select_net(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
+            Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
+            Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
+            Action::SymbolCircle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Circle),
+            Action::SymbolArc if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Arc),
+            Action::SymbolRectangle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Rectangle),
+            Action::SymbolCircle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Circle),
+            Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
+            Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
+            Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
+            Action::PlaceSymbol => chooser::open(self, false),
+            Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
+            Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
+            Action::PlaceBusEntry => tools::start_sheet_draw(self, tools::SheetDrawKind::BusEntry),
+            Action::PlacePower => chooser::open(self, true),
+            Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
+            Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
+            Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
+            Action::PlaceJunction => tools::start_sheet_draw(self, tools::SheetDrawKind::Junction),
+            Action::PlaceNoConnect => tools::start_sheet_draw(self, tools::SheetDrawKind::NoConnect),
+            Action::PlaceLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::Label),
+            Action::PlaceGlobalLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::GlobalLabel),
+            Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
+            Action::SheetUndoSegment => self.run(Action::Delete),
+            Action::SheetPosture => {}
+            Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Schematic => {
+                let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
+                if !ids.is_empty() {
+                    let (command, extra) = match a {
+                        Action::Rotate => ("item.rotate", json!({ "clockwise": false })),
+                        Action::RotateCw => ("item.rotate", json!({ "clockwise": true })),
+                        Action::MirrorH => ("item.mirror", json!({ "flip": "left_right" })),
+                        _ => ("item.mirror", json!({ "flip": "top_bottom" })),
+                    };
+                    let mut args = extra;
+                    args["ids"] = json!(ids);
+                    self.engine_call(Call { command: command.into(), args });
+                }
+            }
+            Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
+                let (command, extra) = match a {
+                    Action::Rotate => ("lib_item.rotate", json!({ "direction": "ccw" })),
+                    Action::RotateCw => ("lib_item.rotate", json!({ "direction": "cw" })),
+                    Action::MirrorH => ("lib_item.mirror", json!({ "flip": "left_right" })),
+                    _ => ("lib_item.mirror", json!({ "flip": "top_bottom" })),
+                };
+                self.symbol_edit_selection(command, extra);
+            }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::Plot => self.plot(),
+            Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
+                    (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
                 };
                 self.set_selection(ids);
+            }
+            Action::Delete if self.ui.view == View::Symbol => {
+                if self.symbol_edit_selection("lib_item.delete", json!({})) {
+                    self.selected.clear();
+                }
             }
             Action::Delete => {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
@@ -893,6 +962,7 @@ impl State {
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
+            Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
@@ -1122,12 +1192,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
-    root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+    root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
+        .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(chooser::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1136,6 +1209,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+}
+
+fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
+    s.set_view(View::Schematic);
+    tools::sheet_draw_scene(s, kind, points, cursor, anchored);
 }
 
 fn select_footprints(s: &mut State, references: &[&str]) {
@@ -1224,6 +1302,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-messages", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        palette::form::apply(s);
+    }),
+    ("annotate-cleared", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        (crate::dialogs::sch::ANNOTATE.buttons[0].press)(s);
+    }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
@@ -1393,6 +1479,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
+    ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
+    ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
+    ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
@@ -1426,6 +1515,23 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
+    ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
+    ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
+    ("sheet-tool-symbol", |s| chooser::place_scene(s, "Device:R", (1_905_000, 1_397_000))),
+    ("sheet-tool-rectangle", |s| sheet_tool(s, tools::SheetDrawKind::Rectangle, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-circle", |s| sheet_tool(s, tools::SheetDrawKind::Circle, &[(1_270_000, 1_016_000)], (1_524_000, 1_270_000), false)),
+    ("sheet-tool-arc", |s| sheet_tool(s, tools::SheetDrawKind::Arc, &[(1_270_000, 1_016_000), (1_524_000, 889_000)], (1_778_000, 1_016_000), false)),
+    ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
+    ("sheet-tool-bus", |s| sheet_tool(s, tools::SheetDrawKind::Bus, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),
@@ -1562,6 +1668,32 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Palette);
         s.ui.query = TextEdit::new(">sketch");
     }),
+    ("gerber-page-limits", |s| s.run(Action::GerbPageLimits)),
+    ("gerber-page-sheet", |s| s.run(Action::GerbBorderTitleBlock)),
+    ("gerber-page-both", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+    }),
+    ("gerber-page-a4", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+    }),
+    ("gerber-page-a3", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageA3);
+    }),
+    ("gerber-page-flip", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbFlipView);
+    }),
+    ("gerber-page-palette", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">page");
+    }),
     ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
     ("gerber-palette", |s| {
@@ -1578,6 +1710,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
     ("export-idf", export::scenes::idf),
@@ -1631,6 +1764,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
     ("symbol-field", |s| symbol_editor::scene(s, "field")),
     ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
+    ("symbol-selected", |s| symbol_editor::scene(s, "selected")),
+    ("symbol-selected-field", |s| symbol_editor::scene(s, "selected-field")),
+    ("symbol-selected-all", |s| symbol_editor::scene(s, "selected-all")),
+    ("symbol-tool-pin", |s| symbol_editor::scene(s, "tool-pin")),
+    ("symbol-tool-rectangle", |s| symbol_editor::scene(s, "tool-rectangle")),
+    ("symbol-tool-circle", |s| symbol_editor::scene(s, "tool-circle")),
+    ("symbol-tool-arc", |s| symbol_editor::scene(s, "tool-arc")),
+    ("symbol-tool-lines", |s| symbol_editor::scene(s, "tool-lines")),
+    ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
+    ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
+    ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

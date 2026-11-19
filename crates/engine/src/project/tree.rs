@@ -46,6 +46,10 @@ pub enum FileKind {
     JobsetFile,
 }
 
+pub fn kind_extension(kind: FileKind) -> Option<&'static str> {
+    KIND_EXTENSIONS.iter().find(|(k, _)| *k == kind).map(|(_, extension)| *extension)
+}
+
 const KIND_EXTENSIONS: &[(FileKind, &str)] = &[
     (FileKind::LegacyProject, "pro"),
     (FileKind::JsonProject, "kicad_pro"),

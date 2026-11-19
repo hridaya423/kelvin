@@ -3,7 +3,7 @@
 // (eeschema/files-io.cpp), SCH_FOOTPRINT_FIELD_RECONCILER (eeschema/sch_footprint_field_reconciler.cpp), the importFile
 // of the board editor (pcbnew/files.cpp) and FOOTPRINT_IMPORT_RECONCILER (pcbnew/footprint_import_reconciler.cpp).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,31 +13,25 @@ use crate::import::common::pcbnew_jobs_handler::saved_footprint;
 use crate::import::common::render_cache::fill_footprint_render_caches;
 use crate::import::common::string_utils::{fix_illegal_library_name_chars, replace_illegal_file_name_chars};
 use crate::import::common::wx_log::WxLog;
-use crate::import::eagle::{pcb_io_eagle, sch_io_eagle};
-use crate::library::LibraryManager;
+use crate::import::eagle::pcb_io_eagle;
+use crate::import::pads::common::find_related_pads_files;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::{write_board, write_footprint};
 use crate::project::create::{create_new_project, new_project_file};
 use crate::project::env_vars::Environment;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
-use crate::project::project_file::ProjectFile;
-use crate::sch::field::FieldId;
-use crate::sch::hierarchy::Schematic;
-use crate::sch::screen::SchItem;
-use crate::sch::{write_screen, write_symbol_lib};
 
-use super::commit::Commit;
-use super::design::{Design, DocId};
-use super::{CommandError, sch_wire};
+use super::project_import_sch::{SchematicFormat, import_schematic};
+use super::CommandError;
 
 const IMPORT_CACHE_OPTION: &str = "kicad_import_cache=1";
 
-fn refused(error: impl std::fmt::Display) -> CommandError {
+pub(super) fn refused(error: impl std::fmt::Display) -> CommandError {
     CommandError::Refused(error.to_string())
 }
 
-fn write(path: &Path, text: &str) -> Result<(), CommandError> {
+pub(super) fn write(path: &Path, text: &str) -> Result<(), CommandError> {
     fs::write(path, text).map_err(|_| CommandError::Refused(format!("Cannot write file '{}'.", path.display())))
 }
 
@@ -45,7 +39,7 @@ fn cache_nickname(project_name: &str) -> String {
     fix_illegal_library_name_chars(&format!("{project_name}-import-fps"))
 }
 
-fn project_table(dir: &Path, kind: LibraryTableType) -> Result<(PathBuf, LibraryTable), CommandError> {
+pub(super) fn project_table(dir: &Path, kind: LibraryTableType) -> Result<(PathBuf, LibraryTable), CommandError> {
     let file = dir.join(if kind == LibraryTableType::Symbol { "sym-lib-table" } else { "fp-lib-table" });
     let table = if file.is_file() {
         LibraryTable::read(&file, kind).map_err(refused)?
@@ -55,7 +49,7 @@ fn project_table(dir: &Path, kind: LibraryTableType) -> Result<(PathBuf, Library
     Ok((file, table))
 }
 
-fn kicad_row(nickname: &str, file_name: &str, options: &str) -> LibraryTableRow {
+pub(super) fn kicad_row(nickname: &str, file_name: &str, options: &str) -> LibraryTableRow {
     LibraryTableRow {
         nickname: nickname.to_string(),
         library_type: "KiCad".to_string(),
@@ -63,87 +57,6 @@ fn kicad_row(nickname: &str, file_name: &str, options: &str) -> LibraryTableRow 
         options: options.to_string(),
         ..LibraryTableRow::default()
     }
-}
-
-fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
-    let mut relinked = 0;
-    for loaded in &mut schematic.screens {
-        for item in &mut loaded.screen.items {
-            let SchItem::Symbol(symbol) = item else { continue };
-            let field = symbol.field_mut(FieldId::Footprint);
-            if field.text.text.is_empty() {
-                continue;
-            }
-            let Ok(mut id) = crate::sch::common::LibId::parse(&field.text.text) else { continue };
-            if id.item_name.is_empty() {
-                continue;
-            }
-            id.lib_nickname = cache.to_string();
-            let text = id.format();
-            field.set_text(&text);
-            relinked += 1;
-        }
-    }
-    relinked
-}
-
-fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, CommandError> {
-    let screens: BTreeSet<usize> = schematic.hierarchy.iter().map(|path| path.screen).collect();
-    let mut design = Design::new(dir.to_path_buf(), Some(schematic), None, LibraryManager::for_directory(Some(dir)));
-    let mut commit = Commit::new(&mut design, None);
-    for screen in screens {
-        if let Err(error) = sch_wire::clean_up(&mut commit, DocId::Screen(screen)) {
-            commit.revert();
-            return Err(error);
-        }
-    }
-    commit.finish();
-    Ok(design.schematic.take().expect("the design holds the schematic that it was made with"))
-}
-
-struct SchematicResult {
-    files: Vec<PathBuf>,
-    library_file: PathBuf,
-    relinked: usize,
-    log: Vec<String>,
-}
-
-fn import_schematic(input: &Path, project_file: &Path, project_name: &str, cache: &str) -> Result<SchematicResult, CommandError> {
-    let dir = project_file.parent().unwrap_or(Path::new(""));
-    let mut log = WxLog::default();
-    let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, &mut log).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
-    let mut schematic = imported.schematic;
-    let relinked = relink_footprint_fields(&mut schematic, cache);
-    let top = schematic.top_levels[0].screen;
-    schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
-    let schematic = clean_up_hierarchy(schematic, dir)?;
-
-    let library_file = dir.join(format!("{}.kicad_sym", imported.library_name));
-    write(&library_file, &write_symbol_lib(&imported.library))?;
-    let (table_file, mut table) = project_table(dir, LibraryTableType::Symbol)?;
-    if table.row(&imported.library_name).is_none() {
-        table.rows.push(kicad_row(&imported.library_name, &format!("{}.kicad_sym", imported.library_name), ""));
-    }
-    write(&table_file, &table.write())?;
-
-    let mut files = Vec::new();
-    for (index, loaded) in schematic.screens.iter().enumerate() {
-        write(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
-        files.push(loaded.file.clone());
-    }
-    let top_levels: Vec<Value> = schematic
-        .top_levels
-        .iter()
-        .zip(&imported.sheet_names)
-        .map(|(top, name)| {
-            let file = schematic.screens[top.screen].file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            json!({ "filename": file, "name": name, "uuid": top.uuid.to_string() })
-        })
-        .collect();
-    let mut project = ProjectFile::parse(&fs::read_to_string(project_file).map_err(refused)?).map_err(refused)?;
-    project.set("schematic.top_level_sheets", Value::Array(top_levels));
-    write(project_file, &project.write())?;
-    Ok(SchematicResult { files, library_file, relinked, log: log.lines })
 }
 
 struct BoardResult {
@@ -248,19 +161,30 @@ fn import_board(input: &Path, project_file: &Path, project_name: &str, cache: &s
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, unresolved, reports, log: log.lines })
 }
 
-pub fn import_eagle(input: &Path, path: &Path, create_folder: bool) -> Result<Value, CommandError> {
-    let schematic_input = input.with_extension("sch");
-    let board_input = input.with_extension("brd");
-    if !schematic_input.is_file() && !board_input.is_file() {
-        return Err(CommandError::Refused(format!("'{}' has no .sch or .brd file of its name.", input.display())));
+fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf>, Option<PathBuf>), CommandError> {
+    let existing = |path: PathBuf| path.is_file().then_some(path);
+    let (schematic, board, kind) = match format {
+        SchematicFormat::Eagle => (existing(input.with_extension("sch")), existing(input.with_extension("brd")), ".sch or .brd"),
+        SchematicFormat::Cadstar => (existing(input.with_extension("csa")), None, ".csa"),
+        SchematicFormat::Pads => (find_related_pads_files(input).schematic_file, None, "PADS Logic schematic"),
+        SchematicFormat::Easyeda => (existing(input.to_path_buf()), None, "EasyEDA schematic"),
+        SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
+    };
+    if schematic.is_none() && board.is_none() {
+        return Err(CommandError::Refused(format!("'{}' has no {kind} file of its name.", input.display())));
     }
+    Ok((schematic, board))
+}
+
+pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool) -> Result<Value, CommandError> {
+    let (schematic_input, board_input) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     create_new_project(&project_file, false, &Environment::from_process()).map_err(refused)?;
     let cache = cache_nickname(&project_name);
 
-    let schematic = schematic_input.is_file().then(|| import_schematic(&schematic_input, &project_file, &project_name, &cache)).transpose()?;
-    let board = board_input.is_file().then(|| import_board(&board_input, &project_file, &project_name, &cache)).transpose()?;
+    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" })).transpose()?;
+    let board = board_input.map(|file| import_board(&file, &project_file, &project_name, &cache)).transpose()?;
 
     let mut log: Vec<String> = Vec::new();
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));
@@ -269,7 +193,7 @@ pub fn import_eagle(input: &Path, path: &Path, create_folder: bool) -> Result<Va
         "project": project_file,
         "footprint_cache": cache,
         "schematics": schematic.as_ref().map(|result| result.files.clone()),
-        "symbol_library": schematic.as_ref().map(|result| result.library_file.clone()),
+        "symbol_library": schematic.as_ref().and_then(|result| result.library_file.clone()),
         "footprint_assignments_relinked": schematic.as_ref().map(|result| result.relinked),
         "board": board.as_ref().map(|result| result.file.clone()),
         "footprint_library": board.as_ref().and_then(|result| result.library_dir.clone()),
@@ -277,6 +201,8 @@ pub fn import_eagle(input: &Path, path: &Path, create_folder: bool) -> Result<Va
         "footprints_linked_to_cache": board.as_ref().map(|result| result.linked_to_cache),
         "footprints_unresolved": board.as_ref().map(|result| result.unresolved),
         "reports": board.as_ref().map(|result| result.reports.clone()).unwrap_or_default(),
+        "log_text": log.join("
+"),
         "log": log,
     }))
 }

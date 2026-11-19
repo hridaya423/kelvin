@@ -12,7 +12,8 @@ Brief: `docs/briefs/zones.md`.
 
 ## Public API
 
-- `kelvin_engine::pcb::zone_fill::fill_all_zones(&mut Board, &FillRules) -> FillReport`: `ZONE_FILLER_TOOL::FillAllZones` without teardrops (yet).
+- `kelvin_engine::pcb::zone_fill::fill_all_zones(&mut Board, &FillRules) -> FillReport`: `ZONE_FILLER_TOOL::FillAllZones`: `update_teardrops`, then `fill` of every board zone.
+- `kelvin_engine::pcb::teardrop::update_teardrops(&mut Board, &FillRules)`: `TEARDROP_MANAGER::UpdateTeardrops( commit, nullptr, nullptr, true )`. Removes every teardrop zone and builds them again at the end of `board.zones`, with KiCad's uuids (`KIID::Combine` of track and anchor, `Increment` per slot) and priorities.
 - `fill(&mut Board, &FillRules, zones: &[u32])`: `ZONE_FILLER::Fill` on board zones by index.
 - `fill_board_zones(&mut Board, path)`: the rules read next to the board file (`.kicad_pro`, `.kicad_dru`, `.kicad_prl`).
 - `FillRules { design, net_settings, project, rules_path, prototype_zone_fill }`, `FillReport { refill_converged, unported_knockouts }`, `higher_priority`, `MAX_REFILL_ITERATIONS`.
@@ -26,6 +27,8 @@ Brief: `docs/briefs/zones.md`.
 - Oracle: 132 of 158 boards done (1411 s of KiCad time); the 26 largest remain (resume: `zones-oracle` skips boards with a `.time`).
 - `zones-compare` matches zones by uuid, because KiCad's writer saves zones sorted, and compares island marks with `ZONE::IsIsland` (every outline of a zone without a net is an island).
 - Fixes found by the compare, outside `zone_fill/`: `board_outline.rs`/`board_bbox.rs` infer the outline of a board without Edge.Cuts from the footprint boxes too (`board_polygon_outlines_inferred`; the island removal outside the board used an empty outline and deleted every fill); `pcb/net_settings.rs` reads a netclass assignment written as one string, as nlohmann iterates a JSON string once (`issue23339_zone_layer_rules`, a schema 4 file).
+- Teardrops (2026-11-17, evening): `pcb/teardrop/` ports `teardrop.cpp` (`mod.rs`) and `teardrop_utils.cpp` (`utils.rs`, `polygon.rs`). Outside the stream's paths, small additions: `Kiid::combine`/`increment`, `Pad::hit_test_on_layer`, `BoardDesignSettings::teardrop_track` (read from `teardrop_options` and `teardrop_parameters`), `ExprBoard::into_caches`/`with_caches` (the rule view follows the board as teardrop zones are appended, without rebuilding courtyards). `zones-compare` pairs teardrop zones by their sorted place (KiCad saves them without a uuid) and compares outlines and priorities too. `zone.fill` removes the old teardrop zones and adds the new ones by uuid.
+- Knockouts, lane `board` (2026-11-18): `add_graphic_knockout` takes the layer and builds text boxes (`PCB_TEXTBOX::TransformShapeToPolygon`: the box filled, its border as ovals), tables (each cell's box, grown by half the widest stroke the table draws), targets (two lines and a circle as graphic shapes, the lines at 45 degrees for an X) and barcodes (`GetBoundingHull`, as `addKnockout` calls it). The `unported_knockouts` count of 0 on the 132 boards was hollow: `ExprBoard::bounding_box` gave tables, targets and barcodes an empty box, so the filler's bounding-box test skipped them. `pcb/drc/geometry.rs` now gives them `PCB_TABLE::GetBoundingBox`, `PCB_TARGET::GetBoundingBox` and the barcode's box (`table_bbox`, `target_bbox` in `pcb/item_bbox.rs`); that file is lane `checks`' (reported). The corpus has boards with zones and text boxes (3), tables (1), targets (7), barcodes (1), dimensions (29), so `zones-compare` reaches the new code.
 - Surprise for the orchestrator: `project/project_file.rs:394` reads `netclass_assignments` with the same array-only rule, so a schema 4 project with string assignments loses them on the schematic side too. Not in this stream's paths; not changed.
 
 ## Gate numbers
@@ -37,11 +40,17 @@ Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in 
 - `cargo test --release -j 4 -p kelvin-engine -p xtask`: 777 engine tests and 23 others pass, 0 fail.
 - `pcb-roundtrip demos`: identical 310 (1 up to heap-address order), re-save only 1, rejected 0, different 3 (jetson-agx-thor-baseboard, RoyalBlue54L-Feather, tinytapeout-demo, at polygon points). `pcb-roundtrip qa/data/pcbnew`: identical 242 (2 up to heap-address order), re-save only 41, rejected 1, different 2. Both are no worse than the numbers in `engine-core.md` (309/1/0/4 and 239/40/1/6).
 
+Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in `C:/kelvin-build/target-board`), after the knockouts of text boxes, tables, targets and barcodes and the teardrop work on `dev-next`:
+
+- `zones-compare` (all boards with an oracle): boards 143 equal, 4 different, 12 without oracle; zones 2,062 equal, 38 different; fill 82.8 s against KiCad's 5,319.4 s. Unported knockouts (dimensions): 0 on every board.
+- The boards whose zones meet the new knockout kinds fill equal: `api_kitchen_sink` (2 barcodes, 2 text boxes), `issue21739/topology_mismatch` and `keepout_no_clearance` (a text box each), `issue7567` (a target).
+- The 4 different boards: `teardrop_qfn_thermal_pad_zone` (22 zones on both sides, 21 paired: one zone without a partner; teardrops 21 and 21), `issue11814` (13 of 571 zones, one fill layer with xor 0.054539 mm2 and a vertex 55,007 nm away), `issue14559` (2 of 449 zones, xor 0.000101 mm2, 1 nm), `demos/openair-max/One-Air-Max` (1 of 37 zones, xor 0 mm2, 0 nm: the same area written another way). Not yet studied.
+
 ## Remaining
 
-1. Teardrops (`pcbnew/teardrop/`, 2,500 lines): `FillAllZones` calls `UpdateTeardrops( forceFullUpdate )` first. Needs `GetConnectedPadsAndVias`, pad and via hit tests, the copper R-tree of `collidesWithOtherNets`, `computeFittedTeardropPolygon`, `KIID::Combine` and `Increment`, `setTeardropPriorities`.
+1. The 4 boards that `zones-compare` still finds different (gate numbers above): `teardrop_qfn_thermal_pad_zone` (one zone without a partner), `issue11814` (13 zones, one layer with a vertex 55 µm away), `issue14559` (2 zones, 1 nm), `One-Air-Max` (1 zone, the same area written another way). Teardrops themselves are ported (State).
 2. Oracle for the 26 largest boards (`zones-oracle` resumes; one `kicad-cli` at a time).
-3. Knockouts not ported: text boxes, tables, targets, barcodes, dimensions (`FillReport::unported_knockouts` counts them; 0 on the 132 boards).
+3. The knockout of dimensions: their lines and arrows (`updateGeometry`) are built only in `crates/render/src/pcb/paint/dimension.rs`, which the engine cannot import, and `ExprBoard::bounding_box` gives them an empty box, so the bounding-box test skips most of them before `FillReport::unported_knockouts` can count them. Needs the geometry in the engine (reported).
 4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.
 5. `zone_settings.cpp`, `zone_utils.cpp`, and the parity rows of `docs/parity/14-unassigned.md` for stream `zones`.
 
@@ -56,3 +65,11 @@ Slice 1, on the head after the `dev-next` merge of 2026-11-17 (release build in 
 
 - `SetIsIsland` marks keep the indices they had before later deletions in the same pass; `SetFilledPolysList` does not clear the island marks; the outside-board island deletion does not renumber them.
 - `TRACK_KNOCKOUT_KEY` ignores an arc's middle point, so an arc and a segment with the same ends and width deduplicate.
+- `computeChordThroughShape` projects with `( hit.p - extStart ).Dot( dir )`, which converts the unit vector `dir` to `VECTOR2I` (toward zero): only an axis-parallel track gets real projections; for any other track the chord test keeps the teardrop. The port does the same (`dir_as_int`).
+- `SHAPE_POLY_SET::Append` drops a point equal to the one before it, so a teardrop outline loses repeated corners.
+
+## Known gaps
+
+- `ExprBoard::effective_shape` gives `SHAPE_NULL` for text, so copper text does not stop a teardrop in `collidesWithOtherNets` (KiCad indexes the text shape).
+- A teardrop mask whose expanded outline splits into several polygons keeps only the first polygon in `Zone::outline` (KiCad's writer saves only the first; the in-memory fill of KiCad uses all).
+- `BOARD_COMMIT::Push` updates stale teardrops after every edit (`RemoveTeardrops` and `UpdateTeardrops` with dirty lists); the port has only the full rebuild.

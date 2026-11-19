@@ -5,6 +5,10 @@ use std::f64::consts::PI;
 
 use super::box2::Box2I;
 use super::eda_angle::EdaAngle;
+use super::shape::ShapeRef;
+use super::shape_line_chain::ShapeLineChain;
+use super::shape_rect::ShapeRect;
+use super::shape_simple::ShapeSimple;
 use super::util::ki_round;
 use super::vector2d::{V2, V2D, V2L};
 
@@ -156,4 +160,45 @@ pub fn box_hit_test_box(hitter: &Box2I, hittee: &Box2I, hittee_contained: bool, 
         return hitter.contains_box(hittee);
     }
     hitter.intersects(hittee)
+}
+
+/// `KIGEOM::BoxHitTest( const SHAPE_LINE_CHAIN&, const BOX2I&, bool )`.
+pub fn box_hit_test_poly(hitter: &ShapeLineChain, hittee: &Box2I, hittee_contained: bool) -> bool {
+    let rect = ShapeRect::from_box(hittee);
+    shape_hit_test(hitter, ShapeRef::Rect(&rect), hittee_contained)
+}
+
+/// `KIGEOM::BoxHitTest( const SHAPE_LINE_CHAIN&, const BOX2I&, const EDA_ANGLE&, const VECTOR2I&, bool )`.
+pub fn box_hit_test_poly_rotated(hitter: &ShapeLineChain, hittee: &Box2I, rotation: EdaAngle, rotation_centre: V2, hittee_contained: bool) -> bool {
+    if rotation.is_zero() {
+        return box_hit_test_poly(hitter, hittee, hittee_contained);
+    }
+    if rotation.is_cardinal() {
+        return box_hit_test_poly(hitter, &hittee.bounding_box_rotated(rotation_centre, rotation), hittee_contained);
+    }
+    let mut shape = ShapeSimple::new();
+    shape.append(hittee.origin());
+    shape.append(V2::new(hittee.right(), hittee.top()));
+    shape.append(hittee.end());
+    shape.append(V2::new(hittee.left(), hittee.bottom()));
+    shape.rotate(rotation, rotation_centre);
+    shape_hit_test(hitter, ShapeRef::Simple(&shape), hittee_contained)
+}
+
+/// `KIGEOM::ShapeHitTest`: a closed hitter is an area that must hold every subshape of the hittee without crossing
+/// any of them, or touch one of them; an open hitter must cross one.
+pub fn shape_hit_test(hitter: &ShapeLineChain, hittee: ShapeRef<'_>, hittee_contained: bool) -> bool {
+    let area = ShapeRef::LineChain(hitter);
+    let intersects_any = || (0..hitter.segment_count()).any(|i| hittee.collide_seg(&hitter.csegment(i), 0, None, None));
+    if !hitter.is_closed() {
+        return intersects_any();
+    }
+    if !hittee_contained {
+        return hittee.collide(&area, 0, None, None);
+    }
+    let collides_all = match hittee {
+        ShapeRef::Compound(compound) => compound.shapes().iter().all(|subshape| subshape.as_ref().collide(&area, 0, None, None)),
+        _ => hittee.collide(&area, 0, None, None),
+    };
+    collides_all && !intersects_any()
 }

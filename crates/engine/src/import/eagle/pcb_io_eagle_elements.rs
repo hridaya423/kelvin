@@ -343,7 +343,7 @@ pub(super) fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str)
 }
 
 /// `FOOTPRINT::Duplicate`: a copy with new identifiers.
-fn duplicate_footprint(template: &Footprint) -> Footprint {
+pub(super) fn duplicate_footprint(template: &Footprint) -> Footprint {
     let mut footprint = template.clone();
     footprint.uuid = Kiid::random();
     for field in &mut footprint.fields {

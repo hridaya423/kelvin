@@ -1,0 +1,109 @@
+# ipc-api progress
+
+Scope `ipc-api` of lane interchange (`docs/progress/lane-interchange.md`), branch `t3/interchange-lane-port`, build directory `C:/kelvin-build/target-interchange`. Private kicad-cli copies are under `D:/kelvin/oracle/ipc-api`.
+
+## State
+
+- Slice 1 (transport, envelope, GetVersion, Ping, document list, GetItems): done. Gate numbers are below.
+- Slice 2 (board handlers, with create, update and delete inside a commit): BeginCommit, EndCommit, CreateItems, UpdateItems and DeleteItems are done. The board queries are done and gated (lane round 1): GetNets (with the net class filter), GetItemsByNet, GetItemsByNetClass, GetBoardEnabledLayers, GetBoardOrigin, GetBoardLayerName, GetBoardLayerByName, GetTitleBlockInfo, GetVariants, GetCurrentVariant. SaveDocument is ported without a gate. The other board handlers are open; see "Remaining".
+- Slice 3 (schematic and common handlers): open.
+
+## How to resume
+
+1. Build: `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe CARGO_TARGET_DIR=C:/kelvin-build/target-interchange cargo build -j 4 -p xtask`.
+2. Copy `C:/kelvin-build/target-interchange/debug/xtask.exe` to `D:/kelvin/tmp/ipc-api-xtask.exe`. Run the copy, not `cargo xtask`: `cargo run` rebuilds from the working tree, so an edit during a run breaks the run.
+3. Gate: `KELVIN_REF=D:/kelvin/ref KELVIN_ORACLE=D:/kelvin/oracle TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe D:/kelvin/tmp/ipc-api-xtask.exe api-compare [filter]`.
+4. The upgraded corpus copies under `D:/kelvin/oracle/ipc-api` are cached with `.done` markers. Most of them were copied from `D:/kelvin/oracle/upgrade/pcb-io`, the pcb-io stream's output of the same `kicad-cli pcb upgrade --force` call; a missing one is upgraded on the next run.
+
+## The gate: `cargo xtask api-compare [filter]`
+
+The corpus is every `.kicad_pcb` under `demos` and `qa/data` up to 4 MB. A file that KiCad 10 wrote is copied; any other file is the output of `kicad-cli pcb upgrade` on a private copy. Per board:
+
+1. The serializer round trip of `qa/tests/api/test_api_proto.cpp` (BoardTypes, Padstacks): each track, arc, via, footprint, zone and drawing is packed, unpacked into a new item, and packed again. The two messages must be equal byte for byte, and the new item must equal the model item.
+2. A request script through the NNG socket to a server on the board: GetVersion, Ping, GetOpenDocuments, GetItems for each type and for all types at once, GetItemsById for every footprint, pad, track and field whose uuid no other of these items has, the board queries (below), and the envelope errors (unparseable request, token mismatch, no inner message, unknown type, another document, no types). The expected responses come from an independent load of the board.
+3. The commit script: EndCommit without a commit, BeginCommit twice, EndCommit of another id, an UpdateItems of every top-level item in one commit (the saved board must be byte-identical afterwards), a dropped commit that deleted every footprint (the saved board must not change), a DeleteItems and a CreateItems of every item that no group holds (the items must come back equal), and the per-item and request errors of CreateItems, UpdateItems and DeleteItems.
+
+The board queries of the request script, per board:
+- GetNets without a filter, for each net class of the project and an unknown one, and for all of them at once. The expected order is the order of `NETINFO_LIST`: a `std::map` keyed by the net name, which `wxString` compares by UTF-16 code unit, with one net for each name. The expected net classes are `NET_SETTINGS::GetEffectiveNetClass` of each net, from the project's net settings.
+- GetItemsByNet of every net in code order and a missing net: without types, with pads only, with footprints only (no items), and with an unknown type (the error). GetItemsByNetClass without classes, with pads only, and for each net class. The expected items of a net are those of `GetNetItems` on the server's load, each uuid once.
+- GetBoardEnabledLayers; GetBoardLayerName of each enabled layer; GetBoardLayerByName of each layer's name and canonical name, and of a missing name; GetBoardOrigin of the grid, the drill and an unknown origin (the error); GetTitleBlockInfo; GetVariants; GetCurrentVariant.
+- GetNets and GetItemsByNetClass for another document (the two errors).
+
+Gate numbers: see "Gate results".
+
+## Gate results
+
+Head `92647ddc` (2026-11-19), the whole corpus (`api-compare` without a filter): 295 boards, 9 over 4 MB, 3 boards that `kicad-cli pcb upgrade` cannot write (it crashes with 0xc0000005: `qa/data/eeschema/issue24201/issue24201.kicad_pcb`, `qa/data/eeschema/issue24201_label/issue24201.kicad_pcb`, `qa/data/pcbnew/plugins/fakeboard.kicad_pcb`), 0 unreadable.
+
+- Responses: 41,316, equal 41,088. Every response of the request script is equal, the board queries included. The 228 unequal responses and checks are in the commit script.
+- Round trip (items, messages equal, objects equal): arc 1,339/1,339/1,339; barcode 3/3/3; dimension 97/97/97; footprint 3,935/3,836/3,527; reference image 8/8/8; shape 7,325/7,323/7,323; table 3/3/0; text 1,108/1,108/1,030; textbox 14/14/0; track 31,263/31,263/31,263; via 5,615/5,615/5,615; zone 2,368/2,015/1,506.
+- Failures: 2,049. Round trip: zone 1,215, footprint 507, text 78, textbox 14, shape 4, table 3. Commit script: items after the delete and the create 61, board after the update of every item 57, board after a dropped commit 57, UpdateItems of every item 32, EndCommit 14, CreateItems of the deleted items 7.
+
+These are the first recorded numbers: the stream did not record a run before the lane took the scope over. The causes known so far are in "Remaining".
+
+## Public API (crate `kelvin-api`)
+
+- `nng::{RequestServer, RequestClient, default_socket_path}`: NNG 1.x req0/rep0 over the ipc transport (Unix sockets; Windows named pipes). `RequestClient::recv_max_size` is `NNG_OPT_RECVMAXSZ` (1 MiB, 0 for no limit).
+- `server::{ApiServer, ApiResult, run, status, unhandled, bad_request}`. `ApiServer::new(engine)`, `token()`, `board_uuid()`, `handle(&[u8]) -> Vec<u8>`, `pub engine`.
+- `common::CommonHandler`, `pcb::PcbHandler`, `sch::SchHandler`, `editor::{Commits, PendingCommit, reject_if_multiple_editors}`.
+- `pcb::{ItemRef, resolve_item, drawing_type}`.
+- `board::*`: the pack and unpack functions of every board item, `BoardCtx`, `Nets`.
+- `enums::*`, `utils::*` (`pack_any`, `unpack_any`, and the common type conversions).
+- Engine additions: `Zone::new`, `Via::new`, `Dimension::get_value_text`, `polyline::is_arc_start` and `is_arc_segment` made public, `core::pcb_item::write_item_with_nets`.
+- CLI: `kelvin api serve <file> [--socket <path>]` prints `KICAD_API_SOCKET=...` and `KICAD_API_TOKEN=...`, then serves until the process ends.
+
+## Decisions
+
+- Own NNG implementation instead of a C binding: the wire format of req0/rep0 over ipc is small, and a C build of NNG needs CMake.
+- protox instead of protoc: no external program at build time. Maps are generated as `BTreeMap` so that messages encode in one order.
+- A registered KiCad handler that is not ported answers `AS_UNIMPLEMENTED` "Kelvin does not answer {name} yet", so that a client can tell it from an unknown request.
+- The version is reported as 10.0.8, the KiCad version that the port follows.
+- The board uuid is random per server, as `BOARD::m_Uuid` is per session.
+- Group members are packed in file order; KiCad's member set has no fixed order.
+- A request that does not parse gets one answer. KiCad answers it and then runs the handlers on the empty request as well.
+- A commit is staged as engine calls and applied by `Engine::apply` at push, with the commit message as the undo label and the client name as the agent. KiCad applies an update (Modify and CopyFrom) to the live item at once; here an update is visible after EndCommit. An add or a remove is staged in KiCad too.
+- A footprint whose own items change (create in a footprint container, update or delete of a pad, field, footprint drawing, zone, point or group) is staged as a whole copy and written back with `item.replace` at push.
+- A push that the engine refuses returns `AS_BAD_REQUEST` with the engine's error. KiCad's push does not fail.
+- DeleteItems of a group or a generator uses `board_item.ungroup` (the members stay), as `BOARD_COMMIT` removes only the group. A deleted footprint field is hidden, as `BOARD_COMMIT::Push` hides it.
+
+- The board queries take each net's effective net class from `NetSettings::load` of the project file and the board's legacy settings, as `SynchronizeNetsAndNetClasses` sets `NETINFO_ITEM::m_netClass` when the board opens.
+- `GetNetItems` lists a net's items in pointer order in KiCad and in item order here (pads by footprint, then tracks, zones and shapes). The uuid dedup of GetItemsByNet and GetItemsByNetClass keeps the first item in that order.
+- The gate takes the expected items of a net from the connectivity of the server's own load: the same `net_items` that the handlers call. It checks the net lookup, the order of nets, the types, the dedup and the packing, not the connectivity itself.
+- A board may give one uuid to several items (`demos/cm5_minima`, `demos/royalblue54L_feather`, `demos/openair-max`, `qa/data/pcbnew/issue8629`). KiCad keeps them as loaded: `BOARD::RepairDuplicateItemUuids` runs only as a user action. A lookup by id answers one of them, so the gate leaves such an item out of GetItemsById.
+
+## Kept KiCad behaviour that looks like a bug
+
+- `PackTextAttributes` does not set `visible`.
+- `ZONE::Deserialize` does not read the lock.
+- A footprint's groups are not serialized with it.
+- `handleCreateUpdateItemsInternal` ignores `CreateItems.container`; only the header's container counts.
+- EndCommit's message "the client {} does not has a commit in progress".
+- A track created in a footprint container is answered ISC_OK and dropped, as `FOOTPRINT::Add` drops it.
+
+## Model gaps (the model cannot hold what the message says)
+
+- A pad's own lock; the padstack's "not post-machined" mode; back outer-layer mask and paste margins and the solder paste mode; an inherited zone connection; an invisible zone border; the design-block placement source; an unspecified teardrop type; a barcode's text thickness; a text box's stroke on unpack; the fills of polygons with holes; an override text that is not enabled.
+- No decode or check of a reference image's data and no zstd check of embedded files.
+- GetNetClassForNets: `NETCLASS::Serialize` packs the PCB and schematic colors of a net class, and the engine's `NetClass` (`pcb/netclass.rs`, outside this scope's paths) has no color fields. The handler stays unported until the engine reads `pcb_color` and `schematic_color` of the project's net classes and carries them through the effective net class.
+
+## Remaining, with reasons
+
+- The gate failures of "Gate results", from before the lane. Next ipc-api slice: put each kept KiCad behaviour and each listed model gap into the comparison, as `unconnected_drawing` does for an orphaned net, and fix what is left. Causes seen so far:
+  - A polygon whose last point repeats its first: `UnpackPolyLine` ends with `SetClosed( true )`, which merges the two points, so the round trip drops a point that the file has (footprint, shape, and the boards after the update of every item and after a dropped commit).
+  - Zone: the lock (`ZONE::Deserialize` does not read it, kept) and the net of an unconnected zone (0 in the model, -1 after the round trip).
+  - Text: the render cache is not packed, so the round-tripped text has none.
+  - Text box and table cell: the stroke on unpack (model gap above).
+  - A board that gives one uuid to several items: `item.replace` at EndCommit refuses them (EndCommit 14).
+- Board handlers not ported yet (answer AS_UNIMPLEMENTED): RunAction, SaveCopyOfDocument, RevertDocument, the selection requests, GetBoardStackup, SetBoardEnabledLayers, the embedded-file requests, GetGraphicsDefaults, GetBoundingBox, GetPadShapeAsPolygon, CheckPadstackPresenceOnLayers, SetTitleBlockInfo, ExpandTextVariables, SetBoardOrigin, InteractiveMoveItems, FlipItems, GetConnectedItems, GetNetClassForNets (model gap above), RefillZones, SaveDocumentToString, SaveSelectionToString, ParseAndCreateItemsFromString, the visible and active layer requests, the appearance settings, InjectDrcError, the variant setters, HitTest.
+- GetConnectedItems: the engine's `connected_items` takes the board and the connectivity data mutably (it searches the clusters again), and the query handlers hold the engine read-only.
+- SaveDocument has no gate: the gate's boards are the cached oracle copies, which a save would overwrite.
+- Group create of board items through CreateItems answers ISC_INVALID_TYPE "Kelvin does not create a group of board items through the API yet": the engine's `item.add` keeps only members from the same text. An UpdateItems of a group keeps its old members (`item.replace` keeps them).
+- A table cell in a table container is not created (no engine path).
+- The schematic editor requests and the common requests GetNetClasses, SetNetClasses, GetTextExtents, GetTextAsShapes, ExpandTextVariables, GetPluginSettingsPath, Get/SetTextVariables (slice 3).
+- kicad-python's read-only examples against `kelvin api serve`: not run yet.
+
+## Parity rows
+
+- docs/parity/12-programs.md "IPC API server" and every "IPC API command" row: in progress. Done with the gate (every response of the request script equal): GetVersion, Ping, GetOpenDocuments, GetItems, GetItemsById, GetNets, GetItemsByNet, GetItemsByNetClass, GetBoardEnabledLayers, GetBoardOrigin, GetBoardLayerName, GetBoardLayerByName, GetTitleBlockInfo, GetVariants, GetCurrentVariant. In progress (the commit script fails on some boards, see "Gate results"): BeginCommit, EndCommit, CreateItems, UpdateItems, DeleteItems. Ported without a gate: GetKiCadBinaryPath (it depends on the install), SaveDocument. GetBoardOrigin is gated, but the ledger has no row for it.
+- `api.v1.schema.json` row: open (plugin manifests, with the plugin manager).
+- 02-actions-pcb.md rows 151 and 213 (Open Plugin Directory, Scripting Console), 04-actions-common.md row 194 (Refresh Plugins), 14-unassigned.md rows 616-618: open. They need the plugin manager and a Python host, which this stream has not started.

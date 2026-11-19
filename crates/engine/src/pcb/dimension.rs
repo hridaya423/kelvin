@@ -305,6 +305,17 @@ impl Dimension {
         self.text.base.text = format!("{}{text}{}", self.prefix, self.suffix);
     }
 
+    /// `GetValueText` of the value that `updateGeometry` measures; a leader and a center mark measure nothing.
+    pub fn get_value_text(&self) -> String {
+        let measured = match self.kind {
+            DimensionKind::Aligned { .. } | DimensionKind::Radial { .. } => vector_norm(self.end - self.start),
+            DimensionKind::Orthogonal { vertical: true, .. } => (self.end.y - self.start.y).abs(),
+            DimensionKind::Orthogonal { vertical: false, .. } => (self.end.x - self.start.x).abs(),
+            DimensionKind::Leader { .. } | DimensionKind::Center => 0,
+        };
+        self.value_text(measured)
+    }
+
     /// `GetValueText`, in the C locale.
     fn value_text(&self, measured: i32) -> String {
         let mut precision = self.precision;

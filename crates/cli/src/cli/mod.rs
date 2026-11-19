@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 kicad/kicad_cli.cpp (command registration and `PGM_KICAD::OnPgmRun`) and
 // kicad/cli/command_version.cpp.
 
+pub mod api;
 pub mod argparse;
 pub mod common;
 mod export3d;
@@ -318,6 +319,7 @@ fn run_job(job: &Job, out: &mut Outcome) -> i32 {
         .or_else(|| kelvin_engine::pcb::plot::jobs::run(job))
         .or_else(|| kelvin_engine::pcb::drc::job::run(job))
         .or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job))
+        .or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job))
         .or_else(|| kelvin_engine::jobs::upgrade::run(job))
         .or_else(|| kelvin_engine::jobs::sch_bom::run(job))
     {

@@ -38,8 +38,9 @@ use super::layer::{Lset, PcbLayerId};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
 use super::polyline::{LineChain, SHAPE_IS_PT};
+use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
-use super::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneFill};
+use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
 pub use zone_geom::higher_priority;
 
@@ -60,16 +61,17 @@ pub struct FillRules<'a> {
 }
 
 /// What a fill reports besides the new fills. `refill_converged` is `false` when the iterative refill stopped at its
-/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of text
-/// boxes, tables, targets, barcodes and dimensions that the port leaves out.
+/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of
+/// dimensions, whose lines and arrows the engine does not build, that the port leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,
     pub unported_knockouts: usize,
 }
 
-/// `ZONE_FILLER_TOOL::FillAllZones`: every zone of the board, not the footprint zones.
+/// `ZONE_FILLER_TOOL::FillAllZones`: the teardrops built again, then every zone of the board, not the footprint zones.
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
+    update_teardrops(board, rules);
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill(board, rules, &zones)
 }
@@ -245,7 +247,7 @@ fn hash_of(poly: &ShapePolySet) -> u128 {
 }
 
 /// The rule view of the board that the filler evaluates its constraints with.
-fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> ExprBoard<'a> {
+pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> ExprBoard<'a> {
     let mut expr = ExprBoard::new(board, rules.design, rules.net_settings, connectivity);
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(rules.project));
     expr.set_component_classes(classes);
@@ -271,7 +273,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
             islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
             state.fills.insert((z as usize, layer), ShapePolySet::new());
         }
-        unfill(zone);
+        zone.un_fill();
     }
 
     let engine = {
@@ -333,14 +335,6 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     publish_fills(board, &state, &to_fill);
     reevaluate_flashing(board, board_cu);
     FillReport { refill_converged, unported_knockouts: state.unported_knockouts.get() }
-}
-
-/// `ZONE::UnFill`.
-fn unfill(zone: &mut Zone) {
-    for fill in zone.fills.values_mut() {
-        *fill = ZoneFill::default();
-    }
-    zone.is_filled = false;
 }
 
 /// `ZONE::SetFilledPolysList` for every fill item: the islands of the layer stay.

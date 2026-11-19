@@ -197,11 +197,11 @@ impl LineChain {
         if self.is_shared_pt(index) { self.shapes[index].1 } else { self.shapes[index].0 }
     }
 
-    fn is_arc_segment(&self, index: usize) -> bool {
+    pub fn is_arc_segment(&self, index: usize) -> bool {
         index < self.shapes.len() && self.arc_index(index) != SHAPE_IS_PT
     }
 
-    fn is_arc_start(&self, index: usize) -> bool {
+    pub fn is_arc_start(&self, index: usize) -> bool {
         if !self.is_arc_segment(index) {
             return false;
         }

@@ -36,10 +36,13 @@ pub mod pns_shove;
 pub mod pns_sizes_settings;
 pub mod pns_solid;
 pub mod pns_topology;
+pub mod pns_tool_base;
 pub mod pns_topology_dp;
 pub mod pns_utils;
 pub mod pns_via;
 pub mod pns_walkaround;
+pub mod pcb_tuning_pattern;
+pub mod router_tool;
 pub mod time_limit;
 
 #[cfg(test)]

@@ -123,8 +123,9 @@ impl Ipc2581Writer<'_> {
             let width = courtyard_primary.coutline(0).width();
             self.add_outline_node(package, &courtyard_primary, width, LineStyle::Solid);
         } else {
-            let hull = bounding_hull(board, &fp);
-            self.add_outline_node(package, &hull, 0, LineStyle::Solid);
+            if let Some(hull) = bounding_hull(board, &fp) {
+                self.add_outline_node(package, &hull, 0, LineStyle::Solid);
+            }
         }
         if courtyard_other.outline_count() > 0 && self.version > 'B' {
             let node = self.doc.new_node("OtherSideView");

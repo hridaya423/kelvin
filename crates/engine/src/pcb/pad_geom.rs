@@ -296,6 +296,21 @@ impl Pad {
         radius.max(ki_round(drill.x as f64 / 2.0)).max(ki_round(drill.y as f64 / 2.0))
     }
 
+    /// `PAD::HitTest( aPosition, aAccuracy, aLayer )`.
+    pub fn hit_test_on_layer(&self, position: V2, accuracy: i32, layer: PcbLayerId, max_error: i32) -> bool {
+        if !self.is_on_layer(layer) {
+            return false;
+        }
+        let delta = V2L::from(position - self.pos);
+        let bounding_radius = (self.bounding_radius(max_error) + accuracy) as i64;
+        if delta.squared_euclidean_norm() > bounding_radius * bounding_radius {
+            return false;
+        }
+        let mut poly = ShapePolySet::new();
+        self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
+        poly.contains(position, -1, accuracy, false)
+    }
+
     /// `PAD::HitTest( aPosition, aAccuracy )`.
     pub fn hit_test(&self, position: V2, accuracy: i32, max_error: i32) -> bool {
         let delta = V2L::from(position - self.pos);

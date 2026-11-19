@@ -34,6 +34,9 @@ type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
 #[derive(Debug)]
 pub struct LibraryManager {
     pub environment: Environment,
+    project_dir: Option<PathBuf>,
+    settings_dir: Option<PathBuf>,
+    stock_dir: Option<PathBuf>,
     symbol_rows: Vec<LibraryRow>,
     footprint_rows: Vec<LibraryRow>,
     problems: Vec<TableProblem>,
@@ -49,22 +52,36 @@ impl LibraryManager {
         if let Some(dir) = project_dir {
             environment.set("KIPRJMOD", &dir.to_string_lossy());
         }
+        let mut manager = LibraryManager {
+            environment,
+            project_dir: project_dir.map(Path::to_path_buf),
+            settings_dir: settings_dir.map(Path::to_path_buf),
+            stock_dir: stock_dir.map(Path::to_path_buf),
+            symbol_rows: Vec::new(),
+            footprint_rows: Vec::new(),
+            problems: Vec::new(),
+            symbols: Mutex::default(),
+            footprints: Mutex::default(),
+        };
+        manager.reload_tables();
+        manager
+    }
+
+    /// `ReloadTables`: the tables are read again; a library whose file is unchanged stays loaded.
+    pub fn reload_tables(&mut self) {
         let mut problems = Vec::new();
         let mut rows = |kind: LibraryKind| {
-            let files = TableFiles::find(kind, settings_dir, stock_dir, project_dir);
-            let (rows, found) = merged_rows(kind, &files, &environment);
+            let files = TableFiles::find(kind, self.settings_dir.as_deref(), self.stock_dir.as_deref(), self.project_dir.as_deref());
+            let (rows, found) = merged_rows(kind, &files, &self.environment);
             problems.extend(found);
             rows
         };
         let (symbol_rows, footprint_rows) = (rows(LibraryKind::Symbol), rows(LibraryKind::Footprint));
-        LibraryManager {
-            environment,
-            symbol_rows,
-            footprint_rows,
-            problems,
-            symbols: Mutex::default(),
-            footprints: Mutex::default(),
-        }
+        forget_changed_rows(self.symbols.get_mut().expect("a library load does not panic"), &self.symbol_rows, &symbol_rows);
+        forget_changed_rows(self.footprints.get_mut().expect("a library load does not panic"), &self.footprint_rows, &footprint_rows);
+        self.symbol_rows = symbol_rows;
+        self.footprint_rows = footprint_rows;
+        self.problems = problems;
     }
 
     /// The manager of an opened project, with the project's environment and text variables.
@@ -147,6 +164,12 @@ impl LibraryManager {
 
     pub fn library_path(&self, kind: LibraryKind, nickname: &str) -> Result<PathBuf, LibraryError> {
         Ok(self.row(kind, nickname)?.path.clone())
+    }
+}
+
+fn forget_changed_rows<T>(cache: &mut BTreeMap<String, Cached<T>>, old: &[LibraryRow], new: &[LibraryRow]) {
+    for row in old.iter().filter(|row| !new.contains(row)) {
+        cache.remove(&row.nickname);
     }
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/render", "crates/app", "crates/cli", "xtask"]
+members = ["crates/engine", "crates/render", "crates/app", "crates/cli", "crates/api", "xtask"]
 
 [workspace.package]
 version = "0.0.0"
@@ -10,6 +10,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 kelvin-engine = { path = "crates/engine" }
 kelvin-render = { path = "crates/render" }
+kelvin-api = { path = "crates/api" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90" }
 wgpu = { version = "~30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan"] }

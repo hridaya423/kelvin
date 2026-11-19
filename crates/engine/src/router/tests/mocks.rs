@@ -232,7 +232,9 @@ impl RouterIface for MockIface<'_> {
         }
     }
 
-    fn add_item(&self, _item: ItemRef<'_>) {}
+    fn add_item(&self, _item: ItemRef<'_>) -> Option<BoardItemRef> {
+        None
+    }
 
     fn update_item(&self, _item: ItemRef<'_>) {}
 

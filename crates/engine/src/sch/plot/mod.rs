@@ -296,11 +296,15 @@ impl Default for NetClassStyle {
 pub struct NetInfo {
     /// `Connection()->Name()`; `None` for an item without a connection.
     pub net: Option<String>,
+    /// `Connection()->LocalName()`.
+    pub local_name: String,
     pub bus: bool,
     /// The names of the bus members.
     pub members: Vec<String>,
     /// `GetEffectiveNetClass()->GetHumanReadableName()`.
     pub net_class: String,
+    /// `GetEffectiveNetClass()->GetName()`.
+    pub net_class_name: String,
     pub style: NetClassStyle,
     /// A junction on a bus, which `updateItemConnectivity` puts on `LAYER_BUS_JUNCTION`.
     pub bus_junction: bool,

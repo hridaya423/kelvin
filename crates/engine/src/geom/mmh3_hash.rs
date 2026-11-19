@@ -34,6 +34,32 @@ impl Mmh3Hash {
         }
     }
 
+    /// `addData`.
+    pub fn add_data(&mut self, data: &[u8]) {
+        let mut chunks = data.chunks_exact(16);
+        for chunk in &mut chunks {
+            for (block, word) in self.blocks.iter_mut().zip(chunk.chunks_exact(4)) {
+                *block = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            }
+            self.hash_block();
+            self.len = self.len.wrapping_add(16);
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut bytes = [0u8; 16];
+            for (i, block) in self.blocks.iter().enumerate() {
+                bytes[4 * i..4 * i + 4].copy_from_slice(&block.to_le_bytes());
+            }
+            let padding = 4 - (rest.len() + 4) % 4;
+            bytes[..rest.len()].copy_from_slice(rest);
+            bytes[rest.len()..rest.len() + padding].fill(0);
+            for (block, word) in self.blocks.iter_mut().zip(bytes.chunks_exact(4)) {
+                *block = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            }
+            self.len = self.len.wrapping_add((rest.len() + padding) as u32);
+        }
+    }
+
     pub fn digest(&mut self) -> Hash128 {
         self.hash_tail();
         self.hash_final()

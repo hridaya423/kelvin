@@ -9,6 +9,8 @@ use serde_json::{Value as Json, json};
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
+use crate::geom::geometry_utils::box_hit_test_poly;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
@@ -18,8 +20,10 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T};
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, point_bbox, track_bbox};
 use crate::pcb::item_hit::{
-    Area, drawing_hit_area, footprint_hit_area, pad_hit_area, point_hit_area, text_hit_area, track_hit_area, zone_hit_area,
+    Area, drawing_hit_area, drawing_hit_poly, footprint_hit_area, footprint_hit_poly, pad_hit_area, pad_hit_poly, point_hit_area,
+    text_hit_area, text_hit_poly, track_hit_area, track_hit_poly, zone_hit_area, zone_hit_poly,
 };
+use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::text::Field;
 use crate::pcb::track::BoardTrack;
@@ -44,8 +48,8 @@ pub(super) const SELECT_BOX: QueryDef = QueryDef {
     description: "Returns the ids that KiCad's selection tool selects with a box. window takes the items inside the box \
                   (KiCad's drag to the right), crossing the items that touch it (drag to the left). A group comes in \
                   place of its members, and pads only when nothing else is hit. The ids are sorted by position, y and \
-                  then x. untested lists items whose geometry is not ported: dimensions, reference images, \
-                  and the footprints, groups and tuning patterns that hold them.",
+                  then x. untested lists items whose geometry is not ported: dimensions, reference images, and the \
+                  footprints, groups and tuning patterns that hold them.",
     args: &[
         ArgDef::new("box", ArgKind::Box, "[x1, y1, x2, y2] in nanometres.").required(),
         ArgDef::new("mode", ArgKind::Text, "window or crossing.").values(&["window", "crossing"]).default("\"window\""),
@@ -53,6 +57,23 @@ pub(super) const SELECT_BOX: QueryDef = QueryDef {
         ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
     ],
     run: select_box,
+};
+
+pub(super) const SELECT_LASSO: QueryDef = QueryDef {
+    name: "board.select_lasso",
+    title: "Select by lasso",
+    description: "Returns the ids that KiCad's lasso selection selects with a polygon. A clockwise polygon takes the items \
+                  inside it, a counterclockwise one the items that touch it; mode tells which. A group comes in place of \
+                  its members, and pads only when nothing else is hit. The ids are sorted by position, y and then x. \
+                  Targets, points and barcodes are never hit, as in KiCad. untested lists items whose geometry is not \
+                  ported: tables, dimensions, reference images, and the footprints, groups and tuning patterns that \
+                  hold them.",
+    args: &[
+        ArgDef::new("points", ArgKind::Points, "The corners of the lasso as [x, y] in nanometres, in drawing order.").required(),
+        ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
+        ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
+    ],
+    run: select_lasso,
 };
 
 pub(super) const SELECT_NET: QueryDef = QueryDef {
@@ -144,14 +165,14 @@ impl SelectionFilter {
     }
 }
 
-/// An item that the board editor's view holds: a board item, or a footprint's field, pad or text. The other children
-/// of a footprint are not selectable in the board editor.
+/// An item that the board editor's view holds: a board item, or a footprint's field, pad, text, or a graphic shape that
+/// Expand Connection reaches. The other children of a footprint are not selectable in the board editor.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Candidate<'a> {
     Item(BoardRef<'a>),
     Field(&'a Footprint, &'a Field),
     Pad(&'a Footprint, &'a Pad),
-    Text(&'a Footprint, &'a Drawing),
+    FpDrawing(&'a Footprint, &'a Drawing),
 }
 
 impl<'a> Candidate<'a> {
@@ -160,14 +181,14 @@ impl<'a> Candidate<'a> {
             Candidate::Item(item) => item.uuid(),
             Candidate::Field(_, field) => field.text.uuid,
             Candidate::Pad(_, pad) => pad.uuid,
-            Candidate::Text(_, drawing) => drawing.uuid(),
+            Candidate::FpDrawing(_, drawing) => drawing.uuid(),
         }
     }
 
     fn footprint(self) -> Option<&'a Footprint> {
         match self {
             Candidate::Item(_) => None,
-            Candidate::Field(footprint, _) | Candidate::Pad(footprint, _) | Candidate::Text(footprint, _) => Some(footprint),
+            Candidate::Field(footprint, _) | Candidate::Pad(footprint, _) | Candidate::FpDrawing(footprint, _) => Some(footprint),
         }
     }
 
@@ -220,7 +241,7 @@ impl<'a> Scope<'a> {
         Ok(Scope { board, connectivity, items, parents, locked_groups, generators, filter, entered })
     }
 
-    fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
+    pub(super) fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
         members.iter().filter_map(|id| self.items.get(id).copied())
     }
 
@@ -252,7 +273,7 @@ impl<'a> Scope<'a> {
             list.extend(footprint.fields.iter().map(|field| Candidate::Field(footprint, field)));
             list.extend(footprint.pads.iter().map(|pad| Candidate::Pad(footprint, pad)));
             list.extend(
-                footprint.drawings.iter().filter(|drawing| matches!(drawing, Drawing::Text(_))).map(|drawing| Candidate::Text(footprint, drawing)),
+                footprint.drawings.iter().filter(|drawing| matches!(drawing, Drawing::Text(_))).map(|drawing| Candidate::FpDrawing(footprint, drawing)),
             );
         }
         list.extend(board.drawings.iter().map(|drawing| Candidate::Item(BoardRef::Drawing(drawing))));
@@ -263,7 +284,7 @@ impl<'a> Scope<'a> {
         list
     }
 
-    /// The item of the view with this id.
+    /// The item of the view with this id, or a graphic shape of a footprint, which Expand Connection selects.
     pub fn find(&self, id: Kiid) -> Option<Candidate<'a>> {
         if let Some(item) = self.item(id) {
             return Some(Candidate::Item(item));
@@ -278,8 +299,8 @@ impl<'a> Scope<'a> {
             footprint
                 .drawings
                 .iter()
-                .find(|drawing| matches!(drawing, Drawing::Text(_)) && drawing.uuid() == id)
-                .map(|drawing| Candidate::Text(footprint, drawing))
+                .find(|drawing| matches!(drawing, Drawing::Text(_) | Drawing::Shape(_)) && drawing.uuid() == id)
+                .map(|drawing| Candidate::FpDrawing(footprint, drawing))
         })
     }
 
@@ -308,13 +329,13 @@ impl<'a> Scope<'a> {
     }
 
     /// `IsLocked` of the item, or of its footprint.
-    fn locked(&self, candidate: Candidate) -> bool {
+    pub(super) fn locked(&self, candidate: Candidate) -> bool {
         let own = match candidate {
             Candidate::Item(BoardRef::Footprint(footprint)) => return footprint.locked,
             Candidate::Item(item) => item_flag_locked(item),
             Candidate::Field(_, field) => field.text.locked,
             Candidate::Pad(..) => false,
-            Candidate::Text(_, drawing) => drawing_flag_locked(drawing),
+            Candidate::FpDrawing(_, drawing) => drawing_flag_locked(drawing),
         };
         own || self.ancestors(candidate.uuid()).iter().any(|group| self.locked_groups.contains(group))
             || candidate.footprint().is_some_and(|footprint| footprint.locked)
@@ -378,7 +399,7 @@ impl<'a> Scope<'a> {
             },
             Candidate::Field(_, field) => field.text.base.visible && board.is_layer_enabled(field.text.layer),
             Candidate::Pad(_, pad) => pad_visible(board, pad),
-            Candidate::Text(_, drawing) => drawing_visible(board, drawing),
+            Candidate::FpDrawing(_, drawing) => drawing_visible(board, drawing),
         }
     }
 
@@ -410,13 +431,13 @@ impl<'a> Scope<'a> {
             },
             Candidate::Field(..) => filter.text,
             Candidate::Pad(..) => filter.pads,
-            Candidate::Text(_, drawing) => drawing_passes(filter, drawing, true),
+            Candidate::FpDrawing(_, drawing) => drawing_passes(filter, drawing, true),
         }
     }
 
     /// `PCB_SELECTION_TOOL::FilterCollectorForHierarchy`: an item in a group gives way to its outermost group below the
     /// entered group, and a footprint child to its footprint when the footprint is also collected.
-    fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
+    pub(super) fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
         let candidates: HashSet<Kiid> = if multiselect { collector.iter().map(|candidate| candidate.uuid()).collect() } else { HashSet::new() };
         let mut to_add: Vec<Kiid> = Vec::new();
         collector.retain(|candidate| {
@@ -442,36 +463,70 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `HitTest( const BOX2I&, bool aContained, 0 )`. `None` when the item's geometry is not ported.
-    fn hit_area(&self, candidate: Candidate<'a>, area: Area) -> Option<bool> {
+    /// `HitTest( const BOX2I&, bool aContained, 0 )` or `HitTest( const SHAPE_LINE_CHAIN&, bool aContained )`. `None`
+    /// when the item's geometry is not ported.
+    fn hit(&self, candidate: Candidate<'a>, hitter: Hitter<'_>) -> Option<bool> {
         let board = self.board;
+        let max_error = board.design.max_error;
+        let pad_hit = |footprint: &Footprint, pad: &Pad| match hitter {
+            Hitter::Rect(area) => pad_hit_area(pad, area, 0, max_error),
+            Hitter::Lasso(poly, contained) => pad_hit_poly(board, pad, poly, contained, &|layer| self.pad_flashes(footprint, pad, layer)),
+        };
+        let drawing_hit = |footprint: Option<&Footprint>, drawing: &Drawing| match hitter {
+            Hitter::Rect(area) => drawing_hit_area(board, footprint, drawing, area, 0),
+            Hitter::Lasso(poly, contained) => drawing_hit_poly(board, footprint, drawing, poly, contained),
+        };
         match candidate {
             Candidate::Item(item) => match item {
-                BoardRef::Footprint(footprint) => footprint_hit_area(board, footprint, area, 0),
-                BoardRef::Drawing(drawing) => drawing_hit_area(board, None, drawing, area, 0),
-                BoardRef::Track(track) => Some(track_hit_area(track, area, 0)),
-                BoardRef::Zone(zone) => Some(zone_hit_area(zone, area, 0)),
-                BoardRef::Point(point) => Some(point_hit_area(point, area, 0)),
+                BoardRef::Footprint(footprint) => match hitter {
+                    Hitter::Rect(area) => footprint_hit_area(board, footprint, area, 0),
+                    Hitter::Lasso(poly, contained) => footprint_hit_poly(board, footprint, poly, contained, &|pad| pad_hit(footprint, pad)),
+                },
+                BoardRef::Drawing(drawing) => drawing_hit(None, drawing),
+                BoardRef::Track(track) => Some(match hitter {
+                    Hitter::Rect(area) => track_hit_area(track, area, 0),
+                    Hitter::Lasso(poly, contained) => track_hit_poly(board, track, poly, contained),
+                }),
+                BoardRef::Zone(zone) => Some(match hitter {
+                    Hitter::Rect(area) => zone_hit_area(zone, area, 0),
+                    Hitter::Lasso(poly, contained) => zone_hit_poly(zone, poly, contained),
+                }),
+                BoardRef::Point(point) => Some(match hitter {
+                    Hitter::Rect(area) => point_hit_area(point, area, 0),
+                    Hitter::Lasso(..) => false,
+                }),
                 BoardRef::Group(_) => Some(false),
                 BoardRef::Generator(generator) => {
+                    let contained = hitter.contained();
                     let mut any_items = false;
                     for member in self.members(&generator.members) {
                         any_items = true;
-                        let hit = self.hit_area(Candidate::Item(member), area)?;
-                        if hit != area.contained {
+                        let hit = self.hit(Candidate::Item(member), hitter)?;
+                        if hit != contained {
                             return Some(hit);
                         }
                     }
-                    any_items.then_some(area.contained)
+                    any_items.then_some(contained)
                 }
             },
-            Candidate::Field(footprint, field) => Some(text_hit_area(board, Some(footprint), &field.text, area, 0)),
-            Candidate::Pad(_, pad) => Some(pad_hit_area(pad, area, 0, board.design.max_error)),
-            Candidate::Text(footprint, drawing) => drawing_hit_area(board, Some(footprint), drawing, area, 0),
+            Candidate::Field(footprint, field) => Some(match hitter {
+                Hitter::Rect(area) => text_hit_area(board, Some(footprint), &field.text, area, 0),
+                Hitter::Lasso(poly, contained) => text_hit_poly(board, Some(footprint), &field.text, poly, contained),
+            }),
+            Candidate::Pad(footprint, pad) => Some(pad_hit(footprint, pad)),
+            Candidate::FpDrawing(footprint, drawing) => drawing_hit(Some(footprint), drawing),
         }
     }
 
-    fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
+    /// `PAD::FlashLayer( aLayer )`.
+    fn pad_flashes(&self, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> bool {
+        let board = self.board;
+        let index = board.footprints.iter().position(|item| std::ptr::eq(item, footprint)).expect("a footprint of the board");
+        let pad = footprint.pads.iter().position(|item| std::ptr::eq(item, pad)).expect("a pad of the footprint");
+        self.connectivity.flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
+    }
+
+    pub(super) fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
         group_bbox(self.board, &|id| self.item(id), members)
     }
 
@@ -482,7 +537,7 @@ impl<'a> Scope<'a> {
             Candidate::Item(item) => pcb_item::position(item),
             Candidate::Field(_, field) => Some(field.text.base.pos),
             Candidate::Pad(_, pad) => Some(pad.pos),
-            Candidate::Text(_, drawing) => pcb_item::position(BoardRef::Drawing(drawing)),
+            Candidate::FpDrawing(_, drawing) => pcb_item::position(BoardRef::Drawing(drawing)),
         }
     }
 }
@@ -582,13 +637,34 @@ fn to_i32(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("box", format!("{value} is outside the board's coordinate range")))
 }
 
-/// `PCB_SELECTION_TOOL::SelectMultiple` with a rectangle, neither subtractive nor exclusive-or, on an empty selection.
-fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
-    let [x1, y1, x2, y2] = args.opt_box("box").expect("box is required");
-    let rect = Box2I::by_corners(V2::new(to_i32(x1)?, to_i32(y1)?), V2::new(to_i32(x2)?, to_i32(y2)?));
-    let contained = args.text("mode") == "window";
-    let area = Area { rect, contained };
+/// The area of `SelectMultiple`: a rectangle, or a lasso with whether a hit needs the item inside it.
+#[derive(Debug, Clone, Copy)]
+enum Hitter<'p> {
+    Rect(Area),
+    Lasso(&'p ShapeLineChain, bool),
+}
+
+impl Hitter<'_> {
+    fn contained(self) -> bool {
+        match self {
+            Hitter::Rect(area) => area.contained,
+            Hitter::Lasso(_, contained) => contained,
+        }
+    }
+
+    /// `boxContained` of `SelectMultiple`.
+    fn contains_box(self, bbox: &Box2I) -> bool {
+        match self {
+            Hitter::Rect(area) => area.rect.contains_box(bbox),
+            Hitter::Lasso(poly, _) => box_hit_test_poly(poly, bbox, true),
+        }
+    }
+}
+
+/// `PCB_SELECTION_TOOL::SelectMultiple`, neither subtractive nor exclusive-or, on an empty selection: the ids and the
+/// untested ids.
+fn select_multiple(scope: &Scope, hitter: Hitter) -> (Json, Json) {
+    let contained = hitter.contained();
     let mut collector = Vec::new();
     let mut pads = Vec::new();
     let mut group_items = HashSet::new();
@@ -600,7 +676,7 @@ fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         let members: Vec<BoardRef> = scope.members(&group.members).collect();
         if contained && !members.is_empty() {
             match scope.group_bbox(&group.members) {
-                Some(bbox) if rect.contains_box(&bbox) => {
+                Some(bbox) if hitter.contains_box(&bbox) => {
                     for &member in &members {
                         if scope.selectable(Candidate::Item(member)) {
                             collector.push(Candidate::Item(members[0]));
@@ -617,7 +693,7 @@ fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         if !scope.selectable(candidate) || (contained && group_items.contains(&candidate.uuid())) {
             continue;
         }
-        match scope.hit_area(candidate, area) {
+        match scope.hit(candidate, hitter) {
             Some(true) if matches!(candidate, Candidate::Pad(..)) => pads.push(candidate),
             Some(true) => collector.push(candidate),
             Some(false) => {}
@@ -638,9 +714,33 @@ fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     });
     let mut selection = Selection::default();
     for (_, candidate) in keyed {
-        selection.select(&scope, candidate);
+        selection.select(scope, candidate);
     }
-    Ok(json!({ "ids": ids_json(selection.ids), "untested": ids_json(untested) }))
+    (ids_json(selection.ids), ids_json(untested))
+}
+
+/// `PCB_SELECTION_TOOL::SelectRectArea`.
+fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
+    let [x1, y1, x2, y2] = args.opt_box("box").expect("box is required");
+    let rect = Box2I::by_corners(V2::new(to_i32(x1)?, to_i32(y1)?), V2::new(to_i32(x2)?, to_i32(y2)?));
+    let contained = args.text("mode") == "window";
+    let (ids, untested) = select_multiple(&scope, Hitter::Rect(Area { rect, contained }));
+    Ok(json!({ "ids": ids, "untested": untested }))
+}
+
+/// `PCB_SELECTION_TOOL::SelectPolyArea`: a clockwise lasso takes the items inside it, a counterclockwise one the items
+/// that touch it.
+fn select_lasso(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
+    let mut poly = ShapeLineChain::new();
+    poly.set_closed(true);
+    for &[x, y] in args.points("points") {
+        poly.append(V2::new(to_i32(x)?, to_i32(y)?), false);
+    }
+    let contained = poly.area(false) > 0.0;
+    let (ids, untested) = select_multiple(&scope, Hitter::Lasso(&poly, contained));
+    Ok(json!({ "ids": ids, "mode": if contained { "inside" } else { "touching" }, "untested": untested }))
 }
 
 fn net_code(board: &Board, name: &str) -> Result<i32, CommandError> {

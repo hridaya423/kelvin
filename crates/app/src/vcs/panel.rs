@@ -239,7 +239,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         row().gap(8.0)
             .items_center()
             .child(el().grow(1.0).min_w(0.0).child(quiet("The open design has edits that no save wrote. The commit takes the files as saved.", c)))
-            .child(Button::new("Save").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.run(crate::shell::Action::Save)).build(k).key("vcs-save"))
+            .child(Button::new("Save").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.run(crate::shell::keymap::Action::Save)).build(k).key("vcs-save"))
     });
     col().child(head)
         .child(list)

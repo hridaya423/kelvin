@@ -68,7 +68,6 @@ pub struct Info {
     pub has_head: bool,
     pub author_name: String,
     pub author_email: String,
-    pub prefix: String,
     pub changes: Vec<Change>,
     pub branches: Vec<String>,
     pub last_message: String,
@@ -237,7 +236,6 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         has_head: last_commit.is_some(),
         author_name: text(&repo["author"], "name"),
         author_email: text(&repo["author"], "email"),
-        prefix: text(&repo, "project_prefix"),
         changes,
         branches: branches["branches"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect(),
         last_message: last_commit.map(|commit| text(commit, "first_line")).unwrap_or_default(),
@@ -436,6 +434,7 @@ pub fn author_parts(author: &str) -> (String, String) {
 }
 
 /// A row of the Version Control menu of the project tree: KiCad's label and help, and whether it is enabled.
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuRow {
     pub label: String,
@@ -444,6 +443,7 @@ pub struct MenuRow {
     pub action: MenuAction,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuAction {
     Initialize,
@@ -459,6 +459,7 @@ pub enum MenuAction {
 
 /// The project tree's Git status mark of `path` and the rows of its Version Control menu, as
 /// `PROJECT_TREE_PANE::onRight` builds them. `path` is relative to the root of the repository, with `/`.
+#[allow(dead_code)]
 pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
     let info = s.vcs.info.clone().unwrap_or_default();
     let key = path.to_string_lossy().replace('\\', "/");
@@ -486,6 +487,7 @@ pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
 }
 
 /// Runs a row of the Version Control menu: the panel opens on the part that does the job.
+#[allow(dead_code)]
 pub fn run_menu(s: &mut State, action: MenuAction) {
     match action {
         MenuAction::Initialize => s.vcs_run("vcs.init", json!({}), "Adding the project to version control"),

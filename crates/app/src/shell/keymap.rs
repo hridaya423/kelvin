@@ -52,6 +52,9 @@ pub enum Action {
     RejectProposal,
     SwitchKeymap,
     DrcRuleEditor,
+    VersionControl,
+    LocalHistory,
+    RestoreLocalHistory,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -135,6 +138,9 @@ const ROWS: &[Row] = &[
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
     Row(Action::DrcRuleEditor, "pcbnew.DRETool.drcRuleEditor", "", "Inspect", Scope::Board, ""),
+    Row(Action::VersionControl, "kelvin.Shell.versionControl", "Version control", "File", Scope::Everywhere, ""),
+    Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
+    Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

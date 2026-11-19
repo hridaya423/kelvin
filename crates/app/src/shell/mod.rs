@@ -7,7 +7,7 @@ mod history;
 mod hud;
 pub(crate) mod icons;
 mod inspector;
-mod keymap;
+pub(crate) mod keymap;
 mod layers_panel;
 pub mod model;
 mod open;
@@ -122,10 +122,11 @@ pub struct State {
     pub erc: Option<checks::ErcRun>,
     pub checks_ran: bool,
     connecting: Option<Receiver<Connected>>,
-    waker: Option<Waker>,
+    pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub vcs: crate::vcs::Vcs,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -211,6 +212,7 @@ impl State {
             pending: None,
             first_frame: false,
             rule_editor: None,
+            vcs: crate::vcs::Vcs::default(),
         }
     }
 }
@@ -253,6 +255,19 @@ impl State {
         self.opening = Opening::Ready;
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
+        self.vcs_refresh();
+    }
+
+    /// Reads the open project again from its files, after a Git command rewrote them.
+    pub fn reopen(&mut self) {
+        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        match self.waker.clone() {
+            Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
+            _ => match open::open(&dir, self.look(), None) {
+                Ok(opened) => self.install(opened),
+                Err(message) => self.opening = Opening::Failed { path: dir, message },
+            },
+        }
     }
 
     fn look(&self) -> Look {
@@ -600,6 +615,7 @@ impl State {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
                 self.doc.dirty = false;
+                self.vcs_refresh();
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
         }
@@ -715,6 +731,7 @@ impl State {
             Action::AcceptProposal => self.settle_proposal(true),
             Action::RejectProposal => self.settle_proposal(false),
             Action::DrcRuleEditor => self.open_rule_editor(),
+            Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -779,6 +796,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_erc();
+    let versioned = s.vcs_take();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -791,7 +809,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || before != s.ui.toasts.len()
+    opened || connected || checked || versioned || called || ticked || detailed || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -880,6 +898,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
             .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
+            .children(crate::vcs::view(s, window_h - below_top - bottom).map(|v| v.pin(Some(e), Some(below_top), None, None)))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
@@ -965,4 +984,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-new-spoke-count", crate::setup::rule_editor::scenes::new_spoke_count),
     ("rule-editor-new-custom", crate::setup::rule_editor::scenes::new_custom),
     ("rule-editor-menu", crate::setup::rule_editor::scenes::menu),
+    ("vcs-changes", crate::vcs::scenes::changes),
+    ("vcs-ready", crate::vcs::scenes::ready),
+    ("vcs-clean", crate::vcs::scenes::clean),
+    ("vcs-amend", crate::vcs::scenes::amend),
+    ("vcs-branches", crate::vcs::scenes::branches),
+    ("vcs-remote", crate::vcs::scenes::remote),
+    ("vcs-none", crate::vcs::scenes::none),
+    ("vcs-error", crate::vcs::scenes::error),
+    ("vcs-dirty", crate::vcs::scenes::dirty),
 ];

@@ -1,6 +1,7 @@
 mod setup;
 mod shell;
 mod theme;
+mod vcs;
 
 use std::time::Instant;
 

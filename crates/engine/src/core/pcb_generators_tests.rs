@@ -62,3 +62,21 @@ fn deleting_only_a_tuning_pattern_puts_back_its_base_lines() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn moving_a_lone_tuning_pattern_slides_it_along_its_line() {
+    let mut engine = corpus_board(ISSUE_17971);
+    let before = engine.design().render(DocId::Board);
+    let generator = engine.design().pcb().generators[0].clone();
+
+    engine.apply_batch(&[call("board.move_tuning_pattern", json!({ "id": PATTERN, "dy": 500_000 }))]).unwrap();
+
+    let board = engine.design().pcb();
+    let moved = &board.generators[0];
+    assert_eq!(moved.pattern.origin, generator.pattern.origin + V2::new(0, 500_000));
+    assert!(!moved.members.is_empty());
+    assert!(moved.members.iter().all(|member| board.tracks.iter().any(|track| track.uuid() == *member)));
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

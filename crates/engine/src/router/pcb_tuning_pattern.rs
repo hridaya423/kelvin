@@ -736,14 +736,17 @@ impl PcbTuningPattern {
     }
 }
 
-/// `EditStart`, `Update` and `EditFinish` of one generator, as `GENERATOR_TOOL::RegenerateAllOfType` runs them, on a
-/// router whose world is synced from `board` while the generator holds `IN_EDIT`.
+/// `EditStart`, `Move` by `movement` while the generator holds `IN_EDIT` (the origin and the end move; the tracks and
+/// the base lines stay), `Update` and `EditFinish` of one generator, on a router whose world is synced from `board`.
+/// `GENERATOR_TOOL::RegenerateAllOfType` runs them without a movement; the move tool runs them on a lone generator
+/// (`genStartEdit`, `genUpdateEdit`, `genFinishEdit`).
 pub fn regenerate(
     board: &Board,
     project: Option<&ProjectFile>,
     rules_path: Option<&Path>,
     use_connected_track_width: bool,
     generator: &Generator,
+    movement: V2,
 ) -> Result<Regenerated, String> {
     let mut pattern = PcbTuningPattern::new(generator);
 
@@ -762,6 +765,8 @@ pub fn regenerate(
     let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
         iface.clear_generator_changes();
         pattern.edit_start(board, iface, router)?;
+        pattern.origin += movement;
+        pattern.end += movement;
         pattern.update(iface, router);
         Ok(pattern.edit_finish(iface, router))
     })?;

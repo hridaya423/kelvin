@@ -34,6 +34,19 @@ Decisions:
 - A pattern without valid base lines is not refused by delete: KiCad's `Remove` then removes the generator only and leaves its tracks.
 - A pattern in the time domain is not refused by delete: `Remove` does not tune.
 
+## Slice 3: move of a lone tuning pattern
+
+Done (code, not yet built at the time of writing):
+
+- `router/pcb_tuning_pattern.rs`: `regenerate` takes a movement: `EditStart`, then `PCB_TUNING_PATTERN::Move` under `IN_EDIT` (origin and end move; tracks and base lines stay), `Update` and `EditFinish`. The rebuild passes no movement.
+- `core/pcb_generators.rs`: `board.move_tuning_pattern` (`id`, `dx`, `dy`), the lone-generator branch of `EDIT_TOOL::doMoveSelection` (`genStartEdit`, `Move`, `genUpdateEdit`, `genFinishEdit`, one commit). A locked pattern is refused, as the move tool moves nothing. The per-generator commit code is shared with the rebuild (`edit`).
+- Test: `moving_a_lone_tuning_pattern_slides_it_along_its_line` in `core/pcb_generators_tests.rs` (issue17971, 0.5 mm along the line, with undo).
+
+Decisions:
+
+- One move step. KiCad's interactive drag runs `Move` and `genUpdateEdit` for each mouse motion, and each `Update` starts from the base line that the previous one left; an agent gives the final offset once. The app's drag loop can call the command per step if it wants KiCad's intermediate states.
+- `item.move` (engine-core's raw move) of a generator stays a rigid move of the pattern and its members, as `board_item.move_exact` is in KiCad (`PCB_TUNING_PATTERN::Move` without `IN_EDIT`).
+
 ## Gate numbers
 
 (pending the first run)

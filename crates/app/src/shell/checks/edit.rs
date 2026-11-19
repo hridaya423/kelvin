@@ -10,12 +10,13 @@ use kelvin_engine::jobs::{RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::sch::erc::item::ErcCode;
 use kelvin_engine::sch::erc::settings::ErcSettings;
-use rune::{FileDialogOptions, TextEdit, Tx};
+use rune::{FileDialogOptions, PointerEvent, TextEdit, Tx};
 use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::palette::menu::{Menu, Pick, Row};
 use super::super::{State, View};
+use crate::theme::space;
 use super::Checker;
 
 pub struct CommentEdit {
@@ -43,6 +44,7 @@ pub enum CheckPick {
     Severity(String, Level),
     Setup(&'static str),
     Delete(u32),
+    Inspect(u32),
     DeleteAll(bool),
     Save,
 }
@@ -131,7 +133,13 @@ fn level_rows(code: &str, current: Level) -> Vec<Row> {
         .collect()
 }
 
-pub fn marker_menu(s: &mut State, id: u32, at: [f32; 2]) {
+pub fn row_rect(at: PointerEvent) -> [f32; 4] {
+    let left = at.window_x - at.x;
+    let top = at.window_y - at.y;
+    [left, top, left + super::super::inspector::WIDTH, top + space::ROW_H]
+}
+
+pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
     let Some(subject) = s.checks.subject(id) else { return };
     s.ui.selected_violation = Some(id);
     let mut rows = Vec::new();
@@ -149,6 +157,10 @@ pub fn marker_menu(s: &mut State, id: u32, at: [f32; 2]) {
         }
     }
     rows.push(Row::Separator);
+    if let Some(kind) = super::inspect::kind_of(s.checks.shown, subject.code) {
+        rows.push(item(kind, CheckPick::Inspect(id)));
+        rows.push(Row::Separator);
+    }
     let title = subject.title;
     if subject.changes_severity {
         let (level, to) = if subject.test_severity == RPT_SEVERITY_WARNING { (Level::Error, "an error") } else { (Level::Warning, "a warning") };
@@ -166,12 +178,12 @@ pub fn marker_menu(s: &mut State, id: u32, at: [f32; 2]) {
     }
     rows.push(Row::Separator);
     rows.push(item("Delete marker", CheckPick::Delete(id)));
-    s.palette.menu = Some(Menu { at, rows, open: None });
+    s.palette.menu = Some(Menu { at: [row[0], row[3]], rows, open: None, clear: Some(row) });
 }
 
 pub fn ignored_menu(s: &mut State, index: usize, at: [f32; 2]) {
     let Some(code) = s.checks.ignored_code(index) else { return };
-    s.palette.menu = Some(Menu { at, rows: level_rows(code, Level::Ignore), open: None });
+    s.palette.menu = Some(Menu { at, rows: level_rows(code, Level::Ignore), open: None, clear: None });
 }
 
 pub fn pick_now(s: &mut State, choice: CheckPick) {
@@ -200,6 +212,7 @@ fn run_pick(s: &mut State, choice: &CheckPick) {
         CheckPick::Severity(code, level) => set_severity(s, code, *level),
         CheckPick::Setup(page) => open_setup(s, page),
         CheckPick::Delete(id) => delete_marker(s, *id),
+        CheckPick::Inspect(id) => s.inspect_violation(*id),
         CheckPick::DeleteAll(with_exclusions) => delete_all(s, *with_exclusions),
         CheckPick::Save => s.checks.save_asked = true,
     }

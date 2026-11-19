@@ -927,6 +927,10 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::RunDrc => self.run_drc(),
+            Action::InspectClearance => self.inspect_clearance(),
+            Action::InspectConstraints => self.inspect_constraints(),
+            Action::DiffFootprint => self.diff_selected_footprint(),
+            Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
@@ -1352,6 +1356,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-detail", |s| checks::scene(s, "detail")),
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
+    ("checks-inspect-violation", |s| checks::scene(s, "inspect-violation")),
+    ("checks-inspect-clearance", |s| checks::scene(s, "inspect-clearance")),
+    ("checks-inspect-constraints", |s| checks::scene(s, "inspect-constraints")),
+    ("checks-inspect-diff", |s| checks::scene(s, "inspect-diff")),
+    ("checks-inspect-symbol", |s| checks::scene(s, "inspect-symbol")),
+    ("checks-inspect-empty", |s| checks::scene(s, "inspect-empty")),
     ("checks-menu", |s| checks::scene(s, "menu")),
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),

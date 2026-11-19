@@ -257,7 +257,7 @@ impl Fabmaster {
                 continue;
             }
             let cmp = Component {
-                refdes: comp_refdes.clone(),
+                refdes: wx(comp_refdes).into_bytes(),
                 name: cells[symname_col].clone(),
                 mirror: cells[symmirror_col] == b"YES",
                 rotate: read_double(&cells[symrotate_col]),

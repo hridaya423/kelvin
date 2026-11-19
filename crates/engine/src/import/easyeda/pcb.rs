@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::geom::util::ki_round;
+use crate::import::common::board::set_layer_name;
 use crate::import::common::wx_log::WxLog;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
@@ -87,15 +88,6 @@ fn set_copper_layer_count(board: &mut Board, count: i32) {
     let copper = Lset::all_cu();
     board.enabled_layers = board.enabled_layers.without(copper).or(Lset::all_cu_mask(count));
     board.copper_layer_count = count;
-}
-
-/// `BOARD::SetLayerName`.
-fn set_layer_name(board: &mut Board, layer: PcbLayerId, name: &str) {
-    if name.is_empty() {
-        board.layers[layer.0 as usize].user_name.clear();
-    } else if !name.contains('"') && board.is_layer_enabled(layer) {
-        board.layers[layer.0 as usize].user_name = name.to_string();
-    }
 }
 
 /// `BOARD::Move`.

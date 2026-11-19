@@ -16,7 +16,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, kicad_legacy, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pcad};
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
@@ -91,6 +91,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "EasyEDA / JLCEDA Pro",
         can_read_board: easyedapro::pcb::can_read_board,
         load_board: easyedapro::pcb::load_board_for_job,
+    },
+    ImportPlugin {
+        format: ImportFormat::Fabmaster,
+        name: "Fabmaster",
+        can_read_board: fabmaster::can_read_board,
+        load_board: |path, log| fabmaster::load_board(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Pcad,

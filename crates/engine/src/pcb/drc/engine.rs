@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::libeval::drc_rule::{
     DrcConstraint, DrcConstraintType, DrcImplicitSource, DrcRule, DrcRuleCondition, MinOptMax, Reporter, Severity,
@@ -393,7 +393,7 @@ fn min_opt(ty: DrcConstraintType, min_value: i32, opt: i32) -> DrcConstraint<Pcb
 
 /// `NET_SETTINGS::GetCompositeNetclasses` after `BOARD::SynchronizeNetsAndNetClasses`: the effective classes of the
 /// board's nets that join more than one class, by name.
-pub fn composite_net_classes(board: &ExprBoard) -> BTreeMap<String, Rc<NetClass>> {
+pub fn composite_net_classes(board: &ExprBoard) -> BTreeMap<String, Arc<NetClass>> {
     board.net_classes.iter().filter(|nc| nc.constituent_names().len() > 1).map(|nc| (nc.name(), nc.clone())).collect()
 }
 

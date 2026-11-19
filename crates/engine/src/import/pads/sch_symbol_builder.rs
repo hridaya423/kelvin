@@ -19,7 +19,7 @@ use super::sch_types::*;
 const PADS_SCH_TEXT_HEIGHT_SCALE: f64 = 0.50;
 const PADS_SCH_TEXT_WIDTH_SCALE: f64 = 0.46;
 
-fn sch_line_style(style: crate::pcb::shape::LineStyle) -> LineStyle {
+pub(super) fn sch_line_style(style: crate::pcb::shape::LineStyle) -> LineStyle {
     use crate::pcb::shape::LineStyle as Pcb;
     match style {
         Pcb::Default => LineStyle::Default,
@@ -235,6 +235,13 @@ impl<'a> PadsSchSymbolBuilder<'a> {
         self.symbol_cache.get(name)
     }
 
+    pub fn add_hidden_power_pins_cached(&mut self, cache_key: &str, sigpins: &[ParttypeSigpin]) {
+        if let Some(mut symbol) = self.symbol_cache.remove(cache_key) {
+            self.add_hidden_power_pins(&mut symbol, sigpins);
+            self.symbol_cache.insert(cache_key.to_string(), symbol);
+        }
+    }
+
     pub fn add_hidden_power_pins(&self, symbol: &mut LibSymbol, sigpins: &[ParttypeSigpin]) {
         let mut existing_pins: BTreeSet<String> = symbol
             .items
@@ -289,7 +296,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
                 let scaled_size = self.to_kicad_units(text.size);
                 let char_height = (scaled_size as f64 * PADS_SCH_TEXT_HEIGHT_SCALE) as i32;
                 let char_width = (scaled_size as f64 * PADS_SCH_TEXT_WIDTH_SCALE) as i32;
-                sch_text.text.size = V2::new(char_width, char_height);
+                sch_text.text.set_text_size(V2::new(char_width, char_height), true);
             }
             if text.rotation != 0.0 {
                 sch_text.text.angle = text.rotation;

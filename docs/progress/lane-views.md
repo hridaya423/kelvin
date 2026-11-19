@@ -108,9 +108,9 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 ## Next three steps
 
 1. Round 2: the appearance manager and its presets in `3d-viewer` (orchestrator order of 06:18).
-2. Round 2, orchestrator decisions of 06:18: the STEP reader evaluation (`truck` crates on 20 library models of
-   different kinds, with the measures in this file), and the VRML export of the edited board in memory with
-   `model3d-compare` byte-identical.
+2. Round 2, orchestrator decision of 17:33: the `truck` crates as plain dependencies of `kelvin-engine` after the cost
+   measure (1.5 GB, 6 min), the cause of the Stocko hang, the STEP loader with a colour pass and the model cache. The
+   VRML export of the board in memory is done.
 3. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits, `drawing-sheet-editor` clipboard when the common
    actions exist; `calculator-ui` has no open row of its own.
 
@@ -118,6 +118,20 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 17:54, "VRML export of the board in memory; colour check of the 3D appearance snapshot", model
+  `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Query `board.export_vrml` (reads the design in memory),
+  File > Export > VRML in the board view. Gate `model3d-compare` `-memory` formats: vrml 10 of 10, vrml-inline 10 of 10,
+  vrml-models 5 of 5, vrml-models-relative 5 of 5, vrml-nodes-filtered 1 of 1 byte-identical, 0 failed. After the
+  refactor of the job the eight CLI formats are still byte-identical (10, 10, 5, 5, 5, 1, 1, 1 boards). Tests (debug,
+  engine, CLI, xtask): 0 failed, 1,388 in the engine including the new `pcb_vrml_tests`. App: release build passes.
+  `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing. Judged: `D:/kelvin/snaps/3d-viewer/export-vrml.png`
+  (the toast "VRML export: Wrote pic_programmer.wrl next to the board", 6,392,489 bytes written).
+  Colour check for `s10-3d-appearance.png` (order of 17:33): the green component bodies and the yellow copper are not a
+  defect of the colour path. The gate picture `D:/kelvin/oracle/3d-render-models/pic_programmer/compare-top.png` shows
+  the same board with Kelvin above and `kicad-cli pcb render` below: both draw the same bright green bodies (the models
+  carry those materials) and the same copper layout. The copper differs in brightness only: Kelvin follows KiCad's
+  OpenGL renderer and `kicad-cli` uses the ray tracer, so Kelvin's copper is lighter ((255,255,70) against
+  (245,215,35)). The scene uses "Follow plot settings" with stackup colours off, the state of the gate. No change needed.
 - 2026-11-19 17:14, "STEP reader evaluation" (orchestrator order of 06:18), model `claude-sonnet-5-5`. 20 of 20 library
   models load with the `truck` crates (Apache-2.0), 0 errors, 0 panics, face counts equal, 0.1 to 1.0 s each; 142 of 143
   in a wider sample (one file, `Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step`, does not finish in 120 s). Gap:

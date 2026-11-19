@@ -4,7 +4,7 @@ Read `lanes.md` first, then `ui.md`, section "Rules for these streams", and `doc
 
 ## The design bar
 
-`docs/design-bar.md` is the standard of this lane; rule 13 of `lanes.md` says what is in force now. Build comes first: no separate polish pass, no reference collection, and no intro film now. These wait for the polish phase, which starts when the product is built.
+`docs/design-bar.md` is the standard of this lane; rule 13 of `lanes.md` says what is in force now. The first pass of each slice is your best pass (the five steps of `docs/design-bar.md`, section 5). No repeated polish loop on a finished slice, no reference collection, no wordmark and no intro film now: these wait for the user's phase, which starts after full parity.
 
 In force now for tools and dialogs (app-tools, dialogs-pcb, dialogs-sch, setup-panels), because placement is structure: KiCad is the function list, not the model of interaction. A property changes in the inspector or in place on the canvas; a dialog is for a task with its own flow (plot, fab output, board setup); no dialog opens above another dialog; a reversible action has no confirmation; each control label names the action and its scope. For each KiCad dialog, decide first where its functions belong in Kelvin (inspector, canvas, palette, or a dialog), and record the decision with its reason in the progress file of the scope. Every field, default, unit, validation rule and result of the KiCad dialog stays reachable, and the KiCad keymap works.
 

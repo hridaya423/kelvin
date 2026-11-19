@@ -84,6 +84,8 @@ impl ItemId {
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             in_footprint: self.parent_footprint().is_some(),
+            copper_layer_count: board.copper_layer_count,
+            enabled_layers: board.enabled_layers,
             ..Cx::default()
         }
     }

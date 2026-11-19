@@ -300,3 +300,46 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     s.set_selection(std::collections::HashSet::new());
     assert!(s.doc.selection.is_none());
 }
+
+fn fields_column(s: &mut State, name: &str) -> usize {
+    crate::fields_table::table(s).columns.iter().position(|c| c.name == name).unwrap()
+}
+
+#[test]
+fn the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row() {
+    use crate::fields_table::{Scope, table};
+    let Some(mut s) = schematic() else { return };
+    s.open_fields_table();
+    let (reference, value, quantity) = (fields_column(&mut s, "Reference"), fields_column(&mut s, "Value"), fields_column(&mut s, "${QUANTITY}"));
+    assert_eq!(table(&mut s).rows.len(), 56, "the preset of the project groups the symbols");
+    assert_eq!(table(&mut s).sorted_by(), Some((reference, false)), "the project's preset has no sort field: the table sorts by reference, down");
+    s.fields_table_sort(reference);
+    assert_eq!(table(&mut s).rows[0].cells[reference], "C1", "a press on the sorted column inverts the order");
+    s.fields_table_sort(value);
+    assert_eq!(table(&mut s).sorted_by(), Some((value, true)));
+
+    table(&mut s).filter = rune::TextEdit::new("R1*");
+    s.fields_table_filter();
+    let rows = table(&mut s).rows.len();
+    assert!(table(&mut s).rows.iter().all(|r| r.cells[reference].starts_with('R')), "the filter keeps the references that match");
+    assert!(rows > 0 && rows < 56);
+    s.fields_table_scope(Scope::Sheet);
+    assert!(table(&mut s).rows.len() <= rows, "the sheet scope keeps the symbols of the sheet");
+    s.fields_table_scope(Scope::All);
+
+    let (members, edited) = (table(&mut s).rows[0].members.len(), table(&mut s).rows[0].members[0].id.clone());
+    let mut tx = rune::Tx::default();
+    s.fields_table_begin(0, value, &mut tx);
+    assert!(table(&mut s).cell.is_some(), "a press opens the editor");
+    table(&mut s).edit = rune::TextEdit::new("9k9");
+    s.fields_table_commit();
+    let moved = table(&mut s).rows.iter().find(|r| r.members.iter().any(|m| m.id == edited)).cloned().expect("the row is still listed");
+    assert_eq!(moved.cells[value], "9k9", "the cell shows the new text, and the sort puts the row where 9k9 belongs");
+    assert_eq!(moved.members.len(), members, "every symbol of the row took it");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+
+    s.fields_table_begin(0, reference, &mut tx);
+    assert!(table(&mut s).cell.is_none(), "the reference column is computed and is not edited");
+    s.fields_table_toggle(quantity, true);
+    assert!(!table(&mut s).columns[quantity].group_by, "the quantity is not grouped by");
+}

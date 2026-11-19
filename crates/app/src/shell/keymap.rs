@@ -179,6 +179,7 @@ pub enum Action {
     SchShowErcExclusions,
     SchShowPinAltIcons,
     DrcRuleEditor,
+    SymbolFieldsTable,
     Annotate,
     IncrementAnnotations,
     FindAndReplace,
@@ -190,6 +191,7 @@ pub enum Action {
     LocalHistory,
     RestoreLocalHistory,
     FootprintEditor,
+    SymbolEditor,
     EditLibFpInFpEditor,
     RouteSingleTrack,
     RoutePlaceVia,
@@ -205,10 +207,13 @@ pub enum Action {
     RouteAttemptFinish,
     RouteContinueFromEnd,
     RouteFinish,
+    DragTrack45,
+    DragTrackFree,
     RouteModeShove,
     RouteModeWalkaround,
     RouteModeHighlight,
     RouteModeCycle,
+    EditLibSymbol,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -323,6 +328,8 @@ const ROWS: &[Row] = &[
     Row(Action::RouteAttemptFinish, "pcbnew.InteractiveRouter.AttemptFinish", "", "Route", Scope::Board, "f"),
     Row(Action::RouteContinueFromEnd, "pcbnew.InteractiveRouter.ContinueFromEnd", "", "Route", Scope::Board, "mod+e"),
     Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
+    Row(Action::DragTrack45, "pcbnew.InteractiveRouter.Drag45Degree", "", "Edit", Scope::Board, "d"),
+    Row(Action::DragTrackFree, "pcbnew.InteractiveRouter.DragFreeAngle", "", "Edit", Scope::Board, "g"),
     Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),
@@ -373,6 +380,7 @@ const ROWS: &[Row] = &[
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
+    Row(Action::SymbolFieldsTable, "eeschema.EditorControl.editSymbolFields", "", "Tools", Scope::Schematic, ""),
     Row(Action::Annotate, "eeschema.EditorControl.annotate", "", "Tools", Scope::Schematic, ""),
     Row(Action::IncrementAnnotations, "eeschema.EditorControl.incrementAnnotations", "", "Tools", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),
@@ -478,7 +486,9 @@ const ROWS: &[Row] = &[
     Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::FootprintEditor, "common.Control.showFootprintEditor", "", "View", Scope::Everywhere, ""),
+    Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
     Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
+    Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

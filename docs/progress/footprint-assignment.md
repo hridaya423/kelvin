@@ -1,8 +1,16 @@
 # Stream footprint-assignment
 
-Branch `t3/footprint-assignment-slice1`. Build directory `C:/kelvin-build/target-footprint-assignment` (debug, `-p kelvin-engine -p kelvin-cli -p xtask`). Scratch and oracle data: `D:/kelvin/footprint-assignment`.
+Lane `schematic` (branch `t3/schematic-lane-port`, build directory `C:/kelvin-build/target-schematic`) since
+2026-11-18; before it, branch `t3/footprint-assignment-slice1`. Scratch and oracle data: `D:/kelvin/footprint-assignment`.
 
-Resume lines: (1) slice 1 code is written in `crates/engine/src/sch/cvpcb/` and `crates/engine/src/core/sch_cvpcb.rs`; (2) run the unit tests, then the gate in "Gate" below; (3) merge `dev-next`, write the numbers here, report.
+## State
+
+Round 1 of lane `schematic`: slice 1 (engine) is done with the gate below. Slice 2 (the three-pane tool) waits for
+`app-tools`.
+
+## Gate numbers
+
+GATE_NUMBERS
 
 ## Slice 1: engine
 
@@ -15,9 +23,22 @@ Done (committed, build result below):
 - `sch/cvpcb/associate.rs`: `CVPCB_ASSOCIATION`, `AssociateFootprint` (all components that share the first identifier), undo and redo, `AutomaticFootprintMatching`.
 - `core/sch_cvpcb.rs`: commands `symbol.assign_footprints` (`AssignFootprints`), `symbol.auto_assign_footprints`, `symbol.import_footprint_assignments` (`.cmp`, `ImportFPAssignments`); queries `footprint.assignments`, `footprint.candidates`, `footprint.auto_associate`.
 
-## Library access (for the `library` stream)
+- Round 1 of lane `schematic`: the footprint list reads the libraries through the library crate
+  (`LibraryManager::footprint_library`, `library::footprint::FootprintLibrary`), as cvpcb reads them through the
+  footprint library adapter; the temporary listing (`list_library`, `load_details`) is gone. A footprint file that does
+  not read is an error of the list, as `FOOTPRINT_LIST::GetErrorCount` counts it, and is not listed.
+- `symbol.convert_legacy_footprints` and the query `footprint.legacy`: the conversion that cvpcb offers at start for
+  footprints without a library nickname (`readNetListAndFpFiles`, `guessNickname`). Test:
+  `sch::cvpcb::associate::library_tests::a_footprint_filter_chooses_among_equivalent_footprints`.
 
-Footprint libraries are read behind two functions in `sch/cvpcb/footprints.rs`: `list_library` (the names of a library) and `load_details` (pad counts, keywords, description of one footprint). They read `design.footprint_libraries` (the enabled rows of the project's `fp-lib-table`) and the `.kicad_mod` files. When `library` is on `dev-next`, replace the two bodies with its adapter and keep the signatures.
+## Remaining
+
+- Slice 2: the three-pane tool, the footprint viewer with 3D preview, focus changes, next and previous unassigned
+  symbol, the filter buttons, the equivalence file table dialog (`DIALOG_CONFIG_EQUFILES`: the project's
+  `cvpcb.equivalence_files` list), `Save to Schematic` and `Save to Schematic and File` (the engine applies each
+  assignment to the schematic at once; the save is `Engine::save`).
+- `DIALOG_FP_CONFLICT_ASSIGNMENT_SELECTOR` is not reached in KiCad 10: cvpcb reads the netlist without a `.cmp` file, so
+  no component has an alternative footprint. Nothing to port.
 
 ## Decisions
 

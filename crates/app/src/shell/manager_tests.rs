@@ -31,3 +31,15 @@ fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_scre
     assert!(s.engine.is_none() && s.manager.files.is_none() && s.manager.shown);
     assert_eq!(s.area(), Area::Manager);
 }
+
+#[test]
+fn calculator_tools_opens_the_calculator_over_the_manager_without_a_project_and_keeps_it_open() {
+    let mut s = State::blank();
+    s.manager.shown = true;
+    s.run(Action::ManagerCalculator);
+    assert!(s.calculator.is_some() && s.manager.shown, "the calculator opens over the manager");
+    s.run(Action::ManagerCalculator);
+    assert!(s.calculator.is_some(), "a second press shows the open calculator, as ShowPlayer does");
+    let names: Vec<&str> = s.keymap.binds.iter().filter(|b| b.scope.applies(Area::Manager) && b.name == "Calculator Tools").map(|b| b.id).collect();
+    assert_eq!(names, ["kicad.Control.showCalculator", "common.Control.showCalculatorTools"]);
+}

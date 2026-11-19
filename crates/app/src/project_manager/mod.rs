@@ -266,6 +266,11 @@ pub fn run(s: &mut State, action: Action) {
         }
         Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
         Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
+        Action::ManagerCalculator => {
+            if s.calculator.is_none() {
+                s.calculator = Some(crate::calculator::Calculator::new(None, false));
+            }
+        }
         _ => {}
     }
 }
@@ -392,6 +397,7 @@ pub fn scene(s: &mut State, name: &str) {
             new::select_template(s, "Arduino_Uno");
             s.manager.name = TextEdit::new("shield-rev-b");
         }
+        "calculator" => s.run(Action::ManagerCalculator),
         _ => {}
     }
 }

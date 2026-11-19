@@ -64,7 +64,8 @@ fn side(s: &State, height: f32) -> El {
         .child(action_row(s, Action::NewProject, &icons::ADD, c))
         .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
         .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c))
-        .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c));
+        .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c))
+        .child(action_row(s, Action::ManagerCalculator, &icons::CALCULATOR, c));
     let recent = if count == 0 {
         col().px(12.0)
             .py(8.0)

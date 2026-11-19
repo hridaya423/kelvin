@@ -912,7 +912,8 @@ impl State {
             | Action::UnarchiveProject
             | Action::BrowseProject
             | Action::EditSchematic
-            | Action::EditPcb => crate::project_manager::run(self, a),
+            | Action::EditPcb
+            | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
@@ -1384,6 +1385,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);

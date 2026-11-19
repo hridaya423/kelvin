@@ -60,6 +60,21 @@ Lanes checks, board, schematic and views build their UIs on the shell (checks pa
 - 2026-11-19, the keymap: `Action` has `Annotate`, `IncrementAnnotations`, `FindAndReplace`, `FindNext` (F3) and `FindPrevious` (Shift+F3), schematic view.
 - 2026-11-19, `Sheets::page_order` and `State::focus_on_selection` (`EDA_DRAW_FRAME::FocusOnLocation`), for any tool that shows an item.
 
+## For the next merge of `dev-next`
+
+The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel, on `dev-next`):
+
+1. The project tree calls `vcs::tree_entry` and `vcs::run_menu` for the status marks and KiCad's Version Control menu.
+2. The rune-kit `Kit` in `setup::rule_editor::kit` moves to `theme`, so that every lane uses one kit.
+
+## For the next palette work
+
+The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a query with arguments and writes its result to a chosen file. Lane views' IDF and HyperLynx exports (queries `board.export_idf` and `board.export_hyperlynx`, which take every setting of KiCad's dialogs) export with default values until then. The same form then serves the other exports (3D model formats, plots, fab output).
+
+## Needs of other lanes
+
+- Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.
+
 ## Polish phase
 
 - Checks panel (the orchestrator's observation of 2026-11-19 05:08): the list of 44 rows ends at the panel edge with no sign that more rows follow.

@@ -3,11 +3,11 @@
 // tree under its filter).
 
 use kelvin_app::canvas::FIT_MARGIN;
-use kelvin_engine::core::footprint_edit::editor_board;
 use kelvin_engine::core::{Call, DocId};
 use kelvin_engine::library::search::search;
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint_editor::holder_board;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::pcb::ViewOptions;
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
@@ -64,8 +64,8 @@ impl State {
         self.footprint_rows();
     }
 
-    /// The rows of the tree: the libraries that a chooser lists, each open library with its footprints in natural
-    /// order; under a filter, the matches of the lib tree search.
+    /// The rows of the tree: the libraries that a chooser lists in natural name order (`AssignIntrinsicRanks`), each
+    /// open library with its footprints in natural order; under a filter, the matches of the lib tree search.
     pub fn footprint_rows(&mut self) {
         let Some(engine) = &self.engine else { return };
         let libraries = engine.libraries();
@@ -75,9 +75,10 @@ impl State {
             fe.rows = filtered_rows(libraries, filter);
             return;
         }
+        let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Footprint).map(|library| &library.nickname).collect();
+        nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
         let mut rows = Vec::new();
-        for library in libraries.chooser_rows(LibraryKind::Footprint) {
-            let nickname = &library.nickname;
+        for nickname in nicknames {
             rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
             if let (true, Ok(loaded)) = (fe.expanded.contains(nickname), libraries.footprint_library(nickname)) {
                 rows.extend(loaded.infos.iter().map(|info| TreeRow::Footprint { nickname: nickname.clone(), name: info.name.clone() }));
@@ -130,6 +131,24 @@ impl State {
         self.rebuild_footprint(true);
     }
 
+    /// `FOOTPRINT_EDIT_FRAME::SaveFootprint`: Save in the footprint view writes the open footprint to its library alone.
+    pub fn save_open_footprint(&mut self) {
+        let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
+        let (Some(doc), Some(engine)) = (doc, self.engine.as_mut()) else {
+            self.toast("Nothing to save", "No footprint is open.", false);
+            return;
+        };
+        match engine.save_footprint(doc) {
+            Ok(files) if files.is_empty() => self.toast("Nothing to save", "The footprint equals its library file.", false),
+            Ok(files) => {
+                let names: Vec<String> = files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
+                self.toast("Saved", names.join(", "), false);
+                self.refresh(false);
+            }
+            Err(error) => self.toast("Not saved", error.to_string(), false),
+        }
+    }
+
     /// Centres the open footprint's row in the tree once after it opens.
     pub fn reveal_footprint(&mut self, tx: &mut Tx) {
         let fe = &mut self.footprint_editor;
@@ -148,7 +167,9 @@ impl State {
             (fe.open, fe.board, fe.pcb) = (None, None, None);
             return;
         };
-        let board = editor_board(engine.design().footprint(doc));
+        let design = engine.design();
+        let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
+        let board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
         let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);
@@ -294,6 +315,11 @@ pub fn scene(s: &mut State, name: &str) {
     s.show_footprint_editor();
     match name {
         "open" => s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true),
+        "edited" => {
+            s.open_library_footprint("footprints:TO-92".into(), true);
+            let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid.to_string());
+            s.engine_call(Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad], "dx": 1_000_000, "dy": 0 }) });
+        }
         "filter" => {
             s.footprint_editor.filter = TextEdit::new("soic-8 3.9x4.9");
             s.footprint_rows();

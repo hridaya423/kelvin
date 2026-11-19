@@ -191,7 +191,7 @@ impl State {
             View::Board3d => (false, 0.0),
             View::Footprint => (self.engine.is_some(), footprint_editor::WIDTH),
         };
-        let right_open = !matches!(view, View::Gerber | View::Board3d | View::Footprint) && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
+        let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && view != View::Footprint) || (self.ui.inspector_open && self.doc.selection.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }

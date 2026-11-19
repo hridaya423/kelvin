@@ -1399,6 +1399,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
+    ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);

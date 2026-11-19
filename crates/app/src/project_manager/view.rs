@@ -1,13 +1,14 @@
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::files::{Files, activate};
+use super::files::{Files, activate, context_menu, mark};
 use super::new::{button, pane};
 use super::{Pane, Prompt, Recent};
 use crate::shell::chrome::{caps, face, glide, hovered, pill, surface};
 use crate::shell::keymap::Action;
 use crate::shell::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::vcs::Mark;
 
 const SIDE_W: f32 = 360.0;
 const RECENT_H: f32 = 44.0;
@@ -109,12 +110,29 @@ fn kind_icon(kind: kelvin_engine::project::tree::FileKind, open: bool) -> &'stat
     }
 }
 
-fn file_row(files: &Files, i: usize, c: &Colors) -> El {
+/// The letter, the word and the colour of a Git status mark.
+fn mark_look(mark: Mark, c: &Colors) -> (&'static str, &'static str, rune::Color) {
+    match mark {
+        Mark::Modified => ("M", "Modified", c.warning),
+        Mark::Added => ("A", "Added", c.accent),
+        Mark::Deleted => ("D", "Deleted", c.error),
+        Mark::Conflicted => ("C", "Conflicted", c.error),
+        Mark::Untracked => ("U", "Untracked", c.ink_muted),
+        Mark::Ahead => ("\u{2191}", "Changed by a commit to push", c.ink_muted),
+        Mark::Behind => ("\u{2193}", "Changed by a commit to pull", c.ink_muted),
+    }
+}
+
+fn file_row(s: &State, files: &Files, i: usize) -> El {
+    let c = &s.theme.c;
     let r = &files.rows[i];
     let dir = r.item.kind == kelvin_engine::project::tree::FileKind::Directory;
     let chevron = if dir { icon(if r.open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted) } else { el().size(12.0, 12.0) };
     let strong = r.item.root_file && !dir;
     let path = r.item.path.clone();
+    let menu_path = path.clone();
+    let look = mark(s, &files.project, &r.item.path).map(|m| mark_look(m, c));
+    let label = look.map_or_else(|| r.item.name.clone(), |(_, word, _)| format!("{}, {word}", r.item.name));
     row().key(format!("file-{}", r.item.path.display()))
         .h(space::ROW_H)
         .pl(space::ROW_PAD + r.depth as f32 * 16.0)
@@ -123,11 +141,14 @@ fn file_row(files: &Files, i: usize, c: &Colors) -> El {
         .items_center()
         .cursor(Cursor::Pointer)
         .role("treeitem")
-        .label(r.item.name.clone())
+        .label(label)
         .on_press(move |s: &mut State| activate(s, &path))
+        .on_secondary_press(move |s: &mut State, at, _| context_menu(s, &menu_path, [at.x, at.y]))
         .child(chevron)
         .child(icon(kind_icon(r.item.kind, r.open), 14.0).color(if strong { c.ink } else { c.ink_muted }))
         .child(text(r.item.name.clone()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().shrink())
+        .child(spacer())
+        .children(look.map(|(letter, word, color)| text(letter).font(ty::LABEL_STRONG).color(color).help(word)))
 }
 
 /// A button of `PANEL_KICAD_LAUNCHER` for an editor that Kelvin has.
@@ -166,7 +187,7 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
             space::ROW_H,
             |s: &State, i| s.manager.files.as_ref().map(|f| format!("file-{}", f.rows[i].item.path.display())).unwrap_or_default().into(),
             |s: &State, i| match &s.manager.files {
-                Some(files) => file_row(files, i, &s.theme.c),
+                Some(files) => file_row(s, files, i),
                 None => el(),
             },
         );

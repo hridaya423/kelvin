@@ -70,6 +70,7 @@ pub enum Mark {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
     pub repository: bool,
+    pub prefix: String,
     pub branch: String,
     pub upstream: String,
     pub remote_url: String,
@@ -262,6 +263,7 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
     let last_commit = last.as_ref().and_then(|log| log["commits"].get(0));
     Ok(Info {
         repository: true,
+        prefix: text(&repo, "project_prefix"),
         branch: text(&repo, "branch"),
         upstream: text(&repo, "upstream"),
         remote_url: text(&repo, "remote_url"),
@@ -503,7 +505,6 @@ pub fn author_parts(author: &str) -> (String, String) {
 }
 
 /// A row of the Version Control menu of the project tree: KiCad's label and help, and whether it is enabled.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuRow {
     pub label: String,
@@ -512,7 +513,6 @@ pub struct MenuRow {
     pub action: MenuAction,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuAction {
     Initialize,
@@ -528,9 +528,9 @@ pub enum MenuAction {
 
 /// The project tree's Git status mark of `path` and the rows of its Version Control menu, as
 /// `PROJECT_TREE_PANE::onRight` builds them. `path` is relative to the root of the repository, with `/`.
-#[allow(dead_code)]
 pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
-    let info = s.vcs.info.clone().unwrap_or_default();
+    let none = Info::default();
+    let info = s.vcs.info.as_ref().unwrap_or(&none);
     let key = path.to_string_lossy().replace('\\', "/");
     let has_repo = info.repository;
     let can_commit = !info.changes.is_empty();
@@ -556,7 +556,6 @@ pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
 }
 
 /// Runs a row of the Version Control menu: the panel opens on the part that does the job.
-#[allow(dead_code)]
 pub fn run_menu(s: &mut State, action: MenuAction) {
     match action {
         MenuAction::Initialize => s.vcs_run("vcs.init", json!({}), "Adding the project to version control"),

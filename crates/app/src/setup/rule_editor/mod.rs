@@ -14,7 +14,7 @@ use kelvin_engine::pcb::drc::rule_editor::enums::{ConstraintName, Mode};
 use kelvin_engine::pcb::drc::rule_editor::rule_loader::DrcRuleLoader;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{RuleTree, Target, TreeRow, is_read_only};
 use rune::TextEdit;
-use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+use rune_kit::Kit;
 use serde_json::json;
 
 pub use draft::{Draft, Fields, RowDraft, switch_time_domain};
@@ -22,7 +22,7 @@ pub use view::view;
 
 use crate::shell::State;
 use crate::shell::model::Units;
-use crate::theme::{Colors, motion, radius, text as ty};
+use crate::theme::kit;
 
 pub const TITLE: &str = "Design Rule Editor";
 const LABEL: &str = "Edit design rules";
@@ -47,25 +47,6 @@ pub struct RuleEditor {
     pub file: String,
     pub units: EdaUnits,
     pub kit: Kit,
-}
-
-pub fn kit(c: &Colors) -> Kit {
-    let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
-    kit.c.submit_fg = c.accent_ink;
-    kit.c.submit_icon = c.accent_ink;
-    kit.c.text_muted = c.ink_muted;
-    kit.c.icon_muted = c.ink_muted;
-    kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };
-    kit.motion = rune_kit::Motion { control: motion::FAST, overlay: motion::MODERATE, disclosure: motion::MODERATE };
-    kit.ty.ui = ty::BODY;
-    kit.ty.ui_medium = ty::BODY_STRONG;
-    kit.ty.ui_compact = ty::BODY;
-    kit.ty.small = ty::MICRO;
-    kit.ty.small_medium = ty::MICRO;
-    kit.ty.text_small = ty::LABEL;
-    kit.ty.text_small_medium = ty::LABEL_STRONG;
-    kit.ty.mono = ty::MONO;
-    kit
 }
 
 pub fn editor(s: &mut State) -> &mut RuleEditor {

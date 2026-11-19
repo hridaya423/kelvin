@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::keymap::{Action, Area};
 use super::{State, View, open};
+use super::palette::menu::{Pick, Row};
 use crate::project_manager::Files;
+use crate::project_manager::files::{TreePick, context_menu, mark, pick};
+use crate::vcs::{Change, Info, Mark, MenuAction};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -42,4 +46,69 @@ fn calculator_tools_opens_the_calculator_over_the_manager_without_a_project_and_
     assert!(s.calculator.is_some(), "a second press shows the open calculator, as ShowPlayer does");
     let names: Vec<&str> = s.keymap.binds.iter().filter(|b| b.scope.applies(Area::Manager) && b.name == "Calculator Tools").map(|b| b.id).collect();
     assert_eq!(names, ["kicad.Control.showCalculator", "common.Control.showCalculatorTools"]);
+}
+
+fn labels(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|row| match row {
+            Row::Item { label, disabled, .. } => format!("{label}{}", if disabled.is_some() { " (off)" } else { "" }),
+            Row::Separator => "-".into(),
+            Row::Submenu { title, .. } => format!("{title} >"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(path));
+    s.manager.shown = true;
+    let dir = path.parent().unwrap();
+    let (sch, libs, pcb) = (dir.join("pic_programmer.kicad_sch"), dir.join("libs"), dir.join("pic_programmer.kicad_pcb"));
+    s.vcs.info = Some(Info {
+        repository: true,
+        prefix: "boards/pic/".into(),
+        branch: "main".into(),
+        has_head: true,
+        changes: vec![Change { path: "boards/pic/pic_programmer.kicad_sch".into(), status: "Modified", staged: false }],
+        branches: vec!["main".into(), "rev-b".into()],
+        marks: BTreeMap::from([("boards/pic/pic_programmer.kicad_sch".to_owned(), Mark::Modified)]),
+        ..Info::default()
+    });
+    assert_eq!(mark(&s, path, &sch), Some(Mark::Modified), "the mark is keyed by the path from the repository root");
+    assert_eq!(mark(&s, path, &pcb), None);
+
+    context_menu(&mut s, &libs, [10.0, 10.0]);
+    let menu = s.palette.menu.as_ref().expect("a folder has a menu");
+    assert_eq!(labels(&menu.rows), ["Open Directory in File Explorer", "-", "Version Control >"]);
+
+    context_menu(&mut s, &sch, [10.0, 10.0]);
+    let menu = s.palette.menu.as_ref().expect("a file has a menu");
+    assert_eq!(labels(&menu.rows), ["Version Control >"]);
+    let Row::Submenu { rows, .. } = &menu.rows[0] else { panic!("the Version Control submenu") };
+    assert_eq!(
+        labels(rows),
+        [
+            "Add project to version control (off)",
+            "Configure default remote",
+            "Commit project",
+            "Amend last commit",
+            "Push (off)",
+            "Pull (off)",
+            "-",
+            "Commit file",
+            "-",
+            "rev-b",
+            "Other branch",
+        ]
+    );
+    let Row::Item { pick: Pick::Tree(choice), .. } = rows[7].clone() else { panic!("Commit file runs a tree pick") };
+    assert_eq!(choice, TreePick::Vcs(MenuAction::CommitFile("boards/pic/pic_programmer.kicad_sch".into())));
+    pick(&mut s, &choice);
+    assert!(!s.manager.shown && s.vcs.open, "the commit form shows in the editor's version control panel");
+    assert_eq!(s.vcs.toggled.get("boards/pic/pic_programmer.kicad_sch"), Some(&true));
 }

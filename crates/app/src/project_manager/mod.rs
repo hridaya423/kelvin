@@ -1,4 +1,4 @@
-mod files;
+pub mod files;
 mod new;
 mod view;
 
@@ -398,6 +398,16 @@ pub fn scene(s: &mut State, name: &str) {
             s.manager.name = TextEdit::new("shield-rev-b");
         }
         "calculator" => s.run(Action::ManagerCalculator),
+        "vcs-menu" => {
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+            let marked = s.manager.files.as_ref().and_then(|f| f.rows.iter().map(|r| &r.item.path).find(|p| files::mark(s, &f.project, p).is_some()).cloned());
+            if let Some(path) = marked {
+                files::context_menu(s, &path, [560.0, 280.0]);
+            }
+            if let Some(menu) = s.palette.menu.as_mut() {
+                menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
+            }
+        }
         _ => {}
     }
 }

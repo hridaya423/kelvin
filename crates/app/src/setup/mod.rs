@@ -12,6 +12,7 @@ mod import;
 mod layers;
 mod mask_paste;
 mod net_classes;
+mod profiles;
 mod rules;
 mod severities;
 mod sizes;
@@ -73,6 +74,7 @@ pub enum Body {
     Stackup(stackup::Draft),
     Finish(finish::Draft),
     Hatch(hatch::Draft),
+    Profiles(profiles::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -159,7 +161,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Board Stackup", "Physical Stackup", "board_stackup", "Board layers and physical stackup", "board_stackup.set"),
             ("Board Stackup", "Board Finish", "board_finish", "Board layers and physical stackup", "board_finish.set"),
             ("Board Stackup", "Solder Mask/Paste", "mask_paste", "Solder mask/paste defaults", "mask_paste.set"),
-            ("Board Stackup", "Zone Hatch Offsets", "zone_hatch_offsets", "Board layers and physical stackup", "zone_hatch_offsets.set"),
+            ("Board Stackup", "Zone Hatch Offsets", "zone_hatch_offsets", "Zone hatched fill offsets", "zone_hatch_offsets.set"),
             ("Text & Graphics", "Defaults", "board_defaults", "Text & graphics default properties", "board_defaults.set"),
             ("Text & Graphics", "Formatting", "board_formatting", "Text & graphics formatting", "board_formatting.set"),
             ("Text & Graphics", "Text Variables", "text_variables", "", "text_variables.set"),
@@ -167,6 +169,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Pre-defined Sizes", "predefined_sizes", "Predefined track & via dimensions", "predefined_sizes.set"),
             ("Design Rules", "Teardrops", "teardrops", "Teardrop defaults", "teardrops.set"),
             ("Design Rules", "Length-tuning Patterns", "tuning_patterns", "Length-tuning pattern defaults", "tuning_patterns.set"),
+            ("Design Rules", "Tuning Profiles", "tuning_profiles", "Tuning Profiles", "tuning_profiles.set"),
             ("Design Rules", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Design Rules", "Component Classes", "component_classes", "Component classes", "component_classes.set"),
             ("Design Rules", "Custom Rules", "custom_rules", "Custom rules", "custom_rules.set"),
@@ -198,6 +201,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "board_stackup" => Body::Stackup(stackup::Draft::load(value, units)),
         "board_finish" => Body::Finish(finish::Draft::load(value)),
         "zone_hatch_offsets" => Body::Hatch(hatch::Draft::load(value, units)),
+        "tuning_profiles" => Body::Profiles(profiles::Draft::load(value, units)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -221,6 +225,7 @@ impl Body {
             Body::Stackup(d) => d.args(units),
             Body::Finish(d) => Ok(d.args()),
             Body::Hatch(d) => Ok(d.args(units)),
+            Body::Profiles(d) => Ok(d.args(units)),
         }
     }
 }
@@ -361,6 +366,14 @@ pub fn scene_component_classes(s: &mut State) {
     d.pages[d.current].body = Body::ComponentClasses(component_classes::Draft::load(&value));
 }
 
+/// The Tuning Profiles page with a differential profile whose first track width is calculated from the stackup.
+pub fn scene_tuning_profiles(s: &mut State) {
+    s.open_setup(Kind::Board);
+    let Some(d) = s.setup.as_mut() else { return };
+    d.current = d.page_index("Tuning Profiles");
+    profiles::scene(s);
+}
+
 /// The import sheet of Board Setup with the board of the video demo typed in and two options chosen.
 pub fn scene_import(s: &mut State) {
     s.open_setup(Kind::Board);
@@ -471,6 +484,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Stackup(draft) => draft.view(s, k, fault, d.units, layer),
         Body::Finish(draft) => draft.view(s, k, layer),
         Body::Hatch(draft) => draft.view(s, k, d.units),
+        Body::Profiles(draft) => draft.view(s, k, d.units, layer),
     };
     col()
         .key(format!("setup-body-{}", d.current))

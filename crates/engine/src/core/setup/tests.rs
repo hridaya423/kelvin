@@ -369,6 +369,10 @@ fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "hatch") else { return };
     let page = engine.query("setup", &json!({ "page": "zone_hatch_offsets" })).unwrap();
     assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "top_layer", "offset": null }, { "layer": "B.Cu", "name": "bottom_layer", "offset": null }] }));
+    apply(&mut engine, "zone_hatch_offsets.set", page);
+    engine.save().unwrap();
+    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    assert!(pcb.contains("(zone_defaults)"), "the page applied as read gives every copper layer an entry, so KiCad writes an empty zone_defaults");
     apply(&mut engine, "zone_hatch_offsets.set", json!({ "layers": [{ "layer": "B.Cu", "offset": [100_000, -250_000] }] }));
     engine.save().unwrap();
     let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
@@ -392,7 +396,6 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_defaults", "board_defaults.set"),
         ("board_stackup", "board_stackup.set"),
         ("board_finish", "board_finish.set"),
-        ("zone_hatch_offsets", "zone_hatch_offsets.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -432,4 +435,70 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
             assert_eq!(serde_json::from_str::<Value>(&after).unwrap(), expected, "{project}: only KiCad's own normalisations change");
         }
     }
+}
+
+#[test]
+fn tuning_profiles_write_the_project_and_rename_the_profile_of_a_net_class() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "tuning") else { return };
+    let page = engine.query("setup", &json!({ "page": "tuning_profiles" })).unwrap();
+    assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "top_layer" }, { "layer": "B.Cu", "name": "bottom_layer" }], "profiles": [] }));
+    let track = json!({ "signal_layer": "F.Cu", "top_reference_layer": null, "bottom_reference_layer": "B.Cu", "width": 200_000, "diff_pair_gap": 150_000, "delay": 6_000 });
+    let via = json!({ "signal_layer_from": "B.Cu", "signal_layer_to": "F.Cu", "via_layer_from": "F.Cu", "via_layer_to": "B.Cu", "delay": 2_000 });
+    let profile = |name: &str| {
+        json!({ "name": name, "type": "differential", "target_impedance": 90.0, "enable_time_domain_tuning": true, "via_prop_delay": 7_000, "tracks": [track], "via_overrides": [via] })
+    };
+    apply(&mut engine, "tuning_profiles.set", json!({ "profiles": [profile("USB")] }));
+    let mut classes = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    classes["classes"][0]["tuning_profile"] = json!("USB");
+    apply(&mut engine, "net_classes.set", classes);
+    apply(&mut engine, "tuning_profiles.set", json!({ "profiles": [profile("USB 2")], "renames": { "USB": "USB 2" } }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(
+        file["tuning_profiles"]["tuning_profiles_impedance_geometric"],
+        json!([{
+            "profile_name": "USB 2", "type": 1, "target_impedance": 90.0, "enable_time_domain_tuning": true, "via_prop_delay": 7_000,
+            "layer_entries": [{ "signal_layer": "F.Cu", "top_reference_layer": "UNDEFINED", "bottom_reference_layer": "B.Cu", "width": 200_000, "diff_pair_gap": 150_000, "delay": 6_000 }],
+            "via_overrides": [{ "signal_layer_from": "F.Cu", "signal_layer_to": "B.Cu", "via_layer_from": "F.Cu", "via_layer_to": "B.Cu", "delay": 2_000 }],
+        }])
+    );
+    assert_eq!(file["net_settings"]["classes"][0]["tuning_profile"], "USB 2");
+    let page = engine.query("setup", &json!({ "page": "tuning_profiles" })).unwrap();
+    assert_eq!(page["profiles"][0]["tracks"][0], track);
+    let refused = |engine: &mut Engine, profiles: Value| {
+        engine.apply_batch(&[Call { command: "tuning_profiles.set".to_string(), args: json!({ "profiles": profiles }) }]).unwrap_err().error.to_string()
+    };
+    assert_eq!(refused(&mut engine, json!([profile("")])), "Tuning profile must have a name");
+    assert_eq!(refused(&mut engine, json!([profile("A"), profile("A")])), "Tuning profile name already in use");
+    let mut twice = profile("A");
+    twice["tracks"] = json!([track, track]);
+    assert_eq!(refused(&mut engine, json!([twice])), "Duplicated signal layer configuration in tuning profile");
+}
+
+#[test]
+fn tuning_profile_calculation_follows_the_stackup() {
+    let Some((engine, _, _)) = open_copy("video", "tuning-calc") else { return };
+    let calculate = |args: Value| engine.query("tuning_profile.calculate", &args);
+    let stripline = calculate(json!({ "target_impedance": 50.0, "signal_layer": "In1.Cu", "top_reference_layer": "F.Cu", "bottom_reference_layer": "In2.Cu", "solve": "width" })).unwrap();
+    let delay = 4.5f64.sqrt() * (1.0e10 / 2.99e8) / 10.0 * 1e6;
+    assert!((stripline["delay"].as_f64().unwrap() - delay).abs() <= 1.0, "{stripline}");
+    let width = stripline["width"].as_i64().unwrap();
+    assert!((200_000..500_000).contains(&width), "{stripline}");
+    let microstrip = calculate(json!({ "target_impedance": 50.0, "signal_layer": "F.Cu", "bottom_reference_layer": "In1.Cu", "solve": "width" })).unwrap();
+    let analysed = calculate(json!({ "target_impedance": 50.0, "signal_layer": "F.Cu", "bottom_reference_layer": "In1.Cu", "width": microstrip["width"], "solve": "delay" })).unwrap();
+    assert_eq!(analysed.as_object().unwrap().keys().collect::<Vec<_>>(), ["delay"]);
+    let (synthesised, analysed) = (microstrip["delay"].as_f64().unwrap(), analysed["delay"].as_f64().unwrap());
+    assert!(synthesised < delay && (synthesised - analysed).abs() / synthesised < 1e-3, "{microstrip} {analysed}");
+    let message = |args: Value| calculate(args).unwrap_err().to_string();
+    assert_eq!(message(json!({ "target_impedance": 0.0, "signal_layer": "F.Cu", "solve": "width" })), "Error: Target impedance must be greater than 0");
+    assert_eq!(message(json!({ "target_impedance": 50.0, "signal_layer": "F.Cu", "solve": "width" })), "Error: Reference layer not found in stackup");
+    assert_eq!(
+        message(json!({ "target_impedance": 50.0, "signal_layer": "In1.Cu", "top_reference_layer": "In2.Cu", "bottom_reference_layer": "B.Cu", "solve": "width" })),
+        "Error: Top reference layer must be above signal layer in board stackup"
+    );
+    assert_eq!(
+        message(json!({ "type": "differential", "target_impedance": 90.0, "signal_layer": "F.Cu", "bottom_reference_layer": "In1.Cu", "solve": "width" })),
+        "Error: Diff pair gap must be greater than 0 to calculate width"
+    );
+    let pair = calculate(json!({ "type": "differential", "target_impedance": 90.0, "signal_layer": "F.Cu", "bottom_reference_layer": "In1.Cu", "diff_pair_gap": 150_000, "solve": "width" })).unwrap();
+    assert!(pair["width"].as_i64().unwrap() > 0 && pair["delay"].as_i64().unwrap() > 0, "{pair}");
 }

@@ -28,10 +28,35 @@ pub fn label(kind: Kind) -> &'static str {
     }
 }
 
+/// The check boxes of `DIALOG_IMPORT_SETTINGS_BASE` in its order.
+const BOARD_OPTIONS: [&str; 14] = [
+    "Board layers and physical stackup",
+    "Solder mask/paste defaults",
+    "Zone hatched fill offsets",
+    "Text & graphics default properties",
+    "Text & graphics formatting",
+    "Design rule constraints",
+    "Predefined track & via dimensions",
+    "Teardrop defaults",
+    "Length-tuning pattern defaults",
+    "Net classes",
+    "Component classes",
+    "Tuning Profiles",
+    "Custom rules",
+    "Violation severities",
+];
+
 /// The options of the import dialog for the pages that this dialog has, in KiCad's order.
 fn options(d: &Dialog) -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = d.pages.iter().map(|p| p.import).filter(|o| !o.is_empty()).collect();
-    out.dedup();
+    let mut out: Vec<&'static str> = Vec::new();
+    for page in &d.pages {
+        if !page.import.is_empty() && !out.contains(&page.import) {
+            out.push(page.import);
+        }
+    }
+    if matches!(d.kind, Kind::Board) {
+        out.sort_by_key(|option| BOARD_OPTIONS.iter().position(|known| known == option));
+    }
     out
 }
 

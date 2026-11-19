@@ -655,19 +655,6 @@ fn sanitize_via_layers(via: &mut Via, copper_layer_count: i32) {
     sanitize_backdrill(&mut via.padstack.tertiary_drill);
 }
 
-/// `IsCopperLayerLowerThan`.
-fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
-    if a == b {
-        false
-    } else if a == B_CU {
-        true
-    } else if b == B_CU {
-        false
-    } else {
-        a.0 > b.0
-    }
-}
-
 /// `PCB_VIA::Flip`: a blind or buried via takes the paired layers; its padstack keeps its sides.
 fn flip_via(via: &mut Via, centre: V2, direction: FlipDirection, context: &FlipContext) {
     mirror(&mut via.pos, centre, direction);

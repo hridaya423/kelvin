@@ -10,6 +10,7 @@ mod layers;
 mod net_classes;
 mod rules;
 mod stackup;
+mod tuning;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,6 +39,7 @@ pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, c
 pub use hatch::HATCH_OFFSETS;
 pub use layers::LAYERS;
 pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, STACKUP};
+pub use tuning::{CALCULATE as TUNING_CALCULATE, TUNING_PROFILES};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
@@ -256,6 +258,7 @@ pub const PAGES: &[&str] = &[
     "board_stackup",
     "board_finish",
     "zone_hatch_offsets",
+    "tuning_profiles",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -299,6 +302,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
         "board_stackup" => stackup::read_stackup(board),
         "board_finish" => stackup::read_finish(board),
         "zone_hatch_offsets" => hatch::read_hatch_offsets(board),
+        "tuning_profiles" => tuning::read_tuning_profiles(file, board),
         "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })

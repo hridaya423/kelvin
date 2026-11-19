@@ -19,6 +19,7 @@ pub struct Length {
     pub edit: TextEdit,
     shown: String,
     value: Option<i64>,
+    kind: EdaDataType,
 }
 
 pub fn units_label(units: EdaUnits) -> &'static str {
@@ -31,8 +32,13 @@ pub fn units_label(units: EdaUnits) -> &'static str {
 
 impl Length {
     pub fn new(value: Option<i64>, units: EdaUnits) -> Length {
-        let shown = value.map_or_else(String::new, |v| string_from_value(&PCB_IU_SCALE, units, v as f64, false, EdaDataType::Distance));
-        Length { edit: TextEdit::new(&shown), shown, value }
+        Length::of(value, units, EdaDataType::Distance)
+    }
+
+    /// A value of another data type in the units of that type, as a delay in ps/cm.
+    pub fn of(value: Option<i64>, units: EdaUnits, kind: EdaDataType) -> Length {
+        let shown = value.map_or_else(String::new, |v| string_from_value(&PCB_IU_SCALE, units, v as f64, false, kind));
+        Length { edit: TextEdit::new(&shown), shown, value, kind }
     }
 
     pub fn changed(&self) -> bool {
@@ -50,7 +56,7 @@ impl Length {
         }
         let mut evaluator = NumericEvaluator::new(units);
         let value = if evaluator.process(typed) { evaluator.result().to_string() } else { typed.to_string() };
-        Some(value_from_string(&PCB_IU_SCALE, units, &value, EdaDataType::Distance))
+        Some(value_from_string(&PCB_IU_SCALE, units, &value, self.kind))
     }
 }
 

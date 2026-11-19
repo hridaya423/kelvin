@@ -340,6 +340,11 @@ pub fn scene(s: &mut State, name: &str) {
             let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid.to_string());
             s.engine_call(Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad], "dx": 1_000_000, "dy": 0 }) });
         }
+        "menu" | "menu-file" => {
+            s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+            s.ui.palette_open = true;
+            s.ui.query = TextEdit::new(if name == "menu" { "/place" } else { "/export" });
+        }
         "filter" => {
             s.footprint_editor.filter = TextEdit::new("soic-8 3.9x4.9");
             s.footprint_rows();

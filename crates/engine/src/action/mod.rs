@@ -41,7 +41,7 @@ mod tests {
     fn counts_per_source_file() {
         let count = |source| ACTIONS.iter().filter(|action| action.source == source).count();
 
-        assert_eq!(count(ActionSource::Pcbnew), 353);
+        assert_eq!(count(ActionSource::Pcbnew), 366);
         assert_eq!(count(ActionSource::Eeschema), 226);
         assert_eq!(count(ActionSource::Common), 189);
         assert_eq!(count(ActionSource::GerbView), 32);
@@ -49,7 +49,7 @@ mod tests {
         assert_eq!(count(ActionSource::KicadManager), 26);
         assert_eq!(count(ActionSource::Viewer3d), 41);
         assert_eq!(count(ActionSource::Cvpcb), 16);
-        assert_eq!(ACTIONS.len(), 893);
+        assert_eq!(ACTIONS.len(), 906);
     }
 
     #[test]

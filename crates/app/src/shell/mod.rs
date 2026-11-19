@@ -792,6 +792,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Board && tools::route_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
@@ -1612,6 +1615,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
+    ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
+    ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

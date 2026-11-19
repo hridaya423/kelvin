@@ -30,6 +30,23 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SelectAll | Action::Delete if !has_elements(s) => Some("The document has no items."),
         Action::RunErc if engine.is_none_or(|e| e.design().schematic.is_none()) => Some("The project has no schematic."),
         Action::RunDrc if engine.is_none_or(|e| e.design().board.is_none()) => Some("The project has no board."),
+        Action::RoutePlaceVia
+        | Action::RoutePlaceBlindVia
+        | Action::RoutePlaceMicroVia
+        | Action::RouteSwitchPosture
+        | Action::RouteCornerNext
+        | Action::RouteCorner45
+        | Action::RouteCorner90
+        | Action::RouteCornerArc45
+        | Action::RouteCornerArc90
+        | Action::RouteUndoSegment
+        | Action::RouteAttemptFinish
+        | Action::RouteContinueFromEnd
+        | Action::RouteFinish
+            if !super::super::tools::routing_tool(s) =>
+        {
+            Some("Start the routing tool first.")
+        }
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),

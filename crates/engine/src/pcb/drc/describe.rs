@@ -18,16 +18,17 @@ use crate::properties::ItemRef;
 use super::super::board::Board;
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
+use super::super::barcode::Barcode;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
 use super::super::layer::*;
 use super::super::pad::{Pad, PadAttrib};
-use super::super::shape::{EdaShape, ShapeType};
+use super::super::shape::{EdaShape, Shape, ShapeType};
 use super::super::text::FieldId;
 use super::super::text_vars::{field_shown_text, shown_text, textbox_shown_text};
 use super::super::track::{Track, ViaType};
 use super::super::trigo::calc_arc_center;
-use super::super::zone::TeardropType;
+use super::super::zone::{TeardropType, Zone};
 
 /// `BOARD::FillItemMap`: the items a report names, by uuid. A later item with the same uuid replaces an earlier
 /// one. Footprint fields other than reference and value, footprint zones and table cells are not in the map.
@@ -147,6 +148,41 @@ fn zone_layers_description(board: &Board, layers: Lset) -> String {
     }
 }
 
+/// `PCB_SHAPE::GetItemDescription`; `on_board` is false for a shape whose footprint has no board, which names the
+/// layer by its standard name and has no net name.
+pub(crate) fn shape_description(board: &Board, parent: Option<&Footprint>, shape: &Shape, on_board: bool) -> String {
+    let name = friendly_name(&shape.base);
+    let layer = if on_board { board.layer_name(shape.layer) } else { shape.layer.standard_name() };
+    let net = || if on_board { netname_msg(board, shape.net) } else { "[** NO BOARD DEFINED **]".to_string() };
+    match (shape.layer.is_copper(), parent) {
+        (true, Some(fp)) => format!("{name} {} of {} on {layer}", net(), fp.reference()),
+        (true, None) => format!("{name} {} on {layer}", net()),
+        (false, Some(fp)) => format!("{name} of {} on {layer}", fp.reference()),
+        (false, None) => format!("{name} on {layer}"),
+    }
+}
+
+/// `PCB_BARCODE::GetItemDescription`; see `shape_description` for `on_board`.
+pub(crate) fn barcode_description(board: &Board, barcode: &Barcode, on_board: bool) -> String {
+    let layer = if on_board { board.layer_name(barcode.layer) } else { barcode.layer.standard_name() };
+    format!("Barcode '{}' on {layer}", barcode.text)
+}
+
+/// `ZONE::GetItemDescription`.
+pub(crate) fn zone_description(board: &Board, zone: &Zone) -> String {
+    let layers = zone_layers_description(board, zone.layers);
+    let net = netname_msg(board, zone.net);
+    if zone.is_rule_area {
+        if zone.name.is_empty() { format!("Rule Area {layers}") } else { format!("Rule area '{}' {layers}", zone.name) }
+    } else if zone.teardrop_type != TeardropType::None {
+        format!("Teardrop {net} {layers}")
+    } else if zone.name.is_empty() {
+        format!("Zone {net} {layers}, priority {}", zone.priority)
+    } else {
+        format!("Zone '{}' {net} {layers}, priority {}", zone.name, zone.priority)
+    }
+}
+
 /// `GetItemDescription( aUnitsProvider, true )` of the item.
 pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String {
     let parent = item.parent_footprint().map(|fp| &board.footprints[fp]);
@@ -171,16 +207,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
             let (top, bottom) = via.layer_pair();
             format!("{kind} {} on {} - {}", netname_msg(board, via.net), board.layer_name(top), board.layer_name(bottom))
         }
-        ItemRef::PcbShape(shape) => {
-            let name = friendly_name(&shape.base);
-            let layer = board.layer_name(shape.layer);
-            match (shape.layer.is_copper(), parent) {
-                (true, Some(fp)) => format!("{name} {} of {} on {layer}", netname_msg(board, shape.net), fp.reference()),
-                (true, None) => format!("{name} {} on {layer}", netname_msg(board, shape.net)),
-                (false, Some(fp)) => format!("{name} of {} on {layer}", fp.reference()),
-                (false, None) => format!("{name} on {layer}"),
-            }
-        }
+        ItemRef::PcbShape(shape) => shape_description(board, parent, shape, true),
         ItemRef::PcbText(text) => {
             let content = shown_text(board, parent, text, 0);
             match parent {
@@ -215,19 +242,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
             format!("Table cell {}{}", char::from(b'A' + (column % 26) as u8), row + 1)
         }
         ItemRef::PcbTable(table) => format!("{} column table", table.col_count),
-        ItemRef::Zone(zone) => {
-            let layers = zone_layers_description(board, zone.layers);
-            let net = netname_msg(board, zone.net);
-            if zone.is_rule_area {
-                if zone.name.is_empty() { format!("Rule Area {layers}") } else { format!("Rule area '{}' {layers}", zone.name) }
-            } else if zone.teardrop_type != TeardropType::None {
-                format!("Teardrop {net} {layers}")
-            } else if zone.name.is_empty() {
-                format!("Zone {net} {layers}, priority {}", zone.priority)
-            } else {
-                format!("Zone '{}' {net} {layers}, priority {}", zone.name, zone.priority)
-            }
-        }
+        ItemRef::Zone(zone) => zone_description(board, zone),
         ItemRef::Dimension(dimension) => {
             format!("Dimension '{}' on {}", shown_text(board, parent, &dimension.text, 0), board.layer_name(dimension.text.layer))
         }
@@ -239,7 +254,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
             }
         }
         ItemRef::ReferenceImage(_) => "Reference Image".to_string(),
-        ItemRef::Barcode(barcode) => format!("Barcode '{}' on {}", barcode.text, board.layer_name(barcode.layer)),
+        ItemRef::Barcode(barcode) => barcode_description(board, barcode, true),
         ItemRef::Target(_) => "Target".to_string(),
         ItemRef::TuningPattern(_) => "Tuning Pattern".to_string(),
         ItemRef::Point(_) => "Point".to_string(),

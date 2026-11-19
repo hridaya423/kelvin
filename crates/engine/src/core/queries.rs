@@ -119,6 +119,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::inspection::INSPECT_CLEARANCE,
     super::inspection::INSPECT_CONSTRAINTS,
     super::inspection::INSPECT_VIOLATION,
+    super::inspection::DIFF_FOOTPRINT,
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,

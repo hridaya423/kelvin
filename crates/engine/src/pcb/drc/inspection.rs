@@ -15,6 +15,7 @@ use super::code::DrcCode;
 use super::describe::item_description;
 use super::engine::{escape_html, Constraint, DrcEngine};
 use super::item_props::{is_connected, pad_of};
+use super::library_parity::FootprintLibraries;
 
 /// One page of a book reporter: its lines, or one list of lines for each layer that the user picks between.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,6 +40,7 @@ pub struct Inspector<'a> {
     pub active: PcbLayerId,
     pub compile_error: bool,
     pub courtyard_error: bool,
+    pub libraries: &'a FootprintLibraries,
 }
 
 /// Why a report cannot be made.

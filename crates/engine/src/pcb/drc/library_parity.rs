@@ -68,9 +68,16 @@ impl FootprintLibraries {
         }
         Some(row.row.resolved_uri(&self.environment, &row.table_dir)).filter(|dir| dir.is_dir())
     }
+
+    pub fn lookup(&self, nickname: &str) -> Lookup {
+        match self.row(nickname) {
+            None => Lookup::NoRow,
+            Some(row) => self.loaded_dir(row).map_or(Lookup::NotEnabled, Lookup::Loaded),
+        }
+    }
 }
 
-enum Lookup {
+pub enum Lookup {
     NoRow,
     NotEnabled,
     Loaded(PathBuf),
@@ -91,10 +98,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         if lib_name.is_empty() {
             continue;
         }
-        let lookup = lookups.entry(lib_name.clone()).or_insert_with(|| match libraries.row(lib_name) {
-            None => Lookup::NoRow,
-            Some(row) => libraries.loaded_dir(row).map_or(Lookup::NotEnabled, Lookup::Loaded),
-        });
+        let lookup = lookups.entry(lib_name.clone()).or_insert_with(|| libraries.lookup(lib_name));
         let (code, message) = match lookup {
             Lookup::NoRow => (
                 DrcCode::LibFootprintIssues,

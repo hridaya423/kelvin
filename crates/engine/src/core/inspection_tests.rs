@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::core::checks::DrcInput;
+use crate::libeval::units::EdaUnits;
 use crate::pcb::track::BoardTrack;
 
 fn copy_dir(source: &Path, target: &Path) {
@@ -100,4 +102,41 @@ fn rivals(engine: &Engine) -> (String, String) {
         .iter()
         .find_map(|(a, net, layer)| tracks.iter().find(|(_, other, same)| other != net && same == layer).map(|(b, _, _)| (a.clone(), b.clone())))
         .expect("two tracks of different nets on one layer")
+}
+
+#[test]
+fn the_report_of_a_footprint_compare_agrees_with_the_drc_verdict() {
+    use crate::library::footprint::read_footprint;
+    use crate::pcb::drc::footprint_diff::footprint_diff;
+    use crate::pcb::drc::library_parity::Lookup;
+
+    let (engine, dir) = open("diff");
+    let (compared, differing) = DrcInput::new(&engine).unwrap().inspect(EdaUnits::Mm, "F.Cu", |inspector| {
+        let board = inspector.board.board;
+        let (mut compared, mut differing) = (0, 0);
+        for footprint in &board.footprints {
+            let Lookup::Loaded(folder) = inspector.libraries.lookup(&footprint.fpid.library) else { continue };
+            let Ok(library) = read_footprint(&footprint.fpid.library, &footprint.fpid.item, &folder.join(format!("{}.kicad_mod", footprint.fpid.item))) else { continue };
+            let max_error = inspector.board.design.max_error;
+            let quiet = footprint_diff(board, footprint, &library, max_error, true, None);
+            let mut lines = Vec::new();
+            let loud = footprint_diff(board, footprint, &library, max_error, true, Some(&mut lines));
+            assert_eq!(quiet, loud, "{}", footprint.reference());
+            let informative = |line: &String| !line.starts_with("Footprint has ") && !line.starts_with("Board has ");
+            assert_eq!(quiet == Some(true), lines.iter().any(informative), "{}: {lines:?}", footprint.reference());
+            compared += 1;
+            differing += usize::from(quiet == Some(true));
+        }
+        (compared, differing)
+    });
+    assert!(compared > 0, "no footprint of the project has its library on this machine");
+    eprintln!("compared {compared} footprints, {differing} differ");
+    let reply = engine.query("board.diff_footprint", &json!({ "item": engine.design().pcb().footprints[0].uuid.to_string() })).unwrap();
+    let page = lines(&reply, "Summary");
+    assert_eq!(page[0], "<h7>Board vs library diff for:</h7>");
+    assert!(page[1].starts_with("<ul><li>Footprint "), "{page:?}");
+    assert!(page[1].contains("<li>Library: "), "{page:?}");
+    let refused = engine.query("board.diff_footprint", &json!({ "item": tracks_of(&engine)[0].0 })).unwrap_err();
+    assert!(format!("{refused:?}").contains("Select a footprint"), "{refused:?}");
+    let _ = fs::remove_dir_all(dir);
 }

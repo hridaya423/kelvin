@@ -51,6 +51,7 @@ mod pcb_edit;
 mod pns;
 mod model3d;
 mod hyperlynx;
+mod idf;
 mod render3d;
 mod router;
 mod sim;
@@ -123,6 +124,8 @@ fn main() -> ExitCode {
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
+        ["idf-check"] => idf::check(None),
+        ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),

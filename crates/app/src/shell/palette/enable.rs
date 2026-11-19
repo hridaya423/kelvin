@@ -58,6 +58,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
+        Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),
+        Action::GroupLeave if s.entered_group().is_none() => Some("No group is entered."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),
         Action::ViewSchematic if sheets.is_none() => Some("The project has no schematic."),
         Action::LeaveSheet | Action::SheetUp if sheets.and_then(|x| x.parent()).is_none() => Some("The root sheet has no parent sheet."),

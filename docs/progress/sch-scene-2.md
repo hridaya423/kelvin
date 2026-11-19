@@ -58,6 +58,44 @@ Decisions of slice 2:
 - The snapshot scenes `sheet-directive` and `sheet-alt-icons` open the first sheet that has a directive label, or a
   symbol whose library pins have alternates.
 
+## Slice 3: group boxes in the app (lane views, 2026-11-19)
+
+The user's task, written before the code (design bar section 5, step 2):
+
+- Who: an engineer who has put part of a sheet into a group (a power section, a connector block, a sub-circuit) so that
+  the part moves, copies and deletes as one object, and who sometimes edits the parts inside it.
+- How often: a group is made rarely and clicked often, as often as a symbol is clicked. Entering a group is rare: a few
+  times per session on a sheet that has groups.
+- Shortest path: one click on any member selects the group, and its frame appears with the name. A double click enters
+  it: its members become the selection and only they can be picked. Esc, or a click outside the group, leaves it.
+  Nothing else is needed for the common case, which is moving the group.
+- KiCad is the function list: `draw( SCH_GROUP )` (frame and name tab), `TopLevelGroup` and `WithinScope`,
+  `FilterCollectorForHierarchy`, `EnterGroup`, `ExitGroup`, and the actions `groupEnter` and `groupLeave`. KiCad's keymap
+  gives these two actions no key, so the command search is the keyboard path ("Enter Group", "Leave Group", which show
+  as disabled with a reason when they do not apply).
+- States: no group on the sheet (nothing changes); a group that is not selected (no frame, as in KiCad, so a sheet with
+  many groups stays clean); selected (frame in the anchor colour, members bright, the rest dim); entered (frame stays,
+  members selected, status strip says "Inside group NAME · Esc leaves it"); unnamed group (frame without tab, status
+  strip "Inside an unnamed group"); name wider than the frame (KiCad omits the tab; the name stays in the inspector
+  and the status strip); nested groups (a click takes the outermost group that is not the entered one); empty group
+  (the frame is the 10 mil margin only); large group (the frame bounds the members' real boxes).
+- Decision: members of a selected group draw bright. KiCad selects only the group and leaves its members as they are,
+  but Kelvin dims everything that is not selected, so without this the group's own members would dim under its frame.
+
+Done in this slice:
+
+- Engine: `core::sch_edit::group_boxes` gives `SCH_GROUP::GetBoundingBox` of each group of a screen (the member boxes of
+  `Work::bbox`, nested groups included, plus 10 mil).
+- Render (`crates/render/src/sch/groups.rs`): `draw( SCH_GROUP )` on `LAYER_SCHEMATIC_ANCHOR`: the frame at twice the
+  outline width, and the name tab with the italic name when `PrintableCharCount * textSize` is under the width. The
+  painter draws the frame of every group that has a box in `Connectivity::group_boxes`; the app decides which frame is
+  shown. The text size reads `world_per_pixel`, which the app fixes at a page that fills the canvas, so the tab does not
+  follow the zoom as KiCad's does (KiCad scales by zoom "a bit"; the difference is at most a third of the size).
+- App: `shell/groups.rs` (the group maps of a sheet, `promote`, enter and leave), the two actions, `Sheets::emphasize`
+  (frames hidden unless selected or entered), `tools/sheet.rs` (promotion of hits and of area selections, frames are not
+  hit targets, the move preview carries the members), `tools/select.rs` (double click enters, a click outside leaves),
+  Esc (selection first, then the group, then the net highlight, as `SCH_SELECTION_TOOL` orders them).
+
 ## Done (code)
 
 - Hatch fills (`shapes.rs`, `hatch_lines`): `EDA_SHAPE::UpdateHatching` for schematic shapes, rule areas and library

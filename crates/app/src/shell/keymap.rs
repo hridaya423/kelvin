@@ -214,6 +214,8 @@ pub enum Action {
     RouteModeHighlight,
     RouteModeCycle,
     EditLibSymbol,
+    GroupEnter,
+    GroupLeave,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -489,6 +491,8 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
     Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
     Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
+    Row(Action::GroupEnter, "common.Interactive.groupEnter", "", "Edit", Scope::Schematic, ""),
+    Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Schematic, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

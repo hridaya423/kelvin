@@ -15,6 +15,7 @@ use kelvin_engine::sch::shape::ShapeKind;
 use kelvin_render::Scene;
 
 use super::super::model::Units as ShownUnits;
+use super::super::sheets::Sheets;
 use super::super::{SHEET, State};
 use super::filter::{Row, SHEET_ROWS};
 use super::grid::Anchor;
@@ -136,6 +137,9 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     let mut hits: Vec<Hit> = Vec::new();
     for (h, distance) in scene.hit_test(at, threshold as i32) {
         let Some(index) = sheets.item_of(h) else { continue };
+        if matches!(screen.items.get(index), Some(SchItem::Group(_))) {
+            continue;
+        }
         match hits.iter_mut().find(|hit| hit.index == index) {
             Some(hit) => hit.distance = hit.distance.min(distance),
             None => hits.push(Hit { index, distance, bounds: (at, at) }),
@@ -160,6 +164,7 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
         }
         passes
     });
+    let mut hits = promoted(sheets, hits);
     if hits.is_empty() {
         return Picked { rejected, ..Picked::default() };
     }
@@ -172,6 +177,22 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     }
     let candidate = |h: &Hit| Candidate { id: sheets.items[h.index].uuid, label: description(s, &screen.items[h.index]), handles: sheets.items[h.index].handles.clone() };
     Picked { kept: hits.iter().map(candidate).collect(), more: more.iter().map(candidate).collect(), rejected: Vec::new() }
+}
+
+/// `FilterCollectorForHierarchy`: the hits outside the entered group go, and a member of a group gives way to the
+/// outermost group that is not the entered one.
+fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {
+    let mut out: Vec<Hit> = Vec::new();
+    for hit in hits {
+        let Some(id) = sheets.groups.promote(sheets.items[hit.index].uuid, sheets.entered) else { continue };
+        let Some(index) = sheets.items.iter().position(|item| item.uuid == id) else { continue };
+        let bounds = sheets.groups.boxes.get(&id).copied().filter(|_| index != hit.index).unwrap_or(hit.bounds);
+        match out.iter_mut().find(|found| found.index == index) {
+            Some(found) => found.distance = found.distance.min(hit.distance),
+            None => out.push(Hit { index, distance: hit.distance, bounds }),
+        }
+    }
+    out
 }
 
 /// Whether `item` is under `at` with no slop: `HitTest( aPos, 0 )`, or within six pixels for lines, polylines and arcs.
@@ -239,16 +260,38 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
     set_aside
 }
 
-/// `SelectMultiple`: the items whose boxes the area takes.
+/// `SelectMultiple`: the items whose boxes the area takes. A window that holds the whole box of a group takes the group;
+/// a member of a group that is not entered gives way to the group, and a group that is entered lets its members be taken.
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Vec::new() };
     let screen = sheets.screen(schematic);
     let scene: &Scene = &s.canvases[SHEET].scene;
-    (0..sheets.items.len())
-        .filter(|&k| screen.items.get(k).is_some_and(|item| !s.tools.select.filter.is_off(SHEET, row(item))))
+    let groups = &sheets.groups;
+    let contained = matches!(area, Area::Rect { touching: false, .. } | Area::Lasso { touching: false, .. });
+    let passes = |k: usize| screen.items.get(k).is_some_and(|item| !s.tools.select.filter.is_off(SHEET, row(item)));
+    let held_by_group = |id: Kiid| groups.parent(id).is_some_and(|group| sheets.entered != Some(group));
+    let mut taken: Vec<Kiid> = (0..sheets.items.len())
+        .filter(|&k| !groups.is_group(sheets.items[k].uuid) && passes(k) && !(contained && held_by_group(sheets.items[k].uuid)))
         .filter(|&k| sheets.bounds_of(scene, k).is_some_and(|b| area.takes(b)))
         .map(|k| sheets.items[k].uuid)
-        .collect()
+        .collect();
+    if contained {
+        for (&group, &bounds) in &groups.boxes {
+            if sheets.entered == Some(group) || !area.takes(bounds) {
+                continue;
+            }
+            taken.extend(groups.members(group).iter().copied().filter(|&member| sheets.items.iter().position(|item| item.uuid == member).is_some_and(passes)));
+        }
+    }
+    let mut out: Vec<Kiid> = Vec::new();
+    for id in taken {
+        if let Some(id) = groups.promote(id, sheets.entered)
+            && !out.contains(&id)
+        {
+            out.push(id);
+        }
+    }
+    out
 }
 
 pub struct SheetEditor;
@@ -289,6 +332,8 @@ impl Editor for SheetEditor {
     fn moving(&self, s: &State) -> Moving {
         let Some(sheets) = &s.sheets else { return Moving::default() };
         let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid)).collect();
-        Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles: picked.iter().flat_map(|item| item.handles.iter().copied()).collect(), locked: 0 }
+        let carried: Vec<Kiid> = picked.iter().flat_map(|item| sheets.groups.descendants(item.uuid)).collect();
+        let handles = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
+        Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles, locked: 0 }
     }
 }

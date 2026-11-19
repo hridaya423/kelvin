@@ -106,3 +106,14 @@ The user's task (the rule of 2026-11-19, step 2):
 - Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
 - Open items of the scope: see the table above (presets, variants, export tab, inherited attribute cells, cross-probe).
 - Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
+
+## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)
+
+The user's task (the rule of 2026-11-19, step 2):
+
+- Who: the engineer who sends the schematic for review, for a release, or to a customer as a PDF, or as SVG for a document.
+- How often: a few times in a project; before each release.
+- Shortest path: File > Plot opens the form with the defaults of KiCad's dialog and the project directory as the output; Enter plots every sheet. The common case needs no field. The less common case (one sheet, black and white, a variant, a theme) is a change of one field.
+- The form is the export form of the board exports (slice 2 of `dialogs-pcb.md`) with a job in the place of a query: the arguments are the parameters of `jobs::ExportSchPlot` under their own names, so the same values give the same result as `kicad-cli sch export` and as a jobset. The output is a directory for every format, as KiCad's dialog has it; the PDF takes the project's name.
+- A limit that the form says: the engine's plot job reads the saved schematic files; KiCad's dialog plots the schematic in memory. When the schematic has unsaved changes, the form says so before the write ("Unsaved changes are not in the plot. Save first.") and does not save for the user. This is a need of lane schematic (see `docs/progress/lane-shell.md`, "For the orchestrator").
+- States: no schematic, unsaved changes (notice), a refusal (the job's message in the footer, the form stays), written (the toast names the files and the job's own messages), long output (several files: the toast names the count and the directory).

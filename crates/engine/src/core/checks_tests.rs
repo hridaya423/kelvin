@@ -132,3 +132,52 @@ fn erc_markers_report_and_exclusion() {
     assert_eq!(engine.query("erc.markers", &all).unwrap(), before);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The window's cancel stops the DRC at its next phase and the ERC at its next test; a run with a reporter gives the
+/// lists that the queries give, for each severity filter.
+#[test]
+fn reporter_cancels_and_filters_after_the_run() {
+    use super::checks::{DrcInput, erc_input, run_erc};
+    use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+    use crate::libeval::units::EdaUnits;
+    use crate::pcb::drc::marker_list::DrcMarkers;
+    use crate::pcb::drc::provider::RunOptions;
+    use crate::progress_reporter::ProgressReporter;
+    use crate::sch::erc::describe::Units;
+    use crate::sch::erc::marker_list::ErcMarkers;
+
+    let (engine, dir) = open("progress");
+    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+    let cancelled = ProgressReporter::new(crate::pcb::drc::run::phase_count());
+    cancelled.cancel();
+    let found = DrcInput::new(&engine).unwrap().run(options, Some(&cancelled), |_, _, violations, _| violations.len());
+    assert_eq!((found, cancelled.message()), (0, "Gathering copper items...".to_string()));
+
+    let reporter = ProgressReporter::new(crate::pcb::drc::run::phase_count());
+    let markers = DrcInput::new(&engine).unwrap().run(options, Some(&reporter), |context, checker, violations, parity| DrcMarkers::new(context, checker, violations, parity));
+    assert_eq!(reporter.message(), "Checking text mirroring...");
+    let erc = run_erc(&erc_input(&engine).unwrap(), None, |netlist, settings, markers| ErcMarkers::new(netlist, settings, markers, Units::Mm)).unwrap();
+    for names in [vec!["error"], vec!["warning"], vec!["error", "warning"], vec!["warning", "exclusion"], vec!["error", "warning", "exclusion"]] {
+        let args = json!({ "severities": names });
+        let bits = names.iter().fold(0, |bits, name| {
+            bits | match *name {
+                "error" => RPT_SEVERITY_ERROR,
+                "warning" => RPT_SEVERITY_WARNING,
+                _ => RPT_SEVERITY_EXCLUSION,
+            }
+        });
+        let query = engine.query("drc.markers", &args).unwrap();
+        let lists = markers.lists(bits);
+        assert_eq!(query["pages"][0]["title"], lists.violations.title.as_str());
+        assert_eq!(query["pages"][0]["markers"].as_array().unwrap().len(), lists.violations.markers.len());
+        assert_eq!(query["pages"][1]["title"], lists.unconnected.title.as_str());
+        assert_eq!(engine.query("erc.markers", &args).unwrap()["pages"][0]["title"], erc.lists(bits).violations.title.as_str());
+    }
+
+    let cancelled = ProgressReporter::new(0);
+    cancelled.cancel();
+    let partial = run_erc(&erc_input(&engine).unwrap(), Some(&cancelled), |_, _, markers| markers.len()).unwrap();
+    let whole = run_erc(&erc_input(&engine).unwrap(), None, |_, _, markers| markers.len()).unwrap();
+    assert!(partial < whole, "{partial} markers after the cancel, {whole} without it");
+    let _ = fs::remove_dir_all(&dir);
+}

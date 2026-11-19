@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 plugins/3d/oce/loadmodel.cpp (LoadModel, processSolidOrShell, processFace and DATA::GetColor), with
 // truck-stepio and truck-meshalgo in place of OpenCASCADE.
 
+mod assembly;
 mod colours;
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use truck_stepio::r#in::{ShellHolder, Table};
 use truck_topology::compress::CompressedShell;
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
+use assembly::{apply, Placements};
 use colours::{Colours, Rgb};
 
 /// Why a STEP file gives no model. A file that ends in one of these is reported as a model that is missing.
@@ -52,12 +54,13 @@ fn build(text: &str) -> Result<Scene, StepError> {
     let section = exchange.data.first().ok_or(StepError::Syntax)?;
     let table = Table::from_data_section(section);
     let colours = Colours::read(&section.entities);
+    let placements = Placements::read(&section.entities);
     let scale = length_unit_scale(&section.entities);
     let mut shells: Vec<(&u64, &ShellHolder)> = table.shell.iter().collect();
     shells.sort_by_key(|(id, _)| **id);
     let mut meshes = Meshes::default();
     for (id, shell) in shells {
-        add_shell(&table, &colours, *id, shell, scale, &mut meshes)?;
+        add_shell(&table, &colours, &placements, *id, shell, scale, &mut meshes)?;
     }
     meshes.into_scene()
 }
@@ -185,11 +188,12 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
 /// `processFace` for each face of a shell. Each face is converted and tessellated by itself, so that a face that truck
 /// cannot convert drops out alone and each triangle keeps its face's colour; the edges that two faces share are
 /// tessellated by both with the same tolerance, so their points agree.
-fn add_shell(table: &Table, colours: &Colours, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
+fn add_shell(table: &Table, colours: &Colours, placements: &Placements, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
     let Ok(whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     check_finite(&whole)?;
     let tolerance = tolerance(&whole);
     let both_sides = !colours.is_solid(shell_id);
+    let matrices = placements.of_shell(shell_id);
     for entry in &shell.cfs_faces {
         let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
         let Ok(piece) = table.to_compressed_shell(&one) else { continue };
@@ -199,18 +203,20 @@ fn add_shell(table: &Table, colours: &Colours, shell_id: u64, shell: &ShellHolde
         let polygon = piece.robust_triangulation(tolerance).to_polygon();
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
-        let positions = polygon.positions();
         let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
-        let first = mesh.coords.len() as i32;
-        mesh.coords.extend(positions.iter().map(|p| [p.x * scale, p.y * scale, p.z * scale]));
-        for [a, b, c] in &triangles {
-            mesh.index.extend([first + *a as i32, first + *b as i32, first + *c as i32]);
-        }
-        if both_sides {
-            let second = mesh.coords.len() as i32;
-            mesh.coords.extend(positions.iter().map(|p| [p.x * scale, p.y * scale, p.z * scale]));
+        for matrix in &matrices {
+            let positions: Vec<[f64; 3]> = polygon.positions().iter().map(|p| apply(matrix, [p.x, p.y, p.z]).map(|c| c * scale)).collect();
+            let first = mesh.coords.len() as i32;
+            mesh.coords.extend(&positions);
             for [a, b, c] in &triangles {
-                mesh.index.extend([second + *b as i32, second + *a as i32, second + *c as i32]);
+                mesh.index.extend([first + *a as i32, first + *b as i32, first + *c as i32]);
+            }
+            if both_sides {
+                let second = mesh.coords.len() as i32;
+                mesh.coords.extend(&positions);
+                for [a, b, c] in &triangles {
+                    mesh.index.extend([second + *b as i32, second + *a as i32, second + *c as i32]);
+                }
             }
         }
     }

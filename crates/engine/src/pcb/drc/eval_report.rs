@@ -5,9 +5,6 @@ use crate::libeval::drc_rule::{DrcConstraintType, ZoneConnection};
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::message_text_from_value;
 
-use super::super::expr::item::ItemId;
-use super::super::expr::ExprBoard;
-use super::describe::item_description;
 use super::engine::{escape_html, DrcEngine, EngineConstraint};
 
 /// `PrintZoneConnection`.
@@ -26,10 +23,6 @@ pub fn message_text(value: i32) -> String {
     message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, value as f64, true, EdaDataType::Distance)
 }
 
-/// `EscapeHTML( aItem->GetItemDescription( this, true ) )`.
-pub fn escaped_description(board: &ExprBoard, item: ItemId) -> String {
-    escape_html(&item_description(board.board, item, EdaUnits::Mm))
-}
 
 fn undefined() -> String {
     "<i>undefined</i>".to_string()

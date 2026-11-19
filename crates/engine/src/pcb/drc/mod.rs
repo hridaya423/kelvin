@@ -23,6 +23,8 @@ pub mod footprint_needs_update;
 pub mod geometry;
 pub mod hole_size;
 pub mod hole_to_hole;
+pub mod inspection;
+mod inspection_clearance;
 pub mod item_props;
 pub mod job;
 pub mod library_parity;

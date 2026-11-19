@@ -434,17 +434,19 @@ fn issue22371_legacy_library() {
 }
 
 #[test]
-fn the_dialog_run_marks_the_first_of_four_unannotated_symbols_and_the_cli_run_marks_none() {
-    let unannotated = |run: fn(&mut Netlist, &ErcSettings) -> Vec<Marker>| {
+fn the_dialog_run_marks_the_first_unannotated_symbol_and_each_pair_of_equal_references_and_the_cli_run_marks_neither() {
+    let annotation = |run: fn(&mut Netlist, &ErcSettings) -> Vec<Marker>| {
         with_netlist(&path("issue25086_unannotated_pins"), |netlist| {
             let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
             let markers = run(netlist, &settings);
-            Ok((markers.iter().filter(|m| m.item.code == ErcCode::Unannotated).count(), markers.len()))
+            let codes: Vec<ErcCode> = markers.iter().map(|m| m.item.code).collect();
+            Ok((count_of(&codes, ErcCode::Unannotated), count_of(&codes, ErcCode::DuplicateReference), markers.len()))
         })
         .expect("issue25086_unannotated_pins loads")
     };
-    let (cli_unannotated, cli_markers) = unannotated(super::run);
-    let (dialog_unannotated, dialog_markers) = unannotated(super::run_dialog);
-    assert_eq!((cli_unannotated, dialog_unannotated), (0, 1));
-    assert_eq!(dialog_markers, cli_markers + 1);
+    let (cli_unannotated, cli_duplicates, cli_markers) = annotation(super::run);
+    let (dialog_unannotated, dialog_duplicates, dialog_markers) = annotation(super::run_dialog);
+    assert_eq!((cli_unannotated, cli_duplicates), (0, 0));
+    assert_eq!((dialog_unannotated, dialog_duplicates), (1, 3));
+    assert_eq!(dialog_markers, cli_markers + 4);
 }

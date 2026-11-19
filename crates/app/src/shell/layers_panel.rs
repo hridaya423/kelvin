@@ -106,7 +106,7 @@ fn activate(s: &mut State, id: LayerId) {
     s.show_layers();
 }
 
-fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
+pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
     let c = &s.theme.c;
     row().key(key.to_owned())
         .h(space::ROW_H)
@@ -140,7 +140,7 @@ fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chose
     row().key(key.to_owned()).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
 }
 
-fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {
+pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {
     let c = &s.theme.c;
     let mark = el().size(14.0, 14.0)
         .center()

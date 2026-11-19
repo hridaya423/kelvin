@@ -213,7 +213,7 @@ fn mask_bridges(drc: &mut DrcBoard, report_all_track_errors: bool) -> Vec<Violat
     let board = drc.expr_board();
     let engine = drc.engine(&board);
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors, test_footprints: false };
-    run_tests(&engine, &board, &drc.state, options).into_iter().filter(|v| v.code == DrcCode::SoldermaskBridge).collect()
+    run_tests(&engine, &board, &drc.state, options, None).into_iter().filter(|v| v.code == DrcCode::SoldermaskBridge).collect()
 }
 
 #[test]

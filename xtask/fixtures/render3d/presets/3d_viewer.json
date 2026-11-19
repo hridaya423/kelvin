@@ -1,0 +1,95 @@
+{
+  "layer_presets": [
+    {
+      "colors": [
+        {
+          "color": "rgb(200, 120, 60)",
+          "layer": "copper"
+        },
+        {
+          "color": "rgba(200, 180, 120, 0.900)",
+          "layer": "board"
+        },
+        {
+          "color": "rgb(250, 220, 40)",
+          "layer": "silkscreen_top"
+        },
+        {
+          "color": "rgba(20, 50, 160, 0.830)",
+          "layer": "soldermask_bottom"
+        },
+        {
+          "color": "rgba(20, 50, 160, 0.830)",
+          "layer": "soldermask_top"
+        }
+      ],
+      "layers": [
+        "fp_values",
+        "fp_references",
+        "fp_text",
+        "board",
+        "copper",
+        "copper_bottom",
+        "silkscreen_top",
+        "soldermask_bottom",
+        "soldermask_top",
+        "solderpaste",
+        "th_models",
+        "smd_models",
+        "virtual_models",
+        "plated_barrels"
+      ],
+      "name": "Blue mask"
+    },
+    {
+      "colors": [
+        {
+          "color": "rgba(60, 60, 60, 0.900)",
+          "layer": "board"
+        }
+      ],
+      "layers": [
+        "board",
+        "copper",
+        "copper_bottom",
+        "plated_barrels"
+      ],
+      "name": "Bare copper"
+    },
+    {
+      "colors": [
+        {
+          "color": "rgba(160, 20, 20, 0.830)",
+          "layer": "soldermask_bottom"
+        },
+        {
+          "color": "rgba(160, 20, 20, 0.830)",
+          "layer": "soldermask_top"
+        }
+      ],
+      "layers": [
+        "fp_values",
+        "fp_references",
+        "fp_text",
+        "board",
+        "copper",
+        "copper_bottom",
+        "silkscreen_bottom",
+        "silkscreen_top",
+        "soldermask_bottom",
+        "soldermask_top",
+        "solderpaste",
+        "adhesive",
+        "th_models",
+        "smd_models",
+        "virtual_models",
+        "plated_barrels"
+      ],
+      "name": "legacy colors"
+    }
+  ],
+  "meta": {
+    "filename": "3d_viewer.json",
+    "version": 4
+  }
+}

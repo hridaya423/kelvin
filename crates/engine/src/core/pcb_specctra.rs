@@ -1,0 +1,62 @@
+// Port of KiCad 10.0.8 pcbnew/specctra_import_export/specctra_import.cpp (PCB_EDIT_FRAME::ImportSpecctraSession).
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::json;
+
+use crate::kiid::Kiid;
+use crate::pcb::track::BoardTrack;
+use crate::specctra::import::import_specctra_session;
+
+use super::CommandError;
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_item::BoardItem;
+
+pub(super) const IMPORT_SPECCTRA_SESSION: CommandDef = CommandDef {
+    name: "board.import_specctra_session",
+    title: "Import Specctra session",
+    description: "Imports a routed Specctra session (.ses text) that an autorouter such as Freerouting returned, as \
+                  KiCad's File > Import > Specctra Session does: the footprints take the session's positions, sides \
+                  and rotations; the board's tracks and vias that are not locked are replaced by the session's wires \
+                  and vias. A session item whose layer, padstack or reference the board lacks is skipped. The output \
+                  holds the number of skipped items.",
+    args: &[ArgDef::new("text", ArgKind::Text, "The session file text.").required()],
+    kicad_actions: &["pcbnew.EditorControl.importSpecctraSession"],
+    run: import_session,
+};
+
+fn import_session(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Some((_, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let mut imported = board.clone();
+    let project = commit.project().map(|project| &project.file);
+    let skipped = import_specctra_session(&mut imported, project, args.text("text")).map_err(|error| CommandError::Refused(error.to_string()))?;
+
+    let kept: HashSet<Kiid> = imported.tracks.iter().map(BoardTrack::uuid).collect();
+    let old: HashMap<Kiid, &BoardTrack> = board.tracks.iter().map(|track| (track.uuid(), track)).collect();
+    let removed: Vec<Kiid> = board.tracks.iter().map(BoardTrack::uuid).filter(|id| !kept.contains(id)).collect();
+    let added: Vec<BoardTrack> = imported.tracks.iter().filter(|track| !old.contains_key(&track.uuid())).cloned().collect();
+    let changed: Vec<BoardTrack> = imported.tracks.iter().filter(|track| old.get(&track.uuid()).is_some_and(|before| *before != *track)).cloned().collect();
+    let moved: Vec<_> = board.footprints.iter().zip(&imported.footprints).filter(|(before, after)| before != after).map(|(_, after)| after.clone()).collect();
+
+    for id in removed {
+        commit.remove(DocId::Board, id)?;
+    }
+    for footprint in moved {
+        let id = footprint.uuid;
+        commit.modify(DocId::Board, id, |item| *item = Item::Board(BoardItem::Footprint(footprint)))?;
+    }
+    for track in changed {
+        let id = track.uuid();
+        commit.modify(DocId::Board, id, |item| *item = Item::Board(BoardItem::Track(track)))?;
+    }
+    for track in added {
+        commit.add(DocId::Board, Item::Board(BoardItem::Track(track)))?;
+    }
+    commit.output(json!({ "skipped": skipped }));
+    Ok(())
+}

@@ -1,0 +1,617 @@
+// Port of KiCad 10.0.8 3d-viewer/dialogs/appearance_controls_3D.cpp (s_layerSettings, rebuildLayers, UpdateLayerCtls,
+// OnLayerVisibilityChanged, onColorSwatchChanged, rebuildLayerPresetsWidget, syncLayerPresetSelection,
+// onLayerPresetChanged, doApplyLayerPreset) and 3d-viewer/3d_viewer/eda_3d_viewer_frame.cpp (ToggleAppearanceManager,
+// LoadSettings): the appearance manager of the 3D view.
+
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{
+    BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, LEGACY_COLORS, LEGACY_PRESET_FLAG, LayerFlags,
+};
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, LayerPreset3d, new_eda_3d_viewer_settings};
+use kelvin_engine::settings::layer_id::map_3d_layer_to_pcb_layer;
+use kelvin_engine::settings::layer_ids::*;
+use rune::{Align, Cursor, El, Key, ScrollSpec, Side, col, el, icon, row, spacer, text, text_input};
+use rune_kit::glyphs;
+
+use super::Viewer3d;
+use crate::shell::chrome::{face, icon_button, surface, swap};
+use crate::shell::inspector::color::{self, Host, Picker};
+use crate::shell::keymap::Action;
+use crate::shell::layers_panel::{check_row, disclosure};
+use crate::shell::{State, View, icons};
+use crate::theme::{motion, radius, space, text as ty};
+
+pub const WIDTH: f32 = 240.0;
+const SWATCH: f32 = 14.0;
+const SPACER_H: f32 = 6.0;
+
+/// The ids that the board stackup can colour: `inStackupColors`. Their swatches are read-only with the stackup colours.
+const IN_STACKUP_COLORS: [i32; 8] = [
+    LAYER_3D_BOARD,
+    LAYER_3D_COPPER_TOP,
+    LAYER_3D_COPPER_BOTTOM,
+    LAYER_3D_SOLDERPASTE,
+    LAYER_3D_SILKSCREEN_TOP,
+    LAYER_3D_SILKSCREEN_BOTTOM,
+    LAYER_3D_SOLDERMASK_TOP,
+    LAYER_3D_SOLDERMASK_BOTTOM,
+];
+
+/// One row of `s_layerSettings`.
+enum Row {
+    Spacer,
+    Setting { label: String, id: i32, tooltip: String, eye: bool },
+}
+
+fn setting(label: &str, id: i32, tooltip: &str, eye: bool) -> Row {
+    Row::Setting { label: label.to_owned(), id, tooltip: tooltip.to_owned(), eye }
+}
+
+/// `APPEARANCE_CONTROLS_3D::s_layerSettings`, with the user layers that the board enables and the layer names of the
+/// board (`rebuildLayers`).
+fn rows(adapter: &BoardAdapter) -> Vec<Row> {
+    let board = &adapter.board;
+    let mut rows = vec![
+        setting("Board Body", LAYER_3D_BOARD, "Show board body", true),
+        setting("Plated Barrels", LAYER_3D_PLATED_BARRELS, "Show barrels of plated through-holes and vias", true),
+        setting("F.Cu", LAYER_3D_COPPER_TOP, "Show front copper / surface finish color", true),
+        setting("B.Cu", LAYER_3D_COPPER_BOTTOM, "Show back copper / surface finish color", true),
+        setting("Adhesive", LAYER_3D_ADHESIVE, "Show adhesive", true),
+        setting("Solder Paste", LAYER_3D_SOLDERPASTE, "Show solder paste", true),
+        setting("F.Silkscreen", LAYER_3D_SILKSCREEN_TOP, "Show front silkscreen", true),
+        setting("B.Silkscreen", LAYER_3D_SILKSCREEN_BOTTOM, "Show back silkscreen", true),
+        setting("F.Mask", LAYER_3D_SOLDERMASK_TOP, "Show front solder mask", true),
+        setting("B.Mask", LAYER_3D_SOLDERMASK_BOTTOM, "Show back solder mask", true),
+        setting("User.Drawings", LAYER_3D_USER_DRAWINGS, "Show user drawings layer", true),
+        setting("User.Comments", LAYER_3D_USER_COMMENTS, "Show user comments layer", true),
+        setting("User.Eco1", LAYER_3D_USER_ECO1, "Show user ECO1 layer", true),
+        setting("User.Eco2", LAYER_3D_USER_ECO2, "Show user ECO2 layer", true),
+    ];
+    for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
+        let number = layer - LAYER_3D_USER_1 + 1;
+        rows.push(setting(&format!("User.{number}"), layer, &format!("Show user defined layer {number}"), true));
+    }
+    rows.extend([
+        Row::Spacer,
+        setting("Through-hole Models", LAYER_3D_TH_MODELS, "Show through-hole models", true),
+        setting("SMD Models", LAYER_3D_SMD_MODELS, "Show SMD models", true),
+        setting("Virtual Models", LAYER_3D_VIRTUAL_MODELS, "Show virtual models", true),
+        setting("Models not in POS File", LAYER_3D_MODELS_NOT_IN_POS, "Show models not in the POS file", true),
+        setting("Models marked DNP", LAYER_3D_MODELS_MARKED_DNP, "Show models marked DNP", true),
+        setting("Model Bounding Boxes", LAYER_3D_BOUNDING_BOXES, "Show model bounding boxes", true),
+        Row::Spacer,
+        setting("Values", LAYER_FP_VALUES, "Show footprint values", true),
+        setting("References", LAYER_FP_REFERENCES, "Show footprint references", true),
+        setting("Footprint Text", LAYER_FP_TEXT, "Show all footprint text", true),
+        setting("Off-board Silkscreen", LAYER_3D_OFF_BOARD_SILK, "Do not clip silk layers to board outline", true),
+        Row::Spacer,
+        setting("3D Navigator", LAYER_3D_NAVIGATOR, "Show the 3D navigator", true),
+        setting("Background Start", LAYER_3D_BACKGROUND_TOP, "Background gradient start color", false),
+        setting("Background End", LAYER_3D_BACKGROUND_BOTTOM, "Background gradient end color", false),
+    ]);
+    rows.into_iter()
+        .filter(|row| match row {
+            Row::Setting { id, .. } if (LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(id) => {
+                board.is_layer_enabled(PcbLayerId(map_3d_layer_to_pcb_layer(*id)))
+            }
+            _ => true,
+        })
+        .map(|row| match row {
+            Row::Setting { id, tooltip, eye, label } => {
+                let pcb = map_3d_layer_to_pcb_layer(id);
+                let label = if pcb == UNDEFINED_LAYER { label } else { board.layer_name(PcbLayerId(pcb)) };
+                Row::Setting { label, id, tooltip, eye }
+            }
+            spacer => spacer,
+        })
+        .collect()
+}
+
+/// What `OnLayerVisibilityChanged` does to the visible layers for one layer. Returns whether the change ends a
+/// "follow" preset, and whether the models are the only thing that changed (the fast refresh).
+fn change_visibility(visible: &mut LayerFlags, layer: i32, shown: bool) -> (bool, bool) {
+    match layer {
+        LAYER_FP_TEXT => {
+            if !shown {
+                visible.set(LAYER_FP_REFERENCES, false);
+                visible.set(LAYER_FP_VALUES, false);
+            }
+            visible.set(LAYER_FP_TEXT, shown);
+            (true, false)
+        }
+        LAYER_FP_REFERENCES | LAYER_FP_VALUES => {
+            if shown {
+                visible.set(LAYER_FP_TEXT, true);
+            }
+            visible.set(layer, shown);
+            (true, false)
+        }
+        LAYER_3D_BOARD | LAYER_3D_COPPER_TOP | LAYER_3D_COPPER_BOTTOM | LAYER_3D_PLATED_BARRELS | LAYER_3D_SILKSCREEN_BOTTOM
+        | LAYER_3D_SILKSCREEN_TOP | LAYER_3D_SOLDERMASK_BOTTOM | LAYER_3D_SOLDERMASK_TOP | LAYER_3D_SOLDERPASTE | LAYER_3D_ADHESIVE
+        | LAYER_3D_USER_COMMENTS | LAYER_3D_USER_DRAWINGS | LAYER_3D_USER_ECO1 | LAYER_3D_USER_ECO2 => {
+            visible.set(layer, shown);
+            (true, false)
+        }
+        LAYER_3D_TH_MODELS | LAYER_3D_SMD_MODELS | LAYER_3D_VIRTUAL_MODELS | LAYER_3D_MODELS_NOT_IN_POS | LAYER_3D_MODELS_MARKED_DNP => {
+            visible.set(layer, shown);
+            (false, true)
+        }
+        _ => {
+            visible.set(layer, shown);
+            ((LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(&layer), false)
+        }
+    }
+}
+
+/// `syncLayerPresetSelection`: the current preset becomes the preset that equals the visible layers and the colours,
+/// or none.
+fn sync_layer_preset_selection(adapter: &mut BoardAdapter) {
+    adapter.cfg.current_layer_preset = String::new();
+    let visible = adapter.visible_layers();
+    let colors = adapter.layer_colors();
+    let use_stackup = adapter.cfg.use_stackup_colors;
+    let found = adapter.cfg.layer_presets.0.iter().find(|preset| {
+        if preset.name.to_lowercase() == LEGACY_COLORS && use_stackup {
+            return false;
+        }
+        if (LAYER_3D_BOARD..LAYER_3D_END).any(|layer| preset.layers.test(layer) != visible.test(layer)) {
+            return false;
+        }
+        if [LAYER_FP_REFERENCES, LAYER_FP_VALUES, LAYER_FP_TEXT].into_iter().any(|layer| preset.layers.test(layer) != visible.test(layer)) {
+            return false;
+        }
+        (LAYER_3D_START + 1..LAYER_3D_END).all(|layer| match (preset.colors.get(&layer), colors.get(&layer)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        })
+    });
+    if let Some(preset) = found {
+        adapter.cfg.current_layer_preset = preset.name.clone();
+    }
+}
+
+/// `EDA_3D_VIEWER_FRAME::LoadSettings`: the user's `3d_viewer.json`, and for the legacy flag the preset "legacy colors"
+/// made from the defaults, with the stackup colours off and `FOLLOW_PLOT_SETTINGS` current.
+pub fn load_settings() -> Eda3dViewerSettings {
+    let mut file = new_eda_3d_viewer_settings();
+    file.write_file = false;
+    if let Some(dir) = user_settings_dir() {
+        let _ = file.load_from_file(Some(&dir));
+    }
+    let mut cfg = file.values;
+    cfg.render_engine = 0;
+    if cfg.current_layer_preset == LEGACY_PRESET_FLAG {
+        cfg.use_stackup_colors = false;
+        if cfg.find_preset(LEGACY_COLORS).is_none() {
+            let theme = kelvin_engine::settings::color_settings::create_builtin_color_settings().remove(0).values;
+            let mut preset = LayerPreset3d::new(LEGACY_COLORS);
+            preset.layers = BoardAdapter::default_visible_layers();
+            preset.colors = BoardAdapter::default_colors(&theme);
+            cfg.layer_presets.0.push(preset);
+        }
+        cfg.current_layer_preset = FOLLOW_PLOT_SETTINGS.to_owned();
+    }
+    cfg
+}
+
+/// The settings that the frame saves: its presets and its panel state, written to the user's `3d_viewer.json`.
+fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
+    let Some(dir) = user_settings_dir() else { return false };
+    let mut file = new_eda_3d_viewer_settings();
+    let _ = file.load_from_file(Some(&dir));
+    file.values = cfg.clone();
+    file.save_to_file(Some(&dir), true)
+}
+
+impl State {
+    /// Runs `change` on the adapter of the built view, and takes its settings and colours back into the viewer.
+    fn with_adapter<R>(&mut self, change: impl FnOnce(&mut BoardAdapter) -> R) -> Option<R> {
+        let built = self.viewer3d.built.as_mut()?;
+        let result = change(&mut built.adapter);
+        self.viewer3d.cfg = built.adapter.cfg.clone();
+        self.viewer3d.color_settings = built.adapter.color_settings.clone();
+        Some(result)
+    }
+
+    /// `ToggleAppearanceManager`.
+    pub fn toggle_appearance_manager(&mut self) {
+        let shown = !self.viewer3d.cfg.aui_show_layer_manager;
+        self.viewer3d.cfg.aui_show_layer_manager = shown;
+        if let Some(built) = &mut self.viewer3d.built {
+            built.adapter.cfg.aui_show_layer_manager = shown;
+        }
+    }
+
+    /// `OnLayerVisibilityChanged`. A model layer gets the fast refresh, which loads the models only when the build
+    /// loaded none; every other layer gets `NewDisplay( true )`.
+    pub fn set_layer_shown_3d(&mut self, layer: i32, shown: bool) {
+        let fast = self.with_adapter(|adapter| {
+            let mut visible = adapter.visible_layers();
+            let colors = adapter.layer_colors();
+            let (kill_follow, fast) = change_visibility(&mut visible, layer, shown);
+            adapter.set_visible_layers(&visible);
+            adapter.set_layer_colors(&colors);
+            let following = adapter.cfg.current_layer_preset == FOLLOW_PCB || adapter.cfg.current_layer_preset == FOLLOW_PLOT_SETTINGS;
+            if !following || kill_follow {
+                sync_layer_preset_selection(adapter);
+            }
+            fast
+        });
+        let Some(fast) = fast else { return };
+        if !fast || self.viewer3d.built.as_ref().is_some_and(|built| !built.lists.has_models()) {
+            self.new_3d_display();
+        }
+    }
+
+    /// `onColorSwatchChanged`: the colour of one layer. The copper layers share one colour.
+    pub fn set_layer_color_3d(&mut self, layer: i32, color: Color4d) {
+        self.with_adapter(|adapter| {
+            let visible = adapter.visible_layers();
+            let mut colors = adapter.layer_colors();
+            adapter.set_visible_layers(&visible);
+            colors.insert(layer, color.clone());
+            let copper = [LAYER_3D_COPPER_TOP, LAYER_3D_COPPER_BOTTOM, LAYER_3D_PLATED_BARRELS];
+            if copper.contains(&layer) {
+                for other in copper {
+                    if other != layer && colors.contains_key(&other) {
+                        colors.insert(other, color.clone());
+                    }
+                }
+            }
+            adapter.set_layer_colors(&colors);
+            let current = adapter.cfg.current_layer_preset.clone();
+            if current != FOLLOW_PCB && current != FOLLOW_PLOT_SETTINGS {
+                sync_layer_preset_selection(adapter);
+            }
+        });
+        self.new_3d_display();
+    }
+
+    /// `doApplyLayerPreset`.
+    pub fn apply_layer_preset_3d(&mut self, name: &str) {
+        let applied = self.with_adapter(|adapter| {
+            if name == FOLLOW_PCB || name == FOLLOW_PLOT_SETTINGS {
+                adapter.cfg.current_layer_preset = name.to_owned();
+                let visible = adapter.visible_layers();
+                adapter.set_visible_layers(&visible);
+                return true;
+            }
+            let Some(preset) = adapter.cfg.find_preset(name).cloned() else { return false };
+            adapter.cfg.current_layer_preset = name.to_owned();
+            adapter.set_visible_layers(&preset.layers);
+            adapter.set_layer_colors(&preset.colors);
+            if preset.name.to_lowercase() == LEGACY_COLORS {
+                adapter.cfg.use_stackup_colors = false;
+            }
+            true
+        });
+        if applied == Some(true) {
+            self.new_3d_display();
+        }
+    }
+
+    /// `Save preset...`: the visible layers and the colours under the name in the field. A name that exists is
+    /// overwritten.
+    pub fn save_layer_preset_3d(&mut self) {
+        let name = self.viewer3d.preset_name.text.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        self.with_adapter(|adapter| {
+            let layers = adapter.visible_layers();
+            let colors = adapter.layer_colors();
+            match adapter.cfg.find_preset_mut(&name) {
+                Some(preset) => {
+                    preset.layers = layers;
+                    preset.colors = colors;
+                }
+                None => adapter.cfg.layer_presets.0.push(LayerPreset3d { name: name.clone(), layers, colors }),
+            }
+            adapter.cfg.current_layer_preset = name.clone();
+        });
+        self.viewer3d.preset_name = rune::TextEdit::new("");
+        if !save_settings(&self.viewer3d.cfg) {
+            self.toast("3D viewer presets", "The preset could not be written to the settings file.", false);
+        }
+    }
+
+    /// `Delete preset...`, for one preset.
+    pub fn delete_layer_preset_3d(&mut self, name: &str) {
+        self.with_adapter(|adapter| {
+            adapter.cfg.layer_presets.0.retain(|preset| preset.name != name);
+            if adapter.cfg.current_layer_preset == name {
+                adapter.cfg.current_layer_preset = String::new();
+            }
+        });
+        if !save_settings(&self.viewer3d.cfg) {
+            self.toast("3D viewer presets", "The preset could not be removed from the settings file.", false);
+        }
+    }
+
+    /// `Use board stackup colors`.
+    pub fn set_stackup_colors_3d(&mut self, on: bool) {
+        self.with_adapter(|adapter| adapter.cfg.use_stackup_colors = on);
+        self.new_3d_display();
+    }
+
+    /// `Use PCB editor copper colors`.
+    pub fn set_editor_copper_colors_3d(&mut self, on: bool) {
+        self.with_adapter(|adapter| adapter.cfg.render_use_board_editor_copper_colors = on);
+        self.new_3d_display();
+    }
+
+    /// `COLOR_SWATCH::GetNewSwatchColor` on a swatch of the panel: the picker, or the note for a read-only swatch.
+    fn press_swatch_3d(&mut self, layer: i32) {
+        let Some(built) = &self.viewer3d.built else { return };
+        let adapter = &built.adapter;
+        if adapter.cfg.use_stackup_colors && IN_STACKUP_COLORS.contains(&layer) {
+            self.toast("Colours from the board stackup", "Uncheck 'Use board stackup colors' to allow color editing.", false);
+            return;
+        }
+        let current = adapter.layer_colors().get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
+        let default = BoardAdapter::default_colors(&adapter.color_settings).get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Picker::new(current, default, Host::Viewer3d(layer)));
+    }
+
+    /// The picker's OK for a layer of the panel.
+    pub fn apply_viewer3d_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Viewer3d(layer) = picker.host else { return };
+        self.set_layer_color_3d(layer, picker.color());
+    }
+}
+
+fn row_key(layer: i32) -> String {
+    format!("appearance3d{layer}")
+}
+
+/// `DIALOG_COLOR_PICKER` beside the panel, level with the row whose swatch opened it.
+pub fn overlay(s: &State) -> Option<El> {
+    let picker = s.ui.layer_picker.as_ref()?;
+    let Host::Viewer3d(layer) = picker.host else { return None };
+    if !s.ui.panels || s.ui.view != View::Board3d {
+        return None;
+    }
+    Some(color::view(picker, &s.theme.c).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+}
+
+fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>) -> El {
+    let c = &s.theme.c;
+    let Row::Setting { label, id, tooltip, eye } = row_ else { return el().h(SPACER_H) };
+    let id = *id;
+    let shown = visible.test(id);
+    let swatch = match colors.get(&id) {
+        Some(color) => {
+            let readonly = adapter.cfg.use_stackup_colors && IN_STACKUP_COLORS.contains(&id);
+            color::swatch(color, SWATCH, c)
+                .key(format!("swatch3d{id}"))
+                .cursor(if readonly { Cursor::Default } else { Cursor::Pointer })
+                .help(if readonly { "Colour from the board stackup" } else { "Change colour" })
+                .on_press(move |s: &mut State| s.press_swatch_3d(id))
+                .on_middle_press(move |s: &mut State, _| s.press_swatch_3d(id))
+        }
+        None => el().w(SWATCH),
+    };
+    let toggle = if *eye {
+        el().key(format!("eye3d{id}"))
+            .size(24.0, 24.0)
+            .center()
+            .radius(radius::TIP)
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .help(format!("Show or hide {label}"))
+            .on_press(move |s: &mut State| s.set_layer_shown_3d(id, !shown))
+            .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !shown, 16.0, if shown { c.ink_muted } else { c.ink_muted.alpha(0.7) }))
+    } else {
+        el().size(24.0, 24.0)
+    };
+    row().key(row_key(id))
+        .h(space::ROW_H)
+        .pl(8.0)
+        .pr(2.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .child(swatch)
+        .child(toggle)
+        .child(text(label.clone()).font(ty::LABEL).color(if shown || !*eye { c.ink } else { c.ink_muted }).help(tooltip.clone()))
+}
+
+fn preset_row(s: &State, name: &str, label: &str, current: bool, removable: bool) -> El {
+    let c = &s.theme.c;
+    let applied = name.to_owned();
+    let removed = name.to_owned();
+    row().key(format!("preset3d-{name}"))
+        .h(space::ROW_H)
+        .pl(8.0)
+        .pr(2.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .on_press(move |s: &mut State| s.apply_layer_preset_3d(&applied))
+        .child(el().size(16.0, 16.0).child(icon(&glyphs::CHECK_SMALL, 16.0).color(c.ink).opacity(if current { 1.0 } else { 0.0 }).opacity_motion(motion::flip(current))))
+        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
+        .child(spacer())
+        .children(removable.then(|| {
+            icon_button(c, format!("preset3d-delete-{name}"), &glyphs::CLOSE, 24.0, false)
+                .help(format!("Delete preset {name}"))
+                .on_press(move |s: &mut State| s.delete_layer_preset_3d(&removed))
+        }))
+}
+
+fn save_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let name = s.viewer3d.preset_name.text.trim().to_owned();
+    let exists = s.viewer3d.cfg.find_preset(&name).is_some();
+    let label = match (name.is_empty(), exists) {
+        (true, _) => "Save preset".to_owned(),
+        (false, true) => format!("Overwrite {name}"),
+        (false, false) => format!("Save {name}"),
+    };
+    let input = text_input(&s.viewer3d.preset_name, ty::LABEL)
+        .key("preset3d-name")
+        .label("Preset name")
+        .placeholder("Preset name", c.ink_muted.alpha(0.7))
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(8.0)
+        .py(4.0)
+        .radius(radius::KEYCAP)
+        .fill(c.well)
+        .border(0.5, c.edge)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(|s: &mut State| &mut s.viewer3d.preset_name)
+        .on_input_key(|s: &mut State, ev, _| match ev.key {
+            Key::Enter => {
+                s.save_layer_preset_3d();
+                true
+            }
+            _ => false,
+        });
+    col().gap(4.0)
+        .px(8.0)
+        .pb(4.0)
+        .child(row().h(28.0).child(input))
+        .child(
+            el().key("preset3d-save")
+                .h(28.0)
+                .px(12.0)
+                .center()
+                .radius(radius::TIP)
+                .fill(c.well)
+                .border(0.5, c.edge)
+                .hover(c.hover)
+                .press(c.active)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(label.clone())
+                .on_press(|s: &mut State| s.save_layer_preset_3d())
+                .child(text(label).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink })),
+        )
+}
+
+fn presets(s: &State, adapter: &BoardAdapter) -> El {
+    let current = adapter.cfg.current_layer_preset.as_str();
+    let user = adapter.cfg.layer_presets.0.iter().map(|preset| preset_row(s, &preset.name, &preset.name, current == preset.name, true));
+    let open = s.viewer3d.presets_open;
+    let shown = if current == FOLLOW_PCB {
+        "Follow PCB editor"
+    } else if current == FOLLOW_PLOT_SETTINGS {
+        "Follow plot settings"
+    } else if current.is_empty() {
+        "Custom"
+    } else {
+        current
+    };
+    let header = disclosure(s, "presets3d", "Presets", None, open, |s| s.viewer3d.presets_open = !s.viewer3d.presets_open);
+    let value = row().px(8.0).pb(2.0).child(text(shown.to_owned()).font(ty::LABEL).color(s.theme.c.ink_muted));
+    col().child(header)
+        .children((!open).then_some(value))
+        .children(open.then(|| {
+            col().key("presets3d-body")
+                .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+                .child(preset_row(s, FOLLOW_PCB, "Follow PCB editor", current == FOLLOW_PCB, false))
+                .child(preset_row(s, FOLLOW_PLOT_SETTINGS, "Follow plot settings", current == FOLLOW_PLOT_SETTINGS, false))
+                .children(user)
+                .child(save_row(s))
+        }))
+}
+
+pub fn view(s: &State, room: f32) -> Option<El> {
+    let c = &s.theme.c;
+    let built = s.viewer3d.built.as_ref()?;
+    let adapter = &built.adapter;
+    let visible = adapter.visible_layers();
+    let colors = adapter.layer_colors();
+    let rows = rows(adapter);
+    let height: f32 = rows.iter().map(|row| if matches!(row, Row::Spacer) { SPACER_H } else { space::ROW_H }).sum();
+    let header = row()
+        .h(space::CONTROL)
+        .pl(12.0)
+        .pr(4.0)
+        .items_center()
+        .child(text("Appearance").font(ty::LABEL_STRONG).color(c.ink))
+        .child(spacer())
+        .child(
+            icon_button(c, "appearance3d-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .help("Hide Appearance Manager")
+                .on_press(|s: &mut State| s.run(Action::V3dShowLayersManager)),
+        );
+    let stackup = check_row(s, "stackup-colors3d", "Use board stackup colors", adapter.cfg.use_stackup_colors, Vec::new(), |s| {
+        let on = !s.viewer3d.cfg.use_stackup_colors;
+        s.set_stackup_colors_3d(on);
+    });
+    let copper = check_row(s, "editor-copper3d", "Use PCB editor copper colors", adapter.cfg.render_use_board_editor_copper_colors, Vec::new(), |s| {
+        let on = !s.viewer3d.cfg.render_use_board_editor_copper_colors;
+        s.set_editor_copper_colors_3d(on);
+    });
+    let list = col()
+        .key("appearance3d-list")
+        .px(4.0)
+        .pb(4.0)
+        .child(presets(s, adapter))
+        .child(stackup)
+        .child(copper)
+        .child(el().h(SPACER_H))
+        .children(rows.iter().map(|row| layer_row(s, row, adapter, &visible, &colors)));
+    let room = room - space::CONTROL;
+    let tall = height + 4.0 * space::ROW_H + 120.0 > room;
+    let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    Some(
+        surface(c)
+            .key("appearance3d")
+            .w(WIDTH)
+            .clip_rounded(radius::PANEL)
+            .motion(motion::MODERATE)
+            .child(face(col(), "appearance3d-face").child(header).child(list)),
+    )
+}
+
+pub fn collapsed(s: &State) -> El {
+    let c = &s.theme.c;
+    crate::shell::chrome::pill(c)
+        .key("appearance3d")
+        .clip_rounded(radius::PANEL)
+        .motion(motion::MODERATE)
+        .px(12.0)
+        .cursor(Cursor::Pointer)
+        .help("Show Appearance Manager")
+        .on_press(|s: &mut State| s.run(Action::V3dShowLayersManager))
+        .child(face(row(), "appearance3d-pill-face").gap(8.0).items_center().child(icon(&icons::LAYERS, 16.0).color(c.ink_muted)).child(text("Appearance").font(ty::LABEL_STRONG).color(c.ink)))
+}
+
+impl Viewer3d {
+    pub fn panel_shown(&self) -> bool {
+        self.cfg.aui_show_layer_manager
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn footprint_text_takes_the_references_and_values_with_it() {
+        let mut visible = BoardAdapter::default_visible_layers();
+        let (kill_follow, fast) = change_visibility(&mut visible, LAYER_FP_TEXT, false);
+        assert!(kill_follow && !fast);
+        assert!(!visible.test(LAYER_FP_TEXT) && !visible.test(LAYER_FP_REFERENCES) && !visible.test(LAYER_FP_VALUES));
+        change_visibility(&mut visible, LAYER_FP_VALUES, true);
+        assert!(visible.test(LAYER_FP_TEXT) && visible.test(LAYER_FP_VALUES) && !visible.test(LAYER_FP_REFERENCES));
+    }
+
+    #[test]
+    fn model_layers_refresh_fast_and_keep_a_follow_preset() {
+        let mut visible = BoardAdapter::default_visible_layers();
+        assert_eq!(change_visibility(&mut visible, LAYER_3D_SMD_MODELS, false), (false, true));
+        assert_eq!(change_visibility(&mut visible, LAYER_3D_COPPER_TOP, false), (true, false));
+        assert_eq!(change_visibility(&mut visible, LAYER_3D_USER_7, true), (true, false));
+        assert_eq!(change_visibility(&mut visible, LAYER_3D_NAVIGATOR, false), (false, false));
+        assert!(!visible.test(LAYER_3D_SMD_MODELS) && !visible.test(LAYER_3D_COPPER_TOP) && visible.test(LAYER_3D_USER_7));
+    }
+}

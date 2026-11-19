@@ -21,7 +21,7 @@ use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pads, pcad};
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
@@ -128,6 +128,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         can_read_board: altium::solidworks::can_read_board,
         load_board: |path, log| altium::solidworks::load_board_for_job(path, log).map_err(LoadError::Io),
     },
+    ImportPlugin {
+        format: ImportFormat::PadsAscii,
+        name: "PADS",
+        can_read_board: pads::pcb_io_pads::can_read_board,
+        load_board: |path, log| pads::pcb_io_pads::load_board(path, log).map_err(LoadError::Io),
+    },
 ];
 
 /// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
@@ -151,10 +157,16 @@ pub struct LibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
     pub footprint_enumerate: fn(&Path, &mut WxLog) -> Result<Vec<String>, String>,
-    pub footprint_load: fn(&Path, &str) -> Result<Option<Footprint>, String>,
+    pub footprint_load: fn(&Path, &str, &mut WxLog) -> Result<Option<Footprint>, String>,
 }
 
 pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
+    LibraryPlugin {
+        name: "Altium Designer",
+        can_read_library: altium::designer::can_read_library,
+        footprint_enumerate: |path, _| altium::designer::footprint_enumerate(path).map_err(|error| error.0),
+        footprint_load: |path, name, log| altium::designer::footprint_load(path, name, log).map_err(|error| error.0),
+    },
     LibraryPlugin {
         name: cadstar::pcb_io::FORMAT_NAME,
         can_read_library: cadstar::pcb_io::can_read_board,
@@ -162,7 +174,7 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
             let footprints = cadstar::pcb_io::load_library(path, log).map_err(|error| error.0)?;
             Ok(footprints.into_iter().map(|footprint| footprint.fpid.item).collect())
         },
-        footprint_load: |path, name| {
+        footprint_load: |path, name, _| {
             let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default()).map_err(|error| error.0)?;
             Ok(footprints.into_iter().find(|footprint| footprint.fpid.item == name))
         },
@@ -171,19 +183,19 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
         name: "Eagle",
         can_read_library: eagle::pcb_io_eagle_library::can_read_library,
         footprint_enumerate: |path, log| Ok(eagle::pcb_io_eagle_library::footprint_enumerate(path, log)),
-        footprint_load: |path, name| Ok(eagle::pcb_io_eagle_library::footprint_load(path, name)),
+        footprint_load: |path, name, _| Ok(eagle::pcb_io_eagle_library::footprint_load(path, name)),
     },
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Std",
         can_read_library: easyeda::pcb::can_read_board,
         footprint_enumerate: |path, _| easyeda::pcb::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name| easyeda::pcb::footprint_load(path, name).map_err(|error| error.0),
+        footprint_load: |path, name, _| easyeda::pcb::footprint_load(path, name).map_err(|error| error.0),
     },
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Pro",
         can_read_library: easyedapro::pcb::can_read_library,
         footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
+        footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
     },
 ];
 
@@ -214,10 +226,12 @@ fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, rep
     }
     let mut log = WxLog::default();
     let names = (plugin.footprint_enumerate)(old_path, &mut log);
-    report_log(log, reporter);
+    report_log(&mut log, reporter);
     let Ok(names) = names else { return false };
     for name in names {
-        let Ok(footprint) = (plugin.footprint_load)(old_path, &name) else { return false };
+        let loaded = (plugin.footprint_load)(old_path, &name, &mut log);
+        report_log(&mut log, reporter);
+        let Ok(footprint) = loaded else { return false };
         let Some(mut footprint) = footprint.map(saved_footprint) else { continue };
         fill_footprint_render_caches(&Board::default(), &mut footprint);
         let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&footprint.fpid.item, '_'));
@@ -244,8 +258,8 @@ fn saved_footprint(mut footprint: Footprint) -> Footprint {
 }
 
 /// kicad-cli's `wxLogStderr` writes every logged line to stderr, the channel of `Severity::Error`.
-fn report_log(log: WxLog, reporter: &mut Reporter) {
-    for line in log.lines {
+fn report_log(log: &mut WxLog, reporter: &mut Reporter) {
+    for line in log.lines.drain(..) {
         reporter.report(line, Severity::Error);
     }
 }
@@ -284,7 +298,7 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     if let Err(LoadError::Unhandled(exception)) = &loaded {
         log.error(&format!("Unhandled exception class: {}  what: {}", exception.class, exception.what));
     }
-    report_log(log, reporter);
+    report_log(&mut log, reporter);
     let board = match loaded {
         Ok(board) => board,
         Err(LoadError::Io(error)) => {

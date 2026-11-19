@@ -30,6 +30,9 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SelectAll | Action::Delete if !has_elements(s) => Some("The document has no items."),
         Action::RunErc if engine.is_none_or(|e| e.design().schematic.is_none()) => Some("The project has no schematic."),
         Action::RunDrc if engine.is_none_or(|e| e.design().board.is_none()) => Some("The project has no board."),
+        Action::RunErc | Action::RunDrc if s.checks.running.is_some() => Some("A check is running. Cancel it or wait for it."),
+        Action::CancelCheck if s.checks.running.is_none() => Some("No check is running."),
+        Action::PrevMarker | Action::NextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC or DRC first."),
         Action::RoutePlaceVia
         | Action::RoutePlaceBlindVia
         | Action::RoutePlaceMicroVia

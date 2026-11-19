@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -21,6 +22,7 @@ use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exc
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::export::{BoardFile, DateTime, Reporter};
 use crate::pcb::text_vars;
+use crate::progress_reporter::ProgressReporter;
 use crate::project::project_file::ProjectFile;
 use crate::rc_tree::{MarkerNode, Page};
 use crate::sch::eeschema_helpers::{LoadedSchematic, same_file};
@@ -260,41 +262,91 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
     json!({ "title": title, "tests": tests.iter().map(|(code, text)| json!({ "code": key(*code), "text": text })).collect::<Vec<_>>() })
 }
 
-/// `DRC_TOOL::RunTests` on a copy of the board, with the project's settings and the unsaved text of the rule file.
-fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
-    let design = engine.design();
-    let Some((path, board)) = &design.board else {
-        return Err(CommandError::Refused("the design has no board to check".to_string()));
-    };
+/// What a DRC run takes from the engine: a copy of the board and of the project file, and the rule file text as
+/// the rule editor holds it. The run itself needs no engine, so the DRC window runs it on its own thread.
+pub struct DrcInput {
+    path: PathBuf,
+    board: Board,
+    project: Option<ProjectFile>,
+    rules: Option<String>,
+    rules_file: String,
+}
+
+impl DrcInput {
+    pub fn new(engine: &Engine) -> Result<DrcInput, CommandError> {
+        let design = engine.design();
+        let Some((path, board)) = &design.board else {
+            return Err(CommandError::Refused("the design has no board to check".to_string()));
+        };
+        Ok(DrcInput {
+            path: path.clone(),
+            board: board.clone(),
+            project: project_file(engine),
+            rules: design.drc_rules.clone(),
+            rules_file: design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default(),
+        })
+    }
+
+    /// `DRC_TOOL::RunTests` on the copy, with the project's settings, the drawing sheet and the unsaved text of the
+    /// rule file. The schematic parity test reads the schematic file beside the board, as saved; without one it does
+    /// not run. `use_run` receives the markers and whether the footprint tests ran.
+    pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
+        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let drawing_sheet = board_drawing_sheet(&path, project.as_ref(), &mut Reporter::default());
+        let mut drc = DrcBoard::new(&path, board, project);
+        drc.state.drawing_sheet = Some(drawing_sheet);
+        if options.test_footprints {
+            match schematic_netlist(&path.with_extension("kicad_sch")) {
+                Ok(netlist) => drc.state.netlist = Some(netlist),
+                Err(_) => options.test_footprints = false,
+            }
+        }
+        drc.rebuild_connectivity();
+        let expr = drc.expr_board();
+        let (checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        let exclusions = effective_exclusions(&expr);
+        let mut violations = run_tests(&checker, &expr, &drc.state, options, progress);
+        resolve_exclusions(&mut violations, &exclusions);
+        let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
+        use_run(&context, &checker, &violations, options.test_footprints)
+    }
+}
+
+impl DrcInput {
+    /// The report file that Save of the DRC window writes: the text or JSON report of kicad-cli pcb drc, with the
+    /// markers that `severities` shows.
+    pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {
+        self.run(options, progress, |context, _, violations, _| {
+            let providers = Providers::new(violations, context.board.design, severities);
+            if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) }
+        })
+    }
+}
+
+/// The report file that Save of the ERC window writes.
+pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {
+    run_erc(loaded, progress, |netlist, settings, markers| {
+        if json {
+            report::json_report(netlist, settings, markers, severities, units)
+        } else {
+            report::text_report(netlist, settings, markers, severities, units)
+        }
+    })
+}
+
+fn drc_options(args: &Args) -> RunOptions {
     let units = match args.text("units") {
         "mils" => EdaUnits::Mils,
         "in" => EdaUnits::Inch,
         _ => EdaUnits::Mm,
     };
-    let mut board = board.clone();
-    text_vars::set_project(&mut board, path);
-    board.synchronize_properties();
-    let project = project_file(engine);
-    let drawing_sheet = board_drawing_sheet(path, project.as_ref(), &mut Reporter::default());
-    let mut drc = DrcBoard::new(path, board, project);
-    drc.state.drawing_sheet = Some(drawing_sheet);
-    let mut parity = args.bool("parity");
-    if parity {
-        match schematic_netlist(&path.with_extension("kicad_sch")) {
-            Ok(netlist) => drc.state.netlist = Some(netlist),
-            Err(_) => parity = false,
-        }
-    }
-    drc.rebuild_connectivity();
-    let expr = drc.expr_board();
-    let rules = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
-    let (checker, _) = DrcEngine::with_rules_text(&expr, design.drc_rules.as_deref(), &rules);
-    let exclusions = effective_exclusions(&expr);
-    let options = RunOptions { units, report_all_track_errors: args.bool("all_track_errors"), test_footprints: parity };
-    let mut violations = run_tests(&checker, &expr, &drc.state, options);
-    resolve_exclusions(&mut violations, &exclusions);
-    let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(path).full_name(), DateTime::now().iso8601());
-    Ok(use_run(&context, &checker, &violations, parity))
+    RunOptions { units, report_all_track_errors: args.bool("all_track_errors"), test_footprints: args.bool("parity") }
+}
+
+fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
+    Ok(DrcInput::new(engine)?.run(drc_options(args), None, use_run))
 }
 
 fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -314,13 +366,8 @@ fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let severities = severity_bits(args)?;
-    let json = args.text("format") == "json";
-    with_drc(engine, args, |context, _, violations, _| {
-        let providers = Providers::new(violations, context.board.design, severities);
-        let text = if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) };
-        json!({ "format": args.text("format"), "text": text })
-    })
+    let text = DrcInput::new(engine)?.report(drc_options(args), severity_bits(args)?, args.text("format") == "json", None);
+    Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
 /// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
@@ -342,20 +389,33 @@ fn top_names(engine: &Engine) -> Vec<String> {
     vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string())]
 }
 
-/// `DIALOG_ERC::OnRunERCClick` on the open schematic, with the hierarchy in page order.
-fn with_erc<T>(engine: &Engine, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
+/// The open schematic as `LoadSchematic` gives it to the ERC, with the hierarchy in page order: a copy that the ERC
+/// window checks on its own thread.
+pub fn erc_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     let Some(schematic) = engine.design().schematic.clone() else {
         return Err(CommandError::Refused("the design has no schematic to check".to_string()));
     };
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    let loaded = LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone() };
-    with_loaded(&loaded, |netlist| {
+    Ok(LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone() })
+}
+
+/// `DIALOG_ERC::OnRunERCClick` on a schematic of `erc_input`.
+pub fn run_erc<T>(
+    loaded: &LoadedSchematic,
+    progress: Option<&ProgressReporter>,
+    use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T,
+) -> Result<T, CommandError> {
+    with_loaded(loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-        let markers = erc::run_dialog(netlist, &settings);
+        let markers = erc::run_dialog(netlist, &settings, progress);
         Ok(use_run(netlist, &settings, &markers))
     })
     .map_err(CommandError::Refused)
+}
+
+fn with_erc<T>(engine: &Engine, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
+    run_erc(&erc_input(engine)?, None, use_run)
 }
 
 fn erc_units(args: &Args) -> Units {
@@ -381,16 +441,8 @@ fn erc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn erc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let severities = severity_bits(args)?;
-    let units = erc_units(args);
-    with_erc(engine, |netlist, settings, markers| {
-        let text = if args.text("format") == "json" {
-            report::json_report(netlist, settings, markers, severities, units)
-        } else {
-            report::text_report(netlist, settings, markers, severities, units)
-        };
-        json!({ "format": args.text("format"), "text": text })
-    })
+    let text = erc_report_file(&erc_input(engine)?, severity_bits(args)?, erc_units(args), args.text("format") == "json", None)?;
+    Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
 fn drc_marker(args: &Args) -> Result<&str, CommandError> {

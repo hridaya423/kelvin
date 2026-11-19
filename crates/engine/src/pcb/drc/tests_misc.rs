@@ -162,7 +162,7 @@ fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
     drc.rebuild_connectivity();
     let board = drc.expr_board();
     let engine = DrcEngine::new(&board, Some(rules)).0;
-    run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false })
+    run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None)
 }
 
 #[test]

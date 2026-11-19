@@ -118,6 +118,36 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 17:14, "STEP reader evaluation" (orchestrator order of 06:18), model `claude-sonnet-5-5`. 20 of 20 library
+  models load with the `truck` crates (Apache-2.0), 0 errors, 0 panics, face counts equal, 0.1 to 1.0 s each; 142 of 143
+  in a wider sample (one file, `Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step`, does not finish in 120 s). Gap:
+  `truck-stepio` reads no colours (all 143 sampled files carry `COLOUR_RGB`); a colour pass of Kelvin's own is needed.
+  Recommendation: use the pure-Rust reader for the viewer and the model data, add a colour pass and a time limit per
+  model; keep OpenCASCADE as an option for a byte-equal STEP export only. No dependency was added to the workspace.
+  Numbers and the list of models in `docs/progress/3d-model.md`, "STEP reader evaluation". Decision for the
+  orchestrator: see below.
+- 2026-11-19 17:08, "3d-viewer slice 2, part 3 (presets and the appearance manager)", branch `t3/resume-views-lane`.
+  Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug), render and app (release). Tests: engine,
+  CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored; app (release) 90 passed, 0 failed. Gate
+  `render3d-compare-presets`: 18 pictures, 18 within 2 % coverage (at most 0.36 %), largest colour difference 25.6, 0
+  failed; `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing. Ledger: 05 `showLayersManager` done;
+  12 "Layer presets and appearance manager" partial; 11 "Appearance controls 3D" partial (open: viewports, the preset
+  switcher key). Judged: six snapshots `appearance-*` in `D:/kelvin/snaps/3d-viewer/` (listed in
+  `docs/progress/3d-viewer.md`, slice 2 part 3). The first run showed the panel over the navigator: fixed with a canvas
+  inset.
+- 2026-11-19 16:49, "lane takeover" (rule 18), model `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Merge of
+  `t3/views-lane-implementation` (`332099df`): clean (docs only: `lane-views.md`, `12-programs.md`). Uncommitted work of
+  the old worktree `t3-6082f006-59bb28833962ce46`, 8 entries, all brought in and committed (`b019c0b1`) after a
+  read against `eda_3d_viewer_settings.cpp`, `appearance_controls_3D.cpp`, `board_adapter.cpp` and
+  `pcbnew_jobs_handler.cpp` (`JobExportRender`): `eda_3d_viewer_settings.rs` (`LAYER_PRESET_3D`, the layer names and
+  the JSON form of `PARAM_LAYER_PRESET_3D`, `FindPreset`), `board_adapter.rs` (`GetDefaultColors`,
+  `GetDefaultVisibleLayers`, `GetLayerColors` with presets, `SetLayerColors`, the preset branch of `GetVisibleLayers`,
+  the plot-settings text flags), `settings/tests.rs` (the preset test), `cli/pcb_render.rs` and `cli/misc.rs` (the
+  user's `3d_viewer.json` and theme, the preset in the job, `legacy colors` without stackup colours),
+  `xtask/src/render3d.rs` and `main.rs` (gate `render3d-compare-presets`; `main.rs` applied by hand: `dev` has more
+  rows) and `xtask/fixtures/render3d/presets/3d_viewer.json`. Every line matched the C++ except none needed a change.
+  Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug) and render, app (release). Tests: engine,
+  CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored. The gate `render3d-compare-presets` has not run yet.
 - 2026-11-19 06:48, "3d-viewer slice 2, part 2 (IDF models)", head `bd7621e5` (code `c320681d`, dev-next `58b74277`
   merged at `73cc48be`). Checks: `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine
   warnings from the Altium importer of dev-next). Tests: engine, CLI and xtask 1,503 passed, 0 failed, 2 ignored; app 84
@@ -144,11 +174,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 
 ## For the orchestrator
 
-- Need for lane shell (routed at 06:18): a palette form that runs queries, so that File > Export > IDFv3 and Hyperlynx
-  can take their settings. Until then the exports use the first values of KiCad's dialogs.
-- Decision to check: the IDF plugin's palette counter (a static of the plugin in KiCad) lives in the `PluginManager` of
-  each model cache, so a Kelvin run gives the colours of a kicad-cli run; in KiCad's GUI the counter runs on across
-  boards for the life of the process.
-- Note: the 2 warnings of `kelvin-engine` (`DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item`
-  never used, `crates/engine/src/import/altium/pcb_board.rs` lines 32 and 540) came in with dev-next; this lane does not
-  touch that file.
+2026-11-19 17:14: STEP reader. Evidence is in `docs/progress/3d-model.md`. I propose the `truck` crates (`truck-stepio`, `truck-meshalgo`; Apache-2.0; 135 packages with their dependencies, two of them old: `nom` 3.2.1, `quick-xml` 0.22.0) plus a colour pass of our own, and no OpenCASCADE binding for now. I add no dependency to the workspace until you answer; the next slices of this lane do not need it (VRML export of the board in memory; scopes 3 to 5).
+
+Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note
+of the 12-programs row "3D model cache and loaders"); the palette form for queries is on lane shell's list; the two
+Altium warnings are known. No open item.

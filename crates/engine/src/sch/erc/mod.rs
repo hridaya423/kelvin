@@ -25,6 +25,7 @@ use std::path::Path;
 
 use crate::geom::V2;
 use crate::geom::rtree::Cursor;
+use crate::progress_reporter::ProgressReporter;
 use crate::sch::connectivity::dangling::Dangling;
 use crate::sch::eeschema_helpers::load_schematic;
 use crate::sch::netlist::{Netlist, with_loaded};
@@ -76,22 +77,28 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
 /// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
 /// on the screens of the schematic, with a marker for each exclusion that no marker matches.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    run_tests_and_exclusions(Erc::new(netlist, settings))
+    run_tests_and_exclusions(Erc::new(netlist, settings), None)
 }
 
 /// `DIALOG_ERC::OnRunERCClick`, the ERC of the schematic editor: the annotation markers of `CheckAnnotate`, then
-/// `run`. `kicad-cli sch erc` does not check the annotation.
-pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
+/// `run`, with the dialog's progress reporter. `kicad-cli sch erc` does not check the annotation. A cancel stops the
+/// tests at the next phase; the markers placed so far stay.
+pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>) -> Vec<Marker> {
     let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist));
     let mut erc = Erc::new(netlist, settings);
     for marker in markers {
         erc.screens.add(marker);
     }
-    run_tests_and_exclusions(erc)
+    run_tests_and_exclusions(erc, progress)
 }
 
-fn run_tests_and_exclusions(mut erc: Erc) -> Vec<Marker> {
-    erc.run_tests();
+fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -> Vec<Marker> {
+    erc.run_tests(&|message| {
+        progress.is_none_or(|progress| {
+            progress.advance_phase(message);
+            progress.keep_refreshing()
+        })
+    });
     let settings = erc.settings;
     for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
         erc.screens.add(marker);
@@ -165,75 +172,86 @@ impl Erc<'_, '_> {
         self.netlist.design.sheets[sheet].screen
     }
 
-    fn run_tests(&mut self) {
-        if self.enabled(ErcCode::DuplicateSheetName) {
+    /// `ERC_TESTER::RunTests`. `phase` is `AdvancePhase` of the dialog's reporter; false stops the tests, and so
+    /// does `None` here.
+    fn run_tests(&mut self, phase: &dyn Fn(&str) -> bool) -> Option<()> {
+        let advance = |message: &str| phase(message).then_some(());
+        let starts = |erc: &Self, codes: &[ErcCode], message: &str| -> Option<bool> {
+            if !codes.iter().any(|&code| erc.enabled(code)) {
+                return Some(false);
+            }
+            advance(message).map(|()| true)
+        };
+        use ErcCode::*;
+        if starts(self, &[DuplicateSheetName], "Checking sheet names...")? {
             self.test_duplicate_sheet_names();
         }
+        advance("Checking conflicts...")?;
         self.run_graph_erc();
-        if self.enabled(ErcCode::DifferentUnitFp) {
+        advance("Checking units...")?;
+        if starts(self, &[DifferentUnitFp], "Checking footprints...")? {
             self.test_multiunit_footprints();
         }
-        if [ErcCode::MissingUnit, ErcCode::MissingInputPin, ErcCode::MissingPowerInputPin, ErcCode::MissingBidiPin]
-            .into_iter()
-            .any(|code| self.enabled(code))
-        {
+        if [MissingUnit, MissingInputPin, MissingPowerInputPin, MissingBidiPin].into_iter().any(|code| self.enabled(code)) {
             self.test_missing_units();
         }
-        if self.enabled(ErcCode::DifferentUnitNet) {
+        advance("Checking pins...")?;
+        if self.enabled(DifferentUnitNet) {
             self.test_mult_unit_pin_conflicts();
         }
-        if self.enabled(ErcCode::DuplicatePinError) {
+        if self.enabled(DuplicatePinError) {
             self.test_duplicate_pin_nets();
         }
-        if self.enabled(ErcCode::PinToPinError) || self.enabled(ErcCode::PowerpinNotDriven) || self.enabled(ErcCode::PinNotDriven) {
+        if self.enabled(PinToPinError) || self.enabled(PowerpinNotDriven) || self.enabled(PinNotDriven) {
             self.test_pin_to_pin();
         }
-        if self.enabled(ErcCode::GroundPinNotGround) {
+        if self.enabled(GroundPinNotGround) {
             self.test_ground_pins();
         }
-        if self.enabled(ErcCode::StackedPinSyntax) {
+        if self.enabled(StackedPinSyntax) {
             self.test_stacked_pin_notation();
         }
-        if self.enabled(ErcCode::SimilarLabels) || self.enabled(ErcCode::SimilarPower) || self.enabled(ErcCode::SimilarLabelAndPower) {
+        if starts(self, &[SimilarLabels, SimilarPower, SimilarLabelAndPower], "Checking similar labels...")? {
             self.test_similar_labels();
         }
-        if self.enabled(ErcCode::SameLocalGlobalLabel) || self.enabled(ErcCode::SameLocalGlobalPower) {
+        if starts(self, &[SameLocalGlobalLabel, SameLocalGlobalPower], "Checking local and global labels...")? {
             self.test_same_local_global_label();
         }
-        if self.enabled(ErcCode::UnresolvedVariable) {
+        if starts(self, &[UnresolvedVariable], "Checking for unresolved variables...")? {
             self.test_text_vars();
         }
-        if self.enabled(ErcCode::FieldNameWhitespace) {
+        if starts(self, &[FieldNameWhitespace], "Checking field names...")? {
             self.test_field_name_whitespace();
         }
-        if self.enabled(ErcCode::SimulationModel) {
+        if starts(self, &[SimulationModel], "Checking SPICE models...")? {
             self.test_sim_model_issues();
         }
-        if self.enabled(ErcCode::NoconnectConnected) {
+        if starts(self, &[NoconnectConnected], "Checking no connect pins for connections...")? {
             self.test_no_connect_pins();
         }
         let loaded = self.netlist.loaded;
         let mut libraries = Libraries::new(&loaded.project_dir, loaded.project.is_some());
-        if self.enabled(ErcCode::LibSymbolIssues) || self.enabled(ErcCode::LibSymbolMismatch) {
+        if starts(self, &[LibSymbolIssues, LibSymbolMismatch], "Checking for library symbol issues...")? {
             self.test_lib_symbol_issues(&mut libraries);
         }
-        if self.enabled(ErcCode::FootprintLinkIssues) {
+        if starts(self, &[FootprintLinkIssues], "Checking for footprint link issues...")? {
             self.test_footprint_link_issues(&mut libraries);
         }
-        if self.enabled(ErcCode::FootprintFilters) {
+        if starts(self, &[FootprintFilters], "Checking footprint assignments against footprint filters...")? {
             self.test_footprint_filters();
         }
-        if self.enabled(ErcCode::EndpointOffGrid) {
+        if starts(self, &[EndpointOffGrid], "Checking for off grid pins and wires...")? {
             self.test_off_grid_endpoints();
         }
-        if self.enabled(ErcCode::FourWayJunction) {
+        if starts(self, &[FourWayJunction], "Checking for four way junctions...")? {
             self.test_four_way_junction();
         }
-        if self.enabled(ErcCode::LabelMultipleWires) {
+        if starts(self, &[LabelMultipleWires], "Checking for labels on more than one wire...")? {
             self.test_label_multiple_wires();
         }
-        if self.enabled(ErcCode::UndefinedNetclass) {
+        if starts(self, &[UndefinedNetclass], "Checking for undefined netclasses...")? {
             self.test_missing_netclasses();
         }
+        Some(())
     }
 }

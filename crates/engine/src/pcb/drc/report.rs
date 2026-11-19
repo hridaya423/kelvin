@@ -40,6 +40,8 @@ pub enum MarkerLayer {
 pub struct ViolatingRule {
     pub name: String,
     pub severity: Severity,
+    /// `DRC_RULE::IsImplicit`.
+    pub implicit: bool,
 }
 
 /// A `DRC_ITEM` with its `PCB_MARKER`.
@@ -253,22 +255,25 @@ pub fn effective_exclusions(board: &ExprBoard) -> BTreeMap<String, String> {
 pub fn resolve_exclusions(violations: &mut [Violation], exclusions: &BTreeMap<String, String>) {
     let mut unconnected: BTreeSet<&String> = exclusions.keys().collect();
     for violation in violations.iter_mut() {
-        let serialized = violation.serialize();
-        let matched = if !serialized.contains("unconnected_items") {
-            exclusions.get_key_value(&serialized).map(|(key, _)| key)
-        } else {
-            let prefix = first_fields(&serialized, '|', 3);
-            let found = unconnected.iter().copied().find(|key| key.starts_with(&format!("{prefix}|")) || **key == prefix);
-            if let Some(key) = found {
-                unconnected.remove(key);
-            }
-            found
-        };
-        if let Some(key) = matched {
+        if let Some(key) = matching_exclusion(&violation.serialize(), exclusions, &mut unconnected) {
             violation.excluded = true;
             violation.comment = exclusions[key].clone();
         }
     }
+}
+
+/// The exclusion of a marker by its serialized text. An unconnected items marker matches the first exclusion that
+/// starts with its first three fields, and each such exclusion serves one marker (`unconnected` holds the ones left).
+pub fn matching_exclusion<'a>(serialized: &str, exclusions: &'a BTreeMap<String, String>, unconnected: &mut BTreeSet<&'a String>) -> Option<&'a String> {
+    if !serialized.contains("unconnected_items") {
+        return exclusions.get_key_value(serialized).map(|(key, _)| key);
+    }
+    let prefix = first_fields(serialized, '|', 3);
+    let found = unconnected.iter().copied().find(|key| key.starts_with(&format!("{prefix}|")) || **key == prefix);
+    if let Some(key) = found {
+        unconnected.remove(key);
+    }
+    found
 }
 
 /// The search prefix of `FindByFirstNFields`.

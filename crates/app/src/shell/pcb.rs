@@ -13,7 +13,7 @@ use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
@@ -121,7 +121,9 @@ impl Pcb {
     }
 
     /// `PCB_PAINTER::draw( PCB_MARKER* )`: the marker shape filled on its severity's layer and stroked on the shadow
-    /// layer, at the scale that `PCB_MARKER::SetZoom( 1 / sqrt( zoom ) )` gives it.
+    /// layer, at the scale that `PCB_MARKER::SetZoom( 1 / sqrt( zoom ) )` gives it. A marker whose colour layer is
+    /// hidden is not drawn. The painter has no case for `LAYER_DRC_EXCLUSION`, so an excluded marker draws only its
+    /// shadow.
     fn draw_markers(&mut self, scene: &mut Scene) {
         for handle in self.marker_shapes.drain(..) {
             scene.remove(handle);
@@ -130,11 +132,21 @@ impl Pcb {
         let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
         let [shadow, warning, error] = self.marker_layers;
         let side = self.side();
+        let visibility = &self.builder.view().visibility;
         for &(at, severity) in &self.markers {
+            let (color_layer, fill) = match severity {
+                Severity::Error => (LAYER_DRC_ERROR, Some(error)),
+                Severity::Warning => (LAYER_DRC_WARNING, Some(warning)),
+                Severity::Exclusion => (LAYER_DRC_EXCLUSION, None),
+            };
+            if !visibility.is_view_layer_visible(color_layer) {
+                continue;
+            }
             let outline: Vec<V2> = MARKER_SHAPE.iter().map(|&(x, y)| side(at + V2::new(x * scale, y * scale))).collect();
-            let fill = if severity == Severity::Error { error } else { warning };
             self.marker_shapes.push(scene.insert(shadow, &Shape::Polyline { points: outline.clone(), width: scale }));
-            self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
+            if let Some(fill) = fill {
+                self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
+            }
         }
         for &handle in &self.marker_shapes {
             scene.set_emphasis(handle, Emphasis::Keep);
@@ -223,6 +235,7 @@ impl Pcb {
             }
         });
         self.style_view_layers(scene);
+        self.draw_markers(scene);
     }
 
     /// `PCB_BASE_FRAME::SetDisplayOptions` with `m_FlipBoardView` changed: the scene and the ratsnest drawn mirrored.

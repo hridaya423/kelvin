@@ -84,12 +84,12 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
 
     context_menu(&mut s, &libs, [10.0, 10.0]);
     let menu = s.palette.menu.as_ref().expect("a folder has a menu");
-    assert_eq!(labels(&menu.rows), ["Open Directory in File Explorer", "-", "Version Control >"]);
+    assert_eq!(labels(&menu.rows), ["New Directory...", "Open Directory in File Explorer", "Version Control >"]);
 
     context_menu(&mut s, &sch, [10.0, 10.0]);
     let menu = s.palette.menu.as_ref().expect("a file has a menu");
-    assert_eq!(labels(&menu.rows), ["Version Control >"]);
-    let Row::Submenu { rows, .. } = &menu.rows[0] else { panic!("the Version Control submenu") };
+    assert_eq!(labels(&menu.rows), ["Edit in a Text Editor", "Version Control >"]);
+    let Row::Submenu { rows, .. } = &menu.rows[1] else { panic!("the Version Control submenu") };
     assert_eq!(
         labels(rows),
         [
@@ -146,12 +146,12 @@ fn the_version_control_menu_follows_the_git_settings() {
 
     s.vcs.info = Some(Info { git_off: true, ..Info::default() });
     context_menu(&mut s, &sch, [10.0, 10.0]);
-    assert!(s.palette.menu.is_none(), "enableGit off: a file has no row, and KiCad pops up no empty menu");
+    assert_eq!(labels(&s.palette.menu.as_ref().expect("a file has the text editor row").rows), ["Edit in a Text Editor"], "enableGit off: a file has no Version Control row");
 
     s.vcs.info = Some(Info { integration_disabled: true, ..Info::default() });
     context_menu(&mut s, &sch, [10.0, 10.0]);
     let menu = s.palette.menu.as_ref().expect("a file has a menu");
-    let Row::Submenu { rows, .. } = &menu.rows[0] else { panic!("the Version Control submenu") };
+    let Row::Submenu { rows, .. } = &menu.rows[1] else { panic!("the Version Control submenu") };
     assert_eq!(
         labels(rows),
         [
@@ -170,4 +170,48 @@ fn the_version_control_menu_follows_the_git_settings() {
         ],
         "with the integration disabled KiCad has no repository, and only the switch is on besides the first row"
     );
+}
+
+#[test]
+fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_renames_and_creates_in_the_folder() {
+    let directory = std::env::temp_dir().join(format!("kelvin-tree-ops-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("out")).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    std::fs::write(directory.join("notes.txt"), "a").unwrap();
+    std::fs::write(directory.join("plot.pdf"), "a").unwrap();
+    let project = directory.join("demo.kicad_pro");
+    let mut s = State::blank();
+    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
+    s.manager.files = Some(Files::load(&project));
+    let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
+    let words = |s: &mut State, name: &str| {
+        context_menu(s, &directory.join(name), [10.0, 10.0]);
+        labels(&s.palette.menu.as_ref().expect("the row has a menu").rows)
+    };
+    assert_eq!(words(&mut s, "notes.txt"), ["Edit in a Text Editor", "Rename File...", "-", delete]);
+    assert_eq!(words(&mut s, "plot.pdf"), ["Rename File...", "-", delete], "a pdf has no text editor row");
+    assert_eq!(words(&mut s, "out"), ["New Directory...", "Open Directory in File Explorer"], "a folder is not renamed or deleted");
+
+    pick(&mut s, &TreePick::Rename(directory.join("notes.txt")));
+    s.manager.entry = rune::TextEdit::new("readme.txt");
+    crate::project_manager::tree_ops::commit_name(&mut s);
+    assert!(s.manager.prompt.is_none() && directory.join("readme.txt").exists() && !directory.join("notes.txt").exists());
+
+    pick(&mut s, &TreePick::Rename(directory.join("readme.txt")));
+    s.manager.entry = rune::TextEdit::new("readme.md");
+    crate::project_manager::tree_ops::commit_name(&mut s);
+    assert!(s.manager.prompt.is_some() && s.manager.entry_error.as_deref().is_some_and(|e| e.starts_with("Changing file extension")), "a new extension is asked once");
+    crate::project_manager::tree_ops::commit_name(&mut s);
+    assert!(s.manager.prompt.is_none() && directory.join("readme.md").exists());
+
+    pick(&mut s, &TreePick::NewDirectory(directory.join("out")));
+    s.manager.entry = rune::TextEdit::new("svg");
+    crate::project_manager::tree_ops::commit_name(&mut s);
+    assert!(directory.join("out").join("svg").is_dir());
+    pick(&mut s, &TreePick::NewDirectory(directory.join("out")));
+    s.manager.entry = rune::TextEdit::new("svg");
+    crate::project_manager::tree_ops::commit_name(&mut s);
+    assert!(s.manager.entry_error.is_some() && s.manager.prompt.is_some(), "a directory that exists keeps the question open");
+    let _ = std::fs::remove_dir_all(&directory);
 }

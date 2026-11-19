@@ -27,6 +27,7 @@ static CONTROLS: [Control; 7] = [
 static BUTTONS: [Button; 1] = [Button { label: "Clear Annotation", press: clear }];
 
 pub static ANNOTATE: Dialog = Dialog {
+    report: "Annotation Messages:",
     title: "Annotate Schematic",
     command: "schematic.annotate",
     controls: &CONTROLS,
@@ -80,6 +81,7 @@ fn clear(s: &mut State) {
     let Some(form) = s.palette.form.as_ref() else { return };
     let call = Call { command: "annotation.clear".into(), args: Value::Object(scope_args(&form.values(), form)) };
     s.engine_call(call);
+    form::record_messages(s);
     form::check(s);
 }
 

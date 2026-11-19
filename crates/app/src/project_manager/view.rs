@@ -1,4 +1,4 @@
-use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
 use super::files::{Files, activate, context_menu, mark};
@@ -207,6 +207,26 @@ fn main_pane(s: &State, height: f32) -> El {
     surface(c).key("manager-main").grow(1.0).shrink().h(height).clip_rounded(radius::PANEL).child(inner)
 }
 
+fn name_card(title: &str, words: String, boxed: El, error: Option<El>, buttons: Vec<El>, c: &Colors) -> El {
+    let card = col()
+        .key("prompt")
+        .w(440.0)
+        .padding(20.0)
+        .gap(12.0)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .role("alertdialog")
+        .label(title.to_owned())
+        .child(text(title.to_owned()).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(words).font(ty::BODY).color(c.ink_muted).wrap())
+        .child(boxed)
+        .children(error)
+        .child(row().mt(8.0).gap(8.0).justify_end().children(buttons));
+    scrim(card, c)
+}
+
 fn prompt_card(s: &State, p: &Prompt) -> El {
     let c = &s.theme.c;
     let (title, body, buttons): (String, String, Vec<El>) = match p {
@@ -246,6 +266,33 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None),
             ],
         ),
+        Prompt::Name { kind, path } => {
+            let (title, words) = super::tree_ops::name_words(*kind, path);
+            let input = text_input(&s.manager.entry, ty::BODY)
+                .key("prompt-name")
+                .label(title)
+                .single_line()
+                .autofocus()
+                .grow(1.0)
+                .min_w(0.0)
+                .caret(c.accent, c.accent_wash)
+                .on_edit(|s: &mut State| &mut s.manager.entry)
+                .on_input_change(|s: &mut State, _| s.manager.entry_error = None)
+                .on_input_key(|s: &mut State, ev, _| {
+                    let enter = ev.key == rune::Key::Enter;
+                    if enter {
+                        super::tree_ops::commit_name(s);
+                    }
+                    enter
+                });
+            let boxed = row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge).focus_within_ring(1.0, -1.0, c.accent).child(input);
+            let error = s.manager.entry_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());
+            let verb = if *kind == super::NameKind::Rename { "Rename" } else { "Create" };
+            return name_card(title, words, boxed, error, vec![
+                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-ok", verb, true, c).on_press(super::tree_ops::commit_name),
+            ], c);
+        }
         Prompt::Failed { title, message } => (title.clone(), message.clone(), vec![button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None)]),
     };
     let card = col()
@@ -262,6 +309,10 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
         .child(text(title).font(ty::BODY_STRONG).color(c.ink))
         .child(text(body).font(ty::BODY).color(c.ink_muted).wrap())
         .child(row().mt(8.0).gap(8.0).justify_end().children(buttons));
+    scrim(card, c)
+}
+
+fn scrim(card: El, c: &Colors) -> El {
     el().key("prompt-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)

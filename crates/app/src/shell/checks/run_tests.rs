@@ -1,0 +1,81 @@
+use std::path::Path;
+
+use kelvin_engine::jobs::RPT_SEVERITY_WARNING;
+use serde_json::{Value, json};
+
+use super::super::super::keymap::Action;
+use super::super::super::open;
+use super::super::super::{State, View};
+use super::{Checker, Section, Severity};
+
+const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pro";
+
+fn opened() -> State {
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s
+}
+
+fn finish(s: &mut State) {
+    let result = s.checks.running.as_ref().expect("a check runs").result.recv().expect("the check thread answers");
+    s.finish_check(result);
+}
+
+fn texts(markers: &Value) -> Vec<String> {
+    markers["pages"].as_array().unwrap().iter().flat_map(|page| page["markers"].as_array().unwrap()).map(|m| m["text"].as_str().unwrap().to_owned()).collect()
+}
+
+fn messages(s: &State) -> Vec<String> {
+    s.doc.violations.iter().map(|v| v.message.clone()).collect()
+}
+
+#[test]
+fn the_panel_lists_what_the_queries_list_and_steps_through_the_shown_page() {
+    let mut s = opened();
+    s.run(Action::RunDrc);
+    assert!(s.checks.running.is_some());
+    finish(&mut s);
+    let engine = s.engine.as_ref().unwrap();
+    assert_eq!(engine.query("history", &json!({})).unwrap()["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(messages(&s), texts(&engine.query("drc.markers", &json!({})).unwrap()));
+    assert!(s.doc.violations.iter().all(|v| v.severity == Severity::Warning));
+
+    let ids = s.checks.page_ids();
+    assert!(ids.len() > 2);
+    s.run(Action::NextMarker);
+    assert_eq!(s.ui.selected_violation, Some(ids[0]));
+    assert_eq!(s.ui.view, View::Board);
+    s.run(Action::NextMarker);
+    assert_eq!(s.ui.selected_violation, Some(ids[1]));
+    s.run(Action::PrevMarker);
+    s.run(Action::PrevMarker);
+    assert_eq!(s.ui.selected_violation, Some(ids[0]));
+
+    s.toggle_severity(RPT_SEVERITY_WARNING);
+    assert!(s.doc.violations.is_empty() && s.checks.hides_markers());
+    assert_eq!(s.ui.selected_violation, None);
+    s.toggle_severity(RPT_SEVERITY_WARNING);
+    s.show_page(Section::Ignored);
+    assert_eq!(s.checks.rows.len(), s.checks.ignored().len());
+
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert_eq!(s.checks.shown, Checker::Electrical);
+    assert_eq!(messages(&s), texts(&s.engine.as_ref().unwrap().query("erc.markers", &json!({})).unwrap()));
+    assert_eq!(s.checks.page(), Section::Violations);
+}
+
+#[test]
+fn a_cancelled_check_keeps_what_it_found_and_says_so() {
+    let mut s = opened();
+    s.checks.refill_zones = false;
+    s.run(Action::RunDrc);
+    s.run(Action::CancelCheck);
+    finish(&mut s);
+    let (_, cancelled) = s.checks.finished().unwrap();
+    assert!(cancelled);
+    assert!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["entries"].as_array().unwrap().is_empty());
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert_eq!(s.checks.finished().map(|(_, cancelled)| cancelled), Some(false));
+}
